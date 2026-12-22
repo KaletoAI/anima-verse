@@ -200,10 +200,31 @@ public sealed class StageAmbience
                 if (k < palette.Length) palette[k++] = new Vector3((float)c.R, (float)c.G, (float)c.B);
             m.SetShaderParameter(StageSky.SkylinePalette, palette);
             m.SetShaderParameter(StageSky.SkylinePaletteCount, k);
+            m.SetShaderParameter(StageSky.TrafficDensity, (float)spec.TrafficDensity);
+            var heights = new float[AirTraffic.MaxLanes];
+            for (int lane = 0; lane < spec.TrafficLanes; lane++) heights[lane] = (float)AirTraffic.HeightM(lane, spec.TrafficLanes, hmax);
+            m.SetShaderParameter(StageSky.TrafficHeight, heights);
+            m.SetShaderParameter(StageSky.TrafficLanes, 0);
+            _trafficOn = false;
         }
         _skyVariant?.SetShaderParameter(StageSky.SkylineOn, spec is not null && shown);
         _dirty = true;
         Flush();
+    }
+
+    private bool _trafficOn;
+
+    /// <summary>Paket 6: the far air traffic at a motion second; <paramref name="on"/> false (moving scenery off) = an empty sky.
+    /// A skyline without it is left alone.</summary>
+    public void TickTraffic(double motion, bool on)
+    {
+        if (_skyline is not { TrafficLanes: > 0 } spec || !_skylineShown || _skyVariant is null) return;
+        if (on != _trafficOn) _skyVariant.SetShaderParameter(StageSky.TrafficLanes, on ? spec.TrafficLanes : 0);
+        _trafficOn = on;
+        if (!on) return;
+        var shift = new float[AirTraffic.MaxLanes];
+        for (int lane = 0; lane < spec.TrafficLanes; lane++) shift[lane] = (float)AirTraffic.Shift(lane, motion);
+        _skyVariant.SetShaderParameter(StageSky.TrafficShift, shift);
     }
 
     private static double Seed(double s) => double.IsFinite(s) && s >= 0 ? System.Math.Floor(s) : 1;

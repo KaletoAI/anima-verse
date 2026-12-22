@@ -405,6 +405,7 @@ public partial class Main : Node3D
             await blocks.TickAsync(_camera!.GlobalPosition);
             Log("bench " + blocks.BlockSummary());
         }
+        if (_options.BenchMotion) await AddBenchMotion(builder, settings.Anchor.X, settings.Anchor.Z);
         builder.Terrain?.ResetPeak();
         _streamer?.Probe.Reset();
         AddChild(new BenchRunner(_camera!, settings, result =>
@@ -430,6 +431,29 @@ public partial class Main : Node3D
         Log($"bench lights: {Bench.BenchLightLoad.Lit} lit + {Bench.BenchLightLoad.Extra} halos/pools round the anchor, budget {Bench.BenchLightLoad.Budget}");
     }
 
+    /// <summary>Paket 6 <c>--bench=kessel-motion</c>: what the world lacks of viaducts and flight paths, and more of its moving props.</summary>
+    private async Task AddBenchMotion(WorldBuilder builder, double ax, double az)
+    {
+        var map = _figures?.LatestMap ?? builder.FirstMap!.Value;
+        if (builder.Height is null) return;
+        var stand = Bench.BenchMotion.Stand(ax, az, builder.Height.GroundAt(ax, az));
+        if (builder.Viaducts is { } rails) { rails.Stand = stand; rails.SyncWorldMap(map); }
+        if (builder.Flights is { } flights) { flights.Stand = stand; flights.SyncWorldMap(map); }
+        if (builder.WorldProps is { } props)
+        {
+            props.AddCopies(Bench.BenchMotion.Copies(map, ax, az));
+            await props.TickAsync(_camera!.GlobalPosition);
+        }
+        if (MotionProps.Still) Log("bench motion: moving scenery is switched off — nothing moves");
+        Log("bench " + MotionSummary(builder));
+    }
+
+    /// <summary>What moves in the world now.</summary>
+    private static string MotionSummary(WorldBuilder builder)
+        => $"motion[props={builder.WorldProps?.Records.Values.Count(r => r.Motion is not null) ?? 0} viaducts={builder.Viaducts?.Ids.Count ?? 0} "
+           + $"trains={builder.Viaducts?.Trains.Count() ?? 0} flights={builder.Flights?.Ids.Count ?? 0} vehicles={builder.Flights?.Crafts.Count() ?? 0} "
+           + $"searchlights={builder.Flights?.Crafts.Count(c => c.Light is not null) ?? 0} still={(MotionProps.Still ? "yes" : "no")}]";
+
     /// <summary>The native extra keys after the browser's, in this order (every bench result, single run or matrix pass).</summary>
     private void AddBenchExtras(JsonObject result, WorldBuilder builder)
     {
@@ -451,6 +475,9 @@ public partial class Main : Node3D
         // Extra key (Paket 5): the backdrop buildings and what they share.
         if (builder.WorldProps is { } buildings && buildings.Records.Values.Any(r => r.Building))
             result["blocks"] = buildings.BlockSummary() + (_options!.BenchBlocks ? " load=" + Bench.BenchBlocks.Count : "");
+        // Extra key (Paket 6): what moved at the end of the drive — only when something can.
+        if (_options!.BenchMotion || builder.Flights?.Ids.Count > 0 || builder.Viaducts?.Ids.Count > 0)
+            result["motion"] = MotionSummary(builder) + (_options.BenchMotion ? " load=" + Bench.BenchMotion.Name : "");
         // Extra key (Task S3b): which ground material the run drew — "layers" (the browser's) or "plain".
         result["ground"] = _groundSummary;
         // Extra key (Task S3c): what the world showed — water, recipe primitives, models.

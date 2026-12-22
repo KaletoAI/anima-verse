@@ -27,6 +27,12 @@ public sealed record SteamMotion(double X, double Y, double Z, double SizeM, dou
 public sealed record TrainMotion(string Id, double OffsetM, bool Reverse, double IntervalS, double OffsetS, double SpeedMps, int Cars, double CarM,
                                  bool Lights, bool Sound, bool ShakeLights, string Color, int Seed);
 
+/// <summary>A flight path's vehicles (app/core/motion_math.py flight_at / search_aim): `route` loop, back_and_forth or through.</summary>
+public sealed record FlightMotion(string Route, int Count, double SpeedMps, int Seed, double SweepM = 0, double SweepPeriodS = 12);
+
+/// <summary>One vehicle now: its arc length, how far it is turned from the way's direction (180 = against it), how much of it is there.</summary>
+public readonly record struct FlightState(double S, double TurnDeg, double Keep);
+
 /// <summary>A screen at one moment: the two pictures and how far the second covers the first, the run of a scrolling picture
 /// as a share of its length, the brightness, the glitch pattern (0 = none) and the LINEAR colour of its light.</summary>
 public readonly record struct ScreenState(int Frame, int Next, double Mix, double Offset, double Gain, int Glitch,
@@ -189,5 +195,33 @@ public static class MotionMath
     {
         double near = 1 - Smooth((distanceM - ShakeFullM) / (ShakeEndM - ShakeFullM));
         return 1 - ShakeDepth * near * WindowGlowMath.Hash01(m.Seed + 5, unchecked((int)(long)Math.Floor(t * ShakeHz)));
+    }
+
+    /// <summary>A drone's half turn at the end of its way, the metres a "through" vehicle fades over, the slower second sweep.</summary>
+    public const double TurnS = 2.0, FadeM = 25.0, SweepRatio = 1.618;
+
+    public static FlightState Flight(FlightMotion m, double lengthM, double t, int i)
+    {
+        bool back = m.Route == "back_and_forth";
+        double cycle = back ? 2 * lengthM : lengthM;
+        double u = t * m.SpeedMps / cycle + (double)i / m.Count + WindowGlowMath.Hash01(m.Seed, 0);
+        double s = (u - Math.Floor(u)) * cycle;
+        if (!back) return new FlightState(s, 0, m.Route == "loop" ? 1 : Math.Clamp(Math.Min(s / FadeM, (lengthM - s) / FadeM), 0, 1));
+        double half = Math.Min(TurnS / 2, lengthM / m.SpeedMps / 2), turn;
+        if (Math.Abs(s - lengthM) < half * m.SpeedMps) turn = 180 * Smooth(.5 + (s - lengthM) / m.SpeedMps / half / 2);
+        else
+        {
+            double near = s < lengthM ? s : s - cycle;
+            turn = Math.Abs(near) < half * m.SpeedMps ? 180 + 180 * Smooth(.5 + near / m.SpeedMps / half / 2) : s < lengthM ? 0 : 180;
+        }
+        return new FlightState(s < lengthM ? s : cycle - s, turn % 360, 1);
+    }
+
+    /// <summary>Where a searchlight points on the ground, metres from the point below its vehicle.</summary>
+    public static (double X, double Z) SearchAim(FlightMotion m, double t, int i)
+    {
+        double a = t / m.SweepPeriodS + WindowGlowMath.Hash01(m.Seed, 2 * i + 1);
+        double b = t / m.SweepPeriodS / SweepRatio + WindowGlowMath.Hash01(m.Seed, 2 * i + 2);
+        return (m.SweepM * Math.Sin(2 * Math.PI * a), m.SweepM * Math.Sin(2 * Math.PI * b));
     }
 }

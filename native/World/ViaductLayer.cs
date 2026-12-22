@@ -55,6 +55,9 @@ public sealed partial class ViaductLayer : Node3D
     /// <summary>The listener is inside a building.</summary>
     public bool Indoor { get; set; }
 
+    /// <summary>The bench: what a world without a viaduct shows instead (a worldmap with <c>viaducts</c>).</summary>
+    public JsonElement? Stand { get; set; }
+
     public IReadOnlyCollection<string> Ids => _built.Keys;
     /// <summary>The trains on the way: line id, run and how many cars are on the viaduct.</summary>
     public IEnumerable<(string Line, long Run, int Cars, string? Light)> Trains
@@ -71,6 +74,7 @@ public sealed partial class ViaductLayer : Node3D
 
     public void SyncWorldMap(JsonElement map)
     {
+        if (Stand is { } stand && !(map.ValueKind == JsonValueKind.Object && map.TryGetProperty("viaducts", out _))) map = stand;
         string raw = map.ValueKind == JsonValueKind.Object && map.TryGetProperty("viaducts", out var rows) ? rows.GetRawText() : "";
         if (raw == _raw) return;
         _raw = raw;
@@ -695,8 +699,8 @@ void fragment() {
 """;
 }
 
-/// <summary>The rumble of one line's nearest train: a loop at the train, its volume and pitch set by <see cref="TrainSoundMath"/>.</summary>
-public sealed partial class TrainSound : Node3D
+/// <summary>The rumble of one line's nearest train (or another <c>sound</c>: a flight path's hum): a loop at the train, its volume and pitch set by <see cref="TrainSoundMath"/>.</summary>
+public sealed partial class TrainSound(Func<AudioStreamWav>? sound = null) : Node3D
 {
     public double Volume { get; private set; }
     public double Pitch { get; private set; } = 1;
@@ -715,7 +719,7 @@ public sealed partial class TrainSound : Node3D
         if (_player is null)
         {
             // Distance and Doppler are ours; the engine only places it left or right.
-            _player = new AudioStreamPlayer3D { Stream = _loop ??= Loop(), AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled,
+            _player = new AudioStreamPlayer3D { Stream = sound?.Invoke() ?? (_loop ??= Loop()), AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled,
                                                 AttenuationFilterCutoffHz = 20500, DopplerTracking = AudioStreamPlayer3D.DopplerTrackingEnum.Disabled };
             AddChild(_player);
         }

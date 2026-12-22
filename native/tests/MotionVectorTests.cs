@@ -53,6 +53,18 @@ public class MotionVectorTests
                 S(a[0], "color"), (int)N(a[0], "seed")), VectorCompare.Num(a[1]), VectorCompare.Num(a[2]));
             return new JsonObject { ["puffs"] = puffs, ["age"] = age, ["alpha"] = alpha };
         },
+        ["flight"] = a =>
+        {
+            var m = new FlightMotion(S(a[0], "route"), (int)N(a[0], "count"), N(a[0], "speed_mps"), (int)N(a[0], "seed"),
+                N(a[0]!["searchlight"], "sweep_m"), N(a[0]!["searchlight"], "period_s"));
+            double t = VectorCompare.Num(a[2]);
+            return new JsonArray(Enumerable.Range(0, m.Count).Select(i =>
+            {
+                var s = MotionMath.Flight(m, VectorCompare.Num(a[1]), t, i);
+                var (x, z) = MotionMath.SearchAim(m, t, i);
+                return (JsonNode)new JsonObject { ["s"] = s.S, ["turn_deg"] = s.TurnDeg, ["keep"] = s.Keep, ["aim"] = new JsonArray(x, z) };
+            }).ToArray());
+        },
         ["train"] = a =>
         {
             var m = new TrainMotion("", 0, false, N(a[0], "interval_s"), N(a[0], "offset_s"), N(a[0], "speed_mps"), (int)N(a[0], "cars"),

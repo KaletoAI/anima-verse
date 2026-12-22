@@ -12,7 +12,7 @@ namespace AnimaNative.Sky;
 /// </summary>
 public sealed record BackdropSpec(double? HeightM, double Seed, IReadOnlyList<(double Start, double End)> Arcs, string Key,
                                   string Style = "mountains", double TowerMinM = 30, double Density = 0.6,
-                                  IReadOnlyList<LinearRgb>? Palette = null)
+                                  IReadOnlyList<LinearRgb>? Palette = null, int TrafficLanes = 0, double TrafficDensity = 0.4)
 {
     /// <summary>§ A17c: the block draws city towers in the sky instead of the mountain rings.</summary>
     public bool IsSkyline => Style == "skyline";
@@ -49,9 +49,14 @@ public sealed record BackdropSpec(double? HeightM, double Seed, IReadOnlyList<(d
             foreach (var c in pal.EnumerateArray())
                 if (c.ValueKind == JsonValueKind.String && AtmosphereSpec.ParseHex(c.GetString()) is { } rgb && palette.Count < Skyline.MaxPalette)
                     palette.Add(rgb);
+        // Paket 6: absent = no air traffic, and the key of before.
+        bool busy = b.TryGetProperty("air_traffic", out var air) && air.ValueKind == JsonValueKind.Object;
+        double Air(string name, double fallback)
+            => busy && air.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && double.IsFinite(v.GetDouble()) ? v.GetDouble() : fallback;
         return new BackdropSpec(height, seed, arcs,
-            $"[{Raw("height_m")},{Raw("seed")},{Raw("arcs")},{Raw("style")},{Raw("tower_min_m")},{Raw("density")},{Raw("palette")}]",
-            "skyline", Num("tower_min_m", 30), Math.Clamp(Num("density", 0.6), 0.05, 1), palette);
+            $"[{Raw("height_m")},{Raw("seed")},{Raw("arcs")},{Raw("style")},{Raw("tower_min_m")},{Raw("density")},{Raw("palette")}{(busy ? "," + air.GetRawText() : "")}]",
+            "skyline", Num("tower_min_m", 30), Math.Clamp(Num("density", 0.6), 0.05, 1), palette,
+            (int)Math.Clamp(Air("lanes", 0), 0, AirTraffic.MaxLanes), Math.Clamp(Air("density", 0.4), 0.05, 1));
     }
 }
 

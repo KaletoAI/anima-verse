@@ -124,6 +124,8 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     public bool BenchRain { get; init; }
     /// <summary>Paket 5: <c>--bench=kessel-blocks</c> — the drive through <see cref="Bench.BenchBlocks.Count"/> backdrop buildings.</summary>
     public bool BenchBlocks { get; init; }
+    /// <summary>Paket 6: <c>--bench=kessel-motion</c> — the drive with everything that moves (<see cref="Bench.BenchMotion"/>).</summary>
+    public bool BenchMotion { get; init; }
     /// <summary><c>--garment-push</c>: the GPU garment push on (<see cref="Figures.GarmentPushModifier.Enabled"/>); default off.</summary>
     public bool GarmentPush { get; init; }
     /// <summary><c>--offline=DIR</c>: the payload dump to build from (Task S3c), null = online.</summary>
@@ -188,7 +190,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
         bool check = false, bench = false, checkBench = false, quit = false, vsync = false, scatter = true, noHud = false, plainGround = false;
         bool benchLights = false;
         bool benchRain = false;
-        bool benchBlocks = false;
+        bool benchBlocks = false, benchMotion = false;
         bool noWater = false, garmentPush = false, verify = false, fogCompute = true, clearCache = false, showVersion = false;
         string? matrix = null;
         string? offline = null, checkOnly = null, cacheDir = null, shot = null, shotName = null, shotSets = null;
@@ -210,10 +212,11 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             else if (arg == "--bench") bench = true;
             else if (TryValue(arg, "--bench", out var load))
             {
-                if (load != AnimaNative.Bench.BenchBlocks.Name)
-                    throw new ArgumentException($"--bench= knows only '{AnimaNative.Bench.BenchBlocks.Name}', got '{load}'");
+                if (load is not (AnimaNative.Bench.BenchBlocks.Name or AnimaNative.Bench.BenchMotion.Name))
+                    throw new ArgumentException($"--bench= knows only '{AnimaNative.Bench.BenchBlocks.Name}' and '{AnimaNative.Bench.BenchMotion.Name}', got '{load}'");
                 bench = true;
-                benchBlocks = true;
+                benchBlocks |= load == AnimaNative.Bench.BenchBlocks.Name;
+                benchMotion |= load == AnimaNative.Bench.BenchMotion.Name;
             }
             else if (arg == "--bench-lights") { bench = true; benchLights = true; }
             else if (arg == "--bench-rain") { bench = true; benchRain = true; }
@@ -285,6 +288,7 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
             BenchLights = benchLights,
             BenchRain = benchRain,
             BenchBlocks = benchBlocks,
+            BenchMotion = benchMotion,
             GarmentPush = garmentPush,
             Offline = string.IsNullOrWhiteSpace(offline) ? null : offline,
             Vsync = vsync,

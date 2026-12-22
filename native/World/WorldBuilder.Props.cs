@@ -133,6 +133,7 @@ public sealed partial class WorldBuilder
             }
         }
         WorldProps?.TickGlow(dt, night, motion);
+        Flights?.Tick(dt, motion, night, camera?.GlobalPosition ?? focus);
         Viaducts?.Tick(dt, motion, night, focus, camera?.GlobalPosition ?? focus, avatar is not null && embodied);
         if (camera is not null) Mirrors?.Tick(camera);
         // Task 51 / E7-T6 §0.9: avatar proximity in ALL modes; light/camera focus never stands for the avatar.

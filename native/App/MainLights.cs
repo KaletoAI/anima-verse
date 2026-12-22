@@ -200,8 +200,14 @@ public partial class Main : Node3D
             rails.Indoor = insideLoc is not null;
             rails.SoundAllowed = () => _audio?.Prefs.AmbientOn ?? true;
         }
+        if (_builder.Flights is { } flights)
+        {
+            flights.Indoor = insideLoc is not null;
+            flights.SoundAllowed = () => _audio?.Prefs.AmbientOn ?? true;
+        }
+        double scenery = SceneryTime(delta);
         _builder.TickProps(delta, _camera, focus, _night, AvatarFigure()?.GlobalPosition, room,
-            _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "", insideLoc, SceneryTime(delta), Embodied);
+            _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "", insideLoc, scenery, Embodied);
         var target = Ambience.Target(_builder.AmbienceAt(_openView.OpenId, focus));
         PublishFocusRoom(focus);
         _ambience = Ambience.Step(_ambience, target, delta);
@@ -217,6 +223,7 @@ public partial class Main : Node3D
             var skyline = _backdrop is not null && IsInstanceValid(_backdrop) ? _backdrop.Skyline : null;
             _stage.SetSkyline(skyline, skyline is not null && _backdrop!.Visible);
             _stage.TrackSkyline(_camera.Target);
+            _stage.TickTraffic(scenery, !MotionProps.Still);
         }
         // Paket 4: the rain round the camera; inside a room of the open location it stops and the sound is muffled.
         if (_weather is not null && IsInstanceValid(_weather))

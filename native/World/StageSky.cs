@@ -95,7 +95,8 @@ void sky() {{
                         GlowColor = "sky_glow_color", GlowStrength = "sky_glow_strength",
                         SkylineOn = "sl_on", SkylineCenter = "sl_center", SkylineSeed = "sl_seed", SkylineMin = "sl_hmin",
                         SkylineMax = "sl_hmax", SkylineDensity = "sl_density", SkylineArcCount = "sl_arc_count", SkylineArcs = "sl_arcs",
-                        SkylinePalette = "sl_palette", SkylinePaletteCount = "sl_palette_count";
+                        SkylinePalette = "sl_palette", SkylinePaletteCount = "sl_palette_count",
+                        TrafficLanes = "sl_air_lanes", TrafficDensity = "sl_air_density", TrafficShift = "sl_air_shift", TrafficHeight = "sl_air_height";
 
     /// <summary>
     /// The sky under a world atmosphere or with a skyline (§ A17b rule 4, § A17c) — <see cref="Code"/> plus the world's
@@ -135,6 +136,11 @@ uniform vec2 {SkylineArcs}[{Skyline.MaxArcs}];
 // Linear colours (not source_color): the palette is handed over already linear.
 uniform vec3 {SkylinePalette}[{Skyline.MaxPalette}];
 uniform int {SkylinePaletteCount} = 0;
+// Paket 6: the far air traffic (Core/Sky/AirTraffic.cs); 0 lanes = none.
+uniform int {TrafficLanes} = 0;
+uniform float {TrafficDensity} = 0.4;
+uniform float {TrafficShift}[{AirTraffic.MaxLanes}];
+uniform float {TrafficHeight}[{AirTraffic.MaxLanes}];
 
 float av_hash(vec2 p) {{
 	p = fract(p * vec2(123.34, 456.21));
@@ -226,6 +232,40 @@ vec4 sl_ring(vec3 o, vec3 d, float radius, float cell_m, float ring, float haze,
 	return vec4(col, 1.0);
 }}
 
+// The lights of the flying cars on a view ray: a white lamp ahead, a red one behind, now and then one in a sign colour.
+vec3 sl_air(vec3 o, vec3 d) {{
+	vec2 oc = o.xz - {SkylineCenter};
+	float a2 = dot(d.xz, d.xz);
+	if (a2 < 1e-8) return vec3(0.0);
+	float b = dot(oc, d.xz);
+	float disc = b * b - a2 * (dot(oc, oc) - {CutShader.Number(AirTraffic.RadiusM * AirTraffic.RadiusM)});
+	if (disc < 0.0) return vec3(0.0);
+	vec3 p = o + d * ((-b + sqrt(disc)) / a2);
+	vec2 rel = p.xz - {SkylineCenter};
+	float ang = mod(degrees(atan(rel.x, rel.y)) + 360.0, 360.0);
+	float arc = sl_arc(ang);
+	if (arc <= 0.0) return vec3(0.0);
+	vec3 sum = vec3(0.0);
+	for (int k = 0; k < {AirTraffic.MaxLanes}; k++) {{
+		if (k >= {TrafficLanes}) break;
+		float dy = p.y - {TrafficHeight}[k];
+		if (abs(dy) > 5.0) continue;
+		float at = mod(ang / 360.0 * {AirTraffic.Cells}.0 - {TrafficShift}[k] + {AirTraffic.Cells}.0, {AirTraffic.Cells}.0);
+		float cell = floor(at);
+		vec3 key = vec3(cell, float(k) + 41.0, {SkylineSeed});
+		if (sl_hash(key) > {TrafficDensity}) continue;
+		float jit = sl_hash(key + vec3(3.0, 0.0, 5.0));
+		vec2 q = vec2((at - cell - 0.35 - 0.3 * jit) * {CutShader.Number(AirTraffic.CellM)}, dy - 3.0 * (jit - 0.5));
+		float way = k % 2 == 0 ? 1.0 : -1.0;
+		float head = exp(-dot(q - vec2(1.4 * way, 0.0), q - vec2(1.4 * way, 0.0)) / 0.5);
+		float tail = exp(-dot(q + vec2(1.4 * way, 0.0), q + vec2(1.4 * way, 0.0)) / 0.35);
+		vec3 lamp = vec3(1.0, 0.9, 0.72);
+		if ({SkylinePaletteCount} > 0 && jit < 0.2) lamp = {SkylinePalette}[clamp(int(jit * 5.0 * float({SkylinePaletteCount})), 0, {Skyline.MaxPalette - 1})];
+		sum += lamp * 2.6 * head + vec3(1.0, 0.06, 0.04) * 1.6 * tail;
+	}}
+	return sum * arc;
+}}
+
 void sky() {{
 	vec3 d = normalize(EYEDIR);
 	float up = max(d.y, 0.0);
@@ -258,6 +298,7 @@ void sky() {{
 			vec4 s = sl_ring(POSITION, d, {CutShader.Number(Skyline.FrontRadiusM)}, {CutShader.Number(Skyline.FrontCellM)}, 0.0, {CutShader.Number(Skyline.FrontHaze)}, {Horizon}, {Night});
 			if (s.a <= 0.0) s = sl_ring(POSITION, d, {CutShader.Number(Skyline.BackRadiusM)}, {CutShader.Number(Skyline.BackCellM)}, 1.0, {CutShader.Number(Skyline.BackHaze)}, {Horizon}, {Night});
 			if (s.a > 0.0) col = s.rgb;
+			if ({TrafficLanes} > 0) col += sl_air(POSITION, d) * {Night};
 		}}
 	}}
 	COLOR = col;

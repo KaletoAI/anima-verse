@@ -10,7 +10,7 @@ By hand:
     .25 * 75 + .75 * 100 = 93.75 on x and .25 * 25 = 6.25 on z. As a loop the way ends where it begins and has three corners.
     A leg of 20 m gives the curve 10 m.
 (c) y counts from the ground under each point: a plateau of 3 m under the second one lifts it from 10 to 13.
-(d) Searchlight at 16 m, sweep 8: range 2 * hypot(16, 8) = 35.78, intensity 1.5 * 16^2 = 384.
+(d) Searchlight at 16 m, sweep 8: range 2 * hypot(16, 8) = 35.78, intensity 8 * 16^2 = 2048.
 (e) Two drones need 2 * 2 * 1 m of round trip: 12 cars (12 * 9.6 = 115.2 m) do not fit on 100 m.
 (f) A screen of 3 x 1.7 m on a blimp: min(18 / 3, 6.5 / height) with the height the library gives.
 (g) World Dev, media off: add, change (points replace the orbit), refusals, listings, warnings, undo of a turn and of the run.
@@ -100,7 +100,7 @@ print("(c) (d) payload")
 check("nothing without one", scenery.flight_rows() == [])
 fid = scenery.save_scenery({"kind": "flight_path", "spec": ORBIT})["id"]
 row = scenery.flight_rows()[0]
-check("searchlight", row["searchlight"]["range_m"] == 35.78 and row["searchlight"]["intensity"] == 384 and row["count"] == 2 and "screen" not in row, row)
+check("searchlight", row["searchlight"]["range_m"] == 35.78 and row["searchlight"]["intensity"] == 2048 and row["count"] == 2 and "screen" not in row, row)
 hf.save_height_area({"polygon": [[90, -10], [110, -10], [110, 10], [90, 10]], "height_m": 3, "falloff_m": 1})
 cid = scenery.save_scenery({"kind": "flight_path", "spec": {**CARS, "points": CARS["points"][:2]}})["id"]
 line = next(r for r in scenery.flight_rows() if r["id"] == cid)["line"]

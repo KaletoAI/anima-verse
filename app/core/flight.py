@@ -34,8 +34,8 @@ SEARCH: Dict[str, Tuple[float, float, float]] = {"sweep_m": (0.0, 40.0, 8.0), "p
                                                  "cone_deg": (8.0, 40.0, 18.0), "brightness": (0.2, 3.0, 1.0)}
 SEARCH_COLOR = "#e8f2ff"
 #: What a searchlight of brightness 1 leaves on the ground (intensity / distance²), and its highest intensity.
-SEARCH_LUX = 1.5
-SEARCH_MAX = 4000.0
+SEARCH_LUX = 8.0
+SEARCH_MAX = 20000.0
 #: The largest picture on a blimp's flank (width, height).
 SCREEN_FIT_M = (18.0, 6.5)
 
@@ -218,7 +218,7 @@ def screen_row(ident: str, prop_id: str) -> Optional[Dict[str, Any]]:
     width, height = float(dims.get("width_m") or 1), float(dims.get("height_m") or 1)
     return {"id": f"{ident}:screen", "prop_id": prop_id, "name": facts["name"], "x": 0.0, "z": 0.0, "yaw_deg": 0.0, "offset_y": 0.0,
             "max_m": facts["max_list"][0], "measure": "xyz", "fix_euler": {a: float(facts["rotations"][0].get(a) or 0) for a in "xyz"},
-            "variants": facts["variant_maps"][0], "motion": motion, "height_m": height,
+            "variants": facts["variant_maps"][0], "motion": motion, "width_m": width, "height_m": height,
             "scale": round(min(SCREEN_FIT_M[0] / width, SCREEN_FIT_M[1] / height), 4)}
 
 

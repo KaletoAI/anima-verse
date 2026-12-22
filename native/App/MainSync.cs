@@ -201,6 +201,7 @@ public partial class Main : Node3D
             _figures.ApplyPolled(map, p.RequestStartedS);
             _builder?.WorldProps?.SyncWorldMap(map);
             _builder?.Viaducts?.SyncWorldMap(map);
+            _builder?.Flights?.SyncWorldMap(map);
             _scatter?.SyncWorldMap(map); // Task 39 D4/D5: every accepted poll, including view switches.
             var clock = ConnectionState.ClockOf(map);
             if (_conn.Ok(clock))
@@ -306,6 +307,7 @@ public partial class Main : Node3D
             _figures.ApplyPolled(map, started);
             _builder?.WorldProps?.SyncWorldMap(map);
             _builder?.Viaducts?.SyncWorldMap(map);
+            _builder?.Flights?.SyncWorldMap(map);
             _scatter?.SyncWorldMap(map); // Task 39 D4/D5: every accepted poll, including view switches.
             // main.ts syncs the ground right here with the switched view's frame (no three-second gap).
             _ = _streamer?.Sync(map);

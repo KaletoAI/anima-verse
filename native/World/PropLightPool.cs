@@ -200,6 +200,13 @@ public sealed partial class PropLightPool : Node3D
         foreach (var (id, delta) in lamps) MoveOne(id, pos + delta);
     }
 
+    /// <summary>Paket 6: the spot's direction (unit) and its height over the ground now.</summary>
+    public void Aim(string handle, Vector3 dir, double dropM)
+    {
+        if (!_handles.TryGetValue(handle, out var lamps)) return;
+        foreach (var (id, _) in lamps) State.Aim(id, new CoreVec3(dir.X, dir.Y, dir.Z), dropM);
+    }
+
     private void MoveOne(string id, Vector3 pos)
     {
         State.Move(id, new CoreVec3(pos.X, pos.Y, pos.Z));

@@ -405,6 +405,12 @@ public sealed class LightPoolState
         if (_sources.TryGetValue(id, out var s)) s.View = s.View with { Pos = pos };
     }
 
+    /// <summary>Paket 6: a spot shines another way (unit direction) from another height over the ground.</summary>
+    public void Aim(string id, Vec3 dir, double dropM)
+    {
+        if (_sources.TryGetValue(id, out var s)) s.View = s.View with { Dir = dir, DropM = Math.Max(0.3, dropM) };
+    }
+
     public Vec3? PositionOf(string id) => _sources.TryGetValue(id, out var s) ? s.View.Pos : null;
 
     public ScenePropLight? LightOf(string id) => _sources.TryGetValue(id, out var s) ? s.Light : null;

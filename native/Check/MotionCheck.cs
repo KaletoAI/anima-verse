@@ -158,7 +158,7 @@ public static class MotionCheck
 
             string seen = "no renderer, V8 left out";
             if (DisplayServer.GetName() != "headless") seen = await Pictures(root, templates, Block);
-            return $"motion V1..V7 ok ({seen}); {await SmallMotionCheck.RunAsync(host, dir)}; {await ViaductCheck.RunAsync(host)}";
+            return $"motion V1..V7 ok ({seen}); {await SmallMotionCheck.RunAsync(host, dir)}; {await ViaductCheck.RunAsync(host)}; {await FlightCheck.RunAsync(host)}";
         }
         finally
         {

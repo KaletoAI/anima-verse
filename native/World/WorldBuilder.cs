@@ -1191,6 +1191,9 @@ public sealed partial class WorldBuilder
         Viaducts = new ViaductLayer(height, PropLights);
         root.AddChild(Viaducts);
         Viaducts.SyncWorldMap(map);
+        Flights = new FlightLayer(height, PropLights, _models);
+        root.AddChild(Flights);
+        Flights.SyncWorldMap(map);
         WorldProps.WaterChanged += SyncWorldPropWater;
         WorldProps.SyncWorldMap(map);
         await WorldProps.TickAsync(camera);
@@ -1204,6 +1207,9 @@ public sealed partial class WorldBuilder
 
     /// <summary>Paket 6 stage 4: the elevated railways and their trains.</summary>
     public ViaductLayer? Viaducts { get; private set; }
+
+    /// <summary>Paket 6 stage 5: drones, flying cars, blimps.</summary>
+    public FlightLayer? Flights { get; private set; }
 
     /// <summary><c>worldPropSceneSpec</c>: role prop, measure fixed to xyz, max_m || 1, anchor (x, z) in world metres.</summary>
     public static SceneModelSpec WorldPropSpec(JsonElement wp, double x, double z, double bottom)
