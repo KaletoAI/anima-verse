@@ -261,11 +261,19 @@ internal sealed class WetMeshes
             Write(copy.Material, copy.Dry, level);
             _copies[key] = copy;
         }
+        else CarryLight(s.Seen!, copy.Material);
         copy.Wearers++;
         Leave(s);
         s.Copy = copy;
         s.Seen = copy.Material;
         s.Mesh.SetSurfaceOverrideMaterial(s.Index, copy.Material);
+    }
+
+    /// <summary>The lit windows' brightness from one material of a surface to its next: the binder writes a night once, to what
+    /// is worn at that moment (<see cref="WindowGlowBinder.SetNight"/>).</summary>
+    private static void CarryLight(Material from, Material to)
+    {
+        if (from is BaseMaterial3D a && to is BaseMaterial3D b) b.EmissionEnergyMultiplier = a.EmissionEnergyMultiplier;
     }
 
     private void Leave(Surface s)
@@ -280,7 +288,9 @@ internal sealed class WetMeshes
         if (s.Own is { } own) WeatherLayer.Wet(own, s.Dry, 0);
         if (putBack && s.Copy is { } copy && Alive(s) && ReferenceEquals(s.Mesh.GetSurfaceOverrideMaterial(s.Index), copy.Material))
         {
-            if (s.Before is BaseMaterial3D before && copy.Material is BaseMaterial3D worn) before.EmissionEnergyMultiplier = worn.EmissionEnergyMultiplier;
+            // Only by who still stands: nobody has turned the windows of a removed building with the night since, and its
+            // successor may already wear the shared material.
+            if (s.Mesh.IsInsideTree() && s.Before is BaseMaterial3D before) CarryLight(copy.Material, before);
             s.Mesh.SetSurfaceOverrideMaterial(s.Index, s.Before);
         }
         Leave(s);

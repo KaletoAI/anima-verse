@@ -398,7 +398,91 @@ public static class WeatherCheck
         var drift = layer.DriftAt(Shares(0.5));
         Expect("W12 the drops' drift", Math.Abs(drift.X - 0.5) < 1e-9 && Math.Abs(drift.Z) < 1e-9, $"{drift}");
         Expect("W12 no zones, no weather: the calm toward −Z as ever", Layer().AirAt(null) == (Vector3.Forward, SmallMotion.CalmWind, 0), "");
-        return $"zones: map 260 × 260, {fills} fills over a 10 s ramp, {CheckMeshes(root)}";
+        return $"zones: map 260 × 260, {fills} fills over a 10 s ramp, {CheckMeshes(root)}{CheckLitWindows(root)}";
+    }
+
+    /// <summary>W13: lit windows on wet buildings. A binder writes a night only once, and to what is worn: whoever changes a
+    /// surface's clothes must hand the brightness on. Strength 2, so night 1 is 2 and night 0.05 is 0.1.</summary>
+    private static string CheckLitWindows(Node3D root)
+    {
+        var layer = new WeatherLayer();
+        root.AddChild(layer);
+        layer.Take(null, ZoneList(0.5, 1));
+        layer.Tick(0.016, new WeatherFrame(new Vector3(0, 10, 20), new Vector3(-500, 0, 0), false, null, null)
+        { Shares = new (string, double, AtmosphereZone?)[] { ("", 1, null) } });
+        var wet = layer.ByPlace;
+        var glow = new WindowGlowSpec(0.4, new[] { "#ffd59e" }, 2, 4242, true);
+        var glass = new StandardMaterial3D { AlbedoColor = new Color(0.6f, 0.5f, 0.4f), Roughness = 0.9f, ResourceName = "glass" };
+        var lit = new Dictionary<string, StandardMaterial3D>();
+        (MeshInstance3D Mesh, WindowGlowBinder Glow) Mount(double x, double night, bool shared)
+        {
+            var mi = Box(root, new Vector3(2, 2, 2), new Vector3((float)x, 0, 50), 0, glass);
+            var binder = WindowGlowBinder.Apply((Node3D)mi.GetParent(), glow, shared ? lit : null)!;
+            binder.SetNight(night);
+            return (mi, binder);
+        }
+        // As a tier swap does it: out of the tree at once, freed at the frame's end, and its binder forgotten.
+        void Unmount(MeshInstance3D mi)
+        {
+            var node = mi.GetParent();
+            root.RemoveChild(node);
+            node.QueueFree();
+        }
+        void Stand(params MeshInstance3D[] list) => wet.Sync(list.Select(m => ((Node3D)m.GetParent(), WeatherMath.HullK)).ToList());
+        float Shine(MeshInstance3D mi) => mi.GetActiveMaterial(0) switch
+        {
+            StandardMaterial3D std => std.EmissionEnergyMultiplier,
+            ShaderMaterial sm => sm.GetShaderParameter("emission_energy").AsSingle(),
+            _ => -1,
+        };
+        bool Is(MeshInstance3D mi, double energy) => Math.Abs(Shine(mi) - energy) < 1e-5;
+
+        // ---- W13 a building goes, its successor stands before the walk notices ----
+        var first = Mount(50, 1, true);
+        Stand(first.Mesh);
+        wet.VisitAll(layer.Clock);
+        Expect("W13 (a lit window on a wet building at night)", Is(first.Mesh, 2) && !ReferenceEquals(first.Mesh.GetActiveMaterial(0), lit.Values.Single()), $"{Shine(first.Mesh)}");
+        Unmount(first.Mesh);
+        var second = Mount(50, 0.05, true);
+        Stand(second.Mesh);
+        wet.VisitAll(layer.Clock);
+        second.Glow.SetNight(0.05);
+        Expect("W13 a building that is gone does not light its successor", Is(second.Mesh, 0.1), $"{Shine(second.Mesh)}");
+
+        // ---- W13 the copy of a building that is gone, joined by another one ----
+        var third = Mount(-200, 0.05, true);
+        Stand(second.Mesh, third.Mesh);
+        wet.VisitAll(layer.Clock);
+        Unmount(second.Mesh);
+        third.Glow.SetNight(1);
+        ((Node3D)third.Mesh.GetParent()).Position = new Vector3(50, 0, 50);
+        wet.VisitAll(layer.Clock);
+        third.Glow.SetNight(1);
+        Expect("W13 a copy nobody turned with the night takes the brightness of who puts it on", Is(third.Mesh, 2), $"{Shine(third.Mesh)}");
+
+        // ---- W13 a hull's own windows and cut twins ----
+        // Written in place, so the binder reaches them whatever the wetness does. The twins are made as a mount makes them.
+        var hull = Mount(50, 1, false);
+        var cutOwn = Mount(50, 1, false);
+        var cutShared = Mount(50, 1, true);
+        foreach (var (mesh, _) in new[] { cutOwn, cutShared })
+            mesh.SetSurfaceOverrideMaterial(0, CutMaterials.Convert(mesh.GetActiveMaterial(0), CutShader.Pack(null, null, 0, null)));
+        var all = new[] { hull, cutOwn, cutShared, third };
+        Stand(all.Select(b => b.Mesh).ToArray());
+        wet.VisitAll(layer.Clock);
+        foreach (double night in new[] { 0.05, 1, 0 })
+        {
+            foreach (var (mesh, binder) in all)
+            {
+                binder.SetNight(night);
+                var node = (Node3D)mesh.GetParent();
+                node.Position = new Vector3(node.Position.X > 0 ? -200 : 50, 0, 50);
+            }
+            wet.VisitAll(layer.Clock);
+            foreach (var (_, binder) in all) binder.SetNight(night);
+            Expect($"W13 night {night}: own window, both cut twins and the shared glass, wet and dry in turn", all.All(b => Is(b.Mesh, 2 * night)), string.Join(" ", all.Select(b => Shine(b.Mesh))));
+        }
+        return "";
     }
 
     /// <summary>W13: buildings and props wet by their place. The zone is wet over (0, 0)…(100, 100) and dry 80 m beside it.</summary>
