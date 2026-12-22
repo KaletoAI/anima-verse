@@ -25,6 +25,7 @@ const GENERATOR_TAB_LABEL: Record<PropVariantGenerator, string> = {
   sign: 'Sign',
   screen: 'Screen',
   hologram: 'Hologram',
+  effect: 'Steam / hanging string',
 }
 
 /** Layout owns no second form or viewer: every area consumes this workspace. */

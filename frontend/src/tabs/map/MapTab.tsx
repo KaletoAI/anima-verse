@@ -8,6 +8,7 @@ import {
 } from '../world/boundaryApi'
 import { renderTopDownSnapshot } from '../world/topDownSnapshot'
 import type { Map3D, ScenePayload, SceneProblem } from '../world/worldTypes'
+import { SmallMotionForm } from '../props/SmallMotionForm'
 import { MapCanvas } from './MapCanvas'
 import {
   FIT_FALLBACK_PX_PER_M, PROP_YAW_STEP_DEG, areaInRect, decorateStroke,
@@ -1805,6 +1806,7 @@ export function MapTab() {
       // The library decides until somebody overrides it in the chip.
       blocks: null,
       shelter: null,
+      motion: null,
       // What the SERVER would have answered about the prop behind it — the
       // chip reads these, and a placement that is still only in the draft
       // would otherwise read as "missing" until the next Save.
@@ -3497,6 +3499,14 @@ export function MapTab() {
                   <option value="no">{t('no shelter')}</option>
                 </select>
               </div>
+              {/* MOTION (Paket 6): this one's own fan, swing, steam or blinking. */}
+              {!selectedWp.building_info && <SmallMotionForm propId={selectedWp.prop_id}
+                value={selectedWp.motion && selectedWp.motion.kind !== 'none' ? selectedWp.motion : null}
+                chosen={selectedWp.motion ? 'none' : ''}
+                rest={[{ id: '', label: t('library ({v})').replace('{v}', selectedWp.prop_motion_text || t('stands still')) },
+                  { id: 'none', label: t('Stands still') }]}
+                onChange={(motion) => { commitWorldProp(selectedWp.id, { motion }) }}
+                onRest={(id) => { commitWorldProp(selectedWp.id, { motion: id === 'none' ? { kind: 'none' } : null }) }} />}
               <div className="ga-map-chip-actions">
                 {/* ONE click, no confirmation — a draft change like every
                     other, undone by Discard in the toolbar. */}

@@ -4,12 +4,15 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { ImagePicker } from './ImagePicker'
 import { fileOf, locUrl } from './imagePicker'
-import type { HologramSpec, ScreenFrame, ScreenSpec } from './propTypes'
+import type { EffectSpec, HologramSpec, ScreenFrame, ScreenSpec } from './propTypes'
 
 interface MotionStatus {
   screen: ScreenSpec
   hologram: HologramSpec
-  built: '' | 'screen' | 'hologram'
+  effect: EffectSpec
+  effects: string[]
+  amounts: string[]
+  built: '' | 'screen' | 'hologram' | 'effect'
   /** Prompts whose picture is not made yet. */
   waiting: number
   generating: boolean
@@ -21,7 +24,8 @@ interface MotionStatus {
   dirs: string[]
   mounts: string[]
   hologram_modes: string[]
-  limits: Record<'size_m' | 'interval_s' | 'speed_mps' | 'period_s', [number, number]>
+  limits: Record<'size_m' | 'interval_s' | 'speed_mps' | 'period_s' | 'length_m' | 'sag_m' | 'steam_size_m' | 'steam_height_m'
+    | 'amplitude_deg' | 'sway_period_s', [number, number]>
     & { frames: number; ticker_text: number; prompt: number }
 }
 
@@ -31,7 +35,20 @@ const NAMES: Record<string, string> = {
   left: 'Left', right: 'Right', up: 'Up', down: 'Down', wall: 'Wall', floor: 'Floor', roof: 'Roof',
   tube: 'Neon tube', block: 'Block letters', turn: 'Turning', bob: 'Floating', still: 'Still',
   glyph: 'Symbol', text: 'Text', prop_id: 'Library prop', board: 'Text and symbols', image: 'Gallery picture', prompt: 'Generated picture',
+  steam: 'Steam', cable: 'Cable', lanterns: 'Lanterns', bunting: 'Bunting', laundry: 'Laundry',
+  light: 'Little', medium: 'Medium', heavy: 'Much',
 }
+
+/** What another effect starts with; the server fills in the rest. */
+const NEW_EFFECT: Record<string, EffectSpec> = {
+  steam: { effect: 'steam', size_m: 0.5, height_m: 2, amount: 'medium', color: '#cfd6da' },
+  cable: { effect: 'cable', length_m: 6, sag_m: 0.4, amplitude_deg: 6, period_s: 3 },
+  lanterns: { effect: 'lanterns', length_m: 6, sag_m: 0.4, colors: ['#ff4a2a'], amplitude_deg: 6, period_s: 3 },
+  bunting: { effect: 'bunting', length_m: 6, sag_m: 0.4, colors: ['#d23b3b', '#e8c33a', '#2f7fd0'], amplitude_deg: 6, period_s: 3 },
+  laundry: { effect: 'laundry', length_m: 6, sag_m: 0.4, colors: ['#d8d4cc', '#5b6f8a', '#9a4a46'], amplitude_deg: 6, period_s: 3 },
+}
+const TITLES = { screen: 'Screen', hologram: 'Hologram', effect: 'Steam / hanging string' }
+const BUILD = { screen: 'Build the screen', hologram: 'Build the hologram', effect: 'Build the effect' }
 
 type FrameKind = 'board' | 'image' | 'prompt'
 const kindOf = (f: ScreenFrame): FrameKind => (f.image ? 'image' : f.prompt !== undefined ? 'prompt' : 'board')
@@ -44,9 +61,9 @@ const NEW_FRAME: Record<FrameKind, ScreenFrame> = {
 /** The location id of a gallery URL the picker answered. */
 const placeOf = (url: string) => decodeURIComponent(/^\/world\/locations\/([^/]+)\/gallery\//.exec(url)?.[1] ?? '')
 
-/** A screen or hologram: the server builds the model at once; only pictures from a prompt need an image backend. */
+/** A screen, hologram or effect: the server builds the model at once; only pictures from a prompt need an image backend. */
 export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerating, onBuilt }: {
-  kind: 'screen' | 'hologram'
+  kind: 'screen' | 'hologram' | 'effect'
   base: string
   reloadKey: number
   prepareBase: (label: string) => Promise<string | null>
@@ -57,6 +74,7 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
   const [status, setStatus] = useState<MotionStatus | null>(null)
   const [screen, setScreen] = useState<ScreenSpec | null>(null)
   const [holo, setHolo] = useState<HologramSpec | null>(null)
+  const [effect, setEffect] = useState<EffectSpec | null>(null)
   const [props, setProps] = useState<Array<{ id: string; name?: string }>>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -69,7 +87,7 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
       if (cancelled) return
       setStatus(data)
       // A finished picture reloads the panel; what is being edited stays.
-      if (!touched.current) { setScreen(data.screen); setHolo(data.hologram) }
+      if (!touched.current) { setScreen(data.screen); setHolo(data.hologram); setEffect(data.effect) }
     }).catch((e: Error) => { if (!cancelled) setError(e.message) })
     return () => { cancelled = true; alive.current = false }
   }, [base, reloadKey])
@@ -83,8 +101,8 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
     return () => { cancelled = true }
   }, [wantsProps])
 
-  const title = t(kind === 'screen' ? 'Screen' : 'Hologram')
-  if (!status || !screen || !holo) return <section>
+  const title = t(TITLES[kind])
+  if (!status || !screen || !holo || !effect) return <section>
     <div className="ga-form-section-label">{title}</div>
     {error && <p role="alert">{error}</p>}
   </section>
@@ -92,6 +110,7 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
   const built = status.built === kind
   const patchScreen = (values: Partial<ScreenSpec>) => { touched.current = true; setScreen({ ...screen, ...values }) }
   const patchHolo = (values: Partial<HologramSpec>) => { touched.current = true; setHolo({ ...holo, ...values }) }
+  const patchEffect = (values: Partial<EffectSpec>) => { touched.current = true; setEffect({ ...effect, ...values }) }
   const patchFrame = (i: number, values: ScreenFrame) =>
     patchScreen({ frames: screen.frames.map((f, k) => (k === i ? { ...f, ...values } : f)) })
   const setFrame = (i: number, frame: ScreenFrame) => patchScreen({ frames: screen.frames.map((f, k) => (k === i ? frame : f)) })
@@ -113,12 +132,14 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
     finally { if (alive.current) setBusy(false) }
   }
   const build = () => run(async () => {
-    const target = await prepareBase(t(kind === 'screen' ? 'Build the screen' : 'Build the hologram'))
+    const target = await prepareBase(t(BUILD[kind]))
     if (!target || !alive.current) return
-    const saved = await apiPut<ScreenSpec | HologramSpec>(`${target}/motion`, { kind, spec: kind === 'screen' ? screen : holo })
+    const saved = await apiPut<ScreenSpec | HologramSpec | EffectSpec>(`${target}/motion`,
+      { kind, spec: { screen, hologram: holo, effect }[kind] })
     touched.current = false
     if (alive.current) {
       if (kind === 'screen') setScreen(saved as ScreenSpec)
+      else if (kind === 'effect') setEffect(saved as EffectSpec)
       else setHolo(saved as HologramSpec)
       setStatus(await apiGet<MotionStatus>(`${target}/motion`))
     }
@@ -162,7 +183,7 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
           onClick={() => moveFrame(i, 1)}>↓</button>{' '}
         <button type="button" className="ga-btn ga-btn-xs" disabled={screen.frames.length === 1}
           onClick={() => patchScreen({ frames: screen.frames.filter((_, k) => k !== i) })}>{t('Remove')}</button></legend>
-      <div className="ga-form-row">
+      <div className="prop-overview-short-fields">
         {choice('Shows', what, ['board', 'image', 'prompt'], v => setFrame(i, NEW_FRAME[v as FrameKind]))}
         {what === 'board' && <>
           {choice('Lettering', f.style ?? 'tube', status.styles, v => patchFrame(i, { style: v }))}
@@ -195,25 +216,25 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
     {error && <p role="alert">{error}</p>}
     <fieldset disabled={busy || status.generating} className="ga-fieldset">
       {kind === 'screen' ? <>
-        <div className="ga-form-row">
+        <div className="prop-overview-short-fields">
           {size(screen.size_m, v => patchScreen({ size_m: v }))}
           {choice('Mounting', screen.mount, status.mounts, v => patchScreen({ mount: v }))}
           {colour('Case colour', screen.back_color, v => patchScreen({ back_color: v }))}
         </div>
-        <div className="ga-form-row">
+        <div className="prop-overview-short-fields">
           {choice('Playback', screen.mode, status.screen_modes, setMode)}
           {number('Seconds per picture', screen.interval_s, status.limits.interval_s, 0.5, v => patchScreen({ interval_s: v }))}
           {choice('Picture change', screen.transition, status.transitions, v => patchScreen({ transition: v }))}
           {choice('Glitches', screen.glitch, status.glitches, v => patchScreen({ glitch: v }))}
         </div>
-        {screen.scroll && <div className="ga-form-row">
+        {screen.scroll && <div className="prop-overview-short-fields">
           {choice('Direction', screen.scroll.dir, status.dirs, v => patchScreen({ scroll: { ...screen.scroll!, dir: v } }))}
           {number('Speed (m/s)', screen.scroll.speed_mps, status.limits.speed_mps, 0.05, v => patchScreen({ scroll: { ...screen.scroll!, speed_mps: v } }))}
         </div>}
         {screen.ticker && <>
           <Field label={t('Ticker text')}><input className="ga-input" aria-label={t('Ticker text')} maxLength={status.limits.ticker_text} value={screen.ticker.text}
             onChange={e => patchScreen({ ticker: { ...screen.ticker!, text: e.target.value } })} /></Field>
-          <div className="ga-form-row">
+          <div className="prop-overview-short-fields">
             {number('Speed (m/s)', screen.ticker.speed_mps, status.limits.speed_mps, 0.05, v => patchScreen({ ticker: { ...screen.ticker!, speed_mps: v } }))}
             {colour('Letter colour', screen.ticker.color, v => patchScreen({ ticker: { ...screen.ticker!, color: v } }))}
             {colour('Background', screen.ticker.back_color, v => patchScreen({ ticker: { ...screen.ticker!, back_color: v } }))}
@@ -222,8 +243,32 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
         {screen.frames.map(frame)}
         <button type="button" className="ga-btn ga-btn-sm" disabled={screen.frames.length >= status.limits.frames}
           onClick={() => patchScreen({ frames: [...screen.frames, NEW_FRAME.board] })}>{t('Add picture')}</button>
+      </> : kind === 'effect' ? <>
+        <div className="prop-overview-short-fields">
+          {choice('What it is', effect.effect, status.effects, v => { touched.current = true; setEffect(NEW_EFFECT[v] ?? { effect: v }) })}
+          {effect.effect === 'steam' ? <>
+            {choice('Amount', effect.amount ?? 'medium', status.amounts, v => patchEffect({ amount: v }))}
+            {number('Width (m)', effect.size_m ?? 0.5, status.limits.steam_size_m, 0.1, v => patchEffect({ size_m: v }))}
+            {number('Height (m)', effect.height_m ?? 2, status.limits.steam_height_m, 0.1, v => patchEffect({ height_m: v }))}
+            {colour('Colour', effect.color ?? '#cfd6da', v => patchEffect({ color: v }))}
+          </> : <>
+            {number('Length (m)', effect.length_m ?? 6, status.limits.length_m, 0.1, v => patchEffect({ length_m: v }))}
+            {number('Sag (m)', effect.sag_m ?? 0.4, status.limits.sag_m, 0.05, v => patchEffect({ sag_m: v }))}
+            {number('Swing (°)', effect.amplitude_deg ?? 6, status.limits.amplitude_deg, 0.5, v => patchEffect({ amplitude_deg: v }))}
+            {number('Seconds per swing', effect.period_s ?? 3, status.limits.sway_period_s, 0.1, v => patchEffect({ period_s: v }))}
+          </>}
+        </div>
+        {effect.colors && <div className="ga-form-row">
+          {effect.colors.map((c, i) => <span key={i}>{colour(`${t('Colour')} ${i + 1}`, c,
+            v => patchEffect({ colors: effect.colors!.map((old, k) => (k === i ? v : old)) }))}</span>)}
+          <button type="button" className="ga-btn ga-btn-sm" disabled={effect.colors.length >= 6}
+            onClick={() => patchEffect({ colors: [...effect.colors!, effect.colors![effect.colors!.length - 1]] })}>{t('Add colour')}</button>
+          <button type="button" className="ga-btn ga-btn-sm" disabled={effect.colors.length < 2}
+            onClick={() => patchEffect({ colors: effect.colors!.slice(0, -1) })}>{t('Remove colour')}</button>
+        </div>}
+        {effect.effect !== 'steam' && <p className="ga-hint">{t('It hangs from its upper edge, along the left–right axis. Lift the placement so that the edge meets the hooks.')}</p>}
       </> : <>
-        <div className="ga-form-row">
+        <div className="prop-overview-short-fields">
           {choice('Shows', Object.keys(holo.source)[0], ['glyph', 'text', 'prop_id'],
             v => patchHolo({ source: { [v]: v === 'glyph' ? 'bowl' : v === 'text' ? 'OPEN' : '' } }))}
           {size(holo.size_m, v => patchHolo({ size_m: v }))}
@@ -237,7 +282,7 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
             {!props.some(p => p.id === holo.source.prop_id) && <option value={holo.source.prop_id}>{holo.source.prop_id || '—'}</option>}
             {props.map(p => <option key={p.id} value={p.id}>{p.name || p.id}</option>)}
           </select></Field>}
-        <div className="ga-form-row">
+        <div className="prop-overview-short-fields">
           {choice('How it moves', holo.mode, status.hologram_modes, v => patchHolo({ mode: v }))}
           {holo.mode !== 'still' && number('Seconds per round', holo.period_s, status.limits.period_s, 0.5, v => patchHolo({ period_s: v }))}
           {flag('Collapses now and then', holo.flicker, v => patchHolo({ flicker: v }))}

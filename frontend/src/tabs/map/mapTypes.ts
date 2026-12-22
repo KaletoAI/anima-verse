@@ -16,6 +16,7 @@
 import type { ScatterPropBox } from '@anima/scene-render'
 
 import type { MapBounds, StrokeStyle } from './mapMath'
+import type { SmallMotion } from '../props/propTypes'
 import type { Map3D, NpcSlot, RoomLayout } from '../world/worldTypes'
 
 export type { Map3D }
@@ -1276,6 +1277,9 @@ export interface WorldProp {
    *  the prop library's `shelter` (`prop_shelter`), true / false = an override. */
   shelter?: boolean | null
   prop_shelter?: boolean
+  /** Paket 6: this placement's own small motion; `null` = its prop's (`prop_motion_text`), kind `none` = it stands still. */
+  motion?: SmallMotion | null
+  prop_motion_text?: string
   missing?: boolean
   /** Paket 5: this placement is a backdrop building or a stack (`BuildingDialog`). */
   building_info?: { kind: 'hull' | 'stack'; state: 'rough' | 'full'; text: string; outline: [number, number][] }

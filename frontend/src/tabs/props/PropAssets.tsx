@@ -92,7 +92,7 @@ export function PropAssets({ workspace }: { workspace: PropWorkspace }) {
         onBuilt={async () => { showStoredFile(''); await meshesChanged() }}
       />
     )}
-    {(generator === 'screen' || generator === 'hologram') && (
+    {(generator === 'screen' || generator === 'hologram' || generator === 'effect') && (
       <MotionBuildPanel
         key={`${generator}:${prop.id}:${shownVariant?.uid || ''}:${variant}`}
         kind={generator}

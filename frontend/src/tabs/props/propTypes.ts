@@ -209,6 +209,29 @@ export interface PropFull {
   /** Paket 4: does every placement of this prop keep the rain off what lies
    *  under it (awning, canopy, bridge)? A world placement may override it. */
   shelter?: boolean
+  /** Paket 6: how every placement of this prop moves; absent = it stands still. */
+  prop_motion?: SmallMotion | null
+}
+
+/** A small motion (Paket 6, `app/core/small_motion.py` — the server checks every value): the keys of its `kind` only. */
+export interface SmallMotion {
+  kind: 'spin' | 'sway' | 'steam' | 'blink' | 'none'
+  axis?: string
+  rpm?: number
+  reverse?: boolean
+  pivot?: string
+  amplitude_deg?: number
+  period_s?: number
+  at?: [number, number, number]
+  size_m?: number
+  height_m?: number
+  amount?: string
+  color?: string
+  pattern?: string
+  on_share?: number
+  phase?: number
+  seconds?: number[]
+  parts?: string[]
 }
 
 /** Optional sub-rectangle of a prop's footprint in prop-local metres. */
@@ -349,7 +372,7 @@ export interface PropSourceImage {
 }
 
 /** How a prop variant's 3D model is authored / generated. */
-export type PropVariantGenerator = 'img2mesh' | 'blender' | 'tree' | 'fence' | 'plant' | 'rock' | 'sign' | 'screen' | 'hologram'
+export type PropVariantGenerator = 'img2mesh' | 'blender' | 'tree' | 'fence' | 'plant' | 'rock' | 'sign' | 'screen' | 'hologram' | 'effect'
 
 /** One picture of a screen: a drawn board, a gallery picture of a place or a prompt. `stored` is the server's copy. */
 export interface ScreenFrame {
@@ -390,6 +413,21 @@ export interface HologramSpec {
   light?: Record<string, unknown> | null
 }
 
+/** An effect's spec: steam, or a string that hangs in the wind — only the keys of its `effect`. */
+export interface EffectSpec {
+  effect: string
+  size_m?: number
+  height_m?: number
+  amount?: string
+  color?: string
+  length_m?: number
+  sag_m?: number
+  colors?: string[]
+  amplitude_deg?: number
+  period_s?: number
+  light?: Record<string, unknown> | null
+}
+
 /** A neon sign's spec (Paket 5, `app/core/sign_props.py` — the server checks every value). */
 export interface SignSpec {
   text: string
@@ -417,6 +455,7 @@ export const PROP_VARIANT_GENERATORS: readonly { id: PropVariantGenerator; label
   { id: 'sign', label: 'Neon sign' },
   { id: 'screen', label: 'Screen' },
   { id: 'hologram', label: 'Hologram' },
+  { id: 'effect', label: 'Steam / hanging string' },
 ]
 
 export interface PropVariant {
@@ -488,7 +527,7 @@ export interface PropVariant {
   stale?: boolean
   /** Whether THIS variant's mesh has a walkable surface baked. */
   surface_status?: SurfaceStatus
-  /** Authoring / generation method of this variant (`img2mesh`, `blender`, `tree`, `fence`, `plant`, `rock`, `sign`, `screen`, `hologram`). */
+  /** Authoring / generation method of this variant (`img2mesh`, `blender`, `tree`, `fence`, `plant`, `rock`, `sign`, `screen`, `hologram`, `effect`). */
   generator?: PropVariantGenerator
   /** What this version should COST in triangles (v2 E5): the full mesh's
    *  budget. `null` = no statement — the strip shows the picked backend's own

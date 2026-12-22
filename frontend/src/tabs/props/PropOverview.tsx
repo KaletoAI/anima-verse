@@ -1,7 +1,8 @@
 import { useRef } from 'react'
 import { Field } from '@anima/player-ui'
 import { PropVariantStrip } from './PropVariantStrip'
-import { CATEGORY_DATALIST_ID, MOUNT_KINDS, type PropSurface, type PropSurfaceRect } from './propTypes'
+import { SmallMotionForm } from './SmallMotionForm'
+import { CATEGORY_DATALIST_ID, MOUNT_KINDS, type PropSurface, type PropSurfaceRect, type SmallMotion } from './propTypes'
 import { draftValue, GENERAL_TARGET } from './pendingFields'
 import type { PropWorkspace } from './usePropWorkspace'
 
@@ -75,6 +76,9 @@ export function PropOverview({ workspace }: { workspace: PropWorkspace }) {
   // The blocking footprint of the SHOWN variant — the server's formula
   // (`walk_blockers`: half = mesh / 2 + pad, per side).
   const blocksNow = draftValue<boolean>(buf, GENERAL_TARGET, 'blocks', !!prop.blocks)
+  const motionNow = draftValue<SmallMotion | null>(buf, GENERAL_TARGET, 'prop_motion', prop.prop_motion ?? null)
+  // A screen, hologram or effect moves by its own spec (Assets).
+  const builtMotion = !!prop.tags?.includes('motion')
   const shelterNow = draftValue<boolean>(buf, GENERAL_TARGET, 'shelter', !!prop.shelter)
   const padNow = draftValue<number>(buf, GENERAL_TARGET, 'block_pad_m', prop.block_pad_m ?? 0)
   const meshW = shownDims.width_m || prop.width_m || 0
@@ -158,6 +162,13 @@ export function PropOverview({ workspace }: { workspace: PropWorkspace }) {
         {t('Rain shelter')}
       </label>
     </section>
+    {/* MOTION (Paket 6): a fan, a lamp in the wind, a steaming stall, a warning light — for every placement. */}
+    {!builtMotion && <section className="prop-inspector-group">
+      <h3>{t('How it moves')}</h3>
+      <SmallMotionForm propId={prop.id} value={motionNow} chosen="" rest={[{ id: '', label: t('Stands still') }]}
+        onChange={(motion) => queueGeneral({ prop_motion: motion })} onRest={() => queueGeneral({ prop_motion: null })} />
+      <p className="ga-hint">{t('For every placement of this prop; one on the map may move differently or stand still.')}</p>
+    </section>}
     {/* WALKING (Harte Grenzen): whether every placement of this prop stops
         walkers by default, and how far its blocking box reaches past the
         mesh. The footprint line says what that means for the variant shown. */}
