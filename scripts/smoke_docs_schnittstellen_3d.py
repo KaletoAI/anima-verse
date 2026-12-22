@@ -314,18 +314,19 @@ def main():
     wm = worldmap_payload()
     doc_root = worldmap_root_fields(text)
     emitted = set(wm)
-    # `backdrop` and `viaducts` are documented as optional keys and absent in this fixture
-    check("no root key missing from the spec", not (emitted - doc_root),
-          str(sorted(emitted - doc_root)))
-    check("the spec invents no root key", not (doc_root - emitted - {"backdrop", "viaducts"}),
-          str(sorted(doc_root - emitted - {"backdrop"})))
-
-    from app.core.world_ops import build_worldmap_payload  # noqa: F401
-    # a character row needs a real character; compare the documented order
-    # with the keys the builder writes, read off the source instead of a run
+    # The optional root keys (`**({"key": key} if key else {})`) are off in this
+    # fixture: read them off the source, so a new one cannot go undocumented.
     import inspect
     from app.core import world_ops
     src = inspect.getsource(world_ops.build_worldmap_payload)
+    emitted |= set(re.findall(r'\*\*\(\{"([a-z_]+)": \1\} if \1 else', src))
+    check("no root key missing from the spec", not (emitted - doc_root),
+          str(sorted(emitted - doc_root)))
+    check("the spec invents no root key", not (doc_root - emitted),
+          str(sorted(doc_root - emitted)))
+
+    # a character row needs a real character; compare the documented order
+    # with the keys the builder writes, read off the source instead of a run
     row = src[src.index("characters.append({"):]
     row = row[:row.index("\n        })")]
     row_keys = set(re.findall(r'^\s{12}"([a-z_]+)":', row, re.M))

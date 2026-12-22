@@ -163,6 +163,7 @@ user acceptance; the proxy smoke checks forwarding configuration only.
   - [A17. Die Fernkulisse — `backdrop` im Worldmap-Payload](#a17-die-fernkulisse-backdrop-im-worldmap-payload)
   - [A17b. Die Welt-Atmosphäre — `atmosphere` im Worldmap-Payload](#a17b-die-welt-atmosphäre-atmosphere-im-worldmap-payload)
   - [A17c. Die Skyline — `backdrop.style = "skyline"`](#a17c-die-skyline-backdropstyle-skyline)
+  - [A17d. Atmosphären-Zonen — `atmosphere_zones` im Worldmap-Payload](#a17d-atmosphären-zonen-atmosphere_zones-im-worldmap-payload)
   - [A18–A20. Entfällt seit 2026-08-21 — zusammengezogen in § A16](#a18a20-entfällt-seit-2026-08-21-zusammengezogen-in-a16)
   - [A21. Items in der Welt — `GET /play/locations/{location_id}/items`](#a21-items-in-der-welt-get-playlocationslocation_iditems)
 - [Teil B — Ziel-Vertrag v4: das Szenen-Rezept](#teil-b-ziel-vertrag-v4-das-szenen-rezept)
@@ -1003,10 +1004,11 @@ Eine Location-Zeile trägt genau ihre Kartengeometrie plus die
 `motion_now` · `order_seq` (both § A11b) ·
 `sync` (§ A11, "Required root field `sync`") ·
 `backdrop` (**optionaler Schlüssel** — nur wenn die Fernkulisse eingeschaltet
-ist, § A17) · `viaducts` (**optionaler Schlüssel** — nur wenn die Welt ein Viadukt
-hat, "Moving scenery").
+ist, § A17) · `atmosphere` (optional, § A17b) · `atmosphere_zones` (optional,
+§ A17d) · `world_lights` (optional, § A9c) · `viaducts` (optional — nur wenn die Welt ein
+Viadukt hat, "Moving scenery").
 
-Dreiundzwanzig feste Schlüssel plus `backdrop` und `viaducts`. Gebaut werden sie in
+Dreiundzwanzig feste Schlüssel plus die fünf optionalen. Gebaut werden sie in
 `world_ops.build_worldmap_payload`; wer die Liste ändert, ändert
 `scripts/smoke_docs_schnittstellen_3d.py` mit, das sie gegen ein hier
 gebautes Payload hält.
@@ -1033,6 +1035,7 @@ gebautes Payload hält.
 | `client_features` | `[str]` | The client features an add-on package switched on (capability `client.features`, `app/core/client_features.py`): words of a closed core catalogue, sorted and de-duplicated; `[]` without such a package. Known today: `section_view` — the native client builds its section view window and takes key `X` only while this word is listed; it reacts when the list changes from one poll to the next; its drawings come from `GET /play/section-art` (§ A1.10). Computed on every poll (the payload has no ETag), never fogged. |
 | `backdrop` | `{"height_m","seed","arcs"[,"style","tower_min_m","density","palette"]} \| fehlt` | Die **Fernkulisse** (§ A17, Skyline § A17c) — reine Optik. Fehlt der Schlüssel, ist sie aus (oder der Server ist älter); beides ist für den Client derselbe Zustand |
 | `atmosphere` | `{…} \| fehlt` | Die **Welt-Atmosphäre** (§ A17b) — sichtbare Uhrzeit, Tageslicht-Deckel, Himmel, Umgebungslicht, Nebel, Bloom, Tonemapping. Fehlt der Schlüssel, gilt das heutige Aussehen, und der Client rechnet genau wie zuvor |
+| `atmosphere_zones` | `[{"id","polygon","blend_m","priority"[,"today"],"atmosphere"}, …] \| fehlt` | Die **Atmosphären-Zonen** (§ A17d) — Gebiete mit eigener Atmosphäre, fertig aufgelöst. Fehlt der Schlüssel, gibt es keine Zonen. **Nie gefoggt** |
 
 **`GET /world/locations?view=3d` — Ortsdetails nach Bedarf:** Die Antwort
 `{locations: [...]}` enthält pro Ort genau `id`, `name`, `description`,
@@ -5104,6 +5107,7 @@ stehen (strict — leere Liste = nichts) und ein eventuelles
 | `events_by_location` | ja | nur Schlüssel sichtbarer Orte |
 | `world_bounds` | **nein** | siehe unten |
 | `terrain_sig` | **nein** | Gelände wird nie gefoggt (§ A1.5) |
+| `atmosphere_zones` | **nein** | der Umriss geht ungefiltert mit, das `label` bleibt auf dem Server (§ A17d) |
 | `game_time` | **nein** | die Spieluhr sieht jeder — Tageszeit ist keine Ortskenntnis |
 | `max_step_height_m`, `max_slope_deg` | **nein** | die zwei Lauf-Grenzwerte (§ A1.3, § A15 Nr. 9). Regeln sind keine Ortskenntnis — ein Grenzwert verrät nichts über die Welt |
 | `avatar`, `current_location_id` | nein | der Avatar sieht sich selbst |
@@ -7566,6 +7570,105 @@ Gelände davor verdeckt sie wie jeder Hintergrund. Ohne prozeduralen Himmel
 (Grafik „Fog & horizon“ aus) gibt es keine Skyline. Autoriert in Setup →
 Gameplay → Game (\`backdrop_style\`, \`backdrop_tower_min_m\`, \`backdrop_density\`,
 \`backdrop_palette\`) und per World Dev \`set_backdrop\`.
+
+## A17d. Atmosphären-Zonen — `atmosphere_zones` im Worldmap-Payload
+
+Neu 2026-12-22. Eine Zone ist ein Gebiet der Welt mit eigener Atmosphäre:
+Umriss, Übergangsbreite und Werte in der Form von § A17b. So hält EINE Welt ein
+verregnetes Neonviertel und ein Land im normalen Tageslauf. **Fehlt der
+Schlüssel, gibt es keine Zonen**; der Payload ist dann byte-gleich dem einer
+Welt vor den Zonen. Er steht NEBEN `atmosphere`, nicht darin: fehlt
+`atmosphere`, heißt das weiter „außerhalb der Zonen gilt das heutige
+Aussehen“, auch wenn es Zonen gibt.
+
+**Gespeichert** wird die Liste `atmosphere.zones` in der Welt-Config:
+`{id, label, polygon, blend_m, priority, preset?, …Gruppen}`, höchstens 32
+Zonen, 3…64 Punkte `[x, z]` in Weltmetern ohne Selbstüberschneidung, `blend_m`
+0…300 (Standard 80), `priority` ganze Zahl −100…100 (Standard 0). Werte
+außerhalb werden abgelehnt, nie geklemmt; eine unbrauchbare gespeicherte Zone
+fällt als Ganzes weg, mit einer Warnung im Log. `app/core/atmosphere.py` löst
+jede Zone auf: Standardwerte → Voreinstellung der Welt → Einzelwerte der Welt →
+Voreinstellung der Zone → Einzelwerte der Zone, Feld für Feld. Was die Zone
+nicht nennt, erbt sie also von der Welt. Ausnahme: die Voreinstellung
+`default` einer Zone erbt nichts, sie beginnt beim heutigen Aussehen.
+
+```jsonc
+"atmosphere_zones": [
+  {
+    "id": "zone-3f9a01bc",
+    "polygon": [[0.0, 0.0], [400.0, 0.0], [400.0, 300.0], [0.0, 300.0]],  // Weltmeter [x, z], offen
+    "blend_m": 120.0,                 // Übergangsbreite außerhalb des Umrisses
+    "priority": 10,                   // ganze Zahl; höher liegt oben
+    "atmosphere": {                   // Form von § A17b, immer da, jedes Feld gefüllt
+      "preset": "rain_night",
+      "visual_hour": {"mode": "fixed", "hour": 23.0},
+      // … daylight_max, sky, ambient, fog, bloom, tonemap wie § A17b
+      "light_budget": 16,             // null = nicht gesetzt
+      "weather": {"mode": "fixed", "rain": 0.5, "wetness": 0.5, "wind_deg": 90.0, "wind": 0.25,
+                  "now": {"rain": 0.5, "wetness": 0.5}}   // fehlt bei mode off
+    }
+  },
+  {
+    "id": "zone-77c2e410",
+    "polygon": [[900.0, 0.0], [1100.0, 0.0], [1000.0, 200.0]],
+    "blend_m": 80.0,
+    "priority": 0,
+    "today": true,                    // nur true oder fehlend
+    "atmosphere": {"preset": "default" /* … die Standardwerte von § A17b */}
+  }
+]
+```
+
+- **`weather.now`** rechnet der Server je Zone nach der Regel von § A17b:
+  `fixed` = die gesetzten Werte, `season` = die gesetzten Werte, solange die
+  Jahreszeit „rain“ sagt, sonst 0.
+- **`today: true`** steht an einer Zone, deren AUFGELÖSTE Werte das heutige
+  Aussehen ergeben; wie die Voreinstellung heißt, zählt nicht. Der Client braucht
+  das für den Nebel: das heutige Aussehen misst ihn ab der Kamera, jeder Block
+  ab dem Blickpunkt (§ A17b Regel 5). Aus den Werten allein kann er es nicht
+  erkennen, denn auch ein Weltblock kann denselben Nebel 220–520 m tragen und
+  misst trotzdem ab dem Blickpunkt.
+- **Das `label` bleibt auf dem Server**: es könnte einen unerkundeten Ort
+  verraten, und der Client braucht es nicht.
+- **Der Umriss wird nicht gefoggt** (§ A12), sonst wären die nassen Straßen eines
+  Viertels nicht von Weitem zu sehen. Der Client zeigt ihn nirgends als Linie.
+
+**Gewicht an einem Punkt.** Innen und auf dem Rand 1. Außen
+`w = 1 − s(t)` mit `t = Abstand zum Umriss / blend_m` und
+`s(t) = t²·(3 − 2t)`, ab `blend_m` 0; `blend_m` 0 ist eine harte Kante. Bei
+`blend_m` 80: 20 m → 27/32 = 0,84375, 40 m → 0,5, 60 m → 5/32 = 0,15625,
+80 m → 0.
+
+**Lagen und Anteile.** Zonen gleicher `priority` bilden eine Lage, die Lagen
+liegen aufsteigend übereinander, ganz unten die Welt. Eine Lage deckt mit
+`c = max(w)`; alles darunter, die Welt eingeschlossen, wird mit `1 − c`
+multipliziert, und jede Zone der Lage bekommt den Anteil `c · w_i / Σw`. Die
+Anteile aller Zonen und der Welt ergeben zusammen 1. Beispiele:
+
+| Lage | Anteile |
+|---|---|
+| A (Priorität 0, w 1) unter B (Priorität 10, w 0,5) | A 0,5 · B 0,5 · Welt 0 |
+| A und B in einer Lage, w 1 und 0,5 | A 2/3 · B 1/3 · Welt 0 |
+| A und B in einer Lage, w 0,5 und 0,5 | A 0,25 · B 0,25 · Welt 0,5 |
+
+**Die maßgebende Zone** eines Punktes ist die mit dem größten Anteil; bei
+Gleichstand (Unterschied bis 1e-9) die höhere `priority`, dann eine Zone vor der
+Welt, dann die kleinere `id`. **Prompts** lesen das Wetter der maßgebenden Zone
+am Standort der Figur oder am Mittelpunkt des Orts, ohne Mischung; ohne Zone gilt
+das Weltwetter. `mode` bedeutet dabei dasselbe wie in § A17b: nur `fixed`
+überschreibt das Kalenderwort.
+
+**Aktualisierung:** wie `atmosphere` mit dem nächsten Poll. Der Block wird bei
+jedem Poll aus der Config gelesen, der Payload hat weder ETag noch eine eigene
+Signatur für ihn, und das Speichern sendet kein Sync-Signal.
+
+**Client:** wie er die Anteile auf Himmel, Licht, Nebel, Bloom und Wetter anwendet,
+folgt mit Teil 2 (Client). Bis dahin liest er den Schlüssel nicht und zeichnet
+überall die Welt-Atmosphäre.
+
+**Verifikation:** `scripts/smoke_atmosphere_zones.py` (Gewicht und Anteile gegen
+`shared/test-vectors/atmosphere_zones.json`, die auch der Client liest;
+Auflösung, Ablehnungen, Speicherwege, Payload).
 
 ## A18–A20. Entfällt seit 2026-08-21 — zusammengezogen in § A16
 
@@ -15109,6 +15212,7 @@ und C.
 | 2026-08-09 | A11. Reise-Payload — Meter-Polyline (E3) | A11. |
 | 2026-08-14 | A17. Die Fernkulisse — `backdrop` im Worldmap-Payload | A17. |
 | 2026-12-19 | A17b. Die Welt-Atmosphäre; A17c. Die Skyline (Paket 2) | A17b., A17c. |
+| 2026-12-22 | A17d. Atmosphären-Zonen — `atmosphere_zones` im Worldmap-Payload (Server) | A17d. |
 | 2026-08-16 | Der Schleier hat ein Gedächtnis | A12. |
 | 2026-08-19 | Ein Prop, mehrere Modell-Varianten | § B2 |
 | 2026-08-20 | A13a. Die Grundfläche trägt einen REDUZIERTEN Grundriss | A13a. |

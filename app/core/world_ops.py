@@ -837,7 +837,7 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     )
     from app.core.exploration import explored_sig
     from app.core.backdrop import get_backdrop
-    from app.core.atmosphere import get_atmosphere
+    from app.core.atmosphere import get_atmosphere, get_atmosphere_zones
     from app.core.relief import get_max_slope_deg, get_max_step_height_m
     from app.core.expression_pose_maps import resolve_pose_animation
     from app.core.animation_sets import resolve_sets as resolve_animation_sets
@@ -1203,6 +1203,7 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     from app.core.client_features import enabled as _client_features
     backdrop = get_backdrop()
     atmosphere = get_atmosphere()
+    atmosphere_zones = get_atmosphere_zones()
     from app.models.world_lights import payload_rows as _world_light_rows
     world_lights = _world_light_rows()
     from app.models.scenery import viaduct_rows as _viaduct_rows
@@ -1304,6 +1305,11 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
         # the key stays OUT, so a world without values gets the same payload
         # and the client runs the same code as before.
         **({"atmosphere": atmosphere} if atmosphere else {}),
+        # Areas with an atmosphere of their own (§ A17d), each resolved in full.
+        # Beside ``atmosphere``, because that key's absence keeps meaning
+        # "today's look" outside the zones. Never fogged: wet streets are seen
+        # from afar. `None` = no zones and the key stays OUT.
+        **({"atmosphere_zones": atmosphere_zones} if atmosphere_zones else {}),
         # Paket 3: lights WITHOUT a model on the world plane (§ A9c), same
         # ride-along as the world props (deco, never fogged). Absent while the
         # world has none, so the payload of a world without them is unchanged.

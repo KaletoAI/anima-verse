@@ -88,6 +88,25 @@ Section D — both write paths, reading, the patch
   priority 0 filled in, one warning per dropped zone however often it is read. A list that is no list -> [].
   apply_zone_patch: see the checks; "default" is stored, null removes the preset and every old value, a group as null is
   dropped, id / label / polygon stay, a sent blend_m replaces, a label that looks like a colour keeps its capitals.
+
+Section E — the worldmap payload (get_atmosphere_zones)
+=======================================================
+  No zones: None, and build_worldmap_payload() has no key atmosphere_zones. With zones the payload has the keys it
+  had, in the same order, and atmosphere_zones between atmosphere and world_lights.
+  World empty, zone "rain_night": no atmosphere, and one zone of id, polygon, blend_m 80.0, priority 0, atmosphere: no
+  label, no today. rain_night = neon_night (hour 23, 16 lamps) plus weather fixed, rain 0.5, wetness unset = the
+  rain, wind 0.25 toward 90 -> now 0.5 / 0.5. The polygon arrives as floats.
+  A zone's atmosphere is what a world with these values would get as its own block: dusk with fog.end_m 300.
+  today is judged on the resolved values:
+    "default" in a neon world                -> true, fog 220-520, no weather, light_budget null
+    no values in an empty world              -> true
+    "default" with weather off, rain 0.9     -> true: nothing of it is drawn
+    preset "overcast" with every group sent as DEFAULTS has it -> true, whatever the preset is called
+    "default" with fog.end_m 400             -> absent; no values in a neon world -> absent
+    "default" with weather season            -> absent, even while it is dry: a weather block is not today's look
+  Zone weather {mode season, rain 0.4}: the shipped seasons have 30 days each. Day 10 is spring and says rain ->
+  now 0.4 / 0.4; day 40 is summer and says dry -> 0 / 0.
+  An unusable zone stays out and the poll goes on. The payload encodes to JSON.
 """
 from __future__ import annotations
 
@@ -463,6 +482,102 @@ def section_d() -> None:
     check("[D] patch: from nothing", got == _zone(preset="default"), str(got))
 
 
+def section_e() -> None:
+    print("E. The worldmap payload")
+    from app.core import config
+    from app.core.atmosphere import DEFAULTS, get_atmosphere_zones, payload_block
+    from app.core.game_time import GameTime
+    from app.core.timeutils import set_game_time
+    from app.core.world_ops import build_worldmap_payload
+
+    def store(settings: Any = None, *zones: dict) -> None:
+        config._CONFIG["atmosphere"] = {"settings": settings or {}, "zones": list(zones)}
+
+    def only(settings: Any, **values: Any) -> dict:
+        """The one payload zone of a world with these settings and this zone."""
+        store(settings, _zone(**values))
+        got = get_atmosphere_zones() or []
+        return got[0] if len(got) == 1 else {"atmosphere": {}, "count": len(got)}
+
+    try:
+        set_game_time(GameTime.from_parts(1, 10, 12))
+        check("[E] the shipped spring says rain", _season_word() == "rain", _season_word())
+
+        store()
+        plain = build_worldmap_payload(show_all=True)
+        check("[E] no zones: None", get_atmosphere_zones() is None)
+        check("[E] no zones: no key", "atmosphere_zones" not in plain and "atmosphere" not in plain)
+
+        store({}, _zone(preset="rain_night"))
+        payload = build_worldmap_payload(show_all=True)
+        zones = payload.get("atmosphere_zones") or [{}]
+        zone, look = zones[0], zones[0].get("atmosphere") or {}
+        check("[E] the world itself stays without a block", "atmosphere" not in payload)
+        check("[E] the other keys keep their order", [k for k in payload if k != "atmosphere_zones"] == list(plain))
+        check("[E] the keys of a zone", len(zones) == 1
+              and list(zone) == ["id", "polygon", "blend_m", "priority", "atmosphere"], str(list(zone)))
+        check("[E] the frame", (zone.get("id"), zone.get("polygon"), zone.get("blend_m"), zone.get("priority"))
+              == ("zone-1", SQUARE, 80.0, 0), str(zone))
+        check("[E] metres are floats, the priority a whole number", isinstance(zone.get("blend_m"), float)
+              and type(zone.get("priority")) is int
+              and all(isinstance(c, float) for point in zone.get("polygon", [[0]]) for c in point))
+        check("[E] rain_night: hour and lamps", (look.get("visual_hour"), look.get("light_budget"))
+              == ({"mode": "fixed", "hour": 23.0}, 16), str(look))
+        check("[E] rain_night: weather", look.get("weather") == {
+            "mode": "fixed", "rain": 0.5, "wetness": 0.5, "wind_deg": 90.0, "wind": 0.25,
+            "now": {"rain": 0.5, "wetness": 0.5}}, str(look.get("weather")))
+        text = json.dumps(payload, allow_nan=False)
+        check("[E] the label stays on the server", "Nord" not in text and '"label"' not in json.dumps(zones))
+
+        store(NEON, _zone(preset="default"))
+        keys = list(build_worldmap_payload(show_all=True))
+        check("[E] the key follows atmosphere", "atmosphere_zones" in keys
+              and keys[keys.index("atmosphere_zones") - 1] == "atmosphere", str(keys))
+
+        zone = only({}, preset="dusk", fog={"end_m": 300})
+        check("[E] the form of the world's own block",
+              zone["atmosphere"] == payload_block({"preset": "dusk", "fog": {"end_m": 300}}), str(zone))
+
+        zone = only(NEON, preset="default")
+        fog = zone["atmosphere"].get("fog", {})
+        check("[E] today: default in a neon world", zone.get("today") is True
+              and (fog.get("start_m"), fog.get("end_m")) == (220.0, 520.0)
+              and "weather" not in zone["atmosphere"] and zone["atmosphere"].get("light_budget", 0) is None, str(zone))
+        same = {group: value for group, value in DEFAULTS.items() if group != "weather"}
+        for label, settings, values, today in (
+                ("no values in an empty world", {}, {}, True),
+                ("weather off with rain", NEON, {"preset": "default", "weather": {"mode": "off", "rain": 0.9}}, True),
+                ("another preset, every value as today", NEON, {"preset": "overcast", **same}, True),
+                ("default with an own fog", NEON, {"preset": "default", "fog": {"end_m": 400}}, None),
+                ("no values in a neon world", NEON, {}, None),
+                ("default with a season's weather", NEON, {"preset": "default", "weather": {"mode": "season"}}, None)):
+            zone = only(settings, **values)
+            check(f"[E] today {'true' if today else 'absent'}: {label}",
+                  bool(zone["atmosphere"]) and zone.get("today") is today and ("today" in zone) is bool(today), str(zone))
+
+        season = {"weather": {"mode": "season", "rain": 0.4}}
+        now = only({}, **season)["atmosphere"].get("weather", {}).get("now")
+        check("[E] season: rain", now == {"rain": 0.4, "wetness": 0.4}, str(now))
+        set_game_time(GameTime.from_parts(1, 40, 12))
+        check("[E] the shipped summer says dry", _season_word() == "dry", _season_word())
+        now = only({}, **season)["atmosphere"].get("weather", {}).get("now")
+        check("[E] season: dry", now == {"rain": 0.0, "wetness": 0.0}, str(now))
+
+        store({}, _zone(blend_m=301), _zone(id="zone-2", label="Hafen", priority=-3, blend_m=0))
+        got = get_atmosphere_zones() or []
+        check("[E] an unusable zone stays out", [(z["id"], z["blend_m"], z["priority"]) for z in got]
+              == [("zone-2", 0.0, -3)], str(got))
+        store({}, _zone(blend_m=301))
+        check("[E] only unusable zones: None", get_atmosphere_zones() is None)
+    finally:
+        config._CONFIG.pop("atmosphere", None)
+
+
+def _season_word() -> str:
+    from app.core.timeutils import game_time
+    return game_time().season_atmosphere()["weather"]
+
+
 def init_world() -> None:
     """A temp world, before any module that could reach a world DB is imported."""
     clips, storage = (Path(tempfile.mkdtemp(prefix=f"smoke_atm_zones_{part}_")) for part in ("clips", "world"))
@@ -478,7 +593,7 @@ def init_world() -> None:
 
 def main() -> int:
     init_world()
-    for section in (section_a, section_b, section_c, section_d):
+    for section in (section_a, section_b, section_c, section_d, section_e):
         try:
             section()
         except Exception as e:  # noqa: BLE001 — one broken section must not hide the others

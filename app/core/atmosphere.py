@@ -591,22 +591,30 @@ def weather_now(w: Dict[str, Any], season_weather: str) -> Dict[str, float]:
     return {"rain": 0.0, "wetness": 0.0}
 
 
+def _is_today(r: Dict[str, Any]) -> bool:
+    """Whether a RESOLVED atmosphere is today's look, whatever its preset is
+    called. The weather counts only when its mode is not ``off``: an "off"
+    weather with other numbers is still today's look."""
+    return r["weather"]["mode"] == "off" and all(
+        _float_numbers(r[g]) == _float_numbers(DEFAULTS[g]) for g in GROUPS if g != "weather")
+
+
 def payload_block(settings: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """The worldmap's ``atmosphere`` block for stored settings, or ``None``
-    when they resolve to today's look (the key then stays out). The weather
-    counts only when its mode is not ``off`` — an "off" weather with other
-    numbers is still today's look, and its key stays out of the block."""
+    when they resolve to today's look (the key then stays out)."""
     r = resolve(settings)
-    active = r["weather"]["mode"] != "off"
-    if not active and all(_float_numbers(r[g]) == _float_numbers(DEFAULTS[g])
-                          for g in GROUPS if g != "weather"):
-        return None
+    return None if _is_today(r) else _block(r)
+
+
+def _block(r: Dict[str, Any]) -> Dict[str, Any]:
+    """The payload form of a RESOLVED atmosphere (contract § A17b). The key
+    ``weather`` stays out while its mode is ``off``."""
     block = _float_numbers({g: r[g] for g in GROUPS if g not in ("visual_hour", "weather")})
     block["preset"] = r["preset"]
     block["visual_hour"] = visual_hour_block(r["visual_hour"])
     if r["light_budget"] is not None:
         block["light_budget"] = int(r["light_budget"])
-    if active:
+    if r["weather"]["mode"] != "off":
         block["weather"] = weather_block(r["weather"])
     return block
 
@@ -685,6 +693,28 @@ def get_atmosphere() -> Optional[Dict[str, Any]]:
     if block and "weather" in block:
         block["weather"]["now"] = weather_now(block["weather"], _season_weather())
     return block
+
+
+def get_atmosphere_zones() -> Optional[List[Dict[str, Any]]]:
+    """The worldmap payload's ``atmosphere_zones`` (contract § A17d), or ``None``
+    without zones. Each zone carries its resolved atmosphere, ``weather.now``
+    included, and ``today: true`` when that is today's look: the client cannot
+    tell from the values, and its fog then counts from the camera. The label
+    stays here — it could name a place nobody has found yet."""
+    zones = get_zones()
+    if not zones:
+        return None
+    world, season_weather = get_settings(), _season_weather()
+    out = []
+    for zone in zones:
+        r = resolve_zone(world, zone)
+        block = _block(r)
+        if "weather" in block:
+            block["weather"]["now"] = weather_now(block["weather"], season_weather)
+        out.append({"id": zone["id"], "polygon": _float_numbers(zone["polygon"]),
+                    "blend_m": float(zone["blend_m"]), "priority": zone["priority"],
+                    **({"today": True} if _is_today(r) else {}), "atmosphere": block})
+    return out
 
 
 def _season_weather() -> str:
