@@ -56,6 +56,7 @@ import { setUnsavedGuard } from '../../lib/unsavedGuard'
 import { BlockerLayer } from './BlockerLayer'
 import { EdgeDraftLayer, HardBordersPanel, useHardBorders } from './HardBorders'
 import { RailwayLayer, RailwayPanel, useRailways } from './Railways'
+import { FlightLayer, FlightPanel, useFlights } from './Flights'
 import {
   DEFAULT_MAX_SLOPE_DEG, DEFAULT_MAX_STEP_M, reliefWarnAmpM,
 } from './heightMath'
@@ -896,11 +897,14 @@ export function MapTab() {
   const rail = useRailways({ onSaved: onBordersSaved })
   const railRef = useRef(rail)
   railRef.current = rail
+  const air = useFlights()
+  const airRef = useRef(air)
+  airRef.current = air
   const pxPerMRef = useRef(view.pxPerM)
   pxPerMRef.current = view.pxPerM
   const edgeDirtyRef = useRef(false)
-  edgeDirtyRef.current = hb.edgeDirty || rail.dirty
-  const anyDirty = dirtyCount > 0 || hb.edgeDirty || rail.dirty
+  edgeDirtyRef.current = hb.edgeDirty || rail.dirty || air.dirty
+  const anyDirty = dirtyCount > 0 || hb.edgeDirty || rail.dirty || air.dirty
 
   // Leaving with a full buffer must not happen silently — the browser's own
   // question for a reload or a closed tab, the shell's for a tab switch.
@@ -1111,6 +1115,7 @@ export function MapTab() {
     // The saved world edge too: "Edit edge" starts from the server's copy.
     await hbRef.current.reloadEdge()
     await railRef.current.reload()
+    await airRef.current.reload()
     if (ok.every(Boolean)) toast(t('Map reloaded'), 'success')
   }, [reload, reloadHeights, reloadTerrain, reloadTypes, reloadWorldProps,
     t, toast])
@@ -1288,6 +1293,7 @@ export function MapTab() {
       if (e.key !== 'Escape') return
       if (hbRef.current.picking) { hbRef.current.cancelPick(); return }
       if (railRef.current.drawing && !railRef.current.draft?.spec.path.length) { railRef.current.discard(); return }
+      if (airRef.current.drawing && !airRef.current.draft?.spec.points?.length && !airRef.current.draft?.spec.orbit) { airRef.current.discard(); return }
       if (ghostRef.current) { setGhost(null); setGhostPt(null) } else if (armedPropRef.current) {
         // The prop palette arms the same way the location tray does, so
         // Escape disarms it the same way — before anything else is dropped.
@@ -1353,6 +1359,7 @@ export function MapTab() {
     else if (p === 'props') switchMode('props')
     else if (p === 'borders') switchMode('borders')
     else if (p === 'railways') switchMode('railways')
+    else if (p === 'flights') switchMode('flights')
     else switchMode(lastTerrainModeRef.current)
   }, [switchMode])
 
@@ -2710,6 +2717,7 @@ export function MapTab() {
     const m = modeRef.current
     if (m === 'borders') { hbRef.current.mapClick(wx, wz, pxPerMRef.current); return }
     if (m === 'railways') { railRef.current.mapClick(wx, wz); return }
+    if (m === 'flights') { airRef.current.mapClick(wx, wz); return }
     if (m === 'paint') { addDraftPoint(wx, wz); return }
     // A prop is a POINT, so there is nothing to hit-test here: the markers
     // carry their own handlers, and a click on the ground means "nothing".
@@ -2944,6 +2952,9 @@ export function MapTab() {
         ) : null}
         {primary === 'railways' ? (
           <RailwayPanel rail={rail} onFocus={(x, z) => setView((v) => ({ ...v, cx: x, cz: z }))} />
+        ) : null}
+        {primary === 'flights' ? (
+          <FlightPanel air={air} onFocus={(x, z) => setView((v) => ({ ...v, cx: x, cz: z }))} />
         ) : null}
         {/* What the map DRAWS — the switches that belong to no subject, so
             they stay reachable in every one of them. */}
@@ -3287,6 +3298,7 @@ export function MapTab() {
               />
             </g>
             <RailwayLayer rail={rail} editable={mode === 'railways'} />
+            <FlightLayer air={air} editable={mode === 'flights'} />
             {/* The hard borders over everything — display only, from the
                 saved world (`blockers` of /play/terrain), plus the leaks of the
                 last enclosure check, which stay until the next check, a

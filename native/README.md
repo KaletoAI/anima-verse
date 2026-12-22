@@ -421,6 +421,7 @@ Arguments after `--` (no .env; all optional):
 | `--user=NAME` | pre-fills the user field, over the remembered one (the password is typed in, never passed or stored) |
 | `--goto=ID\|NAME` | anchor: location id, or a case-insensitive name substring (the browser bench's `&goto=`) — the start camera looks at it, the 2 m tiles load around it; without it the avatar's location, else the world origin |
 | `--bench` | run the camera drive once the world has loaded (see "Bench") |
+| `--bench=kessel-motion` | the bench drive with everything that moves (Paket 6): trains, drones with searchlights, flying cars, a blimp, 24 moving props; see "Moving scenery bench" |
 | `--bench=kessel-blocks` | the bench drive through 50 backdrop buildings (Paket 5) — copies of the ones the world has; see "High-rise quarter" |
 | `--bench-lights` | the bench drive with the Paket 3 lamp load (32 lit + 60 halos/pools, budget 32; see "Lights on the gate") |
 | `--bench-rain` | the bench drive in forced heavy rain (rain 1, wetness 1; the world's wind, else none) at the player's rain level, also in a world without weather; see "Rain and wet streets" |
@@ -454,7 +455,7 @@ Arguments after `--` (no .env; all optional):
 | `--check grounddetail` | only the ground detail section (`Check/GroundDetailCheck.cs`, terrain look stage 3): the detail-off programs byte-identical to e4ff99e4b's (SHA-256), the detail programs' 49 / 59 uniforms and their normal in both the sun and the hemisphere term, the slope-rock weight, the vegetation rule, the relief bake on known gradients and its distance fade, the macro bounds, the far blend, the switches on live materials, the shipped rock textures and (D6, stage 5) the far undergrowth pattern: its fade against the instances' coverage, strength, octave choice, look by hand and its place in the program, then exit 0/1 |
 | `--check shadow` | only the shadow section (`Check/ShadowCheck.cs` on `fixtures/s3c`: the browser's caster classes, the 140 m caster box gate, the cluster budget, the scatter hemisphere term, the compute-fog default), then exit 0/1 |
 | `--check weather` | only the weather section (`Check/WeatherCheck.cs`: W1 the 10 s ease, W2 a closed room's dry mask, W3 a shelter prop's mask, W4 the puddle mask, W5 the wet hull material, W6 SSR only on "full", W7 a lamp streak, W8 the sound level and muffle, N1 `--shot-hour` night factor; the drop/process/streak shaders compile), then exit 0/1 |
-| `--check motion` | only the moving scenery (`Check/MotionCheck.cs` on `fixtures/motion`, written by `scripts/make_motion_fixtures.py`): a fan, a string of lanterns, a traffic light and a plume (`Check/SmallMotionCheck.cs`: the turning part, the lean in the wind, the lamp in turn, the rain); the pictures change on time and take the light with them, the ticker's run, the hologram's turn, `no-motion`, a cut copy. With a display (or `xvfb-run`) it also reads the drawn pixels; `ANIMA_MOTION_SHOTS=DIR` keeps the pictures. Railways (`Check/ViaductCheck.cs`): pillars and deck, a train on the beat, its one light, trembling lamps, its sound, the hole in the deck for the overview |
+| `--check motion` | only the moving scenery (`Check/MotionCheck.cs` on `fixtures/motion`, written by `scripts/make_motion_fixtures.py`): a fan, a string of lanterns, a traffic light and a plume (`Check/SmallMotionCheck.cs`: the turning part, the lean in the wind, the lamp in turn, the rain); the pictures change on time and take the light with them, the ticker's run, the hologram's turn, `no-motion`, a cut copy. With a display (or `xvfb-run`) it also reads the drawn pixels; `ANIMA_MOTION_SHOTS=DIR` keeps the pictures. Railways (`Check/ViaductCheck.cs`): pillars and deck, a train on the beat, its one light, trembling lamps, its sound, the hole in the deck for the overview. Air (`Check/FlightCheck.cs`): drones keep their path and turn at its ends, a searchlight is one source of the light budget and lands where it points, the blimp fades in, the hum, moving scenery off = nobody there; with a display the lit ground and the far traffic of a skyline |
 | `--check signs` | only the neon signs (`Check/SignCheck.cs` on `fixtures/signs`, a "HOTEL" written by the server's sign builder: size, both tiers, the dark letter, the tubes following the light's flicker, the stutter of a broken letter, a cut copy, `no-signs`), then exit 0/1 |
 | `--check blocks` | only the backdrop buildings (`Check/BlockCheck.cs` on `fixtures/blocks`, written by `tools/blocks_fixture.py`: they block, the tiers full / low / far, the far picture's box and window cells, shared meshes and materials, lit windows, shadows, `no-facade-props`, the bench quarter), then exit 0/1 |
 | `--check light` | only the light section (`Check/LightCheck.cs`: the game-hour stage at 6/7/9/12/18/22 h, hemisphere, shadow fit, material policy, MSAA option), then exit 0/1 |
@@ -728,6 +729,22 @@ GPU PC; 1920×940, `--msaa=0`, `--offline` on a test corner in night rain with 9
 figures and many places around the quarter. **If a later run misses the target**, the first dials are
 `WorldPropMath.BuildingFullM` (60 → 40) and the shadow of the low tier (`FacadeParts.CastBody` for the full tier only).
 
+### Moving scenery bench (`--bench=kessel-motion`)
+
+The drive with everything of Paket 6 on. The world's own viaducts, trains and flight paths run as they are; a world without
+viaducts gets one 25 m north of the anchor with a train every 12 s, one without flight paths gets two police drones with
+searchlights, a patrol, eight flying cars and a blimp. Its moving props are put up again round the anchor until 24 stand there
+(none in the world = none added). Nothing is written to the world. The result's extra key `motion` says what moved
+(`motion[props=… viaducts=… trains=… flights=… vehicles=… searchlights=… still=no] load=kessel-motion`); `still=yes` = the
+graphics option "Moving scenery" is off and the number means nothing.
+
+```bash
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench --quit-after-bench --size=1920x1080 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench=kessel-motion --quit-after-bench --size=1920x1080 --msaa=0
+```
+
+Not measured on the GPU PC yet.
+
 ### Figures on the gate (Task 35)
 
 Since E5 every figure animates during the drive (clips, walking, secondary motion), and figures that cross the 25/35 m
@@ -792,7 +809,7 @@ cancels; each baseline shows its own drift against the first. The full matrix is
 | `no-rain` | Paket 4: no drops, streaks or rain sound; wetness and puddles stay (`WeatherLayer.NoRain`). Nothing to switch in a world without weather |
 | `dry` | Paket 4: the whole weather off (`WeatherLayer.Dry`): global wetness 0, materials restored, no SSR — the frame of a world without weather |
 | `no-signs` | Paket 5: every neon sign hidden and its light muted (`World/SignTubes.cs`). Nothing to switch in a world without signs |
-| `no-motion` | Paket 6: every screen on its first picture, every hologram, fan and lantern at rest, lamps lit, no steam, no trains (`World/MotionProps.cs`, `World/SmallMotion.cs`, `World/ViaductLayer.cs`) — also the HUD's "Moving scenery" off. Nothing to switch in a world without moving scenery |
+| `no-motion` | Paket 6: every screen on its first picture, every hologram, fan and lantern at rest, lamps lit, no steam, no trains, nothing in the air (`World/MotionProps.cs`, `World/SmallMotion.cs`, `World/ViaductLayer.cs`, `World/FlightLayer.cs`) — also the HUD's "Moving scenery" off. Nothing to switch in a world without moving scenery |
 | `no-facade-props` | Paket 5: every part whose material is named `fit_*` hidden, on places and backdrop buildings (`World/FacadeParts.cs`). Nothing to switch in a world without them |
 | `no-far-undergrowth` | terrain look stage 5: `gd_far_ug_on` 0: no far undergrowth pattern in the ground shader (`Core/Ground/FarUndergrowth.cs`). With all four off the materials wear the program before stage 3 again |
 

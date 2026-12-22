@@ -65,10 +65,10 @@ import type {
  * halves of the Terrain subject, and `heights` splits along `HeightTool`
  * instead. Nothing about a click changed when the buttons were regrouped.
  */
-export type TerrainMode = 'select' | 'paint' | 'edit-area' | 'heights' | 'props' | 'borders' | 'railways'
+export type TerrainMode = 'select' | 'paint' | 'edit-area' | 'heights' | 'props' | 'borders' | 'railways' | 'flights'
 
 /** WHAT the toolbar is editing — the primary switch. */
-export type MapPrimary = 'location' | 'terrain' | 'heights' | 'props' | 'borders' | 'railways'
+export type MapPrimary = 'location' | 'terrain' | 'heights' | 'props' | 'borders' | 'railways' | 'flights'
 
 /** WHETHER a click draws a new shape or picks an existing one. The dependent
  *  switch of Terrain and Heights, worded identically in both. */
@@ -81,6 +81,7 @@ export function primaryOf(mode: TerrainMode): MapPrimary {
   if (mode === 'props') return 'props'
   if (mode === 'borders') return 'borders'
   if (mode === 'railways') return 'railways'
+  if (mode === 'flights') return 'flights'
   if (mode === 'select') return 'location'
   return 'terrain'
 }
@@ -1338,11 +1339,13 @@ export function TerrainToolbar({
           t('The world edge, the hard blockers and the enclosure check'))}
         {btn('railways', '🚆', t('Railways'),
           t('Viaducts over the world and the trains on them'))}
+        {btn('flights', '🛸', t('Air traffic'),
+          t('Drones, flying cars and blimps on their ways'))}
       </span>
       {/* …and WHETHER a click draws or picks. The same two words under both
           subjects: it is the same question, and two vocabularies for it were
           the reason the heights sub-tools read as something else entirely. */}
-      {primary === 'location' || primary === 'props' || primary === 'borders' || primary === 'railways' ? null : (
+      {primary === 'location' || primary === 'props' || primary === 'borders' || primary === 'railways' || primary === 'flights' ? null : (
         <span className="ga-terrain-modes">
           {/* Not the pentagon of the shape buttons next to it: "New" is the
               gesture, "Area/Line" is HOW it draws, and one icon for two
@@ -1355,7 +1358,7 @@ export function TerrainToolbar({
             : t('Click an area to select it, then drag its points'))}
         </span>
       )}
-      {mode === 'borders' || mode === 'railways' ? null : mode === 'props' ? (
+      {mode === 'borders' || mode === 'railways' || mode === 'flights' ? null : mode === 'props' ? (
         // The cap badge (§ A9a). Both numbers come from the server, so the
         // editor holds no ceiling of its own: it refuses nothing, it only
         // says how close the world is to the one the server will refuse at.

@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using AnimaNative.Scatter;
 using AnimaNative.Scene;
+using AnimaNative.Sky;
 using AnimaNative.World;
 using Godot;
 
@@ -23,7 +24,8 @@ namespace AnimaNative.Check;
 ///   A5 the blimp at 10 m of its way has 10 / 25 of itself, in the middle all of it, and no light;
 ///   A6 the hum: loud beside a drone, silent 80 m away and while the clock stands;
 ///   A7 moving scenery off: nobody there, no light, no sound; without the rows everything is gone;
-///   A8 with a real renderer only: the searchlight brightens the ground at night, its position lights are seen.
+///   A8 with a real renderer only: the searchlight brightens the ground at night and leaves it alone by day;
+///   A9 with a real renderer only: the far air traffic of a skyline is seen, moves, and is gone with moving scenery off.
 /// </summary>
 public static class FlightCheck
 {
@@ -149,6 +151,48 @@ public static class FlightCheck
         }
     }
 
+    /// <summary>A9: a night skyline with four lanes of far traffic, 2 s apart and without; only the lights differ.</summary>
+    private static async Task<string> FarTraffic(Node3D root, string? shots)
+    {
+        var view = new SubViewport { Size = new Vector2I(960, 540), OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        root.AddChild(view);
+        var stage = StageAmbience.Build(view);
+        var camera = new Camera3D { Fov = 55 };
+        view.AddChild(camera);
+        camera.MakeCurrent();
+        camera.LookAtFromPosition(new Vector3(0, 6, 0), new Vector3(0, 60, -300));
+        using var city = JsonDocument.Parse("""
+{"backdrop":{"height_m":150,"seed":7,"arcs":[[0,360]],"style":"skyline","tower_min_m":40,"density":0.7,"palette":["#ff2bd6","#00e5ff"],"air_traffic":{"lanes":4,"density":0.6}}}
+""");
+        stage.SetHour(23);
+        stage.SetSkyline(BackdropSpec.Of(city.RootElement), true);
+        stage.TrackSkyline(Vector3.Zero);
+        async Task<Image> Shot(string name, double t, bool on)
+        {
+            stage.TickTraffic(t, on);
+            for (int i = 0; i < 4; i++) await root.ToSignal(root.GetTree(), SceneTree.SignalName.ProcessFrame);
+            await root.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            var image = view.GetTexture().GetImage();
+            if (!string.IsNullOrEmpty(shots)) image.SavePng(Path.Combine(shots, name + ".png"));
+            return image;
+        }
+        static int Differ(Image a, Image b)
+        {
+            int n = 0;
+            for (int y = 0; y < a.GetHeight(); y++)
+                for (int x = 0; x < a.GetWidth(); x++)
+                    if (Math.Abs(a.GetPixel(x, y).Luminance - b.GetPixel(x, y).Luminance) > .08f) n++;
+            return n;
+        }
+        var off = await Shot("traffic-off", 100, false);
+        var first = await Shot("traffic-1", 100, true);
+        var later = await Shot("traffic-2", 102, true);
+        var again = await Shot("traffic-off-2", 102, false);
+        int lit = Differ(off, first), moved = Differ(first, later), gone = Differ(off, again);
+        Expect("A9 far traffic drives and can be switched off", lit > 150 && moved > 150 && gone == 0, $"{lit} lit, {moved} moved, {gone} left");
+        return $"A9 far traffic: {lit} px lit, {moved} px changed after 2 s";
+    }
+
     private static async Task<string> Pictures(Node3D root, JsonElement map, double start)
     {
         var view = new SubViewport { Size = new Vector2I(960, 540), OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
@@ -203,6 +247,7 @@ public static class FlightCheck
         await Shot("flight-car", mid, new Vector3(5.5f, 11.5f, 6), new Vector3(0, 10, 0));
         await Shot("flight-blimp", mid, new Vector3(20, 22, 0), new Vector3(0, 38, -60));
         Expect("A8 the searchlight lights the ground", with > without + .15 && Math.Abs(day - without) < .02, $"{with:0.000} lit, {without:0.000} without, {day:0.000} by day");
-        return $"A8 rendered: the ground under the searchlight {with:0.00}, {without:0.00} without";
+        string far = await FarTraffic(root, shots);
+        return $"A8 rendered: the ground under the searchlight {with:0.00}, {without:0.00} without; {far}";
     }
 }

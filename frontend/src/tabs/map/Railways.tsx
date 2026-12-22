@@ -266,7 +266,7 @@ export function RailwayLayer({ rail, editable }: { rail: RailwaysApi; editable: 
   )
 }
 
-function Row({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
+export function Row({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return (
     <label title={title} style={{ display: 'grid', gridTemplateColumns: '1fr 86px', gap: 6, alignItems: 'center', fontSize: 12 }}>
       <span>{label}</span>
@@ -276,7 +276,7 @@ function Row({ label, title, children }: { label: string; title?: string; childr
 }
 
 /** A number the server judges: an empty or half-typed field sends nothing. */
-function Num({ label, title, value, step, onChange }: {
+export function Num({ label, title, value, step, onChange }: {
   label: string; title?: string; value: number; step?: number; onChange: (v: number) => void
 }) {
   const [text, setText] = useState(String(value))

@@ -1006,9 +1006,10 @@ Eine Location-Zeile trägt genau ihre Kartengeometrie plus die
 `backdrop` (**optionaler Schlüssel** — nur wenn die Fernkulisse eingeschaltet
 ist, § A17) · `atmosphere` (optional, § A17b) · `atmosphere_zones` (optional,
 § A17d) · `world_lights` (optional, § A9c) · `viaducts` (optional — nur wenn die Welt ein
-Viadukt hat, "Moving scenery").
+Viadukt hat, "Moving scenery") · `flights` (optional — nur wenn die Welt eine Flugbahn hat,
+"Moving scenery").
 
-Dreiundzwanzig feste Schlüssel plus die fünf optionalen. Gebaut werden sie in
+Dreiundzwanzig feste Schlüssel plus die sechs optionalen. Gebaut werden sie in
 `world_ops.build_worldmap_payload`; wer die Liste ändert, ändert
 `scripts/smoke_docs_schnittstellen_3d.py` mit, das sie gegen ein hier
 gebautes Payload hält.
@@ -7571,6 +7572,14 @@ Gelände davor verdeckt sie wie jeder Hintergrund. Ohne prozeduralen Himmel
 Gameplay → Game (\`backdrop_style\`, \`backdrop_tower_min_m\`, \`backdrop_density\`,
 \`backdrop_palette\`) und per World Dev \`set_backdrop\`.
 
+**Ferner Luftverkehr (Paket 6).** `backdrop.air_traffic` = `{"lanes": 1…6, "density": 0,05…1}`, nur bei der
+Skyline und nur mit `lanes` > 0 — sonst fehlt der Schlüssel (`game.backdrop_air_traffic`,
+`game.backdrop_air_traffic_density`, World Dev `set_backdrop{air_traffic, air_traffic_density}`). Der
+Himmels-Shader zeichnet je Ebene eine Lichterkette auf einem Zylinder von 370 m um das Kameraziel: 210 Plätze,
+belegt mit Anteil `density`, Ebene k mit 15 + 4 · (2k mod 5) m/s, jede zweite gegenläufig, Höhen vom 0,5- bis
+1,15-Fachen von `height_m`. Nur nachts, nur innerhalb der Bögen, nach der Bewegungsuhr; „Moving scenery“ aus =
+keine. Kein Licht des Lichtbudgets. Client: `native/Core/Sky/AirTraffic.cs`.
+
 ## A17d. Atmosphären-Zonen — `atmosphere_zones` im Worldmap-Payload
 
 Neu 2026-12-22. Eine Zone ist ein Gebiet der Welt mit eigener Atmosphäre:
@@ -11959,8 +11968,33 @@ A renderer that ignores it shows the still state: the first picture, a standing 
     `343 / (343 + v_away)`; 35 % inside a building; silent while the motion clock stands.
   - View: in the overview the deck is dithered away within 10 m of the line from the camera to a look point
     under it. Under the deck it does not rain.
+- **Flight paths.** Drones, police drones, flying cars, blimps: worldmap key `flights`, absent without
+  one. Rows of `scenery`, kind `flight_path`, geometry `app/core/flight.py`; they block nobody.
+
+```json
+"flights": [{"id":"fly_9f463bf8","kind":"police_drone","line":[[0.0,16.0,-38.0],[1.917,16.0,-38.084]],
+  "route":"loop","count":2,"speed_mps":5.0,"body_m":1.4,"lights":true,"sound":true,
+  "color":"#1c2431","seed":24309,
+  "searchlight":{"sweep_m":8.0,"period_s":12.0,"cone_deg":18.0,"color":"#e8f2ff",
+    "range_m":35.78,"intensity":2048.0}}]
+```
+
+  - `line` is finished: `[x, y, z]` in world metres, y absolute (authored as metres above the ground),
+    corners rounded; a `loop` ends on its first point. `body_m` = the length of one vehicle.
+  - Vehicle `i` of `count` (`motion_math.flight_at`), `L` = the line's length, cycle `C` = `2 L` for
+    `back_and_forth`, else `L`: `s = C · frac(t · speed_mps / C + i / count + hash01(seed, 0))`.
+    `back_and_forth` (hovering kinds only) flies back from `L` on and turns 180° within 2 s round each end;
+    `through` fades over 25 m at both ends. The nose points along the line.
+  - `searchlight`: one spot PER VEHICLE and ONE source of the light budget each, at night. It points at the
+    ground at `sweep_m · (sin 2π(t/period_s + h₁), sin 2π(t/(1.618 · period_s) + h₂))` metres (x, z) from the
+    point below the vehicle, `h₁, h₂ = hash01(seed, 2i+1), hash01(seed, 2i+2)` (`search_aim`); the client
+    takes the ground height there. The beam is an additive cone from the lamp to that point.
+  - `lights` are position lights: they glow and are no source of the light budget.
+  - `screen` (blimp): a row like one of `world_props` at the origin with `scale`, `width_m`, `height_m`; it
+    hangs on both flanks and moves by its own `motion` block.
+  - Far traffic is not here but in `backdrop.air_traffic` (§ A17c).
 - **Off.** With the graphics option "Moving scenery" off (HUD Graphics tab) the client shows the
-  still state: angle 0, lamps lit (a sequence: its first part), no steam, viaducts without trains. Native: `World/MotionProps.cs`, `World/ViaductLayer.cs`, `--check motion`, switch `no-motion`.
+  still state: angle 0, lamps lit (a sequence: its first part), no steam, viaducts without trains, an empty sky (no vehicle, no searchlight, no far traffic). Native: `World/MotionProps.cs`, `World/ViaductLayer.cs`, `World/FlightLayer.cs`, `--check motion`, switch `no-motion`.
 
 Authoring: World Dev `create_screen` / `update_screen` / `create_hologram` / `update_hologram`,
 or the variant types Screen and Hologram of the prop editor
@@ -11971,8 +12005,9 @@ or the variant types Screen and Hologram of the prop editor
 `null` = the prop's, `{"kind":"none"}` = this one stands still); effects: `create_effect` / `update_effect`
 or the variant type "Steam / hanging string". Viaducts and trains: `place_viaduct` / `update_viaduct` /
 `add_train_line` / `update_train_line` / `delete_scenery`, or the map's Railways tool
-(`GET|POST /world/scenery`, `PUT|DELETE /world/scenery/{id}` with `{kind: viaduct|train_line, spec, label}`;
-deleting a viaduct with trains needs `?with_lines=true`, else 409). Gallery and
+(`GET|POST /world/scenery`, `PUT|DELETE /world/scenery/{id}` with `{kind: viaduct|train_line|flight_path, spec, label}`;
+deleting a viaduct with trains needs `?with_lines=true`, else 409). Flight paths: `add_flight_path` /
+`update_flight_path` / `delete_scenery`, or the map's Air traffic tool (same routes). Gallery and
 generated pictures are copied into the prop, so an export carries them.
 
 **Lights without a model.** The scene payload gains `lights[]`: one entry per
