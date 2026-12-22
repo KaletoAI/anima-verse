@@ -6,7 +6,7 @@
 import { useI18n } from '../../i18n/I18nProvider'
 import { hasInside, targetWordOf } from './contactWords'
 import { LampDot } from './StatusLamp'
-import { type AlignBound, type KeyReason } from '@anima/scene-render'
+import { type AlignBound, type KeyReason, type SizePairRow } from '@anima/scene-render'
 import { noteText, solveVariantText } from './alignStatus'
 import type { AutoAlignResult, KeyAlign } from './PlacePreview'
 
@@ -82,6 +82,23 @@ function KeyTable({ keys, inside }: { keys: KeyAlign; inside: boolean }) {
   )
 }
 
+/** THE SIZE PAIRS: the result on figures of real heights — the medians over the loop and what height is left. */
+function SizeTable({ rows }: { rows: readonly SizePairRow[] }) {
+  const { t } = useI18n()
+  if (!rows.length) return null
+  return (
+    <table data-testid="align-sizes" data-sizes={JSON.stringify(rows)} style={{ borderCollapse: 'collapse' }}
+      title={t('The result as the game would place figures of these heights (the figure with the part / the receiving one). Auto-align keeps the candidate whose worst pair is best.')}>
+      <thead><tr><th style={{ textAlign: 'left' }}>{t('Heights (cm)')}</th><th style={CELL}>{t('shaft')}</th>
+        <th style={CELL}>{t('off axis')}</th><th style={CELL}>{t('height left')}</th></tr></thead>
+      <tbody>{rows.map((r) => (
+        <tr key={`${r.partCm}/${r.receiverCm}`}><td>{r.partCm} / {r.receiverCm}</td><td style={CELL}>{r.degMed.toFixed(1)}°</td>
+          <td style={CELL}>{r.offMedMm.toFixed(0)} mm</td><td style={CELL}>{(Math.round(r.residualMm) || 0).toFixed(0)} mm</td></tr>
+      ))}</tbody>
+    </table>
+  )
+}
+
 /** Why the contact lamp is not green (`keyReasons`), in words. */
 function reasonWord(t: (s: string) => string, r: KeyReason): string {
   switch (r) {
@@ -90,7 +107,7 @@ function reasonWord(t: (s: string) => string, r: KeyReason): string {
     case 'root_inside': return t('the visible root of the part is inside the opening')
     case 'tip_outside': return t('the tip is not inside at the deepest frame')
     case 'past_bottom': return t('the tip is past the bottom at the deepest frame')
-    case 'off_axis': return t('the shaft is more than 3 mm off the axis')
+    case 'off_axis': return t('the shaft is further off the axis than green allows (10° at the deepest frame, 15° and 20 mm in the median of the loop)')
   }
 }
 
@@ -124,9 +141,9 @@ export function AlignResultBlock({ result }: { result: AutoAlignResult }) {
     <div data-testid="align-auto-result" data-result={JSON.stringify(r)} style={{ fontSize: 11, lineHeight: 1.35 }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <LampDot lamp={r.lamp} title={r.lamp === 'green'
-          ? t('At the deepest and the shallowest frame the shaft runs within 3 mm of the axis through the opening; at the deepest the root is outside and the tip inside.')
-          : r.lamp === 'yellow' ? t('At both key frames within 10 mm of the axis, the root outside and the tip inside at the deepest.')
-            : t('More than 10 mm off the axis, the root or the tip on the wrong side of the opening, or a cap or slider range was hit.')} />
+          ? t('The shaft stands within 10° of the axis at the deepest frame and within 15° in the median of the loop, passing the opening within 20 mm of its centre; at the deepest frame the root is outside and the tip inside.')
+          : r.lamp === 'yellow' ? t('Within 25° at the deepest frame, 30° and 40 mm in the median of the loop, the root outside and the tip inside at the deepest frame — or a cap or slider range was hit.')
+            : t('More than 25° off the axis at the deepest frame, more than 30° or 40 mm in the median of the loop, or the root or the tip on the wrong side of the opening.')} />
         <LampDot lamp={r.clearLamp} title={(r.clearLamp === 'green'
           ? t('Nothing else interpenetrates: only the attached part enters the other body, through the channel (at most 5 mm elsewhere).')
           : t('The bodies interpenetrate besides the channel by {mm} mm, deepest at {pair} (green at most 5 mm, yellow at most 20 mm).')
@@ -256,6 +273,7 @@ export function AlignResultBlock({ result }: { result: AutoAlignResult }) {
         <div key={i} style={{ marginTop: 2 }}>
           {r.relations.length > 1 ? <div style={{ opacity: 0.8 }}>{x.by} → {x.of} {targetWordOf(t, x.target)}</div> : null}
           <KeyTable keys={x.keys} inside={hasInside(x.target)} />
+          <SizeTable rows={x.sizes} />
         </div>
       ))}
       {r.pivotCm ? (

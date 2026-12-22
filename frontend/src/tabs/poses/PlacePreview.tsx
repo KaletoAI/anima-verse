@@ -44,11 +44,12 @@ import {
   isPointTarget, POINT_TARGET_OPS, MOUTH_CHANNEL_ID, type ContactTarget,
   bendSample, BEND_LIMITS_DEFAULT, type BendLimits, type BendResult,
   supportSample, supportHeight, postureReport, postureAngleCapDeg, supportMode, surfaceGap, surfaceExcess, SUPPORT_CAPSULES, type PostureReport, type ContactRelation,
-  alignByPasses, pairPivotCm, keyReport, keyLamp, keyReasons, alignMovers, alignCap, relativeOf, joinDelta, type AlignLamp, type AlignBound, type AlignSample,
+  alignByPasses, pairPivotCm, keyFrames, keyReport, keyLamp, keyReasons, alignMovers, alignCap, relativeOf, joinDelta, type AlignLamp, type AlignBound, type AlignSample,
   type AlignPass, type KeyReport, type KeyReason, type RootAngle,
   keyWorstMm, pullDirection, clearAllowM, alignVerdict, deepHolds, alignBlocked, compareCandidates, wantsPlainSolve, plainSolveStands, wantsSupportSolve, alignBucket, ALIGN_CLEAR_SLACK_MM, visibleRootDepth,
   lampOf, solveLinear, ALIGN_ROOT_MARGIN_MM, ALIGN_GAIN_SLACK_MM, ALIGN_SUPPORT_SLACK_MM, ALIGN_GAIN_MM, ALIGN_OVERLAP_TOL_MM,
   overlapExcessMm,
+  alignRangeStages, wantsWiderRange, sizePairRows, sizeScoreMm, sizesHold, type SizeFrame, type SizePairRow, type PairHeightRoleFrame,
   pairFigureScale, pairPivotOf, pairHeightOffsets, pairHeightRigOf, pairHeightPoser, pairRelationFrame, PAIR_HEIGHT_SAMPLES,
   type PairHeightSolve, type PairHeightInput,
   type ClearCapsule, type ClearFrame, type ClearRow, type AlignCandidate, type AlignDiscard, type AlignBucket, type AlignNote,
@@ -95,7 +96,7 @@ export interface PlaceClip {
   height_offsets_cm?: ClipHeightOffsetsCm
   orientation?: { shift_cm?: [number, number] | null; role_turn_deg?: Record<string, [number, number, number]> | null } | null
   /** Ruling A212: the clip's alignment range (cm). */
-  align_range?: { cm: number } | null
+  align_range?: { cm: number; source?: string } | null
   align_turn?: { deg: number } | null
   /** Owner decision 2026-11-20 (scene-render `pairScale.ts`): the contact pivot [side, forward] cm. */
   pair_pivot_cm?: [number, number] | null
@@ -359,6 +360,8 @@ export interface RelationAlign { by: string; of: string; channel: string; target
       lampBefore: ContactLamp; lamp: ContactLamp
       /** Ruling A212: the deepest and the shallowest frame before and after. */
       keys: KeyAlign
+      /** THE SIZE PAIRS (pairAlignSizes): the result at real heights, one row per height pair ([] = not measured). */
+      sizes: SizePairRow[]
       /** Ruling A145: what the bend does on the aligned samples (Auto-align itself is rigid; null = no chain). */
       bend: BendReadout | null
       /** Ruling A150: the moving figure's support before/after against its own posture (null = none read), and why the
@@ -386,7 +389,7 @@ export interface MoverAlign { role: string; letter: string; mover: AlignMover; a
   plainSolve: boolean
   /** THE SUPPORT FRAMES (pairAlign): this result comes from the solve that also holds the support at its extreme frames. */
   supportFrames: boolean }
-export interface AlignTry { mover: AlignMover; plainSolve: boolean; supportFrames: boolean; buckets: AlignBucket[]; blocked: boolean; cand: AlignCandidate }
+export interface AlignTry { mover: AlignMover; rangeCm: number; plainSolve: boolean; supportFrames: boolean; buckets: AlignBucket[]; blocked: boolean; cand: AlignCandidate }
 export type AutoAlignResult =
   /** `code`: why nothing could be measured, for the clip's status (no place fits, no figure has the part, the pair
    *  never filled in). */
@@ -427,6 +430,7 @@ export interface EndPose { kind: string; rel: Record<string, [number, number, nu
  *  role too, and takes the better (pairAlign `compareCandidates`). */
 export type AlignMover = 'part' | 'receiver'
 export type AlignMoverChoice = AlignMover | 'auto'
+/** `rangeCm`: the clip's own alignment range; null / absent = the one in its sidecar, else THE RANGE STAGES. */
 export interface AutoAlignOptions { relations?: ContactRelation[]; rangeCm?: number | null; turnDeg?: number | null; join?: EndPose | null
   /** One click = one contact relation: the relation to align ('detected' = the auto-detected contact of a clip without
    *  declared relations) and which of its roles moves (default 'part'). Absent = every relation, each moved by its
@@ -1371,13 +1375,15 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
           const support = im ? supportSample(im.capsules, { ids, surface: figs[mover].place.marker.y_world, map: (p) => toStageP(p) }) : null
           // Ruling A212 (2026-11-20): the body axes the root angle turns about, the channel's depth and the tip's radius.
           const body = entries[hit.e].figure.bodyFrame()
-          const depth = w.channel ? ir?.channels.find((x) => x.id === hit.channel)?.depth ?? 0 : 0
+          const ch = w.channel ? ir?.channels.find((x) => x.id === hit.channel) : undefined
+          const depth = ch?.depth ?? 0
           const segs = ie.chains[hit.chain]?.segments ?? []
           return { tip: toStageP(w.tip), base: toStageP(w.base), o: toStageP(w.o), u: toStageP(w.u, true), pivot: pl.pivot,
             chain: w.chain?.map((p) => toStageP(p)), raised: w.raised, channel: w.channel,
             body: { side: toStageP(body.side, true), up: toStageP(body.up, true) },
             ...(depth > 0 ? { depthM: depth, tipRadiusM: segs.length ? segs[segs.length - 1].r : 0 } : {}),
             ...(w.channel ? visibleRootOf(ie, hit.chain) : {}),
+            ...(ch ? { coneDeg: ch.coneDeg, funnelM: ch.funnel } : {}),
             ...(support ? { support } : {}), ...(mover === hit.r ? { mover: 'receiver' as const } : {}) }
         }
         // ── Ruling A145: the attached part bends toward its target near the opening — at its root when raised, at every
@@ -1651,6 +1657,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
           heights: Map<number, { ids: string[]; h: number; mode: 'surface' | 'band' }>
           /** THE CLEARANCE (pairAlign): per sampled frame k every figure's stage capsules and the mover's pivot; per figure
            *  the mover's worst overlap with it over the loop (metres) and its capsule pair; per frame the per-figure depths. */
+          bodies: Map<number, [PairHeightRoleFrame, PairHeightRoleFrame]>
           caps: Map<number, FigCaps>; clearBy: number[]; clearWorst: string[]; clearAt: Map<number, number[]>
           /** THE START OVERLAP: per figure the frame of the mover's deepest overlap with it (-1 = none), and per pair of
            *  two OTHER figures (indices "i|j", i < j) their deepest overlap over the loop (metres) and its capsule pair. */
@@ -1672,6 +1679,13 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
           if (!heightRigs.has(f)) heightRigs.set(f, pairHeightRigOf(f.inst))
           return heightRigs.get(f) ?? null
         }
+        /** A figure's ground, hips and legs as posed now (stage space); null without a full set of leg bones. */
+        const roleFrameOf = (f: Fig): PairHeightRoleFrame | null => {
+          const rig = rigOf(f)
+          if (!rig || !rig.legs.every(Boolean)) return null
+          return { groundM: f.place.marker.y_world, floorM: 0, hipsM: stagePoint(rig.hips)[1],
+            legs: rig.legs.map((l) => ({ hip: stagePoint(l!.upper), knee: stagePoint(l!.lower), ankle: stagePoint(l!.foot) })) }
+        }
         const measureHeights = (): void => {
           if (!realOn || figs.length < 2) return
           const draft = draftRef.current
@@ -1682,14 +1696,14 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
           const input: PairHeightInput = { roles: {}, relations: hits.map((h) => ({ key: relKey(h), part: figs[h.e].role,
             receiver: figs[h.r].role, frames: [] })) }
           for (const f of figs) input.roles[f.role] = { frames: [] }
-          let ok = hits.length > 0 && figs.every((f) => rigOf(f)?.legs.every(Boolean))
+          let ok = hits.length > 0
           for (let k = 0; ok && k < PAIR_HEIGHT_SAMPLES; k++) {
             const res = runAt((k / PAIR_HEIGHT_SAMPLES) * duration, draft, true, true)
             if (!res) { ok = false; break }
             for (const f of figs) {
-              const rig = rigOf(f)!
-              input.roles[f.role].frames.push({ groundM: f.place.marker.y_world, floorM: 0, hipsM: stagePoint(rig.hips)[1],
-                legs: rig.legs.map((l) => ({ hip: stagePoint(l!.upper), knee: stagePoint(l!.lower), ankle: stagePoint(l!.foot) })) })
+              const body = roleFrameOf(f)
+              if (body) input.roles[f.role].frames.push(body)
+              else ok = false
             }
             hits.forEach((h, j) => {
               const ie = res.figures[h.e].inspection, ir = res.figures[h.r].inspection
@@ -1748,8 +1762,11 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             only && only !== 'detected' ? `${only.part.toUpperCase()} → ${only.at.toUpperCase()} (${targetWordOf(t, only.target)})` : '–') }
           const bendLim = bendLimitsNow()
           const fileA = clips.find((c) => (c.set || '') === set.trim() && c.role === 'a') ?? clips.find((c) => c.role === 'a')
-          const cap = alignCap(opts.rangeCm ?? fileA?.align_range?.cm, opts.turnDeg ?? fileA?.align_turn?.deg)
-          const rangeCm = Math.round(cap.forwardM * 1000) / 10
+          // THE RANGE STAGES (pairAlign): the cap of the stage a run is at (`runStages`).
+          const ownRange = opts.rangeCm ?? (fileA?.align_range?.source === 'clip' ? fileA.align_range.cm : null)
+          const capOf = (cm: number) => alignCap(cm, opts.turnDeg ?? fileA?.align_turn?.deg)
+          const stages = alignRangeStages(ownRange)
+          let cap = capOf(stages[0])
           // Auto-align is RIGID: the contact report and the key rows read the samples as solved (no bend); the key rows
           // and the bend readout say what the bend still does there afterwards.
           const rep = (smps: readonly FitSample[]) => contactReport(smps)
@@ -1851,6 +1868,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
               const ks: number[][] = group.map(() => [])
               const heights = new Map<number, { ids: string[]; h: number; mode: 'surface' | 'band' }>()
               const caps = new Map<number, FigCaps>()
+              const bodies: PassOut['bodies'] = new Map()
               const clearAt = new Map<number, number[]>()
               const clearBy = figs.map(() => 0), clearWorst = figs.map(() => '')
               const clearPeak = figs.map(() => -1)
@@ -1879,6 +1897,9 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
                   if (h.mm > overlap) { overlap = h.mm; worst = h.worst }
                 })
                 if (k < 0) continue
+                // THE SIZE PAIRS: the part's and the receiving body of this frame.
+                const bp = roleFrameOf(figs[group[0].e]), br = roleFrameOf(figs[group[0].r])
+                if (bp && br) bodies.set(k, [bp, br])
                 // THE CLEARANCE: the mover against every other figure this frame (exempt pairs skipped).
                 caps.set(k, { pivot: pl.pivot, caps: res.figures.map((f) => (f.inspection ? stageCaps(f.inspection) : [])) })
                 const ds = figs.map(() => 0)
@@ -1902,7 +1923,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
                 }
                 clearAt.set(k, ds)
               }
-              return { per, ks, overlap: overlap / 1000, worst, draft, heights, caps, clearBy, clearWorst, clearAt, clearPeak, third }
+              return { per, ks, overlap: overlap / 1000, worst, draft, heights, bodies, caps, clearBy, clearWorst, clearAt, clearPeak, third }
             }
             // the moving role's clip frame → world shift: B = frame · diag(1, k, 1) (the vertical through the hips-drop
             // gain: root.y moves by hipsBind.y / standRef per metre of clip hips).
@@ -2177,7 +2198,16 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             for (const x of reports) x.verdict.notes.push(...ovNotes)
             const posture0 = postureOf(cur.per[0])
             const deepOk = reports.every((x) => deepHolds(x.ka, x.inside))
-            const cand: AlignCandidate = { applied, deepOk, clearOk,
+            // THE SIZE PAIRS (pairAlignSizes): the state that stands, at real heights about the pivot it would store.
+            const deepO = group.flatMap((_, gi) => { const k = keyFrames(stands.per[gi]); return k ? [stands.per[gi][k.deep].o] : [] })
+            const pivotAt = { x: deepO.reduce((a, o) => a + o[0], 0) / Math.max(1, deepO.length), z: deepO.reduce((a, o) => a + o[2], 0) / Math.max(1, deepO.length) }
+            const sizes = group.map((h, gi): SizePairRow[] => (h.e !== group[0].e || h.r !== group[0].r ? [] : sizePairRows(
+              stands.per[gi].flatMap((sample, i): SizeFrame[] => {
+                const b = stands.bodies.get(stands.ks[gi][i])
+                return b ? [{ sample, part: b[0], receiver: b[1] }] : []
+              }), pivotAt)))
+            const measured = sizes.filter((x) => x.length)
+            const cand: AlignCandidate = { ...(measured.length ? { sizeMm: Math.max(...measured.map(sizeScoreMm)) } : {}), applied, deepOk, clearOk,
               axisMm: Math.max(...reports.map((x) => (x.ka ? keyWorstMm(x.ka, x.inside) : Infinity))),
               depthMm: Math.min(...reports.map((x) => (x.ka ? x.ka.deep.depthMm : -Infinity))),
               overlapMm: applied ? ovAfter : ovBefore }
@@ -2213,11 +2243,11 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
                 limitReason: lamp !== 'green' && posture?.limited ? 'posture' : null, shiftCm, turnDeg, support,
                 before, after, overlapBeforeMm: p0.overlap * 1000, overlapAfterMm: cur.overlap * 1000,
                 clearWorst: cur.worst, clearLamp: clearLamp(cur.overlap * 1000), lampBefore: keyLamp(kb, [], inside), lamp,
-                keys: { before: kb, after: ka },
+                keys: { before: kb, after: ka }, sizes: sizes[gi],
                 bend: bendReadout(cur.per[gi].map((x) => bendOf(x, bendLim))), rendered: rendered[gi] }
             })
             const moverRow: MoverAlign = { role: mr, letter: moving.letter, mover: moverKind, applied, shiftCm, turnDeg, adjustCm,
-              adjustDeg, rangeCm, turnRangeDeg: cap.angleDeg, lamp: hitsNow.length ? 'red' : 'green', hits: hitsNow, rootAngle, rootBefore: solveRoot ? root0 : null,
+              adjustDeg, rangeCm: Math.round(cap.forwardM * 1000) / 10, turnRangeDeg: cap.angleDeg, lamp: hitsNow.length ? 'red' : 'green', hits: hitsNow, rootAngle, rootBefore: solveRoot ? root0 : null,
               passes: run.trace, converged: run.converged, backoff, backoffTrace, plainSolve: !reduce, supportFrames }
             return { rows, moverRow, draft: cur.draft, applied, solvedRoot: solveRoot && applied, pivot: applied ? cur.per : p0.per, cand,
               startOverlapMm: ovBefore,
@@ -2243,7 +2273,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             // solved again without the reduce term, and that result stands in its place only when all of it improves.
             const tries: AlignTry[] = []
             const bucketsOf = (c: Cand) => c.rows.map((x) => x.bucket)
-            const tried = (c: Cand) => { tries.push({ mover: c.moverRow.mover, plainSolve: c.moverRow.plainSolve, supportFrames: c.moverRow.supportFrames, buckets: bucketsOf(c), blocked: c.blocked, cand: c.cand }); return c }
+            const tried = (c: Cand) => { tries.push({ mover: c.moverRow.mover, rangeCm: c.moverRow.rangeCm, plainSolve: c.moverRow.plainSolve, supportFrames: c.moverRow.supportFrames, buckets: bucketsOf(c), blocked: c.blocked, cand: c.cand }); return c }
             const runMover = (k: AlignMover): { std: Cand; best: Cand } | string => {
               const std = runGroup(group, moverOf(k), k, cur0, !rootSolved)
               if (typeof std === 'string') return std
@@ -2261,7 +2291,19 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
               }
               return { std, best }
             }
-            const firstRun = runMover(kind)
+            // THE RANGE STAGES: a wider range only while the result stands on the shift's limit; it stands when it ranks better.
+            const runStages = (k: AlignMover): { std: Cand; best: Cand } | string => {
+              let kept: { std: Cand; best: Cand } | null = null
+              for (const r of stages) {
+                cap = capOf(r)
+                const got = runMover(k)
+                if (typeof got === 'string') return kept ?? got
+                if (!kept || compareCandidates(got.best.cand, kept.best.cand) < 0) kept = got
+                if (!wantsWiderRange(got.best.moverRow.hits)) break
+              }
+              return kept!
+            }
+            const firstRun = runStages(kind)
             if (typeof firstRun === 'string') return { ok: false, reason: firstRun }
             // (whether the other role is tried is decided by the solve with the term, as before)
             const first = firstRun.best, firstStd = firstRun.std
@@ -2269,9 +2311,10 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             // THE START OVERLAP (owner 2026-11-24): the other role is often the better lever against an overlap the mover
             // leaves — it is tried too when the first run leaves an excess of `ALIGN_GAIN_MM` or more, and the order of
             // preference (`compareCandidates`: the axis error plus half the excess) picks.
-            if (choice === 'auto' && (firstStd.blocked || (firstStd.cand.overlapMm ?? 0) >= ALIGN_GAIN_MM)) {
+            // THE SIZE PAIRS: and when the first result does not hold at real heights.
+            if (choice === 'auto' && (firstStd.blocked || first.rows.some((r) => !sizesHold(r.sizes)) || (firstStd.cand.overlapMm ?? 0) >= ALIGN_GAIN_MM)) {
               // THE AUTOMATIC ALTERNATIVE: the same relation with the receiving role moving, from the same start.
-              const secondRun = runMover('receiver')
+              const secondRun = runStages('receiver')
               if (typeof secondRun !== 'string') {
                 const second = secondRun.best
                 const better = compareCandidates(second.cand, first.cand) < 0

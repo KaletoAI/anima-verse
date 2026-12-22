@@ -43,10 +43,10 @@
  *       inside). Laterally nothing is wrong, so only the hinge max(0, s_root + 0.002) costs: the solve moves the figure
  *       along −u by exactly 0.012 → x = −0.012·(0, −sin 15°, cos 15°) = (0, 0.31058, −1.15911) cm (±0.05 mm), deep
  *       s_root −2 mm (rootOutside), s_tip 0.118; lamp green.
- *   [4] CAPS: [1] with e = (10, 0, 0) cm: side needs −10 cm, the cap stops it at −8 cm → hits ∋ 'side', lamp red, the
+ *   [4] CAPS: [1] with e = (10, 0, 0) cm: side needs −10 cm, the cap stops it at −8 cm → hits ∋ 'side', lamp not green, the
  *       reasons name 'caps'. (Roll and root yaw then take what they can of the rest at the cost of the angle's lever;
  *       how much is not asserted.) A* = (12°, −35°) measured at (12°, 0°): the yaw needs −35°, beyond its range ±30° →
- *       hits ∋ 'yaw', red.
+ *       hits ∋ 'yaw', not green.
  *   [5] CONVERGENCE OF THE PASSES (alignByPasses): the "measured" chain carries only g = 0.85 of the root angle applied
  *       (a chain that follows its root turn only partly). The model turns the measured chain by q(new)·q(applied)⁻¹, so
  *       per pass the realised angle r obeys r_{k+1} = g·T + (1 − g)·r_k (T = A*): the error shrinks by 0.15 per pass —
@@ -131,7 +131,7 @@
  *       gain, no discard); 12 → 6 (pulled back as far as it went, 6 ≥ 5 nearer) → applied; 12 → 8 → unchanged.
  *       LITTLE DEPTH (20 mm / 20 mm): (50, 10, shallow 40) → (55, 5, shallow 40): stroke 15 → note little_depth
  *       {stroke 15, deep 55}; (15, 5) deep 15 → little_depth; (50, 10) → (55, 5) none. lampOf: 'shallower' alone and
- *       2 mm off → green; 'root_inside' → red; 'off_axis' at 5 mm → yellow. compareCandidates: applied first, then the
+ *       2 mm off → green; 'root_inside' → red; 25 mm → yellow; the limits of green and yellow (LAMP_GREEN / LAMP_YELLOW) on either side. compareCandidates: applied first, then the
  *       deep conditions, the clearance, the smaller axis error, the deeper tip; equal → 0. alignBucket: applied →
  *       improve (even from a shaft 61° off), applied but stuck → blocked, no report → mismatch, not applied with the
  *       shaft 61° before AND after → mismatch, 61° before and 5° after discarded → blocked, not applied without a
@@ -336,14 +336,14 @@ const AM = { pitchDeg: 4, yawDeg: 3 }
   const meas = stroke({ aShown: AM, e: [0.1, 0, 0] })
   const sol = SR.solveAlign(problem([{ samples: meas, rooted: true }], AM))
   assert.ok(sol.hits.includes('side'), `[4] hits ${sol.hits}`); near(sol.x[0], -0.08, 1e-9, '[4] side on its cap')
-  assert.equal(SR.keyLamp(SR.keyReport(after(meas, sol, AM)), sol.hits, true), 'red')
+  assert.notEqual(SR.keyLamp(SR.keyReport(after(meas, sol, AM)), sol.hits, true), 'green')
   assert.ok(SR.keyReasons(SR.keyReport(after(meas, sol, AM)), sol.hits, true).includes('caps'), '[4] reason caps')
   const aStar = { pitchDeg: 12, yawDeg: -35 }, a0 = { pitchDeg: 12, yawDeg: 0 }
   const m2 = stroke({ aStar, aShown: a0 })
   const s2 = SR.solveAlign(problem([{ samples: m2, rooted: true }], a0))
   assert.ok(s2.hits.includes('yaw'), `[4] hits ${s2.hits}`); near(s2.root.yawDeg, -30, 1e-9, '[4] yaw on its range')
-  assert.equal(SR.keyLamp(SR.keyReport(after(m2, s2, a0)), s2.hits, true), 'red')
-  ok(`[4] caps hit → red and named: [${sol.hits}] and [${s2.hits}]`)
+  assert.notEqual(SR.keyLamp(SR.keyReport(after(m2, s2, a0)), s2.hits, true), 'green')
+  ok(`[4] caps hit → never green and named: [${sol.hits}] and [${s2.hits}]`)
 }
 { // [5]
   const g = 0.85, aStar = { pitchDeg: 12, yawDeg: -5 }
@@ -405,8 +405,9 @@ const AM = { pitchDeg: 4, yawDeg: 3 }
     near(r.openOffMm, 200 * S / C, 0.01, '[10] opening offset'); near(r.leverMm, 200 * Math.sin(2 * D2R), 0.01, '[10] lever')
   }
   assert.ok(rep.deep.tipInside && rep.deep.rootOutside && !rep.deep.pastBottom, '[10] step 1')
-  assert.deepEqual(SR.keyReasons(rep, sol.hits, true, before), ['off_axis'])
-  assert.equal(SR.keyLamp(rep, sol.hits, true, before), 'red')
+  near(rep.loop.shaftDegMed, 4, 1e-3, '[10] median angle'); near(rep.loop.openOffMedMm, 200 * S / C, 0.01, '[10] median offset')
+  assert.deepEqual(SR.keyReasons(rep, sol.hits, true, before), [])
+  assert.equal(SR.keyLamp(rep, sol.hits, true, before), 'green')
   ok(`[10] axes 8° apart: full depth, tip ${rep.deep.depthMm.toFixed(3)} mm, root ${rep.deep.rootDepthMm.toFixed(3)} mm, opening offset ${rep.deep.openOffMm.toFixed(3)} mm`)
   const OLD = await loadSR('99a32b3f3a82b83faf8357d2c59058131bbb259e')
   const old = OLD.solveAlign(prob)
@@ -454,7 +455,8 @@ const AM = { pitchDeg: 4, yawDeg: 3 }
 }
 { // [14]
   const rep = (depth, open, shaft = 5, shallow = 0) => ({ deep: { depthMm: depth, openOffMm: open, leverMm: 0, pastBottom: false, shaftDeg: shaft,
-    rootOutside: true, tipInside: true, rootDepthMm: depth - 60, rootTargetMm: 0 }, shallow: { openOffMm: 0, leverMm: 0, depthMm: shallow } })
+    rootOutside: true, tipInside: true, rootDepthMm: depth - 60, rootTargetMm: 0 }, shallow: { openOffMm: 0, leverMm: 0, depthMm: shallow },
+    loop: { shaftDegMed: shaft, openOffMedMm: open, lineOffMedMm: open, cone: null } })
   const row = (afterM) => [{ name: 'C', startM: 0.002, allowM: 0.005, afterM, worst: 'm ↔ c' }]
   let v = SR.alignVerdict(rep(50, 10), rep(55, 5), true, row(0.0056))
   assert.equal(v.why, 'overlap'); assert.equal(v.collide.name, 'C'); assert.equal(v.applied, false)
@@ -491,7 +493,13 @@ const AM = { pitchDeg: 4, yawDeg: 3 }
   assert.deepEqual(SR.alignVerdict(rep(50, 10), rep(55, 5), true, []).notes, [])
   const lr = rep(50, 2)
   assert.equal(SR.lampOf(lr, ['shallower'], true), 'green'); assert.equal(SR.lampOf(lr, ['root_inside'], true), 'red')
-  assert.equal(SR.lampOf(rep(50, 5), ['off_axis'], true), 'yellow')
+  assert.equal(SR.lampOf(rep(50, 25), ['off_axis'], true), 'yellow')
+  // the limits themselves: 10°/20 mm green, 10.1° or 20.1 mm yellow, 25°/40 mm yellow, 25.1° or 40.1 mm red; a cap: yellow
+  const lamp = (off, deg, why = []) => SR.lampOf(rep(50, off, deg), why, true)
+  assert.deepEqual([lamp(20, 10), lamp(20, 10.1), lamp(20.1, 10), lamp(40, 25), lamp(40, 25.1), lamp(40.1, 25), lamp(20, 10, ['caps'])],
+    ['green', 'yellow', 'yellow', 'yellow', 'red', 'red', 'yellow'])
+  const med = rep(50, 5, 10); med.loop.shaftDegMed = 15.1
+  assert.equal(SR.lampOf(med, [], true), 'yellow')
   const c = (o) => ({ applied: true, deepOk: true, clearOk: true, axisMm: 5, depthMm: 50, ...o })
   assert.ok(SR.compareCandidates(c({}), c({ applied: false, axisMm: 0 })) < 0, '[14] applied first')
   assert.ok(SR.compareCandidates(c({ deepOk: false, axisMm: 0 }), c({})) > 0, '[14] deep conditions')

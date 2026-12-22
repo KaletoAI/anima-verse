@@ -158,12 +158,21 @@
  * THE PASSES (`alignByPasses`): measure → solve → apply → measure again, at most `ALIGN_PASSES` times, until the
  * increment is below 0.05 mm / 0.01°. The key frames are picked afresh from every measurement.
  *
- * THE LAMP (`keyLamp`, the reasons `keyReasons`): a channel is green when at both key frames the axis error — the
- * opening-plane offset and the angle's lever L·2 sin(θ/2) — is within `KEY_GREEN_MM` (3 mm) and the deep frame holds
- * step 1 (root outside, tip inside, not past the bottom); yellow within `KEY_YELLOW_MM` (10 mm) with step 1 holding;
- * red otherwise, when an unknown hit its cap/slider range, or when the deepest frame ended SHALLOWER than it started
- * (by more than `KEY_SHALLOWER_MM`; a start past the bottom is exempt — there going back out is the fix). A point
- * target reads the root joint and the tip off its line instead of the axis error.
+ * THE LAMP (`keyLamp`, the reasons `keyReasons`; limits `LAMP_GREEN` / `LAMP_YELLOW`, 2026-12-22): a channel is green
+ * when the shaft stands within 10° of the axis at the deepest frame, within 15° in the median over the loop, passes the
+ * opening within 20 mm of its centre in the median, and the deep frame holds step 1 (root outside, tip inside, not past
+ * the bottom); yellow within 25° / 30° / 40 mm with step 1 holding, or green with an unknown on its cap/slider range;
+ * red otherwise. A point target reads only its median distance off the line. A deepest frame that ended SHALLOWER than
+ * it started (by more than `KEY_SHALLOWER_MM`; a start past the bottom is exempt) is named, no more.
+ * The old lamp asked for 3 mm at both key frames, the angle's lever included (3 mm = 1.7°): no clip of a moving pair
+ * could reach it, so it said nothing.
+ *
+ * THE CONE (`coneMiss`): a channel takes the part in only while the shaft stands within the channel's entry cone
+ * (`channels.ts` `stepEngagement`). When no frame near the opening gets there, even with the render-time bend, the
+ * part never engages and the opening never opens: the note 'cone'.
+ *
+ * THE RANGE STAGES (`alignRangeStages`): a clip without its own range is solved within 8 cm first and within 15, 25 and
+ * 40 cm only while the result ends on the shift's limit; a clip's own range is the last stage.
  */
 import type { Vec3 } from './collision'
 import { bendSample, fixPoint, matrixTurn, roleTurnFix, solveLinear, supportDelta, turnMatrix, type FitSample,
@@ -198,8 +207,16 @@ export const ALIGN_CROSS_MIN = 0.2
 export const ALIGN_RIDGE = Object.freeze({ shiftPerM: 1e-5, turnMPerDeg: 1e-5, rootMPerDeg: 1e-7 })
 /** At most this many measure → solve passes (module docstring THE PASSES). */
 export const ALIGN_PASSES = 5
-export const KEY_GREEN_MM = 3
-export const KEY_YELLOW_MM = 10
+/** THE LAMP's limits: the shaft's angle to the axis at the deepest frame and in the loop's median (degrees), and the
+ *  median offset at the opening plane (mm; a point target: off its line). GREEN: 10° over the 0.1 m lever is 17 mm at
+ *  the tip, about the part's own radius; 15° is what the raised part's bend (`BEND_LIMITS_DEFAULT`) turns away every
+ *  frame; 20 mm off the centre still passes through the opening of a part 15 mm in radius with its funnel. YELLOW: the
+ *  bend no longer closes all of it, but the shaft stays inside the narrowest entry cone (35°). */
+export interface LampLimits { deepDeg: number; medianDeg: number; medianOffMm: number }
+export const LAMP_GREEN: Readonly<LampLimits> = Object.freeze({ deepDeg: 10, medianDeg: 15, medianOffMm: 20 })
+export const LAMP_YELLOW: Readonly<LampLimits> = Object.freeze({ deepDeg: 25, medianDeg: 30, medianOffMm: 40 })
+/** THE RANGE STAGES (cm) of a clip without its own alignment range. */
+export const ALIGN_RANGE_STAGES_CM: readonly number[] = Object.freeze([ALIGN_RANGE_CM_DEFAULT, 15, 25, 40])
 /** A deepest frame this much shallower after the run than before turns the lamp red (THE LAMP). */
 export const KEY_SHALLOWER_MM = 0.5
 /** THE CLEARANCE: the residual weight per metre over the allowance, the allowance's floor (mm), the verdict's slack
@@ -243,6 +260,15 @@ export function alignCap(rangeCm?: number | null, turnDeg?: number | null): Alig
   const r = typeof rangeCm === 'number' && Number.isFinite(rangeCm) && rangeCm > 0 ? rangeCm : ALIGN_RANGE_CM_DEFAULT
   const a = typeof turnDeg === 'number' && Number.isFinite(turnDeg) && turnDeg >= 0 ? Math.min(180, turnDeg) : ALIGN_TURN_DEG_DEFAULT
   return { sideM: r / 100, upM: r / 100, forwardM: r / 100, angleDeg: a }
+}
+/** The ranges (cm) a run tries one after the other: up to the clip's own range when it has one, else all stages. */
+export function alignRangeStages(ownCm?: number | null): number[] {
+  if (!(typeof ownCm === 'number' && Number.isFinite(ownCm) && ownCm > 0)) return [...ALIGN_RANGE_STAGES_CM]
+  return [...ALIGN_RANGE_STAGES_CM.filter((r) => r < ownCm), ownCm]
+}
+/** Whether a stage ended on the SHIFT's limit, so that a wider range can change it (an angle's limit stays). */
+export function wantsWiderRange(hits: readonly AlignBound[]): boolean {
+  return hits.some((h) => h === 'side' || h === 'up' || h === 'forward')
 }
 /** THE ROLE TURN as rendered (`roleTurnFix`): the rotation matrix (row-major) of [tilt, roll, yaw] degrees in the role's
  *  clip frame `frame` — the yaw about the frame's up first, then tilt·side + roll·forward as one rotation. */
@@ -311,6 +337,9 @@ export interface AlignSample extends FitSample {
    *  radius `rootRingM` there. Absent = the root joint itself. */
   rootLeadM?: number
   rootRingM?: number
+  /** THE CONE: the channel's entry half-angle (degrees) and its funnel's length (metres); absent = not checked. */
+  coneDeg?: number
+  funnelM?: number
 }
 /** A contact relation's samples over the loop; `rooted` = its chain is the one the clip's root angle turns. */
 export interface AlignRelation { samples: readonly AlignSample[]; rooted?: boolean }
@@ -744,7 +773,11 @@ export interface KeyRow {
   /** The bend at this frame (degrees; null = no limits or no chain), the turn it wanted and whether the limit cut it. */
   bendDeg: number | null; bendWantDeg: number | null; bendAtLimit: boolean
 }
-export interface KeyReport { deep: KeyRow; shallow: KeyRow }
+/** The whole loop (THE LAMP, THE CONE): the medians of the shaft's angle, of the opening-plane offset and of the larger
+ *  of tip and root off the line, and the smallest angle near the opening against the entry cone (null = unknown). */
+export interface LoopRow { shaftDegMed: number; openOffMedMm: number; lineOffMedMm: number
+  cone: { minDeg: number; coneDeg: number } | null }
+export interface KeyReport { deep: KeyRow; shallow: KeyRow; loop: LoopRow }
 
 export function keyRow(s: AlignSample, index: number, limits?: BendLimits | null): KeyRow {
   const r0 = s.chain && s.chain.length >= 2 ? s.chain[0] : s.base
@@ -764,7 +797,28 @@ export function keyRow(s: AlignSample, index: number, limits?: BendLimits | null
 /** The deep and the shallow frame of measured samples (`keyFrames`), null for none. */
 export function keyReport(samples: readonly AlignSample[], limits?: BendLimits | null): KeyReport | null {
   const k = keyFrames(samples)
-  return k ? { deep: keyRow(samples[k.deep], k.deep, limits), shallow: keyRow(samples[k.shallow], k.shallow, limits) } : null
+  if (!k) return null
+  const rows = samples.map((s, i) => keyRow(s, i, limits))
+  // near the opening = the tip inside or within the funnel's length in front of it; the bend may still turn the shaft
+  const near = rows.filter((r) => r.depthMm > -(samples[r.index].funnelM ?? 0) * 1000)
+  const coneDeg = samples[0].coneDeg
+  return { deep: rows[k.deep], shallow: rows[k.shallow], loop: { shaftDegMed: medianOf(rows.map((r) => r.shaftDeg)),
+    openOffMedMm: medianOf(rows.map((r) => r.openOffMm)), lineOffMedMm: medianOf(rows.map((r) => Math.max(r.tipOffMm, r.rootOffMm))),
+    cone: coneDeg && near.length ? { minDeg: Math.min(...near.map((r) => Math.max(0, r.shaftDeg - (r.bendDeg ?? 0)))), coneDeg } : null } }
+}
+function medianOf(xs: readonly number[]): number {
+  const s = [...xs].sort((a, b) => a - b), n = s.length
+  return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2
+}
+/** THE CONE: a channel whose part never comes within the entry cone near the opening — it never engages. Else null. */
+export function coneMiss(rep: KeyReport | null, inside: boolean): { minDeg: number; coneDeg: number } | null {
+  const c = inside ? rep?.loop.cone : null
+  return c && c.minDeg > c.coneDeg ? c : null
+}
+/** Whether a report keeps a lamp's limits. */
+export function withinLamp(rep: KeyReport, inside: boolean, lim: Readonly<LampLimits>): boolean {
+  return inside ? rep.deep.shaftDeg <= lim.deepDeg && rep.loop.shaftDegMed <= lim.medianDeg && rep.loop.openOffMedMm <= lim.medianOffMm
+    : rep.loop.lineOffMedMm <= lim.medianOffMm
 }
 /** The worst axis error of a key report (mm): a channel's opening-plane offset and lever, a point target's root joint
  *  and tip off its line. */
@@ -801,7 +855,7 @@ export function keyReasons(rep: KeyReport | null, hits: readonly AlignBound[], i
   if (inside && !rep.deep.rootOutside) out.push('root_inside')
   if (inside && !rep.deep.tipInside) out.push('tip_outside')
   if (inside && rep.deep.pastBottom) out.push('past_bottom')
-  if (keyWorstMm(rep, inside) > KEY_GREEN_MM) out.push('off_axis')
+  if (!withinLamp(rep, inside, LAMP_GREEN)) out.push('off_axis')
   return out
 }
 /** The lamp of a key report (module docstring THE LAMP); `inside` = a channel (step 1 applies); `before` = the report
@@ -811,12 +865,12 @@ export function keyLamp(rep: KeyReport | null, hits: readonly AlignBound[], insi
   return lampOf(rep, keyReasons(rep, hits, inside, before), inside)
 }
 /** The lamp from a report and its reasons (`keyReasons`, possibly corrected by the caller — the RENDERED visible root
- *  decides 'root_inside'): red for any reason but 'off_axis' and 'shallower', else green/yellow/red by the axis error. */
+ *  decides 'root_inside'): red for 'root_inside', 'tip_outside' and 'past_bottom', else green/yellow/red by the limits;
+ *  a cap that was hit leaves it at most yellow. */
 export function lampOf(rep: KeyReport | null, reasons: readonly KeyReason[], inside: boolean): AlignLamp {
   if (!rep) return 'red'
-  if (reasons.some((r) => r !== 'off_axis' && r !== 'shallower')) return 'red'
-  const w = keyWorstMm(rep, inside)
-  return w <= KEY_GREEN_MM ? 'green' : w <= KEY_YELLOW_MM ? 'yellow' : 'red'
+  if (reasons.some((r) => r === 'root_inside' || r === 'tip_outside' || r === 'past_bottom')) return 'red'
+  return !withinLamp(rep, inside, LAMP_YELLOW) ? 'red' : withinLamp(rep, inside, LAMP_GREEN) && !reasons.includes('caps') ? 'green' : 'yellow'
 }
 
 /** What a pass applies: the totals of the unknowns (offset relative to the base, tilt/roll, the root angle). */
@@ -911,6 +965,8 @@ export type AlignNote = { code: 'little_depth'; strokeMm: number; deepMm: number
   | { code: 'shallower'; mm: number; rootPulled: boolean }
   | { code: 'support_corrected'; mm: number }
   | { code: 'no_change' }
+  /** THE CONE: the smallest angle of the shaft near the opening, and the entry cone it never comes into (degrees). */
+  | { code: 'cone'; minDeg: number; coneDeg: number }
   /** THE START OVERLAP (owner 2026-11-24): the moved role's start overlap with another person reduced by `mm` (`pair`
    *  the place letters "X↔Y", `worst` the capsule pair of the start); one that remains above the tolerated contact depth
    *  (`mm` = the overlap left, `worst` its capsule pair) — a hand correction or another mover may fix it; and an overlap
@@ -950,7 +1006,9 @@ export function alignVerdict(before: KeyReport | null, after: KeyReport | null, 
   const slack = ALIGN_CLEAR_SLACK_MM / 1000
   const little = (rep: KeyReport | null): AlignNote[] => {
     const l = littleDepth(rep, inside)
-    return l?.little ? [{ code: 'little_depth', strokeMm: l.strokeMm, deepMm: l.deepMm }] : []
+    const c = coneMiss(rep, inside)
+    return [...(l?.little ? [{ code: 'little_depth' as const, strokeMm: l.strokeMm, deepMm: l.deepMm }] : []),
+      ...(c ? [{ code: 'cone' as const, minDeg: c.minDeg, coneDeg: c.coneDeg }] : [])]
   }
   const discard = (why: AlignDiscard, collide: ClearRow | null = null): AlignVerdict =>
     ({ applied: false, why, collide, unchanged: false, notes: little(before) })
@@ -993,17 +1051,21 @@ export function alignBlocked(r: { applied: boolean; postureLimited: boolean; hit
  *  clearance, the axis error (mm), the deepest tip depth (mm) and the overlap excess the moved role leaves over the
  *  tolerated contact depth (mm, THE START OVERLAP; absent = 0). */
 export interface AlignCandidate { applied: boolean; deepOk: boolean; clearOk: boolean; axisMm: number; depthMm: number
-  overlapMm?: number }
+  overlapMm?: number
+  /** THE SIZE PAIRS (`pairAlignSizes.ts` `sizeScoreMm`): the worst of the real height pairs (mm); absent = not measured. */
+  sizeMm?: number }
 /** The order two candidates are ranked by (negative = `a` first): 0. one that may be applied (a discarded result
  *  cannot be written, so it never beats one that can), then the owner's order — 1. the deepest frame's conditions
  *  hold, 2. the clearance holds, 3. the smaller axis error plus `ALIGN_OVERLAP_WEIGHT` × the overlap excess left
  *  (THE START OVERLAP, owner 2026-11-24: the other role is often the better lever against an overlap, at the solve's
- *  exchange rate), 4. the deeper tip. Ties keep the first. */
+ *  exchange rate; the axis error is THE SIZE PAIRS' worst when both were measured at real heights), 4. the deeper tip. Ties keep the first. */
 export function compareCandidates(a: AlignCandidate, b: AlignCandidate): number {
   if (a.applied !== b.applied) return a.applied ? -1 : 1
   if (a.deepOk !== b.deepOk) return a.deepOk ? -1 : 1
   if (a.clearOk !== b.clearOk) return a.clearOk ? -1 : 1
-  const sa = a.axisMm + ALIGN_OVERLAP_WEIGHT * (a.overlapMm ?? 0), sb = b.axisMm + ALIGN_OVERLAP_WEIGHT * (b.overlapMm ?? 0)
+  const sized = a.sizeMm !== undefined && b.sizeMm !== undefined
+  const sa = (sized ? a.sizeMm! : a.axisMm) + ALIGN_OVERLAP_WEIGHT * (a.overlapMm ?? 0)
+  const sb = (sized ? b.sizeMm! : b.axisMm) + ALIGN_OVERLAP_WEIGHT * (b.overlapMm ?? 0)
   if (Math.abs(sa - sb) > 1e-9) return sa - sb
   if (Math.abs(a.depthMm - b.depthMm) > 1e-9) return b.depthMm - a.depthMm
   return 0

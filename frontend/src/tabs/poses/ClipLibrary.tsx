@@ -49,7 +49,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
-import { bendLimitsOf, clipHeightGroup, ALIGN_RANGE_CM_DEFAULT, ALIGN_TURN_DEG_DEFAULT, type ClipHeightOffsetsCm } from '@anima/scene-render'
+import { bendLimitsOf, clipHeightGroup, ALIGN_TURN_DEG_DEFAULT, type ClipHeightOffsetsCm } from '@anima/scene-render'
 import { targetWordOf } from './contactWords'
 import { BendLimitsEditor, ContactRelations, RootAngleEditor } from './ContactRelations'
 import { PlacePreview, type AlignMoverChoice, type AutoAlignOptions, type AutoAlignResult, type AutoAlignRun, type AlignCast, type PlaceReadout } from './PlacePreview'
@@ -57,7 +57,7 @@ import { AlignResultBlock } from './AlignResult'
 import { AlignAllTable, type AlignAllRow } from './AlignAllTable'
 import { kindStatusOf, relationStatus, unmeasuredStatus, stateWord, reasonText, STATE_COLOR, UNMEASURED_KEY,
   noteText, noteWord, entryNotes,
-  type AlignStatusEntry, type AlignState } from './alignStatus'
+  type AlignStatusEntry, type KindState } from './alignStatus'
 import type { AlignmentDraft, ContactRelation } from '@anima/scene-render'
 import { ClipPreview, ROLE_COLOR } from './ClipPreview'
 import { invalidateAnimationPreviewClips } from '../characters/Model3DViewer'
@@ -779,11 +779,12 @@ export function ClipLibrary({
   const bendDirty = !!savedBend && JSON.stringify(bendDraft) !== savedBendKey
   const rootDirty = rootDraft.pitch_deg !== (savedRoot?.pitch_deg ?? 0) || rootDraft.yaw_deg !== (savedRoot?.yaw_deg ?? 0)
   // Ruling A212: the clip's alignment range (cm) — a draft over the saved (or default) value, reset when the clip changes.
-  const savedAlignRange = orientTarget?.align_range?.cm ?? ALIGN_RANGE_CM_DEFAULT
+  // null = no own value: Auto-align widens the range step by step (pairAlign THE RANGE STAGES); a draft of 0 clears it.
+  const savedAlignRange = orientTarget?.align_range?.source === 'clip' ? orientTarget.align_range.cm : null
   const [alignRangeDraft, setAlignRangeDraft] = useState<number | null>(null)
   useEffect(() => { setAlignRangeDraft(null) }, [savedAlignRange, selected])
-  const alignRangeCm = alignRangeDraft ?? savedAlignRange
-  const alignRangeDirty = alignRangeDraft !== null && alignRangeDraft !== savedAlignRange
+  const alignRangeCm = alignRangeDraft === null ? savedAlignRange : alignRangeDraft || null
+  const alignRangeDirty = alignRangeCm !== savedAlignRange
   // Owner decision 2026-11-23: the clip's rotation range (degrees, each of tilt/roll/yaw) beside the alignment range.
   const savedAlignTurn = orientTarget?.align_turn?.deg ?? ALIGN_TURN_DEG_DEFAULT
   const [alignTurnDraft, setAlignTurnDraft] = useState<number | null>(null)
@@ -1817,13 +1818,13 @@ export function ClipLibrary({
                         {aligning ? t('Aligning…') : t('Auto-align')}
                       </button>
                       <label style={{ display: 'flex', gap: 3, alignItems: 'center', fontSize: 11 }}
-                        title={t('How far Auto-align may move a role around your arrangement, the same in every direction. Stored in this clip’s sidecar; default 8 cm.')}>
+                        title={t('How far Auto-align may move a role around your arrangement, the same in every direction. Empty = step by step: 8 cm, then 15, 25 and 40 cm while the result ends on the limit. A number of this clip’s own is the widest step; it is stored in its sidecar.')}>
                         {t('Alignment range')}
-                        <input type="number" min={1} max={40} step={1} value={alignRangeCm} data-testid="align-range"
+                        <input type="number" min={1} max={40} step={1} value={alignRangeCm ?? ''} placeholder="8–40" data-testid="align-range"
                           style={{ width: 48 }} disabled={orientLocked}
-                          onChange={(e) => setAlignRangeDraft(Math.max(1, Math.min(40, Number(e.target.value) || 8)))} /> cm
+                          onChange={(e) => setAlignRangeDraft(e.target.value === '' ? 0 : Math.max(1, Math.min(40, Number(e.target.value) || 8)))} /> cm
                         {alignRangeDirty ? <span style={{ color: 'var(--warning, #d29922)' }}>{t('unsaved')}</span>
-                          : <span style={{ opacity: 0.7 }}>{orientTarget.align_range?.source === 'clip' ? t('saved') : t('default')}</span>}
+                          : <span style={{ opacity: 0.7 }}>{savedAlignRange !== null ? t('saved') : t('step by step')}</span>}
                         <button type="button" className="ga-btn ga-btn-sm" data-testid="align-range-save" disabled={!alignRangeDirty || busy}
                           onClick={() => { void run(orientTarget, { align_range_cm: alignRangeCm }) }}>{t('Save')}</button>
                       </label>
@@ -2024,7 +2025,7 @@ const OPEN_SCENE_S = 120
 const OPEN_FIGURES_S = 180
 interface OpenWait { s: number; stage: 'ok' | 'no_place' | 'scene' | 'figures'; figures: number }
 /** A STATUS PER CLIP: the filter's keys, worst first, and "manual: done" last. */
-const STATUS_KEYS: (AlignState | 'not_checked' | 'done')[] = ['auto_mismatch', 'auto_blocked', 'not_measurable', 'not_checked',
+const STATUS_KEYS: KindState[] = ['auto_mismatch', 'auto_blocked', 'not_measurable', 'not_aligned', 'not_checked',
   'auto_improved', 'manual_adjusted', 'auto_unchanged', 'auto_aligned', 'done']
 /** A kind's status in the list (a solo kind: none). */
 function kindStatus(clips: readonly ApiClipRow[]) {

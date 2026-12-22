@@ -91,7 +91,8 @@ check('[4] overlapExcessMm([0.100, 0.030, 0.045]) = 60', Math.abs(SR.overlapExce
   const row = (off) => ({ index: 0, phase: 0, depthMm: 50, rootDepthMm: -2, visRootMm: -2, rootOutside: true, tipInside: true,
     pastBottom: false, tipOffMm: off, rootOffMm: off, shaftDeg: 0, openOffMm: off, leverMm: 0, rootTargetMm: -2,
     bendDeg: null, bendWantDeg: null, bendAtLimit: false })
-  const kb = { deep: row(20), shallow: row(20) }, ka = { deep: row(26), shallow: row(26) }
+  const loop = (off) => ({ shaftDegMed: 0, openOffMedMm: off, lineOffMedMm: off, cone: null })
+  const kb = { deep: row(20), shallow: row(20), loop: loop(20) }, ka = { deep: row(26), shallow: row(26), loop: loop(26) }
   const v0 = SR.alignVerdict(kb, ka, true, [], null, null)
   const v1 = SR.alignVerdict(kb, ka, true, [], null, null, { beforeMm: 60, afterMm: 40 })
   const v2 = SR.alignVerdict(kb, ka, true, [], null, null, { beforeMm: 60, afterMm: 52 })

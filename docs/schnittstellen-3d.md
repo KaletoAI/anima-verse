@@ -3054,7 +3054,13 @@ wenn das nicht geht (`root_range` / `root_overlap` mit `with` = Platzbuchstabe);
 Start-Überlappung, `pairAlign.ts` THE START OVERLAP) dazu `overlap_reduced` (`overlap_fix_mm`, `overlap_pair` "X↔Y",
 `overlap_worst` = das Kapselpaar), `overlap_remains` (`overlap_left_mm`, `left_pair`, `left_worst`) und
 `overlap_third` (`third_mm`, `third_pair`, `third_worst`: die andere Rolle gegen eine dritte Person); Texte je
-höchstens 120 Zeichen.
+höchstens 120 Zeichen. Seit 2026-12-22 dazu `cone` mit `cone_deg` = [kleinster Winkel nahe der Öffnung,
+Kegel des Kanals]: Der Schaft kommt nie in den Kegel, der Kontakt rastet nie ein. Paar-Clips ohne `align_status` und
+ohne eigene Ausrichtungswerte zeigt die Liste als "not aligned". Die Ampel (`pairAlign.ts` `LAMP_GREEN` /
+`LAMP_YELLOW`): grün bis 10° im tiefsten Bild, 15° und 20 mm im Median der Schleife; gelb bis 25°, 30° und 40 mm.
+Der Verschiebebereich: ohne eigenes `align_range_cm` stufenweise 8 → 15 → 25 → 40 cm, solange ein Ergebnis an der
+Grenze endet; ein eigener Wert ist die weiteste Stufe. Unter den automatischen Kandidaten gewinnt der, dessen
+schlechtestes Größenpaar (170/170, 186/170, 160/185 cm, `pairAlignSizes.ts`) am besten sitzt.
 
 **Gruppen abspielen (G3, 2026-11-03).** Eine Gruppe spielt wie ein Paar, nur
 mit mehr Figuren:

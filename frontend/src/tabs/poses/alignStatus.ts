@@ -9,8 +9,8 @@
  * auto: geometry
  * mismatch · not measurable (reason) · manual: adjusted · and the clip's own tick "manual: done", which later auto runs
  * never clear. The clip summary is its worst relation (`ALIGN_STATE_ORDER`). NOTES (owner 2026-11-23 evening, notes
- * instead of blocks) ride along: little depth, shallower than the start, support corrected, no change needed, and THE
- * START OVERLAP's (owner 2026-11-24): the start overlap reduced (by how much, which pair and capsules), one that remains
+ * instead of blocks) ride along: little depth, shallower than the start, support corrected, no change needed, THE
+ * CONE's (the shaft never comes within the opening's entry cone), and THE START OVERLAP's (owner 2026-11-24): the start overlap reduced (by how much, which pair and capsules), one that remains
  * (how deep, the worst capsule pair — a hand correction or another mover), the other role against a third person.
  */
 import { isPointTarget, keyWorstMm, type AlignDiscard, type AlignNote } from '@anima/scene-render'
@@ -32,6 +32,8 @@ export interface AlignStatusEntry {
   overlap_fix_mm?: number; overlap_pair?: string; overlap_worst?: string
   overlap_left_mm?: number; left_pair?: string; left_worst?: string
   third_mm?: number; third_pair?: string; third_worst?: string
+  /** THE CONE: the smallest angle near the opening and the entry cone (degrees). */
+  cone_deg?: [number, number]
 }
 /** The listing's view of a clip's status. */
 export interface ClipAlignStatus {
@@ -65,6 +67,7 @@ function numbersOf(r: RelationAlign): Omit<AlignStatusEntry, 'state' | 'reason'>
     if (n.code === 'little_depth') out.stroke_mm = r1(n.strokeMm)
     else if (n.code === 'shallower') { out.shallower_mm = r1(n.mm); out.root_pulled = n.rootPulled }
     else if (n.code === 'support_corrected') out.support_fix_mm = r1(n.mm)
+    else if (n.code === 'cone') out.cone_deg = [r1(n.minDeg), r1(n.coneDeg)]
     else if (n.code === 'overlap_reduced') { out.overlap_fix_mm = r1(n.mm); out.overlap_pair = n.pair; out.overlap_worst = n.worst }
     else if (n.code === 'overlap_remains') { out.overlap_left_mm = r1(n.mm); out.left_pair = n.pair; out.left_worst = n.worst }
     else if (n.code === 'overlap_third') { out.third_mm = r1(n.mm); out.third_pair = n.pair; out.third_worst = n.worst }
@@ -95,9 +98,24 @@ export function unmeasuredStatus(reason: 'no_place' | 'no_part' | 'no_pair'): Al
   return { state: 'not_measurable', reason }
 }
 
+/** What the list shows for a kind: a clip's states, "manual: done", and 'not_aligned' = never checked and nothing of an
+ *  alignment stored either. */
+export type KindState = AlignState | 'not_checked' | 'not_aligned' | 'done'
+/** Whether a clip's sidecar holds anything Auto-align or a hand correction stored: the contact pivot, the root angle, a
+ *  role's turn, a partner or role shift. */
+export function hasAlignment(c: AlignedClip): boolean {
+  const some = (v?: readonly number[] | null) => !!v?.some((x) => x !== 0)
+  return !!c.pair_pivot_cm || !!c.root_angle?.pitch_deg || !!c.root_angle?.yaw_deg
+    || Object.values(c.orientation?.role_turn_deg ?? {}).some(some) || Object.values(c.orientation?.role_shift_cm ?? {}).some(some)
+}
+export interface AlignedClip { role?: string | null; align_status?: ClipAlignStatus | null; pair_pivot_cm?: readonly number[] | null
+  root_angle?: { pitch_deg: number; yaw_deg: number } | null
+  orientation?: { role_turn_deg?: Record<string, [number, number, number]> | null; role_shift_cm?: Record<string, [number, number, number]> | null } | null }
+
 /** The badge words (English source strings for `t()`). */
-export function stateWord(t: (s: string) => string, s: AlignState | 'not_checked' | 'done'): string {
+export function stateWord(t: (s: string) => string, s: KindState): string {
   switch (s) {
+    case 'not_aligned': return t('not aligned')
     case 'not_checked': return t('not checked')
     case 'auto_improved': return t('auto: improved')
     case 'auto_aligned': return t('auto: aligned')
@@ -140,6 +158,8 @@ export function noteText(t: (s: string) => string, n: AlignNote): string {
       : t('shallower than the start by {mm} mm')).replace('{mm}', f(n.mm))
     case 'support_corrected': return t('support corrected by {mm} mm').replace('{mm}', f(n.mm))
     case 'no_change': return t('no change needed')
+    case 'cone': return t('never engages: the shaft stays {deg}° off the axis, the opening takes it only within {cone}°')
+      .replace('{deg}', f(n.minDeg)).replace('{cone}', f(n.coneDeg))
     case 'overlap_reduced': return t('start overlap reduced by {mm} mm ({pair}: {worst})').replace('{mm}', f(n.mm))
       .replace('{pair}', n.pair || '–').replace('{worst}', n.worst || '–')
     case 'overlap_remains': return t('start overlap remains {mm} mm ({pair}: {worst})').replace('{mm}', f(n.mm))
@@ -152,13 +172,15 @@ export function noteText(t: (s: string) => string, n: AlignNote): string {
 export function entryNotes(e: AlignStatusEntry): AlignNote[] {
   return (e.notes ?? []).map((c): AlignNote => (c === 'little_depth' ? { code: c, strokeMm: e.stroke_mm ?? NaN, deepMm: e.depth_mm?.[1] ?? NaN }
     : c === 'shallower' ? { code: c, mm: e.shallower_mm ?? NaN, rootPulled: !!e.root_pulled }
+      : c === 'cone' ? { code: c, minDeg: e.cone_deg?.[0] ?? NaN, coneDeg: e.cone_deg?.[1] ?? NaN }
       : c === 'support_corrected' ? { code: c, mm: e.support_fix_mm ?? NaN }
         : c === 'overlap_reduced' ? { code: c, mm: e.overlap_fix_mm ?? NaN, pair: e.overlap_pair ?? '', worst: e.overlap_worst ?? '' }
           : c === 'overlap_remains' ? { code: c, mm: e.overlap_left_mm ?? NaN, pair: e.left_pair ?? '', worst: e.left_worst ?? '' }
             : c === 'overlap_third' ? { code: c, mm: e.third_mm ?? NaN, pair: e.third_pair ?? '', worst: e.third_worst ?? '' }
               : { code: 'no_change' }))
 }
-export const STATE_COLOR: Record<AlignState | 'not_checked' | 'done', string> = {
+export const STATE_COLOR: Record<KindState, string> = {
+  not_aligned: '#d29922',
   not_checked: 'var(--text-muted, #8b949e)', auto_improved: '#58a6ff', auto_aligned: '#3fb950', auto_unchanged: '#56d4dd',
   auto_blocked: '#d29922', auto_mismatch: '#f85149', not_measurable: '#a371f7', manual_adjusted: '#db61a2',
   done: '#3fb950',
@@ -170,9 +192,10 @@ export function worstState(states: readonly (AlignState | 'not_checked')[]): Ali
 }
 
 /** The status a kind shows in the clip list: its A files' summaries, the worst of them; 'done' when every A file is
- *  ticked "manual: done". `key` is what the filter compares. */
-export function kindStatusOf(clips: readonly { role?: string | null; align_status?: ClipAlignStatus | null }[]):
-  { key: AlignState | 'not_checked' | 'done' | ''; reasons: AlignStateReason[]; who: string[]; notes: AlignNoteCode[]
+ *  ticked "manual: done". A kind never checked shows 'not_aligned' while one of its A files holds no alignment
+ *  (`hasAlignment`). `key` is what the filter compares. */
+export function kindStatusOf(clips: readonly AlignedClip[]):
+  { key: KindState | ''; reasons: AlignStateReason[]; who: string[]; notes: AlignNoteCode[]
     overlap: AlignNote[] } {
   const own = clips.filter((c) => (c.role || '') === 'a' && c.align_status)
   if (!own.length) return { key: '', reasons: [], who: [], notes: [], overlap: [] }
@@ -189,6 +212,8 @@ export function kindStatusOf(clips: readonly { role?: string | null; align_statu
     reasons.add(e.reason)
     if (e.with) who.add(e.with)
   }
+  if (key === 'not_checked' && own.some((c) => c.align_status!.summary === 'not_checked' && !hasAlignment(c)))
+    return { key: 'not_aligned', reasons: [], who: [], notes: [...notes], overlap }
   return { key, reasons: [...reasons], who: [...who], notes: [...notes], overlap }
 }
 /** A note code in a few words (the badge). */
@@ -198,6 +223,7 @@ export function noteWord(t: (s: string) => string, c: AlignNoteCode): string {
     case 'shallower': return t('shallower')
     case 'support_corrected': return t('support corrected')
     case 'no_change': return t('no change needed')
+    case 'cone': return t('never engages')
     case 'overlap_reduced': return t('start overlap reduced')
     case 'overlap_remains': return t('start overlap remains')
     case 'overlap_third': return t('third-person overlap')

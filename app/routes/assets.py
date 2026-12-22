@@ -227,7 +227,8 @@ async def patch_animation_clip(library: str, rel: str, request: Request,
     ``root_angle`` (Ruling A158) is the attached part's direct root angle ``{pitch_deg: −60..60,
     yaw_deg: −30..30}`` (pitch + = up toward the belly, yaw + = the figure's right); ``null`` / 0 = none. The clip's finales follow.
     ``align_range_cm`` (Ruling A212) is how far Auto-align may move the part's role forward/back and
-    up/down around the base arrangement (1..40 cm), ``null`` = the default 8 cm. ``align_applied`` (A212) is what
+    up/down around the base arrangement (1..40 cm), ``null`` = none of its own: Auto-align widens 8 → 15 → 25 → 40 cm
+    while its result ends on the limit; an own value is the widest step. ``align_applied`` (A212) is what
     "Also align end clips" has applied so far ``{role_shift_cm: {role: [3]}, role_turn_deg: {role: [3]}}``,
     ``null`` = none.
     ``pair_pivot_cm`` (owner decision 2026-11-20, § A8a) is the clip's contact pivot ``[side, forward]`` cm of the clip

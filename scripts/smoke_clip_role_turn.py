@@ -164,11 +164,13 @@ def main():
         st = patch("pair__a.fbx", {"align_status": {"relations": {"k6": {
             "state": "auto_improved", "notes": ["overlap_reduced", "overlap_remains", "overlap_third"], "overlap_fix_mm": 19.04,
             "overlap_pair": "B↔A", "overlap_worst": "B left_thigh ↔ A left_thigh", "overlap_left_mm": 36, "third_mm": 50,
-            "third_pair": "A↔C"}}}})[0]["align_status"]
+            "third_pair": "A↔C"}, "k7": {
+            "state": "auto_blocked", "reason": "range", "notes": ["cone"], "cone_deg": [55.04, 35]}}}})[0]["align_status"]
+        assert st["relations"]["k7"]["cone_deg"] == [55.0, 35.0] and st["relations"]["k7"]["notes"] == ["cone"], st
         k6 = st["relations"]["k6"]
         assert (k6["overlap_fix_mm"], k6["overlap_left_mm"], k6["third_mm"]) == (19.0, 36.0, 50.0), k6
         assert k6["overlap_pair"] == "B↔A" and k6["overlap_worst"] == "B left_thigh ↔ A left_thigh" and k6["third_pair"] == "A↔C", k6
-        st = patch("pair__a.fbx", {"align_status": {"relations": {"k3": None, "k4": None, "k5": None, "k6": None}}})[0]["align_status"]
+        st = patch("pair__a.fbx", {"align_status": {"relations": {"k3": None, "k4": None, "k5": None, "k6": None, "k7": None}}})[0]["align_status"]
         assert st["summary"] == "auto_aligned", st
         for value in ({"relations": {"k": {"state": "auto_blocked", "reason": "root_inside"}}},
                       {"relations": {"k": {"state": "auto_blocked", "reason": "nothing_to_gain"}}},

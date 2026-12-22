@@ -2922,14 +2922,16 @@ ALIGN_STATE_REASONS = {
 }
 #: The notes a relation's result may carry (frontend ``AlignNote``). THE START OVERLAP (owner 2026-11-24): the moved
 #: role's start overlap reduced, one that remains above the tolerated contact depth, and the relation's other role
-#: overlapping a third person.
+#: overlapping a third person. "cone" (``cone_deg`` = [smallest angle near the opening, entry cone]): the attached chain
+#: never comes within the channel's entry cone, so it never engages.
 ALIGN_NOTES = ("little_depth", "shallower", "support_corrected", "no_change", "overlap_reduced", "overlap_remains",
-               "overlap_third")
+               "overlap_third", "cone")
 #: The clip summary is its WORST relation, in this order (worst first).
 ALIGN_STATE_ORDER = ("auto_mismatch", "auto_blocked", "not_measurable", "not_checked", "auto_improved",
                      "manual_adjusted", "auto_unchanged", "auto_aligned")
 _STATUS_NUMBERS = {"depth_mm": 2, "axis_mm": 2, "root_mm": 1, "support_mm": 1, "stroke_mm": 1, "shallower_mm": 1,
-                   "support_fix_mm": 1, "overlap_fix_mm": 1, "overlap_left_mm": 1, "third_mm": 1}
+                   "support_fix_mm": 1, "overlap_fix_mm": 1, "overlap_left_mm": 1, "third_mm": 1,
+                   "cone_deg": 2}
 #: The start-overlap notes' names: the place letters "X↔Y" and the capsule pair "X cap ↔ Y cap".
 _STATUS_TEXTS = ("overlap_pair", "overlap_worst", "left_pair", "left_worst", "third_pair", "third_worst")
 
@@ -2938,7 +2940,7 @@ def _status_entry(key: str, raw: Any, stamp: str) -> Dict[str, Any]:
     """One relation's status as stored: ``{state, reason?, with?, depth_mm?: [before, after], axis_mm?: [before, after],
     root_mm?, support_mm?, notes?: [code], stroke_mm?, shallower_mm?, support_fix_mm?, root_pulled?, mover?,
     turn_deg?: [tilt, roll, yaw], overlap_fix_mm?, overlap_left_mm?, third_mm?, overlap_pair?, overlap_worst?,
-    left_pair?, left_worst?, third_pair?, third_worst?, at}`` (``at`` = system time, set here; ``with`` = the place letter a
+    left_pair?, left_worst?, third_pair?, third_worst?, cone_deg?: [angle, cone], at}`` (``at`` = system time, set here; ``with`` = the place letter a
     "root_overlap" would go into)."""
     if not isinstance(key, str) or not key or len(key) > 80:
         raise ClipLibraryError("align_status relation keys must be strings of 1..80 characters")
