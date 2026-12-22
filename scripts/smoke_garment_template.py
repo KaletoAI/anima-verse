@@ -128,8 +128,8 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
      ``{item}_{tsig}.islands.json`` (``islands_path``), byte-equal, and the record carries ``islands`` = {file: that
      name, sha256: the sha-256 of its bytes, px_per_cm: the payload's 19.59}; a run without an islands output (a
      grid piece) writes no file and no ``islands`` key. Every kind's ``TEMPLATE_VERSIONS`` entry is 10 (the one bump of that plan), the cape's 11 (``cape_bridge``),
-     the dress's, top's and jacket's 13 (11 ``hang_row`` 2026-12-14, 12 the fit scale 2026-12-15, 13 the deep V's
-     centre columns 2026-12-15).
+     the dress's, top's and jacket's 14 (11 ``hang_row`` 2026-12-14, 12 the fit scale 2026-12-15, 13 the deep V's
+     centre columns 2026-12-15, 14 the armhole evened out 2026-12-22, ``smoke_armhole_relax.py``).
 [16] Step 3a (the fitted kinds' pattern pieces): briefs, bra, gloves, tights and trousers are pattern kinds too
      (``PATTERN_KINDS``), and ``build_args`` sends them no ``uv_mode`` either (B17). ``FITTED_VERSIONS`` of every fitted kind is 1 (the bra's 2 since its straps leave the cup's outer half, 2026-12-16) since the fitted kinds' texture choice was
      released (group A, one re-drape of every fitted drape): a fitted kind's ``tsig`` is md5 of the payload
@@ -696,8 +696,8 @@ for _kw in ({"kind": "jacket"}, {"kind": "dress", "shoulders": "covered", "sleev
     _p15, _ = gt.validate_params(_kw)
     check(f"[15] {_kw['kind']} -> no uv_mode (B17)",
           "uv_mode" not in gt.build_args(_p15, gt.panel_spec(_p15, MU), item_id="x"))
-check("[15] TEMPLATE_VERSIONS all 10, cape 11, dress / top / jacket 13",
-      gt.TEMPLATE_VERSIONS == {**{k: 10 for k in gt.BUILT_KINDS}, "cape": 11, "dress": 13, "top": 13, "jacket": 13},
+check("[15] TEMPLATE_VERSIONS all 10, cape 11, dress / top / jacket 14",
+      gt.TEMPLATE_VERSIONS == {**{k: 10 for k in gt.BUILT_KINDS}, "cape": 11, "dress": 14, "top": 14, "jacket": 14},
       gt.TEMPLATE_VERSIONS)
 
 # [16] step 3a: the fitted kinds are cut into pattern pieces

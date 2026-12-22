@@ -9,11 +9,12 @@ and the second texture path, "texture from cut". The checked facts below are gua
 `scripts/smoke_docs_garment_templates.py`.
 
 Template version: **`TEMPLATE_VERSIONS` 10** for every kind but the cape (`TEMPLATE_VERSIONS["cape"]` = 11, its own
-bump for `cape_bridge`, section 1i) and the bodice kinds (`TEMPLATE_VERSIONS["dress"]` = 13,
-`TEMPLATE_VERSIONS["top"]` = 13, `TEMPLATE_VERSIONS["jacket"]` = 13: 11 — a row under the chest band hangs from the rows
+bump for `cape_bridge`, section 1i) and the bodice kinds (`TEMPLATE_VERSIONS["dress"]` = 14,
+`TEMPLATE_VERSIONS["top"]` = 14, `TEMPLATE_VERSIONS["jacket"]` = 14: 11 — a row under the chest band hangs from the rows
 above it, `hang_row`, instead of standing on the circle of its girth; a dress's skirt blends back into the circle
 over `SKIRT_BLEND_M` under the waist; 12 — the fit scale 2, below; 13 — a deep V that comes within `NECK_BLEND_M` of the
-hem cuts its centre columns down to the hem row instead of leaving them uncut) (10 is the bump that introduced the pattern UV; every drape of an
+hem cuts its centre columns down to the hem row instead of leaving them uncut; 14 — the armhole is evened out, below)
+(10 is the bump that introduced the pattern UV; every drape of an
 older version is out of date and is re-draped by the next Build).
 
 **Fit scale 2 (2026-12-15).** The `fit` / `sleeve_fit` of a top, dress or jacket runs from on the skin to loose:
@@ -22,6 +23,16 @@ jacket), sleeve girth = arm girth × (1 + `SLEEVE_EASE` 0.25 × sleeve_fit) + th
 cloth's 5 mm, 1 the old scale's 0.5 (only the lower half of the old slider was ever used, and nothing lay on the skin).
 A stored record carries `fit_scale` 2; `fit_scale_migration` converts an unmarked one once at boot
 (`fit_from_old_scale`, equal girth on a 0.9 m torso / 0.28 m arm). Trousers, briefs and gloves keep their own `fit`.
+
+**The armhole (2026-12-22).** The yoke and the sleeve's first rings are each evened out with the armhole loop held fixed, so
+the loop kept its corners: a notch at its front and a doubled fold under the arm, already in the cut. After both,
+`garment_template_build.even_armhole` moves the loop and the cloth `ARMHOLE_RELAX_RINGS` (3) edges either side of it
+together (`RELAX_PASSES` times half-way to the mean of the neighbours, laid outside the collider each time). Open borders
+stay: neck, hem, cuff, an open front. On an off-shoulder piece what stands above the band's line stays too, because the cut
+along that line is decided by where each face stands. A piece without sleeves has no loop and is cut as before; it is due
+all the same, because the version is held per kind. A sleeved piece's islands change, so its `csig` does too: whether the
+stored answers fit the new template (`near_answers`) decides between a new posting on the CPU and new image jobs.
+Check: `scripts/smoke_armhole_relax.py`.
 
 **Cleaned views (2026-12-15).** Before the projection bake, `prepare_view` cleans the drape's two views (`clean_view`).
 Holes inside the silhouette up to `HOLE_MAX_SHARE` of the piece (a clasp the matte cut out) are filled from the same
@@ -889,7 +900,7 @@ A skirt's drape made on one template-fitted body can be carried over to another 
 ("Garment transfer of … refused: …") names the failed checks with their values.
 
 **Which pieces.** The skirt alone (`SOURCE_KINDS`). A top is left out: one that passed every check still showed a hole at
-the armhole, a fault of the source drape no check sees; a dress was never measured; trousers come out wavy. In practice it
+the armhole, a fault of the source drape no check sees (measured before the armhole was evened out, version 14); a dress was never measured; trousers come out wavy. In practice it
 works for SHORT skirts: midi and maxi skirts show skin when walking or sitting, already in their own drape (poke in
 the walk pose 0.077 and 0.20 on the two bodies measured), so they are refused and draped. Further: no corset shell, no chest shaping, nothing under the
 piece that keys its drape, a base body with template vertices. The source is another character's accepted REAL drape of

@@ -1711,6 +1711,8 @@ ARM_UNDER_AT_M = (0.08, 0.12, 0.16)
 ARM_LAYER_GAP_M = 0.08
 #: A179: passes of the evening-out of the yoke and the upper rows (``build_bodice``).
 RELAX_PASSES = 8
+#: Edges either side of the armhole loop that are evened out together with it.
+ARMHOLE_RELAX_RINGS = 3
 #: A179: a yoke line leaves the ring at most this far (radians) off the direction of its shoulder-line point.
 YOKE_SKEW_RAD = 0.6
 #: A179: from a rim that stands above the surface the yoke comes down outward at this slope until it lies on it.
@@ -1991,6 +1993,32 @@ def sleeve_ring_count(girths, loop_n):
     """A179 — the vertices of a sleeve ring: the sleeve's mean girth at SLEEVE_EDGE_M a vertex, at least 12 and at
     most the armhole loop's ``loop_n``."""
     return min(int(loop_n), max(12, int(round(float(np.mean(girths)) / SLEEVE_EDGE_M))))
+
+
+def even_armhole(verts, faces, loop, held, lay, passes=RELAX_PASSES):
+    """2026-12-22: the armhole ``loop`` and the cloth ``ARMHOLE_RELAX_RINGS`` edges either side of it are evened out
+    together: each vertex half-way to the mean of its neighbours, then laid outside the collider (``lay``), ``passes``
+    times. The yoke and the sleeve's blend are each evened out with the loop held fixed, so the loop's own corners stayed:
+    a notch at its front and a doubled fold under the arm, already in the cut. ``held`` vertices and every open border
+    (hem, cuff, an open front) stay. In place on ``verts``; returns the moved ids."""
+    nb, sides = {}, {}
+    for f in faces:
+        for i, j in zip(f, f[1:] + f[:1]):
+            i, j = int(i), int(j)
+            nb.setdefault(i, set()).add(j)
+            nb.setdefault(j, set()).add(i)
+            e = (min(i, j), max(i, j))
+            sides[e] = sides.get(e, 0) + 1
+    near = set(loop)
+    for _ in range(ARMHOLE_RELAX_RINGS):
+        near |= {j for i in near for j in nb.get(i, ())}
+    held = set(held) | {i for e, n in sides.items() if n == 1 for i in e}
+    mov = sorted(i for i in near if i in nb and i not in held)
+    for _ in range(passes):
+        new = {i: 0.5 * np.array(verts[i]) + 0.5 * np.mean([verts[j] for j in sorted(nb[i])], axis=0) for i in mov}
+        for i, p in new.items():
+            verts[i] = tuple(float(x) for x in lay(p))
+    return mov
 
 
 def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=None, waist_y=None, row_c=None,
@@ -2615,6 +2643,18 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
                         loc, out = gd.signed_out(ctree, v, 0.12)
                         if loc is not None and (v - loc).dot(out) < clear:
                             verts[i] = tuple(loc + out * clear)
+    if sleeve_rows and ctree is not None:
+        held = {int(i) for i in cid[K:].ravel()}
+        if bod.get("off_shoulder"):
+            # what stands above the band's line is cut away below, by where each face stands (``off_shoulder_cutter``);
+            # moved, a border vertex at the band's crossing of the arm was drawn onto the other line (``off_edge_snap``)
+            held |= {i for i, v in enumerate(verts) if v[2] > float(bod["off_shoulder"]["line_y"])}
+
+        def lay(p):
+            v = Vector(p)
+            loc, out = gd.signed_out(ctree, v, 0.12)
+            return loc + out * clear if loc is not None and (v - loc).dot(out) < clear else v
+        even_armhole(verts, faces, {int(i) for rows_ids in sleeve_rows.values() for i in rows_ids[0]}, held, lay)
     # straps: above the chest band only the strap strips stay
     V = np.array(verts)
     keep = []
