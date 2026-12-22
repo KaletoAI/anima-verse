@@ -5135,7 +5135,8 @@ def _mark_shape_views(character_name: str, shape: str, parent: Dict[str, Any]) -
 # instead of painting onto the plain body's views (which held loose clothing to the naked silhouette):
 #
 # 1. the DRESSED full-body reference — an edit of the profile image with the person description and the shape's dress
-#    text (``full_body_reference._render``, occasion/use case of the plain body's reference), kept per shape as
+#    text (of a body from sliders: an edit of its own front view), through ``full_body_reference._render`` with the
+#    occasion/use case of the plain body's reference, kept per shape as
 #    ``model_refs/drafts/fullbody_<shape>`` (1 image job);
 # 2. the FRONT — the A-pose edit of that reference (use case ``BASE_FRONT_EDIT_USE_CASE``, the base front's pose
 #    text, the clothing kept from the picture) (1 image job);
@@ -5153,6 +5154,7 @@ DRESSED_REFERENCE_PREFIX = "fullbody_"
 SAME_CLOTHING = "wearing exactly the same clothing as the person in the picture"
 #: Refusals of the dressed-picture view renders.
 DRESSED_NO_PROFILE_IMAGE = "No profile image — the dressed full-body reference is made from it"
+DRESSED_NO_FRONT = "The body from sliders has no front view yet — run its base model step first"
 DRESSED_REFERENCE_FAILED = "The dressed full-body reference failed"
 DRESSED_FRONT_FAILED = "The dressed front failed"
 
@@ -5178,14 +5180,18 @@ def dressed_reference(character_name: str, shape: str) -> Optional[Path]:
                  if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
 
 
-def _render_dressed_reference(character_name: str, shape: str, *, profile: Dict[str, Any], dress: str) -> Path:
-    """Render and store the dressed full-body reference of ``shape`` (step 1 above); raises on failure."""
+def _render_dressed_reference(character_name: str, shape: str, *, bsig: str, profile: Dict[str, Any], dress: str) -> Path:
+    """Render and store the dressed full-body reference of ``shape`` (step 1 above); raises on failure. A body from
+    sliders is dressed on its own front view — the profile image shows another figure, and it may have none."""
+    from app.core import body_shape
     from app.core import full_body_reference as fbr
     from app.core.body_slots import appearance_reference_negative
-    from app.core.model_refs import current_profile_image, get_model_refs_dir
-    image = current_profile_image(character_name, profile=profile)
+    from app.core.model_refs import current_profile_image, find_ref_image, get_model_refs_dir
+    sliders = body_shape.uses_sliders(profile)
+    image = find_ref_image(character_name, _kind("front"), bsig) if sliders \
+        else current_profile_image(character_name, profile=profile)
     if image is None:
-        raise OutfitError(DRESSED_NO_PROFILE_IMAGE)
+        raise OutfitError(DRESSED_NO_FRONT if sliders else DRESSED_NO_PROFILE_IMAGE)
     block = ", ".join(p for p in (fbr._attributes(character_name, profile), dress) if p)
     negative = appearance_reference_negative(character_name, profile=profile)
     data, suffix, prompt, source_sha = fbr._render(
@@ -5225,7 +5231,7 @@ def _render_picture_views(character_name: str, *, shape: str, bsig: str, views: 
             try:
                 reference = None if force else dressed_reference(character_name, shape)
                 if reference is None:
-                    reference = _render_dressed_reference(character_name, shape, profile=profile, dress=dress)
+                    reference = _render_dressed_reference(character_name, shape, bsig=bsig, profile=profile, dress=dress)
                 prompt, _negative = base_prompt(character_name, "front", profile=profile, picture=True)
                 block = ", ".join(p for p in (edit_character(character_name, profile=profile),
                                               SAME_CLOTHING) if p)

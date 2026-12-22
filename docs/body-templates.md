@@ -184,7 +184,8 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
 - **Skin** — `app/core/template_fit/skin.py` draws the skin in its own atlas: tone, warmth, eye and eyebrow colour
   (`body_shape.skin`, part of the identity). No picture and no model is involved.
 - **Views and clothing** — the same Blender run renders the four views and writes the unrigged A-pose body, so every
-  garment way works on a slider body without a change. The body is bald: a hairstyle of mode "in the body" does not
+  garment way works on a slider body without a change. Pieces "in the body" (one meshed
+  dressed shape, hub jobs) start from the body's own front view instead of the profile image. The body is bald: a hairstyle of mode "in the body" does not
   show, the strand and mesh hairstyles do. Re-rig, face cleanup and retexture leave a slider body alone
   (`model3d.is_slider_body`).
 - **Own templates** — `app/core/body_presets.py`: named slider and skin values of the installation
