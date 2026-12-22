@@ -217,6 +217,8 @@ def build_job(location_id: str, description: Any, location: Optional[Dict] = Non
         facts["sign_spans"] = facade_signs.clear_spans(
             location["map3d"]["facade_signs"],
             facade_signs.location_shell({**location, "map3d": {**location["map3d"], "hull_description": desc}}))
+    elif (location.get("map3d") or {}).get("sign_spans"):  # a backdrop building knows its spans already
+        facts["sign_spans"] = location["map3d"]["sign_spans"]
     levels = with_storeys(facts, desc["overrides"].get("storeys_total", 0))["levels"]
     kinds = material_kinds(style, desc, location, [level["level"] for level in levels])
     style = {**style, "materials": kinds["slots"], "storey_slot": kinds["storey_slot"]}

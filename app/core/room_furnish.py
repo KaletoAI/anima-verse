@@ -452,7 +452,7 @@ def _library() -> Dict[str, Dict[str, Any]]:
     """The prop library keyed by id."""
     from app.core.props import list_props
     # Skip props tagged for a running quest (D17).
-    return {p["id"]: p for p in list_props() if not p.get("quest_run")}
+    return {p["id"]: p for p in list_props() if not p.get("quest_run") and not p.get("building")}
 
 
 def _full_library() -> Dict[str, Dict[str, Any]]:

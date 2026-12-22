@@ -103,7 +103,7 @@ export function WindowGlowEditor({ value, onChange }: { value: WindowGlow | unde
     <div className="ga-form-section-label">{t('Lit windows at night')}</div>
     <label className="ga-form-check"><input type="checkbox" checked={own}
       onChange={(e) => onChange(e.target.checked ? { fraction: 0.4, palette: 'warm' } : undefined)} />
-      <span>{t('Own value for this location (else the hull style decides)')}</span></label>
+      <span>{t('Own value for this building (else the hull style decides)')}</span></label>
     {own && <div className="ga-form-row">
       <Field label={t('Share lit')}><input type="range" min={0} max={100} step={1} aria-label={t('Share lit')}
         value={Math.round((value?.fraction ?? 0) * 100)}

@@ -911,6 +911,8 @@ def _variant_list(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
                 rec["house"] = copy.deepcopy(entry["house"])
             if isinstance(entry.get("sign"), dict):
                 rec["sign"] = copy.deepcopy(entry["sign"])
+            if isinstance(entry.get("building"), dict):
+                rec["building"] = copy.deepcopy(entry["building"])
             gen = _coerce_variant_generator(entry.get(GENERATOR_KEY))
             if gen:
                 rec[GENERATOR_KEY] = gen
@@ -4649,7 +4651,7 @@ def _infer_variant_generator(entry: Dict[str, Any]) -> str:
     explicit = _coerce_variant_generator(entry.get(GENERATOR_KEY))
     if explicit:
         return explicit
-    if isinstance(entry.get("house"), dict) and entry["house"]:
+    if (isinstance(entry.get("house"), dict) and entry["house"]) or isinstance(entry.get("building"), dict):
         return "blender"
     if isinstance(entry.get("sign"), dict):
         return "sign"
@@ -5288,6 +5290,14 @@ def prop_ground_extent(prop_id: str, variant: Any = None) -> Dict[str, float]:
     meta = read_sidecar(prop_id)
     if not meta:
         return {}
+    from app.core import building_props
+    building = building_props.of_meta(meta)
+    if building:
+        # The walls, not the fire escapes and signs that stand out from them:
+        # neighbours share a wall. Symmetric about the building's point.
+        ring = building_props.outline_of(building["spec"])
+        return {"width_m": round(2 * max(abs(p[0]) for p in ring), 3),
+                "depth_m": round(2 * max(abs(p[1]) for p in ring), 3)}
     dims = variant_dims(meta, variant)
     return {"width_m": dims["width_m"], "depth_m": dims["depth_m"]}
 
@@ -6672,6 +6682,9 @@ def _prop_record(prop_id: str, meta: Dict[str, Any], *, full: bool,
         "has_model": has_model,
         "model_tiers": tiers,
         "quest_run": str(meta.get("quest_run") or ""),
+        # A backdrop building (Paket 5): edited on the map, not in the library.
+        "building": any(isinstance(e.get("building"), dict) for e in meta.get(VARIANTS_KEY) or []
+                        if isinstance(e, dict)),
         # Every active variant that has a mesh, in payload order:
         # `[{variant: <store index>, tiers: [...], dims: {…},
         # ground_offset_m?, markers?}, …]`, element 0 being the primary one
@@ -8097,6 +8110,32 @@ def save_sign(prop_id: str, variant: int, spec: dict, built: Dict[str, Any],
         if bbox:
             meta["bbox"] = bbox
             _write_sidecar(prop_id, meta)
+
+
+@_author_transaction
+def save_building(prop_id: str, building: Dict[str, Any], blobs: Dict[str, bytes],
+                  dims: Dict[str, float], floor_y: float) -> None:
+    """Publish a backdrop building (Paket 5): both tiers, the spec with its
+    state, the exact size, the sink of its skirt; it blocks by default."""
+    if not read_sidecar(prop_id):  # removed while its hull was being built
+        return
+    _publish_built_tiers(prop_id, 0, blobs, "building_build", {"state": building["state"]})
+    meta = read_sidecar(prop_id)
+    entries = _variant_list(meta)
+    entry = entries[0]
+    entry["building"] = copy.deepcopy(building)
+    entry.update({k: round(v, 3) for k, v in dims.items()})
+    entry[DIMS_ESTIMATED_KEY] = False
+    _apply_variant_ground_offset(entry, floor_y)
+    meta[VARIANTS_KEY] = entries
+    meta[BLOCKS_KEY] = True
+    meta.pop("bbox", None)
+    _write_sidecar(prop_id, meta)
+    bbox = _extract_bbox(prop_id)
+    if bbox:
+        meta = read_sidecar(prop_id)
+        meta["bbox"] = bbox
+        _write_sidecar(prop_id, meta)
 
 
 def _publish_built_tiers(prop_id: str, variant: int, blobs: Dict[str, bytes],

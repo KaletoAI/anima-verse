@@ -2823,6 +2823,16 @@ def close_run_media(run_id: str) -> Dict[str, List]:
     return remove_run_media(run_id)
 
 
+def _sweep_buildings() -> None:
+    """The models of backdrop buildings no placement shows any more: kept while
+    the run is open (its undo may need them), gone when it ends."""
+    try:
+        from app.core import building_props
+        building_props.sweep()
+    except Exception:  # noqa: BLE001 — leftovers cost disk space, never the run's end
+        logger.exception("world-dev: sweeping building models failed")
+
+
 def finish_closed_run(run_id: str) -> Dict[str, List]:
     """Discard / terminal rollback, AFTER the journal undo (Discard steps
     5-6): ``sweep_orphan_dirs`` (the gallery / model dirs of created elements
@@ -2832,6 +2842,7 @@ def finish_closed_run(run_id: str) -> Dict[str, List]:
     ``{"removed", "kept"}``."""
     try:
         swept = sweep_orphan_dirs(run_id)
+        _sweep_buildings()
     finally:
         release_all(run_id, replay=True)
     sweep_backups(run_id)
@@ -2845,6 +2856,7 @@ def finish_accepted_run(run_id: str) -> None:
     dir is swept once the lane holds no row of the run any more (else the
     lane sweeps it after the run's last row)."""
     set_media_state(run_id, "accepted")
+    _sweep_buildings()
     release_all(run_id, replay=False)
     sweep_backups(run_id)
 

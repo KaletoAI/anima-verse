@@ -218,10 +218,28 @@ def sanitize_world_prop(raw: Any) -> Dict[str, Any]:
         if idx < 0:
             raise ValueError("variant must be an integer index")
         out["variant"] = idx
+    # A backdrop building's signs and lit windows (Paket 5). Absent = whatever
+    # is stored stays (an editor that moves the row knows nothing of them).
+    if "building" in raw:
+        from app.core.building_props import clean_placement
+        out["building"] = clean_placement(raw["building"])
     return out
 
 
+def _building_json(entry: Dict[str, Any]) -> Tuple[Optional[str], int]:
+    """(stored text, 1 = write it / 0 = keep what is stored)."""
+    value = entry.get("building")
+    return (json.dumps(value, sort_keys=True) if value else None), int("building" in entry)
+
+
 def _row(r: Any) -> Dict[str, Any]:
+    row = _plain_row(r)
+    if r[9]:
+        row["building"] = json.loads(r[9])
+    return row
+
+
+def _plain_row(r: Any) -> Dict[str, Any]:
     return {"id": r[0], "prop_id": r[1],
             "x": float(r[2]), "z": float(r[3]),
             "yaw_deg": float(r[4] or 0.0), "offset_y": float(r[5] or 0.0),
@@ -235,7 +253,7 @@ def list_world_props() -> List[Dict[str, Any]]:
     update keeps)."""
     conn = get_connection()
     rows = conn.execute(
-        "SELECT id, prop_id, x, z, yaw_deg, offset_y, variant, blocks, shelter "
+        "SELECT id, prop_id, x, z, yaw_deg, offset_y, variant, blocks, shelter, building "
         "FROM world_props ORDER BY created_at ASC, rowid ASC").fetchall()
     return [_row(r) for r in rows]
 
@@ -263,6 +281,7 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
     entry = sanitize_world_prop(raw)
     db_blocks = None if entry["blocks"] is None else int(entry["blocks"])
     db_shelter = None if entry["shelter"] is None else int(entry["shelter"])
+    db_building, has_building = _building_json(entry)
     # Microsecond resolution, because this stamp is the batch save's version
     # token (:func:`world_prop_stamps`) — see ``terrain._edit_stamp``.
     now = utc_now_iso("microseconds")
@@ -270,9 +289,11 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
         if must_exist:
             cur = conn.execute(
                 "UPDATE world_props SET prop_id=?, x=?, z=?, yaw_deg=?, "
-                "offset_y=?, variant=?, blocks=?, shelter=?, updated_at=? WHERE id=?",
+                "offset_y=?, variant=?, blocks=?, shelter=?, "
+                "building=CASE WHEN ? THEN ? ELSE building END, updated_at=? WHERE id=?",
                 (entry["prop_id"], entry["x"], entry["z"], entry["yaw_deg"],
-                 entry["offset_y"], entry["variant"], db_blocks, db_shelter, now,
+                 entry["offset_y"], entry["variant"], db_blocks, db_shelter,
+                 has_building, db_building, now,
                  entry["id"]))
             if not cur.rowcount:
                 from app.core.bulk_edit import GoneError
@@ -287,16 +308,17 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
                         f"at most {MAX_WORLD_PROPS} world props per world")
             conn.execute(
                 "INSERT INTO world_props (id, prop_id, x, z, yaw_deg, offset_y, "
-                "variant, blocks, shelter, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "variant, blocks, shelter, building, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET prop_id=excluded.prop_id, "
                 "x=excluded.x, z=excluded.z, yaw_deg=excluded.yaw_deg, "
                 "offset_y=excluded.offset_y, variant=excluded.variant, "
                 "blocks=excluded.blocks, shelter=excluded.shelter, "
+                "building=CASE WHEN ? THEN excluded.building ELSE world_props.building END, "
                 "updated_at=excluded.updated_at",
                 (entry["id"], entry["prop_id"], entry["x"], entry["z"],
                  entry["yaw_deg"], entry["offset_y"], entry["variant"],
-                 db_blocks, db_shelter, now, now))
+                 db_blocks, db_shelter, db_building, now, now, has_building))
     _bump_world_props_generation()
     return entry
 
@@ -363,18 +385,20 @@ def save_world_props_bulk(upserts: Any, deletes: Any) -> Dict[str, Any]:
             prop = entry["obj"]
             db_blocks = None if prop["blocks"] is None else int(prop["blocks"])
             db_shelter = None if prop["shelter"] is None else int(prop["shelter"])
+            db_building, has_building = _building_json(prop)
             conn.execute(
                 "INSERT INTO world_props (id, prop_id, x, z, yaw_deg, "
-                "offset_y, variant, blocks, shelter, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "offset_y, variant, blocks, shelter, building, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET prop_id=excluded.prop_id, "
                 "x=excluded.x, z=excluded.z, yaw_deg=excluded.yaw_deg, "
                 "offset_y=excluded.offset_y, variant=excluded.variant, "
                 "blocks=excluded.blocks, shelter=excluded.shelter, "
+                "building=CASE WHEN ? THEN excluded.building ELSE world_props.building END, "
                 "updated_at=excluded.updated_at",
                 (prop["id"], prop["prop_id"], prop["x"], prop["z"],
                  prop["yaw_deg"], prop["offset_y"], prop["variant"],
-                 db_blocks, db_shelter, now, now))
+                 db_blocks, db_shelter, db_building, now, now, has_building))
             saved.append({"temp_id": entry["temp_id"], "world_prop": prop})
     if saved or delete_ids:
         _bump_world_props_generation()
@@ -417,6 +441,7 @@ def _prop_facts(prop_id: str) -> Dict[str, Any]:
     ``{}`` when the prop is gone or carries no mesh at all — then there is
     nothing to render and the placement is dropped from the block.
     """
+    from app.core import building_props
     from app.core import props as prop_store
     from app.core.model_store import variant_urls
     meta = prop_store.read_sidecar(prop_id)
@@ -458,6 +483,7 @@ def _prop_facts(prop_id: str) -> Dict[str, Any]:
             prop_id, variant=e["variant"]))["rotation"] for e in entries],
         "sink_list": sink_list,
         "shelter": bool(meta.get(prop_store.SHELTER_KEY)),
+        "building": building_props.of_meta(meta),
     }
 
 
@@ -593,6 +619,15 @@ def _build_payload_rows() -> List[Dict[str, Any]]:
         if row.get("attached"):
             spec["base"] = row["base"]
             spec["attached"] = row["attached"]
+        # A backdrop building (Paket 5): what a client needs beside the model.
+        if facts.get("building"):
+            from app.core import building_props
+            built = facts["building"]
+            spec["building"] = {"kind": built["spec"]["kind"], "storeys": building_props.storeys_of(built["spec"]),
+                                "state": built["state"]}
+            glow = building_props.glow_of(built["spec"], (row.get("building") or {}).get("window_glow"), row["id"])
+            if glow:
+                spec["window_glow"] = glow
         out.append(spec)
     return out
 

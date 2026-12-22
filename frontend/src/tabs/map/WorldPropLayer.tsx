@@ -229,7 +229,7 @@ export function WorldPropLayer({ worldProps, selectedId, onSelect, onMove,
         // own override, else the library flag. A blocker keeps its outline
         // even under its sprite: the box is the wall, and it must stay seen.
         const blocking = (wp.blocks ?? wp.prop_blocks) === true
-        const half = showBoxes && (!sprite || blocking)
+        const half = showBoxes && !wp.building_info && (!sprite || blocking)
           ? halves.get(wp.id) : undefined
         const foot = half && Math.min(half.hw, half.hd) * 2 * view.pxPerM
           >= BOX_MIN_PX
@@ -254,6 +254,14 @@ export function WorldPropLayer({ worldProps, selectedId, onSelect, onMove,
                     strokeWidth={blocking ? 2.5 : 1}
                     strokeOpacity={blocking || sel ? 0.95 : 0.5}
                     pointerEvents="none" />
+            ) : null}
+            {wp.building_info ? (
+              <path d={worldPolyToPath(wp.building_info.outline.map(([lx, lz]) => [
+                      wx + lx * Math.cos(rad) + lz * Math.sin(rad),
+                      wz - lx * Math.sin(rad) + lz * Math.cos(rad)]), view, w, h)}
+                    fill={col} fillOpacity={wp.building_info.state === 'rough' ? 0.18 : 0.38}
+                    stroke={blocking && !sel ? COL_BLOCKING : col} strokeWidth={2}
+                    strokeDasharray={wp.building_info.state === 'rough' ? '6 3' : undefined} />
             ) : null}
             <line x1={p.x} y1={p.y} x2={fx} y2={fy}
                   stroke={col} strokeWidth={1.5} strokeOpacity={0.9} />

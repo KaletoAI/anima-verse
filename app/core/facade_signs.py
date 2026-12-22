@@ -160,12 +160,14 @@ def resolve(entry: Dict[str, Any], form: Dict[str, Any], dims: Dict[str, float])
         if form["roof_form"] != "flat":
             raise ValueError("a sign stands only on a flat roof")
         # On the parapet, else a step behind the roof's edge.
-        y = row["top_y"] + .25 + (1.05 if form["parapet"] else 0) + shift
+        y = row["top_y"] + form.get("roof_lift", .25) + (1.05 if form["parapet"] else 0) + shift
         off = row["outer"] - (form["wall_m"] / 2 if form["parapet"] else depth / 2 + .3)
     else:
         y = (row["top_y"] - GROUND_HEAD_M - height if level == 0
              else (row["floor_y"] + row["top_y"] - height) / 2) + shift
         off = row["outer"] + depth / 2
+        if entry["edge"] in form.get("walkway_edges", ()):  # on the railing of a stack's walkway
+            off += 1.0
         if y < MIN_CLEAR_M:
             raise ValueError(f"its lower edge would be {y:.2f} m over the ground — raise it with offset_m "
                              "or take a higher storey")
@@ -264,11 +266,20 @@ def token() -> Any:
 
 
 def derived_rows() -> List[Dict[str, Any]]:
-    """The world-prop rows of every sign hung on a place's building."""
+    """The world-prop rows of every sign hung on a building: a place's hull or a
+    backdrop building (both in the caller's cache key: token / world props)."""
     out = []
     for loc in _signed_locations():
         out += _rows(f"loc:{loc['id']}", loc["map3d"]["facade_signs"], location_shell(loc), float(loc["pos_x"]),
                      float(loc["pos_z"]), float(loc.get("yaw_deg") or 0))
+    from app.core import building_props
+    from app.models.world_props import list_world_props
+    for row in list_world_props():
+        entries = (row.get("building") or {}).get("signs")
+        found = building_props.record(row["prop_id"]) if entries else None
+        if found:
+            out += _rows(f"wp:{row['id']}", entries, building_props.shell(found["spec"]), row["x"], row["z"],
+                         row["yaw_deg"], row["offset_y"])
     return out
 
 
@@ -286,12 +297,16 @@ def describe(entry: Dict[str, Any]) -> str:
 
 
 def report(loc: Dict[str, Any]) -> Dict[str, Any]:
-    """What the sign editor shows of a place's building: its walls, its storeys
-    and, per stored sign, what is wrong with it ("" = it hangs well)."""
-    form = location_shell(loc)
-    yaw = float(loc.get("yaw_deg") or 0)
+    """What the sign editor shows of a place's building."""
+    return report_of((loc.get("map3d") or {}).get("facade_signs") or [], location_shell(loc),
+                     float(loc.get("yaw_deg") or 0))
+
+
+def report_of(entries: List[Dict[str, Any]], form: Dict[str, Any], yaw: float) -> Dict[str, Any]:
+    """The walls of a building, its storeys and, per stored sign, what is wrong
+    with it ("" = it hangs well)."""
     signs, placed = [], []
-    for entry in (loc.get("map3d") or {}).get("facade_signs") or []:
+    for entry in entries:
         dims = sign_dims(entry["prop_id"], entry.get("variant"))
         problem = "" if dims else "the sign is no longer in the library"
         if dims:

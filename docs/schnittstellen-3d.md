@@ -1228,7 +1228,7 @@ immer sichtbar, nur Locations verstecken sich.
   | `yaw_deg` | `float` | Drehung in Grad (§-A1.1-/ `propBoxFootprint`-Konvention: 0° = +z, +90° = +x) |
   | `half_w`, `half_d` | `float` | Halbe Breite (lokales x) und halbe Tiefe (lokales z), `round(Maß / 2 + block_pad_m, 3)` **ohne** Streu-Rand; Boxen mit `≤ 0` entfallen |
 
-  **`blockers.barriers[]`** — alle gemalten Flächen in Malreihenfolge
+  **`blockers.barriers[]`** — dazu die Kulissengebäude mit mehr als vier Ecken (`kind: "building"`, § A9a) — alle gemalten Flächen in Malreihenfolge
   (`list_areas()`), deren wirksamer Typ Overlay (`meta.overlay: true`) **und**
   nicht passierbar (`passable: false`) ist (§ A9):
 
@@ -4052,12 +4052,41 @@ Eine Zeile:
 - **Ausnahme `base` (Paket 5).** Trägt eine Zeile `base: [x, z]`, liest der
   Renderer die Bodenhöhe DORT statt unter dem Prop: ein Fassadenschild steht
   auf dem Boden seines Gebäudes (§ C3, "Signs on a facade").
+- **Kulissengebäude (Paket 5).** Trägt eine Zeile `building`, ist sie ein Haus, das niemand
+  betritt — siehe "Kulissengebäude" am Ende dieses Abschnitts.
 - **Zeilen ohne Mesh fallen weg.** Ein Prop, das gelöscht wurde oder keine
   aktive Variante mit Mesh hat, erzeugt keine Payload-Zeile — eine Zeile
   ohne Modell wäre ein Loch in jeder Renderer-Schleife. Sichtbar wird so
   eine Platzierung im Karten-Editor (`GET /world/world-props` liefert
   `missing: true`); und das Löschen eines Props räumt seine Platzierungen
   gleich mit weg (`DELETE /world/props/{id}` → `world_props_removed`).
+
+### Kulissengebäude — Häuser und Stapel ohne Ort (Paket 5)
+
+Ein Kulissengebäude ist ein Welt-Prop, dessen Bibliotheks-Prop eine Bauvorschrift trägt
+(`app/core/building_props.py`; Variantenfeld `building: {spec, state}`). Die Prop-Id ist
+`bld-<Hash der Vorschrift>`: gleiche Häuser sind EIN Prop und EIN Modell, eine geänderte
+Vorschrift ist ein neues Prop. Die Zeile sendet zusätzlich:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `building` | `{kind, storeys, state}` | `kind` `hull` (Haus) oder `stack` (Wohnkisten); `state` `rough` = Kasten mit Fensterraster vom Server, `full` = fertiges Modell |
+| `window_glow` | wie § C3 | die Lichter der Fenster (`cells: true`, Zelle in UV2); auf `glass` und `blind` anzuwenden wie bei einer Gebäudehülle |
+
+- **Modellrahmen:** Front = +z, der Anker (`x`, `z`) ist die Mitte der Bounding-Box BEIDER Stufen.
+  Das Modell reicht 1 m in den Boden (`ground_offset_m` −1), damit ein Hang keinen Spalt öffnet.
+- **Sperre:** ein Rechteck steht als Box in `blockers.boxes[]` — der FUSSABDRUCK der Wände, ohne
+  Feuertreppen und Laufstege; ein Grundriss mit Ecken steht als Vieleck in `blockers.barriers[]`
+  (`kind: "building"`, `inside_places: true`, `id` = Platzierung).
+- **Schilder** (`world_props.building.signs`) kommen als eigene Zeilen mit `id = "wp:<Platzierung>:<Schild>"`,
+  `attached` und `base` = Anker des Gebäudes (§ C3, "Signs on a facade"). Trägt die Wand eines
+  Stapels einen Laufsteg, hängt das Schild an dessen Geländer.
+- **Teile:** Laufstege, Treppen und Klimageräte heißen `fit_*` wie an jeder Hülle.
+- Geschrieben wird über die World-Dev-Werkzeuge `place_building`, `place_stack`, `update_building`,
+  `delete_building`, `promote_building` und die Admin-Routen `GET/POST /world/buildings`,
+  `GET/PUT /world/buildings/{id}`, `GET /world/buildings/{id}/walls`, `POST /world/buildings/full`.
+  Verschieben und Löschen gehen wie bei jedem Welt-Prop; ein Speichern ohne den Schlüssel
+  `building` lässt Schilder und Fensterlicht der Platzierung stehen.
 
 ### Welche Variante ein Welt-Prop zeigt
 

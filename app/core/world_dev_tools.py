@@ -66,7 +66,7 @@ MAX_LIST_LINES = 30
 #: Manual sections read_manual offers (templates
 #: shared/templates/llm/world_dev_free/manual_<section>.md, Task 7).
 MANUAL_SECTIONS = ("locations", "layout", "map", "borders", "atmosphere", "lights", "weather", "characters",
-                   "homes", "naming", "systems", "signs")
+                   "homes", "naming", "systems", "signs", "buildings")
 
 
 class ToolRefusal(Exception):
@@ -1660,6 +1660,9 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
          f"{_count_world_lights()} world lights"),
         "locations:",
     ]
+    buildings = _buildings_line()
+    if buildings:
+        head.insert(-1, buildings)
     used = sum(len(h) + 1 for h in head)
     body = [f'{l.get("id")} "{_short(l.get("name"), 40)}" {_where(l)}' for l in locs]
     # The header is not capped by itself (a long terrain catalog), so the
@@ -2476,6 +2479,16 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
     from app.models.world_props import list_world_props
     boxes: Optional[Dict[str, Dict[str, Any]]] = None
     for prop in list_world_props():
+        built = _building_of(prop)
+        if built:
+            from app.core import building_props
+            ring = building_props.world_ring(built["spec"], prop["x"], prop["z"], prop["yaw_deg"])
+            if hits(_bbox(ring)):
+                lines.append(_building_line(prop, ring))
+                for entry in (prop.get("building") or {}).get("signs") or []:
+                    lines.append(f'sign on {prop["id"]}: {facade_signs.describe(entry)}'
+                                 + _signs_text(entry["prop_id"], entry.get("variant", 0)))
+            continue
         if x0 <= prop["x"] <= x1 and z0 <= prop["z"] <= z1:
             if boxes is None:
                 boxes = {}
@@ -4778,6 +4791,355 @@ def _without_sign(rows: List[Dict[str, Any]], ident: str) -> List[Dict[str, Any]
     return left
 
 
+# ── Backdrop buildings (Paket 5 stage 3) ─────────────────────────────────
+
+_BUILDING_ARGS = ("footprint", "polygon", "storeys", "style", "roof_form", "party_edges", "shopfront",
+                  "balconies", "seed")
+_STACK_ARGS = ("columns", "rows", "levels", "module", "gap_m", "stairs", "walkways", "colors", "seed")
+_BUILDING_PLACE = ("x", "z", "yaw", "signs", "window_glow", "blocks")
+
+
+def _building_of(row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """{spec, state} when a world-prop row is a backdrop building."""
+    from app.core import building_props
+    return building_props.record(row["prop_id"]) if row else None
+
+
+def _refuse_building_prop(meta: Dict[str, Any]) -> None:
+    from app.core import building_props
+    if building_props.of_meta(meta):
+        raise ToolRefusal("that is the model of a backdrop building — place_building / place_stack put one up, "
+                          "update_building changes it")
+
+
+def _building_row(ident: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    row = wu.world_prop_row(ident)
+    found = _building_of(row)
+    if not found:
+        raise ToolRefusal(f"no backdrop building {_shown(ident)} — map_region lists them"
+                          + (" (it is a world prop)" if row else ""))
+    return row, found
+
+
+def _hull_spec_args(args: Dict[str, Any], old: Optional[Dict[str, Any]], seed: int) -> Dict[str, Any]:
+    """The spec of a hull building from the tool's arguments, on top of "old"."""
+    from app.core import building_props
+    if args.get("footprint") is not None and args.get("polygon") is not None:
+        raise ToolRefusal("give 'footprint' or 'polygon', not both")
+    if args.get("footprint") is not None:
+        pair = args["footprint"]
+        low, high = building_props.SIDE_M
+        if not isinstance(pair, list) or len(pair) != 2 or not all(_is_num(v) and low <= v <= high for v in pair):
+            raise ToolRefusal(f"'footprint' must be [width, depth], each {low:g}…{high:g} m")
+        ring = building_props.rectangle(*map(float, pair))
+    elif args.get("polygon") is not None:
+        ring = args["polygon"]
+    elif old:
+        ring = old["outline"]
+    else:
+        raise ToolRefusal("'footprint' [width, depth] or 'polygon' [[x, z], …] is required")
+    style = _str(args, "style") or (old or {}).get("style")
+    storeys = args.get("storeys", (old or {}).get("storeys"))
+    if style is None or storeys is None:
+        raise ToolRefusal("'style' (list_catalog hull_styles) and 'storeys' are required")
+    if args.get("seed") is not None:
+        seed = args["seed"]
+    elif old:
+        seed = old["seed"]
+    base = {"style": style, "storeys": storeys, "outline": ring, "seed": seed}
+    try:
+        spec = building_props.check_hull(base)
+        over = dict((old or {}).get("overrides") or {})
+        if style != (old or {}).get("style"):
+            over.pop("roof_form", None)
+        if _str(args, "roof_form"):
+            over["roof_form"] = args["roof_form"]
+        for key in ("party_edges", "shopfront", "balconies"):
+            if key in args:
+                over.pop(key, None)
+        over.update(_hull_overrides(args, spec["storeys"], len(spec["outline"])))
+        if any(i >= len(spec["outline"]) for i in over.get("party_edges") or []):
+            raise ToolRefusal("the new outline has fewer edges — send 'party_edges' again")
+        return building_props.check_hull({**base, "overrides": over})
+    except ValueError as exc:
+        raise ToolRefusal(f"{exc} — read_manual{{buildings}}") from None
+
+
+def _stack_spec_args(args: Dict[str, Any], old: Optional[Dict[str, Any]], seed: int) -> Dict[str, Any]:
+    from app.core import building_props
+    raw = {**(old or {}), **{k: args[k] for k in _STACK_ARGS if args.get(k) is not None}}
+    if old and raw["module"] != old["module"] and args.get("colors") is None:
+        raw.pop("colors")
+    try:
+        return building_props.check_stack(raw, seed)
+    except ValueError as exc:
+        raise ToolRefusal(f"{exc} — read_manual{{buildings}}") from None
+
+
+def _hang_on_building(spec: Dict[str, Any], signs: Any) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """The checked signs, and the spec with the wall they cover kept free."""
+    from app.core import building_props
+    entries = _sign_entries(signs or [], building_props.shell(spec))
+    return building_props.with_clear(spec, entries), entries
+
+
+def _store_building(step: _Step, spec: Dict[str, Any], args: Dict[str, Any],
+                    row: Optional[Dict[str, Any]]) -> str:
+    """Write one backdrop building (new without "row") as one journaled step."""
+    from app.core import building_props, facade_signs
+    from app.core.bulk_edit import GoneError
+    from app.models import world_props as wp
+    x, z, yaw = _coord(args, "x"), _coord(args, "z"), _num(args, "yaw")
+    if args.get("window_glow") is not None:
+        _window_glow_arg(args["window_glow"])
+    if args.get("blocks") is not None:
+        _bool(args, "blocks")
+    old = row or {"x": x, "z": z, "yaw_deg": 0.0, "offset_y": 0.0, "variant": None, "blocks": None, "shelter": None}
+    extras = dict(old.get("building") or {})
+    try:
+        spec, signs = _hang_on_building(spec, args["signs"] if args.get("signs") is not None else extras.get("signs"))
+    except ToolRefusal as exc:
+        if args.get("signs") is None and extras.get("signs"):
+            raise ToolRefusal(f"{exc} — the signs hung there no longer fit, send 'signs' again ([] = none)") from None
+        raise
+    extras["signs"] = signs
+    if "window_glow" in args:
+        extras["window_glow"] = args["window_glow"]
+    entry = {**{k: v for k, v in old.items() if k != "attached"}, "building": building_props.clean_placement(extras)}
+    for key, value in (("x", x), ("z", z), ("yaw_deg", yaw)):
+        if value is not None:
+            entry[key] = value
+    if "blocks" in args:
+        entry["blocks"] = args["blocks"]
+    entry["prop_id"] = building_props.prop_id_of(spec)
+    if row is None:
+        if wp.count_world_props() >= wp.MAX_WORLD_PROPS:
+            raise ToolRefusal(f"the world already holds its limit of {wp.MAX_WORLD_PROPS} world props and buildings")
+        existing = {r["id"] for r in wp.list_world_props()}
+        entry["id"] = _new_id("wp", lambda i: i in existing)
+    elif {**row, "building": row.get("building")} == entry:
+        return "nothing to change"
+    wid = entry["id"]
+    step.prepare()
+    building_props.ensure(spec)
+    entry = wp.sanitize_world_prop(entry)
+    inverse = ({"op": "delete_world_prop", "id": wid} if row is None
+               else {"op": "restore_world_prop", "row": row})
+    step.begin("world_prop", wid, inverse)
+
+    def reconcile():
+        stored = wu.world_prop_row(wid)
+        return None if stored is None or stored == row else (wid, inverse, stored)
+
+    with step.writing(reconcile):
+        try:
+            wp.save_world_prop(entry, must_exist=row is not None)
+        except GoneError:
+            raise ToolRefusal(f"building {wid} was removed meanwhile") from None
+    written = wu.world_prop_row(wid)
+    if (wr.get_run(step.ctx.run_id) or {}).get("media_enabled"):
+        building_props.request_full([written["prop_id"]])
+    ring = building_props.world_ring(spec, written["x"], written["z"], written["yaw_deg"])
+    line = (("placed " if row is None else "updated ") + _building_line(written, ring) + _signs_line(signs) + "; "
+            + facade_signs.walls_text(building_props.shell(spec), written["yaw_deg"])
+            + _warn_suffix(_building_warnings(wid, ring, step.ctx.run_id)))
+    step.complete(written, _cut(line))
+    return _cut(line)
+
+
+def _building_line(row: Dict[str, Any], ring: List[Tuple[float, float]]) -> str:
+    """'building wp_1 at (0,0) yaw 90 beton_neon · 12 storeys · … · outline (…)'"""
+    from app.core import building_props
+    found = building_props.record(row["prop_id"])
+    glow = building_props.glow_of(found["spec"], (row.get("building") or {}).get("window_glow"), row["id"])
+    from app.core import window_glow
+    return (f'building {row["id"]} at ({_g(row["x"] + 0.0)},{_g(row["z"] + 0.0)})'
+            + (f' yaw {_g(row["yaw_deg"])}' if row.get("yaw_deg") else "")
+            + " " + building_props.describe(row["prop_id"]) + " · outline " + _fmt_box(_bbox(ring))
+            + (f" · {window_glow.describe(glow)}" if glow else "")
+            + (" · does not block" if row.get("blocks") is False else ""))
+
+
+def _buildings_line() -> str:
+    """'backdrop buildings: 6 (2 still a rough box …)' or '' without one."""
+    from app.core import building_props
+    rows = building_props.placed()
+    if not rows:
+        return ""
+    rough = sum(1 for r in rows if r["state"] == "rough")
+    signs = sum(len((r["row"].get("building") or {}).get("signs") or []) for r in rows)
+    return (f"backdrop buildings: {len(rows)}"
+            + (f", {rough} still a rough box (the full hull needs media and Blender)" if rough else "")
+            + (f", {signs} signs on them" if signs else "") + " — map_region lists them")
+
+
+def _building_warnings(wid: str, ring: List[Tuple[float, float]], run_id: str) -> List[str]:
+    """What stands in the way of a building. Hints only, neighbours may touch."""
+    from app.core import building_mesh, building_props
+    from app.core.heightfield import world_height
+    from app.core.world_geometry import boundary_world_points, polygons_overlap
+    from app.models.world import list_locations
+    out: List[str] = []
+    try:
+        inner = building_mesh.inset([list(p) for p in ring], .05)
+        for other in building_props.placed():
+            row = other["row"]
+            if row["id"] != wid and polygons_overlap(
+                    inner, building_props.world_ring(other["spec"], row["x"], row["z"], row["yaw_deg"])):
+                out.append(f"it overlaps building {row['id']}")
+        for loc in list_locations():
+            if loc.get("pos_x") is None or loc.get("pos_z") is None:
+                continue
+            place = _placement_entry(loc, loc["pos_x"], loc["pos_z"], loc.get("yaw_deg"))
+            if place["boundary"] is not None and polygons_overlap(inner, boundary_world_points(
+                    {"pos_x": place["pos_x"], "pos_z": place["pos_z"], "yaw_deg": place["yaw_deg"],
+                     "map3d": {"boundary": place["boundary"]}}) or []):
+                out.append(f'it stands in the plot of place {loc["id"]} "{loc.get("name") or ""}"')
+        heights = [world_height(px, pz) for px, pz in ring]
+        if max(heights) - min(heights) > building_mesh.SKIRT_M:
+            out.append(f"the ground under it varies by {_g(round(max(heights) - min(heights), 1))} m — one side "
+                       "will hang in the air; level it with a height area")
+    except Exception:  # noqa: BLE001 — a hint, never a reason to refuse
+        logger.exception("world-dev: building placement check failed")
+    return (out[:4] + _bounds_warnings(list(ring), f"building {wid}", run_id)
+            + _blocker_warnings(box_ids=[wid], barrier_ids=[wid]))
+
+
+@_tool("place_building", True,
+       "place_building{x, z, yaw?, footprint:[width, depth] | polygon:[[x,z],...], storeys, style, roof_form?, "
+       "party_edges?, shopfront?, balconies?, signs?, window_glow?, blocks?, seed?}",
+       "put up a BACKDROP building: a hull nobody can enter — no place, no rooms, no chat — for street fronts and "
+       "skylines (1…30 storeys); its front faces +z (south) at yaw 0; it blocks walkers and closes a street like a "
+       "wall; stands at once as a box with a window grid, Blender builds the full hull when media are on — "
+       "read_manual{buildings} first")
+def _place_building(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import building_props
+    _only_keys(args, {*_BUILDING_ARGS, *_BUILDING_PLACE}, "place_building")
+    x, z = _coord(args, "x", required=True), _coord(args, "z", required=True)
+    return _store_building(step, _hull_spec_args(args, None, building_props.auto_seed(x, z)), args, None)
+
+
+@_tool("place_stack", True,
+       "place_stack{x, z, yaw?, columns, rows, levels, module, gap_m?, stairs?, walkways?, colors?, signs?, "
+       "window_glow?, blocks?, seed?}",
+       "put up a stack of living boxes (backdrop, not enterable): module container20 | container40 | capsule, "
+       "columns 1…8 side by side, rows 1…4 deep, levels 1…8; walkways = gratings along the long sides, stairs = "
+       "flights or a ladder — read_manual{buildings}")
+def _place_stack(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import building_props
+    _only_keys(args, {*_STACK_ARGS, *_BUILDING_PLACE}, "place_stack")
+    x, z = _coord(args, "x", required=True), _coord(args, "z", required=True)
+    return _store_building(step, _stack_spec_args(args, None, building_props.auto_seed(x, z)), args, None)
+
+
+@_tool("update_building", True, "update_building{id, patch}",
+       "change a backdrop building or stack (map_region lists them): patch takes every key of place_building / "
+       "place_stack, only what you send changes; signs replaces the whole list ([] = none), window_glow null = "
+       "the style's own")
+def _update_building(step: _Step, args: Dict[str, Any]) -> str:
+    _only_keys(args, {"id", "patch"}, "update_building")
+    ident = _str(args, "id", required=True)
+    patch = args.get("patch")
+    if not isinstance(patch, dict) or not patch:
+        raise ToolRefusal("'patch' must be a non-empty object")
+    row, found = _building_row(ident)
+    stack = found["spec"]["kind"] == "stack"
+    _only_keys(patch, {*(_STACK_ARGS if stack else _BUILDING_ARGS), *_BUILDING_PLACE},
+               "patch of a stack" if stack else "patch of a building")
+    for key in ("x", "z", "yaw", "signs"):
+        if key in patch and patch[key] is None:
+            raise ToolRefusal(f"'{key}' must not be null — leave it out to keep it")
+    spec = (_stack_spec_args if stack else _hull_spec_args)(patch, found["spec"], found["spec"]["seed"])
+    return _store_building(step, spec, patch, row)
+
+
+@_tool("delete_building", True, "delete_building{id}", "take a backdrop building or stack down again")
+def _delete_building(step: _Step, args: Dict[str, Any]) -> str:
+    _only_keys(args, {"id"}, "delete_building")
+    ident = _str(args, "id", required=True)
+    row, _found = _building_row(ident)
+    from app.core import building_props
+    return _delete_world_prop_row(step, ident, f"deleted building {ident} ({building_props.describe(row['prop_id'])})",
+                                  creating=_creating_entry(step.ctx.run_id, "world_prop", ident))
+
+
+@_tool("promote_building", True, "promote_building{building_id, name, description?, room_name?}",
+       "turn a backdrop building into a real PLACE with a floor plan: same spot, size, storeys, style and signs, one "
+       "room on the ground floor behind the house door — then furnish it and divide it with set_room_layout")
+def _promote_building(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import building_props
+    from app.core.hull_styles import get_style
+    from app.models.world import get_location_by_id
+    _only_keys(args, {"building_id", "name", "description", "room_name"}, "promote_building")
+    ident = _str(args, "building_id", required=True)
+    name = _str(args, "name", required=True)
+    row, found = _building_row(ident)
+    spec = found["spec"]
+    if spec["kind"] == "stack":
+        raise ToolRefusal("a stack has no floor plan — only place_building buildings can become a place")
+    _refuse_mesh_run(step)
+    ring = building_props._wall_ring(spec, get_style(spec["style"]))
+    x0, z0 = min(p[0] for p in ring), min(p[1] for p in ring)
+    door = building_props.door_edge(spec)
+    room: Dict[str, Any] = {
+        "name": _str(args, "room_name") or "Ground floor", "x": round(x0, 3), "y": round(z0, 3), "level": 0,
+        "w": round(max(p[0] for p in ring) - x0, 3), "d": round(max(p[1] for p in ring) - z0, 3),
+        "openings": [] if door is None else [
+            {"edge": door, "at": .5, "width_m": 1.0, "type": "door", "to": "outside"}]}
+    boundary = [list(p) for p in spec["outline"]]
+    if building_props.is_rectangle(ring):
+        # Two metres of pavement in front of the door belong to the plot.
+        boundary = [[px, pz + 2.0 if pz > 0 else pz] for px, pz in boundary]
+    else:
+        room["outline"] = [[round(px - x0, 3), round(pz - z0, 3)] for px, pz in ring]
+
+    def call(tool: str, call_args: Dict[str, Any]) -> str:
+        result = run_tool(step.ctx, tool, call_args)
+        if not result.ok:
+            if lid:
+                run_tool(step.ctx, "delete_created", {"kind": "location", "id": lid})
+            raise ToolRefusal(f"{tool}: {result.line} — the building stays as it is")
+        return result.line
+    lid = ""
+    call("create_location", {"data": {"name": name, "description": _str(args, "description") or ""},
+                             "x": row["x"], "z": row["z"], "yaw": row["yaw_deg"], "boundary": boundary})
+    lid = str(max((e for e in wr.entries(step.ctx.run_id) if e.get("tool") == "create_location"),
+                  key=lambda e: int(e["seq"]))["target_id"])
+    call("set_room_layout", {"location_id": lid, "layout": {"rooms": [room], "storey_height_m": building_props.STOREY_M}})
+    outline = ((get_location_by_id(lid) or {}).get("map3d") or {}).get("outline") or ring
+
+    def edge_of(index: int) -> Tuple[int, bool]:
+        """The new outline's edge at an old one's place, and whether it runs the other way."""
+        a, b = ring[index], ring[(index + 1) % len(ring)]
+        n = len(outline)
+        best = min(range(n), key=lambda i: math.dist(
+            [(a[k] + b[k]) / 2 for k in (0, 1)], [(outline[i][k] + outline[(i + 1) % n][k]) / 2 for k in (0, 1)]))
+        c, d = outline[best], outline[(best + 1) % n]
+        return best, sum((b[k] - a[k]) * (d[k] - c[k]) for k in (0, 1)) < 0
+    over, extras = spec["overrides"], row.get("building") or {}
+    hull: Dict[str, Any] = {"location_id": lid, "style": spec["style"], "seed": spec["seed"],
+                            "storeys_total": spec["storeys"], "roof_form": over["roof_form"]}
+    if over.get("party_edges"):
+        hull["party_edges"] = sorted(edge_of(i)[0] for i in over["party_edges"])
+    if over.get("shopfront"):
+        hull["shopfront"] = True
+    if over.get("balconies"):
+        hull["balconies"] = {k: v for k, v in over["balconies"].items() if k != "edge"}
+    if extras.get("window_glow"):
+        hull["window_glow"] = extras["window_glow"]
+    if extras.get("signs"):
+        hull["signs"] = []
+        for sign in extras["signs"]:
+            edge, flipped = edge_of(sign["edge"])
+            hull["signs"].append({**{k: v for k, v in sign.items() if k != "id"}, "edge": edge,
+                                  "at": round(1 - sign["at"], 4) if flipped else sign["at"]})
+    call("build_hull", hull)
+    return _delete_world_prop_row(
+        step, ident, f'building {ident} is now place {lid} "{name}" with one room '
+        f'({_g(room["w"])}×{_g(room["d"])} m, {spec["storeys"]} storeys, the upper ones only facade)'
+        + _hull_media_text(step), creating=_creating_entry(step.ctx.run_id, "world_prop", ident))
+
+
 # ── Building styles of this world (Paket 5) ──────────────────────────────
 
 MAX_WORLD_STYLES = 40
@@ -5172,6 +5534,7 @@ def _place_room_prop(step: _Step, args: Dict[str, Any]) -> str:
     meta = read_sidecar(pid, read_only=True) if pid and pid == prop_id else {}
     if not meta:
         raise ToolRefusal(f"unknown prop {_shown(prop_id)} — find_props lists the props")
+    _refuse_building_prop(meta)
     if meta.get("quest_run"):
         raise ToolRefusal(f"prop {_shown(prop_id)} belongs to a running quest — find_props lists the props")
     prop = get_prop(pid, read_only=True)
@@ -5717,7 +6080,7 @@ def _check_prop_model(entry: Dict[str, Any], what: str, required: bool) -> None:
     pid = prop_id_from_model_url(model) if isinstance(model, str) else ""
     prop = get_prop(pid, read_only=True) if pid else None
     if not pid or model != f"/assets/props/{pid}/model" \
-            or prop is None or prop.get("quest_run"):
+            or prop is None or prop.get("quest_run") or prop.get("building"):
         raise ToolRefusal(f"'{what}.model' must be the model URL /assets/props/<id>/model "
                           f"of an existing prop — {_shown(model)} is none")
 
@@ -6777,7 +7140,7 @@ def _find_props(step: _Step, args: Dict[str, Any]) -> str:
     records = sorted(list_props(read_only=True),
                      key=lambda r: (str(r.get("name") or "").lower(), str(r.get("id") or "")))
     for rec in records:
-        if rec.get("quest_run"):
+        if rec.get("quest_run") or rec.get("building"):
             continue
         tags = [str(t).lower() for t in rec.get("tags") or []]
         if category and str(rec.get("category") or "").lower() != category:
@@ -6855,7 +7218,7 @@ def _create_prop(step: _Step, args: Dict[str, Any]) -> str:
                      key=lambda r: (str(r.get("name") or "").lower(), str(r.get("id") or "")))
     similar: List[str] = []
     for rec in records:
-        if rec.get("quest_run"):
+        if rec.get("quest_run") or rec.get("building"):
             continue
         if _prop_matches_query(rec, q_low):
             similar.append(f'{rec.get("id")} "{_short(rec.get("name") or rec.get("id"), 60)}"')
@@ -7370,6 +7733,7 @@ def _place_world_prop(step: _Step, args: Dict[str, Any]) -> str:
         raise ToolRefusal(f"the world already holds its limit of {wp.MAX_WORLD_PROPS} "
                           "world props — no more can be placed")
     from app.core.props import read_sidecar
+    _refuse_building_prop(read_sidecar(prop_id, read_only=True))
     if read_sidecar(prop_id, read_only=True).get("quest_run"):
         raise ToolRefusal(f"prop {_shown(prop_id)} belongs to a running quest — find_props lists the props")
     existing = {r["id"] for r in wp.list_world_props()}
@@ -7457,6 +7821,8 @@ def _update_world_prop(step: _Step, args: Dict[str, Any]) -> str:
         a value the sanitizer rejects or would rewrite."""
         if row is None:
             raise ToolRefusal(f"no world prop {_shown(wid)} — map_region lists them")
+        if _building_of(row):
+            raise ToolRefusal(f"{wid} is a backdrop building — change it with update_building")
         raw = copy.deepcopy(row)
         for key, value in patch.items():
             raw[_WORLD_PROP_PATCH[key]] = value
@@ -7534,6 +7900,7 @@ def _set_prop_blocking(step: _Step, args: Dict[str, Any]) -> str:
     meta = prop_store.read_sidecar(pid, read_only=True) if pid else {}
     if not meta:
         raise ToolRefusal(f"unknown prop {_shown(pid)} — find_props lists the props")
+    _refuse_building_prop(meta)
     if meta.get("quest_run"):
         raise ToolRefusal(f"prop {_shown(pid)} belongs to a running quest — find_props "
                           "lists the props")
@@ -7592,6 +7959,7 @@ def _set_prop_shelter(step: _Step, args: Dict[str, Any]) -> str:
     meta = prop_store.read_sidecar(pid, read_only=True) if pid else {}
     if not meta:
         raise ToolRefusal(f"unknown prop {_shown(pid)} — find_props lists the props")
+    _refuse_building_prop(meta)
     if meta.get("quest_run"):
         raise ToolRefusal(f"prop {_shown(pid)} belongs to a running quest — find_props "
                           "lists the props")
@@ -11139,6 +11507,7 @@ def _set_prop_light(step: _Step, args: Dict[str, Any]) -> str:
     meta = prop_store.read_sidecar(pid, read_only=True) if pid else {}
     if not meta or prop_store.safe_prop_id(pid) != pid:
         raise ToolRefusal(f"unknown prop {_shown(pid)} — find_props lists the props")
+    _refuse_building_prop(meta)
     if meta.get("quest_run"):
         raise ToolRefusal(f"prop {_shown(pid)} belongs to a running quest — find_props "
                           "lists the props")

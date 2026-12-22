@@ -687,10 +687,12 @@ def get_world_props_route() -> Dict[str, Any]:
     facts: Dict[str, Dict[str, Any]] = {}
     rows = world_props.list_world_props()
     payload = {r["id"]: r for r in world_props.payload_rows()}
+    from app.core import building_props
     for row in rows:
         pid = row["prop_id"]
         if pid not in facts:
             meta = prop_store.read_sidecar(pid)
+            built = building_props.of_meta(meta)
             # The STORE index of every published position, in payload order —
             # the two index spaces of § B2's addendum meet in the picker, and
             # the editor must not guess which is which.
@@ -706,7 +708,12 @@ def get_world_props_route() -> Dict[str, Any]:
                 "stores": stores,
                 "blocks": bool(meta.get(prop_store.BLOCKS_KEY)) if meta else False,
                 "shelter": bool(meta.get(prop_store.SHELTER_KEY)) if meta else False,
+                "building": {"kind": built["spec"]["kind"], "state": built["state"],
+                             "text": building_props.describe(pid),
+                             "outline": building_props.outline_of(built["spec"])} if built else None,
             }
+        if facts[pid]["building"]:
+            row["building_info"] = facts[pid]["building"]
         for key in ("light", "water"):
             if payload.get(row["id"], {}).get(key):
                 row[key] = payload[row["id"]][key]
@@ -830,6 +837,9 @@ def _put_world_props_bulk_sync(data: Dict[str, Any]) -> Dict[str, Any]:
     from app.models import world_props
     result = world_props.save_world_props_bulk(data.get("upserts"),
                                                data.get("deletes"))
+    if data.get("deletes"):
+        from app.core import building_props
+        building_props.sweep_idle()
     return {"status": "success", **result}
 
 
@@ -875,7 +885,87 @@ def delete_world_prop_route(placement_id: str) -> Dict[str, Any]:
     from app.models import world_props
     if not world_props.delete_world_prop(placement_id):
         raise HTTPException(status_code=404, detail="world prop not found")
+    from app.core import building_props
+    building_props.sweep_idle()
     return {"status": "success"}
+
+
+# ── Backdrop buildings (Paket 5): world props whose model is a building ──
+
+@router.get("/buildings")
+def get_buildings_route() -> Dict[str, Any]:
+    """What the building dialog offers, and how many hulls are still rough."""
+    from app.core import building_props, stack_mesh
+    from app.core.hull_styles import load_styles
+    rows = building_props.placed()
+    return {"styles": [{"id": key, "name": style.get("name") or key,
+                        "roof_forms": (style.get("roof") or {}).get("forms") or ["flat"]}
+                       for key, style in load_styles().items()],
+            "modules": {key: list(size) for key, size in stack_mesh.MODULES.items()},
+            "limits": {"storeys": building_props.STOREYS, "side_m": building_props.SIDE_M, "gap_m": stack_mesh.GAP_M,
+                       **stack_mesh.LIMITS},
+            "count": len(rows), "rough": sum(1 for r in rows if r["state"] == "rough"),
+            "pending": len(building_props.pending())}
+
+
+@router.post("/buildings/full")
+def post_buildings_full_route() -> Dict[str, Any]:
+    """Build the full hull of every building that is still a rough box."""
+    from app.blender import runner
+    from app.core import building_props
+    if not runner.is_available():
+        raise HTTPException(status_code=409, detail="Blender is not available on this server")
+    return {"status": "success",
+            "queued": len(building_props.request_full([r["row"]["prop_id"] for r in building_props.placed()]))}
+
+
+def _placed_building(placement_id: str) -> Dict[str, Any]:
+    from app.core import building_props
+    found = next((r for r in building_props.placed() if r["row"]["id"] == placement_id), None)
+    if not found:
+        raise HTTPException(status_code=404, detail="Building not found")
+    return found
+
+
+@router.get("/buildings/{placement_id}")
+def get_building_route(placement_id: str) -> Dict[str, Any]:
+    from app.core import building_props
+    found = _placed_building(placement_id)
+    return {"spec": {k: v for k, v in found["spec"].items() if k != "clear"}, "state": found["state"],
+            "text": building_props.describe(found["row"]["prop_id"]),
+            "row": found["row"], **(found["row"].get("building") or {})}
+
+
+@router.get("/buildings/{placement_id}/walls")
+def get_building_walls_route(placement_id: str) -> Dict[str, Any]:
+    """The walls of a backdrop building and how its signs hang."""
+    from app.core import building_props, facade_signs
+    found = _placed_building(placement_id)
+    return facade_signs.report_of((found["row"].get("building") or {}).get("signs") or [],
+                                  building_props.shell(found["spec"]), found["row"]["yaw_deg"])
+
+
+def _save_building(data: Dict[str, Any], placement_id: Optional[str] = None) -> Dict[str, Any]:
+    from app.core import building_props
+    from app.core.bulk_edit import GoneError
+    try:
+        return {"status": "success", "world_prop": building_props.save(data, placement_id)}
+    except GoneError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/buildings")
+def post_building_route(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Put up a backdrop building or a stack."""
+    return _save_building(data)
+
+
+@router.put("/buildings/{placement_id}")
+def put_building_route(placement_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    _placed_building(placement_id)
+    return _save_building(data, placement_id)
 
 
 # === Height areas (world relief, E8) ===
@@ -2377,7 +2467,8 @@ def props_admin() -> Dict[str, Any]:
                                                True))})
     except Exception:
         pass
-    return {"props": list_props(full=True), "pending": is_pending(),
+    # A backdrop building's model is edited on the map (/world/buildings), never picked as a prop.
+    return {"props": [p for p in list_props(full=True) if not p.get("building")], "pending": is_pending(),
             # WHICH variant of a pending prop is running, by store index — the
             # strip puts its spinner on that chip, while `pending` stays the
             # aggregate the library row shows.

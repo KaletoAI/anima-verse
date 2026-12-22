@@ -1,5 +1,7 @@
 # Manual: layout
 
+Houses nobody enters need no floor plan: `place_building` (read_manual buildings).
+
 `set_room_layout{location_id, layout}` writes the FLOOR PLAN of one place: where each room stands
 inside the place's outline, how big it is, which walls carry doors and windows, how storeys
 connect and where one walks onto the plot. Get the room ids first with

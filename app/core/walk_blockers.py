@@ -189,7 +189,7 @@ def world_prop_boxes() -> List[Dict[str, Any]]:
                                 prop_ground_extent)
     from app.models.world_props import list_world_props, resolved_variant
 
-    rows = list_world_props()
+    rows = [r for r in list_world_props() if not _building_polygon(r["prop_id"])]
     if not rows:
         return []
 
@@ -237,6 +237,32 @@ def world_prop_boxes() -> List[Dict[str, Any]]:
             "half_w": half_w,
             "half_d": half_d,
         })
+    return out
+
+
+def _building_polygon(prop_id: str) -> Optional[Dict[str, Any]]:
+    """The spec of a backdrop building whose outline is no box, else None."""
+    from app.core import building_props
+    found = building_props.record(prop_id)
+    if not found or building_props.is_rectangle(building_props.outline_of(found["spec"])):
+        return None
+    return found["spec"]
+
+
+def building_barriers() -> List[Dict[str, Any]]:
+    """The backdrop buildings with corners (Paket 5): their outline blocks like
+    a painted barrier, inside places too."""
+    from app.core import building_props
+    from app.models.world_props import list_world_props
+    out = []
+    for row in list_world_props():
+        if row["blocks"] is False:
+            continue
+        spec = _building_polygon(row["prop_id"])
+        if spec:
+            out.append({"id": row["id"], "kind": "building", "inside_places": True,
+                        "polygon": [[round(px, 3), round(pz, 3)] for px, pz in
+                                    building_props.world_ring(spec, row["x"], row["z"], row["yaw_deg"])]})
     return out
 
 
@@ -425,7 +451,7 @@ def snapshot(
                          if areas is not None and areas_key == key
                          else list_areas())
             boxes = world_prop_boxes() + along_boxes(areas=use_areas)
-            barriers = barrier_areas(areas=use_areas)
+            barriers = barrier_areas(areas=use_areas) + building_barriers()
             bounds = get_walk_bounds()
             _cache = (key, {
                 "boxes": boxes,

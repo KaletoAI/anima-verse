@@ -953,6 +953,7 @@ SCHEMA_STATEMENTS = [
         variant    INTEGER,
         blocks     INTEGER,
         shelter    INTEGER,
+        building   TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )""",
@@ -1577,6 +1578,9 @@ ALTER_MIGRATIONS = [
     # world_props: per-placement rain-shelter override (Paket 4; NULL = prop
     # library default, 0 = no shelter, 1 = shelter).
     ("world_props", "shelter", "INTEGER"),
+    # world_props: the signs and lit windows of a placed backdrop building
+    # (Paket 5; JSON, NULL = every other prop).
+    ("world_props", "building", "TEXT"),
 ]
 
 

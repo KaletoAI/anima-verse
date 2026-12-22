@@ -1114,7 +1114,7 @@ def list_props():
     in marker order); the marker LISTS ride only on the admin record. An
     empty list is the normal starting state."""
     from app.core.props import list_props as _list
-    return _list()
+    return [p for p in _list() if not p.get("building")]
 
 
 @router.get("/doors/{sig}/model")

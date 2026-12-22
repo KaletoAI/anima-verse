@@ -1298,7 +1298,8 @@ def _undo_restore_world_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> List
         b, _w = diff_keys(written, cur)
         raise _Skip(REASON_CHANGED, keys=sorted(b))
     try:
-        save_world_prop(copy.deepcopy(row), must_exist=True)
+        # A row without `building` had none: say so, else the save keeps it.
+        save_world_prop({"building": None, **copy.deepcopy(row)}, must_exist=True)
     except GoneError:
         raise _Skip(REASON_GONE)
     return []

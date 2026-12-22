@@ -1277,6 +1277,8 @@ export interface WorldProp {
   shelter?: boolean | null
   prop_shelter?: boolean
   missing?: boolean
+  /** Paket 5: this placement is a backdrop building or a stack (`BuildingDialog`). */
+  building_info?: { kind: 'hull' | 'stack'; state: 'rough' | 'full'; text: string; outline: [number, number][] }
 }
 
 /** One placement's ground box as the world-prop routes ship it: the shared

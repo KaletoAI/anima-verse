@@ -36,6 +36,7 @@ import {
 import { propBoxFootprints } from '@anima/scene-render'
 import { loadPropAssets, type PropRef } from '../../lib/refs'
 import { WorldPropLayer } from './WorldPropLayer'
+import { BuildingDialog, type BuildingOptions } from './BuildingDialog'
 import { usePropSprites } from './usePropSprites'
 import { propSpriteTargetH, worldPropModelUrl } from './propSpriteMath'
 import type { PropSpriteBudget } from './TerrainLayer'
@@ -1852,6 +1853,23 @@ export function MapTab() {
     setGhostPt(null)
   }, [switchMode])
 
+  /** Backdrop buildings (Paket 5): their dialog writes beside the draft. */
+  const [building, setBuilding] = useState<{ id: string; at: { x: number; z: number }; options: BuildingOptions } | null>(null)
+  const roughBuildings = useMemo(
+    () => worldProps.filter((p) => p.building_info?.state === 'rough').length, [worldProps])
+  const openBuilding = async (id: string) => {
+    try {
+      const options = await apiGet<BuildingOptions>('/world/buildings')
+      setBuilding({ id, options, at: { x: Math.round(view.cx), z: Math.round(view.cz) } })
+    } catch (e) { toast((e as Error).message, 'error') }
+  }
+  const buildFullHulls = async () => {
+    try {
+      const r = await apiPost<{ queued: number }>('/world/buildings/full', {})
+      toast(t('{n} hulls are being built — Reload shows the result').replace('{n}', String(r.queued)))
+    } catch (e) { toast((e as Error).message, 'error') }
+  }
+
   const selectedWp = useMemo(
     () => worldProps.find((p) => p.id === selWp) || null,
     [selWp, worldProps])
@@ -1962,7 +1980,7 @@ export function MapTab() {
     if (!propSpritesActive) return out
     for (const wp of worldProps) {
       const url = worldPropModelUrl(wp)
-      if (!url) continue
+      if (!url || wp.building_info) continue // a building is its outline
       out.set(wp.id, { url, targetHeightM: propSpriteTargetH(propHeights.get(wp.prop_id)) })
     }
     return out
@@ -2942,6 +2960,11 @@ export function MapTab() {
         ) : null}
       </aside>
 
+      {building ? (
+        <BuildingDialog id={building.id} at={building.at} options={building.options}
+          onClose={() => setBuilding(null)}
+          onSaved={(id) => { setSelWp(id); void reloadWorldProps() }} />
+      ) : null}
       <div className="ga-map-main">
         <div className="ga-map-toolbar">
           {/* Reload re-reads the CATALOG too — it is the only way back from a
@@ -3055,7 +3078,21 @@ export function MapTab() {
               while somebody paints ground would be a knob without an effect
               (§ A9a). */}
           {mode === 'props' ? (
-            <PropGridPicker grid={propGrid} onGrid={setPropGrid} />
+            <>
+              <PropGridPicker grid={propGrid} onGrid={setPropGrid} />
+              <button type="button" className="ga-btn ga-btn-sm"
+                title={t('Put up a building nobody can enter, or a stack of living boxes, in the middle of the view')}
+                onClick={() => { void openBuilding('') }}>
+                + {t('Building')}
+              </button>
+              {roughBuildings > 0 ? (
+                <button type="button" className="ga-btn ga-btn-sm"
+                  title={t('These buildings still stand as plain boxes. Blender builds their full hulls in the background.')}
+                  onClick={() => { void buildFullHulls() }}>
+                  {t('Build {n} full hulls').replace('{n}', String(roughBuildings))}
+                </button>
+              ) : null}
+            </>
           ) : null}
           <span className="ga-map-toolbar-info">
             {t('{n} placed').replace('{n}', String(placed.length))}
@@ -3290,6 +3327,15 @@ export function MapTab() {
               {selectedWp.missing ? (
                 <div className="ga-map-chip-row ga-map-chip-warn">
                   {t('The prop behind this placement is gone — it renders nothing and can only be removed.')}
+                </div>
+              ) : selectedWp.building_info ? (
+                <div className="ga-map-chip-row">
+                  <span>{selectedWp.building_info.text}</span>
+                  <button type="button" className="ga-btn ga-btn-sm" disabled={dirtyCount > 0}
+                    title={dirtyCount > 0 ? t('Save or discard the changes of the map first') : undefined}
+                    onClick={() => { void openBuilding(selectedWp.id) }}>
+                    {t('Edit building')}
+                  </button>
                 </div>
               ) : <WorldPropSourceImage wp={selectedWp} />}
               <div className="ga-map-chip-row">

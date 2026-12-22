@@ -29,6 +29,8 @@ public partial class WorldPropsLayer : Node3D
         public SubmergedGhost? Ghost;
         /// <summary>Paket 5 D5: the tubes of a neon sign (null = the model is no sign).</summary>
         public SignTubes? Signs;
+        /// <summary>Paket 5: the lit windows of a backdrop building.</summary>
+        public WindowGlowBinder? Glow;
         public double PlacedX, PlacedZ, PlacedBottom;
         public bool Disposed;
     }
@@ -64,7 +66,7 @@ public partial class WorldPropsLayer : Node3D
     }
     private static string Key(JsonElement row, string key) => row.TryGetProperty(key, out var v) ? v.GetRawText() : "";
     private static string Shape(JsonElement row) => string.Join("|", new[] {
-        "prop_id", "max_m", "yaw_deg", "fix_euler", "variant", "variants", "model_variants"
+        "prop_id", "max_m", "yaw_deg", "fix_euler", "variant", "variants", "model_variants", "window_glow", "building"
     }.Select(k => Key(row, k)));
 
     /// <summary>Task 40: every accepted map, with the browser's signature-and-count fast path; only shape changes replace a node.</summary>
@@ -180,6 +182,8 @@ public partial class WorldPropsLayer : Node3D
             SceneModels.CastNone(placed);
             DropNode(r);
             r.Node = placed; r.ShownUrl = url; r.Signs = SignTubes.Apply(placed);
+            r.Glow = WindowGlowBinder.Apply(placed, r.Spec.WindowGlow);
+            r.Glow?.SetNight(_night);
             r.PlacedX = r.Spec.AnchorX; r.PlacedZ = r.Spec.AnchorZ; r.PlacedBottom = r.Spec.BottomY;
             placed.Visible = r.Tier != 2;
             AddChild(placed);
@@ -237,10 +241,16 @@ public partial class WorldPropsLayer : Node3D
         if (r.Ghost is null && level is not null) r.Ghost = new SubmergedGhost(r.Node);
         r.Ghost?.Set(level);
     }
-    /// <summary>Paket 5 D5: one frame of every standing sign's tubes.</summary>
-    public void TickSigns(double dt)
+    private double _night;
+    /// <summary>Paket 5: one frame of every standing sign's tubes and of the backdrop buildings' lit windows.</summary>
+    public void TickGlow(double dt, double night)
     {
-        foreach (var r in _records.Values) r.Signs?.Tick(dt, _lights, r.LightId);
+        _night = night;
+        foreach (var r in _records.Values)
+        {
+            r.Signs?.Tick(dt, _lights, r.LightId);
+            r.Glow?.SetNight(night);
+        }
     }
 
     public void SetLod(ScatterLodCfg cfg) { Lod = WorldPropMath.LodCfg(cfg); if (_camera is { } cam) _ = TickAsync(cam); }
@@ -248,7 +258,7 @@ public partial class WorldPropsLayer : Node3D
     {
         r.Ghost?.Dispose(); r.Ghost = null;
         if (r.Node is { } node) { node.GetParent()?.RemoveChild(node); node.QueueFree(); }
-        r.Node = null; r.ShownUrl = ""; r.Signs = null;
+        r.Node = null; r.ShownUrl = ""; r.Signs = null; r.Glow = null;
     }
     private static void DropSheets(Record r)
     {
