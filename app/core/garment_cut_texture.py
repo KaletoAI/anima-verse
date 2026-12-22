@@ -381,6 +381,90 @@ def back_key_forced_of(character_name: str, item_id: str) -> bool:
     return back_key_forced(gt.params_of(get_item(item_id)), measured)
 
 
+#: 2026-12-22 — the median colour distance (CIE ΔE) across the front/back seams of a ready atlas
+#: (``metrics.seam_cross_de``) above which the piece dialog warns "Front and back differ". Measured on the live world's
+#: atlases: the pieces whose sides look alike read 0.7 .. 5.97 (Dario 3.5 / 3.9, Lirien 5.9, Ragna 6.0, Vallerie 5.8);
+#: the ones with a visible break read 7.57 (Vallerie's skirt), 7.93 (Kai's jeans: plain weave in front, faded denim
+#: behind), 8.2, 10.4, 18.4, 33.6, 60.6. A warning, never a refusal.
+SIDES_DIFFER_DE = 7.0
+
+
+def back_fill(params: dict | None, detail_back) -> str:
+    """How the back panel of a piece with ``params`` and a back view of detail ``detail_back`` is filled — the ONE
+    rule every count, key and flow reads (owner 2026-12-22, Kai's jeans): "plain" — the front's fabric, no back job;
+    "rendered" — the back job paints it from the back view.
+
+    The stored ``back_job`` "front" is ALWAYS the front's fabric (before, only over a plain back view — a jeans back
+    whose pockets measured as detail was rendered against the user's choice); "render" (stored, or the kind default
+    of "auto", ``garment_template.BACK_JOB_DEFAULTS``) always renders; else the back view's measure decides
+    (``is_plain_back``)."""
+    from app.core import garment_template as gt
+    stored = str((params or {}).get("back_job") or "auto")
+    if stored == "front":
+        return "plain"
+    if gt.back_job_of(params) == "render":
+        return "rendered"
+    return "plain" if is_plain_back(detail_back) else "rendered"
+
+
+def key_flags(character_name: str, item_id: str, *, force_back: bool | None = None) -> dict:
+    """The flag fields of the piece's ``csig`` (all False without a back view or parameters): ``back_forced``
+    (``back_key_forced_of``; ``force_back`` True = as if ``back_job`` were "render", False = without that flag) and
+    ``back_plain_forced`` — the stored ``back_job`` "front" fills a back plain that measures detailed (before
+    2026-12-22 such a back was rendered, so it is another atlas, ``back_fill``). Whether the FRONT paints the
+    picture's details follows from these and the back view in the key (``front_wants_details``) — no key field of its
+    own: a field would move every key with a rendered back and hide the atlases the figures show now."""
+    from app.core import garment_template as gt
+    from app.models.inventory import get_item
+    out = {"back_forced": False, "back_plain_forced": False}
+    if back_view(character_name, item_id) is None:
+        return out
+    if force_back:
+        return {"back_forced": True, "back_plain_forced": False}
+    params = gt.params_of(get_item(item_id)) or {}
+    detail = back_detail(character_name, item_id)
+    out["back_forced"] = back_key_forced_of(character_name, item_id) if force_back is None else False
+    out["back_plain_forced"] = (str(params.get("back_job") or "auto") == "front"
+                                and back_fill(params, detail) == "plain" and not is_plain_back(detail))
+    return out
+
+
+def record_flags(rec: dict) -> dict:
+    """The ``key_flags`` a stored record was made under (False for a field a record from before 2026-12-22 lacks)."""
+    return {k: bool((rec or {}).get(k)) for k in ("back_forced", "back_plain_forced")}
+
+
+def front_variant(measured_decorated: bool, back_rendered: bool) -> str:
+    """The front job's prompt (2026-12-22, Kai's jeans: a woven patch in front, faded denim with pockets behind):
+    "decorated" when the item picture measures decorated (``is_decorated``) OR the back is rendered — a back job paints
+    the back view's pockets, yokes and fading, so the front paints the picture's details too; "plain" only when both
+    sides are the fabric alone."""
+    return "decorated" if measured_decorated or back_rendered else "plain"
+
+
+def front_fits(entry: dict, rec: dict, back_rendered: bool | None) -> bool:
+    """Whether a stored FRONT answer (``entry``, of record ``rec``) is the front request a flow whose back is
+    ``back_rendered`` sends now (``front_variant``): its prompt variant must match. ``back_rendered`` None (no back
+    view measured yet) does not constrain. A record from before 2026-12-22 lacks ``front_measured``: its prompt
+    followed the measure alone then."""
+    if back_rendered is None:
+        return True
+    had = str((entry or {}).get("prompt") or "")
+    if had not in ("plain", "decorated"):
+        return True
+    measured = bool((rec or {}).get("front_measured", had == "decorated"))
+    return front_variant(measured, bool(back_rendered)) == had
+
+
+def back_rendered_now(character_name: str, item_id: str, parts) -> bool | None:
+    """Whether a flow of the piece renders its back now (``back_plain`` False), False without a back panel, None
+    while there is no back view to measure."""
+    if "back" not in parts:
+        return False
+    plain = back_plain(character_name, item_id)
+    return None if plain is None else not plain
+
+
 def prompt_variant(side: str = "front", decorated: bool = False) -> str:
     """The ``PROMPT_FILES`` key of a job: "back", "front_decorated" or "front_plain"."""
     if side == "back":
@@ -1013,18 +1097,22 @@ def unzoom(image: np.ndarray, grown: np.ndarray, frame: dict, size: int) -> tupl
 
 
 def csig(islands_sha: str, item_sha: str, back_sha: str = "", prompt_sha: str | None = None,
-         back_forced: bool = False) -> str:
+         back_forced: bool = False, back_plain_forced: bool = False) -> str:
     """The cut atlas key: the cut's islands, the item image, the back view the back job read ("" for a pattern
     without a back panel, or before the view exists), the prompt pin of the piece's kind (``PROMPT_KEYS`` via
     ``prompt_sha_of``; None = a piece without parameters, a top's files), the post-processing version and — only when
     set — the forced back job (``back_forced_of``: a back rendered over a plain back view is another atlas than the
     front's fabric; unset adds nothing, so every key made before the flag stays) — NOT ``tsig`` (it carries the
-    piece-only views' sha for the projection, which the atlas does not depend on)."""
+    piece-only views' sha for the projection, which the atlas does not depend on). 2026-12-22 (``key_flags``):
+    ``back_plain_forced`` — the stored ``back_job`` "front" over a detailed back view — appends "|back_job:front";
+    unset adds nothing, so every key made before stays."""
     if prompt_sha is None:
         prompt_sha = prompt_sha_of("")
     fields = [str(islands_sha), str(item_sha), str(back_sha or ""), str(prompt_sha), str(cut_texture_post.POST_VERSION)]
     if back_forced:
         fields.append("back_job:render")
+    if back_plain_forced:
+        fields.append("back_job:front")
     raw = "|".join(fields)
     return hashlib.md5(raw.encode("utf-8")).hexdigest()[:12]
 
@@ -1169,12 +1257,13 @@ def back_detail(character_name: str, item_id: str) -> float | None:
 
 
 def back_plain(character_name: str, item_id: str) -> bool | None:
-    """Whether the piece's back is filled plain (``is_plain_back`` of ``back_detail``, unless the piece forces its
-    back job, ``back_forced_of``): None while there is no back view to measure (the flow makes it first, the counts
+    """Whether the piece's back is filled plain (``back_fill`` of its params and ``back_detail``): None while there is no back view to measure (the flow makes it first, the counts
     then assume the back job)."""
     if back_view(character_name, item_id) is None:
         return None
-    return is_plain_back(back_detail(character_name, item_id)) and not back_forced_of(item_id)
+    from app.core import garment_template as gt
+    from app.models.inventory import get_item
+    return back_fill(gt.params_of(get_item(item_id)), back_detail(character_name, item_id)) == "plain"
 
 
 def has_back(islands: dict) -> bool:
@@ -1234,16 +1323,18 @@ def csig_for(character_name: str, item_id: str, islands_sha: str, islands: dict 
              back_forced: bool | None = None) -> str | None:
     """The csig of the piece for these islands with the CURRENT item picture and back view; None without a
     picture. ``has_back_panel`` None = read it from ``islands``; ``kind`` None = the item's (``item_kind``);
-    ``back_forced`` None = the piece's key flag (``back_key_forced_of``), a bool = the key with that choice."""
+    ``back_forced`` None = the piece's flags (``key_flags``), True = the key of a forced back job, False = the piece's
+    flags without the forced-back field."""
     isha = item_sha(item_id)
     if isha is None:
         return None
     if has_back_panel is None:
         has_back_panel = has_back(islands or {})
     kind = item_kind(item_id) if kind is None else kind
+    flags = (key_flags(character_name, item_id, force_back=back_forced) if has_back_panel
+             else {"back_forced": False, "back_plain_forced": False})
     return csig(islands_sha, isha, back_sha(character_name, item_id) if has_back_panel else "", prompt_sha_of(kind),
-                back_forced=bool(has_back_panel and (back_key_forced_of(character_name, item_id)
-                                                     if back_forced is None else back_forced)))
+                **flags)
 
 
 def atlas_path(character_name: str, item_id: str, sig: str) -> Path:
@@ -1631,7 +1722,7 @@ def front_outlier(back: dict | None) -> bool:
 
 
 def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str | None = None,
-                islands: dict | None = None, islands_sha: str = "") -> dict:
+                islands: dict | None = None, islands_sha: str = "", back_rendered: bool | None = None) -> dict:
     """The jobs whose stored answer a flow re-uses instead of rendering it again: every job of ``parts`` other than
     ``only`` whose record entry of csig ``sig`` is "ready" and whose raw answer file exists (re-posted from that file,
     0 image jobs) — else, the same of a PREDECESSOR record (``predecessors``: the same islands, item picture, back view
@@ -1641,9 +1732,12 @@ def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str
     post-processing rejected is rendered anew, never taken from the predecessor again). Run all (``only`` None)
     therefore spends only on what did not pass — a rejected back job re-renders the back
     alone (review finding 2026-11-20); Redo ``only`` always renders that job. The ONE rule both ``generate`` and
-    ``job_plan`` (the buttons' counts) use. ``{job: record entry}``. Read-only."""
+    ``job_plan`` (the buttons' counts) use. 2026-12-22: a FRONT answer is kept only when its prompt variant is the
+    one the flow sends now (``front_fits``; ``back_rendered`` True = as if the back job were forced, else the piece's
+    own ``back_rendered_now``). ``{job: record entry}``. Read-only."""
     previous = read_record(character_name, item_id, sig)
     stem = _stem(character_name, item_id, sig)
+    rendered = back_rendered if back_rendered is not None else back_rendered_now(character_name, item_id, parts)
     # owner 2026-12-12: backs that agree with each other and only fail the weave against the front make the FRONT the
     # outlier — it is rendered anew with them (``front_outlier``)
     redo = {"front"} if front_outlier((previous.get("jobs") or {}).get("back")) else set()
@@ -1651,7 +1745,8 @@ def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str
     for job in parts:
         entry = (previous.get("jobs") or {}).get(job) or {}
         if job != only and job not in redo and entry.get("state") == "ready" \
-                and _file(stem, f".raw_{job}.png").is_file():
+                and _file(stem, f".raw_{job}.png").is_file() \
+                and (job != "front" or front_fits(entry, previous, rendered)):
             out[job] = entry
     # a predecessor's answer fills only a job this csig has not judged yet: once the current post-processing rejected
     # the re-posted answer (entry "rejected"), taking it again would reject it again on every Build (review 2026-11-25)
@@ -1660,13 +1755,14 @@ def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str
     if missing:
         for other, rec in predecessors(character_name, item_id, sig):
             ostem = _stem(character_name, item_id, other)
-            cross = predecessor_fit(rec, sig) == "cross"
+            fit = predecessor_fit(rec, sig) or {}
             for job in list(missing):
-                if cross and job != "front":
+                if not fit.get(job):
                     continue
                 entry = (rec.get("jobs") or {}).get(job) or {}
                 raw = _file(ostem, f".raw_{job}.png")
-                if entry.get("state") == "ready" and raw.is_file():
+                if entry.get("state") == "ready" and raw.is_file() \
+                        and (job != "front" or front_fits(entry, rec, rendered)):
                     out[job] = {**entry, "raw_from": str(raw), "reused_from": other}
                     missing.remove(job)
             if not missing:
@@ -1678,6 +1774,9 @@ def reused_jobs(character_name: str, item_id: str, sig: str, parts, *, only: str
                      and ((previous.get("jobs") or {}).get(j) or {}).get("reused_from"))]
     if near and islands is not None and islands_sha:
         for job, entry in near_answers(character_name, item_id, sig, islands, islands_sha, near).items():
+            if job == "front" and not front_fits(entry, read_record(character_name, item_id,
+                                                                    str(entry.get("reused_from") or "")), rendered):
+                continue
             out[job] = entry
     return out
 
@@ -1722,7 +1821,7 @@ def near_answers(character_name: str, item_id: str, sig: str, islands: dict, isl
         if not rec or rec.get("post_version") != cut_texture_post.POST_VERSION or not rec.get("prompt_sha"):
             continue
         if csig(islands_sha, str(rec.get("item_sha") or ""), str(rec.get("back_sha") or ""), str(rec.get("prompt_sha")),
-                back_forced=bool(rec.get("back_forced"))) != sig:
+                **record_flags(rec)) != sig:
             continue
         found.append((other, rec))
     found.sort(key=lambda x: str(x[1].get("created_at") or ""), reverse=True)
@@ -1761,26 +1860,43 @@ def near_answers(character_name: str, item_id: str, sig: str, islands: dict, isl
     return out
 
 
-def predecessor_fit(rec: dict, sig: str) -> str | None:
-    """How a record's answers fit csig ``sig`` under the current post-processing: "same" — its islands, item picture,
-    back view, prompt and forced back job give ``sig``; "cross" — the same with the OTHER forced back job
-    (``back_forced_of``): its FRONT answer is the same request, its back is not (a plain back has no back answer, a
-    forced one belongs to the other atlas); None otherwise."""
+def predecessor_fit(rec: dict, sig: str) -> dict | None:
+    """Which answers of a record fit csig ``sig``: ``{"same", "front", "back"}`` when its islands, item picture, back
+    view and prompt give ``sig`` under SOME key flags (``csig``), None otherwise. ``same`` — under its own flags (it
+    differs in the post-processing version only: both answers fit). Else per job (2026-12-22): the FRONT answer fits
+    when its prompt variant is the one the target sends (``front_fits``; the target renders its back when it forces
+    it, or when it does not fill it plain by the stored "front" and the back view measures detailed), the BACK answer
+    when both render the back (the same back view is in the key). Before, forcing the back job always kept the front
+    answer ("cross") — a plain-fabric front beside a rendered back is what it keeps no more."""
+    import itertools
     fields = (str(rec.get("islands_sha") or ""), str(rec.get("item_sha") or ""), str(rec.get("back_sha") or ""),
               str(rec.get("prompt_sha")))
-    forced = bool(rec.get("back_forced"))
-    if csig(*fields, back_forced=forced) == sig:
-        return "same"
-    if fields[2] and csig(*fields, back_forced=not forced) == sig:
-        return "cross"
-    return None
+    names = ("back_forced", "back_plain_forced")
+    target = None
+    for combo in itertools.product((False, True), repeat=len(names)):
+        flags = dict(zip(names, combo))
+        if csig(*fields, **flags) == sig:
+            target = flags
+            break
+    if target is None:
+        return None
+    if target == record_flags(rec):
+        return {"same": True, "front": True, "back": True}
+    if not fields[2]:
+        return None
+    jobs = rec.get("jobs") or {}
+    detail = (rec.get("back_plain") or {}).get("detail")
+    rendered = bool(target["back_forced"]) or (not target["back_plain_forced"] and not is_plain_back(detail))
+    had_back = bool(jobs.get("back")) and not bool((rec.get("back_plain") or {}).get("plain"))
+    return {"same": False, "front": front_fits(jobs.get("front") or {}, rec, rendered),
+            "back": rendered and had_back}
 
 
 def predecessors(character_name: str, item_id: str, sig: str) -> list[tuple[str, dict]]:
     """The item's records whose answers fit csig ``sig`` although their own csig differs: made under another
     ``cut_texture_post.POST_VERSION`` from the SAME islands, item picture, back view and prompt (their record's
     ``islands_sha`` / ``item_sha`` / ``back_sha`` / ``prompt_sha`` give ``sig`` under the current version), or with the
-    other forced back job (``predecessor_fit`` "cross": ``reused_jobs`` takes only its front answer). Newest first:
+    other flags (``predecessor_fit``: ``reused_jobs`` takes only the answers whose request is the same). Newest first:
     ``[(csig, record)]``. Key isolation (2026-11-25): a post-processing version is no reason to render an answer
     again; neither is forcing the back job (the front answer stays)."""
     folder = cut_dir(character_name)
@@ -1796,7 +1912,8 @@ def predecessors(character_name: str, item_id: str, sig: str) -> list[tuple[str,
         if not rec or not rec.get("prompt_sha"):
             continue
         fit = predecessor_fit(rec, sig)
-        if fit == "cross" or (fit == "same" and rec.get("post_version") != cut_texture_post.POST_VERSION):
+        if fit and (not fit["same"] or rec.get("post_version") != cut_texture_post.POST_VERSION) \
+                and (fit["front"] or fit["back"]):
             out.append((other, rec))
     return sorted(out, key=lambda x: str(x[1].get("created_at") or ""), reverse=True)
 
@@ -1830,7 +1947,7 @@ def _plan_one(character_name: str, item_id: str, islands: dict, islands_sha: str
                        back_forced=True if force_back else None)
         if sig:
             reuse = reused_jobs(character_name, item_id, sig, parts, only=only, islands=islands,
-                                islands_sha=islands_sha)
+                                islands_sha=islands_sha, back_rendered=True if force_back else None)
     todo = [j for j in parts if j not in reuse]
     item_png = _item_png_for(character_name, item_id, sig, reuse) if sig else None
     upscale = 1 if 0 < side < MIN_ITEM_SIDE and ("front" in todo or item_png is None) else 0
@@ -2569,17 +2686,17 @@ def generate(character_name: str, item_id: str, *, only: str | None = None, appl
     # effective forced back job (``back_forced_of``): the back job runs over a plain back view;
     # the key flag (``back_key_forced_of``) is computed after the back view exists so ``record["back_forced"]`` matches ``csig``
     forced = "back" in parts and back_forced_of(item_id)
-    key_forced = False
-    record["back_forced"] = False
+    flags = {"back_forced": False, "back_plain_forced": False}
+    record.update(flags)
     sig = csig(pattern["islands_sha"], record["item_sha"], "", psha)
     try:
         if "back" in parts:
             _set_progress(key, "back_view")
             record["back_view"] = _ensure_back_view(character_name, item_id)
             record["back_sha"] = back_sha(character_name, item_id)
-            key_forced = back_key_forced_of(character_name, item_id)
-        record["back_forced"] = bool(key_forced)
-        sig = csig(pattern["islands_sha"], record["item_sha"], record["back_sha"], psha, back_forced=key_forced)
+            flags = key_flags(character_name, item_id)
+        record.update(flags)
+        sig = csig(pattern["islands_sha"], record["item_sha"], record["back_sha"], psha, **flags)
     except Exception as e:  # noqa: BLE001 — the flow's failure is the record
         logger.warning("Cut texture %s %s: back view: %s", character_name, item_id, e)
         record.update({"csig": sig, "state": "failed", "reason": _failure_reason(e), "created_at": utc_now_iso()})
@@ -2588,9 +2705,9 @@ def generate(character_name: str, item_id: str, *, only: str | None = None, appl
     record["csig"] = sig
     stem = _stem(character_name, item_id, sig)
     previous = read_record(character_name, item_id, sig)
-    # a plain back view: the back is the front's fabric (``fill_plain_back``) — no back job, whatever ``only`` says,
-    # unless the piece forces it (``back_forced_of``)
-    plain = "back" in parts and not forced and is_plain_back(back_detail(character_name, item_id))
+    # a plain back: the back is the front's fabric (``fill_plain_back``) — no back job, whatever ``only`` says
+    # (``back_fill``: the measure, the kind default and the stored ``back_job``)
+    plain = "back" in parts and back_plain(character_name, item_id) is True
     record["back_plain"] = {"plain": bool(plain), "detail": back_detail(character_name, item_id) if "back" in parts
                             else None, "limit": PLAIN_BACK_DETAIL, "forced": bool(forced)}
     reuse = reused_jobs(character_name, item_id, sig, parts, only=only, islands=islands,
@@ -2646,6 +2763,11 @@ def generate(character_name: str, item_id: str, *, only: str | None = None, appl
                 force = bool(reuse[job].get("accepted"))
                 if job == "front":
                     refs["halo"] = entry.get("prompt") == "decorated" and family == "top"
+                    # the measure the kept answer was asked under (``front_fits`` reads it on the next reuse)
+                    src = (read_record(character_name, item_id, str(reuse[job]["reused_from"]))
+                           if reuse[job].get("reused_from") else previous)
+                    record["front_measured"] = bool((src or {}).get("front_measured",
+                                                                    entry.get("prompt") == "decorated"))
             else:
                 _set_progress(key, job)
                 # held trims (``held_trims``): the words name what the template shows — the model's parts only
@@ -2654,7 +2776,11 @@ def generate(character_name: str, item_id: str, *, only: str | None = None, appl
                 place = front_place(said) if job == "front" else ""
                 main = main_words(said, job)
                 found = place if family == "top" else (main["phrase"] if job == "front" else "")
-                decorated = bool(found) and is_decorated(decor_detail(refs["detail"], _item_params(item_id)))
+                # 2026-12-22 (``front_variant``): a rendered back paints the back view's details, so the front
+                # paints the picture's too — never a plain-fabric front beside a photographed back
+                measured = is_decorated(decor_detail(refs["detail"], _item_params(item_id)))
+                record["front_measured"] = bool(measured)
+                decorated = bool(found) and front_variant(measured, "back" in parts and not plain) == "decorated"
                 plain_pieces = (prompt_sleeves(said, record["sleeve_print"]) if family == "top"
                                 else prompt_plain_pieces(said, record["sleeve_print"]))
                 if job == "front":
@@ -2811,8 +2937,9 @@ def recompose(character_name: str, item_id: str, *, accept: str | None = None, a
     record["fabric"] = {"item": refs["colour"], "prefill": list(refs["prefill"]) if refs["prefill"] else None,
                         "detail": refs["detail"]}
     forced = "back" in parts and back_forced_of(item_id)
-    record["back_forced"] = bool("back" in parts and back_key_forced_of(character_name, item_id))
-    plain = "back" in parts and not forced and is_plain_back(refs["detail"].get("back"))
+    record.update(key_flags(character_name, item_id) if "back" in parts
+                  else {"back_forced": False, "back_plain_forced": False})
+    plain = "back" in parts and back_fill(_item_params(item_id), refs["detail"].get("back")) == "plain"
     record["back_plain"] = {"plain": bool(plain), "detail": refs["detail"].get("back"), "limit": PLAIN_BACK_DETAIL,
                             "forced": bool(forced)}
     results = {}
@@ -2884,7 +3011,8 @@ def set_sleeve_print(character_name: str, item_id: str, value: str, *, run=None)
 def set_back_job(character_name: str, item_id: str, value: str, *, render: bool = False, run=None) -> dict:
     """Store the piece's ``back_job`` ("auto" / "render" / "front", ``garment_template.BACK_JOBS``; ``TEXTURE_ONLY``:
     no drape, part of the atlas key ``csig``) and, with ``render``, start the flow's back job right away (``start``
-    with ``only="back"``: the front answer of the other key is re-used, ``predecessor_fit`` "cross"). The setting is
+    with ``only="back"``: an answer of the other key is re-used only when its request is the same,
+    ``predecessor_fit``). The setting is
     stored before ``start`` checks: a refused start (media off, no route, busy) leaves it set and says why — Run all
     makes it then. ``{"changed": bool, "started": bool}``."""
     from app.core import garment_template as gt
@@ -3442,8 +3570,9 @@ def dialog_state(character_name: str, item_id: str) -> dict:
     if has_back(islands):
         detail = back_detail(character_name, item_id)
         measured = None if back_view(character_name, item_id) is None else is_plain_back(detail)
-        out.update({"back_detail": detail, "back_plain": bool(measured) and not forced if measured is not None
-                    else None, "back_measured_plain": measured, "back_forced": forced,
+        out.update({"back_detail": detail, "back_plain": (back_fill(params, detail) == "plain"
+                                                          if measured is not None else None),
+                    "back_measured_plain": measured, "back_forced": forced,
                     "back_job": back_job, "back_job_default": back_job_default,
                     "plain_back_limit": PLAIN_BACK_DETAIL})
     else:
@@ -3458,6 +3587,18 @@ def dialog_state(character_name: str, item_id: str) -> dict:
                                          for i in islands.get("islands", [])) or not islands.get("islands")
                 else "pieces",
                 "option_stale": record.get("state") == "ready" and not composed_as_now(record, item_id, params),
+                # 2026-12-22 (Kai's jeans): front and back of the ready atlas differ at the seams by more than
+                # ``SIDES_DIFFER_DE`` — the dialog says so and offers a new back job or the front fabric for the back
+                "seam_limit": SIDES_DIFFER_DE,
+                # 2026-12-22: the ready atlas's front was painted as plain fabric while its back is rendered — made
+                # before the front followed the back (``front_variant``); Run all paints the front again (``plan``)
+                "front_outdated": bool(record.get("state") == "ready" and has_back(islands)
+                                       and not front_fits((record.get("jobs") or {}).get("front") or {}, record,
+                                                          back_rendered_now(character_name, item_id,
+                                                                            split_islands(islands)))),
+                "sides_differ": bool(record.get("state") == "ready"
+                                     and float((record.get("metrics") or {}).get("seam_cross_de") or 0.0)
+                                     > SIDES_DIFFER_DE),
                 # stage "layers": the trims' own colour read from the item text (None: the fabric fill)
                 "trim_style": trim_style_of(item_id)})
     return out

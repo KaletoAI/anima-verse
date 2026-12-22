@@ -55,8 +55,10 @@ straight through); ``inventory.get_item_image_path`` serves fixture files; the i
     (the answer IS the mask, so the registration finds the identity map: IoU 1.0), ``.atlas.png`` exists at 2048 x
     2048; colour match moves nothing (atlas mean = fabric mean -> dE 0, the centre of the front island stays
     (150, 40, 40) +-2). ``csig`` = md5("|".join([islands sha, item sha, the top pin PROMPT_KEYS["top"], str(cut_texture_post.POST_VERSION)]))[:12]; the
-    two references are file PATHS (str) in the order template, item; the front prompt (the short plain one: the
-    fixture item has no detail) says "T-shirt" once ("the fabric of the T-shirt in <Picture 2>", the picture_edit
+    two references are file PATHS (str) in the order template, item; the front prompt — the DECORATED one although
+    the fixture item has no detail: the fixture back view is striped (detail 0.4 .. 0.5 > ``PLAIN_BACK_DETAIL``), so
+    the back job is rendered and the front paints the picture's details too (``front_variant``, 2026-12-22): "Edit
+    <Picture 1>. The top left shape of <Picture 1> is the front of the T-shirt" — says "T-shirt" once ("the fabric of the T-shirt in <Picture 2>", the picture_edit
     section — the fake backend's model is P-H3-Image) (formerly: 4 times (made
     from the front of the T-shirt / the sewing pattern of the T-shirt / the plain fabric colour of the T-shirt / A
     plain T-shirt stays plain); ``run_routed`` got the occasion, has_ref=True
@@ -139,8 +141,9 @@ rules.
     (a split back panel) goes with the back job.
 [12.2] Seams on {front, back, back_2, sleeve_l} with seams 0 front|back, 1 sleeve_l|front, 2 back|back_2: the front
     job keeps [1], the back job [2]; ``cross_seams`` = [0].
-[12.3] ``generate`` -> two image calls; the front prompt is the plain one in the P-H3 dialect ("Edit <Picture 1>.
-    Texture the sewing pattern"), the back
+[12.3] ``generate`` -> two image calls; the front prompt is the DECORATED one in the P-H3 dialect ("Edit
+    <Picture 1>. The top left shape of <Picture 1> is the front" — the striped back is rendered, ``front_variant``
+    2026-12-22), the back
     prompt "the fabric on the back of"; both name no panel (prompt test 2026-11-21). The back job runs ZOOMED: its
     ``metrics.zoom`` is ``job_frame`` (k > 1), the front's None, and the back template's non-white pixels are the
     atlas back island's pixel count times k^2 (+-3 %: area scales with the square, edges round); per-job coverage keys back {1}, front
@@ -753,7 +756,7 @@ with patch("app.models.inventory.get_item_image_path", lambda iid: str(ITEM_FILE
                      "input_reference_image_2": f"{stem}.back_ref.png"}, refs_b)
     check("[8.1] no image_use_case in params", all("image_use_case" not in c["params"] for c in backend.calls))
     check("[8.1] the prompt is the rendered file in the backend's dialect (P-H3: picture_edit)",
-          backend.calls[-2]["prompt"].startswith("Edit <Picture 1>. Texture the sewing pattern in <Picture 1>")
+          backend.calls[-2]["prompt"].startswith("Edit <Picture 1>. The top left shape of <Picture 1> is the front")
           and backend.calls[-2]["negative"] == "", backend.calls[-2]["prompt"][:80])
     check("[8.1] piece name from kind + sleeves", backend.calls[-2]["prompt"].count("T-shirt") == 1
           and gct.piece_name("long") == "long-sleeve shirt", gct.piece_name("long"))
@@ -1206,7 +1209,7 @@ with patch("app.models.inventory.get_item_image_path", lambda iid: str(ITEM_FILE
     check("[12.3] two image jobs, both ready", len(backend.calls) == n0 + 2 and rec_two.get("state") == "ready"
           and all(rec_two["jobs"][j]["state"] == "ready" for j in ("front", "back")), rec_two.get("jobs"))
     check("[12.3] front prompt plain, back prompt the back's fabric, no panel named",
-          front_call["prompt"].startswith("Edit <Picture 1>. Texture the sewing pattern")
+          front_call["prompt"].startswith("Edit <Picture 1>. The top left shape of <Picture 1> is the front")
           and "the fabric on the back of" in back_call["prompt"] and "panel" not in front_call["prompt"]
           and "panel" not in back_call["prompt"], (front_call["prompt"][:60], back_call["prompt"][:60]))
     zb, zf = rec_two["jobs"]["back"]["metrics"].get("zoom"), rec_two["jobs"]["front"]["metrics"].get("zoom")

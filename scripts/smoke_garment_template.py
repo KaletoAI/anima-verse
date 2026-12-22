@@ -62,8 +62,9 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
 [9] figure: worn_sets puts a template piece into ``template`` AND ``own`` (kind clothing), never into
     in_body/painted; Figure.state_of answers "template"; as_dict carries "template" only when one is worn and
     from_dict reads it back.
-[11] texture_sources (Ruling A141): no cut-out → the item picture for both sides; only a front cut-out → it serves
-    both sides; front + back → each its own; source "cutout" whenever one exists.
+[11] texture_sources (Ruling A141; per side since 2026-12-22): no cut-out → the item picture for both sides (the back
+     borrowed); only a BACK cut-out → the front is the item picture, never the back; only a front cut-out → it serves
+    both sides; front + back → each its own; ``source`` is the front's origin.
 [10] the vendored pygarment imports from app.third_party and builds a 4-edge panel (no PyPI package).
 [12] Ruling A142 tops / jackets / dresses with a bodice, on a hand-made body: shoulder_y 1.37, shoulder_w 0.39,
      neck_c 0.33, arm_len 0.50, arm_c [[0.05, 0.34], [0.25, 0.26], [0.5, 0.24], [0.97, 0.17]], torso
@@ -485,16 +486,31 @@ store = Path(tempfile.mkdtemp(prefix="smoke-template-src-"))
 (store / "images").mkdir()
 garment_store.garments_dir = lambda name: store
 _inv.get_item_image_path = lambda iid: "/pictures/item.png"
-check("[11] no cut-out → item picture", TEXTURE_SOURCES("K", "i9") == {
-    "front": "/pictures/item.png", "back": "/pictures/item.png", "source": "item_image"})
-front = store / "images" / "i9_abc_cutout_front.png"
-front.write_bytes(b"x")
-check("[11] front only → both sides from it", TEXTURE_SOURCES("K", "i9") == {
-    "front": str(front), "back": str(front), "source": "cutout"})
+check("[11] no cut-out → item picture, the back borrowed", TEXTURE_SOURCES("K", "i9") == {
+    "front": "/pictures/item.png", "back": "/pictures/item.png", "source": "item_image",
+    "front_from": "item_image", "back_from": "front_picture", "back_borrowed": True}, TEXTURE_SOURCES("K", "i9"))
 back = store / "images" / "i9_abc_cutout_back.png"
 back.write_bytes(b"x")
+# 2026-12-22 (Kai's jeans): a back view alone never stands in for the front — the front is the item picture
+check("[11] back only → front = item picture, back its own", TEXTURE_SOURCES("K", "i9") == {
+    "front": "/pictures/item.png", "back": str(back), "source": "item_image",
+    "front_from": "item_image", "back_from": "cutout", "back_borrowed": False}, TEXTURE_SOURCES("K", "i9"))
+back.unlink()
+front = store / "images" / "i9_abc_cutout_front.png"
+front.write_bytes(b"x")
+check("[11] front only → the back borrows it", TEXTURE_SOURCES("K", "i9") == {
+    "front": str(front), "back": str(front), "source": "cutout",
+    "front_from": "cutout", "back_from": "front_picture", "back_borrowed": True}, TEXTURE_SOURCES("K", "i9"))
+back.write_bytes(b"x")
 check("[11] both → each side its own", TEXTURE_SOURCES("K", "i9") == {
-    "front": str(front), "back": str(back), "source": "cutout"})
+    "front": str(front), "back": str(back), "source": "cutout",
+    "front_from": "cutout", "back_from": "cutout", "back_borrowed": False}, TEXTURE_SOURCES("K", "i9"))
+check("[11] garment_only_side: the item picture and a back borrowed from it are masked, cut-outs are not",
+      [gt.garment_only_side({"front_from": "item_image", "back_from": "front_picture"}, s_) for s_ in ("front", "back")]
+      + [gt.garment_only_side({"front_from": "cutout", "back_from": "front_picture"}, "back"),
+         gt.garment_only_side({"front_from": "item_image", "back_from": "piece_only"}, "back"),
+         gt.garment_only_side({"source": "cutout"}, "front")],
+      [True, True, False, False, False])
 shutil.rmtree(store, ignore_errors=True)
 
 # [10]

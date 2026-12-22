@@ -36,7 +36,7 @@ import { apiDelete, apiGet, apiPost, apiPut, apiUpload } from '../../lib/api'
 import { guardedInterval } from '../../lib/guardedPoll'
 import { useToast } from '../../lib/Toast'
 import { TEMPLATE_CHOICE_LABELS, TEMPLATE_PRESET_HINTS, TEMPLATE_PRESET_LABELS, choiceLabel, TEMPLATE_DRAPE_FABRIC, TEMPLATE_FABRIC_NOTES, TEMPLATE_FIELD_HINTS, TEMPLATE_FIELD_LABELS, TEMPLATE_MATERIAL_HINT, cm, choiceAllowed, corsetTop, cuppedTop, defaultSeat, fieldsKey, hasBodice, isFitted, offShoulder, lengthLabel, templateCost } from './figureModel'
-import { TEMPLATE_STATE_COLOR, TEMPLATE_STATE_LABELS, failureLines, templateLiveText } from './figureModel'
+import { TEMPLATE_STATE_COLOR, TEMPLATE_STATE_LABELS, failureLines, templateLiveText, textureWarningText } from './figureModel'
 import { FailureDetails } from './BuildProblem'
 import type { TemplateFieldSpec, TemplateInfo, TemplateParams, TemplateProgress } from './figureModel'
 import { FigureBuildButton } from './FigureBuildButton'
@@ -475,8 +475,14 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
                         ) : null}
                         {key === 'texture' ? (
                           <span className="ga-form-hint" data-texture-note={draft.texture || 'projection'}>
-                            {t('A switch only re-assembles the figure (no new drape, 0 hub jobs).')}
+                            {t(draft.texture === 'cut'
+                              ? 'A switch only re-assembles the figure (no new drape, 0 hub jobs); the texture from cut itself is made in the Texture tab, its count is on its button.'
+                              : 'A switch only re-assembles the figure (no new drape, 0 hub jobs).')}
                           </span>
+                        ) : null}
+                        {key === 'texture' && data.progress ? (
+                          <TextureSidesNote path={path} progress={data.progress} cut={draft.texture === 'cut'}
+                            onStarted={reloadProgress} />
                         ) : null}
                         {key === 'cups' && cuppedTop(draft) ? (
                           <span className="ga-form-hint" data-cups-hides-bra="">
@@ -574,6 +580,58 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
 
 /** A168: this character's drape of the piece — one state line (state, reason / error, when it was draped), the step
  *  list (ModelSteps, as in the own-mesh dialog) and, for a worn piece that is not draped or failed, the Build. */
+/** 2026-12-22 (Kai's jeans, Kira's blouse): where each side of the projection comes from, and what is wrong with it —
+ *  a back that shows the front picture (with "Make back view", 1–2 image jobs) or a picture whose outline does not
+ *  match the piece's shape (Texture "From cut" helps). With "From cut" the projection is only the fallback: only the
+ *  sources are said. */
+function TextureSidesNote({ path, progress, cut, onStarted }: {
+  path: string
+  progress: TemplateProgress
+  cut: boolean
+  onStarted: () => void
+}) {
+  const { t } = useI18n()
+  const { toast } = useToast()
+  const [busy, setBusy] = useState(false)
+  const sides = progress.texture_sides
+  if (!sides) return null
+  const word = (from: string) => t(({
+    piece_only: 'piece-only view', cutout: 'clothing cut-out view', item_image: 'item picture',
+    front_picture: 'the front picture (no back view)',
+  } as Record<string, string>)[from] || from)
+  const warn = cut ? '' : textureWarningText(progress.texture_warning, t)
+  const makeBack = async () => {
+    setBusy(true)
+    try {
+      await apiPost(`${path}/views/back/generate`, {})
+      toast(t('Back view is being made — the next Build drapes with it'), 'success')
+      onStarted()
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }} data-texture-sides={sides.back_borrowed ? 'borrowed' : 'own'}>
+      <span className="ga-form-hint">
+        {t('Projection: front from the {front} · back from the {back}')
+          .replace('{front}', word(sides.front_from)).replace('{back}', word(sides.back_from))}
+      </span>
+      {warn ? <span className="ga-form-hint" style={WARN} data-texture-warning="">{warn}</span> : null}
+      {sides.back_borrowed && !cut ? (
+        <span>
+          <button type="button" className="ga-btn ga-btn-sm" disabled={busy} data-make-back-view=""
+            title={t('Renders the piece-only back view from the item picture; the next Build drapes with it (CPU)')}
+            onClick={() => { void makeBack() }}>
+            {t('Make back view — 1–2 image jobs')}
+          </button>
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
 function TemplateProgressBox({ character, progress, onStarted }: {
   character: string
   progress: TemplateProgress

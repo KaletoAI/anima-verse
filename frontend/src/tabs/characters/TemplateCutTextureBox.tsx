@@ -134,6 +134,13 @@ export interface TemplateCutState {
   back_job?: string
   /** Effective default of this piece's kind ("render" for trousers, "front" for every other kind). */
   back_job_default?: string
+  /** 2026-12-22: the ready atlas's front and back differ at their seams by more than `seam_limit` (CIE ΔE,
+   *  `metrics.seam_cross_de`) — warned with "Redo back job" / "Fabric only", never refused. */
+  sides_differ?: boolean
+  seam_limit?: number
+  /** 2026-12-22: the ready atlas's front is plain fabric beside a rendered back (made before the front followed the
+   *  back); Run all paints the front again with the picture's details. */
+  front_outdated?: boolean
 }
 
 const THUMB = 104
@@ -470,7 +477,9 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }} data-cut-back-plain="">
               <StepLine testid="back" label={t('Back panel')}
                 light={step === 'post' ? 'blue' : jobs.back?.state === 'ready' ? 'green' : 'grey'}
-                text={t('Back is plain — filled from the front fabric (detail {d} ≤ {l}), no back job')
+                text={t(state.back_measured_plain === false
+                  ? 'Fabric only — the back is filled from the front fabric (set; the back view measures {d}), no back job'
+                  : 'Back is plain — filled from the front fabric (detail {d} ≤ {l}), no back job')
                   .replace('{d}', (state.back_detail ?? 0).toFixed(2)).replace('{l}', (state.plain_back_limit ?? 0).toFixed(2))}
                 tip={t('A plain back is never painted by the model: it invented collars, plackets and folds there. Pockets, a yoke or a small print can still measure plain — then render the back job.')} />
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingLeft: 16 }}>
@@ -487,7 +496,7 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
                   <span style={{ flex: '1 1 220px' }}>
                     {forceKeepsFront
                       ? t('The back view measures plain. Render a back job from it anyway? This piece keeps rendering its back job; the front answer is kept.')
-                      : t('The back view measures plain. Render a back job from it anyway? This piece keeps rendering its back job; there is no front answer to keep, so the front job is rendered too.')}
+                      : t('The back view measures plain. Render a back job from it anyway? This piece keeps rendering its back job, and the front job is rendered again with the picture’s details so both sides match.')}
                     {forceBack ? ` ${t('Cost: {cost}.').replace('{cost}', planCost(forceBack, t))}` : ''}
                   </span>
                   <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" onClick={() => { void setBackJob('render', true) }}>
@@ -560,6 +569,36 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
               </div>
             )
           })}
+          {state.front_outdated ? (
+            <div className="ga-hint" style={{ color: 'var(--warning, #d29922)' }} data-cut-front-outdated="">
+              {t('The front is plain fabric while the back carries the back view’s details — Make texture from cut paints the front again with the picture’s details ({cost}).')
+                .replace('{cost}', plan ? planCost(plan, t) : '')}
+            </div>
+          ) : null}
+          {state.sides_differ && !state.front_outdated ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 8px',
+              border: '1px solid var(--warning, #d29922)', borderRadius: 4 }} data-cut-sides-differ="">
+              <span className="ga-hint" style={{ color: 'var(--warning, #d29922)' }}>
+                {t('Front and back differ: the colour across their seams changes by ΔE {n} (over {l}). Render the back again, or give the back the front’s fabric.')
+                  .replace('{n}', (r.metrics?.seam_cross_de ?? 0).toFixed(1)).replace('{l}', String(state.seam_limit ?? ''))}
+              </span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {state.has_back && !state.back_plain && redoBack ? (
+                  <button type="button" className="ga-btn ga-btn-sm" disabled={off || !canRedoBack} data-cut-differ-redo=""
+                    title={offTip || redoTip('back', redoBack)} onClick={() => { void make('back') }}>
+                    {`${t('Redo back job')} — ${planCost(redoBack, t)}`}
+                  </button>
+                ) : null}
+                {state.has_back && !state.back_plain ? (
+                  <button type="button" className="ga-btn ga-btn-sm" disabled={busy || running} data-cut-differ-fabric=""
+                    title={t('The back gets the front panel’s fabric (no back job). Then Make texture from cut — its button shows the count: a front painted with details for the back is painted plain again.')}
+                    onClick={() => { void setBackJob('front', false) }}>
+                    {t('Fabric only')}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           <StepLine testid="atlas" label={t('Atlas')}
             light={step === 'post' ? 'blue' : r.state === 'ready' ? 'green' : r.state ? (r.state === 'failed' ? 'red' : 'yellow') : 'grey'}
             text={step === 'post' ? t(RUN_STEP.post) : r.state === 'ready'

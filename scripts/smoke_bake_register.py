@@ -53,8 +53,12 @@ AST, the rest is core code. Every expectation is derived by hand below.
     default "thin" says nothing). A strapless top (its sleeves forced to "none" by ``validate_params``) with the
     sweetheart neckline -> [strapless, the sweetheart edge, sleeveless]; with neckline "v" (normalised to "straight",
     the only other strapless neckline) -> the straight edge instead — never a straight edge on a sweetheart top.
-[10] ``texture_warning`` (marks coverage 0.6, IoU 0.5): {coverage 0.43} -> low coverage (an old record without iou);
-    {0.9, iou 0.2} -> low iou; {0.9, 0.9} -> None.
+[10] ``texture_warning`` (marks coverage 0.6, IoU 0.5, shape IoU 0.70): {coverage 0.43} -> low coverage (an old
+    record without iou); {0.9, iou 0.2} -> low iou (and shape_mismatch: 0.2 < 0.70); {0.9, 0.9} -> None.
+    2026-12-22: {1.0, iou 0.6746} (Kira's blouse) -> shape_mismatch True, low_iou False; {1.0, 0.742} (Tilda's
+    blouse) -> None; {1.0, 0.70} -> None (the mark itself is no mismatch); {0.9, 0.9} with the drape's texture
+    {"back_borrowed": True} -> back_borrowed True, shape_mismatch False; the same with a cut atlas in use
+    ({"texture": "cut"}) -> None.
 [11] ``fingers_end`` (review of the round: the gloves' pose search follows the picture). A 60 x 100 picture (row 0 =
     bottom) of two gloves, cols 10..29 and 60..79: cuff + palm rows 0..44 (20 px wide, one run per row), four
     fingers rows 45..59 (cols 10..12, 15..17, 20..22, 25..27 and the same + 50: four runs per row). ``alpha_parts``
@@ -207,10 +211,21 @@ for neck, edge in (("sweetheart", "sweetheart"), ("v", "straight")):
 
 # [10]
 w = gt.texture_warning({"coverage": 0.43})
-check("[10] an old record: low coverage", w == {"coverage": 0.43, "iou": None, "low_coverage": True, "low_iou": False}, w)
+check("[10] an old record: low coverage", w == {"coverage": 0.43, "iou": None, "low_coverage": True, "low_iou": False,
+                                                "shape_mismatch": False, "back_borrowed": False}, w)
 w = gt.texture_warning({"coverage": 0.9, "iou": 0.2})
-check("[10] low iou", w is not None and w["low_iou"] and not w["low_coverage"], w)
+check("[10] low iou", w is not None and w["low_iou"] and not w["low_coverage"] and w["shape_mismatch"], w)
 check("[10] a good bake: None", gt.texture_warning({"coverage": 0.9, "iou": 0.9}) is None)
+check("[10] the shape mark", gt.TEXTURE_WARN["shape_iou"] == 0.70, gt.TEXTURE_WARN)
+w = gt.texture_warning({"coverage": 1.0, "iou": 0.6746})
+check("[10] Kira's blouse 0.6746: shape mismatch, not low", (w or {}).get("shape_mismatch") is True
+      and (w or {}).get("low_iou") is False, w)
+w2 = (gt.texture_warning({"coverage": 1.0, "iou": 0.742}), gt.texture_warning({"coverage": 1.0, "iou": 0.70}))
+check("[10] 0.742 and the mark 0.70 itself: None", w2 == (None, None), w2)
+w = gt.texture_warning({"coverage": 0.9, "iou": 0.9}, None, {"back_borrowed": True})
+check("[10] a borrowed back", ((w or {}).get("back_borrowed"), (w or {}).get("shape_mismatch")) == (True, False), w)
+w = gt.texture_warning({"coverage": 0.9, "iou": 0.9}, {"texture": "cut"}, {"back_borrowed": True})
+check("[10] a borrowed back under the cut atlas: None", w is None, w)
 
 # [11]
 gloves = np.zeros((60, 100), bool)

@@ -2584,7 +2584,8 @@ def _template_row(character_name: str, item_id: str, item: Dict[str, Any], wante
                        "pose_shapes": garment_template.shape_targets(record.get("pose_shapes")),
                        "layered_over": len(record.get("colliders") or []),
                        # bug round 2026-11-20: a poor texture is said in the row (never a refusal)
-                       "texture_warning": garment_template.texture_warning(metrics.get("bake"), cut),
+                       "texture_warning": garment_template.texture_warning(metrics.get("bake"), cut,
+                                                                           record.get("texture")),
                        # owner 2026-12-12: accepted over the stretch limit in one spot (``stretch_soft``)
                        "stretch_warning": garment_template.stretch_warning(record)}
            if metrics else None,

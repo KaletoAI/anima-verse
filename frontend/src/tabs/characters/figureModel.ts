@@ -493,6 +493,11 @@ export interface TextureWarning {
   iou: number | null
   low_coverage: boolean
   low_iou: boolean
+  /** 2026-12-22: the picture's outline matches the piece's by under 70 % (`TEXTURE_WARN.shape_iou`) — the projection
+   *  paints background and shadow onto it; Texture from cut paints the pattern pieces instead. */
+  shape_mismatch?: boolean
+  /** 2026-12-22: the back was baked from the FRONT picture (no back view, `texture_sources.back_borrowed`). */
+  back_borrowed?: boolean
   /** A wanted cut texture the figure cannot use (stale / rejected / failed) — said by `templateCutLine`. */
   cut?: { state: string; reason: string; text: string }
 }
@@ -581,14 +586,29 @@ export function templateCutLine(info: TemplateInfo | null | undefined, t: Tr = E
  *  Figure row's warning of a poor texture; "" when there is none. */
 export function templateTextureWarning(info: TemplateInfo | null | undefined, t: Tr = EN): string {
   const w = info?.state === 'ready' ? info.metrics?.texture_warning : null
+  return textureWarningText(w, t)
+}
+
+/** The words of a projection's `TextureWarning` (Figure row and piece dialog); "" when there is none. */
+export function textureWarningText(w: TextureWarning | null | undefined, t: Tr = EN): string {
   // a cut texture's state is the row's own line (`templateCutLine`): here only the projection bake's marks
-  if (!w || !(w.low_coverage || w.low_iou)) return ''
+  if (!w || !(w.low_coverage || w.low_iou || w.shape_mismatch || w.back_borrowed)) return ''
   const pct = (v: number | null) => String(Math.round((v ?? 0) * 100))
-  const parts: string[] = []
-  if (w.low_coverage) parts.push(t('the picture covers only {n} % of the piece').replace('{n}', pct(w.coverage)))
-  if (w.low_iou) parts.push(t('its outline matches the template’s by {n} %').replace('{n}', pct(w.iou)))
-  const line = 'Texture: {what} — the rest is filled from the colours around it. New piece-only views or parameters that match the picture help.'
-  return t(line).replace('{what}', parts.join(' · '))
+  const lines: string[] = []
+  if (w.low_coverage || w.low_iou) {
+    const parts: string[] = []
+    if (w.low_coverage) parts.push(t('the picture covers only {n} % of the piece').replace('{n}', pct(w.coverage)))
+    if (w.low_iou) parts.push(t('its outline matches the template’s by {n} %').replace('{n}', pct(w.iou)))
+    const line = 'Texture: {what} — the rest is filled from the colours around it. New piece-only views or parameters that match the picture help.'
+    lines.push(t(line).replace('{what}', parts.join(' · ')))
+  } else if (w.shape_mismatch) {
+    lines.push(t('Texture: the picture does not match the piece’s shape (outline {n} %) — background and shadow land on the piece. Texture “From cut” paints the pattern pieces instead.')
+      .replace('{n}', pct(w.iou)))
+  }
+  if (w.back_borrowed) {
+    lines.push(t('Texture: the back shows the front picture — there is no back view. Make the back view in the piece dialog (Views tab, 1–2 image jobs).'))
+  }
+  return lines.join(' ')
 }
 
 /** "Stretch: the fabric is stretched to 1.97× its cut length in one small spot (24 edges) …" — the Figure row's
@@ -641,8 +661,8 @@ export const TEMPLATE_FIELD_CHOICE_LABELS: Partial<Record<keyof TemplateParams, 
   cups: { bra: 'Bra cups' },
   back_job: {
     auto: 'Default of the kind',
-    render: 'Always render the back job',
-    front: 'Front fabric when the back is plain',
+    render: 'With details — the back from the back view, the front with the picture’s details',
+    front: 'Fabric only — the back gets the front’s fabric',
   },
 }
 
@@ -675,7 +695,7 @@ export const TEMPLATE_FIELD_LABELS: Record<keyof TemplateParams, string> = {
   band_m: 'Elastic band height', band_drop_m: 'Band below the shoulder line', lacing: 'Lacing',
   lace_depth_m: 'Lacing depth',
   trouser_length: 'Leg length', leg_shape: 'Leg shape', seat: 'Seat (above the crotch)', trouser_waist: 'Waist finish', fly: 'Fly (painted)',
-  hem: 'Hem', texture: 'Texture', sleeve_print: 'Sleeves of the texture', back_job: 'Back job of the texture',
+  hem: 'Hem', texture: 'Texture', sleeve_print: 'Sleeves of the texture', back_job: 'Details of the texture',
   placket: 'Placket (painted)', buttons: 'Buttons (0 = automatic)',
   cups: 'Cups in the top',
   cape_sweep: 'Sweep (0.5 half circle … 1 full circle)',
@@ -1752,6 +1772,11 @@ export interface TemplateProgress {
   /** Bug round 2026-11-20: the drape shown moved the hem off the underbust fold (`garment_template._clear_underbust`):
    *  the length asked and the length draped, in metres; null when the hem stayed where it was asked. */
   hem_moved?: { length_m: number; draped_length_m: number; under_y: number } | null
+  /** 2026-12-22: where each side of the next projection comes from (`garment_template.texture_sources`):
+   *  "piece_only" / "cutout" / "item_image", the back also "front_picture" (`back_borrowed`). */
+  texture_sides?: { front_from: string; back_from: string; back_borrowed: boolean } | null
+  /** The ready drape's texture warning (`garment_template.texture_warning`); null while the cut atlas is shown. */
+  texture_warning?: TextureWarning | null
 }
 
 /** A172: the live step of a drape in flight. `label` is the stage (a translatable key); frame / pose / index are

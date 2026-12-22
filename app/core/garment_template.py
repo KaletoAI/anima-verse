@@ -678,7 +678,12 @@ THRESHOLDS = {
 #: refusal): under 60 % of the texels got a picture colour (the rest is push-pull fill from the colours round it), or
 #: the views' outline matches the template's by under half (the picture shows another cut: straps, chains, a pose).
 #: Glut's bra baked 0.43 coverage with the box fit (0.68 registered, IoU 0.20 on the back view), Kira's tights 0.49.
-TEXTURE_WARN = {"coverage": 0.6, "iou": 0.5}
+TEXTURE_WARN = {"coverage": 0.6, "iou": 0.5, "shape_iou": 0.70}
+#: 2026-12-22 (Kira's blouse: angled sleeves and a deep V in the picture, the registered outline 0.675 front): under
+#: ``shape_iou`` the picture's outline differs from the piece's enough to paint background and shadow onto it — the
+#: row says the projection does not fit and names Texture from cut. The live world's 71 drapes: the ones that look
+#: right read 0.74 .. 0.96 (Tilda's blouse 0.742, Dario's shirt 0.751, Kai's jeans 0.935); the ones with grey patches
+#: 0.59 .. 0.69. A warning, never a refusal.
 #: The wall-time budget of one drape (Ruling A138: a Build is waited for in wall seconds; the spike's CPU sum
 #: counts every Blender thread). Same 60 s, hand-derived in ``scripts/smoke_garment_template.py``. Since 2026-11-18
 #: (owner) it is a REPORTED row, never a gate: a drape that passes every quality row is accepted however long it
@@ -2701,14 +2706,23 @@ def _file_sha(path: str) -> str:
     return file_sha256(Path(path))
 
 
-def texture_sources(character_name: str, item_id: str) -> Dict[str, str]:
-    """``{front, back, source}`` (A205 first): the template piece's own piece-only views
-    (``garment_template_views``, ``source`` "piece_only"; a missing side takes the other side's view) — for a SHEER
-    piece ONLY these, both of them, never the item picture ({} until they exist) — unless its texture comes from the
-    cut (``garment_template_views.projection_optional``: the projection is only the fallback). Else the piece's newest cut-out (piece-only) views from the garment store
-    (``images/{item}_{fsig}_cutout_{front,back}.png``) whenever ANY exists — a missing side takes the other
-    side's view (Ruling A141: the cut-outs are always preferred) —, else its item picture for both sides
-    (``source`` "item_image"; ``run_drape`` masks it to the garment). {} without any picture."""
+#: ``texture_sources``' per-side origin words (``front_from`` / ``back_from``) as the piece dialog says them.
+SOURCE_WORDS = {"piece_only": "the piece-only view", "cutout": "the clothing cut-out view",
+                "item_image": "the item picture", "front_picture": "the FRONT picture (no back view)"}
+
+
+def texture_sources(character_name: str, item_id: str) -> Dict[str, Any]:
+    """``{front, back, source, front_from, back_from, back_borrowed}`` — the pictures the projection bakes, chosen PER
+    SIDE (owner 2026-12-22, Kai's jeans: the only piece-only view was the back, and the front borrowed it — the seat
+    pockets sat on both sides). Each side takes, in this order: the piece's own accepted piece-only view
+    (``garment_template_views``, "piece_only"), the newest clothing cut-out of that side
+    (``images/{item}_{fsig}_cutout_{side}.png``, "cutout", Ruling A141), and then — the FRONT only — the item picture
+    ("item_image", masked to the garment by ``run_drape``). The front NEVER takes a back picture. A back without its
+    own picture takes the front's (``back_from`` "front_picture", ``back_borrowed`` True): the piece is still draped
+    and shown, and the dialog offers the back view (one image job). ``source`` is the front's origin (what
+    ``prepare_view`` masked by before). A SHEER piece (unless its texture comes from the cut,
+    ``garment_template_views.projection_optional``) takes ONLY its own two views ({} until both exist). {} without
+    any picture."""
     from app.core import garment_template_views as tv
     from app.core.garment_store import garments_dir
     from app.models.inventory import get_item, get_item_image_path
@@ -2718,10 +2732,8 @@ def texture_sources(character_name: str, item_id: str) -> Dict[str, str]:
     if tv.is_sheer(item) and not tv.projection_optional(item):
         if own["front"] is None or own["back"] is None:
             return {}
-        return {"front": str(own["front"]), "back": str(own["back"]), "source": "piece_only"}
-    if own["front"] is not None or own["back"] is not None:
-        return {"front": str(own["front"] or own["back"]), "back": str(own["back"] or own["front"]),
-                "source": "piece_only"}
+        return {"front": str(own["front"]), "back": str(own["back"]), "source": "piece_only",
+                "front_from": "piece_only", "back_from": "piece_only", "back_borrowed": False}
     folder = garments_dir(character_name) / "images"
     best: Dict[str, Tuple[float, str]] = {}
     if folder.is_dir():
@@ -2732,12 +2744,32 @@ def texture_sources(character_name: str, item_id: str) -> Dict[str, str]:
                 stamp = path.stat().st_mtime
                 if side not in best or stamp > best[side][0]:
                     best[side] = (stamp, str(path))
-    if best:
-        front = (best.get("front") or best["back"])[1]
-        back = (best.get("back") or best["front"])[1]
-        return {"front": front, "back": back, "source": "cutout"}
-    picture = get_item_image_path(item_id)
-    return {"front": picture, "back": picture, "source": "item_image"} if picture else {}
+    picked: Dict[str, Tuple[str, str]] = {}
+    for side in ("front", "back"):
+        if own.get(side) is not None:
+            picked[side] = (str(own[side]), "piece_only")
+        elif side in best:
+            picked[side] = (best[side][1], "cutout")
+    if "front" not in picked:
+        picture = get_item_image_path(item_id)
+        if not picture:
+            return {}
+        picked["front"] = (picture, "item_image")
+    borrowed = "back" not in picked
+    if borrowed:
+        picked["back"] = (picked["front"][0], "front_picture")
+    return {"front": picked["front"][0], "back": picked["back"][0], "source": picked["front"][1],
+            "front_from": picked["front"][1], "back_from": picked["back"][1], "back_borrowed": borrowed}
+
+
+def garment_only_side(sources: Dict[str, Any], side: str) -> bool:
+    """Whether ``run_drape`` masks a side's picture to the garment (``prepare_view``): the item picture shows the
+    whole scene round the piece, a piece-only or cut-out view the piece alone. A borrowed back is masked like the
+    front it copies."""
+    origin = str(sources.get(f"{side}_from") or sources.get("source") or "")
+    if origin == "front_picture":
+        origin = str(sources.get("front_from") or sources.get("source") or "")
+    return origin not in ("cutout", "piece_only")
 
 
 def lower_layers(mesh_ids: Any, item_id: str) -> List[str]:
@@ -3443,8 +3475,8 @@ def piece_progress(character_name: str, item_id: str, *, profile: Optional[Dict[
          "detail": "" if params else NEEDS_PARAMS,
          "numbers": {"kind": params["kind"], "fabric": params["fabric"]} if params else {}},
         {"id": "picture", "label": "Picture", "status": "done" if sources else "due",
-         "detail": {"piece_only": "the piece-only views", "cutout": "the piece-only cut-out views",
-                    "item_image": "the item picture"}.get(sources.get("source", ""), "") if sources
+         "detail": (f"Front: {SOURCE_WORDS.get(str(sources.get('front_from')), '')} · "
+                    f"Back: {SOURCE_WORDS.get(str(sources.get('back_from')), '')}") if sources
          else (tv.SHEER_NEEDS_VIEWS if sheer_missing else "No picture of the piece yet"),
          "numbers": {"hub_jobs": len(sheer_missing)} if sheer_missing else {}},
         {"id": "drape", "label": "Drape (CPU)",
@@ -3461,7 +3493,16 @@ def piece_progress(character_name: str, item_id: str, *, profile: Optional[Dict[
             "inner_collider": record.get("inner_collider") if drape["state"] == "ready" else None,
             # bug round 2026-11-20: the hem moved off the underbust fold (``_clear_underbust``) in the drape shown
             "hem_moved": (metrics.get("outline") or {}).get("hem_moved") if drape["state"] in ("ready", "failed")
-            else None}
+            else None,
+            # 2026-12-22: where each side of the NEXT projection comes from (``texture_sources``) — the dialog says it
+            # beside the texture choice and offers the back view while the back borrows the front picture
+            "texture_sides": {k: sources.get(k) for k in ("front_from", "back_from", "back_borrowed")}
+            if sources else None,
+            # …and the drape shown: its picture does not fit the piece's shape / its back is the front picture
+            # (``texture_warning``; None while the cut atlas is in use)
+            "texture_warning": texture_warning(metrics.get("bake"),
+                                               cut_info(character_name, item_id, record, item=item),
+                                               record.get("texture")) if drape["state"] == "ready" else None}
 
 
 # --- the drape run ----------------------------------------------------------------
@@ -3636,10 +3677,14 @@ CUT_REDRAPE = "The pattern was cut anew — the next Build drapes it again"
 
 
 def texture_warning(bake: Optional[Dict[str, Any]],
-                    cut: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+                    cut: Optional[Dict[str, Any]] = None,
+                    texture: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """The Figure row's texture warning of a drape's ``metrics.bake`` (``TEXTURE_WARN``): ``{coverage, iou,
-    low_coverage, low_iou}`` when either is under its mark, else None. A drape baked before the bug round
-    2026-11-20 has no registered ``iou`` (absent, or the old ``{deg: score}`` map) — its coverage alone decides.
+    low_coverage, low_iou, shape_mismatch, back_borrowed}`` when one of them holds, else None. A drape baked before
+    the bug round 2026-11-20 has no registered ``iou`` (absent, or the old ``{deg: score}`` map) — its coverage alone
+    decides. 2026-12-22: ``shape_mismatch`` — the outline match is under ``shape_iou`` (the picture shows another cut
+    of the piece); ``back_borrowed`` — the drape's ``texture`` (``texture_sources``) baked the front picture onto the
+    back for want of a back view.
 
     ``cut`` is the piece's ``cut_info``: while the cut atlas is in use the projection bake is not what the figure
     shows, so its marks warn of nothing (None). A WANTED cut texture that is stale, rejected or failed adds
@@ -3652,6 +3697,8 @@ def texture_warning(bake: Optional[Dict[str, Any]],
     cov, iou = bake.get("coverage"), _bake_iou(bake)
     low_cov = cov is not None and float(cov) < TEXTURE_WARN["coverage"]
     low_iou = iou is not None and float(iou) < TEXTURE_WARN["iou"]
+    shape = iou is not None and float(iou) < TEXTURE_WARN["shape_iou"]
+    borrowed = bool((texture or {}).get("back_borrowed"))
     state = cut.get("cut_state")
     texts = {"stale": CUT_STALE_TEXT, "option": CUT_OPTION_TEXT, "rejected": CUT_REJECTED_TEXT,
              "failed": CUT_FAILED_TEXT, "drape_behind": CUT_DRAPE_BEHIND_TEXT, "drape_other": CUT_DRAPE_OTHER_TEXT}
@@ -3659,9 +3706,10 @@ def texture_warning(bake: Optional[Dict[str, Any]],
     if state in texts:
         reason = str(cut.get("reason") or "")
         cut_warning = {"state": state, "reason": reason, "text": texts[state].format(reason=reason or "no reason")}
-    if not (low_cov or low_iou or cut_warning):
+    if not (low_cov or low_iou or shape or borrowed or cut_warning):
         return None
-    out: Dict[str, Any] = {"coverage": cov, "iou": iou, "low_coverage": low_cov, "low_iou": low_iou}
+    out: Dict[str, Any] = {"coverage": cov, "iou": iou, "low_coverage": low_cov, "low_iou": low_iou,
+                           "shape_mismatch": shape, "back_borrowed": borrowed}
     if cut_warning:
         out["cut"] = cut_warning
     return out
@@ -4177,8 +4225,7 @@ def _run_drape_once(body_glb: Path, params: Dict[str, Any], sources: Dict[str, s
     progress_file = out_dir / "progress.json"
     _live_stage(live, "views")
     views = {side: out_dir / f"view_{side}.png" for side in ("front", "back")}
-    view_info = {side: prepare_view(sources[side], views[side],
-                                    garment_only=sources.get("source") not in ("cutout", "piece_only"),
+    view_info = {side: prepare_view(sources[side], views[side], garment_only=garment_only_side(sources, side),
                                     open_mask=open_mask_path(views[side])) for side in views}
     data: Dict[str, Any] = {}
     res: Dict[str, Any] = {}
@@ -4397,7 +4444,7 @@ def _build_drape(character_name: str, item_id: str, *, key: Tuple[str, str], pro
         folder.mkdir(parents=True, exist_ok=True)
         record = {"item_id": item_id, "tsig": sig, "params": params, "version": template_version(params),
                   "base_signature": base[0], "base_model_sha256": base_sha, "lower": lower,
-                  "texture": {k: Path(v).name if k != "source" else v for k, v in sources.items()},
+                  "texture": {k: Path(v).name if k in ("front", "back") else v for k, v in sources.items()},
                   # the key's texture part (``cut_stand_in``: a cut-textured piece keeps this drape when only
                   # a projection view changes)
                   "texture_sha": texture_sha_of(sources),

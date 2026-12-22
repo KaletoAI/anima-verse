@@ -160,10 +160,12 @@ check("medium without views: item picture", gt.texture_sources("Gelina", "plain"
 tv._render = stub([False])  # type: ignore[assignment]
 tv.generate("Gelina", "plain", "front")
 src = gt.texture_sources("Gelina", "plain")
-check("medium with a front: piece_only, back = front", src.get("source") == "piece_only" and src["back"] == src["front"], src)
+check("medium with a front: piece_only, the back borrows it (flagged)", src.get("source") == "piece_only"
+      and src["back"] == src["front"] and src.get("back_borrowed") is True and src.get("back_from") == "front_picture", src)
 source = (ROOT / "app/core/garment_template.py").read_text()
 check("prepare_view keeps a piece_only source's alpha",
-      'garment_only=sources.get("source") not in ("cutout", "piece_only")' in source)
+      "garment_only=garment_only_side(sources, side)" in source
+      and gt.garment_only_side({"front_from": "piece_only", "back_from": "piece_only"}, "front") is False)
 
 print(f"[E] pre-fix proof ({PRE})")
 old_src = subprocess.run(["git", "-C", str(ROOT), "show", f"{PRE}:app/core/garment_template.py"],
