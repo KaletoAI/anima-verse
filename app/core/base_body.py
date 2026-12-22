@@ -518,7 +518,7 @@ OLDER_PROMPTS = "Built with older prompts — Regenerate to use the new ones"
 _BASE_FRONT_SIDECAR = re.compile(r"^tpose_base[0-9a-f]{8}\.json$")
 
 
-def _profile_image_id(character_name: str, profile: Dict[str, Any]) -> List[Any]:
+def profile_image_id(character_name: str, profile: Dict[str, Any]) -> List[Any]:
     from app.core.model_refs import current_profile_image
     image = current_profile_image(character_name, profile=profile)
     try:
@@ -549,7 +549,7 @@ def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = No
         return body_shape.identity(profile)
     payload = {"version": BASE_BODY_VERSION,
                "appearance": base_appearance(character_name, profile=profile, base_fragments=True),
-               "profile_image": _profile_image_id(character_name, profile),
+               "profile_image": profile_image_id(character_name, profile),
                "head": base_head(character_name, profile=profile) if head is None else head}
     digest = hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     return "base" + digest[:8]
@@ -3227,7 +3227,7 @@ def assemble_refusal(character_name: str, signature: str, fig) -> Optional[Dict[
 
 def plain_body_inputs(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """What the plain body is rendered and meshed from besides ``base_identity`` (which already covers
-    ``BASE_BODY_VERSION``, ``base_appearance(..., base_fragments=True)``, ``_profile_image_id`` and ``head``):
+    ``BASE_BODY_VERSION``, ``base_appearance(..., base_fragments=True)``, ``profile_image_id`` and ``head``):
     ``front_reference`` (the full-body reference or profile picture sha256, edit prompt fingerprint and post-process
     operations), ``prompt_fingerprint`` (the four views' character blocks, prompts, negatives and the skin detail step)
     and the content hashes of any stored base views of ``base_signature`` (a mirrored or regenerated view changes the
@@ -5182,12 +5182,14 @@ def dressed_reference(character_name: str, shape: str) -> Optional[Path]:
 
 def _render_dressed_reference(character_name: str, shape: str, *, bsig: str, profile: Dict[str, Any], dress: str) -> Path:
     """Render and store the dressed full-body reference of ``shape`` (step 1 above); raises on failure. A body from
-    sliders is dressed on its own front view — the profile image shows another figure, and it may have none."""
+    sliders is dressed on its own front view — the profile image shows another figure, and it may have none. A temporary
+    NPC keeps the profile image: its dressed figure is all anybody sees, and face and hair must be the portrait's."""
     from app.core import body_shape
     from app.core import full_body_reference as fbr
     from app.core.body_slots import appearance_reference_negative
     from app.core.model_refs import current_profile_image, find_ref_image, get_model_refs_dir
-    sliders = body_shape.uses_sliders(profile)
+    from app.core.outfit_renderer import is_free_text_npc
+    sliders = body_shape.uses_sliders(profile) and not is_free_text_npc(profile)
     image = find_ref_image(character_name, _kind("front"), bsig) if sliders \
         else current_profile_image(character_name, profile=profile)
     if image is None:

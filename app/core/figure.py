@@ -234,13 +234,18 @@ def shape_inputs(character_name: str, sets: WornSets, *, bsig: str, variant: str
     and the dress text of every dressed view with every piece but the in-body
     ones left out (the in-body pieces only; held items never enter the body). A
     free-text shape (Ruling A13b) also carries ``"free_text": True`` — only
-    then; its dress text is the outfit text (``base_body.dress_text`` falls
+    then, and on a body from sliders the portrait and the hair too; its dress text is the outfit text (``base_body.dress_text`` falls
     back to it when nothing structured is worn)."""
     from app.core import base_body
     profile = _dressed_profile(_profile_of(character_name, profile), sets, [])
     # User 2026-12-08 / 2026-12-09: every shape's views are made from a dressed picture (``base_body.PICTURE_VIEWS``) —
     # part of every shape's key, so every stored shape painted on the plain body before is built anew once.
     extra = {"free_text": True} if sets.free_text else {}
+    from app.core import body_shape
+    if sets.free_text and body_shape.uses_sliders(profile):
+        # The base signature of a body from sliders says nothing about the head, and this shape's head is the portrait's.
+        extra.update(head=base_body.base_head(character_name, profile=profile),
+                     profile_image=base_body.profile_image_id(character_name, profile))
     return {**extra, "views": base_body.PICTURE_VIEWS,
             "version": SHAPE_VERSION,
             "base_signature": bsig,

@@ -1260,7 +1260,7 @@ def _old_identity(name: str, profile: Dict[str, Any]) -> str:
     from app.core import base_body
     payload = {"version": _FROZEN_CARRY_VERSION,
                "appearance": base_body.base_appearance(name, profile=profile, base_fragments=True),
-               "profile_image": base_body._profile_image_id(name, profile)}
+               "profile_image": base_body.profile_image_id(name, profile)}
     digest = hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     return "base" + digest[:8]
 
@@ -1351,7 +1351,7 @@ def _stamp_base_head(name: str, *, legacy_hairstyle_id: Optional[str] = None) ->
         signature: Optional[str] = old_id
     else:
         signature = _old_stored_base(
-            refs, old_id, base_body._profile_image_id(name, profile)[0],
+            refs, old_id, base_body.profile_image_id(name, profile)[0],
             base_body.base_appearance(name, profile=profile, base_fragments=True))
     if not signature:
         return None

@@ -152,6 +152,7 @@ one of her. An authored `count_min: 3` would report a gap that can never close.
 | `npc.slot_ttl_game_hours` | `12` | Game hours a slot NPC lives before the sweep pools it. `0` = until an admin removes it. |
 | `npc.wanderer_ttl_game_hours` | `24` | Game hours a wanderer lives even if it never arrives. |
 | `npc.require_assets` | `true` | An NPC enters the world only once it has a profile image, a 3D model for its worn outfit, an outfit description and a default expression variant. Until then it waits in the pool while a background job renders the missing pieces, and the Game-Admin pool row says what it is waiting for. |
+| `npc.body_source` | `picture` | Where the unclothed body of a NEW temporary NPC comes from: `picture` (views, mesh, rig on the hub) or `sliders` (from the description, on this server; `docs/body-templates.md` § 6). NPCs under 18 or without an age keep the picture way. |
 | `npc.action_tick_enabled` | `true` | Let living NPCs change room and activity on their own, guided by a small LLM turn. |
 | `npc.action_interval_game_minutes` | `30` | Minimum game time between two action turns of the SAME NPC. |
 | `npc.action_batch` | `2` | How many NPCs at most get an action turn in one check — the cap on what the tick costs per minute. |

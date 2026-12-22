@@ -433,6 +433,11 @@ def apply_npc(data: Dict[str, Any], location_id: str, room_id: str = "",
         task = str(profile.get("standing_task") or "").strip()
         if task:
             profile["current_activity"] = task
+        # Before the finish gate, whose job builds the figure: where its plain body comes from (world setting).
+        from app.core import body_from_text
+        shape = body_from_text.entry_for_npc(profile)
+        if shape:
+            profile["body_shape"] = shape
         save_character_profile(name, profile)
 
     # THE STANDARD SKILL SET, before the gate: a held-back NPC is a finished

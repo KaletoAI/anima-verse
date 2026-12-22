@@ -1597,6 +1597,18 @@ SECTIONS = {
                                "Until then it waits out of sight while a background job "
                                "renders the missing pieces. Off = it appears at once, "
                                "possibly without a face or a figure."},
+            "body_source": {
+                "type": "select", "label": "Body of new NPCs from",
+                "choices": ["picture", "sliders"],
+                "choice_labels": {"picture": "Picture (views, mesh and rig on the hub)",
+                                  "sliders": "Sliders (from the description, on this server)"},
+                "default": "picture",
+                "description": "Where the unclothed body of a new temporary NPC comes from. "
+                               "Sliders: set from gender, age, height and the appearance text, "
+                               "ready in about half a minute without a hub job. The dressed "
+                               "figure is made from the portrait either way. Undressed, a "
+                               "slider body is bald. NPCs under 18 or without an age keep "
+                               "the picture way; existing NPCs stay as they are."},
             "action_tick_enabled": {
                 "type": "bool", "label": "NPC action tick", "default": True,
                 "description": "Let living NPCs change room and activity on their own, "
