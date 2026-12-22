@@ -55,6 +55,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from app.core.atmosphere_zones import Place, dominant_zone
 from app.core.log import get_logger
 from app.core.world_geometry import polygon_area, polygon_self_intersects
+from app.models.terrain import MAX_COORD
 
 logger = get_logger("atmosphere")
 
@@ -66,6 +67,8 @@ ZONES_PATH = "atmosphere.zones"
 MAX_ZONES = 32
 #: Limits of a zone's own fields (inclusive).
 ZONE_POINTS = (3, 64)
+#: An outline reaches as far as a terrain area may (``from_area`` copies one).
+ZONE_COORD_M = (-MAX_COORD, MAX_COORD)
 ZONE_BLEND_M = (0.0, 300.0)
 ZONE_BLEND_DEFAULT = 80.0
 ZONE_PRIORITY = (-100, 100)
@@ -208,8 +211,11 @@ def _warn_once(key: str, msg: str, *args: Any) -> None:
 # ── strict validation ─────────────────────────────────────────────────────
 
 def _is_num(v: Any) -> bool:
-    return (isinstance(v, (int, float)) and not isinstance(v, bool)
-            and math.isfinite(float(v)))
+    try:
+        return (isinstance(v, (int, float)) and not isinstance(v, bool)
+                and math.isfinite(float(v)))
+    except OverflowError:  # a whole number no float can hold
+        return False
 
 
 def _fmt(v: float) -> str:
@@ -425,8 +431,13 @@ def _check_frame(zone: Dict[str, Any]) -> None:
     if not isinstance(polygon, list) or not lo <= len(polygon) <= hi:
         raise ValueError(f"'polygon' must be a list of {lo}…{hi} points [x, z] in world metres")
     for i, point in enumerate(polygon):
-        if not isinstance(point, list) or len(point) != 2 or not all(_is_num(c) for c in point):
-            raise ValueError(f"'polygon[{i}]' must be a point [x, z] of two numbers")
+        if not isinstance(point, list) or len(point) != 2 or not all(
+                _is_num(c) and ZONE_COORD_M[0] <= c <= ZONE_COORD_M[1] for c in point):
+            raise ValueError(f"'polygon[{i}]' must be a point [x, z] of two numbers "
+                             f"{_fmt(ZONE_COORD_M[0])}…{_fmt(ZONE_COORD_M[1])} (world metres)")
+    if polygon[0] == polygon[-1]:
+        raise ValueError("'polygon' repeats its first point at the end — leave out "
+                         "the closing point; the ring closes by itself")
     if _outline_crosses(tuple(map(tuple, polygon))):
         raise ValueError("'polygon' crosses itself — list the corners in order around the area")
     if not polygon_area(polygon) > 1.0:

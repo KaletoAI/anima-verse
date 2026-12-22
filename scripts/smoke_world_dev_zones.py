@@ -17,7 +17,8 @@ inverse (run_tool); "nothing journaled" below means exactly that and no more.
 
 (a) Create. No label, no outline, polygon AND from_area, an unknown id, an
     unknown key, blend_m 301, priority 1.5, a bow tie, 65 points, an outline
-    that repeats its first point -> refused, no zone stored. The square
+    that repeats its first point, a coordinate of 1e6 m (the limit is 100000) ->
+    refused, no zone stored. The square
     (0,0)-(100,100), preset rain_night, fog end 120, blend 120, priority 10 ->
     line 'zone <id> "Neon": 4 points, blend 120 m, priority 10; preset
     rain_night + own fog; weather fixed — rain 0.5, wetness 0.5 (= rain), wind
@@ -40,15 +41,35 @@ inverse (run_tool); "nothing journaled" below means exactly that and no more.
     0…100 with blend 120 and rain_night's 16 lamps. Box x 150…200, z 0…50: 50 m
     away -> 16 (zone "Neon"). Box from (180,180): hypot(80,80) = 113.1 < 120 ->
     16; from (190,190): hypot(90,90) = 127.3 -> 6 (unset). Box from x 220: 120 m,
-    weight 0 -> 6. A world budget of 20 beats the 16; world preset neon_night
-    alone counts with its 16 as the world's setting. 32 zones: the overview shows
-    the first few and points to map_region; a 33rd is refused.
+    weight 0 -> 6. World preset neon_night alone counts with its 16 as the world's
+    setting. 32 zones: the overview shows the first few and points to map_region;
+    a 33rd is refused.
+    The world's own budget, here 20: a box wholly inside ONE zone has weight 1
+    everywhere, so the world's share is 0 and its 20 does not count. Boxes 0…50
+    and 0…100 (on the outline = inside) -> the zone's 16; box -10…50 sticks out ->
+    the larger 20. U-shape (0,0) (90,0) (90,90) (60,90) (60,30) (30,30) (30,90)
+    (0,90) with budget 8: box x 10…80, z 5…25 lies in the bar -> 8; box x 10…80,
+    z 2…50 has its corners and its centre (45,26) inside, but the notch x 30…60
+    from z 30 cuts in -> 20. Two halves x 0…50 and x 50…100 with 8 each and a box
+    across both: no single zone covers it -> 20.
+    Unset counts as 6: world unset, zone budget 6 -> "6 (zone ...)", inside and
+    across the edge; world 6 as well, across the edge -> a tie, the world's
+    setting. A covering zone without a budget (preset default in the world of 20,
+    or no values in an unset world) -> the "unset" text.
 (f) Undo. Turn 1 creates two zones, turn 2 changes one and deletes the other;
     undoing turn 2 gives the world config back byte for byte, undoing the run
     leaves the one from before the run (no atmosphere key). Deleting the last zone
     leaves no key either. A zone changed by Setup after the run: the preview says "the
     atmosphere zones setting was changed since", the discard skips and is
     incomplete, the foreign value stays.
+    A restore the config write refuses. World fog 20–100 before the run, the run
+    puts the fog back to the default (end 520); an admin then adds zone "Nord" with
+    fog start 150. The old end 100 lies below 150, so the write refuses: one skip
+    "changed since" with the zone in `error`, never "undo failed"; the preview names
+    it; the world keeps the default fog and the zone. The same with a zone of the
+    RUN: the undo removes the zone first, 100 fits again -> no preview line, complete.
+    Two steps, 100 -> 120 -> default, zone start 110: the newest goes back to 120
+    (110 < 120), the older one's 100 is refused -> one preview line, fog end 120.
 (g) Roles: terrain has both tools, places neither. The manuals stay below
     16 000 characters and name the two tools.
 """
@@ -169,7 +190,8 @@ for label, args, needle in (
         ("bow tie", {**base, "polygon": [[0, 0], [40, 40], [40, 0], [0, 40]]}, "crosses itself"),
         ("65 points", {**base, "polygon": [[math.cos(i * math.tau / 65) * 50, math.sin(i * math.tau / 65) * 50]
                                            for i in range(65)]}, "3…64"),
-        ("closed ring", {**base, "polygon": SQUARE + [[0, 0]]}, "first point")):
+        ("closed ring", {**base, "polygon": SQUARE + [[0, 0]]}, "first point"),
+        ("1e6 m", {**base, "polygon": [[0, 0], [1e6, 0], [0, 100]]}, "100000")):
     refused(f"(a) {label}", R, Z, args, needle)
 res = call(R, 1, Z, {"label": "Neon", "polygon": SQUARE, "preset": "rain_night", "fog": {"end_m": 120},
                      "blend_m": 120, "priority": 10})
@@ -284,9 +306,42 @@ for label, where, want in (("50 m away", box(150, 0, 200, 50), 'light budget 16 
 check("(e) lights far away as before", call(E, 1, "check_lights", FAR).line == far_lights, far_lights)
 res = call(E, 1, "check_lights", {**box(0, 0, 50, 50), "budget": 8})
 check("(e) lights with a budget", "light budget 8 (tried)" in res.line, res.line)
+
+
+def lit(label, where, want):
+    line = call(E, 1, "check_lights", where).line
+    check(f"(e) lights {label}", line.startswith(f"light budget {want}"), line)
+
+
+def world_of(budget, *zones):
+    """The world's budget and zones with the budgets given, no transition."""
+    config_admin.set_world_values({
+        SETTINGS: UNSET if budget is None else {"light_budget": budget},
+        ZONES: [{"id": f"zone-{i}", "label": f"Z{i}", "blend_m": 0, **z} for i, z in enumerate(zones)]})
+
+
 call(E, 1, "set_atmosphere", {"light_budget": 20})
-res = call(E, 1, "check_lights", box(0, 0, 50, 50))
-check("(e) the world's 20 beats 16", "light budget 20 (world setting)" in res.line, res.line)
+lit("inside: the zone's 16, not the world's 20", box(0, 0, 50, 50), '16 (zone "Neon")')
+lit("the whole zone", box(0, 0, 100, 100), '16 (zone "Neon")')
+lit("across the edge: the world's 20", box(-10, -10, 50, 50), "20 (world setting)")
+neon_zones = stored()
+U = [[0, 0], [90, 0], [90, 90], [60, 90], [60, 30], [30, 30], [30, 90], [0, 90]]
+world_of(20, {"polygon": U, "light_budget": 8})
+lit("in the bar of the U", box(10, 5, 80, 25), '8 (zone "Z0")')
+lit("the notch of the U", box(10, 2, 80, 50), "20 (world setting)")
+world_of(20, {"polygon": [[0, 0], [50, 0], [50, 100], [0, 100]], "light_budget": 8},
+         {"polygon": [[50, 0], [100, 0], [100, 100], [50, 100]], "light_budget": 8})
+lit("across two zones", box(25, 25, 75, 75), "20 (world setting)")
+world_of(None, {"polygon": SQUARE, "light_budget": 6})
+lit("a zone's own 6", box(10, 10, 50, 50), '6 (zone "Z0")')
+lit("a zone's own 6 across the edge", box(-10, -10, 50, 50), '6 (zone "Z0")')
+world_of(6, {"polygon": SQUARE, "light_budget": 6})
+lit("a tie across the edge", box(-10, -10, 50, 50), "6 (world setting)")
+world_of(20, {"polygon": SQUARE, "preset": "default"})
+lit("a covering zone without a budget", box(10, 10, 50, 50), "6 (unset:")
+world_of(None, {"polygon": SQUARE})
+lit("a covering zone in an unset world", box(10, 10, 50, 50), "6 (unset:")
+config_admin.set_world_values({SETTINGS: UNSET, ZONES: neon_zones})
 call(E, 1, "set_atmosphere", {"preset": "neon_night"})
 res = call(E, 1, "check_lights", FAR)
 check("(e) a world preset brings its budget", "light budget 16 (world setting)" in res.line, res.line)
@@ -323,6 +378,50 @@ out = wu.undo(G)
 check("(f) the discard skips them", not out["complete"]
       and any(s.get("reason") == wu.REASON_CHANGED for s in out["skipped"]), out)
 check("(f) the foreign value stays", zone(A).get("blend_m") == 33, stored())
+
+
+
+def preview_lines(rid):
+    return [ln for ln in wu.discard_preview(rid) if "setting" in ln]
+
+
+def fog_end():
+    return atm.resolve(atm.get_settings())["fog"]["end_m"]
+
+
+NEAR = {"fog": {"start_m": 20, "end_m": 100}}
+config_admin.set_world_values({ZONES: UNSET, SETTINGS: NEAR})
+H = new_run("zonesH")
+check("(f) the run widens the fog", call(H, 1, "set_atmosphere", {"fog": None}).ok and fog_end() == 520, fog_end())
+config_admin.set_world_values({ZONES: [{"id": "zone-n", "label": "Nord", "polygon": SQUARE, "fog": {"start_m": 150}}]})
+lines = preview_lines(H)
+check("(f) the preview names the refusal", len(lines) == 1 and "atmosphere setting" in lines[0]
+      and 'zone "Nord"' in lines[0], lines)
+out = wu.undo(H)
+check("(f) a refused restore is a clean skip", not out["complete"] and len(out["skipped"]) == 1
+      and out["skipped"][0]["reason"] == wu.REASON_CHANGED
+      and out["skipped"][0].get("error", "").startswith('zone "Nord": '), out)
+check("(f) world and zone stay", fog_end() == 520 and [z["id"] for z in stored()] == ["zone-n"], stored())
+
+config_admin.set_world_values({ZONES: UNSET, SETTINGS: NEAR})
+before = world_part()
+H = new_run("zonesI")
+call(H, 1, "set_atmosphere", {"fog": None})
+check("(f) a zone of the run", call(H, 1, Z, {"label": "Own", "polygon": SQUARE, "fog": {"start_m": 150}}).ok)
+check("(f) no preview line for it", preview_lines(H) == [], preview_lines(H))
+out = wu.undo(H)
+check("(f) both go back", out["complete"] and world_part() == before, out)
+
+H = new_run("zonesJ")
+call(H, 1, "set_atmosphere", {"fog": {"end_m": 120}})
+call(H, 1, "set_atmosphere", {"fog": None})
+config_admin.set_world_values({ZONES: [{"id": "zone-n", "label": "Nord", "polygon": SQUARE, "fog": {"start_m": 110}}]})
+lines = preview_lines(H)
+check("(f) the older step's refusal is announced", len(lines) == 1 and 'zone "Nord"' in lines[0], lines)
+out = wu.undo(H)
+check("(f) only the older step is skipped", len(out["reversed"]) == 1 and len(out["skipped"]) == 1
+      and out["skipped"][0]["reason"] == wu.REASON_CHANGED and fog_end() == 120, (out, fog_end()))
+config_admin.set_world_values({ZONES: UNSET, SETTINGS: UNSET})
 
 print("(g) roles and manuals")
 for tool in (Z, "delete_atmosphere_zone"):

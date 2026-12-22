@@ -2223,10 +2223,6 @@ def _set_atmosphere_zone(step: _Step, args: Dict[str, Any]) -> str:
         index = _zone_index(zones, ident)
         stored = zones[index]
     sent = {k: v for k, v in args.items() if k not in ("id", "from_area")}
-    ring = args.get("polygon")
-    if isinstance(ring, list) and len(ring) > 3 and ring[0] == ring[-1]:
-        raise ToolRefusal("'polygon' repeats its first point at the end — leave out "
-                          "the closing point; the ring closes by itself")
     if args.get("from_area") is not None:
         sent["polygon"] = _zone_outline(args["from_area"])
     zone = atmosphere.apply_zone_patch(stored, sent)
@@ -12912,18 +12908,35 @@ def _zone_reaches(zone: Dict[str, Any], box: Tuple[float, float, float, float]) 
     return min(gaps) < zone["blend_m"]
 
 
+def _zone_covers(zone: Dict[str, Any], box: Tuple[float, float, float, float]) -> bool:
+    """Whether the box lies wholly inside the zone's outline (on it counts as inside)."""
+    from app.core.world_geometry import point_in_polygon, segment_hits_polygon
+    ring = zone["polygon"]
+    x0, z0, x1, z1 = box
+    if not point_in_polygon((x0 + x1) / 2, (z0 + z1) / 2, ring):
+        return False
+    # The middle is inside, so all of it is unless an edge enters the box. A hair
+    # smaller, because an edge may run along the box's own side.
+    e = 1e-6
+    inner = [(x0 + e, z0 + e), (x1 - e, z0 + e), (x1 - e, z1 - e), (x0 + e, z1 - e)]
+    return not any(segment_hits_polygon(*a, *b, inner) for a, b in zip(ring, ring[1:] + ring[:1]))
+
+
 def _light_budget_at(box: Tuple[float, float, float, float]) -> Tuple[int, str]:
-    """The largest light budget that applies in the box, and where it comes from."""
+    """The largest light budget that applies in the box, and where it comes from.
+    An unset one counts as LIGHT_BUDGET_LEGACY; a set one wins the tie with it.
+    Wholly inside one zone the world has no share, so its budget is left out."""
     from app.core import atmosphere
     world = atmosphere.get_settings()
-    budget, source = atmosphere.resolve(world)["light_budget"], "world setting"
+    zones = [zone for zone in atmosphere.get_zones() if _zone_reaches(zone, box)]
+    found = [] if any(_zone_covers(zone, box) for zone in zones) else [
+        (atmosphere.resolve(world)["light_budget"], "world setting")]
+    found += [(atmosphere.resolve_zone(world, zone)["light_budget"], f'zone "{_label(zone["label"], 40)}"')
+              for zone in zones]
+    budget, source = max(found, key=lambda f: (LIGHT_BUDGET_LEGACY if f[0] is None else f[0], f[0] is not None))
     if budget is None:
-        budget, source = LIGHT_BUDGET_LEGACY, ("unset: the client keeps today's nearest-six choice "
-                                               "and draws no light pools")
-    for zone in atmosphere.get_zones():
-        own = atmosphere.resolve_zone(world, zone)["light_budget"]
-        if own is not None and own > budget and _zone_reaches(zone, box):
-            budget, source = own, f'zone "{_label(zone["label"], 40)}"'
+        return LIGHT_BUDGET_LEGACY, ("unset: the client keeps today's nearest-six choice "
+                                     "and draws no light pools")
     return budget, source
 
 
@@ -12934,7 +12947,7 @@ CHECK_LIGHTS_MAX_SIDE_M = 1000.0
 @_tool("check_lights", False, "check_lights{min_x, min_z, max_x, max_z, budget?}",
        "read-only light budget check of a world box: light sources per 10 m cell, the cells "
        "over the budget (the largest light_budget of the world and of the atmosphere zones that "
-       "reach the box, else 6) and which lights there are "
+       "reach the box, without the world's when one zone covers the whole box; unset = 6) and which lights there are "
        "drawn only as halo + light pool; budget 6…32 tries another value")
 def _check_lights(step: _Step, args: Dict[str, Any]) -> str:
     from app.core import atmosphere

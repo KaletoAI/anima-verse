@@ -7583,7 +7583,9 @@ Aussehen“, auch wenn es Zonen gibt.
 
 **Gespeichert** wird die Liste `atmosphere.zones` in der Welt-Config:
 `{id, label, polygon, blend_m, priority, preset?, …Gruppen}`, höchstens 32
-Zonen, 3…64 Punkte `[x, z]` in Weltmetern ohne Selbstüberschneidung, `blend_m`
+Zonen, 3…64 Punkte `[x, z]` in Weltmetern (jede Koordinate −100 000…100 000, die
+Grenze der Terrain-Gebiete) ohne Selbstüberschneidung und ohne den ersten Punkt am
+Ende zu wiederholen, `blend_m`
 0…300 (Standard 80), `priority` ganze Zahl −100…100 (Standard 0). Werte
 außerhalb werden abgelehnt, nie geklemmt; eine unbrauchbare gespeicherte Zone
 fällt als Ganzes weg, mit einer Warnung im Log. `app/core/atmosphere.py` löst

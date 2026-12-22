@@ -71,6 +71,10 @@ starts with zone "<label>": and names the path. Point rings lie on a circle of r
   Area: (0,0) (2,0) (0,1) has 2 * 1 / 2 = 1 m2, not above 1 -> refused; (0,0) (2,0) (0,1.1) has 1.1 m2 -> passes.
   A zone without a usable label is named by its id, without both by its place in the list ("#2").
   true is no number and no whole number; NaN and infinity are refused in blend_m and in the outline.
+  The outline is open: S with (0,0) once more at the end is refused, also as (0.0, 0.0), which is the same point.
+  A coordinate lies in -100000…100000, the limit of the terrain areas (models/terrain.py MAX_COORD): the triangle
+  (-100000,0) (100000,0) (0,100000) passes; 100001, -100000.5 and 1e200 are refused. 10**400 is a whole number no
+  float can hold (they end near 1.8e308): refused as well, in the outline and in blend_m, never an OverflowError.
   Inherited: world fog 20-100, zone "Nord" fog.start_m 150: 150 >= 100 -> refused. Zone "Nord" with preset "default"
   and the same 150: DEFAULTS end at 520 -> passes.
 
@@ -319,7 +323,8 @@ def section_c() -> None:
             ("3 points", [_zone(polygon=_ring(3))]), ("64 points", [_zone(polygon=_ring(64))]),
             ("blend_m 0", [_zone(blend_m=0)]), ("blend_m 300", [_zone(blend_m=300)]),
             ("priority -100", [_zone(priority=-100)]), ("priority 100", [_zone(priority=100)]),
-            ("a label of 80", [_zone(label="x" * 80)]), ("1.1 m2", [_zone(polygon=[[0, 0], [2, 0], [0, 1.1]])])):
+            ("a label of 80", [_zone(label="x" * 80)]), ("1.1 m2", [_zone(polygon=[[0, 0], [2, 0], [0, 1.1]])]),
+            ("coordinates at the limit", [_zone(polygon=[[-100000, 0], [100000, 0], [0, 100000]])])):
         error = _error(validate_zones, zones, {})
         check(f"[C] passes: {label}", error == "", error)
 
@@ -338,6 +343,13 @@ def section_c() -> None:
             ("an infinite point", [_zone(polygon=[[0, 0], [inf, 0], [9, 9]])], nord, "'polygon[1]'"),
             ("a bow tie", [_zone(polygon=[[0, 0], [40, 40], [40, 0], [0, 40]])], nord, "crosses itself"),
             ("1 m2", [_zone(polygon=[[0, 0], [2, 0], [0, 1]])], nord, "1 m²"),
+            ("a closed ring", [_zone(polygon=SQUARE + [[0, 0]])], nord, "leave out the closing point"),
+            ("a ring closed with floats", [_zone(polygon=SQUARE + [[0.0, 0.0]])], nord, "leave out the closing point"),
+            ("x 100001", [_zone(polygon=[[0, 0], [100001, 0], [9, 9]])], nord, "'polygon[1]'"),
+            ("z -100000.5", [_zone(polygon=[[0, 0], [9, 0], [9, -100000.5]])], nord, "-100000…100000"),
+            ("x 1e200", [_zone(polygon=[[0, 0], [1e200, 0], [9, 9]])], nord, "'polygon[1]'"),
+            ("x 10**400", [_zone(polygon=[[0, 0], [10 ** 400, 0], [9, 9]])], nord, "'polygon[1]'"),
+            ("blend_m 10**400", [_zone(blend_m=10 ** 400)], nord, "'blend_m'"),
             ("blend_m 301", [_zone(blend_m=301)], nord, "'blend_m'"),
             ("blend_m -1", [_zone(blend_m=-1)], nord, "'blend_m'"),
             ("blend_m true", [_zone(blend_m=True)], nord, "'blend_m'"),

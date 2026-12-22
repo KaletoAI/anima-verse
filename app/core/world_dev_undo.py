@@ -1614,9 +1614,25 @@ def _undo_restore_world_setting(entry: Dict[str, Any], inv: Dict[str, Any]) -> L
     elif _norm(now) != _norm(entry.get("written")):
         raise _Skip(REASON_CHANGED, keys=sorted(
             p for p in before if _norm(now.get(p)) != _norm((entry.get("written") or {}).get(p))))
-    config_admin.set_world_values({p: (config_admin.UNSET if _norm(v) == _norm(ABSENT) else v)
-                                   for p, v in before.items()})
+    try:
+        config_admin.set_world_values({p: (config_admin.UNSET if _norm(v) == _norm(ABSENT) else v)
+                                       for p, v in before.items()})
+    except ValueError as exc:  # a zone added since does not fit the old values
+        raise _Skip(REASON_CHANGED, error=str(exc)) from None
     return []
+
+
+def _atmosphere_refusal(values: Dict[str, Any]) -> str:
+    """What the config write says against the world with these setting values
+    (path -> value) put back, "" when it takes them."""
+    from app.core import atmosphere, config_admin
+    paths = {"settings": atmosphere.SETTING_PATH, "zones": atmosphere.ZONES_PATH}
+    now = {**config_admin.world_values(paths.values()), **values}
+    try:
+        atmosphere.validate_world({k: now[p] for k, p in paths.items() if not is_absent(now[p])})
+    except ValueError as exc:
+        return str(exc)
+    return ""
 
 
 def _undo_recreate_world_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
@@ -4061,6 +4077,8 @@ def discard_preview(run_id: str) -> List[str]:
     # a creating step compares it with what the step wrote (changed since).
     prop_rows: Dict[Tuple[str, str], Optional[Dict[str, Any]]] = {}
     items_of: Dict[str, set] = {}
+    # World-setting paths -> the value the simulated undo has put back so far.
+    settings_sim: Dict[str, Any] = {}
     order_sim = _OrderSim()
     for entry in entries:
         inv = entry.get("inverse") or {}
@@ -4135,14 +4153,22 @@ def discard_preview(run_id: str) -> List[str]:
                 lines.append("walk bounds were changed since — the discard leaves them alone")
             foreign.add(target)
         elif op == "restore_world_setting":
-            # Like the walk bounds: the newest step of a setting decides.
+            # Step by step over the values the newer steps have put back: a step
+            # that finds something else, or that the config write refuses, leaves
+            # the setting alone, and so does every older one.
             from app.core import config_admin
-            written = entry.get("written") or {}
-            if (entry.get("state") == "done"
-                    and _norm(config_admin.world_values(sorted(written))) != _norm(written)):
-                lines.append(f"the {target[1].replace('_', ' ')} setting was changed since — the discard "
-                             "leaves it alone")
-            foreign.add(target)
+            written, before = entry.get("written") or {}, inv.get("before") or {}
+            now = {p: settings_sim.get(p, v) for p, v in config_admin.world_values(sorted(written)).items()}
+            name = f"the {target[1].replace('_', ' ')} setting"
+            refusal = _atmosphere_refusal({**settings_sim, **before})
+            if entry.get("state") == "done" and _norm(now) != _norm(written):
+                lines.append(f"{name} was changed since — the discard leaves it alone")
+                foreign.add(target)
+            elif refusal:
+                lines.append(f"{name} cannot be put back ({refusal}) — the discard leaves it alone")
+                foreign.add(target)
+            else:
+                settings_sim.update(before)
         elif op == "restore_terrain_type":
             # The newest step of a kind decides, like the settings; when it
             # holds, an older step (the run's own add_terrain_type) compares
