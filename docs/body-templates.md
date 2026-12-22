@@ -166,7 +166,7 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
 - **Shape** — `app/core/template_fit/shape_body.py` evaluates the template's own shape space (`shape_basis.npz`) at the
   slider values: 10 main values (phenotypes, 0..1) and the detail sliders (-1..1, stored only when not 0). The height
   is the profile's `height`, never a slider. `unpose_to_rest` (`fit.py`, shared with the fit) then brings the body into
-  the T-pose, `bake_body(None, …, plain_colour=…)` exports it. About 5 s including the extension bones and capsules.
+  the T-pose, `bake_body(None, …)` exports it with the drawn skin. About 5 s including the extension bones and capsules.
 - **Weight and muscles are uncoupled.** In the raw space the weight has almost no effect at average muscles (BMI 21 to
   25 for a man of 1.78 m). `mixed()` blends towards the muscle-free and the full-muscle shape the further the weight is
   from its middle, so every muscle value reaches a thin and an obese body.
@@ -175,9 +175,20 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
   the character is back on the picture way at once.
 - **Identity** — `body_shape.identity`: template, height and values. A changed value makes the base model due in Run all;
   switching back to the picture finds the picture's model again, and the slider values stay stored. The collector
-  judges on the picture way (`body_shape.picture_way`) and keeps the current slider body beside it.
-- **Stage 1 limits** — one skin colour, no views. Every worn piece is made from views, so `figure_build.plan` ends after
-  the base steps: the character is shown as the plain body, without clothing or hair.
+  judges twice, once per way (`body_shape.forced`), and keeps what either way uses: garments fitted to one body survive
+  a switch to the other.
+- **Catalogue** — `shape_body.SLIDERS`: groups (tabs) and, inside a group, sections from top to bottom. Five shapes the
+  space lacks are computed on the shaped body (`own_shapes`): tip direction and implant look of the chest; height, spacing
+  and roundness of the buttocks. They reach where the space's own chest-spacing and buttocks-size shapes reach
+  (`own_masks`), so no vertex list is stored, and act alike in the preview and in the built body.
+- **Skin** — `app/core/template_fit/skin.py` draws the skin in its own atlas: tone, warmth, eye and eyebrow colour
+  (`body_shape.skin`, part of the identity). No picture and no model is involved.
+- **Views and clothing** — the same Blender run renders the four views and writes the unrigged A-pose body, so every
+  garment way works on a slider body without a change. The body is bald: a hairstyle of mode "in the body" does not
+  show, the strand and mesh hairstyles do. Re-rig, face cleanup and retexture leave a slider body alone
+  (`model3d.is_slider_body`).
+- **Own templates** — `app/core/body_presets.py`: named slider and skin values of the installation
+  (`<instance>/body_presets.json`), offered for every character in every world. Applying one fills the draft only.
 
-Routes: `PUT /characters/{c}/base-body/shape`, `POST …/shape/preview` (raw float32 positions), `GET …/shape/faces`
+Routes: `PUT /characters/{c}/base-body/shape`, `POST` / `DELETE …/shape/presets`, `POST …/shape/preview` (raw float32 positions), `GET …/shape/faces`
 (raw uint16). Check: `scripts/smoke_body_sliders.py`.

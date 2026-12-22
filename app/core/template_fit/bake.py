@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import shutil
 import tempfile
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
+from typing import Any, Dict, List, Mapping, Optional, Union
 
 import numpy as np
 
@@ -94,13 +95,16 @@ def bake_body(
     resolution: int = 4096,
     tol_deg: float = 0.05,
     timeout_s: int = 600,
-    plain_colour: Optional[Sequence[float]] = None,
+    skin: Optional[Mapping[str, Any]] = None,
+    extras_dir: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
     """Bake 4096^2 Albedo + ORM + Tangent-Normal onto template UVs, export Mixamo GLB, and validate.
 
-    ``unrigged_glb`` None (a body from sliders): nothing is baked, the body gets ``plain_colour`` (sRGB, 0..1)."""
-    if (unrigged_glb is None) != (plain_colour is not None):
-        raise ValueError("bake_body needs either a source mesh or a plain colour")
+    ``unrigged_glb`` None (a body from sliders): nothing is baked, the body gets the painted ``skin``
+    (``template_fit.skin``), and ``extras_dir`` receives ``unrigged.glb`` (the body in the fit's pose, no rig) and
+    ``view_<front|back|left|right>.png`` of it (RGBA)."""
+    if (unrigged_glb is None) != (skin is not None) or (skin is not None) != (extras_dir is not None):
+        raise ValueError("bake_body needs either a source mesh or a skin with a folder for its views")
     src_path = Path(unrigged_glb) if unrigged_glb is not None else None
     if src_path is not None and not src_path.is_file():
         raise FileNotFoundError(f"Source unrigged GLB not found: {src_path}")
@@ -143,6 +147,12 @@ def bake_body(
 
         job_out_dir = tmp_root / "out"
         job_out_dir.mkdir(parents=True, exist_ok=True)
+        painted: Dict[str, Path] = {}
+        if skin is not None:
+            from app.core.template_fit import skin as skin_mod
+            painted = {"skin": tmp_root / "skin.png", "atlas": tmp_root / "atlas.npy"}
+            painted["skin"].write_bytes(skin_mod.albedo_png(skin, tpl.id))
+            np.save(painted["atlas"], skin_mod.atlas(tpl.id), allow_pickle=False)
 
         run_res = runner.run(
             "template_bake",
@@ -150,12 +160,12 @@ def bake_body(
                 **({"source": src_path} if src_path is not None else {}),
                 "template": tpl.path_npz,
                 "fit": fit_npz_path,
+                **painted,
             },
             params={
                 "target_height_m": resolved_height_m,
                 "resolution": res_px,
                 "threads": int(fit_kernels.threads()),
-                **({"plain_colour": [float(c) for c in plain_colour]} if plain_colour is not None else {}),
             },
             out_dir=job_out_dir,
             timeout_s=int(timeout_s),
@@ -172,6 +182,13 @@ def bake_body(
             raise TemplateBakeError("Blender template_bake produced no output GLB")
 
         glb_bytes = Path(produced).read_bytes()
+        extras: Dict[str, str] = {}
+        if skin is not None and extras_dir is not None:
+            for name in ("unrigged", *(f"view_{v}" for v in ("front", "back", "left", "right"))):
+                made = Path((run_res.get("outputs") or {}).get(name) or "")
+                if not made.is_file():
+                    raise TemplateBakeError(f"Blender template_bake produced no {name}")
+                extras[name] = str(Path(shutil.copyfile(made, Path(extras_dir) / made.name)))
 
         # Mandatory post-export Gate 1: validate_glb (rig == "mixamo", 52 joints, embedded textures)
         val = model_validate.validate_glb(glb_bytes)
@@ -202,6 +219,7 @@ def bake_body(
 
     return {
         "ok": True,
+        "extras": extras,
         "out_glb": str(dst_path),
         "template_id": tpl.id,
         "topology_id": tpl.topology_id,

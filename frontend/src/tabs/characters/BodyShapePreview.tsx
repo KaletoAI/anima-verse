@@ -7,7 +7,7 @@
  * dragged slider never queues requests. A picture is drawn only when something changed (no animation loop cost).
  */
 import { useEffect, useRef, useState } from 'react'
-import type { BufferGeometry } from 'three'
+import type { BufferGeometry, MeshStandardMaterial } from 'three'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiBytes } from '../../lib/api'
 import { attachModelTurn, configureViewControls, isUpright, poseMatrix } from '../../lib/modelTurn'
@@ -18,15 +18,18 @@ import type { ShapeValues } from './bodyShapeModel'
 
 const REFERENCE_M = 1.7
 
-export function BodyShapePreview({ character, values, heightCm, height = 600 }: {
+export function BodyShapePreview({ character, values, colour, heightCm, height = 600 }: {
   character: string
   values: ShapeValues
+  /** The skin colour (`skinColour`). */
+  colour: string
   heightCm: number
   height?: number
 }) {
   const { t } = useI18n()
   const mountRef = useRef<HTMLDivElement>(null)
   const geometryRef = useRef<BufferGeometry | null>(null)
+  const materialRef = useRef<MeshStandardMaterial | null>(null)
   const turnRef = useRef<ModelTurnControl | null>(null)
   /** Ask for a new picture. */
   const redrawRef = useRef<() => void>(() => {})
@@ -62,7 +65,7 @@ export function BodyShapePreview({ character, values, heightCm, height = 600 }: 
         disposers.push(() => disposeAids(figure))
         const geometry = new THREE.BufferGeometry()
         geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(faces), 1))
-        const material = new THREE.MeshStandardMaterial({ color: 0xb88f78, roughness: 0.7, metalness: 0 })
+        const material = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0 })
         const body = new THREE.Mesh(geometry, material)
         body.frustumCulled = false
         body.matrixAutoUpdate = false
@@ -105,6 +108,7 @@ export function BodyShapePreview({ character, values, heightCm, height = 600 }: 
         frame = requestAnimationFrame(tick)
         disposers.push(() => cancelAnimationFrame(frame))
         geometryRef.current = geometry
+        materialRef.current = material
         turnRef.current = turn
         redrawRef.current = redraw
         setReady(true)
@@ -115,11 +119,18 @@ export function BodyShapePreview({ character, values, heightCm, height = 600 }: 
     return () => {
       disposed = true
       geometryRef.current = null
+      materialRef.current = null
       turnRef.current = null
       setReady(false)
       for (const dispose of disposers.reverse()) dispose()
     }
   }, [height, path])
+
+  useEffect(() => {
+    if (!ready) return
+    materialRef.current?.color.set(colour)
+    redrawRef.current()
+  }, [colour, ready])
 
   // The poll hands in a new object with the same values every few seconds: ask only for other values.
   const wish = JSON.stringify({ phenotypes: values.phenotypes, details: values.details })

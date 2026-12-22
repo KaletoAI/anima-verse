@@ -23,8 +23,9 @@
  * - R4 only the current flow: no T-pose path, no outfit-body wording.
  *
  * "Body from: Picture | Sliders" (`BodyShapePanel`) sits under the flow head. With the sliders the sub-tab Body shape
- * replaces the Views, the preview follows the sliders while it is open, and what needs a picture (Hair, the face
- * settings and actions) is hidden; Run all builds that body locally.
+ * replaces the Views, the preview follows the sliders while it is open, and what needs a picture (the face settings and
+ * actions) is hidden; Run all builds that body locally, and its four views, taken from the finished body, are shown
+ * under its steps.
  *
  * Layout (Task UI5, the user's tab checklist): the flow head across the top — the light with its words (`baseHead`:
  * "Up to date", "N steps due", "A step failed", "Building now" — only for base-body work: an outfit model or garment
@@ -112,6 +113,7 @@ import { TipSmoothingPanel } from './TipSmoothingPanel'
 import { StatePreviewRow } from './StatePreviewRow'
 import { BodyShapePanel, BodySourceSwitch } from './BodyShapePanel'
 import { BodyShapePreview } from './BodyShapePreview'
+import { skinColour } from './bodyShapeModel'
 import type { BodyShapeInfo, ShapeValues } from './bodyShapeModel'
 import { BaseBodyHair } from './BaseBodyHair'
 import { ExtensionBonesBox } from './ExtensionBonesBox'
@@ -783,7 +785,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   const lowTier = viewTier === 'low' && !!extension?.tiers?.includes('low')
   const viewerUrl = !model?.url ? ''
     : lowTier ? `${model.url}${model.url.includes('?') ? '&' : '?'}tier=low`
-      : !sliders && showHair && hairPreviewUrl ? hairPreviewUrl : model.url
+      : showHair && hairPreviewUrl ? hairPreviewUrl : model.url
   const extBusy = modelBusy || extPosting || !!extension?.running
   // The Extension bones box (Ruling A45): the base model's own switches for the groups WITHOUT a tip panel — a tip
   // group's light, switch, factors and Rebuild sit in its own tip panel (Ruling A53). No such group → no box.
@@ -844,6 +846,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
     { id: 'shape', label: t('Body shape') },
     { id: 'model', label: t('Base model') },
     { id: 'extensions', label: t('Extension bones') },
+    { id: 'hair', label: t('Hair') },
     { id: 'collision', label: t('Collision capsules') },
   ] : [
     { id: 'views', label: `${t('Views')} (${BASE_VIEWS.length})` },
@@ -869,7 +872,8 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
     <div className="ga-split ga-split-views ga-split-figure">
       <div className="ga-split-col">
         {shape && shapeValues && !shape.refused && (tab === 'shape' || !model?.url) ? (
-          <BodyShapePreview character={character} values={shapeValues} heightCm={shape.height_cm} />
+          <BodyShapePreview character={character} values={shapeValues}
+            colour={skinColour(shape.skin_catalog.tones, shapeValues.skin)} heightCm={shape.height_cm} />
         ) : model?.url ? (
           <>
             <Model3DViewer key={viewerUrl} url={viewerUrl}
@@ -889,7 +893,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
                 {/* Hair and Full / Distance (Ruling A45) on the preview too (user 2026-12-13: what the preview shows sits
                     on it, like the other view controls); Full / Distance only once the distance mesh exists — asking
                     for it here would start its build. */}
-                {hairPreviewUrl && !sliders ? (
+                {hairPreviewUrl ? (
                   <button type="button" className={`ga-btn ga-btn-sm${showHair && !lowTier ? ' ga-btn-primary' : ''}`}
                     aria-pressed={showHair && !lowTier} disabled={lowTier}
                     title={lowTier ? t('The distance mesh has no hair preview') : t('The worn hairstyle on the base body')}
@@ -916,8 +920,9 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
       <div className="ga-split-col" style={PANEL}>
         <SubTabs tabs={tabs} value={tab} onChange={setSub} />
         {tab === 'shape' && shape && shapeValues ? (
-          <BodyShapePanel shape={shape} draft={shapeValues} disabled={shapeBusy} onDraft={setShapeDraft}
-            onSave={() => { void saveShape('sliders', { phenotypes: shapeValues.phenotypes, details: shapeValues.details }) }} />
+          <BodyShapePanel character={character} shape={shape} draft={shapeValues} disabled={shapeBusy} onDraft={setShapeDraft}
+            onSave={() => { void saveShape('sliders', { phenotypes: shapeValues.phenotypes, details: shapeValues.details,
+              skin: shapeValues.skin }) }} />
         ) : null}
         {tab === 'views' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -957,6 +962,17 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
               </div>
             </StepRowView>
             {model?.steps?.length ? <ModelSteps steps={model.steps} /> : null}
+            {sliders && BASE_VIEWS.some((view) => info.images?.[view]) ? (
+              <div>
+                <div className="ga-hint">{t('Views of the finished body — clothing is made from them')}</div>
+                <div className="ga-view-row">
+                  {BASE_VIEWS.map((view) => (info.images?.[view] ? (
+                    <img key={view} src={info.images[view] ?? undefined} alt={viewLabel(view)} title={viewLabel(view)}
+                      loading="lazy" style={{ height: TILE_HEIGHT, maxWidth: '100%', objectFit: 'contain' }} />
+                  ) : null))}
+                </div>
+              </div>
+            ) : null}
             {/* The base mesh repair (Ruling A34): status light, settings saved on their own, Repair again (local). */}
             {meshRepair ? (
               <MeshRepairPanel character={character} state={meshRepair} disabled={modelBusy}

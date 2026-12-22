@@ -124,13 +124,16 @@ body actions):
   (``motion_payload(apply_clothing=False, preview_states=[], preview_poses=…)``); no poses = at rest. Nothing is
   saved; 400 for a pair whose group does not declare the pose, 404 for an unknown character. Each
   ``plain_body.extension.groups[i]`` carries ``poses`` (its declared pose ids) and ``preview_pose`` (pre-selected).
-* ``PUT  /characters/{c}/base-body/shape {source, phenotypes?, details?}`` — where the base body comes from: the
-  picture or the sliders, with the slider values (``body_shape.save``). Saves only: a changed body makes the base model
+* ``PUT  /characters/{c}/base-body/shape {source, phenotypes?, details?, skin?}`` — where the base body comes from: the
+  picture or the sliders, with the slider values and the skin (``body_shape.save``). Saves only: a changed body makes the base model
   step due. Answers ``plain_body.body_shape`` (``body_shape.info``: source, values, start values, sliders, groups,
   presets, height, ``refused``). 400 for an unknown slider, a value out of range (an age below the adult range included)
   or a character under 18; 409 while a Build, a base render or a 3D run of the character goes.
 * ``POST /characters/{c}/base-body/shape/preview {phenotypes, details}`` — the draft's surface, nothing saved: raw
   little-endian float32 xyz per vertex (metres, y up). 400 as above.
+* ``POST /characters/{c}/base-body/shape/presets {name, phenotypes, details, skin}`` — save the values as an own template
+  of the installation (``body_presets``; the same name replaces it); ``DELETE …/presets/{id}`` removes one (404 gone).
+  Both answer ``{own_presets}``; neither touches the character.
 * ``GET  /characters/{c}/base-body/shape/faces`` — the triangles of that surface: raw little-endian uint16.
 * ``POST /characters/{c}/base-body/mesh-repair`` — the Base body tab's "Repair again" (Ruling A34,
   ``base_mesh_repair.start_repair``): the stored base model's mesh repair with the saved settings, then its
@@ -821,6 +824,7 @@ class BodyShapeRequest(BaseModel):
     source: str
     phenotypes: Optional[Dict[str, float]] = None
     details: Optional[Dict[str, float]] = None
+    skin: Optional[Dict[str, Any]] = None
 
 
 @router.put("/{character_name}/base-body/shape")
@@ -835,11 +839,40 @@ def save_body_shape(character_name: str, body: BodyShapeRequest,
     if model3d.generation_running(character_name) or figure_build.base_step_in_flight(character_name):
         raise HTTPException(status_code=409, detail=figure_build.RUN_ALL_BUSY)
     try:
-        return body_shape.save(character_name, body.source, body.phenotypes, body.details)
+        return body_shape.save(character_name, body.source, body.phenotypes, body.details, body.skin)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except RuntimeError as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+class BodyPresetRequest(BaseModel):
+    name: str
+    phenotypes: Dict[str, float]
+    details: Dict[str, float]
+    skin: Dict[str, Any]
+
+
+@router.post("/{character_name}/base-body/shape/presets")
+def save_body_preset(character_name: str, body: BodyPresetRequest,
+                     _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    from app.core import body_presets
+    _require_character(character_name)
+    try:
+        saved = body_presets.save_preset(body.name, body.phenotypes, body.details, body.skin)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"saved": saved["id"], "own_presets": body_presets.list_presets()}
+
+
+@router.delete("/{character_name}/base-body/shape/presets/{preset_id}")
+def delete_body_preset(character_name: str, preset_id: str,
+                       _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    from app.core import body_presets
+    _require_character(character_name)
+    if not body_presets.delete_preset(preset_id):
+        raise HTTPException(status_code=404, detail="This template does not exist any more")
+    return {"own_presets": body_presets.list_presets()}
 
 
 @router.post("/{character_name}/base-body/shape/preview")

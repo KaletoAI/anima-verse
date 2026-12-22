@@ -611,13 +611,6 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     if not rebased and _tip_smoothing_due(character_name, bsig):
         steps.append(Step("tip_smoothing", TIP_SMOOTHING_LABEL, 0))
 
-    from app.core import body_shape
-    if body_shape.uses_sliders(profile):
-        # A body from sliders has no views yet, and every worn piece is made from them: the plain body is the figure.
-        if _collision_due(character_name):
-            steps.append(Step("collision", COLLISION_LABEL, 0))
-        return steps
-
     built = _model_figure(character_name, signature)
     set_jobs = base_body.dressed_view_jobs()
     take_out = ""
@@ -3067,7 +3060,7 @@ def _face_retexture_pending(character_name: str, bsig: str) -> str:
     if model3d.required_rig(character_name) != "mixamo":
         return FACE_CURRENT
     path = model3d.find_model3d(character_name, bsig)
-    if path is None or not (path.parent / "unrigged" / f"{bsig}.glb").is_file():
+    if path is None or not (path.parent / "unrigged" / f"{bsig}.glb").is_file() or model3d.is_slider_body(path):
         return FACE_CURRENT
     record = model3d._read_sidecar(path).get("face_retexture")
     if not isinstance(record, dict) or record.get("status") == "failed":

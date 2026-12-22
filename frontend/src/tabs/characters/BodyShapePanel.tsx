@@ -1,19 +1,27 @@
 /**
- * The Base body tab's way "Body from: Sliders" (`docs/superpowers/specs/2026-12-22-body-sliders-design.md`, stage 1).
+ * The Base body tab's way "Body from: Sliders" (`docs/superpowers/specs/2026-12-22-body-sliders-design.md`).
  *
  * - `BodySourceSwitch`: Picture | Sliders, saved on its own (`PUT …/base-body/shape`); nothing runs — the base model
  *   of the chosen way reads as due when it is not stored yet, and switching back finds the other one again.
  * - `BodyShapePanel`: the sliders by body region, a preset for the build, Reset (the start values of the profile's
- *   gender and age), Discard and Save. The values are a draft the tab holds (`BodyShapePreview` shows it live).
+ *   gender and age), Discard and Save. The values are a draft the tab holds (`BodyShapePreview` shows it live). Inside a
+ *   region they run from top to bottom under headings, the eye and eyebrow colours under theirs; the last tab holds the
+ *   skin tone.
+ * - `TemplateRow`: shipped starting points and own templates, shared by all characters.
  */
 import { useState } from 'react'
+import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
+import { apiDelete, apiPost } from '../../lib/api'
+import { useToast } from '../../lib/Toast'
 import { SubTabs } from './StepRows'
-import { sameValues, shownValue, valueOf, withValue } from './bodyShapeModel'
-import type { BodyShapeInfo, ShapeValues } from './bodyShapeModel'
+import { sameValues, shownValue, skinColour, valueOf, withValue } from './bodyShapeModel'
+import type { BodyShapeInfo, OwnPreset, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
 
 /** What a slider body cannot do yet. */
-const LIMITS = 'A body from sliders has one skin colour and wears no clothing or hair yet — in the game the character is shown as this plain body.'
+const LIMITS = 'A hairstyle of the type “In the body” is not shown on a body from sliders — pick HairDeck, HAAR or SAFE-Hair for it.'
+/** The sub-tab beside the body regions. */
+const SKIN_GROUP = 'skin'
 
 export function BodySourceSwitch({ shape, disabled, onSource }: {
   shape: BodyShapeInfo
@@ -32,14 +40,15 @@ export function BodySourceSwitch({ shape, disabled, onSource }: {
       <span>{t('Body from')}:</span>
       {choice('picture', t('Picture'), t('Reference picture → four views → mesh → rig (hub jobs)'))}
       {choice('sliders', t('Sliders'), shape.refused ? t(shape.refused)
-        : t('A body shaped with sliders: built on this server in seconds, no hub job'), !!shape.refused)}
+        : t('A body shaped with sliders: built on this server in under a minute, no hub job'), !!shape.refused)}
       {shape.refused ? <span className="ga-hint">{t(shape.refused)}</span>
         : sliders ? <span className="ga-hint">{t(LIMITS)}</span> : null}
     </div>
   )
 }
 
-export function BodyShapePanel({ shape, draft, disabled, onDraft, onSave }: {
+export function BodyShapePanel({ character, shape, draft, disabled, onDraft, onSave }: {
+  character: string
   shape: BodyShapeInfo
   draft: ShapeValues
   disabled: boolean
@@ -49,30 +58,36 @@ export function BodyShapePanel({ shape, draft, disabled, onDraft, onSave }: {
 }) {
   const { t } = useI18n()
   const [group, setGroup] = useState(shape.groups[0]?.id ?? '')
+  const rows = shape.sliders.filter((s) => s.group === group)
+  const sections = [...new Set(rows.map((s) => s.section))]
   const changed = !sameValues(draft, shape, shape.sliders)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        <select className="ga-input" style={{ width: 'auto' }} value="" disabled={disabled} aria-label={t('Preset')}
-          onChange={(e) => {
-            const preset = shape.presets.find((p) => p.id === e.target.value)
-            if (preset) onDraft({ ...draft, phenotypes: { ...draft.phenotypes, ...preset.phenotypes } })
-          }}>
-          <option value="" disabled>{t('Preset')}…</option>
-          {shape.presets.map((p) => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
-        </select>
         <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || sameValues(draft, shape.start, shape.sliders)}
           title={t('All sliders back to the start: gender and age from the profile, everything else average')}
           onClick={() => onDraft(shape.start)}>{t('Reset')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || !changed}
           onClick={() => onDraft(null)}>{t('Discard')}</button>
         <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={disabled || !changed}
-          onClick={onSave}>{t('Save')}</button>
+          title={t('Only this character: the next build makes its body from these values')}
+          onClick={onSave}>{t('Save for this character')}</button>
         <span className="ga-hint">{changed ? t('Not saved yet') : t('Saved — Run all builds the body when it is due')}</span>
       </div>
-      <SubTabs tabs={shape.groups.map((g) => ({ id: g.id, label: t(g.label) }))} value={group} onChange={setGroup} />
+      <TemplateRow character={character} shape={shape} draft={draft} disabled={disabled} onDraft={onDraft} />
+      <SubTabs tabs={[...shape.groups.map((g) => ({ id: g.id, label: t(g.label) })), { id: SKIN_GROUP, label: t('Skin') }]} value={group} onChange={setGroup} />
+      {group === SKIN_GROUP ? <SkinControls shape={shape} skin={draft.skin} disabled={disabled}
+        onSkin={(skin) => onDraft({ ...draft, skin })} /> : null}
+      {sections.map((section) => (
+      <div key={section} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {section ? <div style={{ fontWeight: 600, fontSize: 12, borderBottom: '1px solid var(--border, #30363d)' }}>{t(section)}</div> : null}
+      {section === 'Eyes' ? <Swatches label={t('Eye colour')} colours={shape.skin_catalog.eyes} value={draft.skin.eyes}
+        disabled={disabled} onPick={(eyes) => onDraft({ ...draft, skin: { ...draft.skin, eyes } })} /> : null}
+      {section === 'Forehead and eyebrows' ? <Swatches label={t('Eyebrow colour')} colours={shape.skin_catalog.brows}
+        value={draft.skin.brows} disabled={disabled}
+        onPick={(brows) => onDraft({ ...draft, skin: { ...draft.skin, brows } })} /> : null}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '8px 14px' }}>
-        {shape.sliders.filter((s) => s.group === group).map((s) => {
+        {rows.filter((s) => s.section === section).map((s) => {
           const value = valueOf(draft, s)
           return (
             <label key={s.key} className="ga-model3d-slider" style={{ gap: 0, fontSize: 12, minWidth: 0 }}
@@ -92,9 +107,153 @@ export function BodyShapePanel({ shape, draft, disabled, onDraft, onSave }: {
           )
         })}
       </div>
+      </div>
+      ))}
       <div className="ga-hint">
         {shape.height_known ? t('Height from the profile') : t('No height in the profile — the default is used')}: {shape.height_cm} cm
       </div>
+    </div>
+  )
+}
+
+/** One colour out of the server's named ones (eyes, eyebrows): under the heading of the part it colours. */
+function Swatches({ label, colours, value, disabled, onPick }: {
+  label: string
+  colours: SkinColour[]
+  value: string
+  disabled: boolean
+  onPick: (id: string) => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div role="group" aria-label={label} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
+      <span style={{ minWidth: 70 }}>{label}</span>
+      {colours.map((c) => (
+        <button key={c.id} type="button" className={`ga-btn ga-btn-sm${value === c.id ? ' ga-btn-primary' : ''}`}
+          aria-pressed={value === c.id} disabled={disabled} onClick={() => onPick(c.id)}>
+          <span aria-hidden style={{ display: 'inline-block', width: 12, height: 12, borderRadius: 6, marginRight: 5,
+            verticalAlign: '-1px', background: c.colour, border: '1px solid rgba(255,255,255,.35)' }} />
+          {t(c.label)}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const values = ({ phenotypes, details, skin }: ShapeValues): ShapeValues => ({ phenotypes, details, skin })
+
+/** The templates: pick one (it fills the draft), save the shown values as an own one, delete an own one. They are
+ *  shared by all characters; the character itself changes only with "Save for this character". */
+function TemplateRow({ character, shape, draft, disabled, onDraft }: {
+  character: string
+  shape: BodyShapeInfo
+  draft: ShapeValues
+  disabled: boolean
+  onDraft: (values: ShapeValues) => void
+}) {
+  const { t } = useI18n()
+  const { toast } = useToast()
+  const [own, setOwn] = useState(shape.own_presets)
+  const [picked, setPicked] = useState('')
+  /** The name being typed; null = the field is closed. */
+  const [name, setName] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const path = `/characters/${encodeURIComponent(character)}/base-body/shape/presets`
+  const ownPicked = own.find((p) => p.id === picked)
+  const replaces = name !== null && own.some((p) => p.name.toLowerCase() === name.trim().toLowerCase())
+  const run = async (work: () => Promise<{ own_presets: OwnPreset[]; saved?: string }>, done: string) => {
+    setBusy(true)
+    try {
+      const answer = await work()
+      setOwn(answer.own_presets)
+      setPicked(answer.saved ?? '')
+      setName(null)
+      setDeleting(false)
+      toast(done, 'success')
+    } catch (e) {
+      toast(t('Error') + ': ' + (e as Error).message, 'error')
+    } finally { setBusy(false) }
+  }
+  const save = () => { if (name?.trim()) void run(() => apiPost(path, { name, ...values(draft) }), t('Template saved')) }
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+      <select className="ga-input" style={{ width: 'auto' }} value={picked} disabled={disabled || busy} aria-label={t('Preset')}
+        onChange={(e) => {
+          setPicked(e.target.value)
+          setDeleting(false)
+          const mine = own.find((p) => p.id === e.target.value)
+          const shipped = shape.presets.find((p) => p.id === e.target.value)
+          if (mine) onDraft(values(mine))
+          else if (shipped) onDraft({ ...draft, phenotypes: { ...draft.phenotypes, ...shipped.phenotypes } })
+        }}>
+        <option value="" disabled>{t('Preset')}…</option>
+        {own.length ? (
+          <optgroup label={t('My templates')}>{own.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+        ) : null}
+        <optgroup label={t('Build of the body')}>
+          {shape.presets.map((p) => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
+        </optgroup>
+      </select>
+      {name === null ? (
+        <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
+          title={t('Keeps all sliders and the skin under a name, for every character. This character is not changed.')}
+          onClick={() => setName(ownPicked?.name ?? '')}>{t('Save as template')}…</button>
+      ) : (
+        <form style={{ display: 'flex', gap: 6 }} onSubmit={(e) => { e.preventDefault(); save() }}>
+          <input className="ga-input" style={{ width: 180 }} value={name} maxLength={60} autoFocus disabled={busy}
+            placeholder={t('Name of the template')} aria-label={t('Name of the template')}
+            onChange={(e) => setName(e.target.value)} />
+          <button type="submit" className="ga-btn ga-btn-sm" disabled={busy || !name.trim()}>
+            {replaces ? t('Replace template') : t('Create template')}</button>
+          <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={() => setName(null)}>{t('Cancel')}</button>
+        </form>
+      )}
+      {ownPicked && name === null ? (
+        <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={() => setDeleting(true)}>
+          {t('Delete template')}</button>
+      ) : null}
+      <ConfirmDialog open={deleting && !!ownPicked} title={t('Delete template')} message={t('“{name}” is removed for every character. Characters built from it keep their body.').replace('{name}', ownPicked?.name ?? '')}
+        confirmLabel={t('Delete')} danger onClose={() => setDeleting(false)}
+        onConfirm={() => { if (ownPicked) void run(() => apiDelete(`${path}/${encodeURIComponent(ownPicked.id)}`), t('Template deleted')) }} />
+    </div>
+  )
+}
+
+/** The skin of the body: two sliders over the colours the server lists. */
+function SkinControls({ shape, skin, disabled, onSkin }: {
+  shape: BodyShapeInfo
+  skin: SkinValues
+  disabled: boolean
+  onSkin: (skin: SkinValues) => void
+}) {
+  const { t } = useI18n()
+  const { tones, start } = shape.skin_catalog
+  const slider = (key: 'tone' | 'warmth', label: string, low: string, high: string, colours: string[]) => (
+    <label className="ga-model3d-slider" style={{ gap: 0, fontSize: 12, minWidth: 0 }}
+      title={t('Double-click: back to the start value')}
+      onDoubleClick={() => { if (!disabled) onSkin({ ...skin, [key]: start[key] }) }}>
+      <span style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}>
+        <span>{label}</span>
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(skin[key] * 100)}</span>
+      </span>
+      <span aria-hidden style={{ height: 6, borderRadius: 3, background: `linear-gradient(to right, ${colours.join(', ')})` }} />
+      <input type="range" min={0} max={1} step={0.01} value={skin[key]} disabled={disabled} aria-label={label}
+        onChange={(e) => onSkin({ ...skin, [key]: Number(e.target.value) })} />
+      <span className="ga-hint" style={{ display: 'flex', justifyContent: 'space-between', gap: 4, fontSize: 10 }}>
+        <span>{low}</span><span>{high}</span>
+      </span>
+    </label>
+  )
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '8px 14px' }}>
+        {slider('tone', t('Skin tone'), t('Light skin'), t('Dark skin'),
+          tones[0].map((_, i, row) => skinColour(tones, { ...skin, tone: i / (row.length - 1) })))}
+        {slider('warmth', t('Warmth of the skin'), t('Rosy'), t('Golden'),
+          tones.map((_, i) => skinColour(tones, { ...skin, warmth: i / (tones.length - 1) })))}
+      </div>
+      <div className="ga-hint">{t('The live preview shows the skin tone; eyes, eyebrows and lips come with the built body.')}</div>
     </div>
   )
 }

@@ -290,7 +290,10 @@ def body_hair_text(character_name: str, profile: Optional[Dict[str, Any]] = None
     """The head the plain body is rendered with: the worn ``body`` hairstyle's
     description, or '' when bald (HairDeck / HAAR stand on the bald plain body;
     no hairstyle = bald). A temporary NPC: its hair field (``_npc_hair``)."""
+    from app.core import body_shape
     profile = _profile_of(character_name, profile)
+    if body_shape.uses_sliders(profile):
+        return ""   # a body from sliders is bald: nothing renders hair into it
     npc = _npc_hair(profile)
     if npc is not None:
         return npc

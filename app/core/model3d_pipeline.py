@@ -48,7 +48,7 @@ def pipeline_state(character_name: str) -> Optional[Dict[str, Any]]:
     retained (what a re-rig needs), ``dressed_current`` whether every
     dressed view of the current outfit lines up with the current base."""
     from app.core import base_body
-    from app.core.model3d import get_model3d_dir
+    from app.core.model3d import get_model3d_dir, is_slider_body
     from app.core.model_refs import current_outfit_state
     from app.models.character import get_character_profile
     profile = get_character_profile(character_name) or {}
@@ -56,6 +56,7 @@ def pipeline_state(character_name: str) -> Optional[Dict[str, Any]]:
         return None
     bsig = base_body.base_signature(character_name, profile=profile)
     model = base_body.base_model_info(character_name, bsig)
+    source = get_model3d_dir(character_name) / "unrigged" / f"{bsig}.glb"
     try:
         signature = current_outfit_state(character_name)[2]
     except Exception:  # noqa: BLE001 — a status read never fails on it
@@ -65,7 +66,7 @@ def pipeline_state(character_name: str) -> Optional[Dict[str, Any]]:
         for view in base_body.dressed_views())
     return {"base_signature": bsig,
             "base_model": (model or {}).get("status"),
-            "rerig_source": (get_model3d_dir(character_name) / "unrigged" / f"{bsig}.glb").is_file(),
+            "rerig_source": source.is_file() and not is_slider_body(source),
             "dressed_current": dressed}
 
 

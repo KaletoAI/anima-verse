@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The base body from sliders (stage 1 of docs/superpowers/specs/2026-12-22-body-sliders-design.md).
+"""The base body from sliders (stages 1 and 2 of docs/superpowers/specs/2026-12-22-body-sliders-design.md).
 
 Usage:
     ./.venv/bin/python scripts/smoke_body_sliders.py
@@ -38,8 +38,18 @@ Expected, by hand from the spec:
     model; a slider body of OLDER values goes. The Figure tab's pending changes are empty with a built slider body, the
     Improvements roster leaves the character out, the World Dev gate needs no route for the build, and the presence
     check creates no directory.
-[9] Routes: PUT shape 200 / 400 (bad age) ; preview = 12 bytes per vertex; faces = 6 bytes per triangle.
+[10] Stage 2: the build leaves four RGBA views (1536 px high, transparent corner, the figure equally tall in all four
+    within 3 px) with sidecars and the unrigged A-pose body (valid static GLB); a missing view makes the step due; the
+    skin is part of the signature and its values are refused, never clamped; no re-rig and no face cleanup takes the
+    unrigged body; the collector judges both ways, so every file of both bodies survives a collect on either way.
+[11] The own shapes: +1 on tip direction lifts, -1 lowers (>= 8 mm in the mean); buttocks height +-1 = LIFT_M 30 mm at
+    most, >= 15 mm in the mean; spacing 14 mm at most, >= 7 mm in the mean, mirrored left and right; the rounding ones
+    move 10 to 60 mm. Nothing below 0.6 m or above 1.42 m moves on a 1.68 m woman. The built body lifts by the same 30 mm.
+[12] Own templates: name trimmed and folded, the same name replaces, bad values refused, a broken file is never
+    overwritten, delete answers False the second time.
+[9] Routes: PUT shape 200 (the skin alone keeps the sliders) / 400 (bad age) ; preview = 12 bytes per vertex; faces = 6 bytes per triangle.
 """
+import itertools
 import json
 import os
 import sys
@@ -81,7 +91,7 @@ def main() -> int:
 
     # [1]
     preview = sb.preview()
-    known = set(preview.phenotypes) | set(preview.details)
+    known = set(preview.phenotypes) | set(preview.details) | set(sb.OWN_SHAPES)
     check("[1] every slider exists in the shape space", {s.key for s in sb.SLIDERS} <= known)
     check("[1] slider keys are unique", len({s.key for s in sb.SLIDERS}) == len(sb.SLIDERS))
     check("[1] age starts at a young adult", next(s for s in sb.SLIDERS if s.key == "age").min == 0.667)
@@ -91,6 +101,11 @@ def main() -> int:
     check("[1] refused: a phenotype among the details", refused(lambda: sb.clean_values({}, {"weight": 0.5})))
     check("[1] a detail of 0 is not stored", sb.clean_values({}, {"nose-hump-incr": 0, "chin-width-incr": 0.25})[1]
           == {"chin-width-incr": 0.25})
+    groups = [g for g, _label in sb.GROUPS]
+    order = [groups.index(s.group) for s in sb.SLIDERS]
+    runs = [k for k, _ in itertools.groupby((s.group, s.section) for s in sb.SLIDERS)]
+    check("[1] groups in their order, every section in one piece", order == sorted(order) and len(runs) == len(set(runs)),
+          str(runs))
     # [2]
     check("[2] age years", [sb.age_value(18), sb.age_value(25), sb.age_value(90)] == [0.667, 0.667, 1.0]
           and abs(sb.age_value(57.5) - 0.8335) <= 0.0006, str(sb.age_value(57.5)))
@@ -114,6 +129,49 @@ def main() -> int:
     pos = preview.positions({"gender": 1.0}, {"nose-hump-incr": 0.5}, 1.66)
     check("[4] preview height, soles, triangles", abs(np.ptp(pos[:, 1]) - 1.66) < 1e-4 and abs(pos[:, 1].min()) < 1e-6
           and int(preview.tris.max()) < len(pos))
+    # [11] the own shapes: left x > 0; the preview is y up, facing +z
+    woman, zero = {"gender": 1.0, "cupsize": 0.7}, preview.positions({"gender": 1.0, "cupsize": 0.7}, {}, 1.68).astype(float)
+    crossed = sb._crossings(preview.tris.astype(np.int64), zero)
+    for key, value, axis, least in ((sb.BREAST_TILT, 1.0, 1, 0.008), (sb.BREAST_TILT, -1.0, 1, -0.008),
+                                    (sb.BUTTOCKS_UP, 1.0, 1, 0.015), (sb.BUTTOCKS_UP, -1.0, 1, -0.015),
+                                    (sb.BUTTOCKS_GAP, 1.0, 0, 0.007), (sb.BUTTOCKS_GAP, -1.0, 0, -0.007),
+                                    (sb.BREAST_ROUND, 1.0, None, 0.010), (sb.BUTTOCKS_ROUND, 1.0, None, 0.010)):
+        moved = preview.positions(woman, {key: value}, 1.68).astype(float)
+        d = moved - zero
+        d -= np.median(d[zero[:, 1] < 0.6], axis=0)   # the body is centred on its depth, which the shape may change
+        size = np.linalg.norm(d, axis=1)
+        left = (size > 0.2 * size.max()) & (zero[:, 0] > 0)
+        right = (size > 0.2 * size.max()) & (zero[:, 0] < 0)
+        if axis is None:
+            ok = least <= size.max() <= 0.06
+        else:
+            mean, other = float(d[left, axis].mean()), float(d[right, axis].mean())
+            mirrored = abs(mean - (-other if axis == 0 else other)) < 0.002
+            ok = mean * np.sign(least) >= abs(least) and mirrored
+        check(f"[11] {key} {value:+.0f} moves its part alone and both sides alike",
+              ok and size[(zero[:, 1] < 0.6) | (zero[:, 1] > 1.42)].max() < 1e-4
+              and sb._crossings(preview.tris.astype(np.int64), moved) <= crossed + 60, f"{size.max():.3f}")
+    check("[11] an adding shape has no negative side", refused(lambda: sb.clean_values({}, {sb.BREAST_ROUND: -0.5})))
+    built = sb.shape_body(1.68, woman, {sb.BUTTOCKS_UP: 1.0}).vertices_posed - sb.shape_body(1.68, woman, {}).vertices_posed
+    check("[11] the built body has the same shape as the preview", 0.024 <= built[:, 2].max() <= 0.036, f"{built[:, 2].max():.3f}")
+    # [12] own templates
+    from app.core import body_presets
+    look = {"tone": 0.4, "eyes": "green"}
+    first = body_presets.save_preset("  My   build ", {"weight": 0.7}, {sb.BUTTOCKS_ROUND: 0.5}, look)
+    check("[12] a template keeps sliders and skin", first["name"] == "My build" and first["phenotypes"]["weight"] == 0.7
+          and first["details"] == {sb.BUTTOCKS_ROUND: 0.5} and first["skin"]["eyes"] == "green", str(first))
+    again = body_presets.save_preset("my build", {"weight": 0.2}, {}, look)
+    check("[12] the same name replaces it", again["id"] == first["id"] and len(body_presets.list_presets()) == 1)
+    check("[12] refused: no name, bad values", refused(lambda: body_presets.save_preset(" ", {}, {}, look), "name")
+          and refused(lambda: body_presets.save_preset("x", {"age": 0.1}, {}, look)) and len(body_presets.list_presets()) == 1)
+    store = tmp / "instance" / "body_presets.json"
+    kept = store.read_text()
+    store.write_text("{broken")
+    check("[12] an unreadable file is never overwritten", body_presets.list_presets() == []
+          and refused(lambda: body_presets.save_preset("y", {}, {}, look)) and store.read_text() == "{broken")
+    store.write_text(kept)
+    check("[12] delete", body_presets.delete_preset(first["id"]) and not body_presets.delete_preset(first["id"])
+          and body_presets.list_presets() == [])
     # [5]
     values = {"gender": 0.0, "age": 0.8, "weight": 0.9, "muscle": 0.4}
     fit = sb.shape_body(1.81, values, {"measure-shoulder-dist-incr": 0.6})
@@ -191,7 +249,8 @@ def main() -> int:
     from app.core.model_validate import validate_glb
     if path is not None:
         meta = json.loads(path.with_suffix(".json").read_text())
-        valid = validate_glb(path.read_bytes())
+        from app.core.extension_rig import extension_bone_names
+        valid = validate_glb(path.read_bytes(), extension_names=extension_bone_names(name))
         check("[8] a valid mixamo GLB", valid["ok"] and valid["rig"] == "mixamo", str(valid.get("errors")))
         template = body_templates.get_template(sb.DEFAULT_TEMPLATE)
         check("[8] the sidecar", meta.get("base") is True and meta["body_shape"]["phenotypes"]["weight"] == 0.7
@@ -205,15 +264,54 @@ def main() -> int:
         check("[8] the steps name only what ran", steps[0] == "body_shape"
               and not {"hand_gate", "mesh", "face_cleanup", "face_retexture", "rig", "mesh_repair"} & set(steps), str(steps))
         check("[8] served as the plain body", model3d.find_model3d_serving(name) == (path, "base"))
-        check("[8] a Build plans no hub job", sum(s.hub_jobs or 0 for s in figure_build.plan(name)) == 0)
+        check("[8] a Build plans no hub job", sum(s.jobs or 0 for s in figure_build.plan(name)) == 0,
+              str(figure_build.plan(name)))
         from app.core import artefact_graph, figure, world_dev_media
         from app.core.improvements.types import subjects
         check("[8b] no pending change", figure.pending_changes(name) == [], str(figure.pending_changes(name)))
         check("[8b] off the Improvements roster", name not in sum(subjects.pipeline_roster(), []))
+        # [10]
+        from PIL import Image
+        from app.core import view_facing
+        from app.core.model_validate import validate_static_glb
+        views = {v: refs / f"tpose{'' if v == 'front' else '_' + v}_{second}.png" for v in body_shape.VIEWS}
+        slider_files = [path, path.with_suffix(".json"), models / "unrigged" / path.name, *views.values(),
+                        *(f.with_suffix(".json") for f in views.values())]
+        check("[10] four views with sidecars, the unrigged body", all(f.is_file() for f in slider_files),
+              str([f.name for f in slider_files if not f.is_file()]))
+        sizes = {v: Image.open(f) for v, f in views.items()}
+        check("[10] cut-outs of one height", all(i.mode == "RGBA" and i.height == 1536 and i.getpixel((0, 0))[3] == 0
+                                                  for i in sizes.values()), str({v: i.size for v, i in sizes.items()}))
+        spans = {v: (lambda b: b[3] - b[1])(i.getchannel("A").getbbox()) for v, i in sizes.items()}
+        check("[10] one scale", max(spans.values()) - min(spans.values()) <= 3, str(spans))
+        static = validate_static_glb((models / "unrigged" / path.name).read_bytes())
+        check("[10] the unrigged body is a valid static GLB", static["ok"], str(static["errors"]))
+        check("[10] nothing re-rigs it", model3d.is_slider_body(path)
+              and model3d._rerig_model(name, second).get("ok") is False
+              and model3d.face_cleanup_state(name, second)["stored"] is False)
+        check("[10] the views read current", set(v["state"] for v in base_body.base_view_states(name).values())
+              == {model_overview.CURRENT}, str(base_body.base_view_states(name)))
+        gone = views["left"].read_bytes()
+        views["left"].unlink()
+        check("[10] a missing view is due", base_body.base_refresh_plan(name, missing=True)["reason"] == "missing")
+        views["left"].write_bytes(gone)
+        check("[10] another skin is another body", base_body.base_signature(name, profile={
+            **get_character_profile(name), "body_shape": {**get_character_profile(name)["body_shape"],
+                                                          "skin": {"tone": 0.9}}}) != second)
+        check("[10] bad skin values are refused", all(refused(lambda b=bad: body_shape.save(name, "sliders", skin_values=b))
+              for bad in ({"tone": 2}, {"eyes": "violet"}, {"colour": 1}, {"warmth": "x"})))
+
         body_shape.save(name, "picture")
         artefact_graph.collect(name, explicit=True, reason="smoke")
-        check("[8b] back on the picture: both bodies stay", path.is_file() and all(f.is_file() for f in picture_files))
+        check("[8b] back on the picture: both bodies stay", all(f.is_file() for f in (*slider_files, *picture_files)),
+              str([f.name for f in (*slider_files, *picture_files) if not f.is_file()]))
+        # what was built on either body is kept, whichever way is active
+        roots = artefact_graph.compute_roots(name)
+        check("[10] the collector knows both bases", roots.base == picture_sig and roots.sliders is not None
+              and roots.sliders.base == second)
         body_shape.save(name, "sliders")
+        artefact_graph.collect(name, explicit=True, reason="smoke")
+        check("[10] on the sliders: both bodies stay", all(f.is_file() for f in (*slider_files, *picture_files)))
         path.with_suffix(".json").write_text(json.dumps({**meta, "template_version": "old"}))
         check("[8] an older template is due", base_body.base_refresh_plan(name, missing=True)["reason"] == "template")
         path.with_suffix(".json").write_text(json.dumps(meta))
@@ -222,7 +320,7 @@ def main() -> int:
         check("[8b] the World Dev gate needs no route", world_dev_media.build_gate(name)[0] == [],
               str(world_dev_media.build_gate(name)))
         artefact_graph.collect(name, explicit=True, reason="smoke")
-        check("[8b] the body of older values goes", not path.is_file() and all(f.is_file() for f in picture_files))
+        check("[8b] the body of older values goes with its views", not any(f.is_file() for f in slider_files) and all(f.is_file() for f in picture_files))
         body_shape.save(name, "sliders", meta["body_shape"]["phenotypes"], {})
         check("[8] built again", base_body.generate_base_model(name).get("ok") is True)
     else:
@@ -254,6 +352,9 @@ def main() -> int:
     prefix = next(r.path for r in routes.router.routes if r.path.endswith("/base-body/shape")).replace("{character_name}", name)
     good = client.put(prefix, json={"source": "sliders", "phenotypes": {"weight": 0.4}, "details": {"chin-width-incr": 0.3}})
     check("[9] save", good.status_code == 200 and good.json()["details"] == {"chin-width-incr": 0.3}, good.text[:200])
+    toned = client.put(prefix, json={"source": "sliders", "skin": {"tone": 0.8, "eyes": "green"}})
+    check("[9] the skin alone", toned.status_code == 200 and toned.json()["skin"]["eyes"] == "green"
+          and toned.json()["details"] == {"chin-width-incr": 0.3}, toned.text[:200])
     check("[9] a bad age is refused", client.put(prefix, json={"source": "sliders", "phenotypes": {"age": 0.2}}).status_code == 400)
     got = client.post(prefix + "/preview", json={"phenotypes": {"weight": 0.4}, "details": {}})
     check("[9] preview bytes", got.status_code == 200 and len(got.content) == 12 * len(preview.base) // 3)

@@ -42,7 +42,8 @@ PHENOTYPE, DETAIL = "phenotype", "detail"
 
 @dataclass(frozen=True)
 class Slider:
-    """One slider: ``key`` is the label of the shape space, ``low`` / ``high`` name its two ends ("" = none)."""
+    """One slider: ``key`` is the label of the shape space (or of ``own_shapes``), ``low`` / ``high`` name its two ends
+    ("" = none), ``section`` the heading it stands under inside its group ("" = none)."""
 
     key: str
     label: str
@@ -53,15 +54,29 @@ class Slider:
     min: float = -1.0
     max: float = 1.0
     default: float = 0.0
+    section: str = ""
 
 
-def _main(key: str, label: str, low: str, high: str, group: str = "body", lo: float = 0.0, default: float = 0.5) -> Slider:
-    return Slider(key, label, group, PHENOTYPE, low, high, lo, 1.0, default)
+def _main(key: str, label: str, low: str, high: str, group: str = "body", lo: float = 0.0, default: float = 0.5,
+          section: str = "") -> Slider:
+    return Slider(key, label, group, PHENOTYPE, low, high, lo, 1.0, default, section)
 
 
-#: Group id -> its heading, in the order the tab shows them ("body" is always open).
-GROUPS: Tuple[Tuple[str, str], ...] = (("body", "Body"), ("torso", "Upper body"), ("arms", "Arms"), ("legs", "Legs"),
-                                       ("head", "Head"), ("face", "Face"))
+def _part(group: str, section: str, *rows: Tuple[str, str, str, str]) -> Tuple[Slider, ...]:
+    """The detail sliders ``(key, label, low, high)`` of one section; an own shape that only adds starts at 0."""
+    return tuple(Slider(key, label, group, DETAIL, low, high, 0.0 if key in ONE_SIDED else -1.0, section=section)
+                 for key, label, low, high in rows)
+
+
+#: Shapes the template's space lacks, computed on the shaped body (``own_shapes``).
+BREAST_TILT, BREAST_ROUND = "own-breast-tilt", "own-breast-round"
+BUTTOCKS_UP, BUTTOCKS_GAP, BUTTOCKS_ROUND = "own-buttocks-up", "own-buttocks-gap", "own-buttocks-round"
+OWN_SHAPES: Tuple[str, ...] = (BREAST_TILT, BREAST_ROUND, BUTTOCKS_UP, BUTTOCKS_GAP, BUTTOCKS_ROUND)
+ONE_SIDED = (BREAST_ROUND, BUTTOCKS_ROUND)
+
+#: Group id -> its heading, in the order the tab shows them; inside a group the sliders run from top to bottom.
+GROUPS: Tuple[Tuple[str, str], ...] = (("body", "Body"), ("torso", "Torso"), ("chest", "Chest"), ("hips", "Hips and buttocks"),
+                                       ("arms", "Arms"), ("legs", "Legs"), ("head", "Head"), ("face", "Face"))
 
 SLIDERS: Tuple[Slider, ...] = (
     _main("gender", "Gender", "Male", "Female"),
@@ -69,50 +84,112 @@ SLIDERS: Tuple[Slider, ...] = (
     _main("weight", "Weight", "Slim", "Heavy"),
     _main("muscle", "Muscles", "None", "Strong"),
     _main("proportions", "Proportions", "Compact", "Idealised"),
-    _main("cupsize", "Chest size", "Small", "Large", group="torso"),
-    _main("firmness", "Chest firmness", "Soft", "Firm", group="torso"),
-    Slider("measure-shoulder-dist-incr", "Shoulder width", "torso", low="Narrow", high="Wide"),
-    Slider("torso-vshape-incr", "V shape", "torso"),
-    Slider("torso-scale-horiz-incr", "Torso width", "torso", low="Narrow", high="Wide"),
-    Slider("torso-scale-depth-incr", "Torso depth", "torso", low="Shallow", high="Deep"),
-    Slider("measure-napetowaist-dist-incr", "Torso length", "torso", low="Short", high="Long"),
-    Slider("measure-waist-circ-incr", "Waist", "torso", low="Narrow", high="Wide"),
-    Slider("stomach-tone-incr", "Belly", "torso", low="Soft", high="Toned"),
-    Slider("hip-scale-horiz-incr", "Hip width", "torso", low="Narrow", high="Wide"),
-    Slider("buttocks-volume-incr", "Buttocks", "torso", low="Shallow", high="Full"),
-    Slider("measure-neck-circ-incr", "Neck thickness", "torso", low="Slim", high="Thick"),
-    Slider("measure-neck-height-incr", "Neck length", "torso", low="Short", high="Long"),
-    Slider("measure-upperarm-circ-incr", "Upper arm thickness", "arms", low="Slim", high="Thick"),
-    Slider("lowerarm-fat-incr", "Forearm thickness", "arms", low="Slim", high="Thick"),
-    Slider("measure-upperarm-length-incr", "Upper arm length", "arms", low="Short", high="Long"),
-    Slider("measure-lowerarm-length-incr", "Forearm length", "arms", low="Short", high="Long"),
-    Slider("hand-scale-incr", "Hand size", "arms", low="Small", high="Large"),
-    Slider("measure-thigh-circ-incr", "Thigh thickness", "legs", low="Slim", high="Thick"),
-    Slider("measure-calf-circ-incr", "Calf thickness", "legs", low="Slim", high="Thick"),
-    Slider("measure-upperleg-height-incr", "Thigh length", "legs", low="Short", high="Long"),
-    Slider("measure-lowerleg-height-incr", "Lower leg length", "legs", low="Short", high="Long"),
-    Slider("foot-scale-incr", "Foot size", "legs", low="Small", high="Large"),
-    Slider("head-scale-horiz-incr", "Head width", "head", low="Narrow", high="Wide"),
-    Slider("head-scale-vert-incr", "Head height", "head", low="Low", high="High"),
-    Slider("head-scale-depth-incr", "Head depth", "head", low="Shallow", high="Deep"),
-    Slider("ear-scale-incr", "Ear size", "head", low="Small", high="Large"),
-    Slider("ear-wing-incr", "Ear angle", "head", low="Shallow", high="Standing out"),
-    Slider("head-fat-incr", "Face fullness", "face", low="Lean", high="Full"),
-    Slider("forehead-scale-vert-incr", "Forehead height", "face", low="Low", high="High"),
-    Slider("eye-scale-incr", "Eye size", "face", low="Small", high="Large"),
-    Slider("eye-trans-out", "Eye distance", "face", low="Close-set", high="Wide-set"),
-    Slider("cheek-bones-incr", "Cheekbones", "face", low="Shallow", high="Prominent"),
-    Slider("nose-scale-vert-incr", "Nose length", "face", low="Short", high="Long"),
-    Slider("nose-scale-horiz-incr", "Nose width", "face", low="Narrow", high="Wide"),
-    Slider("nose-hump-incr", "Nose bridge", "face", low="Hollow", high="Humped"),
-    Slider("mouth-scale-horiz-incr", "Mouth width", "face", low="Narrow", high="Wide"),
-    Slider("mouth-upperlip-volume-incr", "Upper lip", "face", low="Slim", high="Full"),
-    Slider("mouth-lowerlip-volume-incr", "Lower lip", "face", low="Slim", high="Full"),
-    Slider("chin-width-incr", "Chin width", "face", low="Narrow", high="Wide"),
-    Slider("chin-prominent-incr", "Chin", "face", low="Receding", high="Prominent"),
-    Slider("african", "African features", "face", PHENOTYPE, min=0.0, default=0.5),
-    Slider("asian", "Asian features", "face", PHENOTYPE, min=0.0, default=0.5),
-    Slider("caucasian", "European features", "face", PHENOTYPE, min=0.0, default=0.5),
+    *_part("torso", "Neck and shoulders",
+           ("measure-neck-height-incr", "Neck length", "Short", "Long"),
+           ("measure-neck-circ-incr", "Neck thickness", "Slim", "Thick"),
+           ("measure-shoulder-dist-incr", "Shoulder width", "Narrow", "Wide"),
+           ("torso-vshape-incr", "V shape", "", "")),
+    *_part("torso", "Ribcage and waist",
+           ("torso-scale-horiz-incr", "Torso width", "Narrow", "Wide"),
+           ("torso-scale-depth-incr", "Torso depth", "Shallow", "Deep"),
+           ("measure-napetowaist-dist-incr", "Torso length", "Short", "Long"),
+           ("measure-waist-circ-incr", "Waist", "Narrow", "Wide"),
+           ("hip-waist-up", "Waist height", "Low", "High"),
+           ("stomach-tone-incr", "Belly", "Soft", "Toned")),
+    _main("cupsize", "Chest size", "Small", "Large", group="chest", section="Size and firmness"),
+    _main("firmness", "Chest firmness", "Soft", "Firm", group="chest", section="Size and firmness"),
+    *_part("chest", "Size and firmness",
+           ("measure-bust-circ-incr", "Chest circumference", "Narrow", "Wide"),
+           ("torso-muscle-pectoral-incr", "Chest muscles", "Shallow", "Strong")),
+    *_part("chest", "Position and shape",
+           ("breast-trans-up", "Chest height", "Low", "High"),
+           ("breast-dist-incr", "Chest spacing", "Close together", "Far apart"),
+           ("breast-volume-vert-up", "Fullness", "Fuller below", "Fuller above"),
+           ("breast-point-incr", "Chest contour", "Rounded", "Pointed"),
+           (BREAST_TILT, "Tip direction", "Downwards", "Upwards"),
+           (BREAST_ROUND, "Implant look", "Natural", "Round and full")),
+    *_part("hips", "Hips",
+           ("hip-scale-horiz-incr", "Hip width", "Narrow", "Wide"),
+           ("hip-scale-depth-incr", "Hip depth", "Shallow", "Deep"),
+           ("measure-hips-circ-incr", "Hip circumference", "Narrow", "Wide")),
+    *_part("hips", "Buttocks",
+           ("buttocks-volume-incr", "Buttocks size", "Shallow", "Full"),
+           (BUTTOCKS_UP, "Buttocks height", "Low", "High"),
+           (BUTTOCKS_GAP, "Buttocks spacing", "Close together", "Far apart"),
+           (BUTTOCKS_ROUND, "Buttocks roundness", "Natural", "Round and full")),
+    *_part("arms", "",
+           ("measure-upperarm-length-incr", "Upper arm length", "Short", "Long"),
+           ("measure-upperarm-circ-incr", "Upper arm thickness", "Slim", "Thick"),
+           ("measure-lowerarm-length-incr", "Forearm length", "Short", "Long"),
+           ("lowerarm-fat-incr", "Forearm thickness", "Slim", "Thick"),
+           ("measure-wrist-circ-incr", "Wrist thickness", "Slim", "Thick"),
+           ("hand-scale-incr", "Hand size", "Small", "Large"),
+           ("hand-fingers-length-incr", "Finger length", "Short", "Long")),
+    *_part("legs", "",
+           ("measure-upperleg-height-incr", "Thigh length", "Short", "Long"),
+           ("measure-thigh-circ-incr", "Thigh thickness", "Slim", "Thick"),
+           ("measure-knee-circ-incr", "Knee thickness", "Slim", "Thick"),
+           ("measure-lowerleg-height-incr", "Lower leg length", "Short", "Long"),
+           ("measure-calf-circ-incr", "Calf thickness", "Slim", "Thick"),
+           ("measure-ankle-circ-incr", "Ankle thickness", "Slim", "Thick"),
+           ("foot-scale-incr", "Foot size", "Small", "Large")),
+    *_part("head", "Head shape",
+           ("head-scale-vert-incr", "Head height", "Low", "High"),
+           ("head-scale-horiz-incr", "Head width", "Narrow", "Wide"),
+           ("head-scale-depth-incr", "Head depth", "Shallow", "Deep"),
+           ("head-fat-incr", "Face fullness", "Lean", "Full")),
+    *_part("head", "Ears",
+           ("ear-scale-incr", "Ear size", "Small", "Large"),
+           ("ear-trans-up", "Ear height", "Low", "High"),
+           ("ear-wing-incr", "Ear angle", "Shallow", "Standing out"),
+           ("ear-lobe-incr", "Earlobes", "Small", "Large")),
+    Slider("african", "African features", "head", PHENOTYPE, min=0.0, default=0.5, section="Features"),
+    Slider("asian", "Asian features", "head", PHENOTYPE, min=0.0, default=0.5, section="Features"),
+    Slider("caucasian", "European features", "head", PHENOTYPE, min=0.0, default=0.5, section="Features"),
+    *_part("face", "Forehead and eyebrows",
+           ("forehead-scale-vert-incr", "Forehead height", "Low", "High"),
+           ("forehead-trans-forward", "Forehead", "Receding", "Prominent"),
+           ("eyebrows-trans-up", "Eyebrow height", "Low", "High"),
+           ("eyebrows-angle-up", "Eyebrow slant", "Outside down", "Outside up"),
+           ("eyebrows-trans-forward", "Brow ridge", "Shallow", "Prominent")),
+    *_part("face", "Eyes",
+           ("eye-scale-incr", "Eye size", "Small", "Large"),
+           ("eye-trans-out", "Eye distance", "Close-set", "Wide-set"),
+           ("eye-trans-up", "Eye height", "Low", "High"),
+           ("eye-push1-out", "Eye width", "Narrow", "Wide"),
+           ("eye-height2-incr", "Eye opening", "Narrow", "Wide"),
+           ("eye-height1-incr", "Opening inside", "Narrow", "Wide"),
+           ("eye-height3-incr", "Opening outside", "Narrow", "Wide"),
+           ("eye-corner1-up", "Outer corner", "Low", "High"),
+           ("eye-corner2-up", "Inner corner", "Low", "High"),
+           ("eye-eyefold-up", "Eyelid crease", "Low", "High"),
+           ("eye-epicanthus-out", "Inner eye fold", "Slight", "Marked"),
+           ("eye-bag-incr", "Bags under the eyes", "Slight", "Marked")),
+    *_part("face", "Nose",
+           ("nose-scale-vert-incr", "Nose length", "Short", "Long"),
+           ("nose-scale-horiz-incr", "Nose width", "Narrow", "Wide"),
+           ("nose-scale-depth-incr", "Nose depth", "Shallow", "Prominent"),
+           ("nose-hump-incr", "Nose bridge", "Hollow", "Humped"),
+           ("nose-width2-incr", "Bridge width", "Narrow", "Wide"),
+           ("nose-point-up", "Nose tip", "Downwards", "Upwards"),
+           ("nose-point-width-incr", "Tip width", "Narrow", "Wide"),
+           ("nose-flaring-incr", "Nostrils", "Narrow", "Wide")),
+    *_part("face", "Cheeks",
+           ("cheek-bones-incr", "Cheekbones", "Shallow", "Prominent"),
+           ("cheek-volume-incr", "Cheek fullness", "Hollow", "Full")),
+    *_part("face", "Mouth",
+           ("mouth-trans-up", "Mouth height", "Low", "High"),
+           ("mouth-scale-horiz-incr", "Mouth width", "Narrow", "Wide"),
+           ("mouth-upperlip-volume-incr", "Upper lip", "Slim", "Full"),
+           ("mouth-lowerlip-volume-incr", "Lower lip", "Slim", "Full"),
+           ("mouth-cupidsbow-incr", "Cupid's bow", "Slight", "Marked"),
+           ("mouth-angles-up", "Corners of the mouth", "Downwards", "Upwards")),
+    *_part("face", "Chin and jaw",
+           ("chin-height-incr", "Chin height", "Low", "High"),
+           ("chin-width-incr", "Chin width", "Narrow", "Wide"),
+           ("chin-prominent-incr", "Chin", "Receding", "Prominent"),
+           ("chin-cleft-incr", "Chin cleft", "Slight", "Marked"),
+           ("chin-bones-incr", "Jaw", "Soft", "Angular")),
 )
 _BY_KEY: Dict[str, Slider] = {s.key: s for s in SLIDERS}
 
@@ -177,13 +254,89 @@ def mixed(ph: np.ndarray, i_weight: int, i_muscle: int, evaluate: Callable[[np.n
     return tuple((1.0 - h) * a + h * ((1.0 - m) * b + m * c) for a, b, c in zip(here, evaluate(lean), evaluate(strong)))
 
 
+def own_masks(arrays: Mapping[str, np.ndarray]) -> Dict[str, np.ndarray]:
+    """Where the own shapes act, per cage vertex 0..1 (the left half positive, the right half negative): the reach of the
+    space's own chest-spacing and buttocks-size shapes, so both follow the topology without a list of vertices."""
+    labels = [str(x) for x in arrays["local_group_labels"]]
+    base = np.asarray(arrays["V_cage_base"], dtype=np.float64).reshape(-1, 3)
+
+    def reach(label: str) -> np.ndarray:
+        g, total = labels.index(label), np.zeros(len(base))
+        for part in ("pos", "neg"):
+            indptr, cols = arrays[f"local_{part}_indptr"], arrays[f"local_{part}_indices"]
+            span = slice(int(indptr[g]), int(indptr[g + 1]))
+            row = np.zeros(3 * len(base))
+            row[cols[span]] = arrays[f"local_{part}_data"][span]
+            total += np.linalg.norm(row.reshape(-1, 3), axis=1)
+        return total / total.max()
+
+    side = np.where(base[:, 0] >= 0.0, 1.0, -1.0)
+    return {"breast": side * reach("breast-dist-incr"), "buttocks": side * reach("buttocks-volume-incr")}
+
+
+def _smooth(t: np.ndarray) -> np.ndarray:
+    t = np.clip(t, 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def own_shapes(v: np.ndarray, masks: Mapping[str, np.ndarray], details: Mapping[str, float]) -> np.ndarray:
+    """``v`` (the shaped body, z up, facing -y) with the shapes the space lacks. Each side is one mound over the body
+    wall: its centre lies in the wall, ``out`` runs from 0 there to 1 at its tip. Measured on the body itself, so the same
+    value fits a small and a large one."""
+    if not any(details.get(k) for k in OWN_SHAPES):
+        return v
+    v = np.array(v, dtype=np.float64)
+    for part, front in (("breast", -1.0), ("buttocks", 1.0)):
+        turn, up, gap, ball = ((details.get(BREAST_TILT, 0.0), 0.0, 0.0, details.get(BREAST_ROUND, 0.0)) if part == "breast"
+                               else (0.0, details.get(BUTTOCKS_UP, 0.0), details.get(BUTTOCKS_GAP, 0.0),
+                                     details.get(BUTTOCKS_ROUND, 0.0)))
+        if not (turn or up or gap or ball):
+            continue
+        for side in (1.0, -1.0):
+            w = masks[part] * side
+            at = np.flatnonzero(w > 0.01)
+            w, x = w[at], v[at]
+            core, rim = w * w, (w > 0.02) & (w < 0.25)
+            wall = float(np.mean(x[rim, 1]))
+            centre = np.array([core @ x[:, 0], 0.0, core @ x[:, 2]]) / core.sum()
+            centre[1] = wall
+            depth = max(front * float(front * np.max(front * x[:, 1]) - wall), 1e-3)
+            out = np.clip(front * (x[:, 1] - wall) / depth, 0.0, 1.0)
+            rel, move = x - centre, np.zeros_like(x)
+            if ball:
+                far = np.linalg.norm(rel, axis=1)
+                radius = float(np.average(far, weights=core * out + 1e-9))
+                move += ball * (_smooth(w / 0.6) * _smooth(out / 0.35))[:, None] * (np.clip(radius / np.maximum(far, 1e-4), 0.75, 1.4) - 1.0)[:, None] * rel
+            if turn:
+                a = TILT_RAD * turn
+                y, z = rel[:, 1], rel[:, 2]
+                f = _smooth(w / 0.6) * _smooth(out / 0.6)
+                move[:, 1] += f * (y * (np.cos(a) - 1.0) + z * np.sin(a))
+                move[:, 2] += f * (z * (np.cos(a) - 1.0) - y * np.sin(a))
+            if up:
+                move[:, 2] += LIFT_M * up * _smooth(w / 0.8)
+            if gap:   # nothing crosses the middle: the shift grows from 0 there over twice its own length and more
+                move[:, 0] += side * GAP_M * gap * _smooth(w / 0.5) * _smooth(np.abs(x[:, 0]) / 0.04)
+            v[at] = x + move
+    return v
+
+
+#: The reach of the own shapes at 1: turn of the breast (radians), lift and sideways shift of the buttocks (metres).
+TILT_RAD, LIFT_M, GAP_M = 0.36, 0.030, 0.014
+
+
 class _SliderBasis(NumpyAnnyBasis):
-    """The template's shape space with ``mixed`` weight and muscle."""
+    """The template's shape space with ``mixed`` weight and muscle and the own shapes (``own``: their slider values)."""
+
+    def __init__(self, basis: Dict[str, np.ndarray], subdiv: Dict[str, np.ndarray], own: Mapping[str, float]) -> None:
+        super().__init__(basis, subdiv)
+        self._own, self._masks = dict(own), own_masks(basis)
 
     def eval_rest_cage_and_bones(self, ph: np.ndarray, lc_g: np.ndarray):  # noqa: D102 — see the base class
         labels = self.phenotype_labels
-        return mixed(ph, labels.index("weight"), labels.index("muscle"),
-                     lambda p: NumpyAnnyBasis.eval_rest_cage_and_bones(self, p, lc_g))
+        cage, *rest = mixed(ph, labels.index("weight"), labels.index("muscle"),
+                            lambda p: NumpyAnnyBasis.eval_rest_cage_and_bones(self, p, lc_g))
+        return (own_shapes(cage, self._masks, self._own), *rest)
 
 
 class ShapePreview:
@@ -208,6 +361,7 @@ class ShapePreview:
                                                  z[f"local_{s}_indptr"]), shape=shape)[:, cols].tocsr()
                                   for s in ("pos", "neg"))
             self.tris = np.ascontiguousarray(z["body_tris_local"], dtype=np.uint16)
+            self.masks = {k: m[verts] for k, m in own_masks(z).items()}
 
     def _local(self, lc: np.ndarray) -> np.ndarray:
         return (np.maximum(lc, 0.0).astype(np.float32) @ self.pos) + (np.maximum(-lc, 0.0).astype(np.float32) @ self.neg)
@@ -241,7 +395,7 @@ class ShapePreview:
     def positions(self, phenotypes: Mapping[str, float], details: Mapping[str, float], height_m: float) -> np.ndarray:
         """The preview's vertices (V, 3) float32 in metres, y up, facing +z, soles on y = 0."""
         ph, lc = self.params(phenotypes, details, height_m)
-        return np.ascontiguousarray(placed(self.raw(ph, lc), height_m)[:, [0, 2, 1]] * [1.0, 1.0, -1.0], dtype=np.float32)
+        return np.ascontiguousarray(placed(own_shapes(self.raw(ph, lc), self.masks, details), height_m)[:, [0, 2, 1]] * [1.0, 1.0, -1.0], dtype=np.float32)
 
 
 def placed(x: np.ndarray, height_m: float) -> np.ndarray:
@@ -279,7 +433,7 @@ def shape_body(height_m: float, phenotypes: Mapping[str, float], details: Mappin
     if not bt.verify_topology(tpl):
         raise ValueError(f"Topology verification failed for body template {template_id!r}")
     ph, lc = ShapePreview(tpl).params(phenotypes, details, height_m)
-    basis = _SliderBasis(bt.load_companion_arrays(tpl, "shape_basis.npz"), bt.load_companion_arrays(tpl, "subdiv.npz"))
+    basis = _SliderBasis(bt.load_companion_arrays(tpl, "shape_basis.npz"), bt.load_companion_arrays(tpl, "subdiv.npz"), details)
     frame = fit_mod.template_frame(tpl, height_m)
     x_shape = placed(basis.eval_posed_subdivided(ph, lc, np.zeros((basis.n_bones, 3)))["X_subdiv"], height_m)
     x_posed, _passes = relax_init_si(np.ascontiguousarray(x_shape), frame.f_tris, max_passes=60)

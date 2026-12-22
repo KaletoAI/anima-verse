@@ -3,18 +3,23 @@
 A base body comes from the picture (reference image, four views, mesh, rig) or from sliders
 (``template_fit.shape_body``: local, no hub job). The choice is per character::
 
-    body_shape = {source: "picture" | "sliders", template_id, phenotypes: {key: 0..1}, details: {key: -1..1}}
+    body_shape = {source: "picture" | "sliders", template_id, phenotypes: {key: 0..1}, details: {key: -1..1},
+                  skin: {tone, warmth, eyes, brows}}
 
 No key means the picture. The slider values stay stored while the source is the picture, so switching back finds them
 again. The height is the profile's own ``height``, never a value here.
 
-A slider body has its own base signature (``identity``: the values and the height, not the profile picture and not the
-prompts), so every change of a value or of the height makes the base model step due, and switching the source back
-finds the other body's stored model. It has no views; until they exist nothing is dressed on it
-(``figure_build.plan`` ends after the base steps).
+A slider body has its own base signature (``identity``: the values, the skin and the height, not the profile picture and
+not the prompts), so every change of a value or of the height makes the base model step due, and switching the source
+back finds the other body's stored model.
 
-Both bodies stay stored: the collector judges a character's files as on the picture way (``picture_way``) and keeps the
-slider body beside them (``stored_identity``), so trying the sliders never costs the picture's hub jobs again.
+The build leaves everything a picture body has: the rigged model, the same body unrigged in the A-pose, and its four
+views (``model_refs/tpose[_<view>]_<bsig>.png``) — pictures taken of the finished body instead of the body being made from
+pictures. Clothing is therefore built on it by the same steps. The views are never rendered on their own
+(``NO_VIEWS``), and the unrigged body is no rigger's input (``model3d.is_slider_body``: no re-rig, no face retexture).
+
+Both ways stay stored: the collector judges a character's files on the picture way AND on the slider way (``forced``) and
+keeps what either needs, so trying the sliders never costs the picture's hub jobs again, nor the other way round.
 
 **Adults only:** the age slider starts at a young adult, and a character has the slider way only with a profile age of 18
 or more — no age, or a text without one, is a refusal too (``refusal``, asked on save, preview and build). A character
@@ -31,26 +36,25 @@ import re
 import tempfile
 from typing import Any, Dict, Iterator, Optional
 
+from app.core import body_presets
 from app.core.log import get_logger
-from app.core.template_fit import shape_body
+from app.core.template_fit import shape_body, skin as skin_mod
 
 logger = get_logger("body_shape")
 
 PROFILE_KEY = "body_shape"
 PICTURE, SLIDERS = "picture", "sliders"
 #: Part of the identity: raise it when the same values give another body.
-VERSION = 1
+VERSION = 2
 #: What the model's sidecar and the tab name as its maker.
 BACKEND = "Body sliders"
 #: The one step of a slider body in the plans (local, no hub job).
 STEP = "body from sliders"
-#: sRGB of the plain body (stage 1: one colour, the skin comes later).
-PLAIN_COLOUR = (0.72, 0.56, 0.47)
 DEFAULT_HEIGHT_CM = 170
 
 UNDER_AGE = "Bodies from sliders are for adult characters only (the profile age is under 18)"
 NO_AGE = "Bodies from sliders are for adult characters only — set the age in the profile as a number (18 or more) first"
-NO_VIEWS = "This body comes from the sliders — it has no views to render. Switch \"Body from\" to Picture for them"
+NO_VIEWS = "This body comes from the sliders — its views are taken from the finished body. Run the base model step for them"
 
 
 def stored(profile: Dict[str, Any]) -> Dict[str, Any]:
@@ -58,26 +62,30 @@ def stored(profile: Dict[str, Any]) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-_as_picture: ContextVar[bool] = ContextVar("body_shape_picture_way", default=False)
+_forced: ContextVar[str] = ContextVar("body_shape_forced", default="")
 
 
 @contextmanager
-def picture_way() -> Iterator[None]:
-    """Inside, every character reads as on the picture way — for the collector's judgement (module docstring)."""
-    token = _as_picture.set(True)
+def forced(source: str) -> Iterator[None]:
+    """Inside, every character reads as on the way ``source`` (``SLIDERS``: those with saved values) — for the
+    collector's judgement (module docstring)."""
+    token = _forced.set(source)
     try:
         yield
     finally:
-        _as_picture.reset(token)
+        _forced.reset(token)
 
 
-def view_key() -> bool:
+def view_key() -> str:
     """Part of every memo key whose value depends on ``uses_sliders``."""
-    return _as_picture.get()
+    return _forced.get()
 
 
 def uses_sliders(profile: Dict[str, Any]) -> bool:
-    return not _as_picture.get() and stored(profile).get("source") == SLIDERS and not refusal(profile)
+    way, entry = _forced.get(), stored(profile)
+    if way == PICTURE:
+        return False
+    return ("phenotypes" in entry if way == SLIDERS else entry.get("source") == SLIDERS) and not refusal(profile)
 
 
 def _years(profile: Dict[str, Any]) -> Optional[float]:
@@ -130,6 +138,15 @@ def values(profile: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
     return {"phenotypes": phenotypes, "details": details}
 
 
+def skin(profile: Dict[str, Any]) -> Dict[str, Any]:
+    """The saved skin values, else the defaults."""
+    try:
+        return skin_mod.clean(stored(profile).get("skin"))
+    except skin_mod.SkinValueError as e:
+        logger.warning("Saved skin values are not readable (%s) — the defaults count", e)
+        return skin_mod.clean(None)
+
+
 def template_id(profile: Dict[str, Any]) -> str:
     return str(stored(profile).get("template_id") or shape_body.DEFAULT_TEMPLATE)
 
@@ -139,10 +156,13 @@ def info(profile: Dict[str, Any]) -> Dict[str, Any]:
     return {"source": SLIDERS if uses_sliders(profile) else PICTURE, "saved": "phenotypes" in stored(profile),
             **values(profile), "start": start_values(profile), "height_cm": height_cm(profile),
             "height_known": bool((profile or {}).get("height")),
-            "refused": refusal(profile), **shape_body.catalog()}
+            "refused": refusal(profile), "skin": skin(profile), "skin_catalog": skin_mod.catalog(),
+            "own_presets": body_presets.list_presets(),
+            **shape_body.catalog()}
 
 
-def save(character_name: str, source: str, phenotypes: Any = None, details: Any = None) -> Dict[str, Any]:
+def save(character_name: str, source: str, phenotypes: Any = None, details: Any = None,
+         skin_values: Any = None) -> Dict[str, Any]:
     """Store the choice and, when given, the values; starts nothing. ``ValueError`` with the reason when refused."""
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
@@ -158,6 +178,8 @@ def save(character_name: str, source: str, phenotypes: Any = None, details: Any 
             entry.update(phenotypes=clean, details=clean_details)
         elif source == SLIDERS and "phenotypes" not in entry:
             entry.update(start_values(profile))
+        if skin_values is not None:
+            entry["skin"] = skin_mod.clean(skin_values)
         entry.setdefault("template_id", shape_body.DEFAULT_TEMPLATE)
         profile[PROFILE_KEY] = entry
         if not save_character_profile(character_name, profile):
@@ -168,7 +190,7 @@ def save(character_name: str, source: str, phenotypes: Any = None, details: Any 
 def identity(profile: Dict[str, Any]) -> str:
     """``"base" + 8 hex`` of the slider body — the form of ``base_body.base_identity``, which hands over to it."""
     payload = {"shape_version": VERSION, "template": template_id(profile), "height_cm": height_cm(profile),
-               **values(profile)}
+               **values(profile), "skin": skin(profile)}
     digest = hashlib.md5(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
     return "base" + digest[:8]
 
@@ -190,7 +212,8 @@ def model_outdated(meta: Dict[str, Any]) -> str:
 
 def build(character_name: str, signature: str, *, force: bool = False) -> Dict[str, Any]:
     """Build and store the slider body of ``signature``: shape and T-pose in a refit worker, export in Blender, then
-    the local steps every base model gets. Blocking (seconds); no hub job. ``{ok, path | error}``."""
+    the local steps every base model gets; its views last (``_publish_views``). Blocking (under a minute); no hub job.
+    ``{ok, path | error}``."""
     from app.core import model3d
     from app.core.body_templates import get_template
     from app.core.template_fit.bake import bake_body
@@ -199,7 +222,7 @@ def build(character_name: str, signature: str, *, force: bool = False) -> Dict[s
     if refusal(profile):
         return {"ok": False, "error": refusal(profile)}
     path = model3d.find_model3d(character_name, signature)
-    if path is not None and not force:
+    if path is not None and not force and views_stored(character_name, signature):
         return {"ok": True, "path": str(path), "filename": path.name, "cached": True}
     if identity(profile) != signature:
         return {"ok": False, "error": "The body values changed meanwhile — run it again"}
@@ -209,15 +232,48 @@ def build(character_name: str, signature: str, *, force: bool = False) -> Dict[s
     if crossings:
         logger.warning("Slider body %s: %d self-intersecting triangles in the T-pose", character_name, crossings)
     template = get_template(fit.template_id)
-    record = {"version": VERSION, "height_cm": height_cm(profile), **current}
+    skin_now = skin(profile)
+    record = {"version": VERSION, "height_cm": height_cm(profile), **current, "skin": skin_now}
     metrics = {"template_id": fit.template_id, "template_version": template.version, "topology_id": fit.topology_id,
                "height_m": round(height_m, 4), **{k: fit.metrics[k] for k in (
                    "self_intersections", "volumes_liters", "finger_axis_dev_deg", "timing_s", "compute") if k in fit.metrics}}
     with tempfile.TemporaryDirectory(prefix="av-body-shape-") as tmp:
         glb = Path(tmp) / "body.glb"
-        bake_body(None, fit, glb, plain_colour=PLAIN_COLOUR)
-        return model3d.store_slider_body(character_name, signature=signature, blob=glb.read_bytes(), record=record,
-                                         metrics=metrics, backend=BACKEND)
+        extras = bake_body(None, fit, glb, skin=skin_now, extras_dir=tmp)["extras"]
+        result = model3d.store_slider_body(character_name, signature=signature, blob=glb.read_bytes(), record=record,
+                                           metrics=metrics, backend=BACKEND, unrigged=Path(extras["unrigged"]).read_bytes())
+        if result.get("ok"):
+            _publish_views(character_name, signature, {v: Path(extras[f"view_{v}"]) for v in VIEWS})
+        return result
+
+
+VIEWS = ("front", "back", "left", "right")
+
+
+def views_stored(character_name: str, signature: str) -> bool:
+    from app.core.base_body import _kind
+    from app.core.model_refs import find_ref_image
+    return all(find_ref_image(character_name, _kind(v), signature) is not None for v in VIEWS)
+
+
+def _publish_views(character_name: str, signature: str, pictures: Dict[str, Path]) -> None:
+    """The body's four views as its base images, each with the sidecar the readers of a base view expect."""
+    from app.core.base_body import _kind
+    from app.core.model_refs import get_model_refs_dir
+    from app.core.timeutils import utc_now_iso
+    refs = get_model_refs_dir(character_name)
+    if not refs.is_dir():
+        return   # the character was deleted meanwhile
+    for view, picture in pictures.items():
+        target = refs / f"{_kind(view)}_{signature}.png"
+        meta = {"model": BACKEND, "service": BACKEND, "characters": [character_name], "created_at": utc_now_iso(),
+                "base_signature": signature, "base_identity": signature, "source": SLIDERS, "equipped_pieces": {},
+                "equipped_items": []}
+        for path, data in ((target, picture.read_bytes()),
+                           (target.with_suffix(".json"), json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8"))):
+            staged = path.with_name(f".{path.name}.tmp")
+            staged.write_bytes(data)
+            staged.replace(path)
 
 
 def preview_bytes(profile: Dict[str, Any], phenotypes: Any, details: Any) -> bytes:

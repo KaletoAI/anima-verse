@@ -1147,6 +1147,7 @@ def rigger_state(character_name: str, path: Optional[Path]) -> Dict[str, Any]:
     out["refused"] = next((str(why) for name, why in passed_over.items() if picked(str(name))), "")
     out["due"] = (bool(out["current"]) and not picked(out["current"]) and not out["refused"]
                   and any(picked(b["name"]) for b in options)
+                  and not meta.get("body_shape")
                   and (path.parent / "unrigged" / f"{path.stem}.glb").is_file())
     return out
 
@@ -1345,7 +1346,8 @@ def get_model3d_info(character_name: str, *, preview_states=None) -> Dict[str, A
                                     else "older_base" if not built_on_current_base(stale_meta, current_base)
                                     else "detail_changed" if not variant_current(character_name, stale_meta)
                                     else figure_stale(character_name, stale_meta) or "figure")
-        info["has_unrigged_source"] = (path.parent / "unrigged" / f"{path.stem}.glb").is_file()
+        info["has_unrigged_source"] = ((path.parent / "unrigged" / f"{path.stem}.glb").is_file()
+                                       and not is_slider_body(path))
         info["unrigged_source_reason"] = "" if info["has_unrigged_source"] else "No retained unrigged mesh source. Generate a new model to enable re-rigging."
         info["source"] = "generated"  # default for legacy sidecars
         meta_path = path.with_suffix(".json")
@@ -4718,7 +4720,7 @@ def _rerig_model(character_name: str, signature: Optional[str] = None, *,
         source = directory / ("unrigged" if _revert_face else "facefix") / f"{signature}.glb"
         if not source.is_file():
             source = directory / "unrigged" / f"{signature}.glb"
-        if not source.is_file():
+        if not source.is_file() or is_slider_body(source):
             return {"ok": False, "error": "No retained unrigged mesh source. Generate a new model to enable re-rigging."}
         op = hub_ops.create(_OP_RERIG, _op_subject(character_name, signature), {
             "character": character_name, "signature": signature,
@@ -4779,12 +4781,19 @@ def _rig_result_validation_meta(result: dict) -> dict:
     return meta
 
 
+def is_slider_body(path: Optional[Path]) -> bool:
+    """Whether the stored model ``path`` is a body from sliders: its unrigged file is the finished body in the A-pose
+    (clothing is fitted on it), no mesher's result — nothing re-rigs, cleans or retextures it."""
+    return path is not None and bool(_read_sidecar(path).get("body_shape"))
+
+
 @_serial_model
 def store_slider_body(character_name: str, *, signature: str, blob: bytes, record: Dict[str, Any],
-                      metrics: Dict[str, Any], backend: str) -> Dict[str, Any]:
+                      metrics: Dict[str, Any], backend: str, unrigged: bytes) -> Dict[str, Any]:
     """Store ``blob``, a body made from sliders (``body_shape.build``), as the base model ``signature`` with the
     local steps of every base model: the extension bones, the collision capsules, the measurement. ``record`` (its
-    values) becomes the sidecar's ``body_shape``; there is no unrigged source, so nothing re-rigs or retextures it."""
+    values) becomes the sidecar's ``body_shape``; ``unrigged`` is the same body without a rig in the A-pose of its views
+    (``is_slider_body``)."""
     from app.core.model_validate import validate_glb
     check = validate_glb(blob)
     if not check.get("ok") or check.get("rig") != "mixamo":
@@ -4795,6 +4804,11 @@ def store_slider_body(character_name: str, *, signature: str, blob: bytes, recor
     _purge_combination(out_dir, signature, keep_model=path)
     _publish_model_bytes(path, blob)
     _publish_model_bytes(out_dir / "raw" / path.name, blob)
+    (out_dir / "unrigged").mkdir(parents=True, exist_ok=True)
+    _publish_model_bytes(out_dir / "unrigged" / path.name, unrigged)
+    _publish_sidecar(out_dir / "unrigged" / path.name, {
+        "created_at": utc_now_iso(), "source": "sliders", "signature": signature, "character": character_name,
+        "base": True, "body_shape": record, "rig": "none", "format": "glb"})
     meta: Dict[str, Any] = {
         "created_at": utc_now_iso(), "source": "sliders", "signature": signature, "character": character_name,
         "base": True, "body_shape": record, "rig": "mixamo", "format": "glb", "backend": backend, "rig_backend": backend,
@@ -5876,7 +5890,7 @@ def face_cleanup_state(character_name: str, signature: str) -> Dict[str, Any]:
     humanoid = required_rig(character_name) == "mixamo"
     directory = get_model3d_dir(character_name)
     source = directory / "unrigged" / f"{signature}.glb" if signature else None
-    stored = bool(source is not None and source.is_file())
+    stored = bool(source is not None and source.is_file()) and not is_slider_body(source)
     record = _read_sidecar(source).get("face_cleanup") if stored else None
     record = record if isinstance(record, dict) else {}
     status = str(record.get("status") or ("missing" if stored else "none"))
@@ -5924,7 +5938,7 @@ def _reclean_face_source(character_name: str, signature: str, *, from_stored: bo
     from app.core.mesh_source import validate_source
     root = get_model3d_dir(character_name)
     source = root / "unrigged" / f"{signature}.glb"
-    if not source.is_file():
+    if not source.is_file() or is_slider_body(source):
         return {"ok": False, "error": "No retained unrigged mesh — generate the model again."}
     meta = _read_sidecar(source)
     previous = meta.get("face_cleanup") if isinstance(meta.get("face_cleanup"), dict) else {}

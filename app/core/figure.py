@@ -932,11 +932,7 @@ def _open_mesh_missing(wanted: "Figure", delivered: "Figure") -> Dict[str, str]:
 def _pending(character_name: str, wanted: "Figure", delivered: "Figure",
              profile: Dict[str, Any]) -> List[Dict[str, str]]:
     """``pending_changes`` of an already resolved ``(wanted, delivered)``."""
-    from app.core import base_body, body_shape
-    if body_shape.uses_sliders(profile):
-        # It has no views and nothing is dressed on it yet: only the body itself can be missing.
-        return [] if base_body.base_model_sha256(character_name, wanted.bsig) else [
-            {"key": BODY_KEY, "name": "Plain body", "wanted": "built", "delivered": "missing", "note": BASE_MISSING}]
+    from app.core import base_body
     from app.models.inventory import get_item
     out: List[Dict[str, str]] = []
     open_missing = _open_mesh_missing(wanted, delivered)

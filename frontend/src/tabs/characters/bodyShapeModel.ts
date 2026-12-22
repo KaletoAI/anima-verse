@@ -13,9 +13,17 @@ export interface ShapeSlider {
   /** The words at the slider's ends. */
   low: string
   high: string
+  /** The heading it stands under inside its group ("" = none). */
+  section: string
 }
 
-export interface ShapeValues { phenotypes: Record<string, number>; details: Record<string, number> }
+/** An own template of the installation (`body_presets.py`). */
+export interface OwnPreset extends ShapeValues { id: string; name: string }
+
+export interface SkinValues { tone: number; warmth: number; eyes: string; brows: string }
+export interface SkinColour { id: string; label: string; colour: string }
+
+export interface ShapeValues { phenotypes: Record<string, number>; details: Record<string, number>; skin: SkinValues }
 
 export interface BodyShapeInfo extends ShapeValues {
   source: 'picture' | 'sliders'
@@ -29,10 +37,25 @@ export interface BodyShapeInfo extends ShapeValues {
   refused: string
   groups: Array<{ id: string; label: string }>
   sliders: ShapeSlider[]
+  /** `tones[warmth step][tone step]`: the skin colour along both sliders (`skin.catalog`). */
+  skin_catalog: { eyes: SkinColour[]; brows: SkinColour[]; tones: string[][]; start: SkinValues }
+  own_presets: OwnPreset[]
   presets: Array<{ id: string; label: string; phenotypes: Record<string, number> }>
 }
 
-const part = (slider: ShapeSlider) => (slider.kind === 'phenotype' ? 'phenotypes' : 'details') as keyof ShapeValues
+const part = (slider: ShapeSlider): 'phenotypes' | 'details' => (slider.kind === 'phenotype' ? 'phenotypes' : 'details')
+
+const step = (value: number, count: number) => Math.round(value * (count - 1))
+
+/** The skin colour of the values, for the preview and the tone slider. */
+export function skinColour(tones: string[][], skin: SkinValues): string {
+  const row = tones[step(skin.warmth, tones.length)]
+  return row[step(skin.tone, row.length)]
+}
+
+export function sameSkin(a: SkinValues, b: SkinValues): boolean {
+  return Math.abs(a.tone - b.tone) < 5e-4 && Math.abs(a.warmth - b.warmth) < 5e-4 && a.eyes === b.eyes && a.brows === b.brows
+}
 
 export function valueOf(values: ShapeValues, slider: ShapeSlider): number {
   return values[part(slider)][slider.key] ?? slider.default
@@ -47,7 +70,7 @@ export function withValue(values: ShapeValues, slider: ShapeSlider, value: numbe
 }
 
 export function sameValues(a: ShapeValues, b: ShapeValues, sliders: readonly ShapeSlider[]): boolean {
-  return sliders.every((s) => Math.abs(valueOf(a, s) - valueOf(b, s)) < 5e-4)
+  return sameSkin(a.skin, b.skin) && sliders.every((s) => Math.abs(valueOf(a, s) - valueOf(b, s)) < 5e-4)
 }
 
 /** The number beside a slider: the age in years (the inverse of `shape_body.age_value`), a detail with its sign,

@@ -797,7 +797,10 @@ def base_signature(character_name: str, *, profile: Optional[Dict[str, Any]] = N
 def prompts_current(character_name: str, signature: str, *, profile: Optional[Dict[str, Any]] = None) -> bool:
     """Whether the stored base ``signature`` was rendered with the current
     prompt texts (its front sidecar's ``prompt_fingerprint``, through the
-    Ruling A74a carry-over: ``recorded_fingerprint``)."""
+    Ruling A74a carry-over: ``recorded_fingerprint``). A body from sliders was made from none."""
+    from app.core import body_shape
+    if body_shape.uses_sliders(_profile_of(character_name, profile)):
+        return True
     meta = _front_sidecar(character_name, signature)
     if not meta:
         return False
@@ -1040,10 +1043,14 @@ def front_reference_state(character_name: str, bsig: Optional[str] = None, *,
     ``front_reference`` (module section above). ``current`` True without a
     stored front (that one is missing, not outdated); ``reason`` "" when
     current, else one of ``FRONT_MADE_FROM_TEXT`` / ``FRONT_OTHER_REFERENCE``
-    / ``FRONT_OTHER_EDIT_TEXT`` / ``FRONT_NO_PROFILE_NOW``. Read-only."""
+    / ``FRONT_OTHER_EDIT_TEXT`` / ``FRONT_NO_PROFILE_NOW``. Read-only.
+    A body from sliders was made from no picture, so none can outdate it."""
+    from app.core import body_shape
     profile = _profile_of(character_name, profile)
     bsig = bsig or base_signature(character_name, profile=profile)
     wanted = front_reference(character_name, profile=profile)
+    if body_shape.uses_sliders(profile):
+        return {"wanted": wanted, "stored": None, "current": True, "reason": ""}
     stored = stored_front_reference(character_name, bsig)
     reason = ""
     if stored is not None and stored != wanted:
@@ -2054,8 +2061,8 @@ def generate_base_model(character_name: str, *, force: bool = False,
     ``model3d/unrigged/<bsig>.glb`` stays. Cached per base signature unless
     ``force``.
 
-    A body from sliders is built by ``body_shape.build`` instead (seconds,
-    no images, no hub job).
+    A body from sliders is built by ``body_shape.build`` instead (its base
+    images come out of it; no hub job).
 
     ``raise_load`` (the improvements queue's ``base_refresh``): load — a
     ``BackendBusyError`` / ``MediaGenerationDisabled`` (``_is_load``) or a
@@ -5840,6 +5847,10 @@ def base_view_states(character_name: str, *, profile: Optional[Dict[str, Any]] =
     from app.core.model_refs import find_ref_image, image_tile_meta
     profile = _profile_of(character_name, profile)
     bsig = base_signature(character_name, profile=profile)
+    from app.core import body_shape
+    if body_shape.uses_sliders(profile):   # taken of the finished body: there or not, never outdated by a prompt
+        return {v: model_overview.freshness(model_overview.CURRENT if find_ref_image(character_name, _kind(v), bsig)
+                                            else model_overview.MISSING) for v in BASE_VIEWS}
     current = prompt_fingerprint(character_name, profile=profile)
     tiles: Dict[str, Optional[Tuple[str, str]]] = {}
     for view in BASE_VIEWS:
@@ -5892,8 +5903,8 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
       model. Load is no failure, so the step stays due until it lands; the
       improvement re-queues it at idle time.
     * ``template`` (only with ``missing=True``) — a body from sliders built
-      with an older body template: the model alone. A slider body has no
-      views; apart from this it is only ever ``missing``.
+      with an older body template: the model alone (its views come out of
+      that step); apart from this it is only ever ``missing``.
     * ``""`` — nothing to do, or (without ``missing``) no stored front (a
       missing base is not an older one)."""
     from app.core import body_shape, model3d, model_overview
@@ -5902,7 +5913,8 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
     plan: Dict[str, Any] = {"signature": bsig, "views": [], "model": False, "reason": ""}
     if body_shape.uses_sliders(profile):
         path = model3d.find_model3d(character_name, bsig) if missing else None
-        reason = "" if not missing else "missing" if path is None else \
+        reason = "" if not missing else \
+            "missing" if path is None or not body_shape.views_stored(character_name, bsig) else \
             "template" if body_shape.model_outdated(model3d._read_sidecar(path)) else ""
         return {**plan, "model": bool(reason), "reason": reason}
     prompts = base_prompts_freshness(character_name, profile=profile)

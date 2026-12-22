@@ -253,6 +253,8 @@ class Roots:
     reachable: Optional[Callable[[], Set[str]]] = None
     #: why the reachable set could not be computed ("" = it could / was not needed)
     undetermined: str = ""
+    #: the roots on the character's saved body from sliders; None = it has none
+    sliders: Optional["Roots"] = None
 
 
 #: ``collect``'s ``aborted`` (and ``running_state``'s ``unknown``) when the work in progress cannot be read.
@@ -460,19 +462,17 @@ def running_state(character_name: str) -> Tuple[Set[str], Set[str], str]:
 
 
 def compute_roots(character_name: str) -> Roots:
-    """The roots of the character (module docstring), always those of the picture way (``body_shape.picture_way``): on
-    the slider way the picture's body and everything built on it would read as older, and trying the sliders would
-    cost its hub jobs again."""
-    from app.core import body_shape
-    with body_shape.picture_way():
-        return _compute_roots(character_name)
-
-
-def _slider_base(character_name: str) -> str:
-    """The base key of the character's saved body from sliders ("" = none): kept beside the picture's."""
+    """The roots of the character (module docstring): those of the picture way, and in ``sliders`` those of its saved
+    body from sliders. Whichever way is active, the other one's body and what is built on it would read as older, and
+    going back would cost its hub jobs again — so both are judged (``analyse``)."""
     from app.core import body_shape
     from app.models.character import get_character_profile
-    return body_shape.stored_identity(get_character_profile(character_name) or {})
+    with body_shape.forced(body_shape.PICTURE):
+        roots = _compute_roots(character_name)
+    if body_shape.stored_identity(get_character_profile(character_name) or {}):
+        with body_shape.forced(body_shape.SLIDERS):
+            roots.sliders = _compute_roots(character_name)
+    return roots
 
 
 def _compute_roots(character_name: str) -> Roots:
@@ -984,12 +984,15 @@ def analyse(character_name: str, *, roots: Optional[Roots] = None, explicit: boo
     _check_deadline(deadline, character_name)
     roots = roots if roots is not None else compute_roots(character_name)
     _check_deadline(deadline, character_name)
-    with body_shape.picture_way():
+    with body_shape.forced(body_shape.PICTURE):
         _judge(character_name, nodes, roots, deadline)
-    slider_base = _slider_base(character_name)
-    for node in nodes:
-        if slider_base and node.kind == "base" and node.key == slider_base:
-            node.reachable, node.reason = True, "body from sliders"
+    if roots.sliders is not None:
+        first = [(node.reachable, node.reason, node.parents) for node in nodes]
+        with body_shape.forced(body_shape.SLIDERS):
+            _judge(character_name, nodes, roots.sliders, deadline)
+        for node, (reachable, reason, parents) in zip(nodes, first):
+            if reachable or not node.reachable:   # the picture way's verdict, unless only the slider way needs it
+                node.reachable, node.reason, node.parents = reachable, reason, parents
     _protect(nodes, roots, explicit=explicit, automatic=automatic)
     return Analysis(character_name, roots, nodes, unknown)
 

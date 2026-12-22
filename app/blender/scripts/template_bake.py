@@ -3,14 +3,17 @@
 Invoked through ``app.blender.runner.run("template_bake", inputs=..., params=..., out_dir=...)``:
 
     inputs:
-        source    unrigged source character .glb; left out for a body without one (``plain_colour``)
+        source    unrigged source character .glb; left out for a body without one (``skin``)
         template  body-template package template.npz
         fit       saved fit artifact .npz (X_posed, X_rest, J_rest, J_rest_tail)
+        skin      albedo .png of a body without a source mesh; then also written: ``unrigged.glb`` (the body as it
+                  stands in X_posed, no rig) and ``view_front|back|left|right.png`` of it
+        atlas     .npy (T, 3, 2): the UV of every triangle corner that ``skin`` is painted on
     params:
         target_height_m  character profile height in metres (required)
         resolution       square texture resolution in pixels (default 4096)
         threads          optional fixed CPU thread budget for Cycles baking
-        plain_colour     [r, g, b] sRGB 0..1 of a body without a source mesh
+        view_px          height of the views in pixels (default 1536)
 """
 
 import math
@@ -408,14 +411,11 @@ def _bake_from_source(tpl, src_unrigged, uv_tpl, fl_tpl, target_height_m, req_re
     }, time_bake_s
 
 
-def _plain_material(tpl, colour, roughness):
-    """A body without a source mesh: one sRGB colour as a small embedded texture (the delivery contract wants one)."""
-    size = 16
-    image = bpy.data.images.new("plain_albedo", size, size, alpha=False, float_buffer=False)
+def _skin_material(tpl, skin_png, roughness):
+    """A body without a source mesh: its painted skin (``template_fit.skin``) as the embedded albedo."""
+    image = bpy.data.images.load(str(skin_png))
+    image.name = "skin_albedo"
     image.colorspace_settings.name = "sRGB"
-    # A byte image takes its pixels in its own colour space, so the values go in as they are.
-    image.pixels.foreach_set(np.tile(np.array([*colour, 1.0], dtype=np.float32), size * size))
-    image.file_format = "PNG"
     image.pack()
     mat = bpy.data.materials.new("Material_0")
     mat.use_nodes = True
@@ -429,7 +429,76 @@ def _plain_material(tpl, colour, roughness):
     tpl.data.materials.clear()
     tpl.data.materials.append(mat)
     tpl.data.polygons.foreach_set("material_index", [0] * len(tpl.data.polygons))
-    return {"plain_colour": [round(float(c), 4) for c in colour]}
+    return {"skin_px": int(image.size[0])}
+
+
+#: The camera of each view (it looks at the body from there) — the ``left`` view shows the left flank and faces the left
+#: edge of the picture (``view_facing``). The body faces -y, its left is +x.
+VIEW_FROM = {"front": (0.0, -1.0), "back": (0.0, 1.0), "left": (1.0, 0.0), "right": (-1.0, 0.0)}
+
+
+def _export_static(tpl, path):
+    """The body as it stands now, without a rig."""
+    bpy.ops.object.select_all(action="DESELECT")
+    tpl.select_set(True)
+    bpy.context.view_layer.objects.active = tpl
+    bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True, export_skins=False,
+                              export_animations=False, export_morph=False, export_image_format="AUTO")
+
+
+def _render_views(tpl, out_dir, height_px, threads):
+    """Orthographic pictures of the body from its four sides on a transparent ground, all at one scale: even light and
+    a soft lamp that stands with the camera. Cycles on the CPU — a server has no display for EEVEE."""
+    sc = bpy.context.scene
+    co = np.empty(3 * len(tpl.data.vertices), dtype=np.float32)
+    tpl.data.vertices.foreach_get("co", co)
+    lo, hi = co.reshape(-1, 3).min(axis=0), co.reshape(-1, 3).max(axis=0)
+    mid = 0.5 * (lo + hi)
+    margin = 0.06 * float(hi[2] - lo[2])
+    span_z = float(hi[2] - lo[2]) + 2.0 * margin
+    world = bpy.data.worlds.new("views")
+    sc.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.7
+    camera = bpy.data.objects.new("view", bpy.data.cameras.new("view"))
+    camera.data.type = "ORTHO"
+    camera.data.sensor_fit = "AUTO"
+    camera.data.clip_end = 100.0
+    lamp = bpy.data.objects.new("view_lamp", bpy.data.lights.new("view_lamp", "SUN"))
+    lamp.data.energy = 1.1
+    lamp.data.angle = math.radians(40.0)
+    for obj in (camera, lamp):
+        sc.collection.objects.link(obj)
+    sc.camera = camera
+    r = sc.render
+    r.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = 24
+    sc.cycles.use_denoising = False
+    if threads > 0:
+        r.threads_mode, r.threads = "FIXED", threads
+    r.film_transparent = True
+    r.resolution_percentage = 100
+    r.image_settings.file_format = "PNG"
+    r.image_settings.color_mode = "RGBA"
+    sc.view_settings.view_transform = "Standard"
+    out = {}
+    for view, (dx, dy) in VIEW_FROM.items():
+        wide = float(hi[0] - lo[0] if dx == 0.0 else hi[1] - lo[1]) + 2.0 * margin
+        r.resolution_y = height_px
+        r.resolution_x = max(1, int(math.ceil(wide / span_z * height_px)))
+        camera.data.ortho_scale = max(wide, span_z)
+        camera.location = (float(mid[0]) + 20.0 * dx, float(mid[1]) + 20.0 * dy, float(mid[2]))
+        turn = math.atan2(dx, -dy)
+        camera.rotation_euler = (math.radians(90.0), 0.0, turn)
+        lamp.rotation_euler = (math.radians(50.0), 0.0, turn + math.radians(25.0))
+        out[f"view_{view}"] = str(out_dir / f"view_{view}.png")
+        r.filepath = out[f"view_{view}"]
+        bpy.ops.render.render(write_still=True)
+    for obj in (camera, lamp):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    return out
 
 
 def run(job):
@@ -438,13 +507,13 @@ def run(job):
     params = job.get("params") or {}
 
     src_unrigged = Path(inputs["source"]) if inputs.get("source") else None
-    plain_colour = [float(c) for c in params.get("plain_colour") or ()]
-    if src_unrigged is None and len(plain_colour) != 3:
-        raise ValueError("template_bake needs a source mesh or a plain_colour")
+    if src_unrigged is None and not (inputs.get("skin") and inputs.get("atlas")):
+        raise ValueError("template_bake needs a source mesh or a skin with its atlas")
     tpl_npz_path = Path(inputs["template"])
     fit_npz_path = Path(inputs["fit"])
     out_dir = Path(job["out_dir"])
     out_glb = out_dir / "model.glb"
+    outputs = {"model": str(out_glb)}
 
     target_height_m = float(params["target_height_m"])
     if not math.isfinite(target_height_m) or target_height_m <= 0.0:
@@ -493,7 +562,10 @@ def run(job):
 
     uv_layer = me.uv_layers.new(name="UVMap")
     me.uv_layers.active = uv_layer
-    uv_corners = np.ascontiguousarray(uv_tpl[fl_tpl].reshape(-1, 2), dtype=np.float32)
+    corners = uv_tpl[fl_tpl] if src_unrigged is not None else np.load(inputs["atlas"], allow_pickle=False)
+    if corners.shape != (len(f_tpl), 3, 2):
+        raise ValueError("The skin's atlas does not fit the template")
+    uv_corners = np.ascontiguousarray(corners.reshape(-1, 2), dtype=np.float32)
     uv_layer.data.foreach_set("uv", uv_corners.ravel())
 
     tpl = bpy.data.objects.new("mesh", me)
@@ -508,7 +580,13 @@ def run(job):
             vg.add([vi], w_val, "REPLACE")
 
     if src_unrigged is None:
-        bake_data, time_bake_s = _plain_material(tpl, plain_colour, 0.6), 0.0
+        t_views = time.perf_counter()
+        bake_data = _skin_material(tpl, inputs["skin"], 0.6)
+        _common.progress("views")
+        outputs["unrigged"] = str(out_dir / "unrigged.glb")
+        _export_static(tpl, outputs["unrigged"])
+        outputs.update(_render_views(tpl, out_dir, int(params.get("view_px") or 1536), threads))
+        time_bake_s = round(time.perf_counter() - t_views, 3)
     else:
         bake_data, time_bake_s = _bake_from_source(tpl, src_unrigged, uv_tpl, fl_tpl, target_height_m, req_res, threads,
                                                    out_dir)
@@ -601,7 +679,7 @@ def run(job):
             "wall_total_s": wall_total_s,
         },
     }
-    return data, {"model": str(out_glb)}
+    return data, outputs
 
 
 _common.main(run)
