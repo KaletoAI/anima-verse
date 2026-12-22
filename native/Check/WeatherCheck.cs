@@ -143,6 +143,10 @@ public static class WeatherCheck
             foreach (var (name, code) in new[] { ("structure", ViaductLayer.StructureCode), ("train", ViaductLayer.CarCode) })
                 Expect($"W5 the viaduct's {name} shader compiles (front end) and is wet by its place", code.Contains(".xz).x *")
                        && !code.Contains("= wx_wet") && new Shader { Code = OcclusionShader.Inject(code) }.GetShaderUniformList().Count > 0, "");
+            // wx_wet once in the declaration and twice in wx_here: nothing else may read the world's value.
+            foreach (var (name, code) in new[] { ("body", FlightLayer.BodyCode), ("searchlight", FlightLayer.BeamCode) })
+                Expect($"W5 the vehicles' {name} shader compiles (front end) and reads the weather of its place", code.Split("wx_wet").Length == 4
+                       && code.Contains("wx_here(fl_world).x") && new Shader { Code = code }.GetShaderUniformList().Count > 0, "");
 
             // ---- W6 wet meshes, SSR ----
             var env = new Godot.Environment { SsrEnabled = false };

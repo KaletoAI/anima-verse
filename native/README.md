@@ -1186,8 +1186,8 @@ runs**: the stage has no mix, the ground no map, and every path above keeps its 
   all sources; the switch at one half keeps mid grey and is a visible step in dark areas and strong colours.
 - **Lamps:** the largest budget of all sources in reach; the light pools grow with the share of the sources that set one.
 - **Rain and wet ground by place:** one 10 s ramp per source (`Core/Sky/ZoneWeather.cs`), never started by walking. The
-  ground and the viaducts read a map of wetness and rain (`Core/Sky/WetMap.cs`, 1 m texels, at most 512 a side) over the
-  zones whose weather is not the world's: wet streets are seen from the dry side. Buildings and props take the wetness at
+  ground, the viaducts, the trains and the flying vehicles read a map of wetness and rain (`Core/Sky/WetMap.cs`, 1 m texels,
+  at most 512 a side) over the zones whose weather is not the world's: wet streets are seen from the dry side. Buildings and props take the wetness at
   their centre in eighths (`World/WetMeshes.cs`, one material copy per level), a lamp's streak the one at its mirror
   point. Drops, sound, wind and SSR follow the point of the look.
 - **Shaders** of the sky and fog variants are compiled with the first payload that has zones, not at the border.

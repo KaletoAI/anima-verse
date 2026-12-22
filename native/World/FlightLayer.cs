@@ -347,7 +347,7 @@ vec3 fl_lamp(int kind, bool police) {
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;
 
-global uniform float wx_wet;
+""" + Ground.GroundShader.WeatherHere + """
 uniform vec4 fl_color : source_color = vec4(0.3, 0.3, 0.3, 1.0);
 uniform float fl_lit = 1.0;
 uniform float fl_night = 1.0;
@@ -355,8 +355,13 @@ uniform float fl_time = 0.0;
 uniform bool fl_police = false;
 instance uniform float fl_keep = 1.0;
 instance uniform float fl_shift = 0.0;
+varying vec2 fl_world;
 
 """ + Flash + """
+void vertex() {
+	fl_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+}
+
 void fragment() {
 	int kind = int(UV2.x + 0.5);
 	vec3 tint = fl_color.rgb;
@@ -391,7 +396,7 @@ void fragment() {
 		tint = mix(vec3(0.12), vec3(0.02), pane);
 		shine = vec3(1.0, 0.72, 0.4) * pane * fl_lit * mix(0.3, 1.2, fl_night);
 	}
-	float wet = wx_wet * 0.7;
+	float wet = wx_here(fl_world).x * 0.7;
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	ALBEDO = tint * mix(1.0, 0.75, wet);
 	ROUGHNESS = mix(rough, min(rough, 0.18), wet);
@@ -433,16 +438,21 @@ void fragment() {
 shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
 
-global uniform float wx_wet;
+""" + Ground.GroundShader.WeatherHere + """
 uniform vec4 fl_color : source_color = vec4(1.0);
 uniform float fl_night = 1.0;
 instance uniform float fl_keep = 1.0;
+varying vec2 fl_world;
+
+void vertex() {
+	fl_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+}
 
 void fragment() {
 	// Thick in the middle, gone at the rim; brightest at the lamp. Rain in the air shows it better.
 	float facing = pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 2.0);
 	float along = pow(1.0 - UV.y, 1.4) * smoothstep(0.0, 0.02, UV.y);
-	ALBEDO = fl_color.rgb * facing * along * fl_night * fl_keep * (0.10 + 0.07 * wx_wet);
+	ALBEDO = fl_color.rgb * facing * along * fl_night * fl_keep * (0.10 + 0.07 * wx_here(fl_world).x);
 }
 """;
 }

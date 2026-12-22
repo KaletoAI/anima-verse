@@ -7723,8 +7723,8 @@ unbrauchbare Zone (kein Objekt, weniger als drei endliche Punkte, kein
    mehr als 30 m, beim Betreten und Verlassen eines Gebäudes und bei geänderten Zonen
    blenden die Anteile 2 s über. Regen und Nässe laufen je Quelle über ihre eigene
    10-s-Rampe (§ A17b), die Gehen nie startet.
-8. **Nässe hängt am Ort, nicht am Blickpunkt:** Boden und Viadukte lesen Nässe und
-   Regen aus einer Karte über die Zonen mit eigenem Wetter samt Übergang (höchstens
+8. **Nässe hängt am Ort, nicht am Blickpunkt:** Boden, Viadukte und Flugverkehr lesen Nässe
+   und Regen aus einer Karte über die Zonen mit eigenem Wetter samt Übergang (höchstens
    512 × 512 Texel), außerhalb gilt das Weltwetter. Gebäude und Props nehmen den Wert
    an ihrem Mittelpunkt in acht Stufen, der Spiegelstreifen einer Lampe den an seinem
    Punkt am Boden. So sieht man vom trockenen Norden die nassen Straßen im Süden.
