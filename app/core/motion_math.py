@@ -1,0 +1,92 @@
+"""Moving scenery as pure functions of the motion clock (Paket 6 D7).
+
+The client computes the same numbers (native/Core/Scene/MotionMath.cs, vectors
+shared/test-vectors/motion.json); the server uses them for tests only. ``t`` =
+``timeutils.motion_time()`` in seconds, so every client shows the same picture
+and a frozen world stands still. Every accident (glitch, outage, collapse) is a
+hash of the prop's seed and a time slot, never a random number.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List
+
+from app.core.window_glow import hash01
+
+#: A fade takes this long, but at most half the interval.
+FADE_S = 1.0
+#: Chance per second that a glitch starts, and how long it lasts.
+GLITCH_SHARE = {"none": 0.0, "rare": 0.05, "often": 0.25}
+GLITCH_S = 0.25
+#: Glitch patterns per second (the picture tears anew this often).
+GLITCH_HZ = 20
+#: The flicker mode: an outage in this share of the seconds, its length and rest.
+OUTAGE_SHARE, OUTAGE_S, OUTAGE_GAIN = 0.2, 0.15, 0.08
+PULSE_PERIOD_S = 3.0
+#: A hologram's collapse.
+COLLAPSE_SHARE, COLLAPSE_S, COLLAPSE_GAIN = 0.08, 0.2, 0.15
+#: The offsets that keep the accidents of one seed independent of each other.
+_GLITCH, _OUTAGE, _COLLAPSE = 1, 2, 3
+
+
+def _smooth(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def _burst(seed: int, t: float, share: float, length: float) -> bool:
+    """Is an accident running? At most one per second, wholly inside it."""
+    k = math.floor(t)
+    if hash01(seed, 2 * k) >= share:
+        return False
+    start = (1 - length) * hash01(seed, 2 * k + 1)
+    return start <= t - k < start + length
+
+
+def _linear(colour: str) -> List[float]:
+    out = []
+    for i in (1, 3, 5):
+        c = int(colour[i:i + 2], 16) / 255
+        out.append(c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4)
+    return out
+
+
+def screen_state(m: Dict[str, Any], t: float) -> Dict[str, Any]:
+    """``{frame, next, mix, offset, gain, glitch, color}`` of a screen: the two
+    pictures and how far the second covers the first, the run of a scrolling
+    picture as a share of its length, the brightness, the glitch pattern (0 =
+    none) and the LINEAR colour of its light."""
+    n, interval = int(m["frames"]), float(m["interval_s"])
+    k = math.floor(t / interval)
+    frame, following = k % n, (k + 1) % n
+    mix = 0.0
+    if n > 1 and m.get("transition") == "fade":
+        fade = min(FADE_S, interval / 2)
+        mix = _smooth((t - k * interval - (interval - fade)) / fade)
+    offset = 0.0
+    if m["mode"] in ("scroll", "ticker"):
+        run = t * float(m["speed_mps"]) / float(m["run_m"])
+        offset = run - math.floor(run)
+    seed, gain = int(m["seed"]), 1.0
+    if m["mode"] == "flicker":
+        gain = 0.825 + 0.175 * math.sin(2 * math.pi * t / PULSE_PERIOD_S)
+        if _burst(seed + _OUTAGE, t, OUTAGE_SHARE, OUTAGE_S):
+            gain = OUTAGE_GAIN
+    glitch = 0
+    if _burst(seed + _GLITCH, t, GLITCH_SHARE[m.get("glitch") or "none"], GLITCH_S):
+        glitch = 1 + math.floor(t * GLITCH_HZ) % 4096
+    a, b = _linear(m["colors"][frame]), _linear(m["colors"][following])
+    return {"frame": frame, "next": following, "mix": mix, "offset": offset, "gain": gain,
+            "glitch": glitch, "color": [x + (y - x) * mix for x, y in zip(a, b)]}
+
+
+def hologram_state(m: Dict[str, Any], t: float) -> Dict[str, float]:
+    """``{yaw_deg, lift_m, gain}`` of a hologram."""
+    turn = t / float(m["period_s"])
+    turn -= math.floor(turn)
+    gain = 1.0
+    if m.get("flicker") and _burst(int(m["seed"]) + _COLLAPSE, t, COLLAPSE_SHARE, COLLAPSE_S):
+        gain = COLLAPSE_GAIN
+    return {"yaw_deg": 360 * turn if m["mode"] == "turn" else 0.0,
+            "lift_m": float(m.get("amplitude_m") or 0) * math.sin(2 * math.pi * turn) if m["mode"] == "bob" else 0.0,
+            "gain": gain}

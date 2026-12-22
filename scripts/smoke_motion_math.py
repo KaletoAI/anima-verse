@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Smoke: the arithmetic of moving scenery (Paket 6 stage 2) — pure functions, no world.
+
+Usage:
+    ./.venv/bin/python scripts/smoke_motion_math.py            # check
+    ./.venv/bin/python scripts/smoke_motion_math.py --write    # write the shared vectors again
+
+By hand:
+(a) 3 frames, 4 s each, cut: t 0 -> 0, 3.999 -> 0, 4 -> 1, 11.9 -> 2, 12 -> 0; the next one is always frame + 1.
+(b) fade 1 s before the change: t 3 -> mix 0, 3.5 -> smoothstep(.5) = .5, 3.25 -> .25^2 * 2.5 = .15625, 4 -> frame 1, mix 0.
+    Interval 1 s: the fade is half of it: t .5 -> 0, .75 -> .5.
+(c) One frame, fade: mix 0 at any time (nothing to change to).
+(d) scroll .5 m/s over 2 m: t 1 -> .25, 4 -> 0, 7 -> .75.
+(e) Light: #ff0000 -> #0000ff at mix .5 = linear (.5, 0, .5).
+(f) flicker: at t = .75 (a quarter of 3 s) 1.0, at 2.25 .65 — outside an outage; an outage is .08 and lasts .15 s.
+(g) Accidents over 20 000 s: glitch "often" starts in 25 % of the seconds (+-1.5 points), "rare" in 5 %, "none" never;
+    each stays inside its second. An outage 20 %, a collapse 8 %.
+(h) hologram turn 8 s: t 2 -> 90 deg, 8 -> 0; bob .1 m, 4 s: t 1 -> +.1, 3 -> -.1, no turning; still: nothing moves.
+(i) Long uptime: at t = 1e7 + 5 s the 4 s screen is at k = floor(2500001.25), frame 2500001 mod 3 = 2.
+    (2500001 = 3 * 833333 + 2)
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from app.core.motion_math import hologram_state, screen_state  # noqa: E402
+
+VECTORS = ROOT / "shared" / "test-vectors" / "motion.json"
+failures = []
+
+
+def check(label, cond, detail=None):
+    print(("  ok   " if cond else "  FAIL ") + label + ("" if cond or detail is None else f"   -> {detail!r}"))
+    if not cond:
+        failures.append(label)
+
+
+def near(a, b, eps=1e-9):
+    return abs(a - b) <= eps
+
+
+def screen(**over):
+    return {"kind": "screen", "frames": 3, "mode": "slideshow", "interval_s": 4, "transition": "cut", "speed_mps": 0.5,
+            "run_m": 2, "glitch": "none", "colors": ["#ff0000", "#0000ff", "#00ff00"], "seed": 11, **over}
+
+
+def holo(**over):
+    return {"kind": "hologram", "mode": "turn", "period_s": 8, "amplitude_m": 0.1, "flicker": False, "seed": 5, **over}
+
+
+CUT, FADE = screen(), screen(transition="fade")
+for t, frame in ((0, 0), (3.999, 0), (4, 1), (11.9, 2), (12, 0), (1e7 + 5, 2)):
+    s = screen_state(CUT, t)
+    check(f"(a/i) t {t:g}: frame {frame}", (s["frame"], s["next"], s["mix"]) == (frame, (frame + 1) % 3, 0), s)
+for t, mix in ((3, 0), (3.25, .15625), (3.5, .5), (4, 0)):
+    check(f"(b) t {t:g}: mix {mix}", near(screen_state(FADE, t)["mix"], mix), screen_state(FADE, t))
+SHORT = screen(transition="fade", interval_s=1)
+check("(b) a 1 s interval fades over its second half",
+      near(screen_state(SHORT, .5)["mix"], 0) and near(screen_state(SHORT, .75)["mix"], .5))
+ONE = screen(frames=1, transition="fade", colors=["#ff0000"])
+check("(c) one frame never blends", all(screen_state(ONE, t / 7)["mix"] == 0 for t in range(100)))
+SCROLL = screen(mode="scroll")
+for t, off in ((1, .25), (4, 0), (7, .75)):
+    check(f"(d) t {t}: offset {off}", near(screen_state(SCROLL, t)["offset"], off))
+check("(e) the light blends linearly",
+      all(near(a, b) for a, b in zip(screen_state(FADE, 3.5)["color"], (.5, 0, .5))), screen_state(FADE, 3.5))
+
+FLICK = screen(mode="flicker")
+grid = [i / 100 for i in range(2_000_00)]
+gains = [screen_state(FLICK, t)["gain"] for t in grid]
+pulse = [0.825 + 0.175 * math.sin(2 * math.pi * t / 3) for t in grid]
+check("(f) pulse or outage, nothing else", all(near(g, p) or near(g, .08) for g, p in zip(gains, pulse)))
+check("(f) the pulse runs .65 … 1", near(pulse[75], 1) and near(pulse[225], .65))
+
+
+def starts(state, active, seconds=20000, per=20):
+    """Share of the seconds with an accident, sampled every 0.05 s."""
+    return sum(any(active(state(s + i / per)) for i in range(per)) for s in range(seconds)) / seconds
+
+
+for level, share in (("often", .25), ("rare", .05), ("none", 0)):
+    got = starts(lambda t, m=screen(glitch=level): screen_state(m, t), lambda s: s["glitch"] > 0)
+    check(f"(g) glitch {level}: {share:.0%} of the seconds", abs(got - share) <= .015 and (share or got == 0), got)
+got = starts(lambda t: screen_state(FLICK, t), lambda s: near(s["gain"], .08))
+check("(g) outage 20 %", abs(got - .2) <= .015, got)
+COLLAPSE = holo(flicker=True)
+got = starts(lambda t: hologram_state(COLLAPSE, t), lambda s: near(s["gain"], .15))
+check("(g) collapse 8 %", abs(got - .08) <= .015, got)
+
+check("(h) turn", near(hologram_state(holo(), 2)["yaw_deg"], 90) and near(hologram_state(holo(), 8)["yaw_deg"], 0))
+BOB = holo(mode="bob", period_s=4)
+check("(h) bob", near(hologram_state(BOB, 1)["lift_m"], .1) and near(hologram_state(BOB, 3)["lift_m"], -.1)
+      and hologram_state(BOB, 1)["yaw_deg"] == 0)
+check("(h) still", hologram_state(holo(mode="still"), 3) == {"yaw_deg": 0, "lift_m": 0, "gain": 1})
+
+times = [0, .75, 1.3, 2.25, 3.25, 3.5, 4, 11.9, 57.37, 1234.56, 86400.2, 1e7 + 5] + [i * .37 for i in range(1, 60)]
+fixtures = {"CUT": CUT, "FADE": FADE, "SHORT": SHORT, "ONE": ONE, "SCROLL": SCROLL, "FLICKER": FLICK,
+            "TICKER_GLITCH": screen(mode="ticker", glitch="often"), "RARE": screen(glitch="rare", seed=99),
+            "TURN": holo(), "BOB": BOB, "STILL": holo(mode="still"), "COLLAPSE": COLLAPSE}
+cases = []
+for i, (name, m) in enumerate(fixtures.items(), 1):
+    fn, state = ("screen", screen_state) if m["kind"] == "screen" else ("hologram", hologram_state)
+    cases += [{"label": f"[{i}] {name} t {t!r}", "fn": fn, "args": [{"$fixture": name}, t], "expect": state(m, t)} for t in times]
+doc = {"format": "anima-test-vectors/1", "source": "scripts/smoke_motion_math.py",
+       "comment": "Paket 6. Written by the smoke (--write) after its hand numbers passed; the drift guard between motion_math.py and MotionMath.cs.",
+       "fixtures": fixtures, "cases": cases}
+if "--write" in sys.argv and not failures:
+    VECTORS.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
+stored = json.loads(VECTORS.read_text(encoding="utf-8")) if VECTORS.exists() else {}
+check("shared/test-vectors/motion.json holds these numbers", stored == json.loads(json.dumps(doc)))
+
+print(f"\n{'FAILED: ' + ', '.join(failures) if failures else 'all ok'}")
+sys.exit(1 if failures else 0)

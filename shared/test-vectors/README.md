@@ -29,7 +29,8 @@ implementations: when both pass the same file, they compute the same numbers.
   of the native port (`collision_core.json`, `hair_chains.json`, see the last section) are generated from the
   TypeScript by `scripts/export_hair_vectors.mjs`, which first asserts the source smokes' hand numbers; the
   channel files (`channel_rules.json`, `channel_frame.json`, section "Channel guidance") are generated the same
-  way by `scripts/export_channel_vectors.mjs`, which asserts the hand numbers of its own docstring.
+  way by `scripts/export_channel_vectors.mjs`, which asserts the hand numbers of its own docstring; `motion.json`
+  (moving scenery) is written by `scripts/smoke_motion_math.py --write` after its hand numbers passed.
 - No C# geometry code without a green vector from this directory.
 
 ## Format `anima-test-vectors/1`
