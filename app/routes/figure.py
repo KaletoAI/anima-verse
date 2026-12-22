@@ -134,6 +134,10 @@ body actions):
 * ``POST /characters/{c}/base-body/shape/presets {name, phenotypes, details, skin}`` — save the values as an own template
   of the installation (``body_presets``; the same name replaces it); ``DELETE …/presets/{id}`` removes one (404 gone).
   Both answer ``{own_presets}``; neither touches the character.
+* ``POST /characters/{c}/base-body/shape/from-picture`` — the picture body as slider values
+  (``body_from_picture.start``): local, about a minute, saves nothing. 202 ``{id, running, error, result}``, ``GET`` on the
+  same path is its state; ``result`` = ``{phenotypes, details, skin, accuracy}``. 400 under 18, 404 without a picture
+  body, 409 while one runs.
 * ``GET  /characters/{c}/base-body/shape/faces`` — the triangles of that surface: raw little-endian uint16.
 * ``POST /characters/{c}/base-body/mesh-repair`` — the Base body tab's "Repair again" (Ruling A34,
   ``base_mesh_repair.start_repair``): the stored base model's mesh repair with the saved settings, then its
@@ -873,6 +877,27 @@ def delete_body_preset(character_name: str, preset_id: str,
     if not body_presets.delete_preset(preset_id):
         raise HTTPException(status_code=404, detail="This template does not exist any more")
     return {"own_presets": body_presets.list_presets()}
+
+
+@router.post("/{character_name}/base-body/shape/from-picture", status_code=202)
+def start_body_from_picture(character_name: str, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    from app.core import body_from_picture
+    _require_character(character_name)
+    try:
+        return body_from_picture.start(character_name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@router.get("/{character_name}/base-body/shape/from-picture")
+def body_from_picture_state(character_name: str, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    from app.core import body_from_picture
+    _require_character(character_name)
+    return body_from_picture.state(character_name)
 
 
 @router.post("/{character_name}/base-body/shape/preview")

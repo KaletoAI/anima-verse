@@ -154,7 +154,7 @@ def template_id(profile: Dict[str, Any]) -> str:
 def info(profile: Dict[str, Any]) -> Dict[str, Any]:
     """What the tab needs: the choice, the values, the catalogue of sliders, the height and a refusal."""
     return {"source": SLIDERS if uses_sliders(profile) else PICTURE, "saved": "phenotypes" in stored(profile),
-            **values(profile), "start": start_values(profile), "height_cm": height_cm(profile),
+            **values(profile), "start": {**start_values(profile), "skin": skin_mod.clean(None)}, "height_cm": height_cm(profile),
             "height_known": bool((profile or {}).get("height")),
             "refused": refusal(profile), "skin": skin(profile), "skin_catalog": skin_mod.catalog(),
             "own_presets": body_presets.list_presets(),

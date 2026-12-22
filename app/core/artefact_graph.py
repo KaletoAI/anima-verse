@@ -987,7 +987,7 @@ def analyse(character_name: str, *, roots: Optional[Roots] = None, explicit: boo
     with body_shape.forced(body_shape.PICTURE):
         _judge(character_name, nodes, roots, deadline)
     if roots.sliders is not None:
-        first = [(node.reachable, node.reason, node.parents) for node in nodes]
+        first = [(node.reachable, node.reason, dict(node.parents)) for node in nodes]
         with body_shape.forced(body_shape.SLIDERS):
             _judge(character_name, nodes, roots.sliders, deadline)
         for node, (reachable, reason, parents) in zip(nodes, first):
@@ -1348,7 +1348,9 @@ def texture_verdicts(character_name: str) -> Dict[str, Node]:
 
     def not_enumerated() -> Set[str]:
         raise ValueError("not enumerated for display")
-    roots.reachable = not_enumerated
+    for way in (roots, roots.sliders):
+        if way is not None:
+            way.reachable = not_enumerated
     analysis = analyse(character_name, roots=roots, explicit=True, deadline=time.monotonic() + HOOK_BUDGET_S)
     return {n.key[len(TEXTURE_KEY_PREFIX):]: n for n in analysis.nodes if n.kind == "texture"}
 

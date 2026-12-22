@@ -79,6 +79,27 @@ def tone_colour(tone: float, warmth: float = 0.5) -> Tuple[float, float, float]:
     return r, g, b
 
 
+def nearest(picture: Any) -> Dict[str, float]:
+    """``{tone, warmth}`` nearest to the skin in an RGBA picture of a body: the median of its skin-coloured pixels
+    (red over green over blue, neither grey nor garish), {} with fewer than 2 % of them."""
+    pixels = np.asarray(picture, dtype=np.float64).reshape(-1, 4)
+    pixels = pixels[pixels[:, 3] > 200, :3] / 255.0
+    if not len(pixels):
+        return {}
+    r, g, b = pixels.T
+    spread = (r - b) / np.maximum(r, 1e-6)
+    skin = pixels[(r > g) & (g > b) & (spread > 0.12) & (spread < 0.70)]
+    if len(skin) < 0.02 * len(pixels):
+        return {}
+    colour = np.median(skin, axis=0)
+    grid = [(t / 50.0, w / 10.0) for t in range(51) for w in range(11)]
+    # the hue decides the warmth, so differences between the channels count more than the brightness
+    colours = np.array([tone_colour(t, w) for t, w in grid]) - colour
+    even = colours.mean(axis=1, keepdims=True)
+    tone, warmth = grid[int(np.argmin((even ** 2)[:, 0] + 2.0 * ((colours - even) ** 2).sum(axis=1)))]
+    return {"tone": round(tone, 2), "warmth": round(warmth, 2)}
+
+
 def _raster(uv: np.ndarray, size: int) -> Tuple[np.ndarray, np.ndarray]:
     """``(triangle, barycentrics)`` of every texel centre; triangle -1 outside the atlas. ``uv`` (T, 3, 2), v up."""
     tri = np.full((size, size), -1, dtype=np.int32)

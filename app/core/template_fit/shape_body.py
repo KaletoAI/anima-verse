@@ -316,7 +316,9 @@ def own_shapes(v: np.ndarray, masks: Mapping[str, np.ndarray], details: Mapping[
             if up:
                 move[:, 2] += LIFT_M * up * _smooth(w / 0.8)
             if gap:   # nothing crosses the middle: the shift grows from 0 there over twice its own length and more
-                move[:, 0] += side * GAP_M * gap * _smooth(w / 0.5) * _smooth(np.abs(x[:, 0]) / 0.04)
+                move[:, 0] += side * GAP_M * gap * _smooth(w / 0.5)
+            # the middle belongs to both sides and stays in the middle
+            move[:, 0] *= _smooth(np.abs(x[:, 0]) / 0.04)
             v[at] = x + move
     return v
 

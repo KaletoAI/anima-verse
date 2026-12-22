@@ -47,6 +47,10 @@ Expected, by hand from the spec:
     move 10 to 60 mm. Nothing below 0.6 m or above 1.42 m moves on a 1.68 m woman. The built body lifts by the same 30 mm.
 [12] Own templates: name trimmed and folded, the same name replaces, bad values refused, a broken file is never
     overwritten, delete answers False the second time.
+[13] The way back (``shape_solve``): a slider body of known values is found again within 1.5 mm (median) and 5 mm in the limb
+    lengths, gender and age as given, heavier than average like the body (0.52 or more; several sliders make a body
+    heavier, so the single value is not expected back). The nearest skin of a flat picture of tone 0.1 / 0.5 / 0.9 is that tone (0.06); a
+    blue picture has none.
 [9] Routes: PUT shape 200 (the skin alone keeps the sliders) / 400 (bad age) ; preview = 12 bytes per vertex; faces = 6 bytes per triangle.
 """
 import itertools
@@ -148,6 +152,8 @@ def main() -> int:
             mean, other = float(d[left, axis].mean()), float(d[right, axis].mean())
             mirrored = abs(mean - (-other if axis == 0 else other)) < 0.002
             ok = mean * np.sign(least) >= abs(least) and mirrored
+        middle = np.abs(zero[:, 0]) < 1e-5
+        ok = ok and np.abs(moved[middle, 0]).max() < 1e-5   # the middle stays in the middle
         check(f"[11] {key} {value:+.0f} moves its part alone and both sides alike",
               ok and size[(zero[:, 1] < 0.6) | (zero[:, 1] > 1.42)].max() < 1e-4
               and sb._crossings(preview.tris.astype(np.int64), moved) <= crossed + 60, f"{size.max():.3f}")
@@ -172,6 +178,19 @@ def main() -> int:
     store.write_text(kept)
     check("[12] delete", body_presets.delete_preset(first["id"]) and not body_presets.delete_preset(first["id"])
           and body_presets.list_presets() == [])
+    # [13] back to the sliders
+    from app.core.template_fit import shape_solve, skin as skin_mod
+    asked = {"measure-lowerleg-height-incr": 0.6, "measure-shoulder-dist-incr": 0.5, "nose-scale-depth-incr": 0.6}
+    known_body = sb.shape_body(1.74, {"gender": 1.0, "age": 0.72, "weight": 0.75}, asked)
+    solved = shape_solve.solve_sliders(known_body.vertices_rest, 1.74, 1.0, 0.72)
+    check("[13] a known slider body is found again", solved["accuracy"]["surface_p50_mm"] <= 1.5
+          and solved["accuracy"]["lengths_max_mm"] <= 5.0 and solved["phenotypes"]["weight"] > 0.52
+          and solved["phenotypes"]["gender"] == 1.0 and solved["phenotypes"]["age"] == 0.72, str(solved))
+    from PIL import Image as _Image
+    seen = [skin_mod.nearest(_Image.new("RGBA", (40, 40), tuple(int(round(255 * c)) for c in skin_mod.tone_colour(t, w)) + (255,)))
+            for t, w in ((0.1, 0.3), (0.5, 0.5), (0.9, 0.8))]
+    check("[13] the skin of a picture", all(abs(s["tone"] - t) <= 0.06 for s, t in zip(seen, (0.1, 0.5, 0.9)))
+          and skin_mod.nearest(_Image.new("RGBA", (40, 40), (90, 90, 200, 255))) == {}, str(seen))
     # [5]
     values = {"gender": 0.0, "age": 0.8, "weight": 0.9, "muscle": 0.4}
     fit = sb.shape_body(1.81, values, {"measure-shoulder-dist-incr": 0.6})

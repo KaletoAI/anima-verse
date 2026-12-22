@@ -9,14 +9,15 @@
  *   skin tone.
  * - `TemplateRow`: shipped starting points and own templates, shared by all characters.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiDelete, apiPost } from '../../lib/api'
+import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { SubTabs } from './StepRows'
 import { sameValues, shownValue, skinColour, valueOf, withValue } from './bodyShapeModel'
-import type { BodyShapeInfo, OwnPreset, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
+import type { BodyShapeInfo, OwnPreset, PictureRun, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
 
 /** What a slider body cannot do yet. */
 const LIMITS = 'A hairstyle of the type “In the body” is not shown on a body from sliders — pick HairDeck, HAAR or SAFE-Hair for it.'
@@ -74,7 +75,9 @@ export function BodyShapePanel({ character, shape, draft, disabled, onDraft, onS
           onClick={onSave}>{t('Save for this character')}</button>
         <span className="ga-hint">{changed ? t('Not saved yet') : t('Saved — Run all builds the body when it is due')}</span>
       </div>
-      <TemplateRow character={character} shape={shape} draft={draft} disabled={disabled} onDraft={onDraft} />
+      <TemplateRow character={character} shape={shape} draft={draft} disabled={disabled} onDraft={onDraft}>
+        <FromPicture character={character} disabled={disabled} onDraft={onDraft} />
+      </TemplateRow>
       <SubTabs tabs={[...shape.groups.map((g) => ({ id: g.id, label: t(g.label) })), { id: SKIN_GROUP, label: t('Skin') }]} value={group} onChange={setGroup} />
       {group === SKIN_GROUP ? <SkinControls shape={shape} skin={draft.skin} disabled={disabled}
         onSkin={(skin) => onDraft({ ...draft, skin })} /> : null}
@@ -144,12 +147,13 @@ const values = ({ phenotypes, details, skin }: ShapeValues): ShapeValues => ({ p
 
 /** The templates: pick one (it fills the draft), save the shown values as an own one, delete an own one. They are
  *  shared by all characters; the character itself changes only with "Save for this character". */
-function TemplateRow({ character, shape, draft, disabled, onDraft }: {
+function TemplateRow({ character, shape, draft, disabled, onDraft, children }: {
   character: string
   shape: BodyShapeInfo
   draft: ShapeValues
   disabled: boolean
   onDraft: (values: ShapeValues) => void
+  children?: ReactNode
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
@@ -213,10 +217,60 @@ function TemplateRow({ character, shape, draft, disabled, onDraft }: {
         <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={() => setDeleting(true)}>
           {t('Delete template')}</button>
       ) : null}
+      {children}
       <ConfirmDialog open={deleting && !!ownPicked} title={t('Delete template')} message={t('“{name}” is removed for every character. Characters built from it keep their body.').replace('{name}', ownPicked?.name ?? '')}
         confirmLabel={t('Delete')} danger onClose={() => setDeleting(false)}
         onConfirm={() => { if (ownPicked) void run(() => apiDelete(`${path}/${encodeURIComponent(ownPicked.id)}`), t('Template deleted')) }} />
     </div>
+  )
+}
+
+/** The picture body as slider values (`body_from_picture.py`, about a minute on the server): they land in the draft. A run
+ *  that goes when the tab opens is picked up again. */
+function FromPicture({ character, disabled, onDraft }: {
+  character: string
+  disabled: boolean
+  onDraft: (values: ShapeValues) => void
+}) {
+  const { t } = useI18n()
+  const { toast } = useToast()
+  const [running, setRunning] = useState(false)
+  const path = `/characters/${encodeURIComponent(character)}/base-body/shape/from-picture`
+  const latest = useRef({ onDraft, toast, t })
+  useEffect(() => { latest.current = { onDraft, toast, t } })
+  useEffect(() => {
+    let alive = true
+    void apiGet<PictureRun>(path).then((run) => { if (alive && run.running) setRunning(true) }, () => undefined)
+    return () => { alive = false }
+  }, [path])
+  useEffect(() => {
+    if (!running) return
+    let alive = true
+    let timer = 0
+    const poll = async () => {
+      let run: PictureRun | null = null
+      try { run = await apiGet<PictureRun>(path) } catch { /* the next poll asks again */ }
+      if (!alive) return
+      if (!run || run.running) { timer = window.setTimeout(() => { void poll() }, 2000); return }
+      const { onDraft: put, toast: say, t: tr } = latest.current
+      setRunning(false)
+      if (run.result) {
+        put(values(run.result))
+        say(tr('Sliders set from the picture body — typical difference {mm} mm. Save to keep them.')
+          .replace('{mm}', String(run.result.accuracy.surface_p50_mm)), 'success')
+      } else say(tr('Error') + ': ' + (run.error || tr('The run was interrupted')), 'error')
+    }
+    timer = window.setTimeout(() => { void poll() }, 1500)
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [running, path])
+  const start = async () => {
+    try { await apiPost(path, {}); setRunning(true) }
+    catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') }
+  }
+  return (
+    <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || running} onClick={() => { void start() }}
+      title={t('Sets the sliders and the skin tone to come near the body from the picture. Takes about a minute on this server, no hub job; nothing is saved.')}>
+      {running ? t('Converting…') : t('Take from the picture')}</button>
   )
 }
 
