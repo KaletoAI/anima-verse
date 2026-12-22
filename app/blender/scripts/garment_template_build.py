@@ -3334,6 +3334,26 @@ def blend_groups(arm, groups):
     return out
 
 
+def shape_samples(arm, name, segments, frame, anchors, poses, targets, mirror=False, side=None):
+    """The driver samples of one pose-shape group on THIS armature: per pose ``{pose, target, dirs}`` (``driver_features`` of
+    the posed armature), an anchor or a dropped shape without a target, a leg pose that is not its own mirror image also
+    mirrored. Used by the drape and by a garment transfer (the directions belong to the body's rest bones, so a
+    transferred shape takes the target's)."""
+    samples = []
+    for pose in [*anchors, *poses]:
+        gd.set_pose(arm, pose)
+        f = driver_features(arm, segments, frame)
+        target = (pose if name == "legs" else f"{pose}_{side}") if pose in poses else None
+        if target not in targets:
+            target = None              # an anchor, or a shape that was dropped
+        samples.append({"pose": pose, "target": target, "dirs": f})
+        if mirror:
+            mf = mirror_features(f)
+            if max(abs(a - b) for u, v in zip(f, mf) for a, b in zip(u, v)) > 1e-3:
+                samples.append({"pose": pose + "_mirror", "target": target, "dirs": mf})
+    return samples
+
+
 def apply_shapes(obj, arm):
     """Set a lower layer's shape-key values for the armature's current pose (its own payload, Ruling A142)."""
     payload = obj.get("pose_shapes_json")
@@ -4128,16 +4148,17 @@ def _sphere_zone(obj, edges, co1, spheres, *, thickness):
 
 #: Layout of ``transfer_src.npz`` (``app.core.garment_transfer_bundle.SRC_VERSION``): the builder's part of a garment
 #: transfer's source bundle (plan 2026-12-20-garment-transfer.md, stage 1).
-TRANSFER_SRC_VERSION = 1
+TRANSFER_SRC_VERSION = 2
 #: ``measure_only``: a rim point (glTF axes, ``rim`` input) marks every garment vertex this close to it.
 RIM_MATCH_M = 1e-4
 
 
-def write_transfer_src(path, obj, n_single, layers, edges, rim):
+def write_transfer_src(path, obj, n_single, layers, edges, rim, hem=(), up=()):
     """Stage 1 of the garment transfer — extra output, read by nothing in this script: the exported garment's welded
     rest positions (the mesh's own vertices, every shape key at 0: its basis, in world space turned to glTF axes,
     ``to_gltf``), its faces fanned into triangles, the Solidify columns (``n_single`` when the Solidify made exactly two
-    layers, else -1), the edges and the single layer's open border (``rim``)."""
+    layers, else -1), the edges, the single layer's open border (``rim``) and its hem with each hem vertex's upward
+    neighbour (``hem`` / ``hem_up``, ``hem_sets``; empty for a piece without a skirt)."""
     me = obj.data
     co = np.empty(len(me.vertices) * 3, np.float64)
     me.vertices.foreach_get("co", co)
@@ -4150,7 +4171,17 @@ def write_transfer_src(path, obj, n_single, layers, edges, rim):
         tris += [(vs[0], vs[k], vs[k + 1]) for k in range(1, len(vs) - 1)]
     np.savez(str(path), version=np.array(TRANSFER_SRC_VERSION), garment_V=co, faces=np.asarray(tris, np.int64),
              n_single=np.array(int(n_single) if layers == 2 else -1), edges=np.asarray(edges, np.int64),
-             rim=np.asarray(rim, np.int64))
+             rim=np.asarray(rim, np.int64), hem=np.asarray(hem, np.int64), hem_up=np.asarray(up, np.int64))
+
+
+def _nearest_rows(co, points):
+    """The vertex of ``co`` (Blender world) nearest to each of ``points`` (glTF axes)."""
+    from mathutils.kdtree import KDTree
+    kd = KDTree(max(1, len(co)))
+    for i, c in enumerate(co):
+        kd.insert(Vector(c), i)
+    kd.balance()
+    return np.array([kd.find(Vector((p[0], -p[2], p[1])))[1] for p in np.asarray(points, np.float64)], int)
 
 
 def measure_only(a):
@@ -4158,8 +4189,11 @@ def measure_only(a):
     ``gd.measure_pose`` as after a drape (poke share per pose), so a transferred piece is judged by the same measure.
     Inputs: ``body`` = ONE GLB with the plain rigged body and the garment as a node ``garment_*`` skinned to its
     armature (a ``glb_mesh.graft`` of the piece onto the body), optional ``rim`` = an .npz with ``rim`` (k, 3): the
-    single layer's open border in glTF axes (skin near it is not judged; without it nothing is left out). Params:
-    ``measure_only``, ``poses`` (default rest), ``design_pose``. The body's outer shells are found as in a drape (its rest
+    single layer's open border in glTF axes (skin near it is not judged; without it nothing is left out) and, for a
+    skirt, ``hem`` / ``hem_up`` (k, 3) for the hem numbers. Params: ``measure_only``, ``poses`` (default rest),
+    ``design_pose``, ``shape_groups`` (the drape's own; the garment then carries its pose shapes as morph targets): the
+    driver samples are read off THIS armature (``shape_samples``; returned as ``pose_shapes``, the record's payload) and
+    every pose is measured with the shapes a client would blend. The body's outer shells are found as in a drape (its rest
     collider), so hair lying on the skin is no skin here either. No output file."""
     t_all = time.time()
     inp, prm = a["inputs"], a["params"]
@@ -4187,16 +4221,39 @@ def measure_only(a):
         for p in rp:
             hit.update(j for _c, j, _d in kd.find_range(Vector(p), RIM_MATCH_M))
         rim = np.array(sorted(hit), int)
+    keys = garment.data.shape_keys.key_blocks if garment.data.shape_keys else {}
+    targets = [k.name for k in list(keys)[1:]]
+    out_groups = []
+    for g in prm.get("shape_groups") or []:
+        side = g.get("side")
+        own = [t for t in (p if g["name"] == "legs" else f"{p}_{side}" for p in g["poses"]) if t in targets]
+        samples = shape_samples(arm, g["name"], g["segments"], g["frame"], g["anchors"], g["poses"], own,
+                                mirror=bool(g.get("mirror")), side=side)
+        out_groups.append({"name": g["name"], "frame": g["frame"], "segments": [list(x) for x in g["segments"]],
+                           "sigma": g["sigma"], "targets": own, "samples": samples})
+    hem = up = np.zeros(0, int)
+    if inp.get("rim"):
+        with np.load(str(inp["rim"])) as z:
+            hem, up = (_nearest_rows(co, z[k]) if k in z.files else np.zeros(0, int) for k in ("hem", "hem_up"))
     measured = {}
     poses = list(prm.get("poses") or ["rest"])
     for pose in poses:
+        gd.progress(stage="measure", pose=pose, index=poses.index(pose) + 1, count=len(poses))
         gd.set_pose(arm, pose)
+        inf = blend_groups(arm, out_groups) if targets else {}
+        for name in targets:
+            keys[name].value = float(inf.get(name, 0.0))
         measured[pose] = gd.measure_pose(arm, body, garment, pose, rest_len, edges, rim)
+        measured[pose].update(hem_metrics(garment, body, hem, up))
+        measured[pose]["shapes"] = {k: round(v, 4) for k, v in inf.items()}
+    for name in targets:
+        keys[name].value = 0.0
     gd.set_pose(arm, "rest")
     data = {"measure_only": {"verts": len(garment.data.vertices), "rim_points": int(rim_points),
                              "rim_verts": int(len(rim)), "outer_body_verts": {k: int(v.sum())
                                                                                for k, v in gd.OUTER_BODY.items()}},
             "gate_pose": str(prm.get("design_pose") or "rest"), "draped": measured,
+            "pose_shapes": {"version": 2, "targets": targets, "groups": out_groups} if targets else None,
             "script_wall_s": round(time.time() - t_all, 2)}
     return gd._plain(data), {}
 
@@ -4749,18 +4806,8 @@ def run(a):
                 targets.append(name)
     out_groups = []
     for g in groups:
-        samples = []
-        for pose in [*g["anchors"], *g["poses"]]:
-            gd.set_pose(arm, pose)
-            f = driver_features(arm, g["segments"], g["frame"])
-            target = (pose if g["name"] == "legs" else f"{pose}_{g['side']}") if pose in g["poses"] else None
-            if target not in g["targets"]:
-                target = None              # an anchor, or a shape that was dropped
-            samples.append({"pose": pose, "target": target, "dirs": f})
-            if g.get("mirror"):
-                mf = mirror_features(f)
-                if max(abs(a - b) for u, v in zip(f, mf) for a, b in zip(u, v)) > 1e-3:
-                    samples.append({"pose": pose + "_mirror", "target": target, "dirs": mf})
+        samples = shape_samples(arm, g["name"], g["segments"], g["frame"], g["anchors"], g["poses"], g["targets"],
+                                mirror=bool(g.get("mirror")), side=g.get("side"))
         out_groups.append({"name": g["name"], "frame": g["frame"], "segments": [list(x) for x in g["segments"]],
                            "sigma": g["sigma"], "targets": list(g["targets"]), "samples": samples})
     gd.set_pose(arm, "rest")
@@ -4839,7 +4886,7 @@ def run(a):
         outputs["islands"] = str(out / "islands.json")
     try:
         # garment transfer, stage 1: the source bundle's builder part (extra output; never a reason to fail)
-        write_transfer_src(out / "transfer_src.npz", obj, n_single, layers, edges2, rim_single)
+        write_transfer_src(out / "transfer_src.npz", obj, n_single, layers, edges2, rim_single, hem, up)
         outputs["transfer_src"] = str(out / "transfer_src.npz")
     except Exception as exc:  # noqa: BLE001
         print(f"transfer_src not written: {type(exc).__name__}: {exc}", flush=True)

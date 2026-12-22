@@ -5,9 +5,9 @@ template body: the GLB readers are replaced by fixed arrays (``glb_mesh.garment_
 Usage:
     ./.venv/bin/python scripts/smoke_garment_transfer_bundle.py
 
-Fixture (glTF space, metres). Builder file (``transfer_src.npz`` layout, version 1): rows B0 (0, 1, 0.05),
+Fixture (glTF space, metres). Builder file (``transfer_src.npz`` layout, version 2): rows B0 (0, 1, 0.05),
 B1 (0.1, 1, 0.05), B2 (0, 1.1, 0.05), B3 (0.1, 1.1, 0.05), B4 (5, 5, 5) (a row no GLB vertex lies on), faces (0,1,2),
-(1,3,2), n_single 0, edges and rim given. Drape GLB: 5 vertices P = B0 + (4e-5, 0, 0), B1, B2, B3, B1 (a UV seam copy
+(1,3,2), n_single 0, edges, rim (0, 1), hem (0, 1) and hem_up (2, 3) given. Drape GLB: 5 vertices P = B0 + (4e-5, 0, 0), B1, B2, B3, B1 (a UV seam copy
 of B1), faces (0,1,2), (4,3,2). Body: template vertices T0 (0, 1, 0), T1 (0.1, 1, 0), T2 NaN (the body lacks it),
 T3 (0, 1.1, 0), with ``tpl_to_glb`` (0, 1, -1, 2); its skin: GLB vertices 0..2 with joints (0,1,0,0) / (1,0,0,0) /
 (2,0,0,0) and weights (.75,.25,0,0) / (1,0,0,0) / (1,0,0,0), joints Hips, Spine, Chest (parents "", Hips, Spine).
@@ -19,18 +19,21 @@ T3 (0, 1.1, 0), with ``tpl_to_glb`` (0, 1, -1, 2); its skin: GLB vertices 0..2 w
     of (0.05, 0.05, 0.05, 0.05, 8.06) is 0.05 m -> 50 mm (limit 100 mm).
     Skin per template vertex: T0 = GLB 0, T1 = GLB 1, T2 an all-zero row, T3 = GLB 2; names (Hips, Spine, Chest),
     parents ("", Hips, Spine).
-[2] A builder file of version 2 -> set aside (K4): the bundle is read back from the GLB, source "glb", n_single -1, the
+[2] A builder file of version 1 -> set aside (K4): the bundle is read back from the GLB, source "glb", n_single -1, the
     note names the version. Welding the GLB: P4 == P1 -> 4 rows (in the weld's own order), garment_V[inv] == P, inv[4] == inv[1],
     the 2 faces on rows, 5 edges, no rim.
 [3] A builder file 1 mm off every GLB vertex -> "does not match" (1 mm > 0.1 mm), read back from the GLB likewise.
 [4] The same body moved 1 m away (median 1 m > 100 mm) -> ValueError "not one space".
 [5] No template ids in the sidecar -> None; a body without template vertices (body_vertices None) -> None.
 [6] write / load: stored as float32 / int32 (the npz's own dtypes), read back as float64 / int64 equal to the
-    float32-rounded values; strings as they are; the file mode is 0o666 & ~umask; a bundle of version 2 is refused
+    float32-rounded values; strings as they are; the file mode is 0o666 & ~umask; a bundle of version 1 is refused
     by load (ValueError).
-[7] write_for_drape: kind "shoes" -> None, and an older bundle under the target name is gone; kind "top" -> written,
+[7] write_for_drape: kinds "shoes" and "top" (no source, ``SOURCE_KINDS``) -> None, and an older bundle under the target name is
+    gone; kind "skirt" -> written,
     rows 5 (B4 included), source "blender", glb_sha256 / body_glb_sha256 = the SHA-256 of the two files; bundle_skin of the loaded
     bundle = body_skin of the body (weights to float32 rounding).
+[8] row_positions of [1]'s bundle at the GLB positions + (0, 0, 1): hem = rows 0, 1 = P0, P1 moved, hem_up = rows 2, 3 = P2,
+    P3 moved. A bundle read back from the GLB ([2]) marks no hem.
 """
 import hashlib
 import shutil
@@ -60,9 +63,9 @@ P = B[[0, 1, 2, 3, 1]].copy()
 P[0, 0] += 4e-5
 P32 = P.astype(np.float32).astype(np.float64)       # what the GLB holds
 GF = np.array([[0, 1, 2], [4, 3, 2]], np.int64)
-SRC = {"version": np.array(1), "garment_V": B, "faces": np.array([[0, 1, 2], [1, 3, 2]], np.int64),
+SRC = {"version": np.array(2), "garment_V": B, "faces": np.array([[0, 1, 2], [1, 3, 2]], np.int64),
        "n_single": np.array(0), "edges": np.array([[0, 1], [1, 2], [0, 2], [1, 3], [2, 3]], np.int64),
-       "rim": np.array([0, 1], np.int64)}
+       "rim": np.array([0, 1], np.int64), "hem": np.array([0, 1], np.int64), "hem_up": np.array([2, 3], np.int64)}
 VT = np.array([[0, 1, 0], [0.1, 1, 0], [np.nan] * 3, [0, 1.1, 0]], float)
 T2G = np.array([0, 1, -1, 2], np.int64)
 STATE = {"VT": VT}
@@ -97,13 +100,18 @@ try:
           and b1["body_joint_names"].tolist() == ["Hips", "Spine", "Chest"]
           and b1["body_joint_parents"].tolist() == ["", "Hips", "Spine"], (b1["body_skin_joints"], b1["body_skin_weights"]))
 
-    b2 = gb.build(b"drape", b"body", META, {**SRC, "version": np.array(2)})
-    check(f"[2] builder version 2 set aside: source {str(b2['source'])}, note {str(b2['source_note'])!r}, rows "
+    b2 = gb.build(b"drape", b"body", META, {**SRC, "version": np.array(1)})
+    check(f"[2] builder version 1 set aside: source {str(b2['source'])}, note {str(b2['source_note'])!r}, rows "
           f"{len(b2['garment_V'])}, inv {b2['inv'].tolist()}, edges {len(b2['edges'])}",
           str(b2["source"]) == "glb" and "version" in str(b2["source_note"]) and len(b2["garment_V"]) == 4
           and np.array_equal(b2["garment_V"][b2["inv"]], P32) and b2["inv"][4] == b2["inv"][1]
           and len(set(b2["inv"].tolist())) == 4 and len(b2["edges"]) == 5 and int(b2["n_single"]) == -1
           and len(b2["rim"]) == 0, b2)
+    up8 = P32 + [0, 0, 1.0]
+    check("[8] hem / hem_up rows at the moved positions; none in a bundle read from the GLB",
+          np.array_equal(gb.row_positions(b1, up8, "hem"), up8[[0, 1]])
+          and np.array_equal(gb.row_positions(b1, up8, "hem_up"), up8[[2, 3]]) and len(b2["hem"]) == 0
+          and len(b2["hem_up"]) == 0)
     b3 = gb.build(b"drape", b"body", META, {**SRC, "garment_V": B + [0, 0, 0.001]})
     check(f"[3] builder 1 mm off: read back from the GLB ({str(b3['source_note'])[:60]!r})",
           str(b3["source"]) == "glb" and "does not match" in str(b3["source_note"]), b3["source_note"])
@@ -134,12 +142,12 @@ try:
           and np.array_equal(back["garment_V"], b1["garment_V"].astype(np.float32).astype(np.float64))
           and str(back["source"]) == "blender" and back["body_joint_names"].tolist() == ["Hips", "Spine", "Chest"]
           and (path.stat().st_mode & 0o777) == (0o666 & ~um), {k: v.dtype for k, v in raw.items()})
-    gb.write(TMP / "v2.npz", {**b1, "bundle_version": np.array(2)})
+    gb.write(TMP / "v1.npz", {**b1, "bundle_version": np.array(1)})
     try:
-        gb.load(TMP / "v2.npz")
-        check("[6] version 2 -> ValueError", False, "no error")
+        gb.load(TMP / "v1.npz")
+        check("[6] version 1 -> ValueError", False, "no error")
     except ValueError:
-        check("[6] version 2 -> ValueError", True)
+        check("[6] version 1 -> ValueError", True)
 
     drape, body, srcf = TMP / "d.glb", TMP / "b.glb", TMP / "transfer_src.npz"
     drape.write_bytes(b"drape bytes")
@@ -149,15 +157,17 @@ try:
     gb.write(target, b1)
     r_skip = gb.write_for_drape(target, drape_glb=drape, body_glb=body, base_meta=META, src_npz=srcf, kind="shoes")
     check("[7] kind shoes -> None, the old bundle removed", r_skip is None and not target.exists(), r_skip)
-    r_top = gb.write_for_drape(target, drape_glb=drape, body_glb=body, base_meta=META, src_npz=srcf, kind="top")
+    check("[7] kind top -> None", gb.write_for_drape(target, drape_glb=drape, body_glb=body, base_meta=META, src_npz=srcf,
+                                                     kind="top") is None and not target.exists())
+    r_skirt = gb.write_for_drape(target, drape_glb=drape, body_glb=body, base_meta=META, src_npz=srcf, kind="skirt")
     lt = gb.load(target)
     sk, sb = gb.bundle_skin(lt), gb.body_skin(b"body", T2G)
-    check(f"[7] kind top -> {r_top}; sha256 of both files; bundle_skin == body_skin",
-          r_top == {"file": target.name, "rows": 5, "source": "blender"}
+    check(f"[7] kind skirt -> {r_skirt}; sha256 of both files; bundle_skin == body_skin",
+          r_skirt == {"file": target.name, "rows": 5, "source": "blender"}
           and str(lt["glb_sha256"]) == hashlib.sha256(b"drape bytes").hexdigest()
           and str(lt["body_glb_sha256"]) == hashlib.sha256(b"body bytes").hexdigest()
           and np.array_equal(sk["joints"], sb["joints"]) and np.abs(sk["weights"] - sb["weights"]).max() <= 1e-7
-          and sk["names"] == sb["names"] and sk["parents"] == sb["parents"], (r_top, sk, sb))
+          and sk["names"] == sb["names"] and sk["parents"] == sb["parents"], (r_skirt, sk, sb))
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

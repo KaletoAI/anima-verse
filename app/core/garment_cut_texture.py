@@ -3023,6 +3023,12 @@ def set_back_job(character_name: str, item_id: str, value: str, *, render: bool 
     params = gt.params_of(item)
     if not params:
         raise NotReady("The piece has no template parameters yet")
+    if render:
+        from app.core import garment_transfer_build
+        carried = garment_transfer_build.carried_texture_from(character_name, item_id,
+                                                              current_drape(character_name, item_id))
+        if carried:                 # refused before anything is stored: the option would only outdate the carried atlas
+            raise Busy(CARRIED_TEXTURE.format(character=carried))
     changed = str(params.get("back_job") or "auto") != value
     if changed:
         source = ((item or {}).get("outfit_piece") or {}).get("template", {}).get("source") or "user"
@@ -3063,11 +3069,15 @@ def start(character_name: str, item_id: str, *, run=None, only: str | None = Non
     """Check SYNCHRONOUSLY (so the HTTP answer carries the reason), select the texture "cut" and start ``generate``
     in a thread; False when this piece's cut already runs. Raises ``MediaGenerationDisabled`` (media off),
     ``NoRouteError`` (empty chain), ``NotReady`` (no ready cut, no picture) or ``Busy`` (another
-    hub-job flow of the piece runs — ``piece_jobs``) before any thread or file exists."""
+    hub-job flow of the piece runs — ``piece_jobs`` — or its texture was carried over with a transferred drape) before any thread or file exists."""
     from app.imagegen import routing as _routing
     from app.imagegen.base import MediaGenerationDisabled, media_generation_enabled
     if only not in (None, *JOBS):
         raise ValueError(f"only must be one of {', '.join(JOBS)}")
+    from app.core import garment_transfer_build
+    carried = garment_transfer_build.carried_texture_from(character_name, item_id, current_drape(character_name, item_id))
+    if carried:
+        raise Busy(CARRIED_TEXTURE.format(character=carried))
     if not media_generation_enabled():
         raise MediaGenerationDisabled(MEDIA_OFF)
     if not _routing.chain_for(CUT_OCCASION):
@@ -3253,7 +3263,8 @@ def build_state(character_name: str, item_id: str, *, item: dict | None = None,
 
     - ``off``: the piece does not want it (``texture`` not "cut", not a pattern kind, a strapless top, no parameters
       or no plain body — the drape step says those);
-    - ``done``: a ready record of the current csig with its atlas, composed with the piece's sleeve option;
+    - ``done``: a ready record of the current csig with its atlas, composed with the piece's sleeve option — or a drape
+      carried over from another character with its atlas (``garment_transfer_build.transferred_cut_ready``);
     - ``compose``: a ready record composed with the other sleeve option (``recompose``, CPU, 0 jobs);
     - ``failed``: the current cut failed, the item has no picture, or the current csig's record is "rejected" /
       "failed" (other than ``only_not_made``) — a cached failure: an automatic Build skips it; a MANUAL Build re-runs
@@ -3280,6 +3291,9 @@ def build_state(character_name: str, item_id: str, *, item: dict | None = None,
         params = gt.params_of(item) or {}
         if params.get("texture") != "cut":
             return out
+        from app.core import garment_transfer_build
+        if garment_transfer_build.transferred_cut_ready(character_name, item_id, item=item, profile=profile):
+            return {**out, "state": BUILD_DONE}
         key = gtc.cut_key(character_name, item_id, profile=profile, item=item)
         if key["sig"] is None:
             if key["reason"] == gtc.WAITING_LOWER:
@@ -3481,6 +3495,8 @@ BLOCKED_MEDIA = "Media generation is off"
 BLOCKED_ROUTING = ("Routing chain for 'Garment — texture from cut' is empty — set it in /admin/settings → Media "
                    "Generation → Routing")
 BLOCKED_PICTURE = "The item has no picture"
+#: Garment transfer: the drape and its atlas came from another character; the client fills ``{character}``.
+CARRIED_TEXTURE = "Texture carried over from {character} — Drape on this body first"
 #: The record files the dialog shows (``cut_file``): per job its template, its Picture 2 and its answer, and the atlas.
 CUT_FILES = ("template_front", "item", "raw_front", "template_back", "back_ref", "raw_back", "atlas")
 
@@ -3501,6 +3517,8 @@ def dialog_state(character_name: str, item_id: str) -> dict:
       the user has to fix them: the cut (``current_pattern``'s reason), ``BLOCKED_PICTURE``, ``BLOCKED_MEDIA``,
       ``BLOCKED_ROUTING``, another hub-job flow of the piece (``piece_jobs.reason``). A running cut-texture flow is
       no "blocked" reason: the button says it runs. The drape is never asked: the flow may run while it drapes;
+    - ``carried_from`` — the character the texture was carried over from together with the drape ("" otherwise); the
+      reason is then ``CARRIED_TEXTURE`` with its placeholder ``{character}``, before every other;
     - ``pattern_reason`` / ``cutting`` / ``cut_at`` / ``cut_wall_s`` — the Pattern step's own line (only the cut's
       reason, never the media switch's or the routing's; ``cutting`` while ``garment_template_cut`` cuts it);
     - ``current`` — a ready record exists for the current csig (Run all says "Everything is current");
@@ -3525,10 +3543,14 @@ def dialog_state(character_name: str, item_id: str) -> dict:
     out = status(character_name, item_id)
     pattern = current_pattern(character_name, item_id)
     drape = current_drape(character_name, item_id)
+    from app.core import garment_transfer_build
+    carried = garment_transfer_build.carried_texture_from(character_name, item_id, drape)
     cut_ready = pattern["state"] == "ready"
     islands = _islands_of(pattern) if cut_ready else {}
     side = _item_side(item_id)
     pattern_reason = "" if cut_ready else str(pattern.get("reason") or "")
+    if carried:
+        pattern_reason = CARRIED_TEXTURE       # its pattern is the source's: no cut of its own is made or missing
     blocked = pattern_reason
     if not blocked and not side:
         blocked = BLOCKED_PICTURE
@@ -3545,7 +3567,7 @@ def dialog_state(character_name: str, item_id: str) -> dict:
     params = gt.params_of(item) or {}
     info = gt.cut_info(character_name, item_id, drape.get("record"), item=item) if drape["state"] == "ready" else {}
     record = out.get("record") or {}
-    out.update({"can_generate": not blocked and not out["running"], "blocked_reason": blocked,
+    out.update({"can_generate": not blocked and not out["running"], "blocked_reason": blocked, "carried_from": carried,
                 # the Pattern step's own line: "" = cut with islands; ``cutting`` = the cut-only run cuts it now
                 "pattern_reason": pattern_reason, "cutting": pattern["state"] == "cutting",
                 "cut_at": str(pattern.get("cut_at") or ""), "cut_wall_s": pattern.get("wall_s"),

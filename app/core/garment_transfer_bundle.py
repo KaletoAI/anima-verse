@@ -16,7 +16,8 @@ Contents (``np.savez``, plain numpy arrays; ``BUNDLE_VERSION``):
 * ``n_single``: the builder's Solidify (rows i and i + n_single are one wall, ``2 * n_single == n``), -1 when not known
   (a bundle read back from a GLB alone: the transfer then finds the walls geometrically).
 * ``edges`` (e, 2): the builder's edges on the welded rows; ``rim``: the rows of the single layer's open borders (the poke
-  measure leaves skin near them out), empty when not known. No rest lengths: the builder's only "rest" is the finished
+  measure leaves skin near them out), ``hem`` / ``hem_up``: the rows of a skirt's hem and each one's upward neighbour (the
+  posed hem numbers), all empty when not known. No rest lengths: the builder's only "rest" is the finished
   drape itself (its pose measure compares against the rest-pose drape), and the transfer predicts its edge lengths from
   the body's own deformation (``garment_transfer`` step 5), never from a stored length.
 * ``body_V`` (N_tpl, 3): the source body's positions in template order (``template_vertices`` of the GLB the drape ran
@@ -61,9 +62,9 @@ from app.core.log import get_logger
 logger = get_logger(__name__)
 
 #: Layout of ``{item}_{tsig}.transfer.npz``; a bundle with another version is not used (the next real drape writes one).
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
 #: Layout of the builder's ``transfer_src.npz`` (``garment_template_build.TRANSFER_SRC_VERSION``).
-SRC_VERSION = 1
+SRC_VERSION = 2
 #: A delivered GLB vertex belongs to the builder vertex nearest to it; farther apart than this the two files do not
 #: belong together. The export writes float32 (about 1.2e-7 m of rounding at 2 m), so 0.1 mm is three orders above
 #: rounding and an order below the Solidify wall (1.5 mm), the closest two different rows normally lie.
@@ -72,12 +73,14 @@ MATCH_MAX_M = 1e-4
 #: nearest body vertex is a few centimetres on a worn piece (measured 2026-12-22: Kai trousers 15 mm, top 10 mm), while
 #: the same garment in Blender's z-up axes or in centimetres lies hundreds of millimetres off. 100 mm sits between.
 SPACE_MEDIAN_MAX_M = 0.10
-#: The kinds a transfer takes as its source; a drape of another kind writes no bundle (``write_for_drape``). The plan's
-#: stage 2 names dress, skirt, top and trousers; trousers are NOT released yet: transferred trousers come out wavy (wide
-#: legs crumple, measured 2026-12-22: ``bend_gain`` 0.035 / 0.064 against a native spread of 0.0054 between four
-#: bodies) already in the raw rebuild, before any push-out or strain limit, so the method itself does not carry them
-#: yet. Skirt and top carry the sources.
-SOURCE_KINDS = ("dress", "skirt", "top")
+#: The kinds a transfer takes as its source; a drape of another kind writes no bundle (``write_for_drape``), and an index
+#: entry or bundle of another kind is never used (``garment_transfer_build.source_record``). The skirt alone, by what was
+#: measured and rendered on 2026-12-22:
+#: - top: passes every check on 3 of 12 body pairs, but the render of one that passed shows a hole at the armhole. It
+#:   comes from the source drape, and no check of ``judge_transfer`` sees a fault the source already has.
+#: - dress: never measured.
+#: - trousers: come out wavy (``bend_gain`` 0.035 / 0.064 against a native spread of 0.0054) already in the raw rebuild.
+SOURCE_KINDS = ("skirt",)
 
 
 def template_ids(meta: Optional[Mapping[str, Any]]) -> Tuple[str, str, str]:
@@ -135,7 +138,9 @@ def _from_builder(P: np.ndarray, src: Mapping[str, Any]) -> Dict[str, Any]:
     G[hit] = P[first[hit]]
     return {"garment_V": G, "garment_F": np.asarray(src["faces"], np.int64), "inv": inv,
             "n_single": np.array(int(np.asarray(src["n_single"])), np.int64),
-            "edges": np.asarray(src["edges"], np.int64), "rim": np.asarray(src["rim"], np.int64), "source": np.array("blender"),
+            "edges": np.asarray(src["edges"], np.int64), "rim": np.asarray(src["rim"], np.int64),
+            "hem": np.asarray(src["hem"], np.int64), "hem_up": np.asarray(src["hem_up"], np.int64),
+            "source": np.array("blender"),
             "glb_match_mm": np.array(float(d.max(initial=0.0)) * 1000.0),
             "unmatched_rows": np.array(int((~hit).sum()), np.int64)}
 
@@ -147,7 +152,7 @@ def _from_glb(P: np.ndarray, faces: np.ndarray) -> Dict[str, Any]:
     G, F, inv = gtr._weld(P, np.asarray(faces, np.int64))
     E = _edges_of(F)
     return {"garment_V": G, "garment_F": F, "inv": inv, "n_single": np.array(-1, np.int64), "edges": E,
-            "rim": np.zeros(0, np.int64),
+            "rim": np.zeros(0, np.int64), "hem": np.zeros(0, np.int64), "hem_up": np.zeros(0, np.int64),
             "source": np.array("glb"), "glb_match_mm": np.array(0.0), "unmatched_rows": np.array(0, np.int64)}
 
 
@@ -320,11 +325,35 @@ def anchor(bundle: Mapping[str, Any], mode: str = DEFAULT_MODE, **kw: Any) -> Di
                               n_single=ns if ns >= 0 else None, **kw)
 
 
+def squash(bundle: Mapping[str, Any], anchor_: Mapping[str, Any], garment: Any, V_glb: np.ndarray) -> Dict[str, float]:
+    """``garment_transfer.squash_by_zone`` of the bundle's garment at ``V_glb`` (the drape GLB's order): the pattern is
+    the drape GLB's UVs (``garment`` = its ``glb_mesh.garment_arrays``), a triangle's zone the body zone that weighs most
+    under its three anchor points on the source body. Only the inner layer of a Solidify is measured."""
+    from app.core import garment_transfer as gtr
+    F = template_faces(str(bundle["template_id"]))
+    inv, ns = np.asarray(bundle["inv"], np.int64), int(bundle["n_single"])
+    tri = np.asarray(garment.indices, np.int64).reshape(-1, 3)
+    if ns >= 0:
+        tri = tri[(inv[tri] < ns).all(1)]
+    of = [gtr.body_zone(n) for n in np.asarray(bundle["body_joint_names"]).tolist()]
+    zones = sorted(set(of))
+    col = np.array([zones.index(z) for z in of], np.int64)
+    J, Wt = np.asarray(bundle["body_skin_joints"], np.int64), np.asarray(bundle["body_skin_weights"], np.float64)
+    B = np.zeros((len(J), len(zones)))
+    for c in range(J.shape[1]):
+        np.add.at(B, (np.arange(len(J)), col[J[:, c]]), Wt[:, c])
+    at = F[np.asarray(anchor_["tri"], np.int64)]
+    G = sum(np.asarray(anchor_[k], np.float64)[:, None] * B[at[:, i]] for i, k in enumerate(("u", "v", "w")))
+    zone = np.array(zones)[G[inv[tri]].sum(1).argmax(1)]
+    return gtr.squash_by_zone(V_glb, tri, garment.uvs, zone)
+
+
 def graft_transferred(target_body_glb: bytes, source_drape_glb: bytes, V_glb: np.ndarray, *,
-                      skin: Optional[Tuple[np.ndarray, np.ndarray, Any]] = None) -> bytes:
+                      skin: Optional[Tuple[np.ndarray, np.ndarray, Any]] = None,
+                      shapes: Optional[Tuple[Any, np.ndarray]] = None) -> bytes:
     """The target body GLB with the source drape's garment grafted on at the transferred positions ``V_glb`` (the
-    drape GLB's vertex order): its skinning, UVs and material as they are, no normals (stale after the move) and no
-    pose shapes (they were made for the source body). The input of a ``measure`` run. ``skin`` = (joints, weights,
+    drape GLB's vertex order): its skinning, UVs and material as they are, no normals (stale after the move) and the
+    pose shapes ``shapes`` (names, deltas: ``pose_deltas``; None = none, the source's own never). The input of a ``measure`` run. ``skin`` = (joints, weights,
     joint names) replaces the source skinning (``garment_transfer.transfer_weights``' result, names of the target)."""
     import dataclasses
     from app.core import glb_mesh
@@ -332,7 +361,9 @@ def graft_transferred(target_body_glb: bytes, source_drape_glb: bytes, V_glb: np
     V_glb = np.asarray(V_glb, np.float64)
     if V_glb.shape != np.asarray(g.positions).shape:
         raise ValueError(f"{V_glb.shape[0]} transferred positions for a garment of {len(g.positions)} vertices")
-    moved = dataclasses.replace(g, positions=V_glb.astype(np.float32), normals=None, targets=[], target_names=[])
+    moved = dataclasses.replace(g, positions=V_glb.astype(np.float32), normals=None,
+                                targets=[np.asarray(d, np.float32) for d in shapes[1]] if shapes else [],
+                                target_names=[str(n) for n in shapes[0]] if shapes else [])
     if skin is not None:
         J, Wt, names = skin
         moved = dataclasses.replace(moved, joints=np.asarray(J, np.int64), weights=np.asarray(Wt, np.float32),
@@ -342,35 +373,61 @@ def graft_transferred(target_body_glb: bytes, source_drape_glb: bytes, V_glb: np
 
 def measure(target_body_glb: bytes, source_drape_glb: bytes, V_glb: np.ndarray, *, rim_positions=None,
             poses=("rest",), design_pose: str = "rest", out_dir: Path, timeout_s: int = 600,
-            skin: Optional[Tuple[np.ndarray, np.ndarray, Any]] = None) -> Dict[str, Any]:
+            skin: Optional[Tuple[np.ndarray, np.ndarray, Any]] = None,
+            shapes: Optional[Tuple[Any, np.ndarray]] = None, shape_groups: Any = (), hem_positions=None) -> Dict[str, Any]:
     """``measure_only`` run of the template builder (``garment_template.SCRIPT``): the transferred garment
     (``graft_transferred``) measured on the target body by ``gd.measure_pose`` — the drape's own poke measure, per pose,
     without a drape. ``rim_positions`` (k, 3; glTF axes): the single layer's open border at its transferred place (skin
     near it is left out, as in a drape). Returns the runner's result; its ``data`` carries ``draped`` / ``gate_pose`` for
-    ``garment_transfer.judge_transfer``. Poses other than the rest pose are measured without pose shapes. ``skin``: see
+    ``garment_transfer.judge_transfer`` and, with ``shapes`` (``pose_deltas``) and the drape's ``shape_groups``,
+    ``pose_shapes``: the payload with the TARGET armature's driver directions, every pose measured with its shapes.
+    ``hem_positions`` = (hem, upward neighbour), each (k, 3): the hem numbers of a skirt. ``skin``: see
     ``graft_transferred``."""
     from app.blender import runner
     from app.core import garment_template
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     body = out_dir / "measure_body.glb"
-    body.write_bytes(graft_transferred(target_body_glb, source_drape_glb, V_glb, skin=skin))
+    body.write_bytes(graft_transferred(target_body_glb, source_drape_glb, V_glb, skin=skin, shapes=shapes))
     inputs = {"body": body}
+    marks = {}
     if rim_positions is not None and len(rim_positions):
+        marks["rim"] = np.asarray(rim_positions, np.float64)
+    if hem_positions is not None and len(hem_positions[0]):
+        marks["hem"], marks["hem_up"] = (np.asarray(p, np.float64) for p in hem_positions)
+    if marks:
+        marks.setdefault("rim", np.zeros((0, 3)))
         rim = out_dir / "measure_rim.npz"
-        np.savez(str(rim), rim=np.asarray(rim_positions, np.float64))
+        np.savez(str(rim), **marks)
         inputs["rim"] = rim
     return runner.run(garment_template.SCRIPT, inputs=inputs,
-                      params={"measure_only": True, "poses": list(poses), "design_pose": design_pose},
+                      params={"measure_only": True, "poses": list(poses), "design_pose": design_pose,
+                              "shape_groups": list(shape_groups)},
                       out_dir=out_dir / "run", timeout_s=timeout_s)
 
 
-def rim_positions(bundle: Mapping[str, Any], V_glb: np.ndarray) -> np.ndarray:
-    """The bundle's rim rows at the positions ``V_glb`` (the drape GLB's order) -> (k, 3)."""
+def row_positions(bundle: Mapping[str, Any], V_glb: np.ndarray, key: str) -> np.ndarray:
+    """The bundle's ``key`` rows (``rim``, ``hem``, ``hem_up``) at the positions ``V_glb`` (the drape GLB's order) ->
+    (k, 3)."""
     inv = np.asarray(bundle["inv"], np.int64)
     W = np.zeros((len(bundle["garment_V"]), 3))
     W[inv] = np.asarray(V_glb, np.float64)
-    return W[np.asarray(bundle["rim"], np.int64)]
+    return W[np.asarray(bundle[key], np.int64)]
+
+
+def pose_deltas(bundle: Mapping[str, Any], anchor_: Mapping[str, Any], garment: Any, dst_V_tpl: np.ndarray
+                ) -> Optional[Tuple[list, np.ndarray]]:
+    """The source drape's pose shapes on the target body -> (names, deltas (t, n_glb, 3)), None for a drape without any.
+    ``garment`` = the drape GLB's ``glb_mesh.garment_arrays``; the carrying is ``garment_transfer.carry_deltas``."""
+    from app.core import garment_transfer as gtr
+    if not garment.targets:
+        return None
+    inv = np.asarray(bundle["inv"], np.int64)
+    D = np.zeros((len(garment.targets), len(bundle["garment_V"]), 3))
+    for t, d in enumerate(garment.targets):
+        D[t][inv] = np.asarray(d, np.float64)
+    out = gtr.carry_deltas(anchor_, dst_V_tpl, template_faces(str(bundle["template_id"])), D)
+    return [str(n) for n in garment.target_names], out[:, inv]
 
 
 def transfer(bundle: Mapping[str, Any], anchor_: Mapping[str, Any], dst_V_tpl: np.ndarray, dst_topology_id: str, *,

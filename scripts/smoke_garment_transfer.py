@@ -141,12 +141,14 @@ layer 1 (outer) at r + h + t, t = 0.003; ``n_single = 1984``.
        the wall's rows over rings 29..31 anchor there (bary: the closest point is the own vertex), so ``transfer``
        raises ``AnchorMissing`` (both modes); ``compute_anchor`` itself succeeds (rings 28 / 32 are just no candidates).
 [13] ``judge_transfer``: [1]'s metrics (bary_push on C: inside 0, flips 0, stretch_max 1.0, p99 1.0, p01 0.9924949,
-     thickness ~0, converged) with a rest-pose poke of 0 pass every gated row (p01 0.992 >= 1 / 1.3 = 0.769, p99 1.0 <=
+     thickness ~0, converged) with a rest-pose poke of 0 and a squashed share of 0 on the chest pass every gated row (p01 0.992 >= 1 / 1.3 = 0.769, p99 1.0 <=
      1 + STRETCH_BAND = 1.3); without any ``draped`` the gate pose's poke row is refused (``missing``), so the transfer is
      not passed; ``pinched_share`` 0.5 is reported only (gate False) and passes nothing by itself;
      the same with ``stretch_p99`` removed -> that row refused (value None, missing), the others unchanged; with
      ``push_converged`` False -> refused; ``draped = {rest: poke 0.004, sit: poke 0.02}`` -> the rest row (gate pose)
-     passes (0.004 < 0.005), the sit row fails but is not gated -> ``transfer_passed`` True; rest poke 0.006 -> False.
+     passes (0.004 < 0.005), the sit row fails and is gated too (every measured pose is) -> False; sit 0.004 -> True.
+     ``squash``: chest 0.05 passes and 0.051 does not, upper arm 0.09 passes (limit 0.10), an unlisted zone (neck) 0.06
+     is refused (0.05), no ``squash`` at all -> a refused row "squash".
 [14] Accelerated path (optional; SKIP when no Taichi session starts): ``transfer(accelerate=True)`` on [1] and [2]
      (smooth_iters 4) runs the blend, the smoothing and the closest-triangle search as f32 kernels. Bound against the
      float64 path: f32 unit roundoff u = 2^-24 = 6.0e-8; every coordinate is below 0.5 m; a kernel blend sums K = 48
@@ -226,6 +228,15 @@ layer 1 (outer) at r + h + t, t = 0.003; ``n_single = 1984``.
     v1 and v2, so D3 = (D1 + D2) / 2 = (.25, -.375, -.25, .375)); a row anchored at v3 with Hips 1 -> Hips 1.25, Spine
     -.375 - .25 (Extra folded) = -.625 -> clipped -> Hips 1.25, Breast .375 over 1.625 = 10/13, 3/13;
     dst_filled_verts 1. (Unfilled, D3 = 0 would keep Hips 1.)
+[19] ``carry_deltas``, two random shapes on [1]'s garment, both modes: on the source body itself the deformation gradient
+    is the identity -> the deltas back; a rigid move (R, t) -> R d (1e-9: the weights sum to 1 and every vertex has the
+    same gradient). A wall's outer row carries its inner row's delta. [15]'s flat plate scaled by 1.2 under its sheet:
+    every ring edge lies in the plate, so the gradient is 1.2 along x and y and 1 along the normal z.
+[20] ``squash_by_zone``: a strip of 10 unit cells (pattern), laid flat at 1 cm a unit with the first two cells at half
+    width: their smaller stretch is half the median -> 0.5 < 0.75 -> share 2 / 10 = 0.2; the whole strip at 0.6 of its size
+    -> the zone's median moves with it -> still 0.2; the first five cells one zone, the rest another -> 2 / 5 = 0.4 (its
+    median is the full width: 3 of 5) and 0; undistorted -> 0. ``body_zone``: Spine2 chest, LeftForeArm fore_arm,
+    RightUpLeg thigh, Tail none.
 """
 import math
 import os
@@ -608,7 +619,7 @@ try:
     check("[13] no draped -> the gate pose's poke row refused (missing), not passed",
           rows0["poke_share[rest]"].get("missing") and rows0["poke_share[rest]"]["gate"]
           and not gtr.transfer_passed(list(rows0.values())), rows0.get("poke_share[rest]"))
-    m13 = {**m13, "draped": {"rest": {"poke_share": 0.0}}, "gate_pose": "rest"}
+    m13 = {**m13, "draped": {"rest": {"poke_share": 0.0}}, "gate_pose": "rest", "squash": {"chest": 0.0}}
     rows = gtr.judge_transfer(m13)
     gated = [r["check"] for r in rows if r["gate"]]
     check(f"[13] [1]'s metrics + rest poke 0 pass every gated row ({len(gated)} gated)",
@@ -625,11 +636,39 @@ try:
     check("[13] push_converged False -> refused", not gtr.transfer_passed(rr))
     rr = gtr.judge_transfer({**m13, "draped": {"rest": {"poke_share": 0.004}, "sit": {"poke_share": 0.02}}})
     by = {r["check"]: r for r in rr}
-    check("[13] poke rows: rest (gate pose) 0.004 passes, sit 0.02 fails ungated -> passed",
+    rr2 = gtr.judge_transfer({**m13, "draped": {"rest": {"poke_share": 0.004}, "sit": {"poke_share": 0.004}}})
+    check("[13] poke rows: rest 0.004 passes, sit 0.02 fails and is gated -> refused; sit 0.004 -> passed",
           by["poke_share[rest]"]["ok"] and by["poke_share[rest]"]["gate"] and not by["poke_share[sit]"]["ok"]
-          and not by["poke_share[sit]"]["gate"] and gtr.transfer_passed(rr), by)
+          and by["poke_share[sit]"]["gate"] and not gtr.transfer_passed(rr) and gtr.transfer_passed(rr2), by)
     rr = gtr.judge_transfer({**m13, "draped": {"rest": {"poke_share": 0.006}}})
     check("[13] rest poke 0.006 -> refused", not gtr.transfer_passed(rr))
+
+    def sq13(squash):
+        return gtr.transfer_passed(gtr.judge_transfer({**m13, "squash": squash}))
+    none13 = {r["check"]: r for r in gtr.judge_transfer({k: v for k, v in m13.items() if k != "squash"})}
+    got13 = [sq13({"chest": 0.05}), sq13({"chest": 0.051}), sq13({"upper_arm": 0.09}), sq13({"neck": 0.06})]
+    check(f"[13] squash rows {got13} == [True, False, True, False]; none -> refused row",
+          got13 == [True, False, True, False] and none13["squash"].get("missing") and not none13["squash"]["ok"], got13)
+
+    # [20] squash_by_zone and body_zone
+    n20 = 10
+    uv20 = np.array([[i, j] for i in range(n20 + 1) for j in range(2)], float)
+    F20 = np.array([f for i in range(n20) for f in ((2 * i, 2 * i + 2, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 1))], np.int64)
+    x20 = np.r_[0.0, np.cumsum([0.5, 0.5] + [1.0] * 8)]
+    V20 = np.array([[x20[i], j, 0] for i in range(n20 + 1) for j in range(2)], float) * 0.01
+    z20 = np.array(["chest"] * 20)
+    two20 = np.array(["chest"] * 10 + ["belly"] * 10)
+    a20 = gtr.squash_by_zone(V20, F20, uv20, z20)
+    b20 = gtr.squash_by_zone(V20 * 0.6, F20, uv20, z20)
+    c20 = gtr.squash_by_zone(V20, F20, uv20, two20)
+    V20b = V20.copy()
+    V20b[:, 0] = uv20[:, 0] * 0.01
+    d20 = gtr.squash_by_zone(V20b, F20, uv20, z20)
+    check(f"[20] 2 of 10 cells at half width: {a20}; the whole at 0.6: {b20}; two zones: {c20}; flat: {d20}",
+          abs(a20["chest"] - 0.2) <= 1e-12 and abs(b20["chest"] - 0.2) <= 1e-12 and abs(c20["chest"] - 0.4) <= 1e-12
+          and c20["belly"] == 0.0 and d20 == {"chest": 0.0}, (a20, b20, c20, d20))
+    n20b = [gtr.body_zone(j) for j in ("mixamorig:Spine2", "LeftForeArm", "mixamorig:RightUpLeg", "Tail")]
+    check(f"[20] zones {n20b}", n20b == ["chest", "fore_arm", "thigh", ""], n20b)
 
     # [14] accelerated path (optional)
     import importlib.util
@@ -779,6 +818,24 @@ try:
           f"bit-equal", np.array_equal(W16b, W16) and ln16.min() >= 0.01 / 1.15 - tol16 and ln16.max() <= 0.0115 + tol16
           and np.abs(W16[far] - V16d[far]).max() <= 1e-3 and np.array_equal(W16, sl16()), (ln16.min(), ln16.max()))
 
+    # [19] carry_deltas
+    rng19 = np.random.default_rng(19)
+    d19 = rng19.normal(size=(2, len(G), 3)) * 0.02
+    c19, s19 = math.cos(0.7), math.sin(0.7)
+    R19 = np.array([[c19, 0, s19], [0, 1, 0], [-s19, 0, c19]]) @ np.array([[1, 0, 0], [0, c19, -s19], [0, s19, c19]])
+    for mode in gtr.MODES:
+        an19 = gtr.compute_anchor(G, GF, body_V, body_F, mode=mode, n_single=N_SINGLE)
+        inner19 = np.asarray(an19["wall_inner"], np.int64)
+        w19 = d19[:, np.where(inner19 >= 0, inner19, np.arange(len(G)))]
+        same = gtr.carry_deltas(an19, body_V, body_F, d19)
+        turned = gtr.carry_deltas(an19, body_V @ R19.T + [0.3, -0.2, 0.1], body_F, d19)
+        err = [float(np.abs(x - y).max()) for x, y in ((same, w19), (turned, w19 @ R19.T))]
+        check(f"[19] {mode}: same body d, rigid R d (max errors {err})", max(err) <= 1e-9, err)
+    p19 = rng19.normal(size=(1, 9, 3)) * 0.02
+    g19 = gtr.carry_deltas(gtr.compute_anchor(G15, GF15, P15, F15, mode="bary_push", n_single=0), P15 * 1.2, F15, p19)
+    check("[19] plate scaled by 1.2: (1.2, 1.2, 1) d", np.abs(g19 - p19 * [1.2, 1.2, 1.0]).max() <= 1e-9,
+          np.abs(g19 - p19 * [1.2, 1.2, 1.0]).max())
+
     # [17] waviness metrics
     F17 = np.array([[0, 1, 2], [1, 3, 2], [2, 3, 4]], np.int64)
     e1_17, e2_17 = gtr._edge_face_pairs(F17)
@@ -794,7 +851,7 @@ try:
           and abs(sorted(d17)[0]) <= 1e-6 and abs(sorted(d17)[1] - 90.0) <= 1e-9, d17)
     _ok17 = {"inside_share": 0.0, "max_penetration_mm": 0.0, "flip_area_share": 0.0, "stretch_max": 1.0,
              "stretch_p99": 1.0, "stretch_p01": 1.0, "thickness_err_mm": 0.0, "push_converged": True,
-             "draped": {"rest": {"poke_share": 0.0}}, "gate_pose": "rest"}
+             "draped": {"rest": {"poke_share": 0.0}}, "gate_pose": "rest", "squash": {"chest": 0.0}}
     j17a = gtr.judge_transfer({**_ok17, "bend_gain": 0.054}, kind="top")
     j17b = gtr.judge_transfer({**_ok17, "bend_gain": 0.056}, kind="top")
     j17c = gtr.judge_transfer(dict(_ok17), kind="top")

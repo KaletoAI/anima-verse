@@ -91,7 +91,7 @@ import {
   MESH_MODE_LABELS, attemptLines, failureLines, isLeftDue,
   FRONT_WAITS_FOR_BUILD, NO_BASE_BODY_NOTE_AUTO, NO_BASE_BODY_NOTE_MANUAL, REFIT_LABEL, STEP_NAMES, autoBuildNote,
   baseBodyLine, bodyRows, buildButton,
-  changeLine, frontBuildCovers, frontRegenerate, headerLine, noBaseBody, planRows, regenerateMeshLabel,
+  changeLine, frontBuildCovers, frontRegenerate, headerLine, imageJobsTr, noBaseBody, planRows, regenerateMeshLabel,
   retryLabel, servedLines, shortCost, stateMeshAction, stateToggleNote, statusLight, templateBuilt, templateCost,
   templateSummary, templateTextureWarning, templateStretchWarning, templateCutLine, wornState, isOwnMeshMode, isThinPieceRefusal,
 } from './figureModel'
@@ -671,6 +671,11 @@ function WornRows({ data, character, busy, onRetry, onOpenWardrobe, onOpenPiece,
                 {' · '}{templateCost(row.template?.cost, t)}
               </div>
             ) : null}
+            {row.mode === 'template' && row.template?.state === 'ready' && row.template.transferred_from ? (
+              <TransferLine character={character} itemId={row.item_id} from={row.template.transferred_from}
+                failed={row.template.real_drape_failed || ''} jobs={row.template.real_drape_jobs || 0}
+                busy={busy} onBuild={onRetry} />
+            ) : null}
             {row.mode === 'template' && templateCutLine(row.template, t) ? (
               <CutTextureLine character={character} itemId={row.item_id} template={row.template} />
             ) : null}
@@ -712,6 +717,50 @@ function WornRows({ data, character, busy, onRetry, onOpenWardrobe, onOpenPiece,
       {params ? (
         <TemplateParamsDialog character={character} itemId={params} onClose={() => setParams(null)}
           onSaved={onChanged} />
+      ) : null}
+    </div>
+  )
+}
+
+/** Garment transfer: this drape was carried over from another character's body — with the way to a real one: the
+ *  transferred drape is marked as not wanted (POST …/figure/template/{item}/real-drape), then the Build drapes it. */
+function TransferLine({ character, itemId, from, failed, jobs, busy, onBuild }: {
+  character: string
+  itemId: string
+  from: string
+  /** Why the real drape asked for before did not come ("" = none was, or it is not known to have failed). */
+  failed: string
+  /** Image jobs the real drape leads to (cut pieces only). */
+  jobs: number
+  busy: boolean
+  onBuild: () => void
+}) {
+  const { t } = useI18n()
+  const { toast } = useToast()
+  const [posting, setPosting] = useState(false)
+  const run = async () => {
+    setPosting(true)
+    try {
+      await apiPost(`/characters/${encodeURIComponent(character)}/figure/template/${encodeURIComponent(itemId)}/real-drape`, {})
+      onBuild()
+    } catch (e) {
+      toast(t(e instanceof Error ? e.message : String(e)), 'error')
+    } finally {
+      setPosting(false)
+    }
+  }
+  return (
+    <div style={BUTTONS}>
+      <span className="ga-hint">{t('Transferred from {character}').replace('{character}', from)}</span>
+      <button type="button" className="ga-btn ga-btn-sm" disabled={busy || posting} onClick={() => { void run() }}
+        title={[t('Runs the Build and drapes this piece on this body itself, about a minute on the CPU. It holds for this state of the piece and the body: after a change the drape may be carried over again.'),
+          ...(jobs > 0 ? [t('The texture from cut is then made for the new cut ({cost}).').replace('{cost}', imageJobsTr(jobs, t))] : [])].join(' ')}>
+        {jobs > 0 ? `${t('Drape on this body')} — ${imageJobsTr(jobs, t)}` : t('Drape on this body')}
+      </button>
+      {failed ? (
+        <span className="ga-hint" style={{ color: 'var(--warning, #d29922)' }} data-real-drape-failed="">
+          {t('The real drape failed, the transferred one stays: {reason}').replace('{reason}', t(failed))}
+        </span>
       ) : null}
     </div>
   )

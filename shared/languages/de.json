@@ -8476,6 +8476,17 @@
     "More": "Mehr",
     "Average": "Durchschnittlich",
     "Athletic": "Athletisch",
-    "Sturdy": "Stämmig"
+    "Sturdy": "Stämmig",
+    "Carrying another character's drape over": "Drapierung eines anderen Charakters wird übertragen",
+    "Transferred from {character}": "Übertragen von {character}",
+    "Drape on this body": "Auf diesem Körper drapieren",
+    "Runs the Build and drapes this piece on this body itself, about a minute on the CPU. It holds for this state of the piece and the body: after a change the drape may be carried over again.": "Startet den Build und drapiert dieses Teil auf diesem Körper selbst, etwa eine Minute auf der CPU. Es gilt für diesen Stand von Teil und Körper: Nach einer Änderung kann der Fall wieder übertragen werden.",
+    "The texture from cut is then made for the new cut ({cost}).": "Die Textur aus dem Schnitt wird danach für den neuen Schnitt erzeugt ({cost}).",
+    "The real drape failed, the transferred one stays: {reason}": "Der echte Drape ist gescheitert, der übertragene bleibt: {reason}",
+    "Texture carried over from {character} — Drape on this body first": "Textur von {character} übernommen — zuerst „Auf diesem Körper drapieren“",
+    "This piece is being built now — try again when it is done": "Dieses Teil wird gerade gebaut — danach erneut versuchen",
+    "A real drape was asked for — the next Build drapes it": "Eine echte Drapierung wurde verlangt — der nächste Build drapiert sie",
+    "The texture carried over with the drape is out of date — the next Build drapes it again": "Die mit der Drapierung übernommene Textur ist veraltet — der nächste Build drapiert neu",
+    "This piece's drape was not transferred": "Die Drapierung dieses Teils wurde nicht übertragen"
   }
 }

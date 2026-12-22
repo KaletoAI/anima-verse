@@ -1,6 +1,6 @@
 """Garment transfer between two bodies of the same template topology (plan
 ``docs/superpowers/plans/2026-12-20-garment-transfer.md``; stage 1: the source bundle, ``garment_transfer_bundle``, and the
-judgement, ``judge_transfer`` — no build path calls the transfer yet, that is stage 2).
+judgement, ``judge_transfer``; the build path is ``garment_transfer_build``).
 
 A garment really draped once on a template-fitted body (the *source*) is carried over to any other body with the
 same ``topology_id`` (the *target*) without a drape: every garment vertex is anchored to the source body once
@@ -108,8 +108,13 @@ not along predicts exactly that per direction.
 
 Skin weights: ``transfer`` moves positions only. ``transfer_weights`` carries the source garment's weights to the target:
 its own weights plus the change of the BODY's weights under it (target minus source, interpolated with the anchor's
-weights, filled like the positions where the target lacks a vertex), folded onto the target skeleton. Stage 2 wires
-it in; the pose shapes of the source drape are made for the source body and are not carried.
+weights, filled like the positions where the target lacks a vertex), folded onto the target skeleton.
+
+Pose shapes: ``carry_deltas`` carries the source drape's correctives by the body's deformation gradient; their driver
+directions are read off the target armature by the ``measure_only`` run.
+
+Surplus cloth: ``squash_by_zone`` (per body zone, against the flat pattern) catches what ``bend_gain`` averages away: a
+bust's cloth pressed onto a flat chest.
 
 Determinism: KD-trees only through ``fit_kernels.kdtree`` (its OpenMP threads follow ``fit_kernels.threads()`` once the
 budget is explicit; pykdtree has no ``workers=`` argument). Every query row is computed on its own and every reduction
@@ -1195,7 +1200,115 @@ def _transfer(anchor, body_V_dst, body_F, min_clearance_m, push_passes, smooth_i
     return V[anchor["weld_inv"]], m
 
 
+def carry_deltas(anchor: Mapping[str, Any], body_V_dst: np.ndarray, body_F: np.ndarray, deltas: np.ndarray) -> np.ndarray:
+    """Pose-shape deltas of the source drape on the target body: ``deltas`` (t, n, 3) per anchored row (bind pose) ->
+    the same shape on the target.
+
+    A delta is a vector fixed to the body under the cloth. Each anchor vertex k carries it by the body's deformation
+    gradient there (``_vertex_J``: rotation AND stretch, so a sleeve that slides 40 mm along an upper arm slides the
+    same share of a longer one); the images are blended with the anchor's own weights (``phi``, or u, v, w). Measured
+    2026-12-22 on 24 transfers against the frame's rotation alone: the same poke within 0.003 in most poses, but the
+    worst ones lower (skirt sit 0.112 against 0.173, top arms down 0.0055 against 0.0094), so there is one way.
+    Both members of a wall take the delta and the anchor of their inner row (the builder gives both layers one delta), so
+    a wall keeps its thickness in every pose. A rigid move of the body
+    (R, t) gives exactly ``R d``; a body scaled by s gives ``s d`` along the skin and ``d`` along its normal (cloth and its
+    distance do not grow with the body, as in ``transfer``)."""
+    F = np.asarray(body_F, np.int64)
+    SV = np.asarray(anchor["body_V_src"], np.float64)
+    BV, _filled = fill_missing(SV, _body_rows("body_V_dst", body_V_dst), F)
+    both = np.isfinite(SV).all(1) & np.isfinite(BV).all(1)
+    src = _Body(np.where(both[:, None], SV, np.nan), F)
+    dst = _Body(np.where(both[:, None], BV, np.nan), F)
+    M = _vertex_J(src, dst)
+    inner = np.asarray(anchor["wall_inner"], np.int64)
+    head = np.where(inner >= 0, inner, np.arange(len(inner)))
+    if str(anchor["mode"]) == "kernel_smooth":
+        at, wt = np.asarray(anchor["nbr"], np.int64)[head], np.asarray(anchor["phi"], np.float64)[head]
+    else:
+        at = F[np.asarray(anchor["tri"], np.int64)[head]]
+        wt = np.stack([np.asarray(anchor[k], np.float64)[head] for k in ("u", "v", "w")], 1)
+    Mg = np.zeros((len(head), 3, 3))
+    for j in range(at.shape[1]):
+        Mg += wt[:, j, None, None] * M[at[:, j]]
+    D = np.asarray(deltas, np.float64)[:, head]
+    return np.stack([sum(Mg[:, i, j] * D[:, :, j] for j in range(3)) for i in range(3)], 2)
+
+
+#: Body zones of the squash measure by the normalised joint name (without its side): the zone of the joint that weighs
+#: most under a face.
+_ZONE_OF = {"hips": "hips", "spine": "belly", "spine1": "belly", "spine2": "chest", "shoulder": "chest", "neck": "neck",
+            "head": "neck", "arm": "upper_arm", "forearm": "fore_arm", "hand": "fore_arm", "upleg": "thigh",
+            "leg": "shin", "foot": "shin", "toebase": "shin"}
+
+
+def body_zone(joint: str) -> str:
+    """The squash zone of a joint name ("" for one that belongs to none, a finger say)."""
+    from app.core.rig_contract import norm_bone_name
+    n = norm_bone_name(str(joint))
+    for side in ("left", "right"):
+        n = n[len(side):] if n.startswith(side) else n
+    if n in _ZONE_OF:
+        return _ZONE_OF[n]
+    return "chest" if "breast" in n else "fore_arm" if n.startswith("hand") else ""
+
+
+def squash_by_zone(V: np.ndarray, F: np.ndarray, uv: np.ndarray, zone: np.ndarray) -> Dict[str, float]:
+    """Surplus cloth per body zone: ``{zone: share}``, the share of the zone's pattern area whose cloth is pressed
+    together below ``SQUASH_RATIO`` of the zone's own scale.
+
+    The pattern is the flat cut, i.e. the garment's UVs (one px / cm for every panel). Each triangle's map pattern ->
+    cloth has two principal stretches; the smaller one, over its pattern-area median in the zone, is how much the
+    cloth is gathered there. Real cloth does not shrink: a gathered patch stands up in folds, and a rebuild that
+    presses a bust's cloth onto a flat chest shows exactly this, where the share of bent edges (``bend_gain``) averages
+    it away over the whole piece. The zone's own median takes a piece that is smaller as a whole (a smaller body) out.
+    ``V`` / ``uv`` per vertex, ``F`` the single layer's triangles, ``zone`` (m,) a name per triangle. A zone of under
+    ``SQUASH_MIN_SHARE`` of the pattern is not judged."""
+    V, F, uv = np.asarray(V, np.float64), np.asarray(F, np.int64), np.asarray(uv, np.float64)
+
+    def flat(P):
+        a, b, c = P[F[:, 0]], P[F[:, 1]], P[F[:, 2]]
+        e = _unit(b - a)
+        x = _dot(c - a, e)
+        return _norm(b - a), x, _norm(c - a - x[:, None] * e)
+
+    l0, x0, y0 = flat(np.c_[uv, np.zeros(len(uv))])
+    l1, x1, y1 = flat(V)
+    area = 0.5 * l0 * y0
+    ok = area > 1e-6 * float(area.max(initial=0.0))
+    total = float(area[ok].sum())
+    # the 2x2 map [[p, q], [0, r]] in the two edge frames; its smaller singular value
+    p = l1[ok] / l0[ok]
+    q = (x1[ok] - p * x0[ok]) / y0[ok]
+    r = y1[ok] / y0[ok]
+    s, det = p * p + q * q + r * r, p * r
+    small = np.sqrt(np.maximum(0.5 * (s - np.sqrt(np.maximum(s * s - 4.0 * det * det, 0.0))), 0.0))
+    area, zone = area[ok], np.asarray(zone)[ok]
+    out: Dict[str, float] = {}
+    for z in sorted({str(x) for x in zone} - {""}):
+        m = zone == z
+        a = float(area[m].sum())
+        if a < SQUASH_MIN_SHARE * total:
+            continue
+        o = np.argsort(small[m], kind="stable")
+        med = small[m][o][min(int(np.searchsorted(np.cumsum(area[m][o]), 0.5 * a)), len(o) - 1)]
+        out[z] = float(area[m][small[m] < SQUASH_RATIO * med].sum() / a)
+    return out
+
+
 # --- judge -----------------------------------------------------------------------------------------------------------
+
+#: ``squash_by_zone``: cloth pressed below this share of its zone's scale is surplus, and the smallest zone judged.
+SQUASH_RATIO = 0.75
+SQUASH_MIN_SHARE = 0.03
+#: The largest squashed share of each zone (``squash_by_zone``). Measured 2026-12-22 on the native drapes of one top and
+#: one skirt on four bodies (Kai, Kira, Gelina, Jost): the pattern of body A laid panel by panel onto body B's NATIVE
+#: drape (12 ordered pairs a piece) is what A's cut looks like in a correct drape on B, so its squashed share is the
+#: natural spread of the zone. The largest value of each zone, rounded up to the next 0.05: belly 0.01, chest 0.04,
+#: fore arm 0.00, thigh 0.01 -> 0.05; upper arm 0.09 -> 0.10; hips 0.13 -> 0.15 (a hem that ends elsewhere). A drape on
+#: its own pattern has at most 0.03 (upper arm). A zone not measured takes the strictest.
+SQUASH_LIMITS: Dict[str, float] = {"belly": 0.05, "chest": 0.05, "fore_arm": 0.05, "thigh": 0.05, "upper_arm": 0.10,
+                                   "hips": 0.15}
+SQUASH_LIMIT_DEFAULT = 0.05
 
 #: Pass marks of a transferred piece (``judge_transfer``); each limit with its derivation.
 TRANSFER_LIMITS: Dict[str, Any] = {
@@ -1229,7 +1342,7 @@ TRANSFER_LIMITS: Dict[str, Any] = {
     "bend_gain": 0.01,
     # ``push_converged`` False = a column (or a face sample) still needed more than PUSH_TOL_M after the last pass.
     "push_converged": True,
-    # measured on the body with ``measure_only`` (``gd.measure_pose``): the drape's own gate, per pose
+    # measured on the body with ``measure_only`` (``gd.measure_pose``): the drape's own limit, in every measured pose
     "poke_share": 0.005,
 }
 #: The p99 / p01 band of the edge ratio (``stretch_p99`` <= 1 + STRETCH_BAND, ``stretch_p01`` >= 1 / (1 + STRETCH_BAND)):
@@ -1253,9 +1366,9 @@ def bend_gain_limit(kind: Optional[str]) -> float:
 
 TRANSFER_LIMITS["stretch_p99"] = 1.0 + STRETCH_BAND
 TRANSFER_LIMITS["stretch_p01"] = 1.0 / (1.0 + STRETCH_BAND)
-#: The rows a judgement cannot pass without (a missing one is a refused row, never a silent pass).
-#: The rows a judgement cannot pass without (a missing one is a refused row, never a silent pass); the poke of the gate
-#: pose (``poke_share[<gate_pose>]``) is one of them too. ``pinched_share`` is reported only: a pinched column sits between two
+#: The rows a judgement cannot pass without (a missing one is a refused row, never a silent pass); the poke of every
+#: measured pose (``poke_share[<pose>]``, the gate pose's always) and the squashed share of every zone (``squash[<zone>]``)
+#: are gated too. ``pinched_share`` is reported only: a pinched column sits between two
 #: body sides on half the gap, which says nothing bad by itself; how deep it lies is ``max_penetration_mm``.
 TRANSFER_GATED = ("inside_share", "max_penetration_mm", "flip_area_share", "stretch_max", "stretch_p99", "stretch_p01",
                   "thickness_err_mm", "bend_gain", "push_converged")
@@ -1389,7 +1502,9 @@ def judge_transfer(metrics: Mapping[str, Any], kind: Optional[str] = None) -> Li
     """Pass rows of one transferred piece, shaped like ``garment_template.judge_build``'s:
     ``{check, value, limit, ok, gate}``. ``metrics`` = ``transfer``'s metrics, optionally with ``draped`` (``{pose:
     {poke_share, ...}}`` of a ``measure_only`` run on the target) and ``gate_pose`` (default "rest"): a poke row per pose,
-    gated for the gate pose. Every ``TRANSFER_GATED`` measurement must be present: a missing (or non-finite) one is a
+    EVERY one gated. A drape gates its gate pose only — it has no better alternative; a transfer has one, the drape
+    itself, so a transfer that shows skin in any pose is refused. ``squash`` (``squash_by_zone``) gives a gated row per
+    zone (``SQUASH_LIMITS``). Every ``TRANSFER_GATED`` measurement must be present: a missing (or non-finite) one is a
     refused row (``ok`` False, ``value`` None, ``missing`` True) — the gate pose's poke as well, so a judgement without a
     ``measure_only`` run never passes. Reported, never gated: ``TRANSFER_REPORTED``. ``kind`` (else ``metrics["kind"]``):
     the piece's kind, for the ``bend_gain`` limit (``bend_gain_limit``; no kind = the strictest)."""
@@ -1424,6 +1539,15 @@ def judge_transfer(metrics: Mapping[str, Any], kind: Optional[str] = None) -> Li
             row(key, v, L[key], v < L[key] if key == "stretch_max" else v <= L[key])
         else:
             row(key, v, L[key], v >= L[key])
+    squash = metrics.get("squash")
+    if not isinstance(squash, Mapping) or not squash:
+        row("squash", None, SQUASH_LIMIT_DEFAULT, False, missing=True)
+    else:
+        for zone, v in sorted(squash.items()):
+            limit = SQUASH_LIMITS.get(zone, SQUASH_LIMIT_DEFAULT)
+            good = isinstance(v, (int, float)) and math.isfinite(float(v))
+            row(f"squash[{zone}]", float(v) if good else None, limit, good and float(v) <= limit,
+                **({} if good else {"missing": True}))
     gate_pose = str(metrics.get("gate_pose") or "rest")
     draped = dict(metrics.get("draped") or {})
     if gate_pose not in draped:
@@ -1432,7 +1556,7 @@ def judge_transfer(metrics: Mapping[str, Any], kind: Optional[str] = None) -> Li
         p = (m or {}).get("poke_share")
         ok_num = isinstance(p, (int, float)) and not isinstance(p, bool) and math.isfinite(float(p))
         row(f"poke_share[{pose}]", float(p) if ok_num else None, L["poke_share"],
-            ok_num and float(p) < L["poke_share"], gate=pose == gate_pose, **({} if ok_num else {"missing": True}))
+            ok_num and float(p) < L["poke_share"], **({} if ok_num else {"missing": True}))
     for key in TRANSFER_REPORTED:
         v = num(key)
         if v is not None:

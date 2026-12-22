@@ -465,6 +465,12 @@ export interface TemplateInfo {
   state: 'ready' | 'missing' | 'failed' | 'blocked'
   reason: string
   built_at: string
+  /** Garment transfer: the character whose drape was carried over to this body ("" = its own drape). */
+  transferred_from?: string
+  /** Why the real drape asked for in place of the transfer failed ("" = none did); the transfer is worn on. */
+  real_drape_failed?: string
+  /** The image jobs a real drape leads to (a cut texture of its own pattern), 0 without one. */
+  real_drape_jobs?: number
   metrics: { wall_s: number | null; cpu_s: number | null; stretch_max: number | null; coverage: number | null;
     texture: string; /** Rulings A141 / A142: the poses draped again as corrective shapes ("sit", "arms_down", …). */
     pose_shapes?: string[]; /** Ruling A142: how many lower template drapes it was draped over. */

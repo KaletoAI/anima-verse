@@ -1070,6 +1070,81 @@ def static_mr_image(glb: bytes) -> Tuple[bytes, str]:
 
 # --- writing ---------------------------------------------------------------------------------------------------------
 
+def only_garment(glb: bytes, name: str) -> bytes:
+    """``glb`` reduced to its garment node ``name`` and the armature it is skinned to — the form of a template drape
+    GLB (``garment_template_build.export_glb``), made from a ``graft`` onto a body: every other mesh leaves (its node stays
+    as an empty one, so no joint moves), and the skins, materials, textures, images, samplers, accessors and buffer
+    views only they used go with it. Animations, cameras and lights are dropped. Names, order and values of everything
+    kept stay as they are. ValueError without that node."""
+    parsed = _parse(glb, "Garment")
+    gltf = copy.deepcopy(parsed["gltf"])
+    nodes = gltf.get("nodes") or []
+    at = next((i for i, n in enumerate(nodes) if n.get("name") == name and "mesh" in n), None)
+    if at is None:
+        raise ValueError(f"The GLB has no mesh node {name!r}")
+    for i, node in enumerate(nodes):
+        node.pop("camera", None)
+        if i != at and "mesh" in node:
+            for key in ("mesh", "skin", "weights"):
+                node.pop(key, None)
+    gltf["meshes"] = [gltf["meshes"][nodes[at]["mesh"]]]
+    nodes[at]["mesh"] = 0
+    if "skin" in nodes[at]:
+        gltf["skins"] = [gltf["skins"][nodes[at]["skin"]]]
+        nodes[at]["skin"] = 0
+    else:
+        gltf.pop("skins", None)
+    gltf.pop("animations", None)
+    gltf.pop("cameras", None)
+
+    def keep(key: str, refs: List[Tuple[dict, str]]) -> List[dict]:
+        """Only the entries of ``gltf[key]`` the references name, in their old order; the references renumbered."""
+        used = sorted({int(c[k]) for c, k in refs})
+        old = gltf.get(key) or []
+        for c, k in refs:
+            c[k] = used.index(int(c[k]))
+        gltf[key] = [old[i] for i in used]
+        if not used:
+            gltf.pop(key)
+        return gltf.get(key) or []
+
+    def textures_in(value: Any) -> List[Tuple[dict, str]]:
+        if isinstance(value, list):
+            return [r for v in value for r in textures_in(v)]
+        if not isinstance(value, dict):
+            return []
+        own = [(v, "index") for k, v in value.items() if k.endswith("Texture") and isinstance(v, dict) and "index" in v]
+        return own + [r for k, v in value.items() if not k.endswith("Texture") for r in textures_in(v)]
+
+    prims = gltf["meshes"][0]["primitives"]
+    materials = keep("materials", [(p, "material") for p in prims if "material" in p])
+    textures = keep("textures", [r for m in materials for r in textures_in(m)])
+    sources = [(t, "source") for t in textures if "source" in t]
+    sources += [(e, "source") for t in textures for e in (t.get("extensions") or {}).values()
+                if isinstance(e, dict) and "source" in e]
+    images = keep("images", sources)
+    keep("samplers", [(t, "sampler") for t in textures if "sampler" in t])
+    accessors = keep("accessors", list(_walk_accessor_refs(gltf)))
+    refs = [r for a in accessors for r in _accessor_views(a)] + [(im, "bufferView") for im in images if "bufferView" in im]
+    blob = bytearray()
+    for view in keep("bufferViews", refs):
+        start = int(view.get("byteOffset", 0))
+        raw = bytes(parsed["bin"][start:start + int(view["byteLength"])])
+        blob.extend(b"\0" * (-len(blob) % 4))
+        view["byteOffset"] = len(blob)
+        blob.extend(raw)
+    blob.extend(b"\0" * (-len(blob) % 4))
+    gltf["buffers"] = [{"byteLength": len(blob)}]
+    named = {e for holder in (*materials, *textures, *(gltf["meshes"]), *prims, *nodes) for e in holder.get("extensions") or {}}
+    gltf.pop("extensions", None)
+    for key in ("extensionsUsed", "extensionsRequired"):
+        kept = [e for e in gltf.get(key) or [] if e in named]
+        gltf.pop(key, None)
+        if kept:
+            gltf[key] = kept
+    return pack_glb(gltf, bytes(blob))
+
+
 def pack_glb(gltf: dict, binary: bytes) -> bytes:
     """A GLB container: JSON chunk padded with spaces, BIN chunk padded with zeros."""
     binary = bytes(binary) + b"\0" * (-len(binary) % 4)

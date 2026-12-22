@@ -367,6 +367,9 @@ def _hair_step(character_name: str, profile: Dict[str, Any]) -> Optional[Step]:
 #: The label of a template drape step (Ruling A138) with its time: the piece's last judged drape on this character
 #: (``garment_template.estimate_s``), else ``CPU_ESTIMATE_S`` (measured A142: 40–50 s wall on Kira with the pose shapes).
 TEMPLATE_LABEL = "Template drape · {name} (CPU ~{s} s, 0 hub jobs)"
+#: Garment transfer, stage 2: another character's real drape of the same cut is there to be carried over
+#: (``garment_transfer_build.planned_source``); a refused transfer falls back to the drape of the labels around this one.
+TEMPLATE_TRANSFER_LABEL = "Template transfer · {name} (CPU ~{s} s, 0 hub jobs)"
 #: The same with the AI-Hub's neural drape routed (``garment_template.hub_drape_jobs``): one ``cloth_drape`` job, the
 #: CPU run on its result (and Blender's own cloth when that result fails the gates).
 TEMPLATE_HUB_LABEL = "Template drape · {name} (AI-Hub drape + CPU ~{s} s, 1 hub job)"
@@ -376,14 +379,18 @@ def _template_step(character_name: str, item_id: str, delivered, profile: Dict[s
     """The drape of a worn template piece (``garment_template.drape_state``): None when it is ready or cannot be
     draped (no parameters, a kind not built — the Figure tab says why, nothing to build); "failed — Retry" for a
     failed drape of the current key (a manual Build retries it, ruling 7a)."""
-    from app.core import base_body, garment_template
+    from app.core import base_body, garment_template, garment_transfer_build
     from app.core.figure import worn_sets
     base = base_body.current_base(character_name, profile=profile)
     sets = worn_sets(character_name, pieces=dict(delivered.pieces), profile=profile)
-    state = garment_template.drape_state(character_name, item_id, base_sha=base[1] if base else "",
-                                         lower=garment_template.lower_layers(sets.own, item_id))
+    lower = garment_template.lower_layers(sets.own, item_id)
+    state = garment_template.drape_state(character_name, item_id, base_sha=base[1] if base else "", lower=lower)
     if state["state"] not in ("missing", "failed"):
         return None
+    if state["state"] == "missing" and garment_transfer_build.planned_source(
+            character_name, item_id, base_sha=base[1] if base else "", lower=lower):
+        return Step("template", TEMPLATE_TRANSFER_LABEL.format(
+            name=_item_name(item_id), s=garment_transfer_build.ESTIMATE_S), 0, item_id)
     hub = garment_template.hub_drape_jobs()
     label = (TEMPLATE_HUB_LABEL if hub else TEMPLATE_LABEL).format(
         name=_item_name(item_id), s=garment_template.estimate_s(character_name, item_id))
@@ -2073,6 +2080,9 @@ def _run_template(character_name: str, step: Step, explicit: bool = False) -> st
     # on its growing delays and is held until restart after the third in a row; a Build click always runs.
     key = f"drape:{character_name}:{step.item_id}"
     if not explicit and not retry_budget.may_try(key):
+        from app.core import garment_transfer_build
+        if garment_transfer_build.keep_transfer(character_name, step.item_id, DRAPE_HELD):
+            return ""               # worn as carried over, nothing left to drape
         return DRAPE_HELD
     profile = _read_profile(character_name)
     state = garment_template.build(character_name, step.item_id, profile=profile)
@@ -2551,12 +2561,23 @@ def _accessory_row(character_name: str, item_id: str, item: Dict[str, Any],
             "parts": accessory_build.part_rows(state, spec, record)}
 
 
+def _real_drape_jobs(character_name: str, item_id: str, item: Dict[str, Any], record: Dict[str, Any]) -> int:
+    """The image jobs "Drape on this body" leads to: a transferred piece textured from the cut gets a pattern of its
+    own, so its atlas is made anew (``garment_cut_texture._estimate_jobs``); 0 for every other piece."""
+    from app.core import garment_cut_texture, garment_template
+    if not record.get("transfer") or (garment_template.params_of(item) or {}).get("texture") != "cut":
+        return 0
+    return int(garment_cut_texture._estimate_jobs(character_name, item_id))
+
+
 def _template_row(character_name: str, item_id: str, item: Dict[str, Any], wanted,
                   profile: Dict[str, Any]) -> Dict[str, Any]:
     """A template row's ``template`` (Ruling A138): ``{params (None: none stored), source ("llm" / "user"),
     updated_at, built (the kinds draped today), state ("ready" / "missing" / "failed" / "blocked"), reason,
-    built_at, metrics {wall_s, cpu_s, stretch_max, coverage, texture, pose_shapes (Rulings A141 / A142: the poses with
-    a corrective shape, side suffixes folded), layered_over (Ruling A142: how many lower drapes it was draped over),
+    built_at, transferred_from (the character whose drape was carried over, "" for an own drape), real_drape_failed
+    (why the real drape asked for in its place failed, "" otherwise), real_drape_jobs (the image jobs a real drape
+    brings with it: the cut texture of its own pattern), metrics {wall_s,
+    cpu_s, stretch_max, coverage, texture, pose_shapes (Rulings A141 / A142: the poses with a corrective shape, side suffixes folded), layered_over (Ruling A142: how many lower drapes it was draped over),
     texture_warning (``garment_template.texture_warning``), cut (plan 2026-11-20-template-cut-uv-texture: the "texture
     from cut" state ``{state, reason, iou, de_after, px_per_cm, csig}`` of a ready drape, ``garment_template.cut_info``;
     ``texture`` is then the EFFECTIVE source: "cut" while the cut atlas is in use, else the projection's source)},
@@ -2576,6 +2597,10 @@ def _template_row(character_name: str, item_id: str, item: Dict[str, Any], wante
     out = {"params": garment_template.params_of(item), "source": stored.get("source") or "",
            "updated_at": stored.get("updated_at") or "", "built": list(garment_template.BUILT_KINDS),
            "state": drape["state"], "reason": drape["reason"], "built_at": record.get("created_at") or "",
+           # garment transfer, stage 2: whose drape was carried over ("" = this body's own drape)
+           "transferred_from": str((record.get("transfer") or {}).get("from_character") or ""),
+           "real_drape_failed": str(((record.get("transfer") or {}).get("real_drape_failed") or {}).get("error") or ""),
+           "real_drape_jobs": _real_drape_jobs(character_name, item_id, item, record),
            "metrics": {"wall_s": garment_template.work_wall_s(metrics),
                        # over the time budget: reported as "slow", never a refusal (2026-11-18)
                        "slow": any(r.get("check") == "build_wall_s" and not r.get("ok")

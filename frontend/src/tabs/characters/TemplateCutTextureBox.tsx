@@ -94,6 +94,8 @@ export interface TemplateCutState {
   record: CutRecord
   can_generate: boolean
   blocked_reason: string
+  /** Garment transfer: the texture came along with another character's drape; fills `{character}` in the reasons. */
+  carried_from?: string
   /** A ready record exists for the current pictures and pattern. */
   current: boolean
   plan: CutPlan | null
@@ -411,8 +413,9 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
   const step = state.running ? state.step : ''
   const off = busy || running || !state.can_generate
   // the cut's reason is said by the Pattern line; under the button only what else keeps it off
-  const why = state.blocked_reason && state.blocked_reason !== state.pattern_reason ? t(state.blocked_reason) : ''
-  const offTip = state.blocked_reason ? t(state.blocked_reason) : ''
+  const reason = (text: string): string => t(text).replace('{character}', state.carried_from || '')
+  const why = state.blocked_reason && state.blocked_reason !== state.pattern_reason ? reason(state.blocked_reason) : ''
+  const offTip = state.blocked_reason ? reason(state.blocked_reason) : ''
   const u = state.urls || {}
   // a Redo is offered once there is something to redo; its label carries the server's count (`plan.redo`), which is 2
   // image jobs when the other job's answer did not pass (then nothing can be kept)
@@ -462,7 +465,7 @@ export function TemplateCutTextureBox({ path, refreshKey, onChanged, onLight }: 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }} aria-label={t('Steps')}>
           <StepLine testid="pattern" label={t('Pattern')}
             light={state.cutting ? 'blue' : state.pattern_reason ? 'yellow' : 'green'}
-            text={state.pattern_reason ? t(state.pattern_reason)
+            text={state.pattern_reason ? reason(state.pattern_reason)
               : t('Cut {at} — pattern pieces ready').replace('{at}', state.cut_at.replace('T', ' ').slice(0, 16))}
             tip={state.cut_wall_s != null && !state.pattern_reason
               ? t('Cut on the CPU in {s} s, 0 hub jobs — no drape needed').replace('{s}', state.cut_wall_s.toFixed(1)) : undefined} />

@@ -80,6 +80,10 @@ body actions):
 * ``PUT  /characters/{c}/figure/template/{item_id} {params, source}`` — store the parameters on the ITEM
   (every wearer; ``garment_template.set_params``); spends no hub job — the next Build re-drapes, and a top's cut
   is started on the CPU at once (``garment_template_cut.schedule``). 400 with the validation errors (nothing stored).
+* ``POST /characters/{c}/figure/template/{item_id}/real-drape`` — the piece's drape was carried over from another
+  character (``garment_transfer_build``) and is not wanted: it counts as not draped, the next Build drapes the piece on
+  this body, once: if that drape fails, the carried one stays. Starts nothing itself; 409 when the drape is no transfer
+  or the piece is being built now.
 * ``GET  /characters/{c}/figure/template/{item_id}/cut`` — the dialog's Texture tab
   (``garment_cut_texture.dialog_state`` + picture URLs; starts the piece's cut on the CPU when it is missing):
   ``{running, step, error, csig, record, can_generate, blocked_reason, pattern_reason, cutting, cut_at, current, plan, texture, applied, upscale, has_back, islands_sha, files, urls, pattern_url, answers,
@@ -704,11 +708,30 @@ def _schedule_cut(character_name: str, item_id: str) -> None:
     """Cut-first (2026-11-21): start the piece's cut-only run when its pattern is missing (``garment_template_cut``,
     CPU, 0 hub jobs, no piece claim) — after a parameter save and whenever the dialog reads its Texture tab. Never
     fails the request."""
+    from app.core import garment_cut_texture as gct
     from app.core import garment_template_cut as gtc
+    from app.core import garment_transfer_build
     try:
+        # a piece worn with the texture carried over from another character has no use for a cut of its own
+        if garment_transfer_build.carried_texture_from(character_name, item_id,
+                                                       gct.current_drape(character_name, item_id)):
+            return
         gtc.schedule(character_name, item_id)
     except Exception as e:  # noqa: BLE001 — the dialog shows the missing cut and its reason
         logger.warning("Cut of %s for %s not scheduled: %s", item_id, character_name, e)
+
+
+@router.post("/{character_name}/figure/template/{item_id}/real-drape")
+def request_real_drape(character_name: str, item_id: str, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    from app.core import garment_transfer_build
+    _template_item(character_name, item_id)
+    try:
+        marked = garment_transfer_build.decline(character_name, item_id)
+    except garment_transfer_build.PieceBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    if not marked:
+        raise HTTPException(status_code=409, detail="This piece's drape was not transferred")
+    return {"item_id": item_id, "marked": marked}
 
 
 class TemplatePreviewRequest(BaseModel):

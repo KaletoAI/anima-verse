@@ -3173,7 +3173,11 @@ def under_tokens(character_name: str, item_id: str, params: Dict[str, Any], *, b
     if states is None:
         states = collider_states(character_name, item_id, params["kind"], lower, base_sha=base_sha)
     for other, it, sub in states:
-        under.append(f"{other}:{sub['tsig'] or '-'}")
+        # garment transfer (2026-12-22): a layer whose drape was carried over keeps the ``tsig`` its own drape would have,
+        # but not the shape — the piece over it is due again when "Drape on this body" replaces it. A real drape's
+        # token is what it always was.
+        carried = sub["state"] == "ready" and bool((sub.get("record") or {}).get("transfer"))
+        under.append(f"{other}:{sub['tsig'] or '-'}" + (":transfer" if carried else ""))
         if sub["state"] == "ready":
             ready.append(it)
     # A200: an own-mesh piece under it is a collider; its fit's identity re-drapes this piece when it changes
@@ -3219,6 +3223,8 @@ def cut_stand_in(character_name: str, item_id: str, *, base_sha: str, params: Di
         glb = meta.with_suffix(".glb")
         tex = rec.get("texture_sha")
         if rec.get("accepted") is not True or not tex or not glb.is_file() or rec.get("item_id") != item_id:
+            continue
+        if (rec.get("transfer") or {}).get("declined"):
             continue
         if tsig(params, base_sha=base_sha, texture_sha=str(tex), lower=key_lower) != rec.get("tsig"):
             continue
@@ -3310,22 +3316,28 @@ def _drape_state(character_name: str, item_id: str, *, base_sha: str, lower: Lis
     path = drape_path(character_name, item_id, sig)
     record = read_record(path.with_suffix(".json"))
     behind = False
-    if path.is_file() and record.get("accepted") is True:
-        if not cut_behind(character_name, item_id, record, params, base_sha=base_sha, lower=lower, item=item):
+    real_due = bool((record.get("transfer") or {}).get("declined"))      # "Drape for real" (``garment_transfer_build``)
+    cut_stale = False
+    if path.is_file() and record.get("accepted") is True and not real_due:
+        cut_stale = _transfer_cut_stale(character_name, item_id, record, params, item)
+        if not cut_stale and not cut_behind(character_name, item_id, record, params, base_sha=base_sha, lower=lower, item=item):
             return {"state": "ready", "reason": "", "tsig": sig, "path": path, "record": record}
-        behind = True
+        behind = not cut_stale
     if params and params.get("texture") == "cut":
         # the texture from cut replaces the projection: a drape that differs only in its texture part stands in
         stand = cut_stand_in(character_name, item_id, base_sha=base_sha, params=params, key_lower=key_lower)
         if stand is not None and not cut_behind(character_name, item_id, stand["record"], params, base_sha=base_sha,
                                                 lower=lower, item=item):
-            return {"state": "ready", "reason": "", **stand, "stand_in": True}
+            if not _transfer_cut_stale(character_name, item_id, stand["record"], params, item):
+                return {"state": "ready", "reason": "", **stand, "stand_in": True}
+            cut_stale = True
     failed = read_record(failed_path(character_name, item_id, sig))
     if failed and not refused_only_by_time(failed):
         return {"state": "failed", "reason": DRAPE_FAILED.format(error=failed.get("error") or "?"), "tsig": sig,
                 "path": None, "record": failed, "failure": failure_info(failed)}
-    return {"state": "missing", "reason": CUT_REDRAPE if behind else NOT_DRAPED, "tsig": sig, "path": None,
-            "record": {}}
+    reason = (REAL_DRAPE_DUE if real_due else TRANSFER_CUT_STALE if cut_stale else CUT_REDRAPE if behind
+              else NOT_DRAPED)
+    return {"state": "missing", "reason": reason, "tsig": sig, "path": None, "record": {}}
 
 
 def cut_behind(character_name: str, item_id: str, record: Dict[str, Any], params: Optional[Dict[str, Any]], *,
@@ -3356,6 +3368,7 @@ _live_lock = threading.Lock()
 LIVE_STAGES = {
     "waiting": "Waiting for the layers under it",
     "measure_body": "Measuring the body",
+    "transfer": "Carrying another character's drape over",
     "views": "Preparing the picture views",
     "setup": "Cutting the panels in Blender",
     "drape": "Draping the cloth on the CPU",
@@ -3674,6 +3687,20 @@ CUT_DRAPE_OTHER_TEXT = ("Texture from cut does not fit this drape — it was lai
                         "the cut, or before the cut was recorded, so its pattern pieces differ")
 #: ``drape_state``'s reason for a drape of another cut than the piece's current one (``cut_behind``).
 CUT_REDRAPE = "The pattern was cut anew — the next Build drapes it again"
+#: Garment transfer, stage 2 (``garment_transfer_build``): the user asked for a real drape of a transferred piece; and a
+#: transferred piece textured from the cut whose carried atlas no longer fits (a new item picture, a new back view,
+#: another sleeve option) — its islands are another body's cut, so no atlas can be made for them here.
+REAL_DRAPE_DUE = "A real drape was asked for — the next Build drapes it"
+TRANSFER_CUT_STALE = "The texture carried over with the drape is out of date — the next Build drapes it again"
+
+
+def _transfer_cut_stale(character_name: str, item_id: str, record: Dict[str, Any], params: Optional[Dict[str, Any]],
+                        item: Optional[Dict[str, Any]]) -> bool:
+    """Whether a transferred drape's carried cut texture is no longer the piece's (``TRANSFER_CUT_STALE``). False for a
+    real drape and for a piece not textured from the cut."""
+    if not record.get("transfer") or (params or {}).get("texture") != "cut":
+        return False
+    return cut_info(character_name, item_id, record, item=item)["cut_state"] != "ready"
 
 
 def texture_warning(bake: Optional[Dict[str, Any]],
@@ -4377,19 +4404,40 @@ def build(character_name: str, item_id: str, *, profile: Optional[Dict[str, Any]
     params = params_of(item)
     key = (character_name, item_id)
     from app.core import cpu_progress
-    try:
-        with cpu_progress.scope(f"piece:{character_name}:{item_id}"):  # A194: the piece dialog's live line
-            _live_stage(key, "waiting")
-            return _build_drape(character_name, item_id, key=key, profile=profile, base=base, base_sha=base_sha,
-                                lower=lower, item=item, sig=sig, sources=sources, body=body, params=params)
-    finally:
-        _live_end(key)
+    with build_lock(character_name, item_id):
+        # another thread may have built it while this one waited
+        now = drape_state(character_name, item_id, base_sha=base_sha, lower=lower, item=item)
+        if now["state"] == "blocked" or (now["state"] == "ready" and not force):
+            return now
+        sig = now["tsig"]
+        try:
+            with cpu_progress.scope(f"piece:{character_name}:{item_id}"):  # A194: the piece dialog's live line
+                _live_stage(key, "waiting")
+                return _build_drape(character_name, item_id, key=key, profile=profile, base=base, base_sha=base_sha,
+                                    lower=lower, item=item, sig=sig, sources=sources, body=body, params=params,
+                                    force=force)
+        except Exception as exc:
+            # a piece that is worn as a transfer never leaves the figure because its real drape broke
+            from app.core import garment_transfer_build
+            garment_transfer_build.keep_transfer(character_name, item_id, str(exc) or type(exc).__name__)
+            raise
+        finally:
+            _live_end(key)
+
+
+def build_lock(character_name: str, item_id: str):
+    """The lock one piece is built under (``build``; the layers under it are built inside, each under its own — always
+    from the upper to the lower piece). ``garment_transfer_build.decline`` takes it without waiting."""
+    from app.core.keyed_lock import keyed_lock
+    return keyed_lock("garment_template_build", f"{character_name}/{item_id}")
 
 
 def _build_drape(character_name: str, item_id: str, *, key: Tuple[str, str], profile: Dict[str, Any], base,
                  base_sha: str, lower: List[str], item: Optional[Dict[str, Any]], sig: str, sources: Dict[str, str],
-                 body: Path, params: Dict[str, Any]) -> Dict[str, Any]:
-    """``build``'s drape itself, with its live progress registered under ``key`` (A172)."""
+                 body: Path, params: Dict[str, Any], force: bool = False) -> Dict[str, Any]:
+    """``build``'s drape itself, with its live progress registered under ``key`` (A172). Garment transfer, stage 2: unless
+    ``force``, another character's real drape of the same cut is carried over first (``garment_transfer_build.attempt``);
+    only when none passes the piece is draped."""
     import shutil
     import tempfile
     from app.core import figure
@@ -4399,11 +4447,21 @@ def _build_drape(character_name: str, item_id: str, *, key: Tuple[str, str], pro
     # simply not a collider
     colliders = []
     ready = []
+    carried = False
     for other, it in collider_pieces(item_id, params["kind"], lower):
         sub = build(character_name, other, profile=profile, lower=_lower_of(other, item_id, lower))
         if sub["state"] == "ready":
             colliders.append((sub["path"], sub["record"].get("pose_shapes")))
             ready.append(it)
+            carried = carried or bool(sub["record"].get("transfer"))
+    if carried:
+        # a layer carried over just now changed its token (``under_tokens``): this drape is stored under the key that
+        # counts from here on, and is not made again when that key's drape exists (the layer's real drape failed and
+        # the transfer it was draped over stayed)
+        now = drape_state(character_name, item_id, base_sha=base_sha, lower=lower, item=item)
+        if now["state"] == "ready" and not force:
+            return now
+        sig = now["tsig"] or sig
     # bug round 2026-11-20: the allowance follows the colliders really handed to the drape (``over_sleeved_layer``);
     # a lower layer that became ready (or failed) just now changes the key's ``ease:over_sleeves`` token, so the key
     # of a piece that can carry it is read again here and the drape is stored under the key it was cut for
@@ -4422,8 +4480,16 @@ def _build_drape(character_name: str, item_id: str, *, key: Tuple[str, str], pro
         from app.core import bust_shaping
         body, shaping, shaping_note = bust_shaping.prepare(body, item_id, item, lower, scratch / "shaping",
                                                            character_name=character_name)
-        parts = body_colliders(character_name, item_id, lower, profile=profile,
-                               base_meta=base_meta_for(character_name, base_sha))
+        base_meta = base_meta_for(character_name, base_sha)
+        if not force and shaping is None and not colliders and not own:
+            done = _store_transfer(character_name, item_id, key=key, base=base, base_sha=base_sha, lower=lower, item=item,
+                                   sig=sig, sources=sources, body=body, params=params, base_meta=base_meta,
+                                   scratch=scratch)
+            if done:
+                figure.invalidate()
+                return drape_state(character_name, item_id, base_sha=base_sha, lower=lower, item=item)
+            _live_stage(key, "measure_body")
+        parts = body_colliders(character_name, item_id, lower, profile=profile, base_meta=base_meta)
         result, inner = drape_with_fallback(
             lambda cols, offsets, sub: run_drape(body, params, sources, item_id=item_id, out_dir=scratch / sub,
                                                  lower=cols, live=key, lower_offsets=offsets, over_sleeves=over,
@@ -4466,26 +4532,42 @@ def _build_drape(character_name: str, item_id: str, *, key: Tuple[str, str], pro
                 raw = ipath.read_bytes()
                 record["islands"] = {"file": ipath.name, "sha256": hashlib.sha256(raw).hexdigest(),
                                      "px_per_cm": json.loads(raw).get("px_per_cm")}
+            bundle = None
             try:
                 # garment transfer, stage 1: the source bundle (on the body this piece was draped on); never fails
                 # the drape
                 from app.core import garment_transfer_bundle
-                garment_transfer_bundle.write_for_drape(
+                bundle = garment_transfer_bundle.write_for_drape(
                     transfer_path(character_name, item_id, sig), drape_glb=target, body_glb=body,
-                    base_meta=base_meta_for(character_name, base_sha),
-                    src_npz=(result.get("outputs") or {}).get("transfer_src"), kind=params["kind"])
+                    base_meta=base_meta, src_npz=(result.get("outputs") or {}).get("transfer_src"), kind=params["kind"])
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Template drape of %s for %s: no transfer bundle (%s: %s)", item_id, character_name,
                                type(exc).__name__, exc)
             write_record(target.with_suffix(".json"), {**record, "accepted": True})
+            try:
+                # stage 2: other characters find this drape through the index; bundles without their drape go
+                from app.core import garment_transfer_build, garment_transfer_bundle
+                if bundle:
+                    garment_transfer_build.note_source(character_name, record,
+                                                       garment_transfer_bundle.template_ids(base_meta)[1])
+                garment_transfer_build.drop_declined(character_name, item_id, target.with_suffix(".json"))
+                garment_transfer_build.sweep_bundles(character_name)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Template drape of %s for %s: transfer index not written (%s: %s)", item_id,
+                               character_name, type(exc).__name__, exc)
             failed = failed_path(character_name, item_id, sig)
             if failed.is_file():
                 failed.unlink()
         elif oc.is_retryable(result["outcome"]):
             # A timeout, an interrupted run or no Blender judges nothing: no failure record, the drape stays due.
             left_due = LEFT_DUE.get(result["outcome"], LEFT_DUE[oc.INTERRUPTED])
+            from app.core import garment_transfer_build
+            garment_transfer_build.keep_transfer(character_name, item_id, left_due, result["outcome"])
             logger.warning("Template drape of %s for %s left due (%s): %s", item_id, character_name,
                            result["outcome"], result["error"])
+        elif _kept_transfer(character_name, item_id, result) and drape_state(
+                character_name, item_id, base_sha=base_sha, lower=lower, item=item)["state"] == "ready":
+            pass                    # no failure record: the piece is not due, and a new request starts clean
         else:
             write_record(failed_path(character_name, item_id, sig),
                          {**record, "error": result["error"], "outcome": result["outcome"],
@@ -4502,10 +4584,70 @@ def _build_drape(character_name: str, item_id: str, *, key: Tuple[str, str], pro
     return state
 
 
+def _kept_transfer(character_name: str, item_id: str, result: Dict[str, Any]) -> bool:
+    """Whether a refused real drape had been asked for in place of a transfer, which then stays
+    (``garment_transfer_build.keep_transfer``)."""
+    from app.core import garment_transfer_build
+    return bool(garment_transfer_build.keep_transfer(character_name, item_id, str(result["error"] or "?"),
+                                                     result["outcome"]))
+
+
+def _store_transfer(character_name: str, item_id: str, *, key: Tuple[str, str], base, base_sha: str, lower: List[str],
+                    item: Optional[Dict[str, Any]], sig: str, sources: Dict[str, str], body: Path,
+                    params: Dict[str, Any], base_meta: Dict[str, Any], scratch: Path) -> bool:
+    """Garment transfer, stage 2: carry another character's drape over and store it as this piece's drape under the same
+    ``tsig`` -> True, or False when there is none or none passes (the caller drapes). The record is a drape's record with
+    the block ``transfer`` (``{from_character, from_tsig, glb_sha256, mode, anchor_sig}``) and without ``cut_sig``: the piece
+    is laid out of the source's cut, so a change of this body's own cut never makes it due again (``cut_behind``), and
+    it is never a source itself (no bundle). Never raises."""
+    from app.core import garment_transfer_build as gtx
+    from app.core.garment_store import write_record
+    from app.core.timeutils import utc_now_iso
+    target = drape_path(character_name, item_id, sig)
+    try:
+        under = _key(character_name, item_id, base_sha=base_sha, lower=lower, item=item)[4]
+        got = gtx.attempt(character_name, item_id, params=params, sources=sources, under=under, body=body,
+                          base_meta=base_meta, scratch=scratch, live=lambda stage: _live_stage(key, stage))
+        if got is None:
+            return False
+        source = got["source_record"]
+        record = {"item_id": item_id, "tsig": sig, "params": params, "version": template_version(params),
+                  "base_signature": base[0], "base_model_sha256": base_sha, "lower": lower,
+                  "texture": {k: Path(v).name if k in ("front", "back") else v for k, v in sources.items()},
+                  "texture_sha": texture_sha_of(sources), "colliders": [], "metrics": got["metrics"],
+                  "rows": got["rows"], "created_at": utc_now_iso(), "pose_shapes": got["pose_shapes"],
+                  "transfer": got["transfer"]}
+        target.parent.mkdir(parents=True, exist_ok=True)
+        raw = None
+        if source.get("islands"):
+            raw = islands_path(got["source"], item_id, source["tsig"]).read_bytes()
+            if hashlib.sha256(raw).hexdigest() != source["islands"].get("sha256"):
+                raise ValueError("the source's islands are not the ones its drape recorded")
+        if got["cut"]:
+            gtx.copy_cut(got["source"], character_name, item_id, got["cut"])
+        if raw is not None:
+            ipath = islands_path(character_name, item_id, sig)
+            ipath.write_bytes(raw)
+            record["islands"] = {**source["islands"], "file": ipath.name}
+        transfer_path(character_name, item_id, sig).unlink(missing_ok=True)
+        tmp = target.with_name(f".{target.name}.tmp")
+        tmp.write_bytes(got["glb"])
+        tmp.replace(target)
+        write_record(target.with_suffix(".json"), {**record, "accepted": True})
+        failed_path(character_name, item_id, sig).unlink(missing_ok=True)
+        gtx.sweep_bundles(character_name)
+        return True
+    except Exception as exc:  # noqa: BLE001 — a transfer never fails a Build: the piece is draped
+        logger.warning("Garment transfer of %s to %s not stored (%s: %s)", item_id, character_name, type(exc).__name__,
+                       exc)
+        return False
+
+
 def estimate_s(character_name: str, item_id: str) -> int:
     """The wall seconds a drape of ``item_id`` on ``character_name`` will likely work: the ``work_wall_s`` of its
     newest JUDGED drape record (accepted or refused, any key — new parameters drape in about the same time; a run
-    that ended without a verdict has no rows and says nothing), else ``CPU_ESTIMATE_S``. One listing of the
+    that ended without a verdict has no rows and says nothing; a transferred drape says nothing about draping), else
+    ``CPU_ESTIMATE_S``. One listing of the
     character's template folder and the records read newest first until one has a time. Never raises."""
     from app.core.garment_store import read_record
     folder = templates_dir(character_name)
@@ -4520,7 +4662,7 @@ def estimate_s(character_name: str, item_id: str) -> int:
             continue
     for _stamp, path in sorted(found, reverse=True):
         record = read_record(path)
-        wall = work_wall_s(record.get("metrics") or {}) if record.get("rows") else None
+        wall = work_wall_s(record.get("metrics") or {}) if record.get("rows") and not record.get("transfer") else None
         if wall:
             return max(1, int(round(wall)))
     return CPU_ESTIMATE_S

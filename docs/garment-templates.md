@@ -881,6 +881,81 @@ shoulders over the arms, open at the centre front with a clasp at the neck:
   role "collar" in two halves either side of the open front.
 - Smokes: `scripts/smoke_cape_spec.py`, `scripts/smoke_cape_preview.py`.
 
+## 1j. Garment transfer: one drape for several bodies (2026-12-22)
+
+A skirt's drape made on one template-fitted body can be carried over to another body of the same template topology in
+5–6 seconds instead of 53–63. `_build_drape` asks
+`app/core/garment_transfer_build.py` before it drapes; when no transfer passes, the ordinary drape runs and one log line
+("Garment transfer of … refused: …") names the failed checks with their values.
+
+**Which pieces.** The skirt alone (`SOURCE_KINDS`). A top is left out: one that passed every check still showed a hole at
+the armhole, a fault of the source drape no check sees; a dress was never measured; trousers come out wavy. In practice it
+works for SHORT skirts: midi and maxi skirts show skin when walking or sitting, already in their own drape (poke in
+the walk pose 0.077 and 0.20 on the two bodies measured), so they are refused and draped. Further: no corset shell, no chest shaping, nothing under the
+piece that keys its drape, a base body with template vertices. The source is another character's accepted REAL drape of
+the same item with the same parameters and texture source and the same `topology_id`; a transferred drape is never a
+source, nor is one that is due itself because its pattern was cut anew (`cut_behind`), nor one that shows skin in a
+measured pose (`poke_share` ≥ 0.005: it would be refused anyway). The nearest body is tried first, at most `MAX_TRIES` 3;
+the posed measure may take `MEASURE_TIMEOUT_S` 120, and a timeout or a missing Blender ends the tries at once. The sources are listed in `world_kv`
+(`garment_transfer_sources`), written only by `_build_drape`; every entry is checked against the files before use.
+
+**What is carried.** The source drape's bundle (`{item}_{tsig}.transfer.npz`, `BUNDLE_VERSION` 2, valid only for the GLB
+with its `glb_sha256`) anchors each cloth vertex to the source body; the piece is rebuilt on the target body, smoothed,
+held within the strain limit and pushed out of the skin (`garment_transfer.transfer`). Skin weights follow the body's
+(`transfer_weights`). The pose shapes are carried by the body's deformation gradient (`carry_deltas`) and their driver
+directions are read off the target's skeleton.
+
+**What it must pass** (`judge_transfer`): no penetration, no flipped faces, the stretch band, wall thickness, bend
+gain, and two checks that are stricter than a drape's:
+
+- `poke_share` below 0.005 in EVERY pose the drape measures, not only in the gate pose: the alternative to a transfer
+  is the drape itself.
+- `squash` per body zone: the share of the zone's pattern area whose cloth is pressed below `SQUASH_RATIO` 0.75 of the
+  zone's own scale. It finds a bust's cloth lying in cross folds on a flat chest, which the average over the piece
+  hides. The limits (`SQUASH_LIMITS`: 0.05; upper arm 0.10; hips 0.15) are the largest value found when one body's
+  pattern is laid on another body's native drape, rounded up to the next 0.05.
+
+**Properties to know.** A transferred piece grows with the body: lengths given in metres (`length_m`,
+`neck_depth_m`, `slit_m` …) are the source's lengths scaled by the bodies, where a drape would cut the same metres on
+each. And a fault of the source drape is carried along. The
+seated shape is the source's too: a mini skirt carried from Kira to Kai sits about 4 cm too high at the back when
+seated. "Drape on this body" gives the body its own.
+
+**The record** is a drape's record plus `transfer` `{from_character, from_tsig, glb_sha256, mode, anchor_sig}`, without
+`cut_sig`: the piece is laid out of the source's cut, so a change of this body's own cut never makes it due
+(`cut_behind`). It keeps the `tsig` of its own body; a new body, parameter or picture makes it due like any drape, and then
+a transfer is tried again. `anchor_sig` (bundle, method and version) only tells afterwards which method carried a
+piece; nothing is decided by it. `estimate_s` leaves such records out.
+
+**Texture from cut.** The atlas fits the source's islands, so the islands, the cut record, the atlas and the back view
+come along under the same `csig` and no image job is spent. There is no transfer when the source has no ready atlas,
+when the target has another back view, or when the piece has a painted placket (its lines come from the target's own
+cut). When the carried atlas goes out of date (a new picture, back view or sleeve option) the piece counts as not
+draped. While the carried atlas is worn the Texture tab makes none of its own ("Texture carried over from {character} —
+Drape on this body first", `/cut/generate` and a rendered back job answer 409) and no cut is scheduled: an atlas for this
+body's own cut would be paid for and shown nowhere.
+
+**In the Figure tab** the Build step reads "Template transfer · {name} (CPU ~6 s, 0 hub jobs)" and the row
+"Transferred from {character}" with the button **Drape on this body**
+(`POST /characters/{c}/figure/template/{item_id}/real-drape`, then the Build). The step's label is a plan: a refused
+transfer drapes instead, and a cut-textured piece keeps its own step with its image jobs until the transfer is in.
+`garment_template.build(force=True)` always drapes. On a cut-textured piece the button names the image jobs that follow.
+
+**Drape on this body** holds for this state of the piece and the body: after a change a transfer may be tried again. The
+route answers 409 while the piece is being built (`build_lock`). When the real drape fails — its checks, a timeout, no
+Blender, an error — the piece stays on the figure as it was: `keep_transfer` takes the request back and stores
+`transfer.real_drape_failed`, which the row shows ("The real drape failed, the transferred one stays: …") and the log
+names. Nothing is due then, so no Build repeats it; a new click does.
+
+**A piece over a carried skirt.** The skirt keeps its `tsig` when a real drape replaces the transfer, so its layer token
+(`under_tokens`) carries the suffix `:transfer` while it is one; the piece over it becomes due once when the skirt is draped
+for real. Tokens over real drapes are unchanged. A Build that makes both layers stores the upper drape under the key that
+counts after the lower one is in, so it is not draped twice; when the skirt's real drape fails, the upper drape over the
+transfer is current again.
+
+Bundles whose drape is gone or replaced, or that have another `BUNDLE_VERSION`, are removed whenever a new drape of the character is written
+(`sweep_bundles`).
+
 ## 2. Texture from cut (step 2)
 
 ### The param `texture`
