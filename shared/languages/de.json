@@ -4578,7 +4578,7 @@
     "Face cleanup before the face retexture (lashes, lips)": "Gesichtsbereinigung vor der Gesichtskorrektur (Wimpern, Lippen)",
     "Face cleanup running…": "Gesichtsbereinigung läuft…",
     "Face and rig": "Gesicht und Rig",
-    "Stored mesh": "Gespeichertes Mesh",
+    "checked, nothing changed": "geprüft, nichts geändert",
     "not applied to the stored mesh": "nicht auf das gespeicherte Mesh angewendet",
     "Cleans the stored mesh, then rebuilds": "Bereinigt das gespeicherte Mesh und baut danach neu",
     "Re-apply face cleanup…": "Gesichtsbereinigung erneut anwenden…",

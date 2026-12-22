@@ -713,6 +713,21 @@ def check_derailed_gates() -> None:
         except BackendNotApplicableError as exc:
             refused = exc.reason
     check("a mesh in clothes is refused before the fit", refused == CLOTHED_REASON, refused)
+    # Cancelled while the fit ran: the job ends as cancelled and the bake never starts.
+    from app.core.template_fit import bake as fit_bake
+    from app.imagegen.base import CANCEL_SCOPE, CancelScope, GenerationCancelled
+    scope, baked, cancelled = CancelScope(), [], False
+    token = CANCEL_SCOPE.set(scope)
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".glb") as src, \
+                patch.object(fit_api, "fit_body_pooled", side_effect=lambda *a, **k: scope.cancel() or result()), \
+                patch.object(fit_bake, "bake_body", side_effect=lambda *a, **k: baked.append(1)):
+            backend._generate("", "", {"source_model_path": src.name, "height_m": 1.7})
+    except GenerationCancelled:
+        cancelled = True
+    finally:
+        CANCEL_SCOPE.reset(token)
+    check("a cancel during the fit stops the job before the bake", cancelled and not baked)
     quiet = model_overview._rig_step({"rig": "mixamo", "rig_backend": "mia-second",
                                       "rig_route_meta": {"passed_over": {"fit-first": CLOTHED_REASON}}})
     check("the overview does not warn about it", quiet.get("status") == model_overview.DONE, str(quiet))

@@ -26,8 +26,10 @@ from app.blender import outcome
 from app.imagegen.base import (
     BackendBusyError,
     BackendNotApplicableError,
+    GenerationCancelled,
     ImageBackend,
 )
+from app.imagegen.backends._gateway_job import stage_cancel
 
 
 #: Gates against a derailed fit. A live figure with a broken left wrist and a dented thigh had fit->target p95
@@ -299,6 +301,8 @@ class LocalTemplateFitBackend(ImageBackend):
         if not source_raw or not source_path.is_file():
             raise FileNotFoundError(f"source unrigged GLB not found: {source_raw!r}")
 
+        # Checked between the steps: a pool worker and a Blender run are not interrupted halfway.
+        should_cancel = stage_cancel(params) or (lambda: False)
         options = params.get("rig_options") or {}
         if options.get("clothed"):
             raise BackendNotApplicableError(self, CLOTHED_REASON)
@@ -332,6 +336,8 @@ class LocalTemplateFitBackend(ImageBackend):
                 # rigger takes it and the backend stays available for the others.
                 raise BackendNotApplicableError(self, f"template fit failed: {type(exc).__name__}: {exc}") from exc
 
+            if should_cancel():
+                raise GenerationCancelled("template fit cancelled before the bake")
             self._check_fit_quality(fit_res)
 
             fit_npz = save_fit_artifact(fit_res, tmp_dir / "fit.npz")

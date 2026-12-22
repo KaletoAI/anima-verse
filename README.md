@@ -272,6 +272,11 @@ stops acting autonomously).
   returns one MP4; **3D meshes** are another (`openai_mesh`). Backends are matched per use case with
   cost-based selection and failover — except mesh backends, which never fall back onto each other
   because a wrong-rig mesh binds unusably.
+- **Body template** (backend type `local_template_fit`, a rigger for the `rig_humanoid` chain): fits one fixed,
+  neutral CC0 body (MakeHuman hm08 with Anny's weights) onto a character's generated mesh and bakes its picture onto
+  it, locally on CPU and Blender. A body that does not fit goes to the next rigger. See
+  [`docs/body-templates.md`](docs/body-templates.md); licence in
+  [`LICENSE.md`](shared/models/body_templates/hm08_anny_frozen/LICENSE.md) beside the template.
 - **Hub jobs survive a restart:** a mesh, rig, face correction, upscale, animation or video still
   running on the AI hub when Anima restarts is collected afterwards and finished as usual — no second
   job, the inputs it was started with. A job the hub no longer has ends as "Hub job lost" and is

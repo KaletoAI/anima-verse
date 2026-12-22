@@ -375,7 +375,9 @@ export function ModelFaceActions({ character, st, face, signature, cleanup, hasM
   const photo = fr?.status === 'applied' && fr.photo ? fr.photo : null
   const photoText = photo ? `${photo.balance ? ` · ${t('Light balance')} ${Math.round(photo.balance * 100)} %` : ''}${photo.tone_match != null && photo.tone_match !== 1 ? ` · ${t('Skin tone match')} ${Math.round(photo.tone_match * 100)} %` : ''}${typeof photo.skin_recolor === 'number' && photo.skin_recolor !== 1 ? ` · ${t('Skin colour correction')} ${Math.round(photo.skin_recolor * 100)} %` : ''}${photo.brightness !== 1 ? ` · ${t('Face brightness')} ${Math.round(photo.brightness * 100)} %` : ''}${photo.applied_on === 'hub' ? ' (hub)' : photo.applied_on === 'none' ? '' : ' (local)'}` : ''
   const jobsText = (cleanup?.jobs || []).map((job) => t(job)).join(' → ')
-  const notOnStored = !!cleanup?.enabled && !!cleanup.stored && cleanup.status !== 'applied'
+  // A run of the current version that changed nothing is a result, not missing work.
+  const nothingToChange = cleanup?.status === 'skipped' && cleanup.version === cleanup.current_version
+  const notOnStored = !!cleanup?.enabled && !!cleanup.stored && cleanup.status !== 'applied' && !nothingToChange
 
   return (
     <div className="ga-face-actions" role="group" aria-label={t('Face and rig')}>
@@ -385,7 +387,8 @@ export function ModelFaceActions({ character, st, face, signature, cleanup, hasM
           <span className="ga-hint ga-face-actions-state"
             title={[cleanup.summary, cleanup.version ? `v${cleanup.version}` : ''].filter(Boolean).join(' · ') || undefined}
             style={cleanup.status === 'failed' || notOnStored ? WARN : undefined}>
-            {t('Stored mesh')}: {t(CLEANUP_STATUS[cleanup.status] || cleanup.status)}
+            {t('Face cleanup')}: {nothingToChange ? t('checked, nothing changed') : t(CLEANUP_STATUS[cleanup.status] || cleanup.status)}
+            {nothingToChange && cleanup.summary ? ` (${cleanup.summary})` : ''}
             {notOnStored ? ` · ${t('not applied to the stored mesh')}` : ''}
           </span>
           <button type="button" className="ga-btn ga-btn-sm"
