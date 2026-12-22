@@ -45,7 +45,7 @@ logger = get_logger("body_shape")
 PROFILE_KEY = "body_shape"
 PICTURE, SLIDERS = "picture", "sliders"
 #: Part of the identity: raise it when the same values give another body.
-VERSION = 3
+VERSION = 4
 #: What the model's sidecar and the tab name as its maker.
 BACKEND = "Body sliders"
 #: The one step of a slider body in the plans (local, no hub job).
@@ -130,7 +130,7 @@ def values(profile: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
     if "phenotypes" not in saved:
         return start_values(profile)
     try:
-        phenotypes, details = shape_body.clean_values(saved.get("phenotypes"), saved.get("details"))
+        phenotypes, details = shape_body.clean_values(saved.get("phenotypes"), saved.get("details"), saved=True)
     except shape_body.ShapeValueError as e:
         # Saved by another version of the catalogue: a poll must not fail on it, the tab shows the start values.
         logger.warning("Saved body values are not readable (%s) — the start values count", e)
@@ -277,7 +277,8 @@ def _publish_views(character_name: str, signature: str, pictures: Dict[str, Path
 
 
 def preview_bytes(profile: Dict[str, Any], phenotypes: Any, details: Any) -> bytes:
-    """The draft's surface as little-endian float32 xyz (metres, y up, facing +z) for ``face_bytes``' triangles."""
+    """The draft's surface as little-endian float32 xyz (metres, y up, facing +z) for ``face_bytes``' triangles; the
+    last three rows are the eyeballs (``ShapePreview.positions``)."""
     if refusal(profile):
         raise ValueError(refusal(profile))
     clean, clean_details = shape_body.clean_values(phenotypes, details)

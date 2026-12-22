@@ -55,28 +55,37 @@ class Slider:
     max: float = 1.0
     default: float = 0.0
     section: str = ""
+    #: The values at equal steps along the slider's way, where the shape does not grow evenly with the value (() = it does).
+    scale: Tuple[float, ...] = ()
 
 
 def _main(key: str, label: str, low: str, high: str, group: str = "body", lo: float = 0.0, default: float = 0.5,
-          section: str = "") -> Slider:
-    return Slider(key, label, group, PHENOTYPE, low, high, lo, 1.0, default, section)
+          section: str = "", scale: Tuple[float, ...] = ()) -> Slider:
+    return Slider(key, label, group, PHENOTYPE, low, high, lo, scale[-1] if scale else 1.0, default, section, scale)
 
 
 def _part(group: str, section: str, *rows: Tuple[str, str, str, str]) -> Tuple[Slider, ...]:
     """The detail sliders ``(key, label, low, high)`` of one section; an own shape that only adds starts at 0."""
-    return tuple(Slider(key, label, group, DETAIL, low, high, 0.0 if key in ONE_SIDED else -1.0, section=section)
+    return tuple(Slider(key, label, group, DETAIL, low, high, *RANGES.get(key, (-1.0, 1.0)), section=section)
                  for key, label, low, high in rows)
 
+
+#: Chest size: the space adds about 55 ml per tenth below 0.5 and 105 ml above, so the slider spends a sixth of its way on
+#: the lower half, and goes on to 1.5 (``beyond``): about 1.3 litres at the end instead of 0.8.
+CHEST_SCALE = (0.0, 0.583, 0.812, 1.041, 1.27, 1.5)
 
 #: Shapes the template's space lacks, computed on the shaped body (``own_shapes``).
 BREAST_TILT, BREAST_ROUND = "own-breast-tilt", "own-breast-round"
 BUTTOCKS_UP, BUTTOCKS_GAP, BUTTOCKS_ROUND = "own-buttocks-up", "own-buttocks-gap", "own-buttocks-round"
 OWN_SHAPES: Tuple[str, ...] = (BREAST_TILT, BREAST_ROUND, BUTTOCKS_UP, BUTTOCKS_GAP, BUTTOCKS_ROUND)
-ONE_SIDED = (BREAST_ROUND, BUTTOCKS_ROUND)
+#: Sliders with another reach than -1 to 1: a shape that only adds starts at 0, the chest spacing folds the skin beyond
+#: these values.
+RANGES: Dict[str, Tuple[float, float]] = {BREAST_ROUND: (0.0, 1.0), BUTTOCKS_ROUND: (0.0, 1.0), "breast-dist-incr": (-0.35, 0.5)}
 
 #: Group id -> its heading, in the order the tab shows them; inside a group the sliders run from top to bottom.
 GROUPS: Tuple[Tuple[str, str], ...] = (("body", "Body"), ("torso", "Torso"), ("chest", "Chest"), ("hips", "Hips and buttocks"),
-                                       ("arms", "Arms"), ("legs", "Legs"), ("head", "Head"), ("face", "Face"))
+                                       ("arms", "Arms"), ("legs", "Legs"), ("head", "Head"), ("eyes", "Eyes and brows"), ("nose", "Nose and cheeks"),
+                                       ("mouth", "Mouth and chin"))
 
 SLIDERS: Tuple[Slider, ...] = (
     _main("gender", "Gender", "Male", "Female"),
@@ -96,7 +105,7 @@ SLIDERS: Tuple[Slider, ...] = (
            ("measure-waist-circ-incr", "Waist", "Narrow", "Wide"),
            ("hip-waist-up", "Waist height", "Low", "High"),
            ("stomach-tone-incr", "Belly", "Soft", "Toned")),
-    _main("cupsize", "Chest size", "Small", "Large", group="chest", section="Size and firmness"),
+    _main("cupsize", "Chest size", "Small", "Large", group="chest", section="Size and firmness", scale=CHEST_SCALE),
     _main("firmness", "Chest firmness", "Soft", "Firm", group="chest", section="Size and firmness"),
     *_part("chest", "Size and firmness",
            ("measure-bust-circ-incr", "Chest circumference", "Narrow", "Wide"),
@@ -146,13 +155,13 @@ SLIDERS: Tuple[Slider, ...] = (
     Slider("african", "African features", "head", PHENOTYPE, min=0.0, default=0.5, section="Features"),
     Slider("asian", "Asian features", "head", PHENOTYPE, min=0.0, default=0.5, section="Features"),
     Slider("caucasian", "European features", "head", PHENOTYPE, min=0.0, default=0.5, section="Features"),
-    *_part("face", "Forehead and eyebrows",
+    *_part("eyes", "Forehead and eyebrows",
            ("forehead-scale-vert-incr", "Forehead height", "Low", "High"),
            ("forehead-trans-forward", "Forehead", "Receding", "Prominent"),
            ("eyebrows-trans-up", "Eyebrow height", "Low", "High"),
            ("eyebrows-angle-up", "Eyebrow slant", "Outside down", "Outside up"),
            ("eyebrows-trans-forward", "Brow ridge", "Shallow", "Prominent")),
-    *_part("face", "Eyes",
+    *_part("eyes", "Eyes",
            ("eye-scale-incr", "Eye size", "Small", "Large"),
            ("eye-trans-out", "Eye distance", "Close-set", "Wide-set"),
            ("eye-trans-up", "Eye height", "Low", "High"),
@@ -165,7 +174,7 @@ SLIDERS: Tuple[Slider, ...] = (
            ("eye-eyefold-up", "Eyelid crease", "Low", "High"),
            ("eye-epicanthus-out", "Inner eye fold", "Slight", "Marked"),
            ("eye-bag-incr", "Bags under the eyes", "Slight", "Marked")),
-    *_part("face", "Nose",
+    *_part("nose", "Nose",
            ("nose-scale-vert-incr", "Nose length", "Short", "Long"),
            ("nose-scale-horiz-incr", "Nose width", "Narrow", "Wide"),
            ("nose-scale-depth-incr", "Nose depth", "Shallow", "Prominent"),
@@ -174,17 +183,17 @@ SLIDERS: Tuple[Slider, ...] = (
            ("nose-point-up", "Nose tip", "Downwards", "Upwards"),
            ("nose-point-width-incr", "Tip width", "Narrow", "Wide"),
            ("nose-flaring-incr", "Nostrils", "Narrow", "Wide")),
-    *_part("face", "Cheeks",
+    *_part("nose", "Cheeks",
            ("cheek-bones-incr", "Cheekbones", "Shallow", "Prominent"),
            ("cheek-volume-incr", "Cheek fullness", "Hollow", "Full")),
-    *_part("face", "Mouth",
+    *_part("mouth", "Mouth",
            ("mouth-trans-up", "Mouth height", "Low", "High"),
            ("mouth-scale-horiz-incr", "Mouth width", "Narrow", "Wide"),
            ("mouth-upperlip-volume-incr", "Upper lip", "Slim", "Full"),
            ("mouth-lowerlip-volume-incr", "Lower lip", "Slim", "Full"),
            ("mouth-cupidsbow-incr", "Cupid's bow", "Slight", "Marked"),
            ("mouth-angles-up", "Corners of the mouth", "Downwards", "Upwards")),
-    *_part("face", "Chin and jaw",
+    *_part("mouth", "Chin and jaw",
            ("chin-height-incr", "Chin height", "Low", "High"),
            ("chin-width-incr", "Chin width", "Narrow", "Wide"),
            ("chin-prominent-incr", "Chin", "Receding", "Prominent"),
@@ -218,10 +227,11 @@ def age_value(years: float) -> float:
     return round(ADULT_AGE + min(max((float(years) - 25.0) / 65.0, 0.0), 1.0) * (1.0 - ADULT_AGE), 3)
 
 
-def clean_values(phenotypes: Any, details: Any) -> Tuple[Dict[str, float], Dict[str, float]]:
+def clean_values(phenotypes: Any, details: Any, *, saved: bool = False) -> Tuple[Dict[str, float], Dict[str, float]]:
     """``(phenotypes, details)`` complete and rounded: every phenotype slider (its default where none is given), only
     the details that differ from 0. ``ShapeValueError`` for an unknown key, a non-number or a value out of range —
-    never clamped, so an age below ``ADULT_AGE`` is refused."""
+    never clamped, so an age below ``ADULT_AGE`` is refused. ``saved``: values read back from a store; a detail beyond its
+    slider's present range counts as the nearest end, so a narrower range never costs a character its body."""
     out: Dict[str, Dict[str, float]] = {PHENOTYPE: {s.key: s.default for s in SLIDERS if s.kind == PHENOTYPE}, DETAIL: {}}
     for kind, given in ((PHENOTYPE, phenotypes), (DETAIL, details)):
         if given is not None and not isinstance(given, Mapping):
@@ -233,11 +243,23 @@ def clean_values(phenotypes: Any, details: Any) -> Tuple[Dict[str, float], Dict[
             if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not np.isfinite(raw):
                 raise ShapeValueError(f"{slider.label}: not a number")
             value = round(float(raw), 3)
+            if saved and kind == DETAIL:
+                value = min(max(value, slider.min), slider.max)
             if not slider.min <= value <= slider.max:
                 raise ShapeValueError(f"{slider.label}: {value} is outside {slider.min} to {slider.max}")
             if kind == PHENOTYPE or value:
                 out[kind][slider.key] = value
     return out[PHENOTYPE], out[DETAIL]
+
+
+def beyond(ph: np.ndarray, i_size: int, evaluate: Callable[[np.ndarray], Tuple[np.ndarray, ...]]) -> Tuple[np.ndarray, ...]:
+    """``evaluate(ph)`` with a chest size above 1, where the space ends: its last stretch (0.5 to 1) goes on straight."""
+    size = float(ph[i_size])
+    if size <= 1.0:
+        return evaluate(ph)
+    end, middle = ph.copy(), ph.copy()
+    end[i_size], middle[i_size] = 1.0, 0.5
+    return tuple(a + 2.0 * (size - 1.0) * (a - b) for a, b in zip(evaluate(end), evaluate(middle)))
 
 
 def mixed(ph: np.ndarray, i_weight: int, i_muscle: int, evaluate: Callable[[np.ndarray], Tuple[np.ndarray, ...]]
@@ -271,7 +293,12 @@ def own_masks(arrays: Mapping[str, np.ndarray]) -> Dict[str, np.ndarray]:
         return total / total.max()
 
     side = np.where(base[:, 0] >= 0.0, 1.0, -1.0)
-    return {"breast": side * reach("breast-dist-incr"), "buttocks": side * reach("buttocks-volume-incr")}
+    # the skin each vertex stands for; the cage's inner helpers have no body triangle and stay out of every average
+    tris = np.asarray(arrays["body_v_idx"])[np.asarray(arrays["body_tris_local"], dtype=np.int64)]
+    size = np.linalg.norm(np.cross(base[tris[:, 1]] - base[tris[:, 0]], base[tris[:, 2]] - base[tris[:, 0]]), axis=1)
+    area = np.bincount(tris.ravel(), weights=np.repeat(size, 3), minlength=len(base))
+    return {"breast": side * reach("breast-dist-incr") * (area > 0), "buttocks": side * reach("buttocks-volume-incr") * (area > 0),
+            "area": area}
 
 
 def _smooth(t: np.ndarray) -> np.ndarray:
@@ -286,6 +313,7 @@ def own_shapes(v: np.ndarray, masks: Mapping[str, np.ndarray], details: Mapping[
     if not any(details.get(k) for k in OWN_SHAPES):
         return v
     v = np.array(v, dtype=np.float64)
+    area = masks["area"]
     for part, front in (("breast", -1.0), ("buttocks", 1.0)):
         turn, up, gap, ball = ((details.get(BREAST_TILT, 0.0), 0.0, 0.0, details.get(BREAST_ROUND, 0.0)) if part == "breast"
                                else (0.0, details.get(BUTTOCKS_UP, 0.0), details.get(BUTTOCKS_GAP, 0.0),
@@ -315,8 +343,15 @@ def own_shapes(v: np.ndarray, masks: Mapping[str, np.ndarray], details: Mapping[
                 move[:, 2] += f * (z * (np.cos(a) - 1.0) - y * np.sin(a))
             if up:
                 move[:, 2] += LIFT_M * up * _smooth(w / 0.8)
+                # the slope the mound moves into is filled, so no ledge stands out there
+                t = np.clip(w / FILL_AT, 0.0, 1.0)
+                move[:, 1] += front * FILL * LIFT_M * max(up, 0.0) * 4.0 * t * (1.0 - t) * _smooth(rel[:, 2] / 0.05)
             if gap:   # nothing crosses the middle: the shift grows from 0 there over twice its own length and more
                 move[:, 0] += side * GAP_M * gap * _smooth(w / 0.5)
+            # A small detail (the tip) rides on the mound instead of being bent or flattened with it, and the shift runs
+            # out softly into the skin around: the movement is averaged over CARRY_M, then faded at the rim.
+            near = np.exp(-((x[:, None] - x[None]) ** 2).sum(axis=2) / (2.0 * CARRY_M[part] ** 2)) * area[at]
+            move = (near @ move) / near.sum(axis=1, keepdims=True) * _smooth(w / 0.12)[:, None]
             # the middle belongs to both sides and stays in the middle
             move[:, 0] *= _smooth(np.abs(x[:, 0]) / 0.04)
             v[at] = x + move
@@ -324,7 +359,11 @@ def own_shapes(v: np.ndarray, masks: Mapping[str, np.ndarray], details: Mapping[
 
 
 #: The reach of the own shapes at 1: turn of the breast (radians), lift and sideways shift of the buttocks (metres).
-TILT_RAD, LIFT_M, GAP_M = 0.36, 0.030, 0.014
+TILT_RAD, LIFT_M, GAP_M = 0.28, 0.020, 0.014
+#: How far the slope above a lifted mound fills up, as a share of the lift, and up to which reach of the mask.
+FILL, FILL_AT = 0.6, 0.6
+#: Over how far a movement is averaged (metres).
+CARRY_M = {"breast": 0.022, "buttocks": 0.035}
 
 
 class _SliderBasis(NumpyAnnyBasis):
@@ -336,8 +375,9 @@ class _SliderBasis(NumpyAnnyBasis):
 
     def eval_rest_cage_and_bones(self, ph: np.ndarray, lc_g: np.ndarray):  # noqa: D102 — see the base class
         labels = self.phenotype_labels
-        cage, *rest = mixed(ph, labels.index("weight"), labels.index("muscle"),
-                            lambda p: NumpyAnnyBasis.eval_rest_cage_and_bones(self, p, lc_g))
+        cage, *rest = beyond(ph, labels.index("cupsize"), lambda q: mixed(
+            q, labels.index("weight"), labels.index("muscle"),
+            lambda p: NumpyAnnyBasis.eval_rest_cage_and_bones(self, p, lc_g)))
         return (own_shapes(cage, self._masks, self._own), *rest)
 
 
@@ -364,6 +404,8 @@ class ShapePreview:
                                   for s in ("pos", "neg"))
             self.tris = np.ascontiguousarray(z["body_tris_local"], dtype=np.uint16)
             self.masks = {k: m[verts] for k, m in own_masks(z).items()}
+            self.eyes = {k: np.concatenate([z[f"eye_{s}_{k}"] for s in ("l", "r")], axis=-2).astype(np.float32)
+                         for k in ("base", "pheno_deltas", "local_pos", "local_neg")}
 
     def _local(self, lc: np.ndarray) -> np.ndarray:
         return (np.maximum(lc, 0.0).astype(np.float32) @ self.pos) + (np.maximum(-lc, 0.0).astype(np.float32) @ self.neg)
@@ -371,8 +413,9 @@ class ShapePreview:
     def _weights(self, ph: np.ndarray) -> np.ndarray:
         """The phenotype weights, mixed: the surface is linear in them, so mixing them mixes the shapes."""
         labels = self.phenotypes
-        weights, = mixed(ph, labels.index("weight"), labels.index("muscle"),
-                         lambda p: (phenotype_weights_and_jac(p, self.small)[0],))
+        weights, = beyond(ph, labels.index("cupsize"), lambda q: mixed(
+            q, labels.index("weight"), labels.index("muscle"),
+            lambda p: (phenotype_weights_and_jac(p, self.small)[0],)))
         return weights.astype(np.float32)
 
     def raw(self, ph: np.ndarray, lc: np.ndarray) -> np.ndarray:
@@ -395,9 +438,18 @@ class ShapePreview:
         return ph, lc
 
     def positions(self, phenotypes: Mapping[str, float], details: Mapping[str, float], height_m: float) -> np.ndarray:
-        """The preview's vertices (V, 3) float32 in metres, y up, facing +z, soles on y = 0."""
+        """The preview's vertices (V, 3) float32 in metres, y up, facing +z, soles on y = 0; behind them three rows for
+        the eyeballs the surface leaves open: the centre of the left one, of the right one, and (radius, 0, 0)."""
         ph, lc = self.params(phenotypes, details, height_m)
-        return np.ascontiguousarray(placed(own_shapes(self.raw(ph, lc), self.masks, details), height_m)[:, [0, 2, 1]] * [1.0, 1.0, -1.0], dtype=np.float32)
+        body = own_shapes(self.raw(ph, lc), self.masks, details)
+        e, plus, minus = self.eyes, np.maximum(lc, 0.0).astype(np.float32), np.maximum(-lc, 0.0).astype(np.float32)
+        eyes = (e["base"] + np.tensordot(self._weights(ph), e["pheno_deltas"], 1) + np.tensordot(plus, e["local_pos"], 1)
+                + np.tensordot(minus, e["local_neg"], 1))
+        x = placed(np.vstack([body, eyes]), height_m)[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
+        balls = x[len(body):].reshape(2, -1, 3)
+        centres = 0.5 * (balls.min(axis=1) + balls.max(axis=1))
+        radius = float(np.linalg.norm(balls - centres[:, None], axis=2).mean())
+        return np.ascontiguousarray(np.vstack([x[:len(body)], centres, [[radius, 0.0, 0.0]]]), dtype=np.float32)
 
 
 def placed(x: np.ndarray, height_m: float) -> np.ndarray:

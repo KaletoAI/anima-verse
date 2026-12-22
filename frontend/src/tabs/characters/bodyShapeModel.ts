@@ -15,6 +15,25 @@ export interface ShapeSlider {
   high: string
   /** The heading it stands under inside its group ("" = none). */
   section: string
+  /** The values at equal steps along the slider's way ([] = the value itself is the way). */
+  scale: number[]
+}
+
+/** Where the slider stands for a value: the value itself, or 0..1 along its `scale`. */
+export function positionOf(slider: ShapeSlider, value: number): number {
+  const { scale } = slider, last = scale.length - 1
+  if (last < 1) return value
+  const at = scale.findIndex((v) => value <= v)
+  const i = at < 0 ? last : Math.max(at, 1)
+  return Math.min(Math.max((i - 1 + (value - scale[i - 1]) / (scale[i] - scale[i - 1])) / last, 0), 1)
+}
+
+/** The value at a position (the inverse of `positionOf`). */
+export function valueAt(slider: ShapeSlider, position: number): number {
+  const { scale } = slider, last = scale.length - 1
+  if (last < 1) return position
+  const i = Math.min(Math.floor(position * last), last - 1)
+  return Math.round((scale[i] + (position * last - i) * (scale[i + 1] - scale[i])) * 1000) / 1000
 }
 
 /** A conversion of the picture body into slider values (`body_from_picture.py`). */
@@ -85,6 +104,6 @@ export function sameValues(a: ShapeValues, b: ShapeValues, sliders: readonly Sha
  *  everything else in percent. */
 export function shownValue(slider: ShapeSlider, value: number): string {
   if (slider.key === 'age') return String(Math.round(25 + (65 * (value - slider.min)) / (slider.max - slider.min)))
-  const percent = Math.round(value * 100)
+  const percent = Math.round(positionOf(slider, value) * 100)
   return slider.kind === 'detail' && percent > 0 ? `+${percent}` : String(percent)
 }

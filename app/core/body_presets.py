@@ -44,7 +44,7 @@ def _write(rows: List[Dict[str, Any]]) -> None:
 
 
 def _usable(row: Dict[str, Any]) -> Dict[str, Any]:
-    phenotypes, details = shape_body.clean_values(row.get("phenotypes"), row.get("details"))
+    phenotypes, details = shape_body.clean_values(row.get("phenotypes"), row.get("details"), saved=True)
     return {"id": str(row["id"]), "name": str(row.get("name") or ""), "phenotypes": phenotypes, "details": details,
             "skin": skin_mod.clean(row.get("skin"))}
 

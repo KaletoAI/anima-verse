@@ -42,9 +42,12 @@ Expected, by hand from the spec:
     within 3 px) with sidecars and the unrigged A-pose body (valid static GLB); a missing view makes the step due; the
     skin is part of the signature and its values are refused, never clamped; no re-rig and no face cleanup takes the
     unrigged body; the collector judges both ways, so every file of both bodies survives a collect on either way.
-[11] The own shapes: +1 on tip direction lifts, -1 lowers (>= 8 mm in the mean); buttocks height +-1 = LIFT_M 30 mm at
-    most, >= 15 mm in the mean; spacing 14 mm at most, >= 7 mm in the mean, mirrored left and right; the rounding ones
-    move 10 to 60 mm. Nothing below 0.6 m or above 1.42 m moves on a 1.68 m woman. The built body lifts by the same 30 mm.
+[11] The own shapes: +1 on tip direction lifts, -1 lowers (>= 5 mm in the mean); buttocks height +-1 = LIFT_M 20 mm at
+    most, >= 10 mm in the mean (half of it); spacing 14 mm at most, >= 7 mm in the mean, mirrored left and right; the rounding ones
+    move 10 to 60 mm. Nothing below 0.6 m or above 1.42 m moves on a 1.68 m woman. The built body lifts by the same 20 mm. The round shape
+    keeps at least 80 % of how far the tip stands out of the skin 8 to 16 mm around it. No edge between two triangles bends
+    by more than 40 degrees at any end of the own sliders and of the chest spacing (it was 61 to 145).
+    The chest size grows evenly: every fifth of the slider's way adds between 0.8 and 1.2 of the mean added volume.
 [12] Own templates: name trimmed and folded, the same name replaces, bad values refused, a broken file is never
     overwritten, delete answers False the second time.
 [13] The way back (``shape_solve``): a slider body of known values is found again within 1.5 mm (median) and 5 mm in the limb
@@ -53,7 +56,7 @@ Expected, by hand from the spec:
     comes back with every slider within 0.1 of its start, and a waist of -0.7 comes back below -0.3. On its
     toes (3 cm more under the ankles, same total height) it keeps its head: no head or forehead slider beyond 0.15. The nearest skin of a flat picture of tone 0.1 / 0.5 / 0.9 is that tone (0.06); a
     blue picture has none.
-[9] Routes: PUT shape 200 (the skin alone keeps the sliders) / 400 (bad age) ; preview = 12 bytes per vertex; faces = 6 bytes per triangle.
+[9] Routes: PUT shape 200 (the skin alone keeps the sliders) / 400 (bad age) ; preview = 12 bytes per vertex and for the three eyeball rows; faces = 6 bytes per triangle.
 """
 import itertools
 import json
@@ -135,14 +138,17 @@ def main() -> int:
     pos = preview.positions({"gender": 1.0}, {"nose-hump-incr": 0.5}, 1.66)
     check("[4] preview height, soles, triangles", abs(np.ptp(pos[:, 1]) - 1.66) < 1e-4 and abs(pos[:, 1].min()) < 1e-6
           and int(preview.tris.max()) < len(pos))
+    left, right, (radius, *_rest) = pos[-3:]
+    check("[4] the eyeballs sit behind the lids on both sides", 0.02 < left[0] < 0.045 and abs(left[0] + right[0]) < 1e-3
+          and 0.011 < radius < 0.018 and 0.9 * 1.66 < left[1] < 0.96 * 1.66 and left[2] + radius < pos[:-3, 2].max())
     # [11] the own shapes: left x > 0; the preview is y up, facing +z
-    woman, zero = {"gender": 1.0, "cupsize": 0.7}, preview.positions({"gender": 1.0, "cupsize": 0.7}, {}, 1.68).astype(float)
+    woman, zero = {"gender": 1.0, "cupsize": 0.7}, preview.positions({"gender": 1.0, "cupsize": 0.7}, {}, 1.68).astype(float)[:-3]
     crossed = sb._crossings(preview.tris.astype(np.int64), zero)
-    for key, value, axis, least in ((sb.BREAST_TILT, 1.0, 1, 0.008), (sb.BREAST_TILT, -1.0, 1, -0.008),
-                                    (sb.BUTTOCKS_UP, 1.0, 1, 0.015), (sb.BUTTOCKS_UP, -1.0, 1, -0.015),
+    for key, value, axis, least in ((sb.BREAST_TILT, 1.0, 1, 0.005), (sb.BREAST_TILT, -1.0, 1, -0.005),
+                                    (sb.BUTTOCKS_UP, 1.0, 1, 0.010), (sb.BUTTOCKS_UP, -1.0, 1, -0.010),
                                     (sb.BUTTOCKS_GAP, 1.0, 0, 0.007), (sb.BUTTOCKS_GAP, -1.0, 0, -0.007),
                                     (sb.BREAST_ROUND, 1.0, None, 0.010), (sb.BUTTOCKS_ROUND, 1.0, None, 0.010)):
-        moved = preview.positions(woman, {key: value}, 1.68).astype(float)
+        moved = preview.positions(woman, {key: value}, 1.68).astype(float)[:-3]
         d = moved - zero
         d -= np.median(d[zero[:, 1] < 0.6], axis=0)   # the body is centred on its depth, which the shape may change
         size = np.linalg.norm(d, axis=1)
@@ -159,9 +165,49 @@ def main() -> int:
         check(f"[11] {key} {value:+.0f} moves its part alone and both sides alike",
               ok and size[(zero[:, 1] < 0.6) | (zero[:, 1] > 1.42)].max() < 1e-4
               and sb._crossings(preview.tris.astype(np.int64), moved) <= crossed + 60, f"{size.max():.3f}")
+    faces = preview.tris.astype(int)
+
+    def normals(x):
+        return np.cross(x[faces[:, 1]] - x[faces[:, 0]], x[faces[:, 2]] - x[faces[:, 0]])
+
+    edges = {}
+    for f, tri in enumerate(faces):
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            edges.setdefault((min(tri[a], tri[b]), max(tri[a], tri[b])), []).append(f)
+    pairs = np.array([(*k, *v) for k, v in edges.items() if len(v) == 2])
+    pairs = pairs[np.linalg.norm(zero[pairs[:, 0]] - zero[pairs[:, 1]], axis=1) > 0.004]
+
+    def bend(x):
+        n = normals(x)
+        n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-15
+        return np.degrees(np.arccos(np.clip((n[pairs[:, 2]] * n[pairs[:, 3]]).sum(axis=1), -1, 1)))
+
+    worst = {}
+    for s in sb.SLIDERS:
+        if s.key in sb.OWN_SHAPES or s.key == "breast-dist-incr":
+            for v in {s.min, s.max} - {0.0}:
+                worst[f"{s.key} {v}"] = round(float((bend(preview.positions(woman, {s.key: v}, 1.68)[:-3].astype(float)) - bend(zero)).max()))
+    check("[11] no crease at the ends of the shapes", max(worst.values()) <= 40, str(worst))
+    size = next(s for s in sb.SLIDERS if s.key == "cupsize")
+    flat = preview.positions({"gender": 1.0, "cupsize": 0.0}, {}, 1.68)[:-3].astype(float)
+    on = np.abs(preview.masks["breast"])[faces].mean(axis=1) > 0.02
+    litres = [500.0 * float(((x - flat)[faces].mean(axis=1) * normals(flat)).sum(axis=1)[on].sum())
+              for x in (preview.positions({"gender": 1.0, "cupsize": c}, {}, 1.68)[:-3].astype(float) for c in size.scale)]
+    steps = np.diff(litres) / np.diff(litres).mean()
+    check("[11] the chest size grows evenly and to 1.5", size.max == 1.5 and 0.8 <= steps.min() and steps.max() <= 1.2
+          and litres[-1] >= 1.1, f"{np.round(litres, 2)}")
+    apex = zero[np.argmax(np.where((zero[:, 0] > 0.03) & (zero[:, 1] > 1.1) & (zero[:, 1] < 1.4), zero[:, 2], -1))]
+    round_ = preview.positions(woman, {sb.BREAST_ROUND: 1.0}, 1.68).astype(float)[:-3]
+    far = np.linalg.norm(zero - apex, axis=1)
+    tip, ring = far < 0.002, (far > 0.008) & (far < 0.016) & (zero[:, 2] > 0)
+    stand = [float(x[tip, 2].mean() - x[ring, 2].mean()) for x in (zero, round_)]
+    check("[11] the round shape keeps the tip", stand[1] >= 0.8 * stand[0] > 0, str(stand))
+    old = sb.clean_values({}, {"breast-dist-incr": -0.9}, saved=True)[1]
+    check("[11] a saved value beyond a narrowed range counts as its end", old == {"breast-dist-incr": -0.35}
+          and refused(lambda: sb.clean_values({}, {"breast-dist-incr": -0.9})), str(old))
     check("[11] an adding shape has no negative side", refused(lambda: sb.clean_values({}, {sb.BREAST_ROUND: -0.5})))
     built = sb.shape_body(1.68, woman, {sb.BUTTOCKS_UP: 1.0}).vertices_posed - sb.shape_body(1.68, woman, {}).vertices_posed
-    check("[11] the built body has the same shape as the preview", 0.024 <= built[:, 2].max() <= 0.036, f"{built[:, 2].max():.3f}")
+    check("[11] the built body has the same shape as the preview", 0.014 <= built[:, 2].max() <= 0.022, f"{built[:, 2].max():.3f}")
     # [12] own templates
     from app.core import body_presets
     look = {"tone": 0.4, "eyes": "green"}
@@ -393,7 +439,7 @@ def main() -> int:
           and toned.json()["details"] == {"chin-width-incr": 0.3}, toned.text[:200])
     check("[9] a bad age is refused", client.put(prefix, json={"source": "sliders", "phenotypes": {"age": 0.2}}).status_code == 400)
     got = client.post(prefix + "/preview", json={"phenotypes": {"weight": 0.4}, "details": {}})
-    check("[9] preview bytes", got.status_code == 200 and len(got.content) == 12 * len(preview.base) // 3)
+    check("[9] preview bytes", got.status_code == 200 and len(got.content) == 12 * (len(preview.base) // 3 + 3))
     faces = client.get(prefix + "/faces")
     check("[9] face bytes", faces.status_code == 200 and len(faces.content) == 6 * len(preview.tris))
     check("[9] the tab's payload", "body_shape" in base_body.base_info(name))

@@ -548,6 +548,8 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   const [sub, setSub] = useState<BaseTab>('views')
   /** Moved body sliders that are not saved yet (null = none). */
   const [shapeDraft, setShapeDraft] = useState<ShapeValues | null>(null)
+  /** The open slider group: the preview's camera shows that region. */
+  const [shapeGroup, setShapeGroup] = useState('body')
   const [shapeSaving, setShapeSaving] = useState(false)
   /** The state preview (Ruling A66): the picked state ('' = none, at rest) and its motion once it arrived — view
    *  state of the open tab, never sent anywhere but the GET. */
@@ -873,7 +875,8 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
       <div className="ga-split-col">
         {shape && shapeValues && !shape.refused && (tab === 'shape' || !model?.url) ? (
           <BodyShapePreview character={character} values={shapeValues}
-            colour={skinColour(shape.skin_catalog.tones, shapeValues.skin)} heightCm={shape.height_cm} />
+            colour={skinColour(shape.skin_catalog.tones, shapeValues.skin)} focus={shapeGroup}
+            eyeColour={shape.skin_catalog.eyes.find((c) => c.id === shapeValues.skin.eyes)?.colour ?? '#5c3a22'} heightCm={shape.height_cm} />
         ) : model?.url ? (
           <>
             <Model3DViewer key={viewerUrl} url={viewerUrl}
@@ -920,7 +923,8 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
       <div className="ga-split-col" style={PANEL}>
         <SubTabs tabs={tabs} value={tab} onChange={setSub} />
         {tab === 'shape' && shape && shapeValues ? (
-          <BodyShapePanel character={character} shape={shape} draft={shapeValues} disabled={shapeBusy} onDraft={setShapeDraft}
+          <BodyShapePanel character={character} shape={shape} draft={shapeValues} group={shapeGroup} disabled={shapeBusy}
+            onGroup={setShapeGroup} onDraft={setShapeDraft}
             onSave={() => { void saveShape('sliders', { phenotypes: shapeValues.phenotypes, details: shapeValues.details,
               skin: shapeValues.skin }) }} />
         ) : null}

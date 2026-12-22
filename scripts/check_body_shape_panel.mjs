@@ -11,10 +11,11 @@
  * --------------------------
  * [1] Every group renders, each slider of the group once with its label, and the section headings stand in the order of
  *     the payload. A payload without a start skin would throw here (it did, 2026-12-22).
- * [2] The face group: "Forehead and eyebrows" < "Eyes" < "Nose" < "Mouth" < "Chin and jaw"; the eye colour stands in the
- *     Eyes section, the eyebrow colour before it.
+ * [2] The face in three groups: "Forehead and eyebrows" < "Eyes" with their colours, "Nose" < "Cheeks", "Mouth" < "Chin
+ *     and jaw".
  * [3] An unchanged draft: "Save for this character" and Discard are disabled; Reset too, because the values are the
  *     start values. One moved slider: all three are enabled.
+ *     Every slider has its own button back to the start value, enabled for the moved slider only.
  * [4] The template row offers "Save as template", the own template by its name under "My templates", and "Take from the
  *     picture"; the word "Save" alone stands on no button.
  */
@@ -52,8 +53,8 @@ try {
     `import { I18nProvider } from ${at('frontend/src/i18n/I18nProvider.tsx')}`,
     `import { ToastProvider } from ${at('frontend/src/lib/Toast.tsx')}`,
     `import { BodyShapePanel } from ${at('frontend/src/tabs/characters/BodyShapePanel.tsx')}`,
-    `export const render = (shape, draft) => renderToStaticMarkup(<I18nProvider><ToastProvider>`,
-    `  <BodyShapePanel character="demo" shape={shape} draft={draft} disabled={false} onDraft={() => {}} onSave={() => {}} />`,
+    `export const render = (shape, draft, group = shape.groups[0].id) => renderToStaticMarkup(<I18nProvider><ToastProvider>`,
+    `  <BodyShapePanel character="demo" shape={shape} draft={draft} group={group} onGroup={() => {}} disabled={false} onDraft={() => {}} onSave={() => {}} />`,
     `</ToastProvider></I18nProvider>)`,
   ].join('\n'))
   const file = join(dir, 'ssr.cjs')
@@ -71,7 +72,7 @@ const text = (s) => s.replace(/&/g, '&amp;').replace(/'/g, '&#x27;')
 const draft = { phenotypes: info.phenotypes, details: info.details, skin: info.skin }
 const pages = {}
 for (const group of info.groups) {
-  const html = pages[group.id] = render({ ...info, groups: [group, ...info.groups.filter((g) => g !== group)] }, draft)
+  const html = pages[group.id] = render(info, draft, group.id)
   const rows = info.sliders.filter((s) => s.group === group.id)
   const missing = rows.filter((s) => !html.includes(`aria-label="${text(s.label)}"`)).map((s) => s.label)
   check(`[1] ${group.label}: ${rows.length} sliders`, !missing.length && html.split('type="range"').length - 1 === rows.length,
@@ -79,10 +80,11 @@ for (const group of info.groups) {
   const heads = [...new Set(rows.map((s) => s.section))].filter(Boolean).map((s) => html.indexOf(`>${text(s)}</div>`))
   check(`[1] ${group.label}: headings in order`, heads.every((h, i) => h > 0 && (!i || h > heads[i - 1])), String(heads))
 }
-const face = pages.face
-const order = ['>Forehead and eyebrows<', 'Eyebrow colour', '>Eyes</div>', 'Eye colour', '>Nose</div>', '>Mouth</div>', '>Chin and jaw<']
-  .map((s) => face.indexOf(s))
-check('[2] the face from top to bottom, colours at their part', order.every((h, i) => h > 0 && (!i || h > order[i - 1])), String(order))
+for (const [group, parts] of [['eyes', ['>Forehead and eyebrows<', 'Eyebrow colour', '>Eyes</div>', 'Eye colour']],
+  ['nose', ['>Nose</div>', '>Cheeks</div>']], ['mouth', ['>Mouth</div>', '>Chin and jaw<']]]) {
+  const order = parts.map((s) => pages[group].indexOf(s))
+  check(`[2] ${group} from top to bottom, colours at their part`, order.every((h, i) => h > 0 && (!i || h > order[i - 1])), String(order))
+}
 
 const button = (html, label) => {
   const m = [...html.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].find((b) => b[2] === label)
@@ -92,6 +94,15 @@ const three = (html) => ['Save for this character', 'Discard', 'Reset'].map((b) 
 check('[3] unchanged: nothing to save, discard or reset', three(pages.body) === 'off,off,off', three(pages.body))
 const moved = render(info, { ...draft, details: { 'nose-hump-incr': 0.5 } })
 check('[3] one slider moved: all three', three(moved) === 'on,on,on', three(moved))
+const backs = (html) => [...html.matchAll(/<button([^>]*)>↺<\/button>/g)].map((b) => !/\sdisabled/.test(b[1]))
+const nose = render(info, { ...draft, details: { 'nose-hump-incr': 0.5 } }, 'nose')
+check('[3] every slider its own way back', backs(nose).length === info.sliders.filter((s) => s.group === 'nose').length
+  && backs(nose).filter(Boolean).length === 1 && !backs(pages.nose).some(Boolean), String(backs(nose)))
+const chest = render(info, draft, 'chest')
+const size = info.sliders.find((s) => s.key === 'cupsize')
+// value 0.5 lies in the first of five steps, which ends at 0.583: position 0.5 / 0.583 / 5 = 0.1715, shown as 17
+check('[3] the chest size stands along its scale', size.scale.length === 6 && info.phenotypes.cupsize === 0.5
+  && /min="0" max="1" step="0\.01"[^>]*aria-label="Chest size"[^>]*value="0\.171/.test(chest), chest.slice(chest.indexOf('Chest size'), chest.indexOf('Chest size') + 700))
 const withOwn = render({ ...info, own_presets: [{ id: 'a1', name: 'Demo build', ...draft }] }, draft)
 check('[4] the template row', withOwn.includes('label="My templates"') && withOwn.includes('<option value="a1">Demo build</option>')
   && button(withOwn, 'Save as template…') === 'on' && button(withOwn, 'Take from the picture') === 'on'

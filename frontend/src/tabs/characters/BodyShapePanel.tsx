@@ -16,7 +16,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { SubTabs } from './StepRows'
-import { sameValues, shownValue, skinColour, valueOf, withValue } from './bodyShapeModel'
+import { positionOf, sameValues, shownValue, skinColour, valueAt, valueOf, withValue } from './bodyShapeModel'
 import type { BodyShapeInfo, OwnPreset, PictureRun, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
 
 /** What a slider body cannot do yet. */
@@ -48,17 +48,19 @@ export function BodySourceSwitch({ shape, disabled, onSource }: {
   )
 }
 
-export function BodyShapePanel({ character, shape, draft, disabled, onDraft, onSave }: {
+export function BodyShapePanel({ character, shape, draft, group, disabled, onGroup, onDraft, onSave }: {
   character: string
   shape: BodyShapeInfo
   draft: ShapeValues
+  /** The open region (`SKIN_GROUP` = the skin); the preview's camera follows it. */
+  group: string
   disabled: boolean
+  onGroup: (group: string) => void
   /** null = back to the saved values. */
   onDraft: (values: ShapeValues | null) => void
   onSave: () => void
 }) {
   const { t } = useI18n()
-  const [group, setGroup] = useState(shape.groups[0]?.id ?? '')
   const rows = shape.sliders.filter((s) => s.group === group)
   const sections = [...new Set(rows.map((s) => s.section))]
   const changed = !sameValues(draft, shape, shape.sliders)
@@ -78,7 +80,7 @@ export function BodyShapePanel({ character, shape, draft, disabled, onDraft, onS
       <TemplateRow character={character} shape={shape} draft={draft} disabled={disabled} onDraft={onDraft}>
         <FromPicture character={character} disabled={disabled} onDraft={onDraft} />
       </TemplateRow>
-      <SubTabs tabs={[...shape.groups.map((g) => ({ id: g.id, label: t(g.label) })), { id: SKIN_GROUP, label: t('Skin') }]} value={group} onChange={setGroup} />
+      <SubTabs tabs={[...shape.groups.map((g) => ({ id: g.id, label: t(g.label) })), { id: SKIN_GROUP, label: t('Skin') }]} value={group} onChange={onGroup} />
       {group === SKIN_GROUP ? <SkinControls shape={shape} skin={draft.skin} disabled={disabled}
         onSkin={(skin) => onDraft({ ...draft, skin })} /> : null}
       {sections.map((section) => (
@@ -91,22 +93,19 @@ export function BodyShapePanel({ character, shape, draft, disabled, onDraft, onS
         onPick={(brows) => onDraft({ ...draft, skin: { ...draft.skin, brows } })} /> : null}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '8px 14px' }}>
         {rows.filter((s) => s.section === section).map((s) => {
-          const value = valueOf(draft, s)
+          const value = valueOf(draft, s), first = valueOf(shape.start, s)
           return (
-            <label key={s.key} className="ga-model3d-slider" style={{ gap: 0, fontSize: 12, minWidth: 0 }}
-              title={t('Double-click: back to the start value')}
-              onDoubleClick={() => { if (!disabled) onDraft(withValue(draft, s, valueOf(shape.start, s))) }}>
-              <span style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}>
-                <span>{t(s.label)}</span>
-                <span style={{ fontVariantNumeric: 'tabular-nums' }}>{shownValue(s, value)}</span>
-              </span>
-              <input type="range" min={s.min} max={s.max} step={s.key === 'age' ? 0.001 : 0.01} value={value}
+            <div key={s.key} className="ga-model3d-slider" style={{ gap: 0, fontSize: 12, minWidth: 0 }}>
+              <SliderHead label={t(s.label)} shown={shownValue(s, value)} disabled={disabled || value === first}
+                onReset={() => onDraft(withValue(draft, s, first))} />
+              <input type="range" min={s.scale.length ? 0 : s.min} max={s.scale.length ? 1 : s.max}
+                step={s.key === 'age' ? 0.001 : 0.01} value={positionOf(s, value)}
                 disabled={disabled} aria-label={t(s.label)}
-                onChange={(e) => onDraft(withValue(draft, s, Number(e.target.value)))} />
+                onChange={(e) => onDraft(withValue(draft, s, valueAt(s, Number(e.target.value))))} />
               <span className="ga-hint" style={{ display: 'flex', justifyContent: 'space-between', gap: 4, fontSize: 10 }}>
                 <span>{t(s.low)}</span><span>{t(s.high)}</span>
               </span>
-            </label>
+            </div>
           )
         })}
       </div>
@@ -283,6 +282,27 @@ function FromPicture({ character, disabled, onDraft }: {
   )
 }
 
+/** A slider's name, its value and the button back to the start value. */
+function SliderHead({ label, shown, disabled, onReset }: {
+  label: string
+  shown: ReactNode
+  disabled: boolean
+  onReset: () => void
+}) {
+  const { t } = useI18n()
+  const back = t('Back to the start value')
+  return (
+    <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+      <span>{label}</span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontVariantNumeric: 'tabular-nums' }}>
+        {shown}
+        <button type="button" className="ga-btn ga-btn-sm" style={{ padding: '0 5px', lineHeight: '16px' }}
+          disabled={disabled} title={back} aria-label={`${label}: ${back}`} onClick={onReset}>↺</button>
+      </span>
+    </span>
+  )
+}
+
 /** The skin of the body: two sliders over the colours the server lists. */
 function SkinControls({ shape, skin, disabled, onSkin }: {
   shape: BodyShapeInfo
@@ -293,20 +313,16 @@ function SkinControls({ shape, skin, disabled, onSkin }: {
   const { t } = useI18n()
   const { tones, start } = shape.skin_catalog
   const slider = (key: 'tone' | 'warmth', label: string, low: string, high: string, colours: string[]) => (
-    <label className="ga-model3d-slider" style={{ gap: 0, fontSize: 12, minWidth: 0 }}
-      title={t('Double-click: back to the start value')}
-      onDoubleClick={() => { if (!disabled) onSkin({ ...skin, [key]: start[key] }) }}>
-      <span style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}>
-        <span>{label}</span>
-        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(skin[key] * 100)}</span>
-      </span>
+    <div className="ga-model3d-slider" style={{ gap: 0, fontSize: 12, minWidth: 0 }}>
+      <SliderHead label={label} shown={String(Math.round(skin[key] * 100))} disabled={disabled || skin[key] === start[key]}
+        onReset={() => onSkin({ ...skin, [key]: start[key] })} />
       <span aria-hidden style={{ height: 6, borderRadius: 3, background: `linear-gradient(to right, ${colours.join(', ')})` }} />
       <input type="range" min={0} max={1} step={0.01} value={skin[key]} disabled={disabled} aria-label={label}
         onChange={(e) => onSkin({ ...skin, [key]: Number(e.target.value) })} />
       <span className="ga-hint" style={{ display: 'flex', justifyContent: 'space-between', gap: 4, fontSize: 10 }}>
         <span>{low}</span><span>{high}</span>
       </span>
-    </label>
+    </div>
   )
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -316,7 +332,7 @@ function SkinControls({ shape, skin, disabled, onSkin }: {
         {slider('warmth', t('Warmth of the skin'), t('Rosy'), t('Golden'),
           tones.map((_, i) => skinColour(tones, { ...skin, warmth: i / (tones.length - 1) })))}
       </div>
-      <div className="ga-hint">{t('The live preview shows the skin tone; eyes, eyebrows and lips come with the built body.')}</div>
+      <div className="ga-hint">{t('The live preview shows the skin tone and the eyes; eyebrows and lips come with the built body.')}</div>
     </div>
   )
 }
