@@ -91,6 +91,7 @@ def load_prompt_data(character_name: str, sections: Set[str]) -> Dict[str, Any]:
                               or profile.get("pose_flavor")
                               or profile.get("pose_key") or "")) or "None"
     data["feeling"] = profile.get("current_feeling", "") or "Neutral"
+    from app.core.atmosphere_zones import character_point
     from app.core.timeutils import game_time
     from app.models.character import get_character_language
     # Season names are localized data fields — same language source the room
@@ -101,9 +102,10 @@ def load_prompt_data(character_name: str, sections: Set[str]) -> Dict[str, Any]:
     # In-world calendar date ("Summer, day 17 · Year 3"), never a real date.
     data["game_date"] = _now_game.date_label(_lang)
     # The season's atmosphere as one line ("freezing, snow — often fog in the
-    # morning"). Prompt info only: it colors perception and dressing choices,
-    # no rule reads it.
-    data["game_weather"] = _now_game.atmosphere(_lang)["label"]
+    # morning"), with the weather where the character is. Prompt info only: it
+    # colors perception and dressing choices, no rule reads it.
+    data["game_weather"] = _now_game.atmosphere(
+        _lang, at=lambda: character_point(character_name, profile))["label"]
     # The character's OWN birthday, today. Always set (never conditionally
     # added): the thought templates gate on it and StrictUndefined would
     # raise on a missing key. The static "Birthday: Summer, day 14" line is

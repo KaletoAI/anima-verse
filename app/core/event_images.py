@@ -285,8 +285,9 @@ def _do_generate(event_id: str,
     # Open-air locations get the world calendar's weather into the prompt;
     # an interior does not (the event happens inside, the storm does not).
     from app.models.world import get_location_by_id, resolve_indoor_flag
-    _outdoor = resolve_indoor_flag(get_location_by_id(location_id) or {},
-                                   None) == "outdoor"
+    _location = get_location_by_id(location_id) or {}
+    _outdoor = resolve_indoor_flag(_location, None) == "outdoor"
+    from app.core.atmosphere_zones import location_point
     from app.core.prompt_compose import compose as _compose
     from app.core.prompt_compose import outdoor_conditions as _conditions
     # Optional LLM pose check (routing switch of "event") — once, before
@@ -299,7 +300,7 @@ def _do_generate(event_id: str,
         """Prompt, negative and reference slot built FOR ``b`` — the routing
         calls it again with the next backend after a failure."""
         composed = _compose(use_case="event", subject=image_prompt, backend=b,
-                            conditions=_conditions(_outdoor))
+                            conditions=_conditions(_outdoor, at=location_point(_location)))
         for _w in composed.warnings:
             logger.info("Prompt composer (event): %s", _w)
         params: Dict[str, Any] = {

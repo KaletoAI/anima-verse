@@ -4,15 +4,26 @@ The arithmetic at a point: how strongly each zone applies there and what share o
 the look belongs to each zone and to the world. The native client computes the
 same numbers; ``shared/test-vectors/atmosphere_zones.json`` holds both to them.
 
-Points and outlines are world metres (x east, z south). These functions read
+Points and outlines are world metres (x east, z south). The arithmetic reads
 ``id``, ``polygon``, ``blend_m`` and ``priority`` of a zone and nothing else.
+
+``character_point`` and ``location_point`` answer where a figure or a place is, for
+the prompts (``atmosphere.settings_at``).
 """
 
 import math
 from itertools import groupby
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
+from app.core.log import get_logger
 from app.core.world_geometry import polygon_bounds, polygon_distance
+
+logger = get_logger("atmosphere_zones")
+
+Point = Tuple[float, float]
+#: What a prompt names as its place: a point, a function finding one (asked only
+#: when the world has zones), or None for the world.
+Place = Union[Point, Callable[[], Optional[Point]], None]
 
 #: Shares closer together than this are a tie.
 SHARE_TIE = 1e-9
@@ -68,3 +79,55 @@ def dominant_zone(x: float, z: float, zones: List[dict]) -> Optional[str]:
     if not tied:
         return None
     return min(tied, key=lambda zone: (-zone["priority"], zone["id"]))["id"]
+
+
+# ── where a figure or a place is ──────────────────────────────────────────
+
+_warned: Set[str] = set()
+
+
+def _no_point(what: str, error: Exception) -> None:
+    """One warning per figure or place: a prompt never fails on its weather."""
+    if what not in _warned:
+        _warned.add(what)
+        logger.warning("No point for %s (%s) — it gets the world's weather", what, error)
+
+
+def location_point(loc: Optional[dict]) -> Optional[Point]:
+    """The world point of a location, None when it is unplaced. Never raises."""
+    try:
+        if not loc or loc.get("pos_x") is None or loc.get("pos_z") is None:
+            return None
+        return float(loc["pos_x"]), float(loc["pos_z"])
+    except Exception as e:  # noqa: BLE001
+        _no_point("a location", e)
+        return None
+
+
+def character_point(name: str, profile: Optional[dict] = None) -> Optional[Point]:
+    """Where a character is: the current point of its running journey, else its
+    stored position, else its location's point, else None. Never raises.
+
+    The journey comes first because the stored position is up to one ticker beat
+    old. A party follower has no journey of its own; its stored position is the
+    place in the formation the ticker last wrote. ``profile`` is an already
+    loaded profile and saves the read."""
+    if not name:
+        return None
+    try:
+        from app.core import timeutils, travel_engine
+        from app.models.character import get_character_pos, get_character_profile
+        from app.models.world import get_location_by_id
+        if profile is None:
+            profile = get_character_profile(name) or {}
+        journey = travel_engine.get_journey(name, profile=profile)
+        if journey:
+            return travel_engine.journey_state(
+                journey["waypoints"], journey["started_at_s"], timeutils.motion_time())["pos"]
+        pos = get_character_pos(name)
+        if pos:
+            return pos["x"], pos["z"]
+        return location_point(get_location_by_id(profile.get("current_location") or ""))
+    except Exception as e:  # noqa: BLE001
+        _no_point(name, e)
+        return None

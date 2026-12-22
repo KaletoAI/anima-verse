@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from .base import BaseSkill
 
+from app.core.atmosphere_zones import Place
 from app.core.log import get_logger
 from app.core.outfit_coherence import (
     CANONICAL_OUTFIT_TYPES, DEFAULT_OUTFIT_TYPE, normalize_outfit_types)
@@ -40,7 +41,7 @@ logger = get_logger("outfit_creation")
 def build_context_block(*, location_label: str = "", location_desc: str = "",
                         activity: str = "", feeling: str = "",
                         style_hint: str = "", decency: str = "",
-                        lang: str = "en") -> str:
+                        lang: str = "en", at: Place = None) -> str:
     """The ``context_block`` of ``tasks/outfit_generation.md``.
 
     Everything the dressing LLM knows about the situation, one fact per line.
@@ -50,7 +51,7 @@ def build_context_block(*, location_label: str = "", location_desc: str = "",
     prompt info, nothing in the code checks the resulting outfit against
     them. Localized like every other prompt line the character sees: season
     names are localized data fields, the atmosphere levels go through
-    ``t(en, lang)``.
+    ``t(en, lang)``. ``at`` is where the character is dressed: its weather counts.
 
     Pulled out of ``execute()`` so it can be rendered without a world
     (``scripts/smoke_game_weather_prompts.py``).
@@ -74,7 +75,7 @@ def build_context_block(*, location_label: str = "", location_desc: str = "",
     season = now.season_name(lang)
     if season:
         lines.append(f"Season: {season}")
-    lines.append(f"Weather: {now.atmosphere(lang)['label']}")
+    lines.append(f"Weather: {now.atmosphere(lang, at=at)['label']}")
     return "\n".join(lines) or "(no specific context)"
 
 
@@ -520,11 +521,13 @@ class OutfitCreationSkill(BaseSkill):
                 loc = get_location(loc_id) or {}
                 location_label = loc.get("name") or loc_id
                 location_desc = loc.get("description", "")
+            from app.core.atmosphere_zones import character_point
             from app.models.character import get_character_language as _gcl
             context_block = build_context_block(
                 location_label=location_label, location_desc=location_desc,
                 activity=activity, feeling=feeling, style_hint=style_hint,
-                decency=decency, lang=_gcl(character_name) or "en")
+                decency=decency, lang=_gcl(character_name) or "en",
+                at=lambda: character_point(character_name))
 
             # How many pieces may the LLM still create today?
             max_pieces = min(remaining_today, 6)  # an outfit rarely has > 6 parts

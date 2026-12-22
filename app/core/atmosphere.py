@@ -52,6 +52,7 @@ import re
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from app.core.atmosphere_zones import Place, dominant_zone
 from app.core.log import get_logger
 from app.core.world_geometry import polygon_area, polygon_self_intersects
 
@@ -717,6 +718,20 @@ def get_atmosphere_zones() -> Optional[List[Dict[str, Any]]]:
     return out
 
 
+def settings_at(at: Place) -> Dict[str, Any]:
+    """The RESOLVED atmosphere at a place: that of the zone with the largest share
+    there, else the world's. A callable is asked only when there are zones."""
+    world = get_settings()
+    zones = [] if at is None else get_zones()
+    point = at() if zones and callable(at) else at
+    if zones and point is not None:
+        zone_id = dominant_zone(*point, zones)
+        for zone in zones:
+            if zone["id"] == zone_id:
+                return resolve_zone(world, zone)
+    return resolve(world)
+
+
 def _season_weather() -> str:
     """The season's OWN weather word now (before the fixed-mode override)."""
     try:
@@ -731,15 +746,16 @@ def _season_weather() -> str:
 AFTER_RAIN_NOTE = "wet streets after the rain"
 
 
-def prompt_weather(season_atm: Dict[str, Any]) -> Dict[str, Any]:
+def prompt_weather(season_atm: Dict[str, Any], at: Place = None) -> Dict[str, Any]:
     """ONE TRUTH for the prompt (Paket 4): with ``weather.mode`` fixed, the
     weather word every prompt and client reads says "rain" while it rains
     visibly, "dry" (with the after-the-rain note when the ground is wet)
     while it does not — whatever the season says. ``season`` and ``off``
-    hand the season's atmosphere back unchanged. Returns
+    hand the season's atmosphere back unchanged. ``at`` is the place the
+    prompt speaks of; without one the world's weather counts. Returns
     ``{"weather", "note"}`` to lay over the season dict."""
     try:
-        r = resolve(get_settings())
+        r = settings_at(at)
     except Exception as e:  # noqa: BLE001 — a prompt must never fail on this
         _warn_once("prompt_weather", "Atmosphere unreadable for the prompt weather (%s)", e)
         return {}

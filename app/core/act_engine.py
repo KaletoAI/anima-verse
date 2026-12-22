@@ -318,8 +318,9 @@ async def _run_storyteller_agent(
     time_of_day = _now.day_bucket()
     game_date = _now.date_label(_lang)
     # The season's atmosphere as one line — the storyteller narrates the same
-    # weather the characters feel.
-    game_weather = _now.atmosphere(_lang)["label"]
+    # weather the acting character feels where it is.
+    from app.core.atmosphere_zones import character_point
+    game_weather = _now.atmosphere(_lang, at=lambda: character_point(actor))["label"]
 
     # ── Render the template ────────────────────────────────────────────
     sys_prompt, user_prompt = await asyncio.to_thread(render_task,

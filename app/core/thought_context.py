@@ -81,6 +81,7 @@ def build_thought_context(character_name: str, tools_hint: str = "") -> Dict[str
     Loads only what's needed: each block is computed lazily and only set
     when it has content. The template renders nothing for empty blocks.
     """
+    from app.core.atmosphere_zones import character_point
     from app.core.birthday import is_birthday_today
     from app.models.world import get_room_name
     from app.core.perception import prompt_place
@@ -127,11 +128,12 @@ def build_thought_context(character_name: str, tools_hint: str = "") -> Dict[str
         # In-world calendar date ("Summer, day 17 · Year 3") — the character
         # knows the season and the day, never a real-world date.
         "game_date": now_game.date_label(lang),
-        # What the world FEELS like right now — the season's atmosphere as
-        # one line ("freezing, snow — often fog in the morning"). Soft prompt
-        # info with no code effect: it colors what the character notices and
-        # what it decides to wear, nothing enforces it.
-        "game_weather": now_game.atmosphere(lang)["label"],
+        # What the world FEELS like where the character is — the season's
+        # atmosphere as one line ("freezing, snow — often fog in the
+        # morning"). Soft prompt info with no code effect: it colors what the
+        # character notices and what it decides to wear, nothing enforces it.
+        "game_weather": now_game.atmosphere(
+            lang, at=lambda: character_point(character_name, profile))["label"],
         # The character's OWN birthday, today. Always set — the template gates
         # on it and StrictUndefined would raise on a missing key.
         "birthday_today": is_birthday_today(profile, now_game),

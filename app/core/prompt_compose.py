@@ -36,6 +36,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from app.core.atmosphere_zones import Place
+
 # Below this length ratio a floor plan counts as square enough that the
 # verbal multiplier says nothing worth saying.
 RATIO_MIN = 1.3
@@ -266,7 +268,7 @@ def weave_subject(style: str, subject: str) -> tuple:
     return style or subject or "", warnings
 
 
-def outdoor_conditions(outdoor: bool, lang: str = "en") -> str:
+def outdoor_conditions(outdoor: bool, lang: str = "en", *, at: Place = None) -> str:
     """The open-air conditions clause for one render — ``""`` when indoors.
 
     ``"outdoor conditions: morning, freezing, snow — often fog in the
@@ -274,7 +276,8 @@ def outdoor_conditions(outdoor: bool, lang: str = "en") -> str:
     the same values every chat and thought prompt gets as ``game_weather``.
     An INDOOR render gets nothing at all — a snowstorm belongs outside the
     window, not in the living room, and the room's own lighting is already
-    part of its use-case style.
+    part of its use-case style. ``at`` is the place in the picture: its weather
+    counts, without one the world's.
 
     The one function here that reads the game clock. It lives with the
     composer so all four image paths (location background, day/night variant,
@@ -286,7 +289,7 @@ def outdoor_conditions(outdoor: bool, lang: str = "en") -> str:
     from app.core.timeutils import game_time
     now = game_time()
     return (f"outdoor conditions: {now.day_bucket()}, "
-            f"{now.atmosphere(lang)['label']}")
+            f"{now.atmosphere(lang, at=at)['label']}")
 
 
 def prepend_hints(body: str, hint_block: str) -> str:

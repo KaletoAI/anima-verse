@@ -290,8 +290,9 @@ def build_scene_state(avatar: str) -> Optional[Dict[str, Any]]:
     # Open-air scenes carry the world calendar's weather; interiors do not.
     from app.models.world import resolve_indoor_flag as _indoor_flag
     outdoor = _indoor_flag(loc_obj, room_obj) == "outdoor"
+    from app.core.atmosphere_zones import location_point
     from app.core.prompt_compose import outdoor_conditions as _conditions
-    conditions = _conditions(outdoor)
+    conditions = _conditions(outdoor, at=location_point(loc_obj))
 
     names = [avatar] + [n for n in (characters_in_room(loc, room) or [])
                         if n != avatar]

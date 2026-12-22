@@ -7655,6 +7655,8 @@ Anteile aller Zonen und der Welt ergeben zusammen 1. Beispiele:
 Gleichstand (Unterschied bis 1e-9) die höhere `priority`, dann eine Zone vor der
 Welt, dann die kleinere `id`. **Prompts** lesen das Wetter der maßgebenden Zone
 am Standort der Figur oder am Mittelpunkt des Orts, ohne Mischung; ohne Zone gilt
+das Weltwetter. Der Standort ist der aktuelle Punkt einer laufenden Reise, sonst die
+gespeicherte Position, sonst der Mittelpunkt des Orts; wer keinen davon hat, bekommt
 das Weltwetter. `mode` bedeutet dabei dasselbe wie in § A17b: nur `fixed`
 überschreibt das Kalenderwort.
 
@@ -7668,7 +7670,8 @@ folgt mit Teil 2 (Client). Bis dahin liest er den Schlüssel nicht und zeichnet
 
 **Verifikation:** `scripts/smoke_atmosphere_zones.py` (Gewicht und Anteile gegen
 `shared/test-vectors/atmosphere_zones.json`, die auch der Client liest;
-Auflösung, Ablehnungen, Speicherwege, Payload).
+Auflösung, Ablehnungen, Speicherwege, Payload),
+`scripts/smoke_zone_weather_prompts.py` (Wetter in Prompts je Standort).
 
 ## A18–A20. Entfällt seit 2026-08-21 — zusammengezogen in § A16
 

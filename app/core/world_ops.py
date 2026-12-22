@@ -3638,6 +3638,7 @@ async def generate_location_background(location_name: str,
 
     # New locations render on the "location" chain of the image routing
     # (this path read no default before — a deliberate change, see the spec).
+    from app.core.atmosphere_zones import location_point
     from app.core.prompt_compose import compose as _compose
     from app.core.prompt_compose import outdoor_conditions as _conditions
     from app.imagegen.routing import NoRouteError, route_meta, run_routed
@@ -3650,7 +3651,8 @@ async def generate_location_background(location_name: str,
         # not (its light comes from the use-case style, and there is no snow
         # indoors).
         composed = _compose(use_case="location", subject=prompt, backend=b,
-                            conditions=_conditions(is_outdoor_room(location, "")))
+                            conditions=_conditions(is_outdoor_room(location, ""),
+                                                   at=location_point(location)))
         for _w in composed.warnings:
             logger.info("Prompt composer (location/background): %s", _w)
         # Location background: full resolution — used as a background scene
@@ -3843,9 +3845,11 @@ def gallery_conditions(location: Dict[str, Any], room_id: str,
     shadowless lighting, and a snowstorm would wreck exactly that. And the
     place has to be open air — the room's flag wins over the location's.
     """
+    from app.core.atmosphere_zones import location_point
     from app.core.prompt_compose import outdoor_conditions
     return outdoor_conditions(use_case == "location"
-                              and is_outdoor_room(location, room_id))
+                              and is_outdoor_room(location, room_id),
+                              at=location_point(location))
 
 
 def compose_preview_core(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -4415,8 +4419,9 @@ async def generate_time_variant_core(location_name: str, image_name: str,
         # (target_type), so the clock's own day bucket must stay out of it or
         # a "night" variant would arrive carrying "morning".
         if is_outdoor_room(location, source_room_id):
+            from app.core.atmosphere_zones import location_point
             from app.core.timeutils import game_time as _gt
-            prompt += f", {_gt().atmosphere()['label']}"
+            prompt += f", {_gt().atmosphere(at=location_point(location))['label']}"
 
 
     # Core image SERVICE (wave-6 split) — NOT the skill-manager lookup: the

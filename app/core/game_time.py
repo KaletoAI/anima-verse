@@ -31,6 +31,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, List, NamedTuple, Optional, Tuple
 
+from app.core.atmosphere_zones import Place
+
 # ---------------------------------------------------------------------------
 # Calendar
 # ---------------------------------------------------------------------------
@@ -164,12 +166,12 @@ class Season:
             "label": self.atmosphere_label(lang),
         }
 
-    def atmosphere(self, lang: str = "en") -> dict:
+    def atmosphere(self, lang: str = "en", *, at: Place = None) -> dict:
         """The atmosphere as the payload dict every surface uses: the
-        season's, with the world's fixed weather laid over it (ONE TRUTH,
-        ``atmosphere.prompt_weather``) — a figure talks about rain when it
-        visibly rains."""
-        return _with_world_weather(self.season_atmosphere(lang), lang)
+        season's, with the fixed weather of the place ``at`` laid over it (ONE
+        TRUTH, ``atmosphere.prompt_weather``) — a figure talks about rain when
+        it visibly rains where it is. Without ``at`` the world's weather counts."""
+        return _with_fixed_weather(self.season_atmosphere(lang), lang, at)
 
     def to_config(self) -> dict:
         """The season as one ``game_seasons`` config item (schema field names)."""
@@ -197,10 +199,10 @@ def _after_rain_note() -> str:
     return AFTER_RAIN_NOTE
 
 
-def _with_world_weather(atm: dict, lang: str) -> dict:
-    """Lay the world's fixed weather (Paket 4) over a season atmosphere."""
+def _with_fixed_weather(atm: dict, lang: str, at: Place) -> dict:
+    """Lay the fixed weather of a place (Paket 4) over a season atmosphere."""
     from app.core.atmosphere import prompt_weather
-    over = prompt_weather(atm)
+    over = prompt_weather(atm, at)
     if not over:
         return atm
     out = {**atm, **over}
@@ -795,19 +797,19 @@ class GameTime:
         return cal.seasons[self.parts(cal).season_index].name_for(lang)
 
     def atmosphere(self, lang: str = "en",
-                   calendar: Optional[Calendar] = None) -> dict:
+                   calendar: Optional[Calendar] = None, *, at: Place = None) -> dict:
         """Temperature/weather of the season this instant falls into.
 
         ``{"season", "temperature", "weather", "note", "label"}`` — the label
         reads e.g. ``"freezing, snow — often fog in the morning"``. This is
         what the LLM gets alongside the game time (``game_weather``) and what
         clients render; a calendar without seasons yields the shipped default
-        levels and an empty season key.
+        levels and an empty season key. ``at``: see ``Season.atmosphere``.
         """
         cal = _cal(calendar)
         if not cal.seasons:
-            return Season(key="", name="", days=1).atmosphere(lang)
-        return cal.seasons[self.parts(cal).season_index].atmosphere(lang)
+            return Season(key="", name="", days=1).atmosphere(lang, at=at)
+        return cal.seasons[self.parts(cal).season_index].atmosphere(lang, at=at)
 
     def season_atmosphere(self, lang: str = "en",
                           calendar: Optional[Calendar] = None) -> dict:

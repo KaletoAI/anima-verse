@@ -565,7 +565,8 @@ def _generate_event(loc_id: str,
     game_date = _now.date_label(_lang)
     # The season's atmosphere as one line — an event that fits the weather
     # ("the wind tears at the awning") beats a generic one.
-    game_weather = _now.atmosphere(_lang)["label"]
+    from app.core.atmosphere_zones import location_point
+    game_weather = _now.atmosphere(_lang, at=location_point(location))["label"]
 
     # Indoor/outdoor setting of the location as a prompt hint (empty if unset).
     indoor_flag = (location.get("indoor") or "").strip().lower()

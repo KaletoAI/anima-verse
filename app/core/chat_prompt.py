@@ -1218,6 +1218,7 @@ def _build_chat_prompt(character_name: str,
     current_room_id = get_character_current_room(character_name)
     current_activity = get_effective_activity(character_name)
 
+    from app.core.atmosphere_zones import character_point
     from app.core.timeutils import game_time
     from app.models.character import get_character_language as _get_lang
     # Game clock + world calendar (storage stays real UTC). The date label
@@ -1225,9 +1226,13 @@ def _build_chat_prompt(character_name: str,
     # weeks at all. No real-world date reaches the character anymore.
     _now_game = game_time()
     _date_lang = _get_lang(character_name) or "de"
+    # char_profile holds the location's display NAME by now; its point needs the id.
+    _placed_profile = {**char_profile, "current_location": current_location_id}
+    _weather = _now_game.atmosphere(
+        _date_lang, at=lambda: character_point(character_name, _placed_profile))["label"]
     time_line = (f"Current time: {_now_game.time_hhmm()} — "
                  f"{_now_game.date_label(_date_lang)}\n"
-                 f"Weather: {_now_game.atmosphere(_date_lang)['label']}")
+                 f"Weather: {_weather}")
     # The day itself, not the standing date: the character block already
     # carries "Birthday: Summer, day 14" generically from the template.
     from app.core.birthday import is_birthday_today as _is_birthday_today
