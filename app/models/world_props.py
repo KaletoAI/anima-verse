@@ -590,6 +590,8 @@ def _build_payload_rows() -> List[Dict[str, Any]]:
             placement_yaw=row["yaw_deg"])
         if light:
             spec["light"] = light
+        if entry.get("motion"):  # Paket 6: a screen or hologram
+            spec["motion"] = entry["motion"]
         from app.core import props as prop_store
         from app.core.model_water import compose_regions, read_water
         mp = prop_store.model_path(pid, variant=entry["variant"])

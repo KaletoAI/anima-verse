@@ -3427,6 +3427,8 @@ def _prop_models(recipe: Dict[str, Any], storey: float,
             placement_yaw=_num(placement.get("yaw")))
         if light:
             spec["light"] = light
+        if entry.get("motion"):  # Paket 6: a screen or hologram
+            spec["motion"] = entry["motion"]
         # A rain shelter (Paket 4, v25): only the prop that IS one says so.
         if prop and prop.get(prop_store.SHELTER_KEY):
             spec["shelter"] = True

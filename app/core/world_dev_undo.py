@@ -92,6 +92,8 @@ Inverse ops (``inverse["op"]``):
   (set_prop_light; written = ``props.variant_light`` after) ·
   restore_sign{prop_id, before:[{variant, sign, light}]} (update_sign; the model is rebuilt from
   the spec; written = :func:`sign_state` after; create_sign journals delete_prop{id, sign: true}) ·
+  restore_motion_prop{prop_id, before:{kind, spec, light}} (update_screen / update_hologram, rebuilt the
+  same way; written = :func:`motion_state` after; a picture that landed later is no change) ·
   delete_world_light{id} · restore_world_light{row} · recreate_world_light{row}
   (place_light / update_light / delete_light of a light on the world plane; row =
   :func:`world_light_row`; a light in a room: restore_room_lights) ·
@@ -1392,6 +1394,43 @@ def _undo_restore_sign(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Ski
     return []
 
 
+def motion_state(prop_id: str) -> Optional[Dict[str, Any]]:
+    """Kind, spec and light of a screen or hologram, None when it is gone."""
+    from app.core import motion_props, props
+    found = motion_props.of_prop(prop_id)
+    return {"kind": found[0], "spec": found[1], "light": props.variant_light(prop_id, 0)} if found else None
+
+
+def _undo_restore_motion_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Rebuild a screen or hologram from the spec it had — skipped when the prop
+    is gone, still gets pictures, or was changed since."""
+    from app.core import motion_props, props
+    pid, before = str(inv.get("prop_id") or ""), inv.get("before") or {}
+
+    def authored(state: Any) -> Any:
+        """Without what a landing picture changes: its name and the light's colour."""
+        state = copy.deepcopy(state) or {}
+        waiting = False
+        for frame in (state.get("spec") or {}).get("frames") or []:
+            waiting = ("prompt" in frame) or waiting
+            frame.pop("stored", None)
+        if waiting and isinstance(state.get("light"), dict):
+            state["light"].pop("color", None)
+        return _norm(state)
+
+    now = motion_state(pid)
+    if now is None:
+        raise _Skip(REASON_GONE)
+    if _norm(now) == _norm(before):
+        return []
+    if props.is_pending(pid):
+        raise _Skip("its pictures are still being made — change it back in Props when they are there")
+    if entry.get("state") != "pending" and authored(now) != authored(entry.get("written")):
+        raise _Skip(REASON_CHANGED, keys=[now["kind"]])
+    motion_props.store(pid, before["kind"], before["spec"], light=copy.deepcopy(before["light"]))
+    return []
+
+
 def world_light_row(light_id: str) -> Optional[Dict[str, Any]]:
     """One stored world light as the reader gives it, or None."""
     from app.models.world_lights import get_world_light
@@ -2584,6 +2623,7 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "restore_prop_blocking": _undo_restore_prop_blocking,
     "restore_prop_light": _undo_restore_prop_light,
     "restore_sign": _undo_restore_sign,
+    "restore_motion_prop": _undo_restore_motion_prop,
     "restore_prop_shelter": _undo_restore_prop_shelter,
     "delete_world_light": _undo_delete_world_light,
     "restore_world_light": _undo_restore_world_light,
@@ -3038,6 +3078,7 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "restore_prop_blocking": ("prop", ("prop_id",)),
     "restore_prop_light": ("prop", ("prop_id",)),
     "restore_sign": ("prop", ("prop_id",)),
+    "restore_motion_prop": ("prop", ("prop_id",)),
     "restore_prop_shelter": ("prop", ("prop_id",)),
     "delete_world_light": ("world_light", ("id",)),
     "restore_world_light": ("world_light", ("row", "id")),

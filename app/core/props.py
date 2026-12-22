@@ -307,7 +307,8 @@ IMAGE_VIEWS_KEY = "image_views"
 #: key would be the same fact in two shapes. See ``_effective_indices``.
 SEASONS_KEY = "seasons"
 GENERATOR_KEY = "generator"
-VARIANT_GENERATORS = ("img2mesh", "blender", "tree", "fence", "plant", "rock", "sign")
+VARIANT_GENERATORS = ("img2mesh", "blender", "tree", "fence", "plant", "rock", "sign",
+                      "screen", "hologram")
 
 #: The GENERATION SUBJECT of a variant (2026-08-24, variant-only since
 #: 2026-08-25). A variant is a whole version of the object — a sapling beside
@@ -911,6 +912,9 @@ def _variant_list(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
                 rec["house"] = copy.deepcopy(entry["house"])
             if isinstance(entry.get("sign"), dict):
                 rec["sign"] = copy.deepcopy(entry["sign"])
+            for key in ("screen", "hologram", "motion"):  # Paket 6
+                if isinstance(entry.get(key), dict):
+                    rec[key] = copy.deepcopy(entry[key])
             if isinstance(entry.get("building"), dict):
                 rec["building"] = copy.deepcopy(entry["building"])
             gen = _coerce_variant_generator(entry.get(GENERATOR_KEY))
@@ -3801,6 +3805,9 @@ def export_files(prop_id: str) -> List[Path]:
             img = source_path(pid, i, view=view)
             if img:
                 out[img] = None
+        if entry.get("screen"):
+            from app.core.motion_props import picture_files
+            out.update(dict.fromkeys(picture_files(pid, entry)))
     return sorted(out)
 
 
@@ -4090,6 +4097,8 @@ def _published_entry(meta: Dict[str, Any], index: int,
     light = sanitize_light(_variant_entry(meta, index).get("light"))
     if light:
         entry["light"] = light
+    if isinstance(authored.get("motion"), dict):  # Paket 6: screen, hologram
+        entry["motion"] = copy.deepcopy(authored["motion"])
     if markers:
         own = variant_markers(meta, index)
         if own:
@@ -4655,6 +4664,9 @@ def _infer_variant_generator(entry: Dict[str, Any]) -> str:
         return "blender"
     if isinstance(entry.get("sign"), dict):
         return "sign"
+    for key in ("screen", "hologram"):
+        if isinstance(entry.get(key), dict):
+            return key
     if "(ProcThreeTree)" in str(entry.get(DESCRIPTION_KEY) or ""):
         return "tree"
     if "(Procedural Fence/Wall)" in str(entry.get(DESCRIPTION_KEY) or ""):
@@ -8087,17 +8099,20 @@ def save_house_models(prop_id: str, variant: int, blobs: Dict[str, bytes],
 @_author_transaction
 def save_sign(prop_id: str, variant: int, spec: dict, built: Dict[str, Any],
               light: Optional[Dict[str, Any]], fingerprint: str,
-              renamed: Tuple[str, str] = ("", "")) -> None:
-    """Publish one built neon sign (Paket 5): both tiers, the spec, the exact
+              renamed: Tuple[str, str] = ("", ""), key: str = "sign") -> None:
+    """Publish one built neon sign (Paket 5) — or, with ``key``, a screen or
+    hologram and its ``motion`` block (Paket 6): both tiers, the spec, the exact
     size and the light. The size is the built one, so nothing is measured and
     no Blender step runs. ``renamed`` = (old, new) automatic description: a
     text that still is the old one follows, a text somebody wrote stays."""
     _publish_built_tiers(prop_id, variant, {"full": built["full"], "low": built["low"]},
-                         "sign_build", {"fingerprint": fingerprint})
+                         f"{key}_build", {"fingerprint": fingerprint})
     meta = read_sidecar(prop_id)
     entries = _variant_list(meta)
     entry = entries[variant]
-    entry["sign"] = copy.deepcopy(spec)
+    entry[key] = copy.deepcopy(spec)
+    if built.get("motion"):
+        entry["motion"] = copy.deepcopy(built["motion"])
     if renamed[0] and entry.get(DESCRIPTION_KEY) == renamed[0]:
         _apply_variant_description(entry, renamed[1])
     entry.update(built["dims"])

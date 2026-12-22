@@ -1031,6 +1031,31 @@ def static_arrays(glb: bytes) -> Tuple[np.ndarray, np.ndarray, np.ndarray, bytes
     return np.concatenate(P), np.concatenate(F), np.concatenate(U), image, mime, material
 
 
+def world_triangles(glb: bytes) -> Tuple[np.ndarray, np.ndarray]:
+    """``(positions (n, 3), faces (m, 3))`` of every mesh node of a static GLB in scene space (node transforms applied)."""
+    parsed = _parse(glb, "Mesh")
+    gltf = parsed["gltf"]
+    nodes = gltf.get("nodes") or []
+    P, F, base = [], [], 0
+    children = {c for node in nodes for c in node.get("children") or []}
+    stack = [(i, np.eye(4), 0) for i in range(len(nodes)) if i not in children]
+    while stack:
+        index, world, depth = stack.pop()
+        if depth > len(nodes):
+            raise ValueError("The node hierarchy has a cycle")
+        node = nodes[index]
+        world = world @ _local_matrix(node)
+        stack += [(c, world, depth + 1) for c in node.get("children") or []]
+        for prim in gltf["meshes"][node["mesh"]].get("primitives") or [] if "mesh" in node else []:
+            pos = np.asarray(accessor_array(parsed, prim["attributes"]["POSITION"]), np.float64)
+            P.append(pos @ world[:3, :3].T + world[:3, 3])
+            F.append(_triangles(parsed, prim, len(pos)) + base)
+            base += len(pos)
+    if not P:
+        raise ValueError("The GLB has no mesh")
+    return np.concatenate(P), np.concatenate(F)
+
+
 def static_mr_image(glb: bytes) -> Tuple[bytes, str]:
     """``(image bytes, mime)`` of a generator/prepared GLB's metallic-roughness texture — that of the primitive
     ``static_arrays`` takes its base colour from (the first with one); empty without (Ruling A36)."""

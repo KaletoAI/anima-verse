@@ -66,7 +66,7 @@ MAX_LIST_LINES = 30
 #: Manual sections read_manual offers (templates
 #: shared/templates/llm/world_dev_free/manual_<section>.md, Task 7).
 MANUAL_SECTIONS = ("locations", "layout", "map", "borders", "atmosphere", "lights", "weather", "characters",
-                   "homes", "naming", "systems", "signs", "buildings")
+                   "homes", "naming", "systems", "signs", "buildings", "motion")
 
 
 class ToolRefusal(Exception):
@@ -4539,7 +4539,7 @@ def _hull_overrides(args: Dict[str, Any], storeys: int, edges: int) -> Dict[str,
 def _sign_entries(raw: Any, form: Dict[str, Any]) -> List[Dict[str, Any]]:
     """STRICT: the checked attachments of one building — every prop a sign,
     every wall there, no two signs over each other."""
-    from app.core import facade_signs, sign_props
+    from app.core import facade_signs, motion_props, sign_props
     from app.core import props as props_mod
     if not isinstance(raw, list):
         raise ToolRefusal("'signs' must be a list of {prop_id, edge, at, storey, offset_m?, variant?}")
@@ -4552,9 +4552,14 @@ def _sign_entries(raw: Any, form: Dict[str, Any]) -> List[Dict[str, Any]]:
         try:
             entry = facade_signs.check_entry(item)
             pid = entry["prop_id"]
-            specs = sign_props.signs(pid) if props_mod.safe_prop_id(pid) == pid else []
+            known = props_mod.safe_prop_id(pid) == pid
+            specs = sign_props.signs(pid) if known else []
+            moving = motion_props.of_prop(pid) if known else None
+            if moving and moving[0] == "screen":  # Paket 6: a screen hangs like a sign
+                specs = [moving[1]]
             if not specs or not specs[0]:
-                raise ValueError(f"{_shown(pid)} is no sign of create_sign — find_props{{tag: \"sign\"}} lists them")
+                raise ValueError(f"{_shown(pid)} is no sign of create_sign and no screen of create_screen — "
+                                 'find_props{tag: "sign"} or {tag: "screen"} lists them')
             if entry.get("variant", 0) >= len(specs):
                 raise ValueError(f"'variant' must be 0…{len(specs) - 1}")
             if specs[entry.get("variant", 0)]["mount"] != "wall" and entry["storey"] != "roof":
@@ -4779,7 +4784,7 @@ _ATTACH_KEYS = ("prop_id", "edge", "at", "storey", "offset_m", "variant")
 
 @_tool("attach_sign", True,
        "attach_sign{location_id, prop_id, edge, at, storey, offset_m?, variant?, id?}",
-       "hang a neon sign of create_sign on a building's outer wall: edge = the outline edge (the "
+       "hang a neon sign of create_sign or a screen of create_screen on a building's outer wall: edge = the outline edge (the "
        "result lists them with direction and length), at 0…1 along it, storey 0… or \"roof\"; it "
        "follows every rebuild of the building; id = change a hung sign (only the keys you send) — "
        "read_manual{signs}")
@@ -7158,9 +7163,12 @@ def _variant_lights_text(pid: str, rec: Optional[Dict[str, Any]] = None) -> str:
 
 def _signs_text(pid: str, variant: Optional[int] = None) -> str:
     """The neon-sign suffix of a prop line (Paket 5): text, form and colours of
-    one variant, or of the first with the colours of the others; "" for a prop
-    that is no sign."""
-    from app.core import sign_props
+    one variant, or of the first with the colours of the others; the screen or
+    hologram suffix (Paket 6); "" for any other prop."""
+    from app.core import motion_props, sign_props
+    moving = motion_props.of_prop(pid) if pid else None
+    if moving:
+        return " · " + motion_props.describe(*moving)
     specs = sign_props.signs(pid) if pid else []
     if variant is not None:
         specs = specs[variant:variant + 1]
@@ -7505,6 +7513,151 @@ def _update_sign(step: _Step, args: Dict[str, Any]) -> str:
             + ("; the light set by hand stays" if any(v != "auto" for v in lights.values()) else ""))
     step.complete(state(), line)
     return line
+
+
+# ── Screens and holograms (Paket 6) ─────────────────────────────────────
+
+def _checked_motion(kind: str, raw: Dict[str, Any]) -> Dict[str, Any]:
+    from app.core import motion_props
+    try:
+        return motion_props.CHECK[kind](raw)
+    except ValueError as exc:
+        raise ToolRefusal(f"{exc} — read_manual{{motion}}") from None
+
+
+def _picture_media(step: _Step, spec: Dict[str, Any]) -> bool:
+    """Does the spec want pictures made? Refused while media are off."""
+    from app.imagegen.base import media_generation_enabled
+    if not any("prompt" in f and not f.get("stored") for f in spec.get("frames") or []):
+        return False
+    if not (media_generation_enabled() and (wr.get_run(step.ctx.run_id) or {}).get("media_enabled")):
+        raise ToolRefusal("a frame {prompt} needs media generation, and media are off — "
+                          "use text / glyph frames or {image: {location_id, file}}")
+    return True
+
+
+def _create_motion(step: _Step, args: Dict[str, Any], kind: str, keys: Tuple[str, ...]) -> str:
+    from app.core import motion_props
+    from app.core import props as props_mod
+    _only_keys(args, {"name", *keys}, f"create_{kind}")
+    name = _str(args, "name", required=True)
+    if len(name) > 60:
+        raise ToolRefusal("'name' must be at most 60 characters")
+    spec = _checked_motion(kind, {k: args[k] for k in keys if k in args})
+    pictures = _picture_media(step, spec)
+    made = sum(1 for e in wr.entries(step.ctx.run_id) if (e.get("inverse") or {}).get("sign"))
+    if made >= MAX_RUN_SIGNS:
+        raise ToolRefusal(f"this run already created its limit of {MAX_RUN_SIGNS} signs, screens and holograms — "
+                          f"place an existing one again (find_props tag {kind})")
+    pid = props_mod.new_prop_id(name)
+    inverse = {"op": "delete_prop", "id": pid, "sign": True}
+    step.prepare()
+    step.begin("prop", pid, inverse)
+
+    def reconcile():
+        now = props_mod.read_sidecar(pid, read_only=True)
+        return None if not now else (pid, inverse, now)
+
+    with step.writing(reconcile):
+        motion_props.create(name, kind, spec, prop_id=pid)
+    written = props_mod.read_sidecar(pid, read_only=True)
+    dims = props_mod.variant_dims(written)
+    hint = (_sign_mount_hint(spec, dims) if kind == "screen" else
+            "stands on its lower edge, offset_y lifts it; it stops nobody — put a blocking base under it if it should")
+    line = (f'created {kind} {pid} "{name}" {_g(dims["width_m"])}×{_g(dims["depth_m"])}×{_g(dims["height_m"])} m'
+            f'{_signs_text(pid)}{_variant_lights_text(pid)} — built, usable now in place_world_prop / place_room_prop'
+            + (" / attach_sign" if kind == "screen" else "") + f"; {hint}")
+    if pictures:
+        started = motion_props.request_pictures(pid)
+        line += ("; its pictures are being made" if started else "; its pictures could not be started — "
+                 "the admin can make them in Props")
+    step.complete(written, line)
+    return line
+
+
+def _update_motion(step: _Step, args: Dict[str, Any], kind: str, keys: Tuple[str, ...]) -> str:
+    from app.core import motion_props
+    from app.core import props as props_mod
+    _only_keys(args, {"prop_id", *keys}, f"update_{kind}")
+    pid = _str(args, "prop_id", required=True)
+    patch = {k: args[k] for k in keys if k in args}
+    if not patch:
+        raise ToolRefusal(f"nothing to change — send at least one {kind} key")
+    found = motion_props.of_prop(pid) if props_mod.safe_prop_id(pid) == pid else None
+    if not found or found[0] != kind:
+        raise ToolRefusal(f'{_shown(pid)} is no {kind} of create_{kind} — find_props{{tag: "{kind}"}} lists them')
+    if props_mod.is_pending(pid):
+        raise ToolRefusal(f"the pictures of {pid} are still being made — change it when they are there")
+    current = found[1]
+    base = {k: v for k, v in current.items() if k not in ("scroll", "ticker") or patch.get("mode", current["mode"]) == k}
+    # A prompt that stays keeps the picture already made for it.
+    made = {f["prompt"]: f["stored"] for f in current.get("frames") or [] if "prompt" in f and f.get("stored")}
+    if isinstance(patch.get("frames"), list):
+        patch["frames"] = [{**f, "stored": made[f["prompt"].strip()]} if isinstance(f, dict) and isinstance(f.get("prompt"), str)
+                           and f["prompt"].strip() in made else f for f in patch["frames"]]
+    spec = _checked_motion(kind, {**base, **patch})
+    if spec == current:
+        return "nothing to change"
+    pictures = _picture_media(step, spec)
+    step.prepare()
+    before = wu.motion_state(pid)
+    inverse = {"op": "restore_motion_prop", "prop_id": pid, "before": before}
+    light = "auto" if "light" in patch else motion_props.hand_light(pid, kind, current)
+    step.begin("prop", pid, inverse)
+
+    def reconcile():
+        now = wu.motion_state(pid)
+        return None if wu._norm(now) == wu._norm(before) else (pid, inverse, now)
+
+    with step.writing(reconcile):
+        motion_props.store(pid, kind, spec, light=light)
+    now = wu.motion_state(pid)
+    dims = props_mod.variant_dims(props_mod.read_sidecar(pid, read_only=True))
+    line = (f"{kind} {pid} rebuilt {_g(dims['width_m'])}×{_g(dims['depth_m'])}×{_g(dims['height_m'])} m{_signs_text(pid)}"
+            + ("; the light set by hand stays" if light != "auto" else ""))
+    if pictures:
+        line += ("; its new pictures are being made" if motion_props.request_pictures(pid)
+                 else "; its new pictures could not be started")
+    step.complete(now, line)
+    return line
+
+
+_SCREEN_ARGS = ("size_m", "mount", "frames", "mode", "interval_s", "transition", "scroll", "ticker", "glitch",
+                "back_color", "light")
+_HOLOGRAM_ARGS = ("source", "size_m", "color", "mode", "period_s", "flicker", "scanlines", "light")
+
+
+@_tool("create_screen", True,
+       "create_screen{name, size_m:[w,h], frames:[…1–8], mount?, mode?, interval_s?, transition?, scroll?, ticker?, "
+       "glitch?, back_color?, light?}",
+       "build a SCREEN that changes its pictures as a library prop, ready at once: a frame is {text?, glyphs?, colors?, "
+       "back_color?} (no media needed), {image: {location_id, file}} from a place's gallery, or {prompt} (media on); mode "
+       "slideshow|scroll|ticker|flicker; its light takes the colour of the picture; place it like a sign; "
+       "read_manual{motion} first")
+def _create_screen(step: _Step, args: Dict[str, Any]) -> str:
+    return _create_motion(step, args, "screen", _SCREEN_ARGS)
+
+
+@_tool("update_screen", True, "update_screen{prop_id, frames?, mode?, …}",
+       "change a screen of create_screen — only the keys you send; frames replaces the whole list; every placement "
+       "shows it; read_manual{motion}")
+def _update_screen(step: _Step, args: Dict[str, Any]) -> str:
+    return _update_motion(step, args, "screen", _SCREEN_ARGS)
+
+
+@_tool("create_hologram", True,
+       "create_hologram{name, source:{glyph}|{text}|{prop_id}, size_m:[w,h], color?, mode?, period_s?, flicker?, "
+       "scanlines?, light?}",
+       "build a see-through glowing HOLOGRAM as a library prop, ready at once: a glyph, a text or the shape of a library "
+       "prop; mode turn|bob|still; it stops nobody; read_manual{motion} first")
+def _create_hologram(step: _Step, args: Dict[str, Any]) -> str:
+    return _create_motion(step, args, "hologram", _HOLOGRAM_ARGS)
+
+
+@_tool("update_hologram", True, "update_hologram{prop_id, source?, color?, mode?, …}",
+       "change a hologram of create_hologram — only the keys you send; every placement shows it; read_manual{motion}")
+def _update_hologram(step: _Step, args: Dict[str, Any]) -> str:
+    return _update_motion(step, args, "hologram", _HOLOGRAM_ARGS)
 
 
 # ── Walk blockers (Harte Grenzen B5): blocking props, barriers, world edge ──
