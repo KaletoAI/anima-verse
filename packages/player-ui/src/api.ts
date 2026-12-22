@@ -75,6 +75,18 @@ export async function apiGet<T = unknown>(path: string, opts?: { signal?: AbortS
   return parseJsonOrThrow(res) as Promise<T>
 }
 
+/** Raw bytes (an `application/octet-stream` answer): a GET, or a POST with a JSON `body`. Errors as everywhere. */
+export async function apiBytes(path: string, body?: unknown, opts?: { signal?: AbortSignal }): Promise<ArrayBuffer> {
+  const res = await fetch(path, body === undefined ? { ...COMMON, method: 'GET', signal: opts?.signal }
+    : { ...COMMON, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        signal: opts?.signal })
+  if (!res.ok || !(res.headers.get('content-type') || '').includes('octet-stream')) {
+    await parseJsonOrThrow(res)
+    throw new ApiError(res.status, null, `${path}: expected raw bytes`)
+  }
+  return res.arrayBuffer()
+}
+
 export async function apiPut<T = unknown>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
     ...COMMON,

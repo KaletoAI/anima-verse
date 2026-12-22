@@ -3,13 +3,14 @@
 Invoked through ``app.blender.runner.run("template_bake", inputs=..., params=..., out_dir=...)``:
 
     inputs:
-        source    unrigged source character .glb
+        source    unrigged source character .glb; left out for a body without one (``plain_colour``)
         template  body-template package template.npz
         fit       saved fit artifact .npz (X_posed, X_rest, J_rest, J_rest_tail)
     params:
         target_height_m  character profile height in metres (required)
         resolution       square texture resolution in pixels (default 4096)
         threads          optional fixed CPU thread budget for Cycles baking
+        plain_colour     [r, g, b] sRGB 0..1 of a body without a source mesh
 """
 
 import math
@@ -193,78 +194,9 @@ def _restore_principled_surface(orig_surface_sockets, temp_node_groups):
         nt.links.new(orig_from, out_node.inputs["Surface"])
 
 
-def run(job):
-    t_wall0 = time.perf_counter()
-    inputs = job.get("inputs") or {}
-    params = job.get("params") or {}
-
-    src_unrigged = Path(inputs["source"])
-    tpl_npz_path = Path(inputs["template"])
-    fit_npz_path = Path(inputs["fit"])
-    out_dir = Path(job["out_dir"])
-    out_glb = out_dir / "model.glb"
-
-    target_height_m = float(params["target_height_m"])
-    if not math.isfinite(target_height_m) or target_height_m <= 0.0:
-        raise ValueError(f"Invalid target_height_m: {target_height_m}")
-    req_res = int(params.get("resolution") or 4096)
-    if req_res < 64:
-        raise ValueError(f"Invalid bake resolution: {req_res}")
-    threads = int(params.get("threads") or 0)
-
-    _common.progress("loading")
-    with np.load(tpl_npz_path, allow_pickle=False) as tpl_data:
-        f_tpl = np.asarray(tpl_data["F"], dtype=np.int64)
-        fl_tpl = np.asarray(tpl_data["FL"], dtype=np.int64)
-        uv_tpl = np.asarray(tpl_data["UV"], dtype=np.float64)
-        w52 = np.asarray(tpl_data["W52"], dtype=np.float64)
-        bone_names = [str(x) for x in tpl_data["bone_names"]]
-        parent_idx = np.asarray(tpl_data["parent_idx"], dtype=np.int64)
-        j0_head = np.asarray(tpl_data["J0_head"], dtype=np.float64)
-        j0_tail = np.asarray(tpl_data["J0_tail"], dtype=np.float64)
-        r0_world = np.asarray(tpl_data["R0_world"], dtype=np.float64)
-        rolls = np.asarray(tpl_data["rolls"], dtype=np.float64)
-
-    with np.load(fit_npz_path, allow_pickle=False) as fit_data:
-        x_posed = np.ascontiguousarray(fit_data["X_posed"], dtype=np.float32)
-        x_rest = np.ascontiguousarray(fit_data["X_rest"], dtype=np.float32)
-        j_rest = np.ascontiguousarray(fit_data["J_rest"], dtype=np.float64)
-        j_rest_tail = np.ascontiguousarray(fit_data["J_rest_tail"], dtype=np.float64)
-        topology_id = str(fit_data["topology_id"]) if "topology_id" in fit_data.files else ""
-
-    if len(x_posed) != len(w52) or len(x_rest) != len(w52):
-        raise ValueError("Fit vertex count does not match template vertex count")
-
-    _common.reset_scene()
+def _bake_from_source(tpl, src_unrigged, uv_tpl, fl_tpl, target_height_m, req_res, threads, out_dir):
+    """Bake the source mesh's textures onto ``tpl`` (standing in the source's pose); returns the bake's numbers."""
     sc = bpy.context.scene
-
-    # Build Template mesh from static template arrays at X_posed for ray-baking
-    me = bpy.data.meshes.new("mesh")
-    me.from_pydata(x_posed.tolist(), [], f_tpl.tolist())
-    me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
-    me.update()
-
-    loop_v = np.empty(len(me.loops), dtype=np.int64)
-    me.loops.foreach_get("vertex_index", loop_v)
-    if not np.array_equal(loop_v, f_tpl.ravel()):
-        raise RuntimeError("Blender loop vertex order diverged from F_tpl")
-
-    uv_layer = me.uv_layers.new(name="UVMap")
-    me.uv_layers.active = uv_layer
-    uv_corners = np.ascontiguousarray(uv_tpl[fl_tpl].reshape(-1, 2), dtype=np.float32)
-    uv_layer.data.foreach_set("uv", uv_corners.ravel())
-
-    tpl = bpy.data.objects.new("mesh", me)
-    sc.collection.objects.link(tpl)
-
-    vgs = [tpl.vertex_groups.new(name=bn) for bn in bone_names]
-    for bi in range(len(bone_names)):
-        nz = np.where(w52[:, bi] > 0.0)[0]
-        weights_col = w52[nz, bi]
-        vg = vgs[bi]
-        for vi, w_val in zip(nz.tolist(), weights_col.tolist()):
-            vg.add([vi], w_val, "REPLACE")
-
     # Import unrigged source GLB and normalize to target_height_m
     pre_objs = set(bpy.data.objects)
     pre_imgs = set(bpy.data.images)
@@ -462,6 +394,124 @@ def run(job):
         bpy.data.materials.remove(m, do_unlink=True)
     for im in [im for im in list(bpy.data.images) if im not in pre_imgs and im not in (img_albedo, img_orm, img_normal)]:
         bpy.data.images.remove(im, do_unlink=True)
+    return {
+        "source_max_tex_res": int(src_max_res),
+        "bake_tex_res": int(bake_res),
+        "has_source_roughness_map": bool(has_rough_tex),
+        "has_source_metallic_map": bool(has_metal_tex),
+        "baked_albedo_mean_rgb": [round(float(x), 4) for x in hit_alb.mean(axis=0)],
+        "baked_roughness_mean": round(rough_mean, 4),
+        "baked_metallic_mean": round(metal_mean, 4),
+        "uv_atlas_coverage_pct": round(uv_atlas_cov_pct, 2),
+        "ray_hit_interior_uv_pct": round(hit_rate_interior_pct, 2),
+        "clean_normal_hit_interior_uv_pct": round(clean_nrm_rate_pct, 2),
+    }, time_bake_s
+
+
+def _plain_material(tpl, colour, roughness):
+    """A body without a source mesh: one sRGB colour as a small embedded texture (the delivery contract wants one)."""
+    size = 16
+    image = bpy.data.images.new("plain_albedo", size, size, alpha=False, float_buffer=False)
+    image.colorspace_settings.name = "sRGB"
+    # A byte image takes its pixels in its own colour space, so the values go in as they are.
+    image.pixels.foreach_set(np.tile(np.array([*colour, 1.0], dtype=np.float32), size * size))
+    image.file_format = "PNG"
+    image.pack()
+    mat = bpy.data.materials.new("Material_0")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    node = nt.nodes.new("ShaderNodeTexImage")
+    node.image = image
+    nt.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Metallic"].default_value = 0.0
+    tpl.data.materials.clear()
+    tpl.data.materials.append(mat)
+    tpl.data.polygons.foreach_set("material_index", [0] * len(tpl.data.polygons))
+    return {"plain_colour": [round(float(c), 4) for c in colour]}
+
+
+def run(job):
+    t_wall0 = time.perf_counter()
+    inputs = job.get("inputs") or {}
+    params = job.get("params") or {}
+
+    src_unrigged = Path(inputs["source"]) if inputs.get("source") else None
+    plain_colour = [float(c) for c in params.get("plain_colour") or ()]
+    if src_unrigged is None and len(plain_colour) != 3:
+        raise ValueError("template_bake needs a source mesh or a plain_colour")
+    tpl_npz_path = Path(inputs["template"])
+    fit_npz_path = Path(inputs["fit"])
+    out_dir = Path(job["out_dir"])
+    out_glb = out_dir / "model.glb"
+
+    target_height_m = float(params["target_height_m"])
+    if not math.isfinite(target_height_m) or target_height_m <= 0.0:
+        raise ValueError(f"Invalid target_height_m: {target_height_m}")
+    req_res = int(params.get("resolution") or 4096)
+    if req_res < 64:
+        raise ValueError(f"Invalid bake resolution: {req_res}")
+    threads = int(params.get("threads") or 0)
+
+    _common.progress("loading")
+    with np.load(tpl_npz_path, allow_pickle=False) as tpl_data:
+        f_tpl = np.asarray(tpl_data["F"], dtype=np.int64)
+        fl_tpl = np.asarray(tpl_data["FL"], dtype=np.int64)
+        uv_tpl = np.asarray(tpl_data["UV"], dtype=np.float64)
+        w52 = np.asarray(tpl_data["W52"], dtype=np.float64)
+        bone_names = [str(x) for x in tpl_data["bone_names"]]
+        parent_idx = np.asarray(tpl_data["parent_idx"], dtype=np.int64)
+        j0_head = np.asarray(tpl_data["J0_head"], dtype=np.float64)
+        j0_tail = np.asarray(tpl_data["J0_tail"], dtype=np.float64)
+        r0_world = np.asarray(tpl_data["R0_world"], dtype=np.float64)
+        rolls = np.asarray(tpl_data["rolls"], dtype=np.float64)
+
+    with np.load(fit_npz_path, allow_pickle=False) as fit_data:
+        x_posed = np.ascontiguousarray(fit_data["X_posed"], dtype=np.float32)
+        x_rest = np.ascontiguousarray(fit_data["X_rest"], dtype=np.float32)
+        j_rest = np.ascontiguousarray(fit_data["J_rest"], dtype=np.float64)
+        j_rest_tail = np.ascontiguousarray(fit_data["J_rest_tail"], dtype=np.float64)
+        topology_id = str(fit_data["topology_id"]) if "topology_id" in fit_data.files else ""
+
+    if len(x_posed) != len(w52) or len(x_rest) != len(w52):
+        raise ValueError("Fit vertex count does not match template vertex count")
+
+    _common.reset_scene()
+    sc = bpy.context.scene
+
+    # Build Template mesh from static template arrays at X_posed for ray-baking
+    me = bpy.data.meshes.new("mesh")
+    me.from_pydata(x_posed.tolist(), [], f_tpl.tolist())
+    me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
+    me.update()
+
+    loop_v = np.empty(len(me.loops), dtype=np.int64)
+    me.loops.foreach_get("vertex_index", loop_v)
+    if not np.array_equal(loop_v, f_tpl.ravel()):
+        raise RuntimeError("Blender loop vertex order diverged from F_tpl")
+
+    uv_layer = me.uv_layers.new(name="UVMap")
+    me.uv_layers.active = uv_layer
+    uv_corners = np.ascontiguousarray(uv_tpl[fl_tpl].reshape(-1, 2), dtype=np.float32)
+    uv_layer.data.foreach_set("uv", uv_corners.ravel())
+
+    tpl = bpy.data.objects.new("mesh", me)
+    sc.collection.objects.link(tpl)
+
+    vgs = [tpl.vertex_groups.new(name=bn) for bn in bone_names]
+    for bi in range(len(bone_names)):
+        nz = np.where(w52[:, bi] > 0.0)[0]
+        weights_col = w52[nz, bi]
+        vg = vgs[bi]
+        for vi, w_val in zip(nz.tolist(), weights_col.tolist()):
+            vg.add([vi], w_val, "REPLACE")
+
+    if src_unrigged is None:
+        bake_data, time_bake_s = _plain_material(tpl, plain_colour, 0.6), 0.0
+    else:
+        bake_data, time_bake_s = _bake_from_source(tpl, src_unrigged, uv_tpl, fl_tpl, target_height_m, req_res, threads,
+                                                   out_dir)
 
     # Set Template vertices to X_rest and build 52-joint Mixamo TArmature with canonical rest frames
     _common.progress("exporting")
@@ -542,16 +592,7 @@ def run(job):
         "topology_id": topology_id,
         "glb_size_bytes": int(out_glb.stat().st_size),
         "glb_size_mb": round(out_glb.stat().st_size / (1024.0 * 1024.0), 3),
-        "source_max_tex_res": int(src_max_res),
-        "bake_tex_res": int(bake_res),
-        "has_source_roughness_map": bool(has_rough_tex),
-        "has_source_metallic_map": bool(has_metal_tex),
-        "baked_albedo_mean_rgb": [round(float(x), 4) for x in hit_alb.mean(axis=0)],
-        "baked_roughness_mean": round(rough_mean, 4),
-        "baked_metallic_mean": round(metal_mean, 4),
-        "uv_atlas_coverage_pct": round(uv_atlas_cov_pct, 2),
-        "ray_hit_interior_uv_pct": round(hit_rate_interior_pct, 2),
-        "clean_normal_hit_interior_uv_pct": round(clean_nrm_rate_pct, 2),
+        **bake_data,
         "joints_exported": int(len(arm.data.bones)),
         "max_rest_rot_dev_vs_template_deg": round(max_rot_dev_deg, 6),
         "timing_s": {

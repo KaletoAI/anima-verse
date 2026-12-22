@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""The base body from sliders (stage 1 of docs/superpowers/specs/2026-12-22-body-sliders-design.md).
+
+Usage:
+    ./.venv/bin/python scripts/smoke_body_sliders.py
+
+Runs against THROWAWAY storage and instance directories — no world, no hub, no server. It really builds two bodies
+(refit worker + Blender, a few seconds each).
+
+Expected, by hand from the spec:
+
+[1] The catalogue: every slider key exists in the template's shape space; about 7 main and 30-odd detail sliders; the
+    age slider starts at 0.667 (young adult). Values are refused, never clamped: age 0.6, an unknown key, 1.2 on a
+    0..1 slider, a text, NaN. A detail of 0 is not stored.
+[2] ``age_value``: 18 and 25 years -> 0.667; 90 -> 1.0; 57.5 (half way between 25 and 90) -> 0.667 + 0.333 / 2 = 0.8335
+    -> 0.834 (rounded to 3 digits; 0.833 with binary rounding is accepted).
+[3] Weight and muscle are uncoupled. For a man of 1.78 m the BMI (volume x 1.01 kg/l / height^2) grows with every
+    weight step at EVERY muscle value, and the heaviest body is obese (BMI >= 30) at every muscle value — the raw
+    space ends at about 25 with average muscles. At weight 0.5 ``mixed`` changes nothing (same bits).
+[4] The preview: y up, soles on y = 0, height exactly the asked one (1e-4 m), triangle numbers inside the vertices.
+[5] ``shape_body``: rest height exact (1e-6 m), centred and grounded, no self-intersection, volume within 2 % of the
+    unposed shape, 52 joints with the arms level (T-pose: shoulder to elbow within 12 degrees of horizontal), legs
+    straight down.
+[6] The profile: no key -> picture; sliders saved -> ``uses_sliders``, a base signature "base" + 8 hex that differs from
+    the picture's, changes with a value and with the height, not with the profile picture; back to the picture -> the old
+    signature, the values kept. Age 17 -> the save is refused with the reason, nothing stored; a slider body whose
+    profile age is lowered to 17 afterwards is not built either.
+[7] Plans: nothing stored -> reason "missing", one step "body from sliders" with 0 hub jobs, Run all kind "plain_body"
+    without a full-body reference; no view can be rendered (the reason names the sliders).
+[8] The build (``generate_base_model``, what Run all and the button call) stores ``model3d/<sig>.glb``: valid mixamo rig,
+    52 joints + extension bones, sidecar ``base``, ``body_shape`` with the values, the template's topology_id; then
+    nothing is due, the model reads current, its step list starts with the sliders and has no picture, mesher, face or
+    rigger row, the serving chain gives it as "base", the Build plans no hub job. A changed
+    value -> due again. An older ``template_version`` in the sidecar -> due with reason "template".
+[9] Routes: PUT shape 200 / 400 (bad age) ; preview = 12 bytes per vertex; faces = 6 bytes per triangle.
+"""
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+def main() -> int:
+    tmp = Path(tempfile.mkdtemp(prefix="smoke_body_sliders_"))
+    os.environ["STORAGE_DIR"], os.environ["INSTANCE_DIR"] = str(tmp / "world"), str(tmp / "instance")
+    from app.core import paths
+    paths.init(str(tmp / "world"))
+    paths.init_instance(str(tmp / "instance"))
+    from app.core import config, db
+    config.load(tmp / "world" / "config.json")
+    db.init_schema()
+
+    import numpy as np
+    from app.core import base_body, body_shape, figure_build, model3d, model_overview
+    from app.core.template_fit import shape_body as sb
+    from app.models.character import get_character_profile, save_character_profile
+
+    fails = []
+
+    def check(label, ok, detail=""):
+        print(f"{'PASS' if ok else 'FAIL'}  {label}" + (f"  — {detail}" if detail and not ok else ""))
+        if not ok:
+            fails.append(label)
+
+    def refused(call, word=""):
+        try:
+            call()
+        except ValueError as e:
+            return word.lower() in str(e).lower()
+        return False
+
+    # [1]
+    preview = sb.preview()
+    known = set(preview.phenotypes) | set(preview.details)
+    check("[1] every slider exists in the shape space", {s.key for s in sb.SLIDERS} <= known)
+    check("[1] slider keys are unique", len({s.key for s in sb.SLIDERS}) == len(sb.SLIDERS))
+    check("[1] age starts at a young adult", next(s for s in sb.SLIDERS if s.key == "age").min == 0.667)
+    for name, bad in (("age below adult", {"age": 0.6}), ("unknown key", {"height": 0.5}), ("above the range", {"weight": 1.2}),
+                      ("text", {"weight": "x"}), ("NaN", {"weight": float("nan")})):
+        check(f"[1] refused: {name}", refused(lambda b=bad: sb.clean_values(b, {})))
+    check("[1] refused: a phenotype among the details", refused(lambda: sb.clean_values({}, {"weight": 0.5})))
+    check("[1] a detail of 0 is not stored", sb.clean_values({}, {"nose-hump-incr": 0, "chin-width-incr": 0.25})[1]
+          == {"chin-width-incr": 0.25})
+    # [2]
+    check("[2] age years", [sb.age_value(18), sb.age_value(25), sb.age_value(90)] == [0.667, 0.667, 1.0]
+          and abs(sb.age_value(57.5) - 0.8335) <= 0.0006, str(sb.age_value(57.5)))
+
+    # [3]
+    def bmi(weight, muscle):
+        x = preview.positions({"gender": 0.0, "age": 0.72, "weight": weight, "muscle": muscle}, {}, 1.78).astype(float)
+        a, b, c = (x[preview.tris[:, k].astype(int)] for k in range(3))
+        return abs(np.einsum("ij,ij->", a, np.cross(b, c))) / 6.0 * 1000.0 * 1.01 / 1.78 ** 2
+
+    table = {m: [bmi(w, m) for w in (0.0, 0.25, 0.5, 0.75, 1.0)] for m in (0.0, 0.25, 0.5, 0.75, 1.0)}
+    text = json.dumps({m: [round(v, 1) for v in row] for m, row in table.items()})
+    check("[3] heavier at every weight step", all(np.all(np.diff(row) > 0) for row in table.values()), text)
+    check("[3] obese at full weight for every muscle value", all(row[-1] >= 30 for row in table.values()), text)
+    from app.core.template_fit.shape_init import phenotype_weights_and_jac
+    ph = np.full(len(preview.phenotypes), 0.5)
+    ph[preview.phenotypes.index("muscle")] = 0.3
+    check("[3] the middle of the weight slider is untouched",
+          np.array_equal(preview._weights(ph), phenotype_weights_and_jac(ph, preview.small)[0].astype(np.float32)))
+    # [4]
+    pos = preview.positions({"gender": 1.0}, {"nose-hump-incr": 0.5}, 1.66)
+    check("[4] preview height, soles, triangles", abs(np.ptp(pos[:, 1]) - 1.66) < 1e-4 and abs(pos[:, 1].min()) < 1e-6
+          and int(preview.tris.max()) < len(pos))
+    # [5]
+    values = {"gender": 0.0, "age": 0.8, "weight": 0.9, "muscle": 0.4}
+    fit = sb.shape_body(1.81, values, {"measure-shoulder-dist-incr": 0.6})
+    x, joint = fit.vertices_rest, {n.split(":")[1]: fit.joints[i] for i, n in enumerate(fit.bone_names)}
+    lo, hi = x.min(axis=0), x.max(axis=0)
+    check("[5] exact height, centred, grounded", abs(hi[2] - lo[2] - 1.81) < 1e-6 and abs(lo[2]) < 1e-6
+          and abs(lo[0] + hi[0]) < 1e-3 and abs(lo[1] + hi[1]) < 1e-3, f"{lo} {hi}")
+    check("[5] no self-intersection", fit.metrics["self_intersections"]["si_tris_rest"] == 0)
+    v = fit.metrics["volumes_liters"]
+    check("[5] volume kept", abs(v["fit_rest_l"] / v["fit_posed_l"] - 1) < 0.02, str(v))
+    for side in ("Left", "Right"):
+        arm, leg = joint[side + "ForeArm"] - joint[side + "Arm"], joint[side + "Leg"] - joint[side + "UpLeg"]
+        check(f"[5] {side.lower()} arm level, leg down",
+              abs(np.degrees(np.arcsin(arm[2] / np.linalg.norm(arm)))) < 12 and -leg[2] / np.linalg.norm(leg) > 0.98,
+              f"{arm} {leg}")
+
+    # [6]
+    name = "Demo"
+    check("[6] the character is created", save_character_profile(
+        name, {"name": name, "template": "human-default", "gender": "female", "age": 30, "height": 172}, create_new=True))
+    picture_sig = base_body.base_signature(name)
+    check("[6] no key: the picture", not body_shape.uses_sliders(get_character_profile(name)))
+    info = body_shape.save(name, "sliders")
+    first = base_body.base_signature(name)
+    check("[6] start values from the profile", info["phenotypes"]["gender"] == 1.0
+          and info["phenotypes"]["age"] == sb.age_value(30) and info["height_cm"] == 172)
+    check("[6] an own signature", first != picture_sig and base_body.is_base_signature(first), first)
+    body_shape.save(name, "sliders", {**info["phenotypes"], "weight": 0.7}, {})
+    second = base_body.base_signature(name)
+    profile = get_character_profile(name)
+    taller = base_body.base_signature(name, profile={**profile, "height": 173})
+    other_picture = base_body.base_signature(name, profile={**profile, "profile_image": "other.png"})
+    check("[6] a value and the height change it, the picture does not", len({first, second, taller}) == 3
+          and other_picture == second)
+    body_shape.save(name, "picture")
+    check("[6] back to the picture: the old signature, the values kept", base_body.base_signature(name) == picture_sig
+          and body_shape.values(get_character_profile(name))["phenotypes"]["weight"] == 0.7)
+    young = "Demo Young"
+    save_character_profile(young, {"name": young, "template": "human-default", "age": 17, "height": 170}, create_new=True)
+    check("[6] under 18: refused, nothing stored", refused(lambda: body_shape.save(young, "sliders"), "adult")
+          and body_shape.PROFILE_KEY not in get_character_profile(young))
+    check("[6] under 18: no preview", refused(lambda: body_shape.preview_bytes({"age": "17"}, {}, {}), "adult"))
+
+    # [7]
+    body_shape.save(name, "sliders")
+    plan = base_body.base_refresh_plan(name, missing=True)
+    check("[7] missing: the model alone", (plan["views"], plan["model"], plan["reason"]) == ([], True, "missing"), str(plan))
+    run_all = figure_build.base_run_all(name)
+    check("[7] Run all: one local step", (run_all["kind"], run_all["steps"], run_all["hub_jobs"]) ==
+          ("plain_body", [{"name": "body from sliders", "jobs": 0}], 0), str(run_all))
+    check("[7] no views to render", refused(lambda: base_body.check_renderable(name), "sliders"))
+    check("[7] the idle refresh leaves it alone", base_body.base_refresh_plan(name)["model"] is False)
+
+    # [8]
+    result = base_body.generate_base_model(name)
+    check("[8] built", result.get("ok") is True, str(result))
+    path = model3d.find_model3d(name, second)
+    from app.core import body_templates
+    from app.core.model_validate import validate_glb
+    if path is not None:
+        meta = json.loads(path.with_suffix(".json").read_text())
+        valid = validate_glb(path.read_bytes())
+        check("[8] a valid mixamo GLB", valid["ok"] and valid["rig"] == "mixamo", str(valid.get("errors")))
+        template = body_templates.get_template(sb.DEFAULT_TEMPLATE)
+        check("[8] the sidecar", meta.get("base") is True and meta["body_shape"]["phenotypes"]["weight"] == 0.7
+              and meta.get("topology_id") == template.topology_id and meta.get("template_version") == template.version
+              and abs(meta["rig_metrics"]["height_m"] - 1.72) < 1e-9)
+        check("[8] nothing due", base_body.base_refresh_plan(name, missing=True)["reason"] == ""
+              and figure_build.base_run_all(name)["kind"] in ("", "collision"), str(figure_build.base_run_all(name)))
+        check("[8] current", (model_overview.base_model_overview(name, second) or {}).get("freshness", {}).get("state")
+              == model_overview.CURRENT)
+        steps = [s["id"] for s in model_overview.base_model_overview(name, second)["steps"]]
+        check("[8] the steps name only what ran", steps[0] == "body_shape"
+              and not {"hand_gate", "mesh", "face_cleanup", "face_retexture", "rig", "mesh_repair"} & set(steps), str(steps))
+        check("[8] served as the plain body", model3d.find_model3d_serving(name) == (path, "base"))
+        check("[8] a Build plans no hub job", sum(s.hub_jobs or 0 for s in figure_build.plan(name)) == 0)
+        path.with_suffix(".json").write_text(json.dumps({**meta, "template_version": "old"}))
+        check("[8] an older template is due", base_body.base_refresh_plan(name, missing=True)["reason"] == "template")
+        path.with_suffix(".json").write_text(json.dumps(meta))
+        body_shape.save(name, "sliders", {**meta["body_shape"]["phenotypes"], "muscle": 0.9}, {})
+        check("[8] a changed value is due", base_body.base_refresh_plan(name, missing=True)["reason"] == "missing")
+    else:
+        check("[8] stored", False)
+    profile = get_character_profile(name)
+    save_character_profile(name, {**profile, "age": 17})
+    check("[8] the age lowered afterwards: not built", refused(lambda: base_body.generate_base_model(name), "adult"))
+    save_character_profile(name, {**profile, "age": 30})
+
+    # [9]
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.core.auth_dependency import require_admin
+    from app.routes import figure as routes
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
+    client = TestClient(app)
+    prefix = next(r.path for r in routes.router.routes if r.path.endswith("/base-body/shape")).replace("{character_name}", name)
+    good = client.put(prefix, json={"source": "sliders", "phenotypes": {"weight": 0.4}, "details": {"chin-width-incr": 0.3}})
+    check("[9] save", good.status_code == 200 and good.json()["details"] == {"chin-width-incr": 0.3}, good.text[:200])
+    check("[9] a bad age is refused", client.put(prefix, json={"source": "sliders", "phenotypes": {"age": 0.2}}).status_code == 400)
+    got = client.post(prefix + "/preview", json={"phenotypes": {"weight": 0.4}, "details": {}})
+    check("[9] preview bytes", got.status_code == 200 and len(got.content) == 12 * len(preview.base) // 3)
+    faces = client.get(prefix + "/faces")
+    check("[9] face bytes", faces.status_code == 200 and len(faces.content) == 6 * len(preview.tris))
+    check("[9] the tab's payload", "body_shape" in base_body.base_info(name))
+
+    from app.core import refit_pool
+    refit_pool.shutdown()
+    print("\nOK" if not fails else f"\n{len(fails)} FAILED: {fails}")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

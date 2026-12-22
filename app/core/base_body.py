@@ -540,8 +540,13 @@ def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = No
     prompts are reworded (incident 2026-11-11: the signature used to hash the
     prompt texts, and one wording change orphaned every base body and every
     outfit model on it); a wording change only shows as the ``OLDER_PROMPTS``
-    note."""
+    note.
+
+    A body from sliders (``body_shape``) IS its values and the height — its identity is made of those alone."""
+    from app.core import body_shape
     profile = _profile_of(character_name, profile)
+    if body_shape.uses_sliders(profile):
+        return body_shape.identity(profile)
     payload = {"version": BASE_BODY_VERSION,
                "appearance": base_appearance(character_name, profile=profile, base_fragments=True),
                "profile_image": _profile_image_id(character_name, profile),
@@ -813,6 +818,9 @@ def base_prompts_freshness(character_name: str, *,
     from app.core.model_overview import CURRENT, MISSING, STALE, freshness
     from app.core.model_refs import find_ref_image
     profile = _profile_of(character_name, profile)
+    from app.core import body_shape
+    if body_shape.uses_sliders(profile):
+        return freshness(CURRENT)   # made from no prompt and no picture
     signature = base_signature(character_name, profile=profile)
     if find_ref_image(character_name, _kind("front"), signature) is None:
         return freshness(MISSING, BASE_IMAGES_MISSING)
@@ -1246,6 +1254,9 @@ def check_renderable(character_name: str, *, view: Optional[str] = None,
     from app.core.model_refs import find_ref_image, is_humanoid
     if not is_humanoid(character_name, profile=profile):
         raise ValueError("The base body is for humanoid characters only")
+    from app.core import body_shape
+    if body_shape.uses_sliders(profile):
+        raise ValueError(body_shape.NO_VIEWS)
     if view not in (None, "front") and find_ref_image(
             character_name, "tpose", base_signature(character_name, profile=profile)) is None:
         raise MissingFront("A base-body view requires the front image")
@@ -1628,7 +1639,9 @@ def base_info(character_name: str) -> Dict[str, Any]:
             logger.exception("Hair summary of %s failed", character_name)
     sides = {v: find_ref_image(character_name, _kind(v), signature) if signature else None
              for v in view_facing.SIDE_VIEWS}
+    from app.core import body_shape
     return {"pipeline": pipeline, "humanoid": humanoid,
+            "body_shape": body_shape.info(profile) if humanoid else None,
             "signature": signature, "images": images, "image_meta": image_meta,
             "facing_pair": view_facing.pair_state(sides["left"], sides["right"]),
             "front_reference": _front_reference_info(character_name, signature, profile) if humanoid else None,
@@ -2013,6 +2026,12 @@ def check_model_ready(character_name: str, *,
     """``(profile, base signature)`` when a base model can be built: the
     preconditions of the images (``check_renderable``) plus the stored front
     image of the CURRENT base signature (``MissingInput`` without it)."""
+    from app.core import body_shape
+    profile = _profile_of(character_name, profile)
+    if is_base_pipeline(character_name, profile=profile) and body_shape.uses_sliders(profile):
+        if body_shape.refusal(profile):
+            raise ValueError(body_shape.refusal(profile))
+        return profile, base_signature(character_name, profile=profile)
     profile = check_renderable(character_name, profile=profile)
     bsig = base_signature(character_name, profile=profile)
     from app.core.model_refs import find_ref_image
@@ -2035,6 +2054,9 @@ def generate_base_model(character_name: str, *, force: bool = False,
     ``model3d/unrigged/<bsig>.glb`` stays. Cached per base signature unless
     ``force``.
 
+    A body from sliders is built by ``body_shape.build`` instead (seconds,
+    no images, no hub job).
+
     ``raise_load`` (the improvements queue's ``base_refresh``): load — a
     ``BackendBusyError`` / ``MediaGenerationDisabled`` (``_is_load``) or a
     ``HubOpBusy`` (the target in flight) — propagates WITHOUT the failure
@@ -2050,8 +2072,12 @@ def generate_base_model(character_name: str, *, force: bool = False,
         with _status_lock:
             _model_running[character_name] = bsig
             _model_failed.pop(character_name, None)
-        result = model3d.generate_for_current_outfit(character_name, force=force,
-                                                     signature=bsig, base=True)
+        from app.core import body_shape
+        if body_shape.uses_sliders(_profile):
+            result = body_shape.build(character_name, bsig, force=force)
+        else:
+            result = model3d.generate_for_current_outfit(character_name, force=force,
+                                                         signature=bsig, base=True)
         if not result.get("ok"):
             error = str(result.get("error") or "Base model generation failed")
         else:
@@ -5794,7 +5820,8 @@ REFRESH_REASON_TEXT = {"older_prompts": "older prompts",
                        "views": "views not refreshed yet",
                        "model": "model built from older views",
                        "skin": "the skin detail step met a busy backend",
-                       "missing": "missing"}
+                       "missing": "missing",
+                       "template": "newer body template"}
 #: Hub jobs of one base view render on its first attempt (the front's hand
 #: gate may render it up to ``HAND_GATE_ATTEMPTS`` times).
 BASE_VIEW_JOBS = 1
@@ -5864,12 +5891,20 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
       (``base_view_states``; they edit the front, so after the step), then the
       model. Load is no failure, so the step stays due until it lands; the
       improvement re-queues it at idle time.
+    * ``template`` (only with ``missing=True``) — a body from sliders built
+      with an older body template: the model alone. A slider body has no
+      views; apart from this it is only ever ``missing``.
     * ``""`` — nothing to do, or (without ``missing``) no stored front (a
       missing base is not an older one)."""
-    from app.core import model3d, model_overview
+    from app.core import body_shape, model3d, model_overview
     profile = _profile_of(character_name, profile)
     bsig = base_signature(character_name, profile=profile)
     plan: Dict[str, Any] = {"signature": bsig, "views": [], "model": False, "reason": ""}
+    if body_shape.uses_sliders(profile):
+        path = model3d.find_model3d(character_name, bsig) if missing else None
+        reason = "" if not missing else "missing" if path is None else \
+            "template" if body_shape.model_outdated(model3d._read_sidecar(path)) else ""
+        return {**plan, "model": bool(reason), "reason": reason}
     prompts = base_prompts_freshness(character_name, profile=profile)
     if prompts["state"] == model_overview.MISSING:
         return {**plan, "views": list(BASE_VIEWS), "model": True, "reason": "missing"} if missing else plan
@@ -5920,9 +5955,12 @@ def base_rebuild_steps(character_name: str, plan: Dict[str, Any]) -> List[Tuple[
     (``base_skin.applies``, Ruling A92), its ``skin front`` step right after
     it (one edit) — then, with the model, the hub stages of a fresh base mesh
     run (``model3d.mesh_hub_stages``: mesh, [upscale, face], rig; normalize
-    and the other Blender steps are CPU work)."""
-    from app.core import base_skin, model3d
+    and the other Blender steps are CPU work). A body from sliders: its one
+    local step."""
+    from app.core import base_skin, body_shape, model3d
     steps: List[Tuple[str, int]] = []
+    if body_shape.uses_sliders(_profile_of(character_name, None)):
+        return [(body_shape.STEP, 0)] if plan.get("model") else []
     if plan.get("skin"):
         steps.append(("skin front", SKIN_STEP_JOBS))
     for v in plan.get("views") or ():

@@ -102,6 +102,7 @@ export function runAllStep(name: string, t: Tr = EN): string {
     case 'full-body reference': return t('Full-body reference')
     case 'skin front': return t('Skin detail step')
     case 'mesh': return t('Mesh')
+    case 'body from sliders': return t('Body from sliders (local)')
     case 'face view': return t('Face view (from the profile picture)')
     case 'upscale': return t('Upscale (face reference)')
     case 'face': return t('Face retexture')

@@ -8,6 +8,7 @@
  * tick while active (no give-up — a render may wait minutes in the queue;
  * after ~2 min the tick slows down), stopped on unmount / character switch.
  */
+import type { BodyShapeInfo } from './bodyShapeModel'
 import type { BasePostprocessInfo } from './ViewPostprocessPanel'
 import type { ChannelDeclaration, ChannelOverrides, TeethOptions } from './collisionChannelsModel'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -191,6 +192,8 @@ export interface ExtensionGroupLight {
 export interface BaseBodyInfo {
   pipeline: boolean
   humanoid: boolean
+  /** Where the body comes from, picture or sliders, with the slider values (`body_shape.info`; null: no humanoid). */
+  body_shape?: BodyShapeInfo | null
   signature: string
   images: Partial<Record<BaseView, string | null>>
   /** Per stored view: model, creation time and freshness for the image tile. */

@@ -2067,8 +2067,9 @@ def _auto_covered_variant(character_name: str, path: Path, meta: Dict[str, Any],
 def _mesh_repair_target(meta: Dict[str, Any], path: Path) -> bool:
     """Whether the model of ``meta`` / ``path`` gets the base mesh repair: a humanoid base body GLB (the base and
     its covered variant), never an outfit model (it is built from the repaired base; a rebuild from the clean prerig
-    repeats the repair in ``_repaired_base``)."""
-    return bool(meta.get("base")) and meta.get("rig") == "mixamo" and path.suffix.lower() == ".glb"
+    repeats the repair in ``_repaired_base``) and never a body from sliders (the closed template, nothing to fill)."""
+    return (bool(meta.get("base")) and meta.get("rig") == "mixamo" and path.suffix.lower() == ".glb"
+            and not meta.get("body_shape"))
 
 
 def _mesh_repair_due(character_name: str, path: Path, meta: Dict[str, Any]) -> bool:
@@ -2093,7 +2094,7 @@ def _repaired_base(character_name: str, data: bytes, meta: Dict[str, Any]) -> by
     raises keeps the bytes and records the failure (with the settings, so it is not retried on every rebuild —
     "Repair again" retries it)."""
     on_repaired_base = meta.get("source") == "base_body" and isinstance(meta.get("mesh_repair"), dict)
-    if not (meta.get("base") or on_repaired_base) or meta.get("rig") != "mixamo":
+    if not (meta.get("base") or on_repaired_base) or meta.get("rig") != "mixamo" or meta.get("body_shape"):
         return data
     from app.core import base_mesh_repair
     settings = get_model3d_options(character_name).get("mesh_repair")
@@ -4776,6 +4777,43 @@ def _rig_result_validation_meta(result: dict) -> dict:
         meta["clips"] = {take: {"loop": clip["loop"]}
                          for take, clip in (result.get("clips") or metrics.get("clips") or {}).items()}
     return meta
+
+
+@_serial_model
+def store_slider_body(character_name: str, *, signature: str, blob: bytes, record: Dict[str, Any],
+                      metrics: Dict[str, Any], backend: str) -> Dict[str, Any]:
+    """Store ``blob``, a body made from sliders (``body_shape.build``), as the base model ``signature`` with the
+    local steps of every base model: the extension bones, the collision capsules, the measurement. ``record`` (its
+    values) becomes the sidecar's ``body_shape``; there is no unrigged source, so nothing re-rigs or retextures it."""
+    from app.core.model_validate import validate_glb
+    check = validate_glb(blob)
+    if not check.get("ok") or check.get("rig") != "mixamo":
+        return {"ok": False, "error": "; ".join(check.get("errors") or ["The slider body has no Mixamo rig"])}
+    out_dir = get_model3d_dir(character_name)
+    (out_dir / "raw").mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{signature}.glb"
+    _purge_combination(out_dir, signature, keep_model=path)
+    _publish_model_bytes(path, blob)
+    _publish_model_bytes(out_dir / "raw" / path.name, blob)
+    meta: Dict[str, Any] = {
+        "created_at": utc_now_iso(), "source": "sliders", "signature": signature, "character": character_name,
+        "base": True, "body_shape": record, "rig": "mixamo", "format": "glb", "backend": backend, "rig_backend": backend,
+        **_rig_result_validation_meta({"meta": metrics}), "has_texture": False,
+    }
+    _auto_normalize(character_name, path, meta)
+    normalized = path.read_bytes()
+    try:
+        extension = _auto_extension_rig(character_name, path, meta)
+    except Exception as exc:  # noqa: BLE001 — an optional step never discards a valid body
+        extension = {"ok": False, "error": str(exc)}
+    if not extension.get("ok"):
+        _publish_model_bytes(path, normalized)
+        meta["extension_rig"] = {**(meta.get("extension_rig") or {}), "status": "failed",
+                                 "reason": extension.get("error") or "Extension bones failed"}
+    _attach_measurement(meta, path)
+    _publish_sidecar(path, meta)
+    return {"ok": True, "path": str(path), "filename": path.name,
+            "warnings": {k: meta[k] for k in ("extension_rig",) if k in meta}}
 
 
 def _rig_from_source(character_name: str, signature: str, source: Path, *,

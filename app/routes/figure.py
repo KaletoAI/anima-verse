@@ -120,6 +120,14 @@ body actions):
   (``motion_payload(apply_clothing=False, preview_states=[], preview_poses=…)``); no poses = at rest. Nothing is
   saved; 400 for a pair whose group does not declare the pose, 404 for an unknown character. Each
   ``plain_body.extension.groups[i]`` carries ``poses`` (its declared pose ids) and ``preview_pose`` (pre-selected).
+* ``PUT  /characters/{c}/base-body/shape {source, phenotypes?, details?}`` — where the base body comes from: the
+  picture or the sliders, with the slider values (``body_shape.save``). Saves only: a changed body makes the base model
+  step due. Answers ``plain_body.body_shape`` (``body_shape.info``: source, values, start values, sliders, groups,
+  presets, height, ``refused``). 400 for an unknown slider, a value out of range (an age below the adult range included)
+  or a character under 18; 409 while a Build, a base render or a 3D run of the character goes.
+* ``POST /characters/{c}/base-body/shape/preview {phenotypes, details}`` — the draft's surface, nothing saved: raw
+  little-endian float32 xyz per vertex (metres, y up). 400 as above.
+* ``GET  /characters/{c}/base-body/shape/faces`` — the triangles of that surface: raw little-endian uint16.
 * ``POST /characters/{c}/base-body/mesh-repair`` — the Base body tab's "Repair again" (Ruling A34,
   ``base_mesh_repair.start_repair``): the stored base model's mesh repair with the saved settings, then its
   extension rig on the repaired mesh — local, no hub job. 202 ``{"started": True}``; 404 without a stored base
@@ -779,6 +787,58 @@ def run_all_base_body(character_name: str, _: Dict[str, Any] = Depends(require_a
     if status == "failed":
         raise HTTPException(status_code=503, detail=str(result.get("reason") or "Run all failed"))
     return result
+
+
+class BodyShapeValues(BaseModel):
+    phenotypes: Dict[str, float] = {}
+    details: Dict[str, float] = {}
+
+
+class BodyShapeRequest(BaseModel):
+    source: str
+    phenotypes: Optional[Dict[str, float]] = None
+    details: Optional[Dict[str, float]] = None
+
+
+@router.put("/{character_name}/base-body/shape")
+def save_body_shape(character_name: str, body: BodyShapeRequest,
+                    _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    from app.core import body_shape, figure_build, model3d
+    _require_character(character_name)
+    if not figure_build.on_pipeline(character_name):
+        raise HTTPException(status_code=409, detail=figure_build.OFF_PIPELINE)
+    if figure_build.running(character_name):
+        raise HTTPException(status_code=409, detail=figure_build.RUN_ALL_BUILD_RUNNING)
+    if model3d.generation_running(character_name):
+        raise HTTPException(status_code=409, detail=figure_build.RUN_ALL_BUSY)
+    try:
+        return body_shape.save(character_name, body.source, body.phenotypes, body.details)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/{character_name}/base-body/shape/preview")
+def preview_body_shape(character_name: str, body: BodyShapeValues,
+                       _: Dict[str, Any] = Depends(require_admin)) -> Response:
+    from app.core import body_shape
+    from app.models.character import get_character_profile
+    _require_character(character_name)
+    try:
+        data = body_shape.preview_bytes(get_character_profile(character_name) or {}, body.phenotypes, body.details)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(content=data, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{character_name}/base-body/shape/faces")
+def body_shape_faces(character_name: str, _: Dict[str, Any] = Depends(require_admin)) -> Response:
+    from app.core import body_shape
+    from app.models.character import get_character_profile
+    _require_character(character_name)
+    return Response(content=body_shape.face_bytes(get_character_profile(character_name) or {}),
+                    media_type="application/octet-stream", headers={"Cache-Control": "no-cache"})
 
 
 @router.post("/{character_name}/base-body/mesh-repair", status_code=202)

@@ -604,6 +604,13 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     if not rebased and _tip_smoothing_due(character_name, bsig):
         steps.append(Step("tip_smoothing", TIP_SMOOTHING_LABEL, 0))
 
+    from app.core import body_shape
+    if body_shape.uses_sliders(profile):
+        # A body from sliders has no views yet, and every worn piece is made from them: the plain body is the figure.
+        if _collision_due(character_name):
+            steps.append(Step("collision", COLLISION_LABEL, 0))
+        return steps
+
     built = _model_figure(character_name, signature)
     set_jobs = base_body.dressed_view_jobs()
     take_out = ""
@@ -2971,7 +2978,9 @@ FULL_BODY_REF_STEP = "full-body reference"
 def _full_body_reference_due(character_name: str, profile: Dict[str, Any]) -> bool:
     """Run all generates the full-body reference first: none is set (or its gallery picture is gone) and one can be
     made — a humanoid with a profile image (``full_body_reference.check_base``)."""
-    from app.core import base_body, full_body_reference
+    from app.core import base_body, body_shape, full_body_reference
+    if body_shape.uses_sliders(profile):
+        return False   # made from no picture
     if full_body_reference.base_image(character_name, profile=profile) is not None:
         return False
     try:

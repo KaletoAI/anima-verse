@@ -22,6 +22,10 @@
  *   due the same way (local, no hub job).
  * - R4 only the current flow: no T-pose path, no outfit-body wording.
  *
+ * "Body from: Picture | Sliders" (`BodyShapePanel`) sits under the flow head. With the sliders the sub-tab Body shape
+ * replaces the Views, the preview follows the sliders while it is open, and what needs a picture (Hair, the face
+ * settings and actions) is hidden; Run all builds that body locally.
+ *
  * Layout (Task UI5, the user's tab checklist): the flow head across the top — the light with its words (`baseHead`:
  * "Up to date", "N steps due", "A step failed", "Building now" — only for base-body work: an outfit model or garment
  * built meanwhile is one neutral line under it, `plain_body.activity.other`, Ruling A55), Run all with its count, the
@@ -88,7 +92,7 @@ import { cpuProgressText } from '../../lib/cpuProgress'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiDelete, apiGet, apiPost, apiUpload } from '../../lib/api'
+import { apiDelete, apiGet, apiPost, apiPut, apiUpload } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { clockSettings, formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { Model3DViewer } from './Model3DViewer'
@@ -106,6 +110,9 @@ import { ExtensionTipPanel } from './ExtensionTipPanel'
 import { MeshRepairPanel } from './MeshRepairPanel'
 import { TipSmoothingPanel } from './TipSmoothingPanel'
 import { StatePreviewRow } from './StatePreviewRow'
+import { BodyShapePanel, BodySourceSwitch } from './BodyShapePanel'
+import { BodyShapePreview } from './BodyShapePreview'
+import type { BodyShapeInfo, ShapeValues } from './bodyShapeModel'
 import { BaseBodyHair } from './BaseBodyHair'
 import { ExtensionBonesBox } from './ExtensionBonesBox'
 import { previewMotionSliders } from './motionFieldPreview'
@@ -134,7 +141,7 @@ const TILE_HEIGHT = 150
 const NEW_VIEW_STALE = 'A new view makes the base model stale — Run all or the next Build you start rebuilds it.'
 
 /** The right-hand panel's sub-tabs (Task UI5). */
-type BaseTab = 'views' | 'model' | 'extensions' | 'hair' | 'collision' | 'settings'
+type BaseTab = 'shape' | 'views' | 'model' | 'extensions' | 'hair' | 'collision' | 'settings'
 
 const ERROR_STYLE: CSSProperties = { color: 'var(--danger, #f85149)', overflowWrap: 'anywhere' }
 
@@ -537,6 +544,9 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
     { signature: '', groups: {} })
   const [extPosting, setExtPosting] = useState(false)
   const [sub, setSub] = useState<BaseTab>('views')
+  /** Moved body sliders that are not saved yet (null = none). */
+  const [shapeDraft, setShapeDraft] = useState<ShapeValues | null>(null)
+  const [shapeSaving, setShapeSaving] = useState(false)
   /** The state preview (Ruling A66): the picked state ('' = none, at rest) and its motion once it arrived — view
    *  state of the open tab, never sent anywhere but the GET. */
   const [previewState, setPreviewState] = useState('')
@@ -607,6 +617,19 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
       setPosting(false)
     }
   }, [enc, pollStatus, posting, startPoll, t, toast])
+
+  /** Save where the body comes from and, with `values`, the sliders — nothing runs; the poll then reports the step due. */
+  const saveShape = async (source: BodyShapeInfo['source'], values?: ShapeValues) => {
+    setShapeSaving(true)
+    try {
+      await apiPut(`/characters/${enc}/base-body/shape`, { source, ...values })
+      toast(t('Saved'))
+      // The draft stays: the poll's saved values then equal it, and a slider moved meanwhile is not lost.
+      startPoll()
+    } catch (e) {
+      toast(t('Error') + ': ' + (e as Error).message, 'error')
+    } finally { setShapeSaving(false) }
+  }
 
   const reloadAll = useCallback(async () => {
     startPoll()
@@ -719,6 +742,8 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
     return <div className="ga-hint">{t('No base body — the base body is for humanoid characters.')}</div>
   }
 
+  const shape = info.body_shape
+  const sliders = shape?.source === 'sliders'
   const model = info.model
   const modelBusy = posting || modelRunning(info) || !!st?.pending || tipsRunning(info) || !!info.mesh_repair?.running
   const ready = model?.status === 'ready'
@@ -758,7 +783,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   const lowTier = viewTier === 'low' && !!extension?.tiers?.includes('low')
   const viewerUrl = !model?.url ? ''
     : lowTier ? `${model.url}${model.url.includes('?') ? '&' : '?'}tier=low`
-      : showHair && hairPreviewUrl ? hairPreviewUrl : model.url
+      : !sliders && showHair && hairPreviewUrl ? hairPreviewUrl : model.url
   const extBusy = modelBusy || extPosting || !!extension?.running
   // The Extension bones box (Ruling A45): the base model's own switches for the groups WITHOUT a tip panel — a tip
   // group's light, switch, factors and Rebuild sit in its own tip panel (Ruling A53). No such group → no box.
@@ -811,9 +836,16 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
     failed: !!info.status?.[view]?.failed, error: info.status?.[view]?.error, warning: info.status?.[view]?.warning,
     stored: !!info.images?.[view], freshness: info.image_meta?.[view]?.freshness }, t))
   const modelRow = baseModelRow(model, t)
-  const lights = [...viewRows.map((row) => row.light), modelRow.light]
+  const lights = sliders ? [modelRow.light] : [...viewRows.map((row) => row.light), modelRow.light]
+  const shapeValues: ShapeValues | null = sliders ? shapeDraft ?? shape : null
+  const shapeBusy = shapeSaving || modelBusy || viewsRunning(info) || !!figure?.build.running || !!info.run_all?.running
   const noModelYet = <div className="ga-hint">{t('Comes with the base model — none built yet')}</div>
-  const tabs: Array<{ id: BaseTab; label: string }> = [
+  const tabs: Array<{ id: BaseTab; label: string }> = sliders ? [
+    { id: 'shape', label: t('Body shape') },
+    { id: 'model', label: t('Base model') },
+    { id: 'extensions', label: t('Extension bones') },
+    { id: 'collision', label: t('Collision capsules') },
+  ] : [
     { id: 'views', label: `${t('Views')} (${BASE_VIEWS.length})` },
     { id: 'model', label: t('Base model') },
     { id: 'extensions', label: t('Extension bones') },
@@ -822,18 +854,23 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
     { id: 'collision', label: t('Collision capsules') },
     { id: 'settings', label: t('Settings') },
   ]
+  const tab: BaseTab = tabs.some((entry) => entry.id === sub) ? sub : tabs[0].id
 
   return (
     <div>
     <RunAllHeader runAll={info.run_all} lights={lights} busy={posting || viewsRunning(info) || modelBusy}
       buildRunning={!!figure?.build.running} activity={info.activity} onRun={() => { void runAll() }}
-      fullBody={info.front_reference ? fullBodyBuildNote(info.front_reference.source === 'full_body',
+      fullBody={info.front_reference && !sliders ? fullBodyBuildNote(info.front_reference.source === 'full_body',
         info.front_reference.method, t) : ''}
       onOpenFigure={onOpenFigure} />
     {figure?.build.running && info.activity?.base ? <div className="ga-hint">{t(BUILD_RUNNING_NOTE)}</div> : null}
+    {shape ? <BodySourceSwitch shape={shape} disabled={shapeBusy}
+      onSource={(source) => { void saveShape(source) }} /> : null}
     <div className="ga-split ga-split-views ga-split-figure">
       <div className="ga-split-col">
-        {model?.url ? (
+        {shape && shapeValues && !shape.refused && (tab === 'shape' || !model?.url) ? (
+          <BodyShapePreview character={character} values={shapeValues} heightCm={shape.height_cm} />
+        ) : model?.url ? (
           <>
             <Model3DViewer key={viewerUrl} url={viewerUrl}
               format="glb" height={600} subject="figure"
@@ -852,7 +889,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
                 {/* Hair and Full / Distance (Ruling A45) on the preview too (user 2026-12-13: what the preview shows sits
                     on it, like the other view controls); Full / Distance only once the distance mesh exists — asking
                     for it here would start its build. */}
-                {hairPreviewUrl ? (
+                {hairPreviewUrl && !sliders ? (
                   <button type="button" className={`ga-btn ga-btn-sm${showHair && !lowTier ? ' ga-btn-primary' : ''}`}
                     aria-pressed={showHair && !lowTier} disabled={lowTier}
                     title={lowTier ? t('The distance mesh has no hair preview') : t('The worn hairstyle on the base body')}
@@ -877,8 +914,12 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
       </div>
 
       <div className="ga-split-col" style={PANEL}>
-        <SubTabs tabs={tabs} value={sub} onChange={setSub} />
-        {sub === 'views' ? (
+        <SubTabs tabs={tabs} value={tab} onChange={setSub} />
+        {tab === 'shape' && shape && shapeValues ? (
+          <BodyShapePanel shape={shape} draft={shapeValues} disabled={shapeBusy} onDraft={setShapeDraft}
+            onSave={() => { void saveShape('sliders', { phenotypes: shapeValues.phenotypes, details: shapeValues.details }) }} />
+        ) : null}
+        {tab === 'views' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {/* Row 1 (Ruling A90): profile image → full-body reference (Ruling A87, the first step); the front's
                 source as a chip under it; row 2: the four views in one row. */}
@@ -898,16 +939,17 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
             </div>
           </div>
         ) : null}
-        {sub === 'model' ? (
+        {tab === 'model' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <StepRowView row={{ name: t('Base model'), ...modelRow,
-              button: !info.images?.front ? { disabled: t('Render the base body views first') } : null }}>
+              button: !info.images?.front && !sliders ? { disabled: t('Render the base body views first') } : null }}>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                <button type="button" className="ga-btn ga-btn-sm" disabled={modelBusy || !info.images?.front}
-                  title={t('Builds the base model anew from the four views: mesher, then face cleanup, face retexture and rig as switched on below.')
+                <button type="button" className="ga-btn ga-btn-sm" disabled={modelBusy || (sliders ? !!shape?.refused : !info.images?.front)}
+                  title={(sliders ? t('Builds the body anew from the saved sliders, on this server.')
+                    : t('Builds the base model anew from the four views: mesher, then face cleanup, face retexture and rig as switched on below.'))
                     + (autoBuild ? ` — ${t(AUTO_BUILD_NOTE)}` : '')}
                   onClick={() => post('model', { force: !!model })}>
-                  {jobs ? singleAction('model', jobs.model, t) : model ? t('Regenerate') : t('Generate model')}
+                  {jobs && !sliders ? singleAction('model', jobs.model, t) : model ? t('Regenerate') : t('Generate model')}
                 </button>
                 {model?.created_at && model.status !== 'running' ? (
                   <span className="ga-hint">{t('Built')} {formatDateTime(model.created_at, clockSettings())}</span>
@@ -926,7 +968,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
               <TipSmoothingPanel character={character} signature={info.signature} state={tipSmoothing}
                 disabled={modelBusy} onStarted={() => startPoll(800)} />
             ) : null}
-            {st && model ? (
+            {st && model && !sliders ? (
               <>
                 {jobs ? <ActionLine text={singleAction('face', 1, t)} auto={autoBuild} /> : null}
                 <ModelFaceActions character={character} st={st} face={model}
@@ -938,7 +980,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
             ) : null}
           </div>
         ) : null}
-        {sub === 'extensions' ? (
+        {tab === 'extensions' ? (
           // One box per pair tip group (everything of the group; the dots on the model follow the sliders) and the
           // Extension bones box for the other groups in two equal columns, top-aligned (Rulings A45, A53): the box
           // beside the first tip panel, further tip panels below; a lone tip panel spans both columns; one column on
@@ -955,11 +997,11 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
             </div>
           ) : noModelYet
         ) : null}
-        {sub === 'hair' ? (
+        {tab === 'hair' ? (
           <BaseBodyHair figure={figure} onOpenHairstyles={onOpenHairstyles} onOpenFigure={onOpenFigure}
             character={character} onChanged={() => startPoll()} />
         ) : null}
-        {sub === 'collision' ? (
+        {tab === 'collision' ? (
           !(model?.url && ready) ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {noModelYet}
@@ -994,7 +1036,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
               </div>
             )
         ) : null}
-        {sub === 'settings' ? (
+        {tab === 'settings' ? (
           <BaseSettings character={character} info={info} st={st} pending={modelBusy} onReload={reloadAll} />
         ) : null}
       </div>

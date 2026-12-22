@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import tempfile
-from typing import Any, Dict, List, Mapping, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
 import numpy as np
 
@@ -85,7 +85,7 @@ def build_template_rig_reference_glb(tpl_arrays: Mapping[str, np.ndarray]) -> by
 
 
 def bake_body(
-    unrigged_glb: Union[str, Path],
+    unrigged_glb: Optional[Union[str, Path]],
     fit: Union[FitResult, str, Path],
     out_glb: Union[str, Path],
     *,
@@ -94,10 +94,15 @@ def bake_body(
     resolution: int = 4096,
     tol_deg: float = 0.05,
     timeout_s: int = 600,
+    plain_colour: Optional[Sequence[float]] = None,
 ) -> Dict[str, Any]:
-    """Bake 4096^2 Albedo + ORM + Tangent-Normal onto template UVs, export Mixamo GLB, and validate."""
-    src_path = Path(unrigged_glb)
-    if not src_path.is_file():
+    """Bake 4096^2 Albedo + ORM + Tangent-Normal onto template UVs, export Mixamo GLB, and validate.
+
+    ``unrigged_glb`` None (a body from sliders): nothing is baked, the body gets ``plain_colour`` (sRGB, 0..1)."""
+    if (unrigged_glb is None) != (plain_colour is not None):
+        raise ValueError("bake_body needs either a source mesh or a plain colour")
+    src_path = Path(unrigged_glb) if unrigged_glb is not None else None
+    if src_path is not None and not src_path.is_file():
         raise FileNotFoundError(f"Source unrigged GLB not found: {src_path}")
 
     dst_path = Path(out_glb)
@@ -142,7 +147,7 @@ def bake_body(
         run_res = runner.run(
             "template_bake",
             inputs={
-                "source": src_path,
+                **({"source": src_path} if src_path is not None else {}),
                 "template": tpl.path_npz,
                 "fit": fit_npz_path,
             },
@@ -150,6 +155,7 @@ def bake_body(
                 "target_height_m": resolved_height_m,
                 "resolution": res_px,
                 "threads": int(fit_kernels.threads()),
+                **({"plain_colour": [float(c) for c in plain_colour]} if plain_colour is not None else {}),
             },
             out_dir=job_out_dir,
             timeout_s=int(timeout_s),

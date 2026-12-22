@@ -10,9 +10,10 @@ and evaluates the sparse linear 52-joint regressor.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 import time
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Mapping, Tuple
 
 import numpy as np
 import scipy.sparse as sp
@@ -392,13 +393,32 @@ def compute_finger_axis_deviations(
     }
 
 
-def run_arap_and_unpose(
-    tpl: bt.BodyTemplate,
-    target: PreparedTarget,
-    init: ShapeInitResult,
-) -> Dict[str, Any]:
-    """Run Cotangent-ARAP ICP, inverse LBS unposing, 52-joint regression, and fit evaluation."""
-    t_wall0 = time.perf_counter()
+@dataclass(frozen=True)
+class TemplateFrame:
+    """A template scaled to the character's height with what the fit and the unposing read from it."""
+
+    arrays: Mapping[str, np.ndarray]
+    f_tris: np.ndarray
+    w52: np.ndarray
+    bone_names: List[str]
+    parent_idx: np.ndarray
+    r0_world: np.ndarray
+    r_j_idx: np.ndarray
+    r_j_w: np.ndarray
+    s_h: float
+    v_s: np.ndarray
+    j_s_head: np.ndarray
+    j_s_tail: np.ndarray
+    b2i: Dict[str, int]
+    descendants: Dict[int, List[int]]
+    dom: np.ndarray                 # region per vertex (``region_of`` of its heaviest bone)
+    n_tpl_rest: np.ndarray
+    cleft_guard_m: np.ndarray       # armpit and groin folds
+    extremities_m: np.ndarray       # hands and feet
+
+
+def template_frame(tpl: bt.BodyTemplate, h_tgt: float) -> TemplateFrame:
+    """``tpl`` scaled to ``h_tgt`` metres, centred and grounded, with its folds and regions marked."""
     tpl_arrays = bt.load_arrays(tpl)
 
     v0 = np.asarray(tpl_arrays["V0"], dtype=np.float64)
@@ -408,16 +428,6 @@ def run_arap_and_unpose(
     parent_idx = np.asarray(tpl_arrays["parent_idx"], dtype=np.int32)
     j0_head = np.asarray(tpl_arrays["J0_head"], dtype=np.float64)
     j0_tail = np.asarray(tpl_arrays["J0_tail"], dtype=np.float64)
-    r0_world = np.asarray(tpl_arrays["R0_world"], dtype=np.float64)
-    r_j_idx = np.asarray(tpl_arrays["R_J_idx"], dtype=np.int32)
-    r_j_w = np.asarray(tpl_arrays["R_J_w"], dtype=np.float64)
-
-    sv = np.ascontiguousarray(target.SV, dtype=np.float64)
-    sn = np.ascontiguousarray(target.SN, dtype=np.float64)
-    p_tgt = np.ascontiguousarray(target.P_tgt, dtype=np.float64)
-    f_tgt = np.ascontiguousarray(target.F_tgt, dtype=np.int64)
-    p_vn = np.ascontiguousarray(target.P_vn, dtype=np.float64)
-    h_tgt = float(target.target_height_m)
 
     lo0, hi0 = v0.min(axis=0), v0.max(axis=0)
     s_h = h_tgt / float(hi0[2] - lo0[2])
@@ -425,10 +435,6 @@ def run_arap_and_unpose(
     v_s = (v0 - tpl_origin[None, :]) * s_h
     j_s_head = (j0_head - tpl_origin[None, :]) * s_h
     j_s_tail = (j0_tail - tpl_origin[None, :]) * s_h
-
-    x_init = np.ascontiguousarray(init.X_init_fixed, dtype=np.float64)
-    if x_init.shape != v_s.shape:
-        raise ValueError(f"X_init_fixed shape {x_init.shape} does not match template {v_s.shape}")
 
     descendants: Dict[int, List[int]] = {j: [j] for j in range(len(bone_names))}
     for j in range(len(bone_names) - 1, -1, -1):
@@ -438,12 +444,6 @@ def run_arap_and_unpose(
 
     b2i = {n: i for i, n in enumerate(bone_names)}
     dom = np.array([region_of(bone_names[j]) for j in w52.argmax(axis=1)])
-    x_cur = x_init.copy()
-    n_init = vnormals(x_init, f_tris)
-
-    # ---- Step A: Area-Balanced Cotangent + Normal-Guided ARAP Non-Rigid Fit ----
-    t_arap0 = time.perf_counter()
-    n_v = len(v0)
     n_tpl_rest = vnormals(v_s, f_tris)
     z_sh_ref = 0.5 * (j_s_head[b2i["mixamorig:LeftArm"], 2] + j_s_head[b2i["mixamorig:RightArm"], 2])
     z_hip_ref = 0.5 * (j_s_head[b2i["mixamorig:LeftUpLeg"], 2] + j_s_head[b2i["mixamorig:RightUpLeg"], 2])
@@ -464,142 +464,40 @@ def run_arap_and_unpose(
     )
     cleft_guard_m = axilla_cleft_m | groin_cleft_m
 
-    finger_cols = [j for j, bn in enumerate(bone_names) if "Hand" in bn and not bn.endswith("Hand")]
-    toe_cols = [j for j, bn in enumerate(bone_names) if "Toe" in bn]
-    w_fingers = w52[:, finger_cols].sum(axis=1)
-    w_toes = w52[:, toe_cols].sum(axis=1)
-    hand_m = dom == "hands"
-    finger_m = w_fingers > 0.25
-    foot_m = dom == "feet"
-    toe_m = w_toes > 0.18
-    digit_m = finger_m | toe_m
-    head_m = dom == "head"
-    ear_m = head_m & (np.abs(v_s[:, 0]) > 0.044 * h_tgt) & (v_s[:, 2] > 0.85 * h_tgt) & (v_s[:, 2] < 0.955 * h_tgt)
-    face_m = head_m & (n_tpl_rest[:, 1] < -0.20) & (v_s[:, 2] > 0.85 * h_tgt) & (~ear_m)
-
-    reg_stiff = np.ones(n_v, dtype=np.float64)
-    reg_stiff[head_m] = 2.10
-    reg_stiff[face_m] = 1.90
-    reg_stiff[ear_m] = 4.20
-    reg_stiff[cleft_guard_m] = 3.20
-    reg_stiff[hand_m] = 5.50
-    reg_stiff[foot_m] = 4.00
-    reg_stiff[finger_m] = 11.00
-    reg_stiff[toe_m] = 18.00
-
-    s_min = np.full(n_v, 0.68, dtype=np.float64)
-    s_max = np.full(n_v, 1.38, dtype=np.float64)
-    s_min[head_m] = 0.82
-    s_max[head_m] = 1.22
-    s_min[hand_m | foot_m] = 0.80
-    s_max[hand_m | foot_m] = 1.22
-
-    e_u, e_v, w_e, l_stiff, ltl, a_unw, deg_unw = build_area_balanced_cotangent_graph(x_init, f_tris, reg_stiff)
-    tgt_tri_cent = np.ascontiguousarray(p_tgt[f_tgt].mean(axis=1), dtype=np.float64)
-    tree_tgt_c = fit_kernels.kdtree(tgt_tri_cent)
-
-    schedule = (
-        (18.0, 4.0, 0.075, 2, 0.25, 0.14, 0.8),
-        (7.5,  2.2, 0.055, 3, 0.30, 0.20, 1.6),
-        (3.2,  1.0, 0.038, 3, 0.35, 0.22, 2.5),
-        (1.6,  0.5, 0.025, 3, 0.42, 0.14, 3.2),
-        (0.95, 0.3, 0.018, 3, 0.48, 0.06, 3.8),
+    return TemplateFrame(
+        arrays=tpl_arrays, f_tris=f_tris, w52=w52, bone_names=bone_names, parent_idx=parent_idx,
+        r0_world=np.asarray(tpl_arrays["R0_world"], dtype=np.float64),
+        r_j_idx=np.asarray(tpl_arrays["R_J_idx"], dtype=np.int32),
+        r_j_w=np.asarray(tpl_arrays["R_J_w"], dtype=np.float64),
+        s_h=s_h, v_s=v_s, j_s_head=j_s_head, j_s_tail=j_s_tail, b2i=b2i, descendants=descendants, dom=dom,
+        n_tpl_rest=n_tpl_rest, cleft_guard_m=cleft_guard_m, extremities_m=(dom == "hands") | (dom == "feet"),
     )
 
-    last_ok = np.ones(n_v, dtype=bool)
-    for lam, lam_bi, max_d_b, iters, min_dot, p2p_a, nrm_str in schedule:
-        for _ in range(iters):
-            n_cur = vnormals(x_cur, f_tris)
-            _, cand_ti = tree_tgt_c.query(np.ascontiguousarray(x_cur, dtype=np.float64), k=16)
-            q, n_tgt, d = run_parallel_kernel(
-                "closest_point_and_normal",
-                np.ascontiguousarray(x_cur, dtype=np.float64),
-                p_tgt,
-                p_vn,
-                f_tgt,
-                cand_ti.astype(np.int32),
-            )
-            signed_d = np.sum((x_cur - q) * n_tgt, axis=1)
-            ndot = np.sum(n_cur * n_tgt, axis=1)
 
-            max_d_v = np.full(n_v, max_d_b, dtype=np.float64)
-            max_d_v[hand_m | foot_m] = min(max_d_b, 0.022)
-            max_d_v[digit_m] = min(max_d_b, 0.015)
-            max_d_v[ear_m] = min(max_d_b, 0.016)
+def unpose_to_rest(
+    frame: TemplateFrame,
+    x_posed: np.ndarray,
+    r_pose: np.ndarray,
+    last_ok: np.ndarray,
+    e_u: np.ndarray,
+    e_v: np.ndarray,
+    a_unw: Any,
+    deg_unw: np.ndarray,
+) -> Dict[str, Any]:
+    """Steps B and C: the posed surface back to the Mixamo T-pose, and the 52 joints on it.
 
-            min_dot_v = np.full(n_v, min_dot, dtype=np.float64)
-            min_dot_v[hand_m | foot_m] = max(min_dot, 0.56)
-            min_dot_v[digit_m] = max(min_dot, 0.66)
-            min_dot_v[face_m] = max(min_dot, 0.42)
-            min_dot_v[ear_m] = max(min_dot, 0.52)
-
-            ok = (d < max_d_v) & (ndot > min_dot_v) & (signed_d > -0.022)
-            cleft_vis = (d < 0.011) & (ndot > 0.78) & (signed_d > -0.003)
-            ok = np.where(cleft_guard_m, ok & cleft_vis, ok)
-            protruding_out = (~finger_m) & (~ear_m) & (signed_d > 0.0015) & (d < 0.065) & (ndot > 0.15)
-            ok = ok | protruding_out
-            last_ok = ok
-
-            c_tan = x_cur - n_tgt * signed_d[:, None]
-            p2p_v = np.where(protruding_out & (~toe_m), np.maximum(p2p_a, 0.45), p2p_a)
-            tgt_pts = (1.0 - p2p_v[:, None]) * c_tan + p2p_v[:, None] * q
-
-            wgt = np.where(ok, np.clip(0.35 + 0.65 * ndot, 0.30, 1.0), 0.0)
-            wgt = np.where(protruding_out & (~toe_m), np.maximum(wgt, 1.60), wgt)
-            wgt = np.where(protruding_out & toe_m, np.maximum(wgt, 0.85), wgt)
-            wgt = np.where(face_m & ok, wgt * 1.25, wgt)
-            wgt = np.where(digit_m & ok, wgt * 0.60, wgt)
-
-            n_for_arap = np.where(ok[:, None], n_tgt, n_cur)
-            n_sm = 0.60 * n_for_arap + 0.40 * ((a_unw @ n_for_arap) / deg_unw[:, None])
-            n_sm /= np.maximum(np.linalg.norm(n_sm, axis=1, keepdims=True), 1e-12)
-
-            alpha_nrm = np.where(ok, 0.35 * nrm_str, 0.0)
-            alpha_nrm = np.where(face_m & ok, 1.05 * nrm_str, alpha_nrm)
-            alpha_nrm = np.where(head_m & (~ear_m) & ok, np.maximum(alpha_nrm, 0.70 * nrm_str), alpha_nrm)
-
-            rhs_arap = compute_normal_guided_arap_rhs(
-                x_cur, x_init, n_init, e_u, e_v, w_e, n_sm, alpha_nrm, s_min, s_max
-            )
-
-            wr = np.zeros(n_v, dtype=np.float64)
-            rev = x_cur.copy()
-            if lam >= 1.5:
-                rtree = fit_kernels.kdtree(np.ascontiguousarray(x_cur, dtype=np.float64))
-                sv_step = sv[::3]
-                sn_step = sn[::3]
-                dr, ri = rtree.query(sv_step)
-                ndotr = np.sum(n_cur[ri] * sn_step, axis=1)
-                allow_rev = (~cleft_guard_m) & (~hand_m) & (~foot_m) & (~ear_m)
-                okr = (dr < max_d_b * 0.85) & (ndotr > 0.58) & allow_rev[ri]
-                acc = np.zeros_like(x_cur)
-                cnt = np.zeros(n_v, dtype=np.float64)
-                add_at(acc, ri[okr], sv_step[okr])
-                cnt += np.bincount(ri[okr], minlength=n_v)
-                acc_sm = 0.5 * acc + 0.5 * ((a_unw @ acc) / deg_unw[:, None])
-                cnt_sm = 0.5 * cnt + 0.5 * ((a_unw @ cnt) / deg_unw)
-                has = (cnt_sm > 0.5) & allow_rev
-                dv = np.zeros_like(x_cur)
-                dv[has] = (acc_sm[has] / cnt_sm[has, None]) - x_cur[has]
-                dn = np.linalg.norm(dv[has], axis=1, keepdims=True)
-                dv[has] *= np.minimum(1.0, 0.006 / np.maximum(dn, 1e-9))
-                rev[has] = x_cur[has] + dv[has]
-                wr = np.where(has, 0.20, 0.0)
-
-            x_prev = x_cur.copy()
-            d_tot = sp.diags(wgt + wr + 1e-8)
-            k_mat = (lam * l_stiff + lam_bi * ltl + d_tot).tocsc()
-            rhs = lam * rhs_arap + lam_bi * (ltl @ x_prev) + (wgt[:, None] * tgt_pts) + (wr[:, None] * rev)
-            lu = factor_spd(k_mat)
-            x_cur = np.column_stack([lu.solve(rhs[:, k]) for k in range(3)])
-
-    x_posed = resolve_flips_and_self_intersections(x_cur, x_init, f_tris, a_unw, deg_unw, max_passes=45)
-    time_arap_s = round(time.perf_counter() - t_arap0, 3)
+    ``r_pose``: the Kabsch pose rotations (``shape_init.estimate_kabsch_pose``). ``last_ok``: the vertices the
+    fit found on its target; a fold vertex that is not among them is faired. ``e_u`` .. ``deg_unw``: the surface's
+    own graph (``build_area_balanced_cotangent_graph``)."""
+    arrays, f_tris, w52, bone_names = frame.arrays, frame.f_tris, frame.w52, frame.bone_names
+    parent_idx, r0_world, b2i, descendants = frame.parent_idx, frame.r0_world, frame.b2i, frame.descendants
+    v_s, j_s_head, j_s_tail, cleft_guard_m = frame.v_s, frame.j_s_head, frame.j_s_tail, frame.cleft_guard_m
+    n_v = len(v_s)
 
     # ---- Step B: Kinematically Consistent Inverse LBS to Rest T-Pose ----
     t_unpose0 = time.perf_counter()
-    j_posed = eval_joint_regressor(x_posed, r_j_idx, r_j_w)
-    r_unpose = init.R_pose.copy()
+    j_posed = eval_joint_regressor(x_posed, frame.r_j_idx, frame.r_j_w)
+    r_unpose = r_pose.copy()
 
     # 1. Upright axial chain
     for fixed_b in (
@@ -740,7 +638,7 @@ def run_arap_and_unpose(
     else:
         x_rest_faired = x_rest_raw
 
-    x_rest = resolve_flips_and_self_intersections(x_rest_faired, v_s, f_tris, a_unw, deg_unw, max_passes=60, extremities=hand_m | foot_m)
+    x_rest = resolve_flips_and_self_intersections(x_rest_faired, v_s, f_tris, a_unw, deg_unw, max_passes=60, extremities=frame.extremities_m)
     lo_r, hi_r = x_rest.min(axis=0), x_rest.max(axis=0)
     rest_shift = np.array([-0.5 * (lo_r[0] + hi_r[0]), -0.5 * (lo_r[1] + hi_r[1]), -lo_r[2]], dtype=np.float64)
     x_rest = np.ascontiguousarray(x_rest + rest_shift[None, :], dtype=np.float64)
@@ -752,14 +650,14 @@ def run_arap_and_unpose(
     # clips, the extension-bone anchors and the garment builder are measured against. The fit itself
     # (pose estimate, unposing pivots, region masks) keeps the original regressor and J0.
     t_reg0 = time.perf_counter()
-    if "R_Jout_idx" in tpl_arrays and "R_Jout_w" in tpl_arrays:
+    if "R_Jout_idx" in arrays and "R_Jout_w" in arrays:
         j_rest = eval_joint_regressor(
             x_rest,
-            np.asarray(tpl_arrays["R_Jout_idx"], dtype=np.int32),
-            np.asarray(tpl_arrays["R_Jout_w"], dtype=np.float64),
+            np.asarray(arrays["R_Jout_idx"], dtype=np.int32),
+            np.asarray(arrays["R_Jout_w"], dtype=np.float64),
         )
     else:
-        j_rest = eval_joint_regressor(x_rest, r_j_idx, r_j_w)
+        j_rest = eval_joint_regressor(x_rest, frame.r_j_idx, frame.r_j_w)
     len0_s = np.linalg.norm(j_s_tail - j_s_head, axis=1)
     j_rest_tail = np.zeros_like(j_rest)
     for j in range(len(bone_names)):
@@ -776,6 +674,179 @@ def run_arap_and_unpose(
         y_axis_0 = r0_world[j, :, 1] / max(float(np.linalg.norm(r0_world[j, :, 1])), 1e-12)
         j_rest_tail[j] = j_rest[j] + y_axis_0 * l_j
     time_reg_s = round(time.perf_counter() - t_reg0, 4)
+    return {
+        "x_rest": x_rest, "j_posed": j_posed, "j_rest": j_rest, "j_rest_tail": j_rest_tail, "r_unpose": r_unpose,
+        "rest_shift": rest_shift, "n_sing": n_sing, "time_unpose_s": time_unpose_s, "time_reg_s": time_reg_s,
+    }
+
+
+def run_arap_and_unpose(
+    tpl: bt.BodyTemplate,
+    target: PreparedTarget,
+    init: ShapeInitResult,
+) -> Dict[str, Any]:
+    """Run Cotangent-ARAP ICP, inverse LBS unposing, 52-joint regression, and fit evaluation."""
+    t_wall0 = time.perf_counter()
+    sv = np.ascontiguousarray(target.SV, dtype=np.float64)
+    sn = np.ascontiguousarray(target.SN, dtype=np.float64)
+    p_tgt = np.ascontiguousarray(target.P_tgt, dtype=np.float64)
+    f_tgt = np.ascontiguousarray(target.F_tgt, dtype=np.int64)
+    p_vn = np.ascontiguousarray(target.P_vn, dtype=np.float64)
+    h_tgt = float(target.target_height_m)
+
+    frame = template_frame(tpl, h_tgt)
+    f_tris, w52, bone_names, parent_idx = frame.f_tris, frame.w52, frame.bone_names, frame.parent_idx
+    r0_world, s_h, v_s, dom = frame.r0_world, frame.s_h, frame.v_s, frame.dom
+    n_tpl_rest, cleft_guard_m = frame.n_tpl_rest, frame.cleft_guard_m
+
+    x_init = np.ascontiguousarray(init.X_init_fixed, dtype=np.float64)
+    if x_init.shape != v_s.shape:
+        raise ValueError(f"X_init_fixed shape {x_init.shape} does not match template {v_s.shape}")
+
+    x_cur = x_init.copy()
+    n_init = vnormals(x_init, f_tris)
+
+    # ---- Step A: Area-Balanced Cotangent + Normal-Guided ARAP Non-Rigid Fit ----
+    t_arap0 = time.perf_counter()
+    n_v = len(v_s)
+
+    finger_cols = [j for j, bn in enumerate(bone_names) if "Hand" in bn and not bn.endswith("Hand")]
+    toe_cols = [j for j, bn in enumerate(bone_names) if "Toe" in bn]
+    w_fingers = w52[:, finger_cols].sum(axis=1)
+    w_toes = w52[:, toe_cols].sum(axis=1)
+    hand_m = dom == "hands"
+    finger_m = w_fingers > 0.25
+    foot_m = dom == "feet"
+    toe_m = w_toes > 0.18
+    digit_m = finger_m | toe_m
+    head_m = dom == "head"
+    ear_m = head_m & (np.abs(v_s[:, 0]) > 0.044 * h_tgt) & (v_s[:, 2] > 0.85 * h_tgt) & (v_s[:, 2] < 0.955 * h_tgt)
+    face_m = head_m & (n_tpl_rest[:, 1] < -0.20) & (v_s[:, 2] > 0.85 * h_tgt) & (~ear_m)
+
+    reg_stiff = np.ones(n_v, dtype=np.float64)
+    reg_stiff[head_m] = 2.10
+    reg_stiff[face_m] = 1.90
+    reg_stiff[ear_m] = 4.20
+    reg_stiff[cleft_guard_m] = 3.20
+    reg_stiff[hand_m] = 5.50
+    reg_stiff[foot_m] = 4.00
+    reg_stiff[finger_m] = 11.00
+    reg_stiff[toe_m] = 18.00
+
+    s_min = np.full(n_v, 0.68, dtype=np.float64)
+    s_max = np.full(n_v, 1.38, dtype=np.float64)
+    s_min[head_m] = 0.82
+    s_max[head_m] = 1.22
+    s_min[hand_m | foot_m] = 0.80
+    s_max[hand_m | foot_m] = 1.22
+
+    e_u, e_v, w_e, l_stiff, ltl, a_unw, deg_unw = build_area_balanced_cotangent_graph(x_init, f_tris, reg_stiff)
+    tgt_tri_cent = np.ascontiguousarray(p_tgt[f_tgt].mean(axis=1), dtype=np.float64)
+    tree_tgt_c = fit_kernels.kdtree(tgt_tri_cent)
+
+    schedule = (
+        (18.0, 4.0, 0.075, 2, 0.25, 0.14, 0.8),
+        (7.5,  2.2, 0.055, 3, 0.30, 0.20, 1.6),
+        (3.2,  1.0, 0.038, 3, 0.35, 0.22, 2.5),
+        (1.6,  0.5, 0.025, 3, 0.42, 0.14, 3.2),
+        (0.95, 0.3, 0.018, 3, 0.48, 0.06, 3.8),
+    )
+
+    last_ok = np.ones(n_v, dtype=bool)
+    for lam, lam_bi, max_d_b, iters, min_dot, p2p_a, nrm_str in schedule:
+        for _ in range(iters):
+            n_cur = vnormals(x_cur, f_tris)
+            _, cand_ti = tree_tgt_c.query(np.ascontiguousarray(x_cur, dtype=np.float64), k=16)
+            q, n_tgt, d = run_parallel_kernel(
+                "closest_point_and_normal",
+                np.ascontiguousarray(x_cur, dtype=np.float64),
+                p_tgt,
+                p_vn,
+                f_tgt,
+                cand_ti.astype(np.int32),
+            )
+            signed_d = np.sum((x_cur - q) * n_tgt, axis=1)
+            ndot = np.sum(n_cur * n_tgt, axis=1)
+
+            max_d_v = np.full(n_v, max_d_b, dtype=np.float64)
+            max_d_v[hand_m | foot_m] = min(max_d_b, 0.022)
+            max_d_v[digit_m] = min(max_d_b, 0.015)
+            max_d_v[ear_m] = min(max_d_b, 0.016)
+
+            min_dot_v = np.full(n_v, min_dot, dtype=np.float64)
+            min_dot_v[hand_m | foot_m] = max(min_dot, 0.56)
+            min_dot_v[digit_m] = max(min_dot, 0.66)
+            min_dot_v[face_m] = max(min_dot, 0.42)
+            min_dot_v[ear_m] = max(min_dot, 0.52)
+
+            ok = (d < max_d_v) & (ndot > min_dot_v) & (signed_d > -0.022)
+            cleft_vis = (d < 0.011) & (ndot > 0.78) & (signed_d > -0.003)
+            ok = np.where(cleft_guard_m, ok & cleft_vis, ok)
+            protruding_out = (~finger_m) & (~ear_m) & (signed_d > 0.0015) & (d < 0.065) & (ndot > 0.15)
+            ok = ok | protruding_out
+            last_ok = ok
+
+            c_tan = x_cur - n_tgt * signed_d[:, None]
+            p2p_v = np.where(protruding_out & (~toe_m), np.maximum(p2p_a, 0.45), p2p_a)
+            tgt_pts = (1.0 - p2p_v[:, None]) * c_tan + p2p_v[:, None] * q
+
+            wgt = np.where(ok, np.clip(0.35 + 0.65 * ndot, 0.30, 1.0), 0.0)
+            wgt = np.where(protruding_out & (~toe_m), np.maximum(wgt, 1.60), wgt)
+            wgt = np.where(protruding_out & toe_m, np.maximum(wgt, 0.85), wgt)
+            wgt = np.where(face_m & ok, wgt * 1.25, wgt)
+            wgt = np.where(digit_m & ok, wgt * 0.60, wgt)
+
+            n_for_arap = np.where(ok[:, None], n_tgt, n_cur)
+            n_sm = 0.60 * n_for_arap + 0.40 * ((a_unw @ n_for_arap) / deg_unw[:, None])
+            n_sm /= np.maximum(np.linalg.norm(n_sm, axis=1, keepdims=True), 1e-12)
+
+            alpha_nrm = np.where(ok, 0.35 * nrm_str, 0.0)
+            alpha_nrm = np.where(face_m & ok, 1.05 * nrm_str, alpha_nrm)
+            alpha_nrm = np.where(head_m & (~ear_m) & ok, np.maximum(alpha_nrm, 0.70 * nrm_str), alpha_nrm)
+
+            rhs_arap = compute_normal_guided_arap_rhs(
+                x_cur, x_init, n_init, e_u, e_v, w_e, n_sm, alpha_nrm, s_min, s_max
+            )
+
+            wr = np.zeros(n_v, dtype=np.float64)
+            rev = x_cur.copy()
+            if lam >= 1.5:
+                rtree = fit_kernels.kdtree(np.ascontiguousarray(x_cur, dtype=np.float64))
+                sv_step = sv[::3]
+                sn_step = sn[::3]
+                dr, ri = rtree.query(sv_step)
+                ndotr = np.sum(n_cur[ri] * sn_step, axis=1)
+                allow_rev = (~cleft_guard_m) & (~hand_m) & (~foot_m) & (~ear_m)
+                okr = (dr < max_d_b * 0.85) & (ndotr > 0.58) & allow_rev[ri]
+                acc = np.zeros_like(x_cur)
+                cnt = np.zeros(n_v, dtype=np.float64)
+                add_at(acc, ri[okr], sv_step[okr])
+                cnt += np.bincount(ri[okr], minlength=n_v)
+                acc_sm = 0.5 * acc + 0.5 * ((a_unw @ acc) / deg_unw[:, None])
+                cnt_sm = 0.5 * cnt + 0.5 * ((a_unw @ cnt) / deg_unw)
+                has = (cnt_sm > 0.5) & allow_rev
+                dv = np.zeros_like(x_cur)
+                dv[has] = (acc_sm[has] / cnt_sm[has, None]) - x_cur[has]
+                dn = np.linalg.norm(dv[has], axis=1, keepdims=True)
+                dv[has] *= np.minimum(1.0, 0.006 / np.maximum(dn, 1e-9))
+                rev[has] = x_cur[has] + dv[has]
+                wr = np.where(has, 0.20, 0.0)
+
+            x_prev = x_cur.copy()
+            d_tot = sp.diags(wgt + wr + 1e-8)
+            k_mat = (lam * l_stiff + lam_bi * ltl + d_tot).tocsc()
+            rhs = lam * rhs_arap + lam_bi * (ltl @ x_prev) + (wgt[:, None] * tgt_pts) + (wr[:, None] * rev)
+            lu = factor_spd(k_mat)
+            x_cur = np.column_stack([lu.solve(rhs[:, k]) for k in range(3)])
+
+    x_posed = resolve_flips_and_self_intersections(x_cur, x_init, f_tris, a_unw, deg_unw, max_passes=45)
+    time_arap_s = round(time.perf_counter() - t_arap0, 3)
+
+    # ---- Steps B + C: inverse LBS to the rest T-pose, then the joints on it ----
+    rest = unpose_to_rest(frame, x_posed, init.R_pose, last_ok, e_u, e_v, a_unw, deg_unw)
+    x_rest, j_rest, j_rest_tail, j_posed = rest["x_rest"], rest["j_rest"], rest["j_rest_tail"], rest["j_posed"]
+    r_unpose, rest_shift, n_sing = rest["r_unpose"], rest["rest_shift"], rest["n_sing"]
+    time_unpose_s, time_reg_s = rest["time_unpose_s"], rest["time_reg_s"]
 
     # ---- Step D: Fit Quality & Gate Metrics ----
     t_eval0 = time.perf_counter()

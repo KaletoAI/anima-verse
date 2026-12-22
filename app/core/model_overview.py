@@ -796,13 +796,19 @@ def base_model_steps(meta: Dict[str, Any], *, front_meta: Optional[Dict[str, Any
     still match the wanted ones (None = unknown); ``tip_smoothing``: the model's tip smoothing state
     (``extension_tip.tip_smoothing_state``, Ruling A43), None = no row."""
     blender = _dict(meta.get("blender"))
-    rows = [row for row in (_hand_gate_step(front_meta), _mesh_step(meta), _hair_strip_step(meta),
-                            _face_cleanup_step(meta), *_face_steps(_dict(meta.get("face_retexture"))),
-                            _rig_step(meta)) if row is not None]
+    shaped = bool(meta.get("body_shape"))
+    if shaped:
+        # A body from sliders: no picture, no mesher, no rigger, no repair — only what really ran on it.
+        rows = [step("body_shape", "Body from sliders", DONE,
+                     f"body template {meta.get('template_id')} {meta.get('template_version')}")]
+    else:
+        rows = [row for row in (_hand_gate_step(front_meta), _mesh_step(meta), _hair_strip_step(meta),
+                                _face_cleanup_step(meta), *_face_steps(_dict(meta.get("face_retexture"))),
+                                _rig_step(meta)) if row is not None]
     for row in (_head_twist_step(blender), _posture_step(blender), _normalize_step(blender),
                 _limb_weights_step(blender, str(meta.get("rig") or "")),
                 _hands_step(blender, str(meta.get("rig") or "")),
-                _mesh_repair_step(meta),
+                None if shaped else _mesh_repair_step(meta),
                 _tip_smoothing_step(tip_smoothing),
                 _extension_step(_dict(meta.get("extension_rig"))),
                 _covered_step(_dict(meta.get("covered_variant")), exists=covered_exists, current=covered_current),
@@ -1254,6 +1260,11 @@ def base_model_freshness(meta: Dict[str, Any], view_shas: Dict[str, str],
     write time (``view_stamps``: view -> ``file_stamp``), ``built_at`` the
     model's ``created_at`` and ``action`` ``RUN_ALL_REBUILDS`` (UI3 c — the
     base refresh plan calls such a model stale, so Run all rebuilds it)."""
+    if meta.get("body_shape"):
+        # A body from sliders has no views; its values are in its signature.
+        from app.core import body_shape
+        outdated = body_shape.model_outdated(meta)
+        return {**freshness(STALE, outdated), "action": RUN_ALL_REBUILDS} if outdated else freshness(CURRENT)
     recorded = {"front": meta.get("source_image_sha256") or ""}
     recorded.update({v: s for v, s in _dict(meta.get("view_images_sha256")).items()})
     if not recorded["front"]:

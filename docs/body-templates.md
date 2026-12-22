@@ -157,3 +157,25 @@ bake_info = bake_body(Path("character_unrigged.glb"), fit_npz, Path("character_r
 - **Channel & failure semantics:** Executes synchronously inside the single worker slot acquired by `ImageService.generate_rig` (`run_on_backend_channel`, no nested channel submission). Non-humanoid target proportions, insufficient shape-init correspondence, surface p95 deviation / volume drift / triangle flips beyond bounds, or missing height raise `BackendNotApplicableError` (advancing `rig_humanoid` to the next entry without cooling the backend down). Missing Blender, invalid `template_id`, or `TemplateBakeError` export/validation failures cool the backend down and advance `rig_humanoid` to the next entry via `BackendFailedError`; Blender timeouts/interruptions raise `BackendBusyError` (no cooldown, no fallback).
 - **Model sidecar metadata:** `last_result_meta` (persisted by `app/core/model3d.py` under `rig_metrics` as well as top-level `template_id`, `template_version`, and `topology_id` in `<signature>.json`) records `template_id`, `template_version`, `topology_id`, `height_m`, `tgt_to_fit_p95_mm`, `fit_to_tgt_p95_mm`, `face_p95_mm`, `volumes_liters`, `timing_s` (`fit_body_total_s`, `bake_s`, `total_s`), `self_intersections`, `flips_rest_tpose_pct`, and `finger_axis_dev_deg`. Because the baked GLB is already grounded at `z = 0` at exact `height_m` with canonical `R0_world` rest frames and frozen `W52` skinning weights, `model3d._auto_normalize` skips MIA-specific posture/weight/finger passes when `topology_id` is present.
 - **Verification:** `scripts/smoke_template_fit_backend.py`.
+
+## 6. Bodies from sliders
+
+The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profile["body_shape"]`,
+`app/core/body_shape.py`; admin only). The sliders need no picture, no mesher and no hub job.
+
+- **Shape** — `app/core/template_fit/shape_body.py` evaluates the template's own shape space (`shape_basis.npz`) at the
+  slider values: 10 main values (phenotypes, 0..1) and the detail sliders (-1..1, stored only when not 0). The height
+  is the profile's `height`, never a slider. `unpose_to_rest` (`fit.py`, shared with the fit) then brings the body into
+  the T-pose, `bake_body(None, …, plain_colour=…)` exports it. About 5 s including the extension bones and capsules.
+- **Weight and muscles are uncoupled.** In the raw space the weight has almost no effect at average muscles (BMI 21 to
+  25 for a man of 1.78 m). `mixed()` blends towards the muscle-free and the full-muscle shape the further the weight is
+  from its middle, so every muscle value reaches a thin and an obese body.
+- **Adults only.** The age slider starts at a young adult, values out of range are refused, and a profile age under 18
+  locks the way (`body_shape.refusal`: save, preview and build).
+- **Identity** — `body_shape.identity`: template, height and values. A changed value makes the base model due in Run all;
+  switching back to the picture finds the picture's model again, and the slider values stay stored.
+- **Stage 1 limits** — one skin colour, no views. Every worn piece is made from views, so `figure_build.plan` ends after
+  the base steps: the character is shown as the plain body, without clothing or hair.
+
+Routes: `PUT /characters/{c}/base-body/shape`, `POST …/shape/preview` (raw float32 positions), `GET …/shape/faces`
+(raw uint16). Check: `scripts/smoke_body_sliders.py`.

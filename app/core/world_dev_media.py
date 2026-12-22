@@ -738,9 +738,9 @@ def _base_body_present(name: str, profile: Dict[str, Any]) -> bool:
     ``model_refs`` directory there is no stored front (the plan's reason
     would be ``missing``), and asking the plan would create that directory
     (``model_refs.get_model_refs_dir``) — a write outside the journal."""
-    from app.core import base_body
+    from app.core import base_body, body_shape
     from app.models.character import get_character_dir
-    if not (get_character_dir(name) / "model_refs").is_dir():
+    if not body_shape.uses_sliders(profile) and not (get_character_dir(name) / "model_refs").is_dir():
         return False
     return (base_body.base_refresh_plan(name, profile=profile, missing=True) or {}).get(
         "reason") != "missing"
