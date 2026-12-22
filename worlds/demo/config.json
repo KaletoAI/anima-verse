@@ -1,5 +1,50 @@
 {
   "packages": {
     "enabled": "human,cat,rp,movement,talk_to,act,interact,set_pose,sleep,party,consume_item,read_item,share_secret,send_message,notify_user,retrospect,knowledge,markdown_writer,wet,undress,romantic_interests,transformation"
+  },
+  "atmosphere": {
+    "settings": {
+      "visual_hour": "follow",
+      "daylight_max": 0.8,
+      "sky": {
+        "horizon_day": "#b8bfc3",
+        "zenith_day": "#7d8d9a",
+        "horizon_night": "#1b2130",
+        "stars": true,
+        "moon": true
+      },
+      "fog": {
+        "color": null,
+        "start_m": 30,
+        "end_m": 200,
+        "density": 0.85,
+        "height": {
+          "height_m": 0.5,
+          "falloff_m": 4
+        }
+      },
+      "bloom": {
+        "enabled": true,
+        "intensity": 0.7,
+        "threshold": 1,
+        "softness": 0.6
+      },
+      "tonemap": {
+        "mapper": "filmic",
+        "exposure": 1.05
+      },
+      "light_budget": 12,
+      "weather": {
+        "mode": "season",
+        "rain": 0.35,
+        "wind_deg": 120,
+        "wind": 0.2
+      }
+    }
+  },
+  "game": {
+    "backdrop_enabled": true,
+    "backdrop_height_m": 60.0,
+    "backdrop_seed": 7
   }
 }

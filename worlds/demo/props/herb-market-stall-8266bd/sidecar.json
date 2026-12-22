@@ -133,5 +133,6 @@
   "backend_image": "",
   "negative": "",
   "source_generated_at": "2026-10-21T12:33:09+00:00",
-  "actions": []
+  "actions": [],
+  "shelter": true
 }
