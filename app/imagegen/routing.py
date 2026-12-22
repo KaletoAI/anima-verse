@@ -29,6 +29,7 @@ the cooldowns); only a real render probes the intended entry's candidates once.
 import contextlib
 import contextvars
 import fnmatch
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
@@ -77,6 +78,12 @@ class NoRouteError(RuntimeError):
         else:
             detail = "no backend of this kind is available"
         super().__init__(f"no backend available for {occasion}: {detail}")
+
+
+def _public_reason(reason: Any) -> str:
+    """A failure reason fit for a sidecar, which an export carries along: first line, no address and no path."""
+    line = (str(reason).strip().splitlines() or [""])[0]
+    return re.sub(r"\w+://\S+|(?<![\w.])/\S*/\S+|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?", "…", line)[:200]
 
 
 @dataclass
@@ -804,7 +811,7 @@ def run_routed(occasion: str, render: Callable[[Any], Any], *,
             if route.position is None or e.backend_name != route.backend.name:
                 raise
             rejected[e.backend_name] = e.reason
-            passed_over[e.backend_name] = e.reason
+            passed_over[e.backend_name] = _public_reason(e.reason)
             logger.info("Image routing %s: %s not applicable (%s); no cooldown",
                         occasion, e.backend_name, e.reason)
             try:
@@ -826,7 +833,7 @@ def run_routed(occasion: str, render: Callable[[Any], Any], *,
                 raise
             failed.append(route.backend.name)
             if occasion.startswith("rig_"):      # a picture's failure is told by ``fallback_from``
-                passed_over[route.backend.name] = str(e.cause)[:300]
+                passed_over[route.backend.name] = _public_reason(e.cause)
             logger.warning("Image routing %s: %s failed (%s) — re-running the "
                            "occasion on the next chain entry (%d/%d)",
                            occasion, failed[-1], e.cause, len(failed), MAX_REENTRIES)

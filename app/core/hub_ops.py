@@ -402,7 +402,10 @@ class HubStage:
                 return
             if earlier and job.get("route_backend"):
                 backend = find_backend(job["route_backend"])
-                if backend is not None and not callable(getattr(backend, "attach", None)):
+                # A local backend (no URL) computed in the process that ended: nothing is left to collect or paid
+                # twice, so the stage runs again.
+                if (backend is not None and getattr(backend, "REQUIRES_URL", True)
+                        and not callable(getattr(backend, "attach", None))):
                     verdict["v"], verdict["backend"] = "foreign", backend.name
                     return
             job.clear()

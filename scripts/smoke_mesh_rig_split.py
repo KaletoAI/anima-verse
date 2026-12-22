@@ -851,7 +851,8 @@ assert save_character_profile('demo', profile)
 for value in ('', 'full', 'calm', 'still'):
     apply_profile_update('demo', {'fields': {'tail_motion': value}})
     assert get_character_profile('demo')['tail_motion'] == value
-    assert model3d._character_rig_options('demo') == {'tail_motion': value}
+    assert model3d._character_rig_options('demo', 'base0123abcd') == {'tail_motion': value}
+    assert model3d._character_rig_options('demo', 'ob0123abcd') == {'tail_motion': value, 'clothed': True}
 for value in ('unknown', '__custom__'):
     try:
         apply_profile_update('demo', {'fields': {'tail_motion': value}})
@@ -863,7 +864,7 @@ profile = get_character_profile('demo')
 profile['tail_motion'] = 'invalid-import'
 assert save_character_profile('demo', profile)
 try:
-    model3d._character_rig_options('demo')
+    model3d._character_rig_options('demo', 'base0123abcd')
     raise AssertionError('invalid imported tail mode accepted at rig time')
 except ValueError as exc:
     assert 'tail_motion' in str(exc)

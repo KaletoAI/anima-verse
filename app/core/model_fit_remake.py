@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from app.core.log import get_logger
+from app.imagegen.routing import ROUTE_META_KEYS
 
 logger = get_logger("model_fit_remake")
 
@@ -54,8 +55,7 @@ FLAG = "remade_model_fit_views"
 _VIEW_RE = re.compile(r"^tpose_(back|left|right)_([A-Za-z0-9]+)$")
 #: Sidecar keys of the model fit's own render, not carried into the composite's sidecar.
 _FIT_RENDER_KEYS = ("fit_gate", "prompt", "final_prompt", "negative_prompt", "reference_images", "seed",
-                    "duration_s", "provider", "service", "model", "loras", "routing", "fallback_from",
-                    "overflow_from", "characters", "mood", "expression_key", "activity", "pose_key",
+                    "duration_s", "provider", "service", "model", "loras", *ROUTE_META_KEYS, "characters", "mood", "expression_key", "activity", "pose_key",
                     "state_fingerprint", "hub_job", "job_id")
 
 

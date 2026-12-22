@@ -111,6 +111,22 @@ def region_of(name: str) -> str:
     return "torso"
 
 
+def limb_masks(bone_names: List[str], w52: np.ndarray) -> Dict[str, np.ndarray]:
+    """Template vertices per body part, limbs by side (``"left hand"`` …), by their strongest bone."""
+    parts = (("Hand", "hand"), ("ForeArm", "forearm"), ("Shoulder", "upper arm"), ("Arm", "upper arm"),
+             ("UpLeg", "thigh"), ("Leg", "shin"), ("Foot", "foot"), ("Toe", "foot"))
+
+    def part_of(name: str) -> str:
+        n = str(name).rsplit(":", 1)[-1]
+        for side in ("Left", "Right"):
+            if n.startswith(side):
+                return next((f"{side.lower()} {part}" for key, part in parts if n[len(side):].startswith(key)), "torso")
+        return "head" if n.startswith(("Head", "Neck", "Jaw")) else "torso"
+
+    owner = np.array([part_of(n) for n in bone_names])[np.asarray(w52).argmax(axis=1)]
+    return {str(part): owner == part for part in sorted(set(owner))}
+
+
 def vnormals(P: np.ndarray, F: np.ndarray) -> np.ndarray:
     fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
     n = np.zeros_like(P)
@@ -837,6 +853,9 @@ def run_arap_and_unpose(
         "fit_to_tgt_p50_mm": fit_to_tgt_stats["p50"],
         "fit_to_tgt_mean_mm": fit_to_tgt_stats["mean"],
         "fit_to_tgt_max_mm": fit_to_tgt_stats["max"],
+        # Without the armpit and groin folds, which the fit holds off the target on purpose.
+        "region_p95_mm": {part: round(float(np.percentile(d_fit_to_tgt[mask & ~cleft_guard_m], 95)) * 1000.0, 2)
+                          for part, mask in limb_masks(bone_names, w52).items() if (mask & ~cleft_guard_m).any()},
         "face_p95_mm": face_stats["p95"],
         "face_normal_angle_p95_deg": face_nrm_p95,
         "face_normal_angle_p99_deg": face_nrm_p99,

@@ -418,7 +418,7 @@ except hub_ops.HubOpBusy:
     check("A9 second operation on the subject → HubOpBusy", True)
 hub_ops.delete(op1)
 
-# A10
+# A10 (and its counterpart: a LOCAL backend has nothing to collect, the stage is submitted again)
 from app.imagegen.base import ImageBackend  # noqa: E402
 
 
@@ -442,6 +442,12 @@ try:
 except HubJobLost as e:
     check("A10 a claimed stage on a non-hub backend → HubJobLost", "third-party" in str(e), str(e))
 check("A10 nothing submitted", HUB.posts == 0)
+ThirdParty.REQUIRES_URL = False
+HUB.reset()
+op, _ = recorded("a10-local", "done", phase="claimed")
+op.update_state(lambda st: st["jobs"]["video"].update(route_backend="third-party"))
+check("A10 a stage a LOCAL backend was computing at the restart runs again", op.stage("video").prepare() == "submit")
+hub_ops.delete(op)
 svc._pool.backends.pop()
 
 # A11

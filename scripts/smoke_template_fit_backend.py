@@ -528,7 +528,7 @@ def check_height_and_synthetic_run() -> None:
                 str(rigged_out),
                 "mixamo",
                 character_name="kira",
-                rig_options=model3d._character_rig_options("kira"),
+                rig_options=model3d._character_rig_options("kira", "base5a17e001"),
             )
             check(
                 "generate_rig succeeds on local_template_fit in one non-nested channel slot",
@@ -600,10 +600,10 @@ def check_height_and_synthetic_run() -> None:
             # Verify published sidecar on disk via model3d.rerig_model with pre-populated retained source
             m3d_dir = model3d.get_model3d_dir("kira")
             (m3d_dir / "unrigged").mkdir(parents=True, exist_ok=True)
-            retained = m3d_dir / "unrigged" / "basesynth01.glb"
+            retained = m3d_dir / "unrigged" / "base5a17e001.glb"
             retained.write_bytes(synth_glb.read_bytes())
             (retained.with_suffix(".json")).write_text(
-                json.dumps({"rig": "none", "signature": "basesynth01", "base": True}),
+                json.dumps({"rig": "none", "signature": "base5a17e001", "base": True}),
                 encoding="utf-8",
             )
             with (
@@ -623,8 +623,8 @@ def check_height_and_synthetic_run() -> None:
                     )[-1],
                 ),
             ):
-                rerigged = model3d.rerig_model("kira", "basesynth01")
-            stored_sidecar = read_sidecar(m3d_dir / "basesynth01.glb")
+                rerigged = model3d.rerig_model("kira", "base5a17e001")
+            stored_sidecar = read_sidecar(m3d_dir / "base5a17e001.glb")
             check(
                 "published model3d sidecar JSON on disk records topology_id, template_version, and rig_metrics",
                 rerigged.get("ok") is True
@@ -698,7 +698,30 @@ def check_derailed_gates() -> None:
     row = model_overview._rig_step({"rig": "mixamo", "rig_backend": "mia-second", "rig_route_meta": meta})
     check("the overview's rig row warns and names the reason",
           row.get("status") == model_overview.WARNING and "fit-first did not deliver: derailed" in str(row), str(row))
-    check("a job gets at least 600 s", backend.timeout >= 600 and backend.max_wait >= 600)
+    check("a job gets at least 900 s", backend.timeout >= 900 and backend.max_wait >= 900)
+    for part, ok_mm, bad_mm in (("left hand", 6.4, 10.2), ("right thigh", 1.5, 4.5), ("left foot", 10.1, 16.0)):
+        check(f"{part}: p95 {ok_mm} mm passes, {bad_mm} mm is refused by name",
+              refusal(result(region_p95_mm={part: ok_mm})) == ""
+              and part in refusal(result(region_p95_mm={part: bad_mm})))
+    crossed = {"si_tris_hands_rest": 0, "si_tris_head_rest": 0, "si_tris_rest": 81}
+    check("81 crossing triangles on the body are refused", "on the body" in refusal(result(self_intersections=crossed)))
+    from app.imagegen.backends.local_template_fit import CLOTHED_REASON
+    with tempfile.NamedTemporaryFile(suffix=".glb") as src:
+        try:
+            backend._generate("", "", {"source_model_path": src.name, "rig_options": {"clothed": True}})
+            refused = ""
+        except BackendNotApplicableError as exc:
+            refused = exc.reason
+    check("a mesh in clothes is refused before the fit", refused == CLOTHED_REASON, refused)
+    quiet = model_overview._rig_step({"rig": "mixamo", "rig_backend": "mia-second",
+                                      "rig_route_meta": {"passed_over": {"fit-first": CLOTHED_REASON}}})
+    check("the overview does not warn about it", quiet.get("status") == model_overview.DONE, str(quiet))
+    aged = model_overview._rig_step({"rig": "mixamo", "template_id": "hm08_anny_frozen", "template_version": "b1g.1"})
+    check("a body on an older template version warns", aged.get("status") == model_overview.WARNING
+          and "b1g.1" in str(aged), str(aged))
+    public = routing._public_reason("failed at http://10.1.2.3:8080/x for /home/demo/a.glb 10.1.2.3\nTraceback")
+    check("a stored reason carries no address, path or second line",
+          not any(s in public for s in ("10.1.2.3", "/home", "Traceback")) and public.startswith("failed at"), public)
 
     calls: List[Any] = []
     with patch.object(refit_pool, "run", side_effect=lambda fn, *a, **k: calls.append((fn, a)) or "fit"):
@@ -707,9 +730,40 @@ def check_derailed_gates() -> None:
           out == "fit" and calls[0][0] is fit_api._fit_job and calls[0][1][:2] == ("body.glb", 1.7), str(calls))
 
 
+def check_covered_variant_keeps_template() -> None:
+    """The covered variant is built from the same body, so its build must see the template (else its chest region
+    falls back to the surface measurement) and must want the same outline source as the base body."""
+    print("\n(6) The covered variant knows the template")
+    from app.core import extension_rig
+    groups = [{"id": "pair", "op": "pair_protrusion", "chains": []},
+              {"id": "bare", "op": "pair_tip", "chains": [], "exposed_only": True}]
+    seen: Dict[str, Any] = {}
+
+    def build(_name, path, meta, *, force=False):
+        seen.update(meta)
+        meta["extension_rig"] = {"status": "applied"}
+        return {"ok": True}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "base5a17e001.glb"
+        (Path(tmp) / "prerig").mkdir()
+        for p in (path, Path(tmp) / "prerig" / path.name):
+            p.write_bytes(b"glTF")
+        meta = {"rig": "mixamo", "base": True, "template_id": "hm08_anny_frozen", "template_version": "b1g.3",
+                "rig_metrics": {"template_id": "hm08_anny_frozen"}}
+        with patch.object(extension_rig, "rig_groups_for", return_value=groups), \
+                patch.object(model3d, "_extension_rig_once", side_effect=build):
+            built = model3d._auto_covered_variant("kira", path, meta, force=True)
+    wanted = model3d._extension_groups_for(seen, groups)
+    check("its build gets the template id and only the kept group, marked with the template",
+          built and seen.get("template_id") == "hm08_anny_frozen"
+          and [(g["id"], bool(g.get("template_source"))) for g in wanted] == [("pair", True)], str(wanted))
+
+
 def main() -> int:
     check_registration_and_occasions()
     check_derailed_gates()
+    check_covered_variant_keeps_template()
     check_height_and_synthetic_run()
     print()
     if FAILURES:

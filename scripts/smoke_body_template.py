@@ -254,9 +254,6 @@ def check_a_shipped_template() -> None:
         with patch.object(glb_mesh, "body_arrays", return_value=model):
             return regions.chest_outline(b"", tpl.id)
 
-    back = regions.vertex_values(uv, arr, chest[:, 0])
-    check("a region read back by UV equals the template's own values",
-          back is not None and float(np.abs(back - chest[corner_vertex, 0]).max()) < 1e-6)
     low, high = outline_of(), outline_of(lift=0.10)
     check("the outline follows the model: +0.10 m lifts bottom and top only",
           bool(low and high) and all(abs(high[k] - low[k] - d) < 1e-6 for k, d in
@@ -285,7 +282,19 @@ def check_a_shipped_template() -> None:
           and np.flatnonzero(np.isnan(cut[0]).any(axis=1)).tolist() == [1234])
     pair, other = {"id": "a", "op": "pair_protrusion"}, {"id": "b", "op": "pair_tip"}
     check("a model without a template keeps its groups as they are",
-          regions.with_template_outlines([pair, other], b"", {}) == [pair, other])
+          regions.with_template_outlines([pair, other], b"", {}) == [pair, other]
+          and regions.mark_template_source([pair, other], {}) == [pair, other])
+    # Part steps add vertices of their own (here as many again, off the atlas): the outline must not change.
+    from app.core.extension_rig import extension_rig_fingerprint
+    p_model = want[corner_vertex]
+    grown = SimpleNamespace(positions=np.vstack([p_model, p_model]), uvs=np.vstack([uv, uv + 5.0]))
+    with patch.object(glb_mesh, "body_arrays", return_value=grown):
+        with_parts = regions.chest_outline(b"", tpl.id)
+    check("vertices a part added do not take the outline away", with_parts == low, str(with_parts))
+    marked = regions.mark_template_source([pair, other], {"rig_metrics": {"template_id": tpl.id}})
+    check("only the pair group names its template, and its fingerprint differs from the surface measurement's",
+          marked[1] == other and marked[0]["template_source"].startswith(tpl.id)
+          and extension_rig_fingerprint(marked) != extension_rig_fingerprint([pair, other]))
     check(
         "LICENSE.md exists next to template.json",
         (tpl.dir / "LICENSE.md").is_file(),

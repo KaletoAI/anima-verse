@@ -3340,7 +3340,7 @@ def render_draft(character_name: str, view: str, *, stem: Path, front: Path, ref
 #: Sidecar keys of a draft that describe ITS render, not the composite made
 #: from it (``composite_sidecar``): the composite is no render.
 _DRAFT_RENDER_KEYS = ("prompt", "final_prompt", "negative_prompt", "reference_images", "seed", "duration_s",
-                      "provider", "service", "model", "loras", "routing", "fallback_from", "overflow_from",
+                      "provider", "service", "model", "loras", *_image_routing.ROUTE_META_KEYS,
                       "front_sha256", "hub_job", "job_id")
 
 

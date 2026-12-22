@@ -1736,7 +1736,8 @@ def _extension_groups_for(meta: Dict[str, Any], groups):
     if meta.get("rig") not in (None, "", "mixamo"):
         # The core's mouth channel is built on a humanoid rig only (Ruling A203): another rig never lists it.
         groups = [g for g in groups if g["op"] != "mouth_part"]
-    return groups
+    from app.core.template_fit.regions import mark_template_source
+    return mark_template_source(groups, meta)
 
 
 def stored_mesh_variant(character_name: str, meta: Dict[str, Any]) -> str:
@@ -2002,7 +2003,9 @@ def _auto_covered_variant(character_name: str, path: Path, meta: Dict[str, Any],
         _publish_sidecar(Path(tmp) / "prerig" / path.name, source_meta)
         covered_meta: Dict[str, Any] = {"rig": "mixamo", "base": True, "base_variant": "covered",
                                         "blender": source_meta.get("blender") or {},
-                                        "mesh_variant": stored_mesh_variant(character_name, meta)}
+                                        "mesh_variant": stored_mesh_variant(character_name, meta),
+                                        **{k: meta[k] for k in ("template_id", "template_version", "topology_id",
+                                                                "rig_metrics") if k in meta}}
         result = _extension_rig_once(character_name, work, covered_meta, force=True)
         state = covered_meta.get("extension_rig") or {}
         if not result.get("ok") or state.get("status") == "failed":
@@ -4295,7 +4298,7 @@ def _generate_for_current_outfit(character_name: str, *, force: bool = False,
                 "backend_glob": backend_glob, "face_num": face_num,
                 "texture_size": texture_size, "occasion": mesh_occasion_for_rig(rig),
                 "view_body": "humanoid" if is_humanoid(character_name) else "animal",
-                "rig_options": _character_rig_options(character_name),
+                "rig_options": _character_rig_options(character_name, signature),
                 "source_image": src.name,
                 "source_image_sha256": hashlib.sha256(source_bytes).hexdigest(),
                 "view_images": {v: Path(p).name for v, p in view_images.items()},
@@ -4683,7 +4686,7 @@ def _rerig_model(character_name: str, signature: Optional[str] = None, *,
         op = hub_ops.create(_OP_RERIG, _op_subject(character_name, signature), {
             "character": character_name, "signature": signature,
             "rig": required_rig(character_name),
-            "rig_options": _character_rig_options(character_name),
+            "rig_options": _character_rig_options(character_name, signature),
             "backend_glob": backend_glob, "source_kind": source.parent.name,
             "revert_face": _revert_face,
         }, label=f"Re-rig: {character_name}", track_id=track_id)
@@ -4704,7 +4707,10 @@ def _rerig_model(character_name: str, signature: Optional[str] = None, *,
                             rig_backend_glob=op.inputs.get("backend_glob") or "", op=op)
 
 
-def _character_rig_options(character_name: str) -> dict:
+def _character_rig_options(character_name: str, signature: str) -> dict:
+    """The character's options for a rig job of the model ``signature``. ``clothed``: the mesh is no plain base
+    body (a body shape or an outfit made from a dressed picture), which a body template cannot be fitted to."""
+    from app.core.base_body import is_base_signature
     from app.core.height import height_cm
     from app.models.character import get_character_profile
     profile = get_character_profile(character_name) or {}
@@ -4712,6 +4718,8 @@ def _character_rig_options(character_name: str) -> dict:
     if value not in ("", "full", "calm", "still"):
         raise ValueError(f"unknown tail_motion: {value}")
     opts: dict = {"tail_motion": value}
+    if not is_base_signature(signature):
+        opts["clothed"] = True
     cm = height_cm(profile)
     if cm is not None:
         opts["height"] = cm
@@ -4764,7 +4772,7 @@ def _rig_from_source(character_name: str, signature: str, source: Path, *,
         else:
             target = op.path("rig", f"{signature}.glb") if op is not None else Path(tmp) / f"{signature}.glb"
             rig_options = (op.inputs["rig_options"] if op is not None
-                           else _character_rig_options(character_name))
+                           else _character_rig_options(character_name, signature))
             try:
                 res = get_image_service().generate_rig(
                     mesh_path=str(source), output_path=str(target),
@@ -5335,7 +5343,7 @@ def _face_retexture_model(character_name: str, signature: Optional[str] = None, 
             "backend_glob": backend_glob, "upscale": bool(upscale), "reference": reference,
             "upscale_backend_glob": upscale_backend_glob, "source_kind": "facefix",
             "rig": required_rig(character_name),
-            "rig_options": _character_rig_options(character_name),
+            "rig_options": _character_rig_options(character_name, signature),
         }, label=f"Face retexture: {character_name}", track_id=track_id)
         if _op_ctx is not None:
             _op_ctx["op"] = op

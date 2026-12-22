@@ -4732,7 +4732,7 @@ def get_character_image_metadata(character_name: str) -> Dict[str, Any]:
         # Image routing (plan-image-routing.md): the occasion/position a render
         # came from, the intended backend spec of a fallback render, and — for
         # a re-render — the image it replaces.
-        "routing", "fallback_from", "source_file",
+        "routing", "fallback_from", "passed_over", "source_file",
         # Video routing of the image's animation — own keys, so the IMAGE's
         # routing fields above are never overwritten by its video.
         "animate_backend", "animate_routing", "animate_fallback_from",

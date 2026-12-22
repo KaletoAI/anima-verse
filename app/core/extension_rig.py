@@ -405,7 +405,7 @@ OP_BUILDS = {**PART_BUILDS, "pair_protrusion": 7, "pair_tip": 2, "mouth_part": 9
 
 def extension_rig_fingerprint(groups, overrides=None):
     """Versioned identity of applicable declarations and model overrides."""
-    geometry = [{**{key: group[key] for key in ("id", "op", "chains", "params", "enabled", "flip") if key in group},
+    geometry = [{**{key: group[key] for key in ("id", "op", "chains", "params", "enabled", "flip", "template_source") if key in group},
                  **({"build": OP_BUILDS[group["op"]]} if group.get("op") in OP_BUILDS else {})}
                 for group in groups]
     return _revision({"version": 19, "groups": sorted(geometry, key=lambda g: g["id"]),

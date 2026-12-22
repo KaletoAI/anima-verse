@@ -213,10 +213,18 @@ def _rig_step(meta: Dict[str, Any], *, inherited: bool = False, source: str = "t
     if inherited:
         detail += f" · from {source}"
     passed_over = _dict(_dict(meta.get("rig_route_meta")).get("passed_over"))
+    from app.imagegen.backends.local_template_fit import CLOTHED_REASON
+    passed_over = {name: why for name, why in passed_over.items() if why != CLOTHED_REASON}
     if passed_over:
         # An earlier rigger of the chain did not deliver: the figure stands on another rig than the routing asks for.
         why = " · ".join(f"{name} did not deliver: {reason}" for name, reason in passed_over.items())
         return step("rig", "Rig", WARNING, f"{detail} · {why}")
+    if meta.get("template_id") and meta.get("template_version"):
+        from app.core.body_templates import get_template
+        template = get_template(str(meta["template_id"]))
+        if template is not None and template.version != meta["template_version"]:
+            return step("rig", "Rig", WARNING, f"{detail} · built with body template {meta['template_version']}, "
+                                               f"current is {template.version}: rig again to update")
     return step("rig", "Rig", DONE, detail)
 
 

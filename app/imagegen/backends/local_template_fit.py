@@ -35,9 +35,18 @@ from app.imagegen.base import (
 #: same and of other characters have p95 below 3.3 mm, no crossing and side ratios within 1 %.
 FIT_TO_TGT_P95_MAX_MM = 6.0
 SELF_INTERSECTION_MAX_TRIS = 10
+SELF_INTERSECTION_MAX_TRIS_ALL = 60
 LIMB_SIDE_RATIO_MAX = 1.05
-#: Seconds a job gets at least, whatever the backend entry says.
-MIN_JOB_S = 600
+#: fit->target p95 per body part, mm, without the armpit and groin folds. Twelve plain bodies: thighs to 1.5, torso to
+#: 1.2, upper arms to 3.6, hands to 6.4 (a fit with one hand beside the target 10.2), head to 6.2, feet to 9.9.
+REGION_P95_MAX_MM = {"hand": 8.0, "forearm": 6.0, "upper arm": 6.0, "thigh": 4.0, "shin": 6.0, "foot": 13.0,
+                     "torso": 4.0, "head": 9.0}
+#: Seconds a job gets at least, whatever the backend entry says: the wait for a pool worker, fit and bake.
+MIN_JOB_S = 900
+#: Seconds the bake must have left.
+MIN_BAKE_S = 60
+#: Reason of a mesh made from a dressed picture: expected, so the model overview does not warn about it.
+CLOTHED_REASON = "the mesh wears clothing, a body template fits plain bodies only"
 _LIMBS = (("upper arm", "Arm", "ForeArm"), ("forearm", "ForeArm", "Hand"),
           ("thigh", "UpLeg", "Leg"), ("shin", "Leg", "Foot"))
 
@@ -257,6 +266,17 @@ class LocalTemplateFitBackend(ImageBackend):
                     self, f"template fit derailed: {count} self-intersecting triangles in the {part} "
                           f"(limit {SELF_INTERSECTION_MAX_TRIS})")
 
+        count = int(crossings.get("si_tris_rest") or 0)
+        if count > SELF_INTERSECTION_MAX_TRIS_ALL:
+            raise BackendNotApplicableError(
+                self, f"template fit derailed: {count} self-intersecting triangles on the body "
+                      f"(limit {SELF_INTERSECTION_MAX_TRIS_ALL})")
+        for part, p95 in (metrics.get("region_p95_mm") or {}).items():
+            limit = REGION_P95_MAX_MM[part.removeprefix("left ").removeprefix("right ")]
+            if not math.isfinite(p95) or p95 > limit:
+                raise BackendNotApplicableError(
+                    self, f"template fit derailed: {part} p95 {p95:.1f} mm beside the mesh (limit {limit:.1f} mm)")
+
         for limb, ratio in limb_side_ratios(fit_res).items():
             if not (1.0 / LIMB_SIDE_RATIO_MAX <= ratio <= LIMB_SIDE_RATIO_MAX):
                 raise BackendNotApplicableError(
@@ -279,8 +299,10 @@ class LocalTemplateFitBackend(ImageBackend):
         if not source_raw or not source_path.is_file():
             raise FileNotFoundError(f"source unrigged GLB not found: {source_raw!r}")
 
-        height_m = self._resolve_height_m(params)
         options = params.get("rig_options") or {}
+        if options.get("clothed"):
+            raise BackendNotApplicableError(self, CLOTHED_REASON)
+        height_m = self._resolve_height_m(params)
         template_id = (
             str(options.get("template_id") or self.template_id or "").strip()
             or self.DEFAULT_TEMPLATE_ID
@@ -305,6 +327,10 @@ class LocalTemplateFitBackend(ImageBackend):
                 raise BackendBusyError(f"template fit interrupted: {exc}") from exc
             except ValueError as exc:
                 raise BackendNotApplicableError(self, f"target mesh rejected: {exc}") from exc
+            except Exception as exc:
+                # The template and Blender were checked above: what fails here is this one mesh, so the next
+                # rigger takes it and the backend stays available for the others.
+                raise BackendNotApplicableError(self, f"template fit failed: {type(exc).__name__}: {exc}") from exc
 
             self._check_fit_quality(fit_res)
 
@@ -314,6 +340,10 @@ class LocalTemplateFitBackend(ImageBackend):
                 save_fit_artifact(fit_res, Path(artifact_dst))
 
             out_glb = tmp_dir / "template_fit_rigged.glb"
+            # The watchdog counts from the start of the job, so the bake only gets what the fit left.
+            left_s = int(max(self.timeout, self.max_wait) - (time.perf_counter() - t0)) - 10
+            if left_s < MIN_BAKE_S:
+                raise BackendBusyError(f"template fit took too long under load: {left_s} s left for the bake")
             try:
                 bake_info = bake_body(
                     source_path,
@@ -321,7 +351,7 @@ class LocalTemplateFitBackend(ImageBackend):
                     out_glb,
                     height_m=height_m,
                     template_id=template_id,
-                    timeout_s=max(30, self.timeout - 10),
+                    timeout_s=left_s,
                 )
             except TemplateBakeError as exc:
                 first_line, _, tail = str(exc).partition("\nBlender log tail:\n")
@@ -347,6 +377,7 @@ class LocalTemplateFitBackend(ImageBackend):
                 "height_m": round(float(height_m), 4),
                 "tgt_to_fit_p95_mm": fit_res.metrics.get("tgt_to_fit_p95_mm"),
                 "fit_to_tgt_p95_mm": fit_res.metrics.get("fit_to_tgt_p95_mm"),
+                "region_p95_mm": dict(fit_res.metrics.get("region_p95_mm") or {}),
                 "face_p95_mm": fit_res.metrics.get("face_p95_mm"),
                 "volumes_liters": dict(fit_res.metrics.get("volumes_liters") or {}),
                 "timing_s": timing_s,
