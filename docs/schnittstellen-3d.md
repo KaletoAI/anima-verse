@@ -7486,7 +7486,8 @@ Nebel 5…600 m mit \`start_m < end_m\`, Dichte 0…1, Höhe −50…300 m, Abfa
    2: 0,5·(1 − s), 3: 1, 4: s, 5: s, 6: s², 7: 0), Mischmodus Screen;
    \`mapper\` → Godots Tonemapper (Linear, Filmic, ACES, AgX), \`exposure\` →
    Belichtung. Emission > 1 überstrahlt dann sichtbar, statt an der eigenen
-   Kante weiß abzuschneiden.
+   Kante weiß abzuschneiden. In den Glow geht ein Bildpunkt höchstens mit
+   max(2, `threshold` + 1) ein.
 
 Autoriert in Game-Admin → Setup → **Atmosphere** (Voreinstellung + Einzelwerte,
 geprüft beim Speichern mit derselben Prüfung) und per World Dev
@@ -11774,7 +11775,10 @@ A prop spec whose shown variant has a light carries:
 
 `color` is `#rrggbb`, `intensity` is candela (decay 2), `range_m` is metres,
 `flicker` is `none|candle|fire`, `when` is `always|night`, and `glow_m` is the
-halo radius in metres. Absent means no light. Each spec carries only the server-selected shown
+halo radius in metres. A renderer keeps the patch an omni lamp with a `glow_m` > 0
+burns into the surfaces beside it in that order of size (it damps the light within
+√(intensity/3) m, at most 1.5 m); with `glow_m` 0 the light stays a plain 1/d².
+Absent means no light. Each spec carries only the server-selected shown
 variant's optional `light`. `variants` and every `model_variants` tier map
 remain URL-only; light objects never appear inside them.
 

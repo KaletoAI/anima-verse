@@ -18,7 +18,8 @@ namespace AnimaNative.World;
 /// <c>albedo/π · I · colour · N·L · (1 − (d/R)⁴)₊² / max(d², 0.01)</c> (lights_pars_begin <c>getDistanceAttenuation</c>);
 /// Godot 4.7.2 with <c>(albedo/π) · (E·π) · colour · N·L · (1 − (d/R)⁴)₊² · max(d, 1e-4)^−attenuation</c>
 /// (light_storage.cpp ×π, scene_forward_lights_inc.glsl <c>get_omni_attenuation</c>). With attenuation 2 and range R =
-/// <c>range_m</c> both agree for d ≥ 0.1 m. The omni specular amount is <c>light_specular · 2</c> = 1 at Godot's default
+/// <c>range_m</c> both agree for d ≥ 0.1 m; right at an omni lamp a negative twin takes light back
+/// with a glow_m (<see cref="PropLights.NearRangeM"/>). The omni specular amount is <c>light_specular · 2</c> = 1 at Godot's default
 /// 0.5, three's unscaled GGX.
 /// </summary>
 public sealed partial class PropLightPool : Node3D
@@ -29,6 +30,8 @@ public sealed partial class PropLightPool : Node3D
     private readonly OmniLight3D[] _lamps = new OmniLight3D[PropLights.MaxSlots];
     /// <summary>Paket 3: each slot's spot twin — a slot shows the omni or the spot, whichever its source is.</summary>
     private readonly SpotLight3D[] _spots = new SpotLight3D[PropLights.MaxSlots];
+    /// <summary>Each omni slot's near-field twin (<see cref="PropLights.NearRangeM"/>): negative, so it takes light back.</summary>
+    private readonly OmniLight3D[] _near = new OmniLight3D[PropLights.MaxSlots];
     private readonly Dictionary<string, MeshInstance3D[]> _halos = new();
     /// <summary>Paket 3 D3: a registration handle → its lamps (state ids) and each lamp's offset from the handle position.</summary>
     private readonly Dictionary<string, (string Id, Vector3 Delta)[]> _handles = new();
@@ -60,6 +63,17 @@ public sealed partial class PropLightPool : Node3D
                 Visible = false,
             };
             AddChild(_lamps[i]);
+            _near[i] = new OmniLight3D
+            {
+                Name = $"Near{i}",
+                ShadowEnabled = false,
+                LightNegative = true,
+                OmniAttenuation = 2f,
+                OmniRange = 1f,
+                LightEnergy = 0f,
+                Visible = false,
+            };
+            AddChild(_near[i]);
             _spots[i] = new SpotLight3D
             {
                 Name = $"Spot{i}",
@@ -90,6 +104,9 @@ public sealed partial class PropLightPool : Node3D
     public void Seed(int seed) => _rng = new Random(seed);
 
     public IReadOnlyList<OmniLight3D> Lamps => _lamps;
+
+    /// <summary>The near-field twins of the omni slots.</summary>
+    public IReadOnlyList<OmniLight3D> NearTwins => _near;
 
     /// <summary>The source's first halo (a one-flame lamp's only one).</summary>
     public MeshInstance3D? HaloOf(string handle)
@@ -250,6 +267,7 @@ public sealed partial class PropLightPool : Node3D
             {
                 lamp.LightEnergy = 0f;
                 if (lamp.Visible) lamp.Visible = false;
+                if (_near[i].Visible) _near[i].Visible = false;
             }
             if (s.SourceId.Length == 0 || !isSpot)
             {
@@ -283,6 +301,18 @@ public sealed partial class PropLightPool : Node3D
             lamp.LightColor = LampColour(s.Colour, s.FireMix);
             lamp.LightEnergy = energy;
             if (lamp.Visible != lit) lamp.Visible = lit;
+            // The reach comes from the lamp's own brightness: a flicker or a fade must not make the patch breathe.
+            var near = _near[i];
+            double reach = State.LightOf(s.SourceId) is { } own ? PropLights.NearRangeM(own.Intensity, s.RangeM, own.GlowM) : 0;
+            bool takes = lit && reach > 0;
+            if (takes)
+            {
+                near.Position = pos;
+                near.OmniRange = (float)reach;
+                near.LightColor = lamp.LightColor;
+                near.LightEnergy = energy * (float)PropLights.NearShare;
+            }
+            if (near.Visible != takes) near.Visible = takes;
         }
         TickPools();
         foreach (var h in halos)

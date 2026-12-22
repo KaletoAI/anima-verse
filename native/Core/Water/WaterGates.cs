@@ -37,6 +37,8 @@ public static class WaterGates
     public const double GhostFromM = WaterShade.EdgeFadeM;
     /// <summary><c>WATER_GHOST_OPACITY</c> (submergedGhost.ts): the ghost's own opacity.</summary>
     public const double GhostOpacity = 0.4;
+    /// <summary>How far over the waterline the surface hiding a ghost may lie and still be the water (its waves).</summary>
+    public const double GhostFrontM = 0.15;
     /// <summary><c>propWaterWord</c>'s swimmer sinks inside a prop water region (move, idle).</summary>
     public static readonly GroundSink PropWaterSink = new(0.35, 1.3);
 

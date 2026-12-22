@@ -167,7 +167,7 @@ public static class CheckRunner
             }
             if (only == "light")
             {
-                var alone = LightCheck.Run(host, dir) + "; " + LampCheck.Run(host);
+                var alone = LightCheck.Run(host, dir) + "; " + LampCheck.Run(host) + "; " + await GlowCheck.LightAsync(host);
                 GD.Print($"CHECK ok {alone}");
                 return 0;
             }
@@ -211,7 +211,7 @@ public static class CheckRunner
             }
             if (only == "water")
             {
-                var alone = WaterCheck.Run(host, dir);
+                var alone = WaterCheck.Run(host, dir) + "; " + await GlowCheck.GhostAsync(host);
                 GD.Print($"CHECK ok {alone}");
                 return 0;
             }
@@ -444,6 +444,7 @@ public static class CheckRunner
             var fidelity = await FidelityCheck.RunAsync(host, dir);
             var props = await PropsCheck.RunAsync(host, dir);
             var light = LightCheck.Run(host, dir) + "; " + LampCheck.Run(host);
+            light += "; " + await GlowCheck.LightAsync(host);
             light += "; " + SignCheck.Run(host, dir);
             light += "; " + await MotionCheck.RunAsync(host, dir);
             light += "; " + await BlockCheck.RunAsync(host, dir);
@@ -452,7 +453,7 @@ public static class CheckRunner
             var backdrop = BackdropCheck.Run(host);
             var terrainLine = await TerrainCheck.RunAsync(host, dir);
             var streamLine = await StreamCheck.RunAsync(host, dir);
-            var waterLine = WaterCheck.Run(host, dir);
+            var waterLine = WaterCheck.Run(host, dir) + "; " + await GlowCheck.GhostAsync(host);
             var veilLine = await VeilCheck.RunAsync(host, dir);
             var matrixLine = await MatrixCheck.RunAsync(host, dir);
             var shadowLine = await ShadowCheck.RunAsync(host, dir);

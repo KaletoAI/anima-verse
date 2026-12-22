@@ -137,6 +137,10 @@ public sealed class StageAmbience
         if (!ReferenceEquals(sky.SkyMaterial, want)) sky.SkyMaterial = want;
     }
 
+    /// <summary>The brightest a pixel counts for the bloom: a neon tube (1.8, with a little exposure on top) in full, a surface
+    /// burnt out by a lamp beside it no more than that.</summary>
+    public static double BloomCap(double threshold) => System.Math.Max(2, threshold + 1);
+
     /// <summary>
     /// Bloom and tone map (§ A17b rule 6). Without an atmosphere the Environment is put back exactly as <see cref="Build"/>
     /// made it (no glow, linear × 1).
@@ -163,6 +167,7 @@ public sealed class StageAmbience
         Env.GlowStrength = 1f;
         Env.GlowBloom = 0f;
         Env.GlowHdrThreshold = (float)atm.BloomThreshold;
+        Env.GlowHdrLuminanceCap = (float)BloomCap(atm.BloomThreshold);
         Env.GlowBlendMode = Environment.GlowBlendModeEnum.Screen;
         double s = atm.BloomSoftness;
         float[] levels = { 0f, (float)(0.5 * (1 - s)), 1f, (float)s, (float)s, (float)(s * s), 0f };

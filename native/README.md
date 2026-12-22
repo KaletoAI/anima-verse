@@ -442,7 +442,7 @@ Arguments after `--` (no .env; all optional):
 | `--check fidelity` | only the model-fidelity section (`fixtures/fidelity/`, `Check/FidelityCheck.cs`: neutralisation, clip, cutouts, depth cut, tier swap, re-datum, sweep), then exit 0/1 |
 | `--check props` | only the props section (`fixtures/props/`, `Check/PropsCheck.cs`: slots, mirrors, prop lights, doors, ambience), then exit 0/1 |
 | `--check terrain` | only the CDLOD terrain section (`Check/TerrainCheck.cs`), then exit 0/1 |
-| `--check water` | only the water section (`Check/WaterCheck.cs`, `fixtures/water/`: shaders, shore gradient and foam band, waterfalls, underwater ghost, prop water sheets), then exit 0/1 |
+| `--check water` | only the water section (`Check/WaterCheck.cs`, `fixtures/water/`: shaders, shore gradient and foam band, waterfalls, underwater ghost, prop water sheets; with a display also W5: the ghost through the water, not through a house in front of it), then exit 0/1 |
 | `--check scatter` | only the scatter section (`Check/ScatterCheck.cs` on the fixture world: the S3 reference vectors, the runtime layers, and the Task 26 worker build — a moved window returns before it is rebuilt, a stale build is thrown away, the way back equals the reference), then exit 0/1 |
 | `--check veil` | only the exploration veil (`Check/VeilCheck.cs`, `fixtures/explored.json`: shaders, cells texture, soft edge, crossfade, strength, colour), then exit 0/1 |
 | `--check stream` | only the terrain streaming section (`Check/StreamCheck.cs`: a fake server answering height, statistics and mask batches for a ten-tile strip — batches, LRU, windows, `height_sig`/`terrain_sig` reloads, re-datum, re-index), then exit 0/1 |
@@ -458,7 +458,7 @@ Arguments after `--` (no .env; all optional):
 | `--check motion` | only the moving scenery (`Check/MotionCheck.cs` on `fixtures/motion`, written by `scripts/make_motion_fixtures.py`): a fan, a string of lanterns, a traffic light and a plume (`Check/SmallMotionCheck.cs`: the turning part, the lean in the wind, the lamp in turn, the rain); the pictures change on time and take the light with them, the ticker's run, the hologram's turn, `no-motion`, a cut copy. With a display (or `xvfb-run`) it also reads the drawn pixels; `ANIMA_MOTION_SHOTS=DIR` keeps the pictures. Railways (`Check/ViaductCheck.cs`): pillars and deck, a train on the beat, its one light, trembling lamps, its sound, the hole in the deck for the overview. Air (`Check/FlightCheck.cs`): drones keep their path and turn at its ends, a searchlight is one source of the light budget and lands where it points, the blimp fades in, the hum, moving scenery off = nobody there; with a display the lit ground and the far traffic of a skyline |
 | `--check signs` | only the neon signs (`Check/SignCheck.cs` on `fixtures/signs`, a "HOTEL" written by the server's sign builder: size, both tiers, the dark letter, the tubes following the light's flicker, the stutter of a broken letter, a cut copy, `no-signs`), then exit 0/1 |
 | `--check blocks` | only the backdrop buildings (`Check/BlockCheck.cs` on `fixtures/blocks`, written by `tools/blocks_fixture.py`: they block, the tiers full / low / far, the far picture's box and window cells, shared meshes and materials, lit windows, shadows, `no-facade-props`, the bench quarter), then exit 0/1 |
-| `--check light` | only the light section (`Check/LightCheck.cs`: the game-hour stage at 6/7/9/12/18/22 h, hemisphere, shadow fit, material policy, MSAA option), then exit 0/1 |
+| `--check light` | only the light section (`Check/LightCheck.cs`: the game-hour stage at 6/7/9/12/18/22 h, hemisphere, shadow fit, material policy, MSAA option; with a display also L10/L11 of `Check/GlowCheck.cs`: the burnt-out patch of a lamp at a bright wall under bloom, a screen beside its own light), then exit 0/1 |
 | `--check placement` | only the room placement section (`Check/PlacementCheck.cs` on `fixtures/placement`: seats, sit/lie surfaces, server points at the room floor, corridor stand, huddle on the tile ground, storey switch, closed interior, the fallback pool), then exit 0/1 |
 | `--check walk` | only the NPC walk section (`Check/WalkCheck.cs` on `fixtures/walk`: neighbour facing, treading water with the root eased to the mirror and the ghost, a door route, a 10 m run, a stair ride, swimming), then exit 0/1 |
 | `--check bridges` | only the bridge-clip section (`Check/BridgeCheck.cs` on `fixtures/bridges`: get-up-chair / get-up-bed re-locked, pinned, lifted and turned per rig, planted feet measured on the rendered bones, the hand-over and the kept spot, a ramping start-walk, the deadline), then exit 0/1 |
@@ -921,7 +921,9 @@ follow the game-hour sky (`StageAmbience`).
   (Godot 4.7.2: `COMPARE_OP_LESS` on the reverse-Z buffer = three's `GreaterDepth`), unshaded, water tint × own
   texture at 0.4, no depth write, cut at the waterline. Figures every frame (`FigureManager.WaterLevelAt` =
   `groundWaterLevel(typeAt(x, z).water_level, groundScope)`), scene placements at mount / re-lift / tier swap and world
-  props at placement (`waterGhostAt`: level AND outline). `--no-water` turns every ghost off.
+  props at placement (`waterGhostAt`: level AND outline). The ghost reads the opaque depth and is painted only where what hides
+  it lies at the waterline (+ 0.15 m) or below: a house in front of the canal hides it. The software renderer has no 2x MSAA and
+  hands back an empty depth with it, so no ghost is drawn there; `--msaa=4` or `--msaa=0` shows it. `--no-water` turns every ghost off.
 - **Prop water** (scene v18 `water.regions[]`, `World/PropWaterSheets.cs`, `Core/Water/PropWater.cs`): one flat
   transparent sheet per region at `y + lift` in the placement's parent (world props: world frame, the ground under the
   anchor), the still surface water look, cached per tint|opacity, moved with every re-lift. `waterRegionAt` and the
@@ -1123,7 +1125,10 @@ mesh is in the transparent pass only while a fade runs. The cutouts of a buildin
   attenuation 2 = three's decay 2 with the range window), re-picked at 5 Hz from every source (`pickLights`: night
   gate, shown room, range + 30 m, nearest, sticky slots), 0.4 s fades, candle/fire flicker, additive billboard halos
   of 2·glow_m — ONE lamp per prop at the mean of its light points, one halo per point (scene v23), each flame on its
-  own flicker phase; energy = intensity / π (the stage's mapping, Task 21). The night factor comes from the world map's
+  own flicker phase; energy = intensity / π (the stage's mapping, Task 21). An omni lamp with a `glow_m` has a **near-field
+  twin** (`PropLights.NearRangeM`): a negative omni at the same place with 93 % of its energy and the reach √(I/3) m (≤ 1.5 m,
+  ≤ half the range). 1/d² burnt a disc of 0.4 m radius into a bright wall 12 cm behind a table lamp; now it is 0.09 m, and from
+  the reach on nothing changes. Lights with `glow_m` 0 (neon signs, screens) and spots have no twin. The night factor comes from the world map's
   `game_time.hour_fraction` (every 60 s), like the browser's.
 - **Room ambience** (`World/StageAmbience.cs`, `Core/Scene/Ambience.cs`): the room under the camera target in the open
   location (smallest room rectangle, else the storey corridor) eases daylight/tint with τ 0.5 onto sun, fill, ambient
@@ -1151,7 +1156,8 @@ the fog pass and the Environment keep their code and values byte for byte.
   camera → target is taken off the view depth); ground fog only in the screen pass, so it forces that pass. Inside a
   room of the open location that is not its ground the band and colour are today's again.
 - **Bloom / tone map:** Godot's glow (intensity, HDR threshold, softness → level weights, Screen blend) and its
-  Filmic / ACES / AgX tone mapper with the block's exposure.
+  Filmic / ACES / AgX tone mapper with the block's exposure. A pixel counts for the glow with at most max(2, threshold + 1)
+  (`StageAmbience.BloomCap`): neon (emission 1.8) in full, a surface burnt out by a lamp no more than that.
 - Checks: `tests/AtmosphereTests.cs` (visible hour, cap, fixed hour = same frame at 12 and 23 h, a default-valued
   block = today's frame, fog band, arcs, payload parsing) and `--check fog` F5 (the variants compile on the dummy
   renderer, swap in and back out).

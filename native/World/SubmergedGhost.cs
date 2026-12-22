@@ -12,7 +12,8 @@ namespace AnimaNative.World;
 /// stands under a mirror loses the depth test there and is cut off clean; the ghost draws the object once more with the
 /// depth test INVERTED — only where the normal pass lost — tinted with the water, at 0.4 opacity, writing no depth, and
 /// discarding everything above the waterline (an object also loses the test against itself: an arm in front of the
-/// torso must not paint a blue patch on the dry half).
+/// torso must not paint a blue patch on the dry half). The hidden point must be hidden BY THE WATER: where the nearest
+/// surface stands above the waterline — a house in front of the canal, a hill — the ghost is discarded too.
 ///
 /// Godot 4.7: <c>render_mode depth_test_inverted</c> compiles to <c>COMPARE_OP_LESS</c> on the reverse-Z buffer
 /// (scene_shader_forward_clustered.cpp), i.e. "strictly farther than what is stored" — three's <c>GreaterDepth</c> on its
@@ -167,6 +168,7 @@ public sealed class SubmergedGhost
             BaseMaterial3D.CullModeEnum.Front => "cull_front",
             _ => "cull_back",
         };
+        string front = WaterGates.GhostFrontM.ToString("0.0#", CultureInfo.InvariantCulture);
         string op = WaterGates.GhostOpacity.ToString("0.0", CultureInfo.InvariantCulture);
         return $@"shader_type spatial;
 // submergedGhost.ts: MeshBasicMaterial(map, water tint, opacity {op}, GreaterDepth, no depth write) + the waterline cut.
@@ -177,6 +179,7 @@ uniform float ghost_has_map = 0.0;
 uniform vec3 ghost_tint = vec3(0.24705882, 0.49803922, 0.72156863);
 uniform float ghost_cut_y = 0.0;
 uniform float ghost_alpha_test = 0.0;
+uniform sampler2D ghost_depth : hint_depth_texture, filter_nearest, repeat_disable;
 varying float v_ghost_y;
 
 void vertex() {{
@@ -185,6 +188,12 @@ void vertex() {{
 
 void fragment() {{
 	if (v_ghost_y > ghost_cut_y) discard;
+	// Only the water itself lets the ghost through: whatever hides this point must lie at the waterline or below.
+	// Depth 0 = no depth to be had (a renderer without 2x MSAA resolves to nothing): no ghost then, rather than one through houses.
+	float hides = texture(ghost_depth, SCREEN_UV).r;
+	if (hides <= 0.0) discard;
+	vec4 front = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, hides, 1.0);
+	if ((INV_VIEW_MATRIX * vec4(front.xyz / front.w, 1.0)).y > ghost_cut_y + {front}) discard;
 	vec4 m = ghost_has_map > 0.5 ? texture(ghost_map, UV) : vec4(1.0);
 	float a = {op} * m.a;
 	if (a < ghost_alpha_test) discard;

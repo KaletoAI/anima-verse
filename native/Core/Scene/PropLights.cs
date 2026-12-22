@@ -35,6 +35,33 @@ public static class PropLights
     public const int PoolSize = 6;
     /// <summary>Paket 3: the most slots a light budget can ask for (§ A17b <c>light_budget</c> 6…32).</summary>
     public const int MaxSlots = 32;
+    /// <summary>The share of a lamp's light its near-field twin takes back right at the lamp. More than this (0.97) leaves a
+    /// bright ring on the wall at the twin's edge.</summary>
+    public const double NearShare = 0.93;
+    /// <summary>
+    /// The reach of a lamp's NEAR-FIELD TWIN, metres: a negative omni at the same place with <see cref="NearShare"/> of the
+    /// lamp's energy. 1/d² puts many times white on whatever stands a hand's breadth from a lamp — its own housing, the wall
+    /// behind it — and the bloom made a ball of over a metre of it. With the twin the light at distance d is
+    /// <c>I/d² · (W(d/range) − share · W(d/near))</c>, <c>W(x) = (1 − x⁴)₊²</c>: unchanged from <c>near</c> on, at most about
+    /// <c>1.09 · I/near²</c> between a third of <c>near</c> and <c>near</c>. The reach grows with √I, so that ceiling is the
+    /// same for every lamp (I/near² = 3), up to 1.5 m and half the lamp's own range. Only a lamp with a <c>glow_m</c> has a
+    /// twin: its glow says how large the bright patch is. A neon sign or a screen (glow_m 0) keeps its light on the wall.
+    /// </summary>
+    public static double NearRangeM(double intensity, double rangeM, double glowM)
+    {
+        if (!(glowM > 0)) return 0;
+        double near = Math.Min(1.5, Math.Sqrt(Math.Max(0, intensity) / 3));
+        return rangeM > 0 ? Math.Min(near, rangeM / 2) : near;
+    }
+
+    /// <summary>The light on a surface facing the lamp at distance <paramref name="d"/>, twin included (three units).</summary>
+    public static double IlluminanceAt(double intensity, double rangeM, double glowM, double d)
+    {
+        static double Window(double x) => Math.Pow(Math.Max(0, 1 - Math.Pow(x, 4)), 2);
+        double near = NearRangeM(intensity, rangeM, glowM);
+        double w = (rangeM > 0 ? Window(d / rangeM) : 1) - (near > 0 ? NearShare * Window(d / near) : 0);
+        return Math.Max(0, intensity) * w / (d * d);
+    }
     /// <summary>Paket 3 D6: a source outside the view cone (and farther than its range) counts this much.</summary>
     public const double OffViewWeight = 0.35;
     /// <summary>Paket 3 D6: the view cone's margin over half the field of view, degrees.</summary>

@@ -88,7 +88,7 @@ public sealed class MotionProps
         return prop;
     }
 
-    private static ShaderMaterial ScreenMaterial(StandardMaterial3D std, int frames)
+    internal static ShaderMaterial ScreenMaterial(StandardMaterial3D std, int frames)
     {
         var m = new ShaderMaterial { Shader = _screenShader ??= new Shader { Code = ScreenCode } };
         m.SetShaderParameter("mp_frames", std.EmissionTexture);
@@ -204,7 +204,8 @@ public sealed class MotionProps
     /// <summary>The surface colours and roughness are motion_mesh._emissive's; the light of the picture is emission.</summary>
     public const string ScreenCode = """
 shader_type spatial;
-render_mode cull_back;
+// Unshaded: the picture shines by itself, and the screen's own light stands a few centimetres in front of it.
+render_mode cull_back, unshaded;
 
 uniform sampler2D mp_frames : source_color, filter_linear_mipmap, repeat_enable;
 uniform float mp_count = 1.0;
@@ -249,10 +250,7 @@ void fragment() {
 	} else {
 		c = mp_picture(uv, dx, dy);
 	}
-	ALBEDO = vec3(0.02);
-	METALLIC = 0.0;
-	ROUGHNESS = 0.4;
-	EMISSION = c * mp_energy * mp_gain;
+	ALBEDO = c * mp_energy * mp_gain;
 }
 """;
 
