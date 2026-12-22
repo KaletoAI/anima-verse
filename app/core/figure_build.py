@@ -2936,6 +2936,8 @@ def _plain_jobs(character_name: str, bsig: str) -> Dict[str, Any]:
 #    (none recorded, or the last one failed), or the face values saved since differ from the ones it ran with
 #    (Task UI2: the record's ``settings`` fingerprint): ``model3d.trigger_face_retexture`` with the remembered
 #    settings.
+# 3b. else ``rig`` — the character's own rigger was changed since and the stored base model stands on another one
+#    (``model3d.rigger_state`` ``due``): ``model3d.trigger_rerig``, routed, so the pick runs first.
 # 4. else ``mesh_repair`` — the stored base model's mesh repair is older than its saved settings or the repair
 #    version (``model3d.mesh_repair_state`` ``due``, Ruling A34): ``base_mesh_repair.start_repair`` — local, no hub
 #    job; it rebuilds the extension rig on the repaired mesh, so it includes kinds 5 and 6.
@@ -2988,6 +2990,7 @@ def _run_full_body_reference(character_name: str) -> str:
     except Exception as e:  # noqa: BLE001 — the run's outcome, shown in the tab
         logger.warning("Run all: full-body reference of %s failed: %s", character_name, e)
         return f"Full-body reference failed: {str(e) or type(e).__name__}"
+RUN_ALL_RIG = "rig"
 RUN_ALL_EXTENSION = "extension_rig"
 RUN_ALL_REPAIR = "mesh_repair"
 RUN_ALL_TIP = "tip_smoothing"
@@ -3110,6 +3113,12 @@ def base_run_all(character_name: str, *, profile: Optional[Dict[str, Any]] = Non
             return {**out, "kind": RUN_ALL_FACE, "hub_jobs": len(stages), "face_due": face_due,
                     "note": what + " + ".join(stages),
                     "steps": [{"name": stage, "jobs": 1} for stage in stages]}
+        base_path = model3d.find_model3d(character_name, bsig) if bsig else None
+        rigger = model3d.rigger_state(character_name, base_path)
+        if rigger["due"]:
+            return {**out, "kind": RUN_ALL_RIG, "hub_jobs": 1,
+                    "note": f"rigger changed to {rigger['pick']}, the base model was rigged by {rigger['current']}: rig",
+                    "steps": [{"name": "rig", "jobs": 1}]}
         # The extension rebuild of a base with a switched-on tip group smooths its tips again (Ruling A43).
         tip = [{"name": TIP_STEP, "jobs": 0}] if _has_tip_smoothing(character_name, bsig) else []
         if _mesh_repair_due(character_name, bsig):
@@ -3168,6 +3177,11 @@ def start_base_run_all(character_name: str) -> Dict[str, Any]:
         return {"status": "started", "kind": kind}
     if kind == RUN_ALL_FACE:
         result = model3d.trigger_face_retexture(character_name, bsig)
+        if result.get("status") == "already_running":
+            return {"status": "busy", "reason": RUN_ALL_BUSY}
+        return {"status": "started", "kind": kind}
+    if kind == RUN_ALL_RIG:
+        result = model3d.trigger_rerig(character_name, bsig)
         if result.get("status") == "already_running":
             return {"status": "busy", "reason": RUN_ALL_BUSY}
         return {"status": "started", "kind": kind}

@@ -17,6 +17,7 @@ from app.imagegen.base import BackendBusyError, ImageBackend, BackendNotApplicab
 class LocalQuadrupedRigBackend(ImageBackend):
     REQUIRES_URL = False
     MEDIA_TYPE = 'mesh'
+    ALLOWED_OCCASIONS = ("rig_creature",)
 
     def __init__(self, name, api_url, cost, env_prefix):
         super().__init__(name, api_url, cost, 'local_quadruped_rig', env_prefix)

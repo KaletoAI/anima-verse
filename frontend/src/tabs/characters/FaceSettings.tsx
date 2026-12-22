@@ -7,6 +7,9 @@
  *   once (POST /characters/{n}/model3d/options {face_cleanup | face_before_rig}). Switching the cleanup on while
  *   the stored mesh is not cleaned, or "Improve face" on while the stored model has no face retexture, makes that
  *   step due: the Base body tab's "Run all" picks it up (`figure_build.base_run_all`).
+ * - "Rigger" — which backend rigs this character's mesh first; saved at once (PUT …/outfit-imagegen {rig_workflow},
+ *   position 0 of the humanoid rig chain, the chain follows when it does not fit). Auto = the chain alone. Another
+ *   rigger than the stored model's makes the rig due (`rigger.due`).
  * - "Face texture source" (A163) — Face view (default: the bald close-up rendered from the profile picture) or
  *   Front (the T-pose front view); saved at once (POST …/model3d/options {face_source}); base and outfit bodies
  *   follow it. Under it the face view's state: current, or why the next run renders it first (+1 image job), and
@@ -22,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiPost } from '../../lib/api'
+import { apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import type { Model3DStatus } from './FieldModel3D'
 import { faceReferenceNotice } from './ModelFaceActions'
@@ -70,6 +73,23 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
     await onReload()
   }, [enc, onReload, t, toast])
 
+  const setRigger = useCallback(async (name: string) => {
+    try {
+      await apiPut(`/characters/${enc}/outfit-imagegen`, { rig_workflow: name })
+      toast(t('Saved'))
+    } catch (e) {
+      toast(t('Error') + ': ' + (e as Error).message, 'error')
+    }
+    await onReload()
+  }, [enc, onReload, t, toast])
+  const rigger = st.rigger
+  const riggers = rigger?.options || []
+  const riggerKnown = !rigger?.pick || riggers.some((b) => b.name === rigger.pick)
+  const riggerNote = !rigger ? ''
+    : rigger.refused ? t('{name} did not fit this body, {used} was used').replace('{name}', rigger.pick).replace('{used}', rigger.current)
+      : rigger.due ? t('The stored model was rigged by {name} — rig again to change it').replace('{name}', rigger.current)
+        : rigger.current ? t('Stored model rigged by {name}').replace('{name}', rigger.current) : ''
+
   const invalid = faceSettingsInvalid(photo, controls)
   const changed = faceSettingsChanged(saved, { photo, controls })
   const save = useCallback(async () => {
@@ -108,6 +128,23 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
   return (
     <div className="ga-face-settings" role="group" aria-label={t('Face settings')}
       style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {humanoid && rigger ? (
+        <div className="ga-face-actions-row" style={{ alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <Field label={t('Rigger')} compact
+            tip={t('Which rigger gets this character\'s mesh first. When it does not fit the body, the routing chain continues with the next one. Auto uses the chain alone.')}>
+            <select className="ga-input" style={{ width: 260 }} value={rigger.pick} disabled={pending}
+              onChange={(e) => { void setRigger(e.target.value) }}>
+              <option value="">{t('Auto (routing)')}{rigger.chain.length ? `: ${rigger.chain.join(' → ')}` : ''}</option>
+              {riggers.map((b) => <option key={b.name} value={b.name}>{b.name}{b.model ? ` · ${b.model}` : ''}</option>)}
+              {riggerKnown ? null : <option value={rigger.pick}>{rigger.pick} {t('(missing)')}</option>}
+            </select>
+          </Field>
+          {riggerNote ? (
+            <span className="ga-hint" role="status" title={rigger.refused || undefined}
+              style={rigger.refused || rigger.due ? { color: 'var(--ga-warn, #c77d0a)' } : undefined}>{riggerNote}</span>
+          ) : null}
+        </div>
+      ) : null}
       <div className="ga-face-actions-row" style={{ alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
         <Field label={t('Face texture source')} compact
           tip={t('What the face retexture projects onto the model — for the base body and every outfit body. Face view: a bald close-up rendered from the profile picture; a run renders it first when it is missing or the profile picture changed (+1 image job). Front: the pose render of the body.')}>

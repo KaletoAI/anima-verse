@@ -10,11 +10,11 @@ import type { ExtensionTipOverride, ExtensionTipPanelInfo } from './useBaseBody'
 import type { CpuProgress } from '../../lib/cpuProgress'
 
 /** What "Run all" runs now (`figure_build.base_run_all`): the plain body's refresh, the face cleanup of the
- *  stored base mesh, its missing or outdated face retexture, the base mesh repair after a saved repair setting or a
+ *  stored base mesh, its missing or outdated face retexture, the rig after another rigger was picked, the base mesh repair after a saved repair setting or a
  *  new repair version (Ruling A34), the extension rebuild of a base whose tip smoothing is not recorded yet (Ruling
  *  A43), the extension rebuild after saved tip settings (Task UI2), the collision capsules after saved channel settings
  *  (cross-person collision Task 15) — "" when every step is current. */
-export type RunAllKind = '' | 'plain_body' | 'face_cleanup' | 'face_retexture' | 'mesh_repair' | 'tip_smoothing'
+export type RunAllKind = '' | 'plain_body' | 'face_cleanup' | 'face_retexture' | 'rig' | 'mesh_repair' | 'tip_smoothing'
   | 'extension_rig' | 'collision'
 
 /** `plain_body.run_all` of GET …/figure?plain=1. */
@@ -74,6 +74,7 @@ export function runAllWhat(kind: RunAllKind, t: Tr = EN, faceDue: BaseRunAll['fa
     case 'face_retexture': return faceDue === 'changed'
       ? t('Face values changed — not applied yet: redoes the face retexture with the saved values')
       : t('Adds the missing face retexture to the base model')
+    case 'rig': return t('Another rigger is set: rigs the stored base mesh again')
     case 'mesh_repair': return t('The base mesh is not repaired with the saved settings: repairs it, then rebuilds the extension bones (local)')
     case 'tip_smoothing': return t('Tip smoothing not applied to this model yet: rebuilds the extension bones (local, no hub job)')
     case 'extension_rig': return t('Tip settings saved, not built yet: rebuilds the extension bones of the base model')

@@ -30,6 +30,12 @@ Expected, by hand from the brief and the code it reuses:
 [4] Plain body current, cleanup not due, face retexture missing (``_face_retexture_pending`` True),
     ``mesh_hub_stages`` = [mesh, face, rig] → kind "face_retexture", steps [face 1, rig 1], hub_jobs 2; a stage
     list WITHOUT "face" (no face route known) still plans [face, rig] (2).
+[4b] ``model3d.rigger_state`` with the chain [Fit, Mia] and the riggers Fit, Mia and the creature-only Fox (not offered); the base model was rigged by Mia, its
+    unrigged mesh is retained. No pick → not due. Pick Fit → due, Run all plans kind "rig", steps [rig 1], hub_jobs 1,
+    and its start calls ``trigger_rerig(c, bsig)`` without a backend (routed: the pick is position 0,
+    ``chain_for`` = [(Fit, character, 0), (Fit, rule, 1), (Mia, rule, 2)]). Pick Fit refused by this mesh
+    (``passed_over``) → not due, the reason is named. Pick Mia → not due. A pick no rigger has → not due. No
+    retained mesh → not due.
 [5] Everything current → kind "", hub_jobs 0. A plan that raises → kind "", hub_jobs None, note
     "cost unknown — boom".
 [6] ``_face_retexture_pending`` on files in the tmp dir (since Task UI2 it answers WHY: "" current, "missing",
@@ -198,6 +204,50 @@ with Patch((model3d, "get_model3d_options", lambda c: dict(opts)),
     records["rec"] = None
     with Patch((model3d, "required_rig", lambda c, *a, **k: "generic")):
         check("[6] not humanoid", pend(), "")
+
+# [4b] the character's own rigger
+from types import SimpleNamespace  # noqa: E402
+from app.imagegen import routing, service as image_service  # noqa: E402
+rig_dir = _tmp / "rigger"
+(rig_dir / "unrigged").mkdir(parents=True)
+rig_model, rig_meta, ovr, rerigs = rig_dir / f"{BSIG}.glb", {"rig_backend": "Mia"}, {}, []
+rig_model.write_bytes(b"glb")
+(rig_dir / "unrigged" / f"{BSIG}.glb").write_bytes(b"src")
+import app.models.character as character_model  # noqa: E402
+with world(), Patch((character_model, "get_character_profile", lambda c: {"outfit_imagegen": dict(ovr)}),
+                    (routing, "_rules", lambda occasion: ["Fit", "Mia"]),
+                    (model3d, "required_rig", lambda c, *a, **k: "mixamo"),
+                    (model3d, "list_rig_backends", lambda: [{"name": n} for n in ("Fit", "Mia", "Fox")]),
+                    (image_service, "get_image_service", lambda: SimpleNamespace(pool=SimpleNamespace(backends=[
+                        SimpleNamespace(name=n, MEDIA_TYPE="mesh", category="mesh2rig", api_type="stub",
+                                        ALLOWED_OCCASIONS=allowed, instance_enabled=True, available=True)
+                        for n, allowed in (("Fit", ("rig_humanoid",)), ("Mia", ()), ("Fox", ("rig_creature",)))]))),
+                    (model3d, "_read_sidecar", lambda path: rig_meta),
+                    (model3d, "find_model3d", lambda c, s: rig_model),
+                    (model3d, "generation_running", lambda c: False),
+                    (model3d, "trigger_rerig", lambda c, s, **k: rerigs.append((c, s, k)) or {"status": "generating"}),
+                    (base_body, "base_signature", lambda c, profile=None: BSIG),
+                    (figure_build, "_read_profile", lambda c: PROFILE)):
+    due = lambda: model3d.rigger_state(C, rig_model)["due"]  # noqa: E731
+    check("[4b] no pick", [due(), model3d.rigger_state(C, rig_model)["chain"]], [False, ["Fit", "Mia"]])
+    check("[4b] a creature-only rigger is not offered",
+          [b["name"] for b in model3d.rigger_state(C, rig_model)["options"]], ["Fit", "Mia"])
+    ovr["rig_workflow"] = "Fit"
+    check("[4b] another rigger picked", due(), True)
+    check("[4b] the pick is position 0", routing.chain_for("rig_humanoid", C),
+          [("Fit", "character", 0), ("Fit", "rule", 1), ("Mia", "rule", 2)])
+    check("[4b] Run all plans the rig", brief(plan()), ["rig", [("rig", 1)], 1])
+    check("[4b] Run all starts it", figure_build.start_base_run_all(C), {"status": "started", "kind": "rig"})
+    check("[4b] routed, no explicit backend", rerigs, [(C, BSIG, {})])
+    rig_meta["rig_route_meta"] = {"passed_over": {"Fit": "toes"}}
+    check("[4b] refused by this mesh", [due(), model3d.rigger_state(C, rig_model)["refused"]], [False, "toes"])
+    del rig_meta["rig_route_meta"]
+    for pick in ("Mia", "Gone"):
+        ovr["rig_workflow"] = pick
+        check(f"[4b] pick {pick}", due(), False)
+    ovr["rig_workflow"] = "Fit"
+    (rig_dir / "unrigged" / f"{BSIG}.glb").unlink()
+    check("[4b] no retained mesh", due(), False)
 
 # [7]
 calls = []

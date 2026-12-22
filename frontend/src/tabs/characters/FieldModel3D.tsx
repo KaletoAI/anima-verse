@@ -214,6 +214,8 @@ export interface Model3DStatus {
   /** Switches the served outfit model takes from its base model (locked here). */
   extension_inherited?: Record<string, { enabled: boolean; reason: string }>
   rig_backends?: MeshBackend[]
+  /** The character's own rigger and what it means for the stored model (`model3d.rigger_state`). */
+  rigger?: { pick: string; options: MeshBackend[]; chain: string[]; current: string; refused: string; due: boolean }
   upscale_backends?: MeshBackend[]
   upscale_runnable?: boolean
   face_retexture_backends?: MeshBackend[]

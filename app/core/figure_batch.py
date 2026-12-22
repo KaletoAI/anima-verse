@@ -152,7 +152,8 @@ def _run_all_extra(name: str) -> Tuple[str, Optional[int]]:
     from app.core import figure_build
     plan = figure_build.base_run_all(name)
     kind = "" if plan.get("optional") else str(plan.get("kind") or "")
-    if kind in (figure_build.RUN_ALL_CLEANUP, figure_build.RUN_ALL_FACE, figure_build.RUN_ALL_EXTENSION):
+    if kind in (figure_build.RUN_ALL_CLEANUP, figure_build.RUN_ALL_FACE, figure_build.RUN_ALL_RIG,
+                figure_build.RUN_ALL_EXTENSION):
         return kind, plan.get("hub_jobs")
     return kind, 0
 

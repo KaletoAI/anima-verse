@@ -1116,6 +1116,41 @@ def list_rig_backends() -> List[Dict[str, Any]]:
             and b.instance_enabled]
 
 
+def rigger_state(character_name: str, path: Optional[Path]) -> Dict[str, Any]:
+    """The character's own rigger (``outfit_imagegen.rig_workflow``, position 0 of the ``rig_humanoid`` chain) and
+    what it means for the stored model ``path``: ``{pick, options, chain, current, refused, due}`` — ``options`` the
+    enabled riggers this chain may run, ``chain`` the world's
+    entries that run without a pick (and after it), ``current`` the backend that rigged the model, ``refused`` why
+    the picked one did not deliver for it ("" = it was not tried or did), ``due`` True when a re-rig would use the
+    pick: it is an enabled rigger, the model stands on another one, its unrigged mesh is retained and the pick has
+    not refused this very mesh."""
+    import fnmatch
+    from app.imagegen.occasions import backend_fits
+    from app.imagegen.routing import chain_for, character_spec, describe_backend
+    from app.imagegen.service import get_image_service
+    pick = character_spec("rig_humanoid", character_name)
+    fitting = {b.name for b in get_image_service().pool.backends if backend_fits("rig_humanoid", describe_backend(b))}
+    options = [b for b in list_rig_backends() if b["name"] in fitting]
+    out = {"pick": pick, "options": options, "chain": [spec for spec, _source, _pos in chain_for("rig_humanoid")],
+           "current": "", "refused": "", "due": False}
+    if path is None or required_rig(character_name) != "mixamo":
+        return out
+    meta = _read_sidecar(path)
+    out["current"] = str(meta.get("rig_backend") or "")
+    if not pick:
+        return out
+
+    def picked(name: str) -> bool:
+        return fnmatch.fnmatch(name.lower(), pick.lower())
+
+    passed_over = (meta.get("rig_route_meta") or {}).get("passed_over") or {}
+    out["refused"] = next((str(why) for name, why in passed_over.items() if picked(str(name))), "")
+    out["due"] = (bool(out["current"]) and not picked(out["current"]) and not out["refused"]
+                  and any(picked(b["name"]) for b in options)
+                  and (path.parent / "unrigged" / f"{path.stem}.glb").is_file())
+    return out
+
+
 def list_shrink_backends() -> Dict[str, Any]:
     """Available mesh→mesh backends (``category`` mesh2mesh) for the "Create
     low variant" dialog: ``{"backends": [...]}`` in the same entry shape as
@@ -1489,6 +1524,7 @@ def get_model3d_info(character_name: str, *, preview_states=None) -> Dict[str, A
                 face_path = base_path
                 out["model"]["face_signature"] = base_path.stem
         out["model"].update(face_info(character_name, face_path))
+    out["rigger"] = rigger_state(character_name, face_path if path else None)
     with _lock:
         out["pending"] = character_name in _generating
         out["rerig_result"] = _rerig_results.get(character_name)

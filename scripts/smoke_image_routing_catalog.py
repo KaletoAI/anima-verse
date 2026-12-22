@@ -70,8 +70,9 @@ A5. character_scoped exactly: photo, instagram, profile, expression, tpose, tpos
     mesh match; both read outfit_imagegen.mesh_workflow), plus hair_mesh
     (reads outfit_imagegen.hair_mesh_workflow, HairDeck plan; every model
     override sits on the Image tab), plus hair_strands (reads
-    outfit_imagegen.hair_strands_workflow). Objects, buildings
-    and both rigs stay world-only (rig: user decision, no per-character rig).
+    outfit_imagegen.hair_strands_workflow), plus rig_humanoid (reads outfit_imagegen.rig_workflow, user decision
+    2026-12-22: body template or hub rigger per character; it replaces the earlier "no per-character rig").
+    Objects, buildings and the creature rig stay world-only.
 A7. needs_ref_slot only on timevariant (§ 1 "only backends with >= 1 ref slot"),
     garment_view (an edit of the stored base view, R4), footwear_empty
     (an edit of the inventory item image) and the full-body references
@@ -256,11 +257,11 @@ def part_a():
           ["photo", "instagram", "profile", "expression", "tpose", "tpose_view",
            "garment_view", "garment_worn", "base_front", "base_reference", "base_view", "outfit_front",
            "outfit_back_draft", "outfit_side_draft", "regenerate", "mesh_humanoid",
-           "mesh_creature", "hair_mesh", "hair_strands"])
+           "mesh_creature", "rig_humanoid", "hair_mesh", "hair_strands"])
     check("A5 mesh spec field",
           {i: occ.get_occasion(i)["char_spec_field"]
-           for i in ("mesh_humanoid", "mesh_creature", "hair_mesh", "hair_strands")},
-          {"mesh_humanoid": "mesh_workflow", "mesh_creature": "mesh_workflow",
+           for i in ("mesh_humanoid", "mesh_creature", "rig_humanoid", "hair_mesh", "hair_strands")},
+          {"mesh_humanoid": "mesh_workflow", "mesh_creature": "mesh_workflow", "rig_humanoid": "rig_workflow",
            "hair_mesh": "hair_mesh_workflow", "hair_strands": "hair_strands_workflow"})
 
     check("A7 needs_ref_slot",
