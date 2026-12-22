@@ -687,7 +687,7 @@ def get_world_props_route() -> Dict[str, Any]:
     facts: Dict[str, Dict[str, Any]] = {}
     rows = world_props.list_world_props()
     payload = {r["id"]: r for r in world_props.payload_rows()}
-    from app.core import building_props
+    from app.core import building_props, motion_props
     for row in rows:
         pid = row["prop_id"]
         if pid not in facts:
@@ -708,6 +708,7 @@ def get_world_props_route() -> Dict[str, Any]:
                 "stores": stores,
                 "blocks": bool(meta.get(prop_store.BLOCKS_KEY)) if meta else False,
                 "shelter": bool(meta.get(prop_store.SHELTER_KEY)) if meta else False,
+                "motion": motion_props.moves(pid),
                 "building": {"kind": built["spec"]["kind"], "state": built["state"],
                              "text": building_props.describe(pid),
                              "outline": building_props.outline_of(built["spec"])} if built else None,
@@ -724,6 +725,7 @@ def get_world_props_route() -> Dict[str, Any]:
             row["id"], None, facts[pid]["variants"])
         row["prop_blocks"] = facts[pid]["blocks"]
         row["prop_shelter"] = facts[pid]["shelter"]
+        row["prop_motion_text"] = facts[pid]["motion"]
         row["missing"] = not facts[pid]["name"]
     blocker_boxes = [dict(b) for b in walk_blockers.snapshot()["boxes"]
                      if b.get("src") == "prop"]

@@ -90,3 +90,58 @@ def hologram_state(m: Dict[str, Any], t: float) -> Dict[str, float]:
     return {"yaw_deg": 360 * turn if m["mode"] == "turn" else 0.0,
             "lift_m": float(m.get("amplitude_m") or 0) * math.sin(2 * math.pi * turn) if m["mode"] == "bob" else 0.0,
             "gain": gain}
+
+
+# ── Small motions (stage 3) ─────────────────────────────────────────────
+
+#: Share of the sway left in still air, and the lean in full wind (× amplitude).
+SWAY_CALM, SWAY_LEAN = 0.2, 0.5
+#: The second, slower swing: its share and its period (× the first).
+SWAY_SECOND, SWAY_SECOND_PERIOD = 0.3, 1.7
+#: Steam: how fast it climbs, puffs and densest alpha per amount, what full rain adds.
+STEAM_RISE_MPS, STEAM_RAIN = 0.7, 0.6
+STEAM_PUFFS = {"light": 6, "medium": 10, "heavy": 16}
+STEAM_ALPHA = {"light": 0.10, "medium": 0.16, "heavy": 0.24}
+
+
+def spin_deg(m: Dict[str, Any], t: float) -> float:
+    """The angle of a fan, 0…360; neighbours stand apart by their seed."""
+    turn = t * float(m["rpm"]) / 60
+    turn = (turn - math.floor(turn) + hash01(int(m["seed"]), 0)) % 1.0
+    return 360 * (1 - turn if m.get("reverse") else turn)
+
+
+def sway_deg(m: Dict[str, Any], t: float, wind: float, along: float) -> float:
+    """The swing at wind strength 0…1; ``along`` −1…1 = how much of the wind
+    blows toward the side the free end moves to at a positive angle."""
+    seed, period = int(m["seed"]), float(m["period_s"])
+    a, b = t / period, t / (period * SWAY_SECOND_PERIOD)
+    osc = ((1 - SWAY_SECOND) * math.sin(2 * math.pi * (a - math.floor(a) + hash01(seed, 0)))
+           + SWAY_SECOND * math.sin(2 * math.pi * (b - math.floor(b) + hash01(seed, 1))))
+    return float(m["amplitude_deg"]) * ((SWAY_CALM + (1 - SWAY_CALM) * wind) * osc + SWAY_LEAN * wind * along)
+
+
+def blink_state(m: Dict[str, Any], t: float) -> Dict[str, Any]:
+    """``{on, part}``: whether the lamp burns; of a sequence the burning part."""
+    if m["pattern"] == "sequence":
+        seconds = [float(s) for s in m["seconds"]]
+        at = t - math.floor(t / sum(seconds)) * sum(seconds)
+        for i, s in enumerate(seconds):
+            if at < s:
+                return {"on": True, "part": i}
+            at -= s
+        return {"on": True, "part": len(seconds) - 1}
+    u = t / float(m["period_s"]) + float(m.get("phase") or 0)
+    u -= math.floor(u)
+    share = float(m["on_share"])
+    on = u < share if m["pattern"] == "blink" else u < share / 3 or 2 * share / 3 <= u < share
+    return {"on": on, "part": -1}
+
+
+def steam_look(m: Dict[str, Any], t: float, rain: float) -> Dict[str, float]:
+    """``{puffs, age, alpha}``: puff i has lived the share frac(age + i / puffs)
+    of its way up; alpha is the densest one."""
+    life = float(m["height_m"]) / STEAM_RISE_MPS
+    age = t / life + hash01(int(m["seed"]), 0)
+    return {"puffs": STEAM_PUFFS[m["amount"]], "age": age - math.floor(age),
+            "alpha": STEAM_ALPHA[m["amount"]] * (1 + STEAM_RAIN * rain)}

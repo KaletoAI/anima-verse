@@ -954,6 +954,7 @@ SCHEMA_STATEMENTS = [
         blocks     INTEGER,
         shelter    INTEGER,
         building   TEXT,
+        motion     TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )""",
@@ -1581,6 +1582,8 @@ ALTER_MIGRATIONS = [
     # world_props: the signs and lit windows of a placed backdrop building
     # (Paket 5; JSON, NULL = every other prop).
     ("world_props", "building", "TEXT"),
+    # world_props: this placement's own small motion (Paket 6; JSON, NULL = the prop's).
+    ("world_props", "motion", "TEXT"),
 ]
 
 

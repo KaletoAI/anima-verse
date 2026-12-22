@@ -2324,6 +2324,13 @@ def _sanitize_props(raw: Any) -> List[Dict[str, Any]]:
                 entry["variant"] = max(0, int(var))
             except (TypeError, ValueError):
                 pass
+        # Its own small motion (Paket 6); an unusable one is dropped like every other field here.
+        if p.get("motion") is not None:
+            from app.core.small_motion import clean_placement
+            try:
+                entry["motion"] = clean_placement(p["motion"])
+            except ValueError:
+                pass
         # Scatter fields survive only complete (count + seed) and within
         # the budget — a truncated count keeps what still fits.
         try:

@@ -639,12 +639,15 @@ async def put_prop_variant_sign(prop_id: str, index: int, request: Request,
 # Screens and holograms (Paket 6): built by the server like a sign; a prop is ONE of them, in its first variant.
 @router.get('/props/{prop_id}/variants/{index}/motion')
 def prop_variant_motion(prop_id: str, index: int) -> Dict[str, Any]:
-    from app.core import motion_props, props, sign_font
+    from app.core import effect_mesh, motion_props, props, sign_font, small_motion
     _variant(prop_id, index)
     kind, spec = (motion_props.of_prop(prop_id) if index == 0 else None) or ('', None)
     specs = {k: spec if k == kind else motion_props.CHECK[k](raw) for k, raw in motion_props.DEFAULTS.items()}
     return {**specs, 'built': kind, 'waiting': len(motion_props.lacking(prop_id)) if kind else 0,
             'generating': bool(props.is_pending(prop_id)),
+            # What the small motions (spin, sway, steam, blink) may name, and what an effect may be.
+            'parts': small_motion.materials(prop_id, index), 'effects': list(effect_mesh.EFFECTS),
+            'amounts': list(small_motion.AMOUNTS),
             'glyphs': list(sign_font.GLYPHS), 'styles': list(sign_font.STYLES),
             'screen_modes': list(motion_props.SCREEN_MODES), 'transitions': list(motion_props.TRANSITIONS),
             'glitches': list(motion_props.GLITCHES), 'dirs': list(motion_props.SCROLL_DIRS),
@@ -652,7 +655,10 @@ def prop_variant_motion(prop_id: str, index: int) -> Dict[str, Any]:
             'limits': {'frames': motion_props.FRAMES_MAX, 'size_m': list(motion_props.SIZE_M),
                        'interval_s': list(motion_props.INTERVAL_S), 'speed_mps': list(motion_props.SPEED_MPS),
                        'period_s': list(motion_props.PERIOD_S), 'ticker_text': motion_props.TICKER_TEXT_MAX,
-                       'prompt': motion_props.PROMPT_MAX}}
+                       'prompt': motion_props.PROMPT_MAX, 'length_m': list(motion_props.LENGTH_M),
+                       'sag_m': list(motion_props.SAG_M), 'steam_size_m': list(small_motion.STEAM_SIZE_M),
+                       'steam_height_m': list(small_motion.STEAM_HEIGHT_M),
+                       'amplitude_deg': list(small_motion.AMPLITUDE_DEG), 'sway_period_s': list(small_motion.SWAY_PERIOD_S)}}
 
 
 @router.put('/props/{prop_id}/variants/{index}/motion')
@@ -668,7 +674,7 @@ async def put_prop_variant_motion(prop_id: str, index: int, request: Request,
         if kind not in motion_props.KINDS:
             raise ValueError(f"'kind' must be one of {', '.join(motion_props.KINDS)}")
         if index:
-            raise ValueError("a screen or hologram is the first variant of its prop — make a prop of its own")
+            raise ValueError("a screen, hologram or effect is the first variant of its prop — make a prop of its own")
         if props.is_pending(prop_id):
             raise ValueError("this prop is generating — change it when that is done")
         spec = motion_props.CHECK[kind](body.get('spec'))

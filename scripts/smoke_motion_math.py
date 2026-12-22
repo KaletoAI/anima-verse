@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke: the arithmetic of moving scenery (Paket 6 stage 2) — pure functions, no world.
+"""Smoke: the arithmetic of moving scenery (Paket 6 stages 2 and 3) — pure functions, no world.
 
 Usage:
     ./.venv/bin/python scripts/smoke_motion_math.py            # check
@@ -18,6 +18,13 @@ By hand:
 (h) hologram turn 8 s: t 2 -> 90 deg, 8 -> 0; bob .1 m, 4 s: t 1 -> +.1, 3 -> -.1, no turning; still: nothing moves.
 (i) Long uptime: at t = 1e7 + 5 s the 4 s screen is at k = floor(2500001.25), frame 2500001 mod 3 = 2.
     (2500001 = 3 * 833333 + 2)
+(j) spin 60 rpm: a quarter second = 90 deg, one second = a full turn; reversed the other way round; another seed stands elsewhere.
+(k) sway +-10 deg: still air stays inside .2 * 10 = 2 deg; full wind along the swing stays inside 10 + 5 and leans 5 deg on
+    average (the sines average out), against it -5, across it 0.
+(l) blink 2 s, half on: t 0 on, .99 on, 1 off, 1.99 off, 2 on; phase .5 turns it round. double 3 s, share .6: on for u < .2 and
+    .4 … .6, so t .5 on, .9 off, 1.5 on, 2 off. sequence 3 / 1 / 2 s: t 0 -> 0, 3 -> 1, 4 -> 2, 5.9 -> 2, 6 -> 0.
+(m) steam 2.1 m high: at .7 m/s one puff lives 3 s, so a second is a third of the way; medium 10 puffs, alpha .16, in full rain
+    .16 * 1.6 = .256.
 """
 from __future__ import annotations
 
@@ -29,7 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.motion_math import hologram_state, screen_state  # noqa: E402
+from app.core.motion_math import blink_state, hologram_state, screen_state, spin_deg, steam_look, sway_deg  # noqa: E402
 
 VECTORS = ROOT / "shared" / "test-vectors" / "motion.json"
 failures = []
@@ -99,6 +106,34 @@ check("(h) bob", near(hologram_state(BOB, 1)["lift_m"], .1) and near(hologram_st
       and hologram_state(BOB, 1)["yaw_deg"] == 0)
 check("(h) still", hologram_state(holo(mode="still"), 3) == {"yaw_deg": 0, "lift_m": 0, "gain": 1})
 
+SPIN = {"kind": "spin", "axis": "y", "rpm": 60, "reverse": False, "seed": 7}
+SPIN_BACK = {**SPIN, "reverse": True}
+start = spin_deg(SPIN, 0)
+check("(j) a quarter second is 90 deg", near((spin_deg(SPIN, .25) - start) % 360, 90, 1e-6), (start, spin_deg(SPIN, .25)))
+check("(j) a second is a full turn", near(math.cos(math.radians(spin_deg(SPIN, 1) - start)), 1))
+check("(j) reversed", near((spin_deg(SPIN_BACK, 0) - spin_deg(SPIN_BACK, .25)) % 360, 90, 1e-6))
+check("(j) another seed stands elsewhere", abs(spin_deg({**SPIN, "seed": 8}, 0) - start) > 1)
+SWAY = {"kind": "sway", "pivot": "top", "axis": "x", "amplitude_deg": 10, "period_s": 3, "seed": 21}
+long = [i * .05 for i in range(3 * 17 * 20 * 4)]
+calm = [sway_deg(SWAY, t, 0, 1) for t in long]
+check("(k) still air: inside 2 deg, and moving", 1 < max(map(abs, calm)) <= 2 + 1e-9, max(map(abs, calm)))
+for along, lean in ((1, 5), (-1, -5), (0, 0)):
+    storm = [sway_deg(SWAY, t, 1, along) for t in long]
+    check(f"(k) storm, along {along}: leans {lean} deg", abs(sum(storm) / len(storm) - lean) < .1
+          and max(abs(a - lean) for a in storm) <= 10 + 1e-9, sum(storm) / len(storm))
+BLINK = {"kind": "blink", "pattern": "blink", "period_s": 2, "on_share": .5, "phase": 0}
+DOUBLE = {"kind": "blink", "pattern": "double", "period_s": 3, "on_share": .6, "phase": 0}
+SEQUENCE = {"kind": "blink", "pattern": "sequence", "parts": ["r", "y", "g"], "seconds": [3, 1, 2]}
+for m, t, on in ((BLINK, 0, True), (BLINK, .99, True), (BLINK, 1, False), (BLINK, 1.99, False), (BLINK, 2, True),
+                 ({**BLINK, "phase": .5}, 0, False), (DOUBLE, .5, True), (DOUBLE, .9, False), (DOUBLE, 1.5, True), (DOUBLE, 2, False)):
+    check(f"(l) {m['pattern']} t {t}: {'on' if on else 'off'}", blink_state(m, t) == {"on": on, "part": -1}, blink_state(m, t))
+for t, lit in ((0, 0), (3, 1), (4, 2), (5.9, 2), (6, 0)):
+    check(f"(l) sequence t {t}: part {lit}", blink_state(SEQUENCE, t) == {"on": True, "part": lit}, blink_state(SEQUENCE, t))
+STEAM = {"kind": "steam", "size_m": .5, "height_m": 2.1, "amount": "medium", "color": "#cfd6da", "seed": 3}
+now, later = steam_look(STEAM, 10, 0), steam_look(STEAM, 11, 1)
+check("(m) a third of the way in a second", near((later["age"] - now["age"]) % 1, 1 / 3), (now, later))
+check("(m) 10 puffs, .16 dry, .256 in the rain", now["puffs"] == 10 and near(now["alpha"], .16) and near(later["alpha"], .256))
+
 times = [0, .75, 1.3, 2.25, 3.25, 3.5, 4, 11.9, 57.37, 1234.56, 86400.2, 1e7 + 5] + [i * .37 for i in range(1, 60)]
 fixtures = {"CUT": CUT, "FADE": FADE, "SHORT": SHORT, "ONE": ONE, "SCROLL": SCROLL, "FLICKER": FLICK,
             "TICKER_GLITCH": screen(mode="ticker", glitch="often"), "RARE": screen(glitch="rare", seed=99),
@@ -107,6 +142,14 @@ cases = []
 for i, (name, m) in enumerate(fixtures.items(), 1):
     fn, state = ("screen", screen_state) if m["kind"] == "screen" else ("hologram", hologram_state)
     cases += [{"label": f"[{i}] {name} t {t!r}", "fn": fn, "args": [{"$fixture": name}, t], "expect": state(m, t)} for t in times]
+small = {"SPIN": SPIN, "SPIN_BACK": SPIN_BACK, "SWAY": SWAY, "BLINK": BLINK, "DOUBLE": DOUBLE, "SEQUENCE": SEQUENCE, "STEAM": STEAM}
+for name, m in small.items():
+    # Neither a boundary of a pattern nor a wrap of an angle: there the last bit decides, not the rule.
+    for t in [.3, .8, 1.3, 2.25, 3.3, 4.7, 57.37, 1234.56, 86400.2, 1e6 + 5.3]:
+        fn, args = {"spin": (spin_deg, [t]), "blink": (blink_state, [t]), "steam": (steam_look, [t, .4]),
+                    "sway": (sway_deg, [t, .6, -.5])}[m["kind"]]
+        cases.append({"label": f"{name} t {t!r}", "fn": m["kind"], "args": [{"$fixture": name}, *args], "expect": fn(m, *args)})
+fixtures.update(small)
 doc = {"format": "anima-test-vectors/1", "source": "scripts/smoke_motion_math.py",
        "comment": "Paket 6. Written by the smoke (--write) after its hand numbers passed; the drift guard between motion_math.py and MotionMath.cs.",
        "fixtures": fixtures, "cases": cases}

@@ -88,11 +88,13 @@ Inverse ops (``inverse["op"]``):
   restore_prop_blocking{prop_id, before:{blocks, block_pad_m}} (set_prop_blocking;
   written = ``props.prop_block_facts`` after) ·
   restore_prop_shelter{prop_id, before: bool} (set_prop_shelter; written = {shelter}) ·
+  restore_prop_motion{prop_id, before: motion or null} (set_prop_motion on a prop; written = {motion}; a placement:
+  restore_world_prop / restore_location) ·
   restore_prop_light{prop_id, variant (store index), before (the light or ABSENT)}
   (set_prop_light; written = ``props.variant_light`` after) ·
   restore_sign{prop_id, before:[{variant, sign, light}]} (update_sign; the model is rebuilt from
   the spec; written = :func:`sign_state` after; create_sign journals delete_prop{id, sign: true}) ·
-  restore_motion_prop{prop_id, before:{kind, spec, light}} (update_screen / update_hologram, rebuilt the
+  restore_motion_prop{prop_id, before:{kind, spec, light}} (update_screen / update_hologram / update_effect, rebuilt the
   same way; written = :func:`motion_state` after; a picture that landed later is no change) ·
   delete_world_light{id} · restore_world_light{row} · recreate_world_light{row}
   (place_light / update_light / delete_light of a light on the world plane; row =
@@ -1300,8 +1302,8 @@ def _undo_restore_world_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> List
         b, _w = diff_keys(written, cur)
         raise _Skip(REASON_CHANGED, keys=sorted(b))
     try:
-        # A row without `building` had none: say so, else the save keeps it.
-        save_world_prop({"building": None, **copy.deepcopy(row)}, must_exist=True)
+        # A row without `building` / `motion` had none: say so, else the save keeps it.
+        save_world_prop({"building": None, "motion": None, **copy.deepcopy(row)}, must_exist=True)
     except GoneError:
         raise _Skip(REASON_GONE)
     return []
@@ -1322,6 +1324,25 @@ def _undo_restore_prop_blocking(entry: Dict[str, Any], inv: Dict[str, Any]) -> L
     before = inv.get("before") or {}
     if update_prop(pid, {"blocks": bool(before.get("blocks")),
                          "block_pad_m": before.get("block_pad_m") or None}) is None:
+        raise _Skip(REASON_GONE)
+    return []
+
+
+def _undo_restore_prop_motion(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    """Put a library prop's small motion back (set_prop_motion, Paket 6)."""
+    from app.core import small_motion
+    from app.core.props import read_sidecar, update_prop
+    pid = str(inv.get("prop_id") or "")
+    if not pid or not read_sidecar(pid, read_only=True):
+        raise _Skip(REASON_GONE)
+    written = entry.get("written")
+    if isinstance(written, dict) and _norm(written.get("motion")) != _norm(small_motion.of_prop(pid)):
+        raise _Skip(REASON_CHANGED, keys=["motion"])
+    try:
+        done = update_prop(pid, {small_motion.KEY: inv.get("before")})
+    except ValueError:  # the model changed since: it no longer has the parts
+        raise _Skip(REASON_CHANGED, keys=["motion"])
+    if done is None:
         raise _Skip(REASON_GONE)
     return []
 
@@ -2625,6 +2646,7 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "restore_sign": _undo_restore_sign,
     "restore_motion_prop": _undo_restore_motion_prop,
     "restore_prop_shelter": _undo_restore_prop_shelter,
+    "restore_prop_motion": _undo_restore_prop_motion,
     "delete_world_light": _undo_delete_world_light,
     "restore_world_light": _undo_restore_world_light,
     "recreate_world_light": _undo_recreate_world_light,
@@ -3080,6 +3102,7 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "restore_sign": ("prop", ("prop_id",)),
     "restore_motion_prop": ("prop", ("prop_id",)),
     "restore_prop_shelter": ("prop", ("prop_id",)),
+    "restore_prop_motion": ("prop", ("prop_id",)),
     "delete_world_light": ("world_light", ("id",)),
     "restore_world_light": ("world_light", ("row", "id")),
     "recreate_world_light": ("world_light", ("row", "id")),

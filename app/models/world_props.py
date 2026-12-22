@@ -223,19 +223,25 @@ def sanitize_world_prop(raw: Any) -> Dict[str, Any]:
     if "building" in raw:
         from app.core.building_props import clean_placement
         out["building"] = clean_placement(raw["building"])
+    # This placement's own motion (Paket 6): null = the prop's, absent = keep.
+    if "motion" in raw:
+        from app.core import small_motion
+        out["motion"] = small_motion.clean_placement(raw["motion"])
     return out
 
 
-def _building_json(entry: Dict[str, Any]) -> Tuple[Optional[str], int]:
+def _kept_json(entry: Dict[str, Any], key: str) -> Tuple[Optional[str], int]:
     """(stored text, 1 = write it / 0 = keep what is stored)."""
-    value = entry.get("building")
-    return (json.dumps(value, sort_keys=True) if value else None), int("building" in entry)
+    value = entry.get(key)
+    return (json.dumps(value, sort_keys=True) if value else None), int(key in entry)
 
 
 def _row(r: Any) -> Dict[str, Any]:
     row = _plain_row(r)
     if r[9]:
         row["building"] = json.loads(r[9])
+    if r[10]:  # …and one with a small motion of its own
+        row["motion"] = json.loads(r[10])
     return row
 
 
@@ -253,7 +259,7 @@ def list_world_props() -> List[Dict[str, Any]]:
     update keeps)."""
     conn = get_connection()
     rows = conn.execute(
-        "SELECT id, prop_id, x, z, yaw_deg, offset_y, variant, blocks, shelter, building "
+        "SELECT id, prop_id, x, z, yaw_deg, offset_y, variant, blocks, shelter, building, motion "
         "FROM world_props ORDER BY created_at ASC, rowid ASC").fetchall()
     return [_row(r) for r in rows]
 
@@ -281,7 +287,8 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
     entry = sanitize_world_prop(raw)
     db_blocks = None if entry["blocks"] is None else int(entry["blocks"])
     db_shelter = None if entry["shelter"] is None else int(entry["shelter"])
-    db_building, has_building = _building_json(entry)
+    db_building, has_building = _kept_json(entry, "building")
+    db_motion, has_motion = _kept_json(entry, "motion")
     # Microsecond resolution, because this stamp is the batch save's version
     # token (:func:`world_prop_stamps`) — see ``terrain._edit_stamp``.
     now = utc_now_iso("microseconds")
@@ -290,10 +297,11 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
             cur = conn.execute(
                 "UPDATE world_props SET prop_id=?, x=?, z=?, yaw_deg=?, "
                 "offset_y=?, variant=?, blocks=?, shelter=?, "
-                "building=CASE WHEN ? THEN ? ELSE building END, updated_at=? WHERE id=?",
+                "building=CASE WHEN ? THEN ? ELSE building END, "
+                "motion=CASE WHEN ? THEN ? ELSE motion END, updated_at=? WHERE id=?",
                 (entry["prop_id"], entry["x"], entry["z"], entry["yaw_deg"],
                  entry["offset_y"], entry["variant"], db_blocks, db_shelter,
-                 has_building, db_building, now,
+                 has_building, db_building, has_motion, db_motion, now,
                  entry["id"]))
             if not cur.rowcount:
                 from app.core.bulk_edit import GoneError
@@ -308,17 +316,18 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
                         f"at most {MAX_WORLD_PROPS} world props per world")
             conn.execute(
                 "INSERT INTO world_props (id, prop_id, x, z, yaw_deg, offset_y, "
-                "variant, blocks, shelter, building, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "variant, blocks, shelter, building, motion, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET prop_id=excluded.prop_id, "
                 "x=excluded.x, z=excluded.z, yaw_deg=excluded.yaw_deg, "
                 "offset_y=excluded.offset_y, variant=excluded.variant, "
                 "blocks=excluded.blocks, shelter=excluded.shelter, "
                 "building=CASE WHEN ? THEN excluded.building ELSE world_props.building END, "
+                "motion=CASE WHEN ? THEN excluded.motion ELSE world_props.motion END, "
                 "updated_at=excluded.updated_at",
                 (entry["id"], entry["prop_id"], entry["x"], entry["z"],
                  entry["yaw_deg"], entry["offset_y"], entry["variant"],
-                 db_blocks, db_shelter, db_building, now, now, has_building))
+                 db_blocks, db_shelter, db_building, db_motion, now, now, has_building, has_motion))
     _bump_world_props_generation()
     return entry
 
@@ -385,20 +394,22 @@ def save_world_props_bulk(upserts: Any, deletes: Any) -> Dict[str, Any]:
             prop = entry["obj"]
             db_blocks = None if prop["blocks"] is None else int(prop["blocks"])
             db_shelter = None if prop["shelter"] is None else int(prop["shelter"])
-            db_building, has_building = _building_json(prop)
+            db_building, has_building = _kept_json(prop, "building")
+            db_motion, has_motion = _kept_json(prop, "motion")
             conn.execute(
                 "INSERT INTO world_props (id, prop_id, x, z, yaw_deg, "
-                "offset_y, variant, blocks, shelter, building, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "offset_y, variant, blocks, shelter, building, motion, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET prop_id=excluded.prop_id, "
                 "x=excluded.x, z=excluded.z, yaw_deg=excluded.yaw_deg, "
                 "offset_y=excluded.offset_y, variant=excluded.variant, "
                 "blocks=excluded.blocks, shelter=excluded.shelter, "
                 "building=CASE WHEN ? THEN excluded.building ELSE world_props.building END, "
+                "motion=CASE WHEN ? THEN excluded.motion ELSE world_props.motion END, "
                 "updated_at=excluded.updated_at",
                 (prop["id"], prop["prop_id"], prop["x"], prop["z"],
                  prop["yaw_deg"], prop["offset_y"], prop["variant"],
-                 db_blocks, db_shelter, db_building, now, now, has_building))
+                 db_blocks, db_shelter, db_building, db_motion, now, now, has_building, has_motion))
             saved.append({"temp_id": entry["temp_id"], "world_prop": prop})
     if saved or delete_ids:
         _bump_world_props_generation()
@@ -441,7 +452,7 @@ def _prop_facts(prop_id: str) -> Dict[str, Any]:
     ``{}`` when the prop is gone or carries no mesh at all — then there is
     nothing to render and the placement is dropped from the block.
     """
-    from app.core import building_props
+    from app.core import building_props, small_motion
     from app.core import props as prop_store
     from app.core.model_store import variant_urls
     meta = prop_store.read_sidecar(prop_id)
@@ -484,6 +495,7 @@ def _prop_facts(prop_id: str) -> Dict[str, Any]:
         "sink_list": sink_list,
         "shelter": bool(meta.get(prop_store.SHELTER_KEY)),
         "building": building_props.of_meta(meta),
+        "motion": meta.get(small_motion.KEY),
     }
 
 
@@ -579,6 +591,7 @@ def _build_payload_rows() -> List[Dict[str, Any]]:
             # second one.
             "variants": maps[0],
         }
+        from app.core import small_motion
         from app.core.room_recipe import compose_prop_light
         entry = facts["entries"][idx]
         dims = entry.get("dims") or {}
@@ -590,8 +603,11 @@ def _build_payload_rows() -> List[Dict[str, Any]]:
             placement_yaw=row["yaw_deg"])
         if light:
             spec["light"] = light
-        if entry.get("motion"):  # Paket 6: a screen or hologram
-            spec["motion"] = entry["motion"]
+        # Paket 6: a screen, hologram or effect, else the placement's or the prop's motion.
+        motion = small_motion.payload(entry.get("motion"), facts.get("motion"), row.get("motion"), row["id"],
+                                      _finite(dims.get("height_m")) or 1.0)
+        if motion:
+            spec["motion"] = motion
         from app.core import props as prop_store
         from app.core.model_water import compose_regions, read_water
         mp = prop_store.model_path(pid, variant=entry["variant"])

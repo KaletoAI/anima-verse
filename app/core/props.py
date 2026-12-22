@@ -246,7 +246,7 @@ def _document_revision(meta):
 
 from app.core.game_time import (current_season_tokens, sanitize_season_tags,
                                 season_tags_active)
-from app.core import hub_ops
+from app.core import hub_ops, small_motion
 from app.core.log import get_logger
 from app.core.model_store import (DEFAULT_TIER, ModelGallery, companion_files,
                                   export_files as store_export_files,
@@ -308,7 +308,7 @@ IMAGE_VIEWS_KEY = "image_views"
 SEASONS_KEY = "seasons"
 GENERATOR_KEY = "generator"
 VARIANT_GENERATORS = ("img2mesh", "blender", "tree", "fence", "plant", "rock", "sign",
-                      "screen", "hologram")
+                      "screen", "hologram", "effect")
 
 #: The GENERATION SUBJECT of a variant (2026-08-24, variant-only since
 #: 2026-08-25). A variant is a whole version of the object — a sapling beside
@@ -912,7 +912,7 @@ def _variant_list(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
                 rec["house"] = copy.deepcopy(entry["house"])
             if isinstance(entry.get("sign"), dict):
                 rec["sign"] = copy.deepcopy(entry["sign"])
-            for key in ("screen", "hologram", "motion"):  # Paket 6
+            for key in ("screen", "hologram", "effect", "motion"):  # Paket 6
                 if isinstance(entry.get(key), dict):
                     rec[key] = copy.deepcopy(entry[key])
             if isinstance(entry.get("building"), dict):
@@ -3477,7 +3477,7 @@ def set_quest_run(prop_id: str, run_id: str) -> bool:
 #: stale client is REFUSED instead of silently writing a key nobody reads.
 PROP_PATCH_KEYS = ("name", "category", "tags", "sway_factor", "slots",
                    "key_areas", MOUNT_KEY, SURFACE_KEY, "exclude_actions",
-                   BLOCKS_KEY, BLOCK_PAD_KEY, SHELTER_KEY)
+                   BLOCKS_KEY, BLOCK_PAD_KEY, SHELTER_KEY, small_motion.KEY)
 #: The fields that are variant-only now. A prop-level patch naming one of
 #: them is a 400 with the route that owns it — never a no-op: an editor that
 #: still sends ``height_m`` here would report "Saved" over a value that never
@@ -3537,6 +3537,9 @@ def _check_prop_patch(patch: Dict[str, Any],
         sanitize_block_pad(patch.get(BLOCK_PAD_KEY))
     if SHELTER_KEY in patch and not isinstance(patch[SHELTER_KEY], bool):
         raise ValueError("shelter must be true or false")
+    # How the prop moves (Paket 6): None = it stands still.
+    if patch.get(small_motion.KEY) is not None:
+        patch[small_motion.KEY] = small_motion.check(patch[small_motion.KEY])
     # Package actions this prop does not offer (plan-pack-prop-actions.md);
     # which ids are allowed is ``prop_actions.validate_document``'s call.
     if "exclude_actions" in patch and (not isinstance(patch["exclude_actions"], list)
@@ -3625,6 +3628,11 @@ def _apply_prop_fields(meta: Dict[str, Any], patch: Dict[str, Any]) -> None:
             meta[SHELTER_KEY] = True
         else:
             meta.pop(SHELTER_KEY, None)
+    if small_motion.KEY in patch:
+        if patch[small_motion.KEY]:
+            meta[small_motion.KEY] = patch[small_motion.KEY]
+        else:
+            meta.pop(small_motion.KEY, None)
 
 
 @_author_transaction
@@ -3648,6 +3656,8 @@ def update_prop(prop_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]
     if not isinstance(patch, dict):
         patch = {}
     _check_prop_patch(patch, meta)
+    if patch.get(small_motion.KEY):
+        small_motion.check_for(pid, patch[small_motion.KEY])
     _apply_prop_fields(meta, patch)
     if "exclude_actions" in patch:
         from app.core.prop_actions import validate_document
@@ -4664,7 +4674,7 @@ def _infer_variant_generator(entry: Dict[str, Any]) -> str:
         return "blender"
     if isinstance(entry.get("sign"), dict):
         return "sign"
-    for key in ("screen", "hologram"):
+    for key in ("screen", "hologram", "effect"):
         if isinstance(entry.get(key), dict):
             return key
     if "(ProcThreeTree)" in str(entry.get(DESCRIPTION_KEY) or ""):
@@ -5161,6 +5171,8 @@ def bulk_update(prop_id: str, general: Any = None, variants: Any = None, *,
         raise ValueError("variants must be an object keyed by variant UID")
     prop_patch = general or {}
     _check_prop_patch(prop_patch, meta)
+    if prop_patch.get(small_motion.KEY):
+        small_motion.check_for(pid, prop_patch[small_motion.KEY])
     entries = _variant_list(meta)
     by_uid = {entry["uid"]: entry for entry in entries}
     for uid, patch in (variants or {}).items():
@@ -6669,6 +6681,7 @@ def _prop_record(prop_id: str, meta: Dict[str, Any], *, full: bool,
         BLOCKS_KEY: bool(meta.get(BLOCKS_KEY)),
         BLOCK_PAD_KEY: _block_pad_of(meta),
         SHELTER_KEY: bool(meta.get(SHELTER_KEY)),
+        **({small_motion.KEY: copy.deepcopy(meta[small_motion.KEY])} if meta.get(small_motion.KEY) else {}),
         # WHAT THIS PIECE IS MADE OF, and whether its size is still a guess —
         # the PRIMARY variant's generation subject and its estimate flag. Both
         # are on the LEAN record because the furnishing match reads them off
@@ -8111,11 +8124,12 @@ def save_sign(prop_id: str, variant: int, spec: dict, built: Dict[str, Any],
     entries = _variant_list(meta)
     entry = entries[variant]
     # One variant is ONE of these: a screen rebuilt as a hologram is no screen any more.
-    for other in ("sign", "screen", "hologram", "motion"):
+    for other in ("sign", "screen", "hologram", "effect", "motion"):
         entry.pop(other, None)
     entry[key] = copy.deepcopy(spec)
     if built.get("motion"):
         entry["motion"] = copy.deepcopy(built["motion"])
+        meta.pop(small_motion.KEY, None)  # it moves by its own spec now
     if renamed[0] and entry.get(DESCRIPTION_KEY) == renamed[0]:
         _apply_variant_description(entry, renamed[1])
     entry.update(built["dims"])

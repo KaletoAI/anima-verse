@@ -1,9 +1,9 @@
-# Manual: motion (screens and holograms)
+# Manual: motion (screens, holograms, effects, moving props)
 
 Everything here is an ordinary LIBRARY PROP, built at once without media: place it with
 `place_world_prop` / `place_room_prop`, move, light and undo it like any prop. The game client moves it from the
 world's clock, so everyone sees the same picture at the same moment, a frozen world stands still, and low graphics
-shows the first picture. Signs, screens and holograms share one limit of 24 new ones per run; the same one may be
+shows the first picture. Signs, screens, holograms and effects share one limit of 24 new ones per run; the same one may be
 placed as often as you like.
 
 ## create_screen
@@ -49,8 +49,45 @@ screen shows the change. To swap the pictures of a screen that already hangs, us
 
 `update_hologram{prop_id, …}` changes only the keys you send.
 
+## set_prop_motion — a prop that moves
+
+`{"prop_id": "…", "kind": "spin", "rpm": 90}` moves every placement of a library prop; `placement_id` (a world prop of
+`map_region` or a room prop of `list_room_props`) moves one. A placement's own motion wins over its prop's: `kind: none` keeps
+one placement still, `kind: inherit` lets it follow its prop again; `kind: none` with a `prop_id` stops the prop.
+
+- `spin` — fans, ventilators: `axis` x | y | z (default y), `rpm` 1…300 (60), `reverse`.
+- `sway` — lamps, cables, signs in the wind: `pivot` top (hangs, default) | bottom (stands), `axis` x (swings to front and
+  back, default) | z (to the sides), `amplitude_deg` 0.5…30 (6), `period_s` 0.5…20 (3). The wind of `set_atmosphere` drives it:
+  a fifth of the swing in still air and indoors, all of it plus a lean in a storm.
+- `steam` — food stalls, vents: `at` [x, y, z] in metres of the prop before it is turned (x right, y up, z front, from the
+  middle of its footprint on the ground; default its top), `size_m` 0.1…5 wide (0.5), `height_m` 0.3…15 (2), `amount`
+  light | medium | heavy, `color`. Rain thickens it.
+- `blink` — warning lights, traffic lights: `pattern` blink | double, `period_s` 0.4…20 (2), `on_share` 0.05…0.95 (0.5),
+  `phase` 0…1 (two lights that take turns: 0 and 0.5); or `pattern: sequence` with `parts` and `seconds`, one part after the
+  other: `{"kind": "blink", "pattern": "sequence", "parts": ["red", "green"], "seconds": [20, 15]}`. The light of the prop
+  (`set_prop_light`) blinks along; a prop with neither a glowing part nor a light is refused.
+
+`parts` (spin, sway, blink): material names of the model, so only the blades turn and not the housing. They turn about the middle
+of those parts. A wrong name is answered with the names there are; without `parts` the whole prop moves.
+Screens, holograms and effects move by their own tools. A moving prop blocks walkers where it stands, not where it swings.
+
+## create_effect — steam and strings without a model
+
+`{"name": "Manhole steam", "effect": "steam", "size_m": 0.8, "height_m": 3, "amount": "medium"}` — place it at the spot it rises
+from; keys as in `steam` above, without `at`.
+
+`{"name": "Lantern string", "effect": "lanterns", "length_m": 9, "sag_m": 0.6, "colors": ["#ff4a2a", "#ffb03a"]}`
+
+- `effect`: `cable`, `lanterns` (they glow, and light the ground at night), `bunting`, `laundry`.
+- `length_m` 1…30 along the prop's x axis (turn it with yaw), `sag_m` 0…5 and at most a third of the length, `colors` 1…6 in turn
+  (not for a cable), `amplitude_deg` / `period_s` as in `sway`, `light` (lanterns only) as in `create_sign`.
+- It hangs from its top edge: `offset_y` = height of the hooks minus the height the tool answers with.
+
+`update_effect{prop_id, …}` changes only the keys you send; another `effect` is a new prop.
+
 ## With taste
 
 One large screen per square, two or three small ones in a side street. Slow changes (6–12 s) read as advertising,
 fast ones as an alarm. `glitch: often` belongs to a broken board. Neighbouring screens get different `interval_s`, so
-they do not change in step.
+they do not change in step. Steam belongs to three or four places people walk past, not to every
+door. One string of lanterns over an alley does more than five.

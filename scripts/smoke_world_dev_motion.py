@@ -341,6 +341,10 @@ check("the picture route makes it", answer.json() == {"status": "generating"} an
 answer = web.put(url, json={"kind": "hologram", "spec": got["hologram"]})
 check("the same prop as a hologram: one kind only", answer.status_code == 200
       and motion_props.of_prop(board)[0] == "hologram" and web.get(url).json()["built"] == "hologram", answer.text)
+answer = web.put(url, json={"kind": "effect", "spec": {"effect": "lanterns", "length_m": 5}})
+got = web.get(url).json()
+check("… as a string of lanterns, with its parts", answer.status_code == 200 and got["built"] == "effect" and got["effect"]["length_m"] == 5
+      and {"name": "effect_1", "glows": True} in got["parts"] and got["effects"][0] == "steam", (answer.text, got["parts"]))
 
 print("smoke_world_dev_motion:", "PASS" if not failures else f"FAIL {failures}")
 sys.exit(bool(failures))

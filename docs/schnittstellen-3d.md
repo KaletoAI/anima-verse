@@ -11748,8 +11748,8 @@ The materials belong to the shared template — a renderer drives its placement'
 own copy. Native: `World/SignTubes.cs`, `--check signs`.
 
 **Moving scenery (Paket 6): `motion`.** A prop spec of the scene and a row of
-`world_props` whose shown variant is a screen or a hologram carry `motion`; every
-other prop sends no such key, so a world without moving scenery keeps its payload byte
+`world_props` that moves carries `motion`: a screen, hologram or effect (its variant's own
+block), else the placement's own small motion, else its prop's; every other prop sends no such key, so a world without moving scenery keeps its payload byte
 for byte. The block is all a renderer needs beside the GLB (`app/core/motion_mesh.py`).
 A renderer that ignores it shows the still state: the first picture, a standing hologram.
 
@@ -11781,13 +11781,50 @@ A renderer that ignores it shows the still state: the first picture, a standing 
   `360° · frac(t / period_s)` about the vertical axis through the middle of its box; `bob`:
   `amplitude_m · sin(2π t / period_s)` up and down; `flicker`: now and then it collapses for 0.2 s.
   It never blocks (`blocks` stays the prop's own switch).
+- **Small motions.** `spin`, `sway`, `steam` and `blink` move any prop. Axes and points are those
+  of the PLACED prop before its yaw — x right, y up, z front, metres from the middle of its footprint
+  on the ground — and an angle turns right-handed about its axis. `parts` (never for steam) are
+  material names of the GLB: only those surfaces move, about the middle of their common box;
+  absent = the whole prop, and a tier without them stands still. `seed` belongs to the placement.
+
+```json
+"motion": {"kind":"spin","axis":"z","rpm":60.0,"reverse":false,"parts":["blades"],"seed":5291404}
+"motion": {"kind":"sway","pivot":"top","axis":"x","amplitude_deg":6.0,"period_s":3.0,"seed":6583230}
+"motion": {"kind":"steam","at":[0.0,1.2,0.3],"size_m":0.5,"height_m":2.0,"amount":"medium","color":"#cfd6da","seed":11}
+"motion": {"kind":"blink","pattern":"double","period_s":2.0,"on_share":0.5,"phase":0.0}
+"motion": {"kind":"blink","pattern":"sequence","parts":["red","green"],"seconds":[20.0,15.0]}
+```
+
+  - `spin`: `360° · frac(t · rpm / 60 + hash01(seed, 0))`, `reverse` the other way.
+  - `sway` turns about the `pivot` edge (`top` hangs, `bottom` stands) by
+    `amplitude_deg · ((0.2 + 0.8 · wind) · swing + 0.5 · wind · along)`: `swing` = two sines
+    (`period_s` and 1.7 × it, 0.7 : 0.3), `wind` = the weather's 0…1 (0.2 in a world without
+    weather, 0 in an indoor room), `along` = the cosine between the wind and the side the free end
+    goes to at a positive angle.
+  - `steam`: 6 / 10 / 16 puffs climb `height_m` at 0.7 m/s, growing and thinning out; densest alpha
+    0.10 / 0.16 / 0.24, times `1 + 0.6 · rain` outdoors; it drifts with the wind. Lit by what falls on
+    it, no shadow, no source of the light budget. `at` absent in storage = the top of the prop
+    (the payload always sends it).
+  - `blink`: lit while `u = frac(t / period_s + phase) < on_share`; `double` = the first and the last
+    third of that share. `sequence`: one part after the other for its `seconds`. Off = no emission on the
+    surface (no `parts` = every glowing one), and the prop's one `light` goes with it; in a sequence it
+    takes the emission colour of the burning part.
+  - Blocking boxes, actions and the light's place stay those of the resting prop.
+- **Effects.** A library prop whose variant carries `effect` (`app/core/effect_mesh.py`): `steam`
+  sends a `steam` block with `at [0,0,0]`, its GLB is only the size of the plume (material
+  `effect_none`: draw nothing); `cable`, `lanterns`, `bunting`, `laundry` hang along x from their top
+  edge and send a `sway` block (pivot top, axis x).
 - **Off.** With the graphics option "Moving scenery" off (HUD Graphics tab) the client shows the
-  still state. Native: `World/MotionProps.cs`, `--check motion`, switch `no-motion`.
+  still state: angle 0, lamps lit (a sequence: its first part), no steam. Native: `World/MotionProps.cs`, `--check motion`, switch `no-motion`.
 
 Authoring: World Dev `create_screen` / `update_screen` / `create_hologram` / `update_hologram`,
 or the variant types Screen and Hologram of the prop editor
 (`GET|PUT /world/props/{id}/variants/0/motion` with `{kind, spec}`,
-`POST …/motion/pictures` makes the pictures of prompt frames that are still missing). Gallery and
+`POST …/motion/pictures` makes the pictures of prompt frames that are still missing). Small motions:
+`set_prop_motion{prop_id | placement_id, kind, …}`, the prop editor's section "How it moves" (prop field
+`prop_motion`) and the map's prop chip (`motion` of a `world_props` row or of a room placement:
+`null` = the prop's, `{"kind":"none"}` = this one stands still); effects: `create_effect` / `update_effect`
+or the variant type "Steam / hanging string". Gallery and
 generated pictures are copied into the prop, so an export carries them.
 
 **Lights without a model.** The scene payload gains `lights[]`: one entry per

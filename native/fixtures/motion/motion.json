@@ -136,5 +136,109 @@
    "height_m": 0.831,
    "depth_m": 0.078
   }
+ },
+ "steam": {
+  "motion": {
+   "kind": "steam",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size_m": 0.6,
+   "height_m": 2.1,
+   "amount": "heavy",
+   "color": "#cfd6da",
+   "seed": 7728837
+  },
+  "light": null,
+  "dims": {
+   "width_m": 0.6,
+   "height_m": 2.1,
+   "depth_m": 0.6
+  }
+ },
+ "lanterns": {
+  "motion": {
+   "kind": "sway",
+   "pivot": "top",
+   "axis": "x",
+   "amplitude_deg": 10.0,
+   "period_s": 3.0,
+   "seed": 6583230
+  },
+  "light": {
+   "color": "#ff4a2a",
+   "intensity": 2.8,
+   "range_m": 7.0,
+   "flicker": "none",
+   "when": "night",
+   "glow_m": 0,
+   "points": [
+    [
+     0.15,
+     0.473,
+     0.5
+    ],
+    [
+     0.383,
+     0.232,
+     0.5
+    ],
+    [
+     0.617,
+     0.232,
+     0.5
+    ],
+    [
+     0.85,
+     0.473,
+     0.5
+    ]
+   ]
+  },
+  "dims": {
+   "width_m": 6.0,
+   "height_m": 0.905,
+   "depth_m": 0.34
+  }
+ },
+ "fan": {
+  "motion": {
+   "kind": "spin",
+   "axis": "z",
+   "rpm": 60.0,
+   "reverse": false,
+   "parts": [
+    "blades"
+   ],
+   "seed": 5291404
+  },
+  "light": null,
+  "dims": {
+   "width_m": 1.0,
+   "height_m": 1,
+   "depth_m": 0.23
+  }
+ },
+ "traffic": {
+  "motion": {
+   "kind": "blink",
+   "pattern": "sequence",
+   "seconds": [
+    3.0,
+    2.0
+   ],
+   "parts": [
+    "red",
+    "green"
+   ]
+  },
+  "light": null,
+  "dims": {
+   "width_m": 0.3,
+   "height_m": 1,
+   "depth_m": 0.23
+  }
  }
 }

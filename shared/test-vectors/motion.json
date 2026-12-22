@@ -160,6 +160,64 @@
    "amplitude_m": 0.1,
    "flicker": true,
    "seed": 5
+  },
+  "SPIN": {
+   "kind": "spin",
+   "axis": "y",
+   "rpm": 60,
+   "reverse": false,
+   "seed": 7
+  },
+  "SPIN_BACK": {
+   "kind": "spin",
+   "axis": "y",
+   "rpm": 60,
+   "reverse": true,
+   "seed": 7
+  },
+  "SWAY": {
+   "kind": "sway",
+   "pivot": "top",
+   "axis": "x",
+   "amplitude_deg": 10,
+   "period_s": 3,
+   "seed": 21
+  },
+  "BLINK": {
+   "kind": "blink",
+   "pattern": "blink",
+   "period_s": 2,
+   "on_share": 0.5,
+   "phase": 0
+  },
+  "DOUBLE": {
+   "kind": "blink",
+   "pattern": "double",
+   "period_s": 3,
+   "on_share": 0.6,
+   "phase": 0
+  },
+  "SEQUENCE": {
+   "kind": "blink",
+   "pattern": "sequence",
+   "parts": [
+    "r",
+    "y",
+    "g"
+   ],
+   "seconds": [
+    3,
+    1,
+    2
+   ]
+  },
+  "STEAM": {
+   "kind": "steam",
+   "size_m": 0.5,
+   "height_m": 2.1,
+   "amount": "medium",
+   "color": "#cfd6da",
+   "seed": 3
   }
  },
  "cases": [
@@ -17485,6 +17543,936 @@
     "yaw_deg": 262.3499999999999,
     "lift_m": 0.0,
     "gain": 1.0
+   }
+  },
+  {
+   "label": "SPIN t 0.3",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN"
+    },
+    0.3
+   ],
+   "expect": 73.7507304288447
+  },
+  {
+   "label": "SPIN t 0.8",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN"
+    },
+    0.8
+   ],
+   "expect": 253.75073042884472
+  },
+  {
+   "label": "SPIN t 1.3",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN"
+    },
+    1.3
+   ],
+   "expect": 73.7507304288447
+  },
+  {
+   "label": "SPIN t 2.25",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN"
+    },
+    2.25
+   ],
+   "expect": 55.75073042884469
+  },
+  {
+   "label": "SPIN t 3.3",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN"
+    },
+    3.3
+   ],
+   "expect": 73.75073042884463
+  },
+  {
+   "label": "SPIN t 4.7",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN"
+    },
+    4.7
+   ],
+   "expect": 217.75073042884475
+  },
+  {
+   "label": "SPIN t 57.37",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN"
+    },
+    57.37
+   ],
+   "expect": 98.95073042884377
+  },
+  {
+   "label": "SPIN t 1234.56",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN"
+    },
+    1234.56
+   ],
+   "expect": 167.35073042882505
+  },
+  {
+   "label": "SPIN t 86400.2",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN"
+    },
+    86400.2
+   ],
+   "expect": 37.75073042779695
+  },
+  {
+   "label": "SPIN t 1000005.3",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN"
+    },
+    1000005.3
+   ],
+   "expect": 73.7507304456085
+  },
+  {
+   "label": "SPIN_BACK t 0.3",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN_BACK"
+    },
+    0.3
+   ],
+   "expect": 286.2492695711553
+  },
+  {
+   "label": "SPIN_BACK t 0.8",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN_BACK"
+    },
+    0.8
+   ],
+   "expect": 106.2492695711553
+  },
+  {
+   "label": "SPIN_BACK t 1.3",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN_BACK"
+    },
+    1.3
+   ],
+   "expect": 286.2492695711553
+  },
+  {
+   "label": "SPIN_BACK t 2.25",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN_BACK"
+    },
+    2.25
+   ],
+   "expect": 304.2492695711553
+  },
+  {
+   "label": "SPIN_BACK t 3.3",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN_BACK"
+    },
+    3.3
+   ],
+   "expect": 286.24926957115537
+  },
+  {
+   "label": "SPIN_BACK t 4.7",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN_BACK"
+    },
+    4.7
+   ],
+   "expect": 142.24926957115525
+  },
+  {
+   "label": "SPIN_BACK t 57.37",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN_BACK"
+    },
+    57.37
+   ],
+   "expect": 261.04926957115623
+  },
+  {
+   "label": "SPIN_BACK t 1234.56",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN_BACK"
+    },
+    1234.56
+   ],
+   "expect": 192.64926957117495
+  },
+  {
+   "label": "SPIN_BACK t 86400.2",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN_BACK"
+    },
+    86400.2
+   ],
+   "expect": 322.24926957220305
+  },
+  {
+   "label": "SPIN_BACK t 1000005.3",
+   "fn": "spin",
+   "args": [
+    {
+     "$fixture": "SPIN_BACK"
+    },
+    1000005.3
+   ],
+   "expect": 286.2492695543915
+  },
+  {
+   "label": "SWAY t 0.3",
+   "fn": "sway",
+   "args": [
+    {
+     "$fixture": "SWAY"
+    },
+    0.3,
+    0.6,
+    -0.5
+   ],
+   "expect": -0.2750792356807344
+  },
+  {
+   "label": "SWAY t 0.8",
+   "fn": "sway",
+   "args": [
+    {
+     "$fixture": "SWAY"
+    },
+    0.8,
+    0.6,
+    -0.5
+   ],
+   "expect": -6.055947081724936
+  },
+  {
+   "label": "SWAY t 1.3",
+   "fn": "sway",
+   "args": [
+    {
+     "$fixture": "SWAY"
+    },
+    1.3,
+    0.6,
+    -0.5
+   ],
+   "expect": -8.079371613311299
+  },
+  {
+   "label": "SWAY t 2.25",
+   "fn": "sway",
+   "args": [
+    {
+     "$fixture": "SWAY"
+    },
+    2.25,
+    0.6,
+    -0.5
+   ],
+   "expect": 0.12094142140154196
+  },
+  {
+   "label": "SWAY t 3.3",
+   "fn": "sway",
+   "args": [
+    {
+     "$fixture": "SWAY"
+    },
+    3.3,
+    0.6,
+    -0.5
+   ],
+   "expect": 0.9913938557793506
+  },
+  {
+   "label": "SWAY t 4.7",
+   "fn": "sway",
+   "args": [
+    {
+     "$fixture": "SWAY"
+    },
+    4.7,
+    0.6,
+    -0.5
+   ],
+   "expect": -2.2720261785573257
+  },
+  {
+   "label": "SWAY t 57.37",
+   "fn": "sway",
+   "args": [
+    {
+     "$fixture": "SWAY"
+    },
+    57.37,
+    0.6,
+    -0.5
+   ],
+   "expect": -2.7858113854377335
+  },
+  {
+   "label": "SWAY t 1234.56",
+   "fn": "sway",
+   "args": [
+    {
+     "$fixture": "SWAY"
+    },
+    1234.56,
+    0.6,
+    -0.5
+   ],
+   "expect": -5.122134280700194
+  },
+  {
+   "label": "SWAY t 86400.2",
+   "fn": "sway",
+   "args": [
+    {
+     "$fixture": "SWAY"
+    },
+    86400.2,
+    0.6,
+    -0.5
+   ],
+   "expect": -1.0052533590122599
+  },
+  {
+   "label": "SWAY t 1000005.3",
+   "fn": "sway",
+   "args": [
+    {
+     "$fixture": "SWAY"
+    },
+    1000005.3,
+    0.6,
+    -0.5
+   ],
+   "expect": -1.1536112847251005
+  },
+  {
+   "label": "BLINK t 0.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "BLINK"
+    },
+    0.3
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "BLINK t 0.8",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "BLINK"
+    },
+    0.8
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "BLINK t 1.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "BLINK"
+    },
+    1.3
+   ],
+   "expect": {
+    "on": false,
+    "part": -1
+   }
+  },
+  {
+   "label": "BLINK t 2.25",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "BLINK"
+    },
+    2.25
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "BLINK t 3.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "BLINK"
+    },
+    3.3
+   ],
+   "expect": {
+    "on": false,
+    "part": -1
+   }
+  },
+  {
+   "label": "BLINK t 4.7",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "BLINK"
+    },
+    4.7
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "BLINK t 57.37",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "BLINK"
+    },
+    57.37
+   ],
+   "expect": {
+    "on": false,
+    "part": -1
+   }
+  },
+  {
+   "label": "BLINK t 1234.56",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "BLINK"
+    },
+    1234.56
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "BLINK t 86400.2",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "BLINK"
+    },
+    86400.2
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "BLINK t 1000005.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "BLINK"
+    },
+    1000005.3
+   ],
+   "expect": {
+    "on": false,
+    "part": -1
+   }
+  },
+  {
+   "label": "DOUBLE t 0.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "DOUBLE"
+    },
+    0.3
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "DOUBLE t 0.8",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "DOUBLE"
+    },
+    0.8
+   ],
+   "expect": {
+    "on": false,
+    "part": -1
+   }
+  },
+  {
+   "label": "DOUBLE t 1.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "DOUBLE"
+    },
+    1.3
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "DOUBLE t 2.25",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "DOUBLE"
+    },
+    2.25
+   ],
+   "expect": {
+    "on": false,
+    "part": -1
+   }
+  },
+  {
+   "label": "DOUBLE t 3.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "DOUBLE"
+    },
+    3.3
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "DOUBLE t 4.7",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "DOUBLE"
+    },
+    4.7
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "DOUBLE t 57.37",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "DOUBLE"
+    },
+    57.37
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "DOUBLE t 1234.56",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "DOUBLE"
+    },
+    1234.56
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "DOUBLE t 86400.2",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "DOUBLE"
+    },
+    86400.2
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "DOUBLE t 1000005.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "DOUBLE"
+    },
+    1000005.3
+   ],
+   "expect": {
+    "on": true,
+    "part": -1
+   }
+  },
+  {
+   "label": "SEQUENCE t 0.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "SEQUENCE"
+    },
+    0.3
+   ],
+   "expect": {
+    "on": true,
+    "part": 0
+   }
+  },
+  {
+   "label": "SEQUENCE t 0.8",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "SEQUENCE"
+    },
+    0.8
+   ],
+   "expect": {
+    "on": true,
+    "part": 0
+   }
+  },
+  {
+   "label": "SEQUENCE t 1.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "SEQUENCE"
+    },
+    1.3
+   ],
+   "expect": {
+    "on": true,
+    "part": 0
+   }
+  },
+  {
+   "label": "SEQUENCE t 2.25",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "SEQUENCE"
+    },
+    2.25
+   ],
+   "expect": {
+    "on": true,
+    "part": 0
+   }
+  },
+  {
+   "label": "SEQUENCE t 3.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "SEQUENCE"
+    },
+    3.3
+   ],
+   "expect": {
+    "on": true,
+    "part": 1
+   }
+  },
+  {
+   "label": "SEQUENCE t 4.7",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "SEQUENCE"
+    },
+    4.7
+   ],
+   "expect": {
+    "on": true,
+    "part": 2
+   }
+  },
+  {
+   "label": "SEQUENCE t 57.37",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "SEQUENCE"
+    },
+    57.37
+   ],
+   "expect": {
+    "on": true,
+    "part": 1
+   }
+  },
+  {
+   "label": "SEQUENCE t 1234.56",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "SEQUENCE"
+    },
+    1234.56
+   ],
+   "expect": {
+    "on": true,
+    "part": 2
+   }
+  },
+  {
+   "label": "SEQUENCE t 86400.2",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "SEQUENCE"
+    },
+    86400.2
+   ],
+   "expect": {
+    "on": true,
+    "part": 0
+   }
+  },
+  {
+   "label": "SEQUENCE t 1000005.3",
+   "fn": "blink",
+   "args": [
+    {
+     "$fixture": "SEQUENCE"
+    },
+    1000005.3
+   ],
+   "expect": {
+    "on": true,
+    "part": 1
+   }
+  },
+  {
+   "label": "STEAM t 0.3",
+   "fn": "steam",
+   "args": [
+    {
+     "$fixture": "STEAM"
+    },
+    0.3,
+    0.4
+   ],
+   "expect": {
+    "puffs": 10,
+    "age": 0.03336957972496757,
+    "alpha": 0.1984
+   }
+  },
+  {
+   "label": "STEAM t 0.8",
+   "fn": "steam",
+   "args": [
+    {
+     "$fixture": "STEAM"
+    },
+    0.8,
+    0.4
+   ],
+   "expect": {
+    "puffs": 10,
+    "age": 0.2000362463916341,
+    "alpha": 0.1984
+   }
+  },
+  {
+   "label": "STEAM t 1.3",
+   "fn": "steam",
+   "args": [
+    {
+     "$fixture": "STEAM"
+    },
+    1.3,
+    0.4
+   ],
+   "expect": {
+    "puffs": 10,
+    "age": 0.36670291305830083,
+    "alpha": 0.1984
+   }
+  },
+  {
+   "label": "STEAM t 2.25",
+   "fn": "steam",
+   "args": [
+    {
+     "$fixture": "STEAM"
+    },
+    2.25,
+    0.4
+   ],
+   "expect": {
+    "puffs": 10,
+    "age": 0.6833695797249675,
+    "alpha": 0.1984
+   }
+  },
+  {
+   "label": "STEAM t 3.3",
+   "fn": "steam",
+   "args": [
+    {
+     "$fixture": "STEAM"
+    },
+    3.3,
+    0.4
+   ],
+   "expect": {
+    "puffs": 10,
+    "age": 0.033369579724967124,
+    "alpha": 0.1984
+   }
+  },
+  {
+   "label": "STEAM t 4.7",
+   "fn": "steam",
+   "args": [
+    {
+     "$fixture": "STEAM"
+    },
+    4.7,
+    0.4
+   ],
+   "expect": {
+    "puffs": 10,
+    "age": 0.5000362463916339,
+    "alpha": 0.1984
+   }
+  },
+  {
+   "label": "STEAM t 57.37",
+   "fn": "steam",
+   "args": [
+    {
+     "$fixture": "STEAM"
+    },
+    57.37,
+    0.4
+   ],
+   "expect": {
+    "puffs": 10,
+    "age": 0.056702913058298776,
+    "alpha": 0.1984
+   }
+  },
+  {
+   "label": "STEAM t 1234.56",
+   "fn": "steam",
+   "args": [
+    {
+     "$fixture": "STEAM"
+    },
+    1234.56,
+    0.4
+   ],
+   "expect": {
+    "puffs": 10,
+    "age": 0.45336957972489245,
+    "alpha": 0.1984
+   }
+  },
+  {
+   "label": "STEAM t 86400.2",
+   "fn": "steam",
+   "args": [
+    {
+     "$fixture": "STEAM"
+    },
+    86400.2,
+    0.4
+   ],
+   "expect": {
+    "puffs": 10,
+    "age": 3.6246387026039883e-05,
+    "alpha": 0.1984
+   }
+  },
+  {
+   "label": "STEAM t 1000005.3",
+   "fn": "steam",
+   "args": [
+    {
+     "$fixture": "STEAM"
+    },
+    1000005.3,
+    0.4
+   ],
+   "expect": {
+    "puffs": 10,
+    "age": 0.033369579701684415,
+    "alpha": 0.1984
    }
   }
  ]

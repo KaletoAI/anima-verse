@@ -1,8 +1,8 @@
-"""Screens and holograms as library props (Paket 6): strict spec check, store, rebuild.
+"""Screens, holograms and effects as library props (Paket 6): strict spec check, store, rebuild.
 
 Like a neon sign (``sign_props``) each is an ordinary prop — placement, light,
 undo and wet reflections are the prop's. The variant carries its spec
-(``screen`` / ``hologram``) and ``motion``, the block the payload sends to the
+(``screen`` / ``hologram`` / ``effect``: steam or a string of lanterns) and ``motion``, the block the payload sends to the
 client. A gallery picture or a picture made from a prompt is COPIED into the
 prop (``pictures/<hash>.webp``, named in the frame's ``stored``): the screen
 survives a deleted gallery picture and travels with an export.
@@ -19,11 +19,11 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core import motion_mesh, sign_font, sign_props
+from app.core import effect_mesh, motion_mesh, sign_font, sign_props, small_motion
 
 logger = logging.getLogger(__name__)
 
-KINDS = ("screen", "hologram")
+KINDS = ("screen", "hologram", "effect")
 SCREEN_MODES = ("slideshow", "scroll", "ticker", "flicker")
 TRANSITIONS = ("cut", "fade")
 GLITCHES = ("none", "rare", "often")
@@ -37,11 +37,16 @@ SPEED_MPS = (0.05, 3.0)
 PERIOD_S = (2.0, 120.0)
 SCREEN_KEYS = ("size_m", "mount", "frames", "mode", "interval_s", "transition", "scroll", "ticker", "glitch", "back_color", "light")
 HOLO_KEYS = ("source", "size_m", "color", "mode", "period_s", "flicker", "scanlines", "light")
+EFFECT_KEYS = ("effect", *small_motion.STEAM_KEYS, "length_m", "sag_m", "colors", *small_motion.SWAY_KEYS, "light")
+_STRING_COLORS = {"lanterns": ["#ff4a2a"], "bunting": ["#d23b3b", "#e8c33a", "#2f7fd0"], "laundry": ["#d8d4cc", "#5b6f8a", "#9a4a46"]}
+LENGTH_M = (1.0, 30.0)
+SAG_M = (0.0, 5.0)
 _BOARD_KEYS = ("text", "glyphs", "colors", "back_color", "style")
 PROMPT_MAX = 600
 #: What the prop editor starts a new one with.
 DEFAULTS = {"screen": {"size_m": [2.0, 1.2], "frames": [{"text": "OPEN", "colors": ["#33d6ff"]}]},
-            "hologram": {"size_m": [1.2, 1.2], "source": {"glyph": "bowl"}}}
+            "hologram": {"size_m": [1.2, 1.2], "source": {"glyph": "bowl"}},
+            "effect": {"effect": "steam"}}
 PICTURE_DIR = "pictures"
 _STORED = re.compile(r"^[0-9a-f]{16}\.webp$")
 #: What a picture shows until it is made.
@@ -170,7 +175,35 @@ def check_hologram(raw: Any) -> Dict[str, Any]:
     return spec
 
 
-CHECK = {"screen": check_screen, "hologram": check_hologram}
+def check_effect(raw: Any) -> Dict[str, Any]:
+    """STRICT: steam, or a string hung between two points (cable, lanterns, bunting, laundry)."""
+    _only(raw, EFFECT_KEYS, "effect")
+    kind = raw.get("effect")
+    if kind not in effect_mesh.EFFECTS:
+        raise ValueError("'effect' must be one of " + ", ".join(effect_mesh.EFFECTS))
+    allowed = small_motion.STEAM_KEYS if kind == "steam" else ("length_m", "sag_m", *small_motion.SWAY_KEYS) + (
+        () if kind == "cable" else ("colors",)) + (("light",) if kind == "lanterns" else ())
+    foreign = next((k for k in raw if k != "effect" and k not in allowed), "")
+    if foreign:
+        raise ValueError(f"'{foreign}' does not go with {kind} — it takes: " + ", ".join(allowed))
+    if kind == "steam":
+        return {"effect": kind, **small_motion.check_steam(raw)}
+    length = _number(raw.get("length_m", 6), LENGTH_M, "length_m")
+    sag = _number(raw.get("sag_m", round(0.06 * length, 2)), SAG_M, "sag_m")
+    if sag > length / 3:
+        raise ValueError(f"'sag_m' must be at most a third of the length ({length / 3:.2f} m)")
+    spec: Dict[str, Any] = {"effect": kind, "length_m": length, "sag_m": sag, **small_motion.check_swing(raw)}
+    if kind != "cable":
+        colors = raw.get("colors", _STRING_COLORS[kind])
+        if not isinstance(colors, list) or not 1 <= len(colors) <= 6:
+            raise ValueError("'colors' must be a list of 1…6 colours")
+        spec["colors"] = [sign_props._colour(c, "colors") for c in colors]
+    if "light" in raw:
+        spec["light"] = sign_props._light(raw["light"])
+    return spec
+
+
+CHECK = {"screen": check_screen, "hologram": check_hologram, "effect": check_effect}
 
 
 def source_models(prop_id: str) -> Dict[str, Tuple[bytes, Any]]:
@@ -180,8 +213,8 @@ def source_models(prop_id: str) -> Dict[str, Tuple[bytes, Any]]:
     if not meta:
         raise ValueError(f"no prop {prop_id!r} to show as a hologram")
     entry = props._variant_list(meta)[0]
-    if entry.get("building") or entry.get("hologram") or entry.get("screen"):
-        raise ValueError(f"{prop_id} is a building, screen or hologram — take an ordinary prop")
+    if any(entry.get(k) for k in ("building", *KINDS)):
+        raise ValueError(f"{prop_id} is a building, screen, hologram or effect — take an ordinary prop")
     out = {tier: props.model_path(prop_id, tier) for tier in ("full", "low")}
     if not all(out.values()):
         raise ValueError(f"{prop_id} has no model yet")
@@ -231,10 +264,23 @@ def _picture(prop_id: str, frame: Dict[str, Any], size: List[float], index: int)
     return motion_mesh.fit_picture(path.read_bytes(), size)
 
 
+def moves(prop_id: str) -> str:
+    """How every placement of the prop moves by itself, in words; '' = it stands."""
+    made, own = of_prop(prop_id), small_motion.of_prop(prop_id)
+    return describe(made[0], made[1]) if made else small_motion.describe(own) if own else ""
+
+
 def build(prop_id: str, kind: str, spec: Dict[str, Any]) -> Dict[str, Any]:
     """The built model of a CHECKED spec with its ``motion`` block. ValueError
     when a picture or the source prop is gone."""
     seed = int(hashlib.md5(prop_id.encode()).hexdigest()[:6], 16)
+    if kind == "effect":
+        built = effect_mesh.build(spec)
+        # The payload gives every placement a seed of its own (small_motion.payload).
+        built["motion"] = ({"kind": "steam", "at": [0.0, 0.0, 0.0], **{k: spec[k] for k in small_motion.STEAM_KEYS}}
+                           if spec["effect"] == "steam" else
+                           {"kind": "sway", "pivot": "top", "axis": "x", **{k: spec[k] for k in small_motion.SWAY_KEYS}})
+        return built
     if kind == "hologram":
         built = motion_mesh.build_hologram(spec, source_models(spec["source"]["prop_id"]) if "prop_id" in spec["source"] else {})
         built["motion"] = {"kind": kind, "mode": spec["mode"], "period_s": spec["period_s"],
@@ -252,6 +298,11 @@ def build(prop_id: str, kind: str, spec: Dict[str, Any]) -> Dict[str, Any]:
 
 def describe(kind: str, spec: Dict[str, Any]) -> str:
     """One short line for the listings."""
+    if kind == "effect":
+        if spec["effect"] == "steam":
+            return "effect " + small_motion.describe({"kind": "steam", **spec})
+        return (f"effect {spec['effect']} {spec['length_m']:g} m long, sag {spec['sag_m']:g} m"
+                + (" " + "/".join(spec["colors"]) if spec.get("colors") else "") + f", sways ±{spec['amplitude_deg']:g}°")
     if kind == "hologram":
         (key, value), = spec["source"].items()
         return f'hologram {key} "{value}" {spec["color"]} {spec["mode"]}' + (" flicker" if spec["flicker"] else "")
@@ -264,7 +315,7 @@ def describe(kind: str, spec: Dict[str, Any]) -> str:
 
 
 def of_prop(prop_id: str) -> Optional[Tuple[str, Dict[str, Any]]]:
-    """``(kind, spec)`` of a screen or hologram, else None."""
+    """``(kind, spec)`` of a screen, hologram or effect, else None."""
     from app.core import props
     meta = props.read_sidecar(prop_id, read_only=True)
     entry = props._variant_list(meta)[0] if meta else {}

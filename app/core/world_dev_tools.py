@@ -1714,6 +1714,9 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
     buildings = _buildings_line()
     if buildings:
         head.insert(-1, buildings)
+    moving = _moving_line()
+    if moving:
+        head.insert(-1, moving)
     lacking = _missing_media_line()
     if lacking:
         head.insert(-1, lacking)
@@ -1723,6 +1726,28 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
     # whole result goes through the cut as well.
     return _cut("\n".join(head + (_cap_lines(body, "use find_locations", used=used)
                                   or ["(none)"])))
+
+
+def _moving_line() -> str:
+    """"moving scenery: …" of world_overview (Paket 6), or '': how many placements move, by kind."""
+    from collections import Counter
+
+    from app.core import motion_props, small_motion
+    from app.models.world import list_locations
+    from app.models.world_props import list_world_props
+    library: Dict[str, str] = {}
+
+    def kind_of(row: Dict[str, Any]) -> str:
+        pid = str(row.get("prop_id") or "")
+        if pid not in library:
+            made, own = motion_props.of_prop(pid), small_motion.of_prop(pid)
+            library[pid] = (made[1].get("effect") or made[0]) if made else own["kind"] if own else ""
+        return row["motion"]["kind"] if row.get("motion") else library[pid]
+
+    rows = [*list_world_props(), *(p for loc in list_locations() for room in loc.get("rooms") or [] if isinstance(room, dict)
+                                   for p in (room.get("layout") or {}).get("props") or [] if isinstance(p, dict))]
+    found = Counter(kind for row in rows if (kind := kind_of(row)) and kind != "none")
+    return "moving scenery: " + ", ".join(f"{n} {kind}" for kind, n in sorted(found.items())) if found else ""
 
 
 def _missing_media_line() -> str:
@@ -2575,7 +2600,7 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
                          + (f" v{vi}" if vi is not None else "")
                          + (_signs_text(prop["prop_id"], vi) if vi is not None else "")
                          + (f" · light {_light_text(plight)}" if plight and plight.get("color") else "")
-                         + _shelter_suffix(prop)
+                         + _shelter_suffix(prop) + _motion_suffix(prop)
                          + _box_suffix(boxes.get(prop["id"])))
     from app.models.world_lights import list_world_lights
     for wlight in list_world_lights():
@@ -2590,6 +2615,15 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
     if weather["mode"] != "off":
         lines.insert(0, "weather: " + atmosphere.weather_text(weather))
     return "\n".join(_cap_lines(lines, "use a smaller box"))
+
+
+def _motion_suffix(placement: Dict[str, Any]) -> str:
+    """" · sways …" of a placement that moves (Paket 6), and where that comes from."""
+    from app.core import small_motion
+    own, library = placement.get("motion"), small_motion.of_prop(str(placement.get("prop_id") or ""))
+    if own:
+        return f" · {small_motion.describe(own)} (own)"
+    return f" · {small_motion.describe(library)} (library)" if library else ""
 
 
 def _shelter_suffix(prop: Dict[str, Any]) -> str:
@@ -5741,7 +5775,7 @@ def _room_prop_line(room: Dict[str, Any], placement: Dict[str, Any]) -> str:
     label = str(placement.get("label") or "").strip()
     if label:
         line += f' · label "{_short(label, 60)}"'
-    return line
+    return line + _motion_suffix(placement)
 
 
 def _room_for_remove(loc: Dict[str, Any], room_arg: str) -> Dict[str, Any]:
@@ -7207,6 +7241,9 @@ def _prop_line(rec: Dict[str, Any]) -> str:
     line += _variant_lights_text(pid, rec)
     if rec.get("shelter"):
         line += " · rain shelter"
+    if rec.get("prop_motion"):
+        from app.core import small_motion
+        line += " · " + small_motion.describe(rec["prop_motion"])
     if rec.get("blocks"):
         pad = float(rec.get("block_pad_m") or 0.0)
         try:
@@ -7547,7 +7584,7 @@ def _create_motion(step: _Step, args: Dict[str, Any], kind: str, keys: Tuple[str
     pictures = _picture_media(step, spec)
     made = sum(1 for e in wr.entries(step.ctx.run_id) if (e.get("inverse") or {}).get("sign"))
     if made >= MAX_RUN_SIGNS:
-        raise ToolRefusal(f"this run already created its limit of {MAX_RUN_SIGNS} signs, screens and holograms — "
+        raise ToolRefusal(f"this run already created its limit of {MAX_RUN_SIGNS} signs, screens, holograms and effects — "
                           f"place an existing one again (find_props tag {kind})")
     pid = props_mod.new_prop_id(name)
     inverse = {"op": "delete_prop", "id": pid, "sign": True}
@@ -7563,6 +7600,9 @@ def _create_motion(step: _Step, args: Dict[str, Any], kind: str, keys: Tuple[str
     written = props_mod.read_sidecar(pid, read_only=True)
     dims = props_mod.variant_dims(written)
     hint = (_sign_mount_hint(spec, dims) if kind == "screen" else
+            "steam rises from the point it is placed at, offset_y lifts it" if spec.get("effect") == "steam" else
+            f"the string hangs from its top edge — offset_y = height of the hooks minus {_g(dims['height_m'])} m"
+            if kind == "effect" else
             "stands on its lower edge, offset_y lifts it; it stops nobody — put a blocking base under it if it should")
     line = (f'created {kind} {pid} "{name}" {_g(dims["width_m"])}×{_g(dims["depth_m"])}×{_g(dims["height_m"])} m'
             f'{_signs_text(pid)}{_variant_lights_text(pid)} — built, usable now in place_world_prop / place_room_prop'
@@ -7589,6 +7629,8 @@ def _update_motion(step: _Step, args: Dict[str, Any], kind: str, keys: Tuple[str
     if props_mod.is_pending(pid):
         raise ToolRefusal(f"the pictures of {pid} are still being made — change it when they are there")
     current = found[1]
+    if patch.get("effect", current.get("effect")) != current.get("effect"):
+        raise ToolRefusal(f"{pid} is {current['effect']} — another effect is a new prop: create_effect")
     base = {k: v for k, v in current.items() if k not in ("scroll", "ticker") or patch.get("mode", current["mode"]) == k}
     # A prompt that stays keeps the picture already made for it.
     made = {f["prompt"]: f["stored"] for f in current.get("frames") or [] if "prompt" in f and f.get("stored")}
@@ -7658,6 +7700,159 @@ def _create_hologram(step: _Step, args: Dict[str, Any]) -> str:
        "change a hologram of create_hologram — only the keys you send; every placement shows it; read_manual{motion}")
 def _update_hologram(step: _Step, args: Dict[str, Any]) -> str:
     return _update_motion(step, args, "hologram", _HOLOGRAM_ARGS)
+
+
+_EFFECT_ARGS = ("effect", "size_m", "height_m", "amount", "color", "length_m", "sag_m", "colors", "amplitude_deg",
+                "period_s", "light")
+
+
+@_tool("create_effect", True,
+       "create_effect{name, effect: steam|cable|lanterns|bunting|laundry, …}",
+       "an effect as a library prop, ready at once: STEAM from a point (a food stall, a manhole, a vent) or a STRING between "
+       "two points that swings in the wind (cable, lanterns, bunting, laundry); it stops nobody; read_manual{motion} first")
+def _create_effect(step: _Step, args: Dict[str, Any]) -> str:
+    return _create_motion(step, args, "effect", _EFFECT_ARGS)
+
+
+@_tool("update_effect", True, "update_effect{prop_id, size_m?, amount?, length_m?, …}",
+       "change an effect of create_effect — only the keys you send; every placement shows it; read_manual{motion}")
+def _update_effect(step: _Step, args: Dict[str, Any]) -> str:
+    return _update_motion(step, args, "effect", _EFFECT_ARGS)
+
+
+def _room_motion_target(placement_id: str) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+    """(location, room, placement) of a room prop named by its place id alone."""
+    from app.models.world import list_locations
+    found = [(loc, room, p) for loc in list_locations() for room in loc.get("rooms") or [] if isinstance(room, dict)
+             for p in (room.get("layout") or {}).get("props") or []
+             if isinstance(p, dict) and str(p.get("id") or "") == placement_id]
+    if len(found) != 1:
+        raise ToolRefusal(f"{'more than one' if found else 'no'} placement {_shown(placement_id)} — map_region lists the "
+                          "world props, list_room_props the props of a place")
+    return found[0]
+
+
+@_tool("set_prop_motion", True,
+       "set_prop_motion{prop_id | placement_id, kind: spin|sway|steam|blink|none|inherit, …}",
+       "let a prop move: a fan spins, a lamp or cable sways in the wind, a stall steams, a warning light blinks — for every "
+       "placement (prop_id) or for one (placement_id); none = still, inherit = one placement follows its prop again; "
+       "read_manual{motion} first")
+def _set_prop_motion(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import props as prop_store
+    from app.core import small_motion
+    raw = {k: v for k, v in args.items() if k not in ("prop_id", "placement_id")}
+    pid, placed = _str(args, "prop_id"), _str(args, "placement_id")
+    if bool(pid) == bool(placed):
+        raise ToolRefusal("give either 'prop_id' (every placement) or 'placement_id' (one)")
+    kind = raw.get("kind")
+    if kind in ("none", "inherit"):
+        _only_keys(raw, {"kind"}, f"set_prop_motion kind {kind}")
+        if kind == "inherit" and not placed:
+            raise ToolRefusal("'inherit' is for a placement_id — a prop stands still with kind none")
+        motion = {"kind": "none"} if kind == "none" and placed else None
+    else:
+        try:
+            motion = small_motion.check(raw)
+        except ValueError as exc:
+            raise ToolRefusal(f"{exc} — read_manual{{motion}}") from None
+    row = wu.world_prop_row(placed) if placed else None
+    room_target = _room_motion_target(placed) if placed and row is None else None
+    if placed:
+        pid = str((row or room_target[2]).get("prop_id") or "")
+    meta = prop_store.read_sidecar(pid, read_only=True) if prop_store.safe_prop_id(pid) == pid else {}
+    if not meta:
+        raise ToolRefusal(f"unknown prop {_shown(pid)} — find_props lists the props")
+    _refuse_building_prop(meta)
+    if meta.get("quest_run"):
+        raise ToolRefusal(f"prop {_shown(pid)} belongs to a running quest — find_props lists the props")
+    if motion and motion["kind"] != "none":
+        try:
+            small_motion.check_for(pid, motion)
+        except ValueError as exc:
+            raise ToolRefusal(str(exc)) from None
+    shown = small_motion.describe(motion or {"kind": "none"})
+    if row is not None:
+        return _set_world_prop_motion(step, placed, motion, shown)
+    if room_target:
+        return _set_room_prop_motion(step, str(room_target[0]["id"]), placed, motion, shown)
+    if small_motion.of_prop(pid) == motion:
+        return "nothing to change"
+    step.prepare()
+    before = small_motion.of_prop(pid)
+    inverse = {"op": "restore_prop_motion", "prop_id": pid, "before": before}
+    step.begin("prop", pid, inverse)
+
+    def reconcile():
+        now = small_motion.of_prop(pid)
+        return None if now == before else (pid, inverse, {"motion": now})
+
+    with step.writing(reconcile):
+        if prop_store.update_prop(pid, {small_motion.KEY: motion}) is None:
+            raise ToolRefusal(f"unknown prop {_shown(pid)} — it was removed meanwhile")
+    line = f"prop {pid} {shown} — every placement without a motion of its own follows it"
+    step.complete({"motion": small_motion.of_prop(pid)}, line)
+    return line
+
+
+def _set_world_prop_motion(step: _Step, wid: str, motion: Optional[Dict[str, Any]], shown: str) -> str:
+    from app.core.bulk_edit import GoneError
+    from app.models import world_props as wp
+    if wu.world_prop_row(wid).get("motion") == motion:
+        return "nothing to change"
+    step.prepare()
+    before = wu.world_prop_row(wid)
+    if before is None:
+        raise ToolRefusal(f"world prop {_shown(wid)} was removed meanwhile")
+    inverse = {"op": "restore_world_prop", "row": before}
+    step.begin("world_prop", wid, inverse)
+
+    def reconcile():
+        stored = wu.world_prop_row(wid)
+        return None if stored is None or stored == before else (wid, inverse, stored)
+
+    with step.writing(reconcile):
+        try:
+            wp.save_world_prop({**copy.deepcopy(before), "motion": motion}, must_exist=True)
+        except GoneError:
+            raise ToolRefusal(f"world prop {_shown(wid)} was removed meanwhile") from None
+    line = f"world prop {wid} " + (shown if motion else "follows its prop again")
+    step.complete(wu.world_prop_row(wid), line)
+    return line
+
+
+def _set_room_prop_motion(step: _Step, lid: str, place_id: str, motion: Optional[Dict[str, Any]], shown: str) -> str:
+    from app.models.world import get_location_by_id, upsert_location, world_write_lock
+
+    def find(loc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        return next((p for room in (loc or {}).get("rooms") or [] if isinstance(room, dict)
+                     for p in (room.get("layout") or {}).get("props") or []
+                     if isinstance(p, dict) and str(p.get("id") or "") == place_id), None)
+
+    if (find(get_location_by_id(lid)) or {}).get("motion") == motion:
+        return "nothing to change"
+    step.prepare()
+    with world_write_lock:
+        before = copy.deepcopy(get_location_by_id(lid))
+        updated = copy.deepcopy(before)
+        placement = find(updated)
+        if placement is None:
+            raise ToolRefusal(f"placement {_shown(place_id)} was removed meanwhile")
+        placement.pop("motion", None)
+        if motion:
+            placement["motion"] = motion
+        step.begin("location", lid, {"op": "restore_location", "id": lid, "before": before})
+
+        def reconcile():
+            b, w = wu.diff_keys(before, get_location_by_id(lid))
+            return (lid, {"op": "restore_location", "id": lid, "before": b}, w) if b else None
+
+        with step.writing(reconcile):
+            if not upsert_location(updated, sync_world=True):
+                raise ValueError(f"location {lid} was not stored")
+        _old, new = wu.diff_keys(before, get_location_by_id(lid))
+    line = f"room prop {place_id} of {lid} " + (shown if motion else "follows its prop again")
+    step.complete(new, line)
+    return line
 
 
 # ── Walk blockers (Harte Grenzen B5): blocking props, barriers, world edge ──

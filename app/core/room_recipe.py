@@ -953,6 +953,9 @@ def _join_placements(lay: Dict[str, Any], place: Any, room_yaw: float,
                 entry["variant"] = max(0, int(placement.get("variant")))
             except (TypeError, ValueError):
                 pass
+        # Its own small motion (Paket 6); the scene spec turns it into the payload block.
+        if placement.get("motion"):
+            entry["motion"] = placement["motion"]
         # The DEPTH CUT of this placement (§ B2 addendum 2026-08-23) travels
         # as it was authored; the scene spec turns it into the finished
         # ``cut_plane``, because only there is the placement's world anchor

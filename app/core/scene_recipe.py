@@ -3427,8 +3427,12 @@ def _prop_models(recipe: Dict[str, Any], storey: float,
             placement_yaw=_num(placement.get("yaw")))
         if light:
             spec["light"] = light
-        if entry.get("motion"):  # Paket 6: a screen or hologram
-            spec["motion"] = entry["motion"]
+        # Paket 6: a screen, hologram or effect, else the placement's or the prop's motion.
+        from app.core import small_motion
+        motion = small_motion.payload(entry.get("motion"), (prop or {}).get(small_motion.KEY), placement.get("motion"),
+                                      str(placement.get("id") or pid), dims[2])
+        if motion:
+            spec["motion"] = motion
         # A rain shelter (Paket 4, v25): only the prop that IS one says so.
         if prop and prop.get(prop_store.SHELTER_KEY):
             spec["shelter"] = True
