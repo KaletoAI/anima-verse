@@ -25,6 +25,8 @@ namespace AnimaNative.Check;
 ///   A6 the hum: loud beside a drone, silent 80 m away and while the clock stands;
 ///   A7 moving scenery off: nobody there, no light, no sound; without the rows everything is gone;
 ///   A8 with a real renderer only: the searchlight brightens the ground at night and leaves it alone by day;
+///   A10 with a real renderer only: a beam only ever adds light. It lies over a plain grey here, so a darker pixel is no number
+///      (NaN), and the bloom blows one of those up to a white ball of metres;
 ///   A9 with a real renderer only: the far air traffic of a skyline is seen, moves, and is gone with moving scenery off.
 /// </summary>
 public static class FlightCheck
@@ -248,6 +250,47 @@ public static class FlightCheck
         await Shot("flight-blimp", mid, new Vector3(20, 22, 0), new Vector3(0, 38, -60));
         Expect("A8 the searchlight lights the ground", with > without + .15 && Math.Abs(day - without) < .02, $"{with:0.000} lit, {without:0.000} without, {day:0.000} by day");
         string far = await FarTraffic(root, shots);
-        return $"A8 rendered: the ground under the searchlight {with:0.00}, {without:0.00} without; {far}";
+        string clean = await BeamOnlyAdds(root, map, start);
+        return $"A8 rendered: the ground under the searchlight {with:0.00}, {without:0.00} without; {far}; {clean}";
+    }
+
+    private static async Task<string> BeamOnlyAdds(Node3D root, JsonElement map, double start)
+    {
+        const int moments = 60;
+        const float grey = .3f;
+        // 4x MSAA: a pixel on the rim of the cone is then shaded at its middle, outside the triangle, where UV.y passes 1.
+        var view = new SubViewport { Size = new Vector2I(1280, 720), OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Msaa3D = Viewport.Msaa.Msaa4X };
+        root.AddChild(view);
+        view.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color(grey, grey, grey) } });
+        var pool = new PropLightPool();
+        view.AddChild(pool);
+        using var flat = JsonDocument.Parse("{\"step_m\":1,\"heights\":[]}");
+        var layer = new FlightLayer(new WorldHeight(HeightfieldOverview.Parse(flat.RootElement)), pool, null);
+        view.AddChild(layer);
+        layer.SyncWorldMap(map);
+        var camera = new Camera3D { Fov = 55 };
+        view.AddChild(camera);
+        camera.MakeCurrent();
+        int dark = 0, bright = 0;
+        for (int i = 0; i < moments; i++)
+        {
+            double t = start + 4 + i * .37;
+            var eye = new Vector3(-30 + 5 * (float)(i * .37), 9, 24);
+            camera.LookAtFromPosition(eye, eye with { Y = 2, Z = 0 });
+            layer.Tick(.1, t, 1, eye);
+            foreach (var mesh in layer.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>())
+                if (mesh.Name != "Beam") mesh.Visible = false;
+            await root.ToSignal(root.GetTree(), SceneTree.SignalName.ProcessFrame);
+            await root.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            var image = view.GetTexture().GetImage();
+            image.Convert(Image.Format.Rgb8);
+            byte[] px = image.GetData();
+            int ground = px[1];
+            for (int k = 1; k < px.Length; k += 3)
+                if (px[k] < ground - 3) dark++;
+                else if (px[k] > ground + 3) bright++;
+        }
+        Expect("A10 a searchlight's beam only adds light", dark == 0 && bright > 1000 * moments, $"{dark} dark px, {bright} bright px in {moments} pictures");
+        return $"A10 no dark pixel in {moments} pictures of the beam";
     }
 }

@@ -451,7 +451,8 @@ void vertex() {
 void fragment() {
 	// Thick in the middle, gone at the rim; brightest at the lamp. Rain in the air shows it better.
 	float facing = pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 2.0);
-	float along = pow(1.0 - UV.y, 1.4) * smoothstep(0.0, 0.02, UV.y);
+	// UV.y passes 1 on the rim (MSAA shades a pixel's middle, outside the triangle); pow of a negative is NaN, a white ball under bloom.
+	float along = pow(max(0.0, 1.0 - UV.y), 1.4) * smoothstep(0.0, 0.02, UV.y);
 	ALBEDO = fl_color.rgb * facing * along * fl_night * fl_keep * (0.10 + 0.07 * wx_here(fl_world).x);
 }
 """;

@@ -341,7 +341,7 @@ void fragment() {
 	vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
 	float cloud = 0.65 * st_noise(q * 5.0 + st_turn * 7.0) + 0.35 * st_noise(q * 11.0 - st_turn * 5.0);
 	float round_off = 1.0 - smoothstep(0.1, 0.5, length(p) + 0.18 * (cloud - 0.5));
-	float fade = smoothstep(0.0, 0.12, st_life) * pow(1.0 - st_life, 1.3);
+	float fade = smoothstep(0.0, 0.12, st_life) * pow(max(0.0, 1.0 - st_life), 1.3);
 	// Close to the eye it thins out instead of filling the picture.
 	float near = smoothstep(0.3, 1.5, -VERTEX.z);
 	ALBEDO = st_color.rgb;
