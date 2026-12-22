@@ -191,6 +191,10 @@ public partial class Main : Node3D
         // location under the look point, else the building the camera itself stands in.
         var eyeAt = GetViewport().GetCamera3D()?.GlobalPosition ?? focus;
         string? insideLoc = _builder.InteriorAt(_openView.OpenId, focus) ? _openView.OpenId : _builder.BuildingAt(eyeAt);
+        // Paket 6: the air the lanterns and the steam move in.
+        var air = _weather is not null && IsInstanceValid(_weather) ? _weather : null;
+        double windTo = (air?.Spec?.WindDeg ?? 0) * System.Math.PI / 180;
+        SmallMotion.Air = (new Vector3((float)System.Math.Sin(windTo), 0, -(float)System.Math.Cos(windTo)), air?.Spec?.Wind ?? SmallMotion.CalmWind, air?.Rain ?? 0);
         _builder.TickProps(delta, _camera, focus, _night, AvatarFigure()?.GlobalPosition, room,
             _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "", insideLoc, SceneryTime(delta));
         var target = Ambience.Target(_builder.AmbienceAt(_openView.OpenId, focus));

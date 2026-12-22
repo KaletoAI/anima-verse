@@ -407,13 +407,13 @@ public static class BenchSwitches
         return new("no-facade-props", parts > 0, parts > 0 ? $"{parts} facade parts hidden" : "no facade part in the world", restore);
     }
 
-    /// <summary>Paket 6: every screen on its first picture, every hologram standing.</summary>
+    /// <summary>Paket 6: every screen on its first picture, every hologram, fan and lantern at rest, no steam.</summary>
     private static BenchSwitch NoMotion()
     {
         bool was = MotionProps.Still;
         int props = MotionProps.Standing().Count;
         MotionProps.Still = true;
-        return new("no-motion", props > 0, props > 0 ? $"{props} screens and holograms stand still" : "no moving scenery in the world",
+        return new("no-motion", props > 0, props > 0 ? $"{props} moving props stand still" : "no moving scenery in the world",
                    () => MotionProps.Still = was);
     }
 

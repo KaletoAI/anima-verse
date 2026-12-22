@@ -9,6 +9,18 @@ public sealed record ScreenMotion(int Frames, string Mode, double IntervalS, boo
 /// <summary>What a hologram moves by (kind <c>hologram</c>).</summary>
 public sealed record HologramMotion(string Mode, double PeriodS, double AmplitudeM, bool Flicker, int Seed);
 
+/// <summary>A fan (kind <c>spin</c>). <c>Parts</c> of all small motions: the material names that move, empty = the whole prop.</summary>
+public sealed record SpinMotion(char Axis, double Rpm, bool Reverse, string[] Parts, int Seed);
+
+/// <summary>A lamp, a cable, a string of lanterns in the wind (kind <c>sway</c>): it turns about its upper or lower edge.</summary>
+public sealed record SwayMotion(bool PivotTop, char Axis, double AmplitudeDeg, double PeriodS, string[] Parts, int Seed);
+
+/// <summary>A warning or traffic light (kind <c>blink</c>); <c>Seconds</c> only of the pattern <c>sequence</c>, one per part.</summary>
+public sealed record BlinkMotion(string Pattern, double PeriodS, double OnShare, double Phase, double[] Seconds, string[] Parts);
+
+/// <summary>A plume (kind <c>steam</c>) from a point of the placed prop before its yaw: metres from the middle of its footprint.</summary>
+public sealed record SteamMotion(double X, double Y, double Z, double SizeM, double HeightM, string Amount, string Color, int Seed);
+
 /// <summary>A screen at one moment: the two pictures and how far the second covers the first, the run of a scrolling picture
 /// as a share of its length, the brightness, the glitch pattern (0 = none) and the LINEAR colour of its light.</summary>
 public readonly record struct ScreenState(int Frame, int Next, double Mix, double Offset, double Gain, int Glitch,
@@ -93,5 +105,54 @@ public static class MotionMath
         double gain = m.Flicker && Burst(m.Seed + 3, t, CollapseShare, CollapseS) ? CollapseGain : 1;
         return new HologramState(m.Mode == "turn" ? 360 * turn : 0,
                                  m.Mode == "bob" ? m.AmplitudeM * Math.Sin(2 * Math.PI * turn) : 0, gain);
+    }
+
+    // ── Small motions (stage 3) ──
+
+    public const double SwayCalm = 0.2, SwayLean = 0.5, SwaySecond = 0.3, SwaySecondPeriod = 1.7;
+    public const double SteamRiseMps = 0.7, SteamRain = 0.6;
+
+    private static double Frac(double x) => x - Math.Floor(x);
+
+    /// <summary>The angle of a fan, 0…360.</summary>
+    public static double SpinDeg(SpinMotion m, double t)
+    {
+        double turn = (Frac(t * m.Rpm / 60) + WindowGlowMath.Hash01(m.Seed, 0)) % 1.0;
+        return 360 * (m.Reverse ? 1 - turn : turn);
+    }
+
+    /// <summary>The swing at wind strength 0…1; <paramref name="along"/> −1…1 = how much of the wind blows toward the side the
+    /// free end moves to at a positive angle.</summary>
+    public static double SwayDeg(SwayMotion m, double t, double wind, double along)
+    {
+        double osc = (1 - SwaySecond) * Math.Sin(2 * Math.PI * (Frac(t / m.PeriodS) + WindowGlowMath.Hash01(m.Seed, 0)))
+                     + SwaySecond * Math.Sin(2 * Math.PI * (Frac(t / (m.PeriodS * SwaySecondPeriod)) + WindowGlowMath.Hash01(m.Seed, 1)));
+        return m.AmplitudeDeg * ((SwayCalm + (1 - SwayCalm) * wind) * osc + SwayLean * wind * along);
+    }
+
+    /// <summary>Whether the lamp burns; of a sequence the burning part (else −1).</summary>
+    public static (bool On, int Part) Blink(BlinkMotion m, double t)
+    {
+        if (m.Pattern == "sequence")
+        {
+            double whole = 0;
+            foreach (double s in m.Seconds) whole += s;
+            double at = t - Math.Floor(t / whole) * whole;
+            for (int i = 0; i < m.Seconds.Length; i++)
+            {
+                if (at < m.Seconds[i]) return (true, i);
+                at -= m.Seconds[i];
+            }
+            return (true, m.Seconds.Length - 1);
+        }
+        double u = Frac(t / m.PeriodS + m.Phase), share = m.OnShare;
+        return (m.Pattern == "blink" ? u < share : u < share / 3 || (2 * share / 3 <= u && u < share), -1);
+    }
+
+    /// <summary>Puff i has lived the share frac(Age + i / Puffs) of its way up; Alpha is the densest one.</summary>
+    public static (int Puffs, double Age, double Alpha) Steam(SteamMotion m, double t, double rain)
+    {
+        var (puffs, alpha) = m.Amount switch { "light" => (6, 0.10), "heavy" => (16, 0.24), _ => (10, 0.16) };
+        return (puffs, Frac(t / (m.HeightM / SteamRiseMps) + WindowGlowMath.Hash01(m.Seed, 0)), alpha * (1 + SteamRain * rain));
     }
 }

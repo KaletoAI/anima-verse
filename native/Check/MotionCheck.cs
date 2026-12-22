@@ -12,7 +12,7 @@ using Godot;
 namespace AnimaNative.Check;
 
 /// <summary>
-/// <c>--check motion</c> (Paket 6): the props of <c>fixtures/motion</c>, written by the server's own builder
+/// <c>--check motion</c> (Paket 6; the small motions: <see cref="SmallMotionCheck"/>): the props of <c>fixtures/motion</c>, written by the server's own builder
 /// (scripts/make_motion_fixtures.py) — a screen of three pictures (red, green, blue ground; 4 s each, 1 s crossfade), a
 /// ticker (0.5 m/s, one text length 0.6694 m) and a hologram turning once in 8 s.
 ///
@@ -158,7 +158,7 @@ public static class MotionCheck
 
             string seen = "no renderer, V8 left out";
             if (DisplayServer.GetName() != "headless") seen = await Pictures(root, templates, Block);
-            return $"motion V1..V7 ok ({seen})";
+            return $"motion V1..V7 ok ({seen}); {await SmallMotionCheck.RunAsync(host, dir)}";
         }
         finally
         {

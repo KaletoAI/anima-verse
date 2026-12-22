@@ -241,7 +241,7 @@ public sealed partial class WorldBuilder
             rec.Placeholder = rec.Node is not null && SceneModels.IsPlaceholder(rec.Node);
             if (rec.Node is { } node)
             {
-                if (!rec.Placeholder) { rec.Slots = FillSlots(node, spec); rec.Signs = SignTubes.Apply(node); rec.Motion = MotionProps.Apply(node, spec.Motion); rec.Door = DoorProps.Register(scene, spec, node); }
+                if (!rec.Placeholder) { rec.Motion = MotionProps.Apply(node, spec.Motion, indoor: true); rec.Slots = FillSlots(node, spec); rec.Signs = SignTubes.Apply(node); rec.Door = DoorProps.Register(scene, spec, node); }
                 rec.Cut = CutPlacement(slot.Group, rec);
             }
             if (spec.Light is { } light && PropLights is { } pool)

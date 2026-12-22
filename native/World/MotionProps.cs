@@ -6,11 +6,11 @@ using Godot;
 namespace AnimaNative.World;
 
 /// <summary>
-/// Paket 6: one placed screen or hologram (app/core/motion_mesh.py). The GLB names its materials: <c>screen_panel</c> (the
+/// Paket 6: one placed prop that moves — a <see cref="SmallMotion"/>, or a screen or hologram (app/core/motion_mesh.py). The GLB names its materials: <c>screen_panel</c> (the
 /// pictures in one column), <c>screen_ticker</c> (the endless strip) and <c>holo</c>. Each gets a shader of its own whose
 /// uniforms come from <see cref="MotionMath"/> at the motion clock, so every client shows the same picture; the prop's light
 /// takes the colour and brightness of the picture. With <see cref="Still"/> (graphics option "Moving scenery" off, switch
-/// <c>no-motion</c>) the first picture stands and the hologram stands.
+/// <c>no-motion</c>) the first picture stands, the hologram stands and every small motion rests.
 ///
 /// Bound BEFORE any cut copy is made: <see cref="CutMaterials"/> carries the shader and its uniforms over, and every tick
 /// writes to the material the surface wears now.
@@ -33,10 +33,14 @@ public sealed class MotionProps
 
     private readonly List<Part> _parts = new();
     private readonly PropMotion _motion;
+    private readonly SmallMotion? _small;
     private (ScreenState Screen, HologramState Holo, double Lines)? _last;
     private bool _driven;
 
-    private MotionProps(PropMotion motion) { _motion = motion; }
+    private MotionProps(PropMotion motion, SmallMotion? small = null) { _motion = motion; _small = small; }
+
+    /// <summary>The fan, the lamp, the plume … — null for a screen or hologram.</summary>
+    public SmallMotion? Small => _small;
 
     /// <summary>How many surfaces are driven.</summary>
     public int Parts => _parts.Count;
@@ -44,10 +48,18 @@ public sealed class MotionProps
     /// <summary>The state shown last (null before the first tick; the other kind's half is default).</summary>
     public (ScreenState Screen, HologramState Holo)? Shown => _last is { } l ? (l.Screen, l.Holo) : null;
 
-    /// <summary>Binds a freshly placed model. Null without a motion block or without one of its materials.</summary>
-    public static MotionProps? Apply(Node3D root, PropMotion? motion)
+    /// <summary>Binds a freshly placed model, before its slots, signs and cuts (parts that move become meshes of their own). Null
+    /// without a motion block or without one of its materials. <paramref name="indoor"/>: no wind and no rain reach it.</summary>
+    public static MotionProps? Apply(Node3D root, PropMotion? motion, bool indoor = false)
     {
         if (motion is null) return null;
+        if (motion.Screen is null && motion.Hologram is null)
+        {
+            if (SmallMotion.Apply(root, motion, indoor) is not { } small) return null;
+            var mover = new MotionProps(motion, small);
+            lock (Live) Live.Add(new WeakReference<MotionProps>(mover));
+            return mover;
+        }
         var prop = new MotionProps(motion);
         void Visit(Node node)
         {
@@ -104,6 +116,11 @@ public sealed class MotionProps
     /// <summary>One frame at motion second <paramref name="t"/>; an unchanged state touches nothing.</summary>
     public void Tick(double t, PropLightPool? pool, string? light)
     {
+        if (_small is not null)
+        {
+            _small.Tick(t, Still, pool, light);
+            return;
+        }
         ScreenState screen = default;
         HologramState holo = default;
         double lines = 0;
@@ -177,7 +194,7 @@ public sealed class MotionProps
         lock (Live)
             Live.RemoveAll(w =>
             {
-                if (!w.TryGetTarget(out var p) || p._parts.TrueForAll(x => !GodotObject.IsInstanceValid(x.Mesh))) return true;
+                if (!w.TryGetTarget(out var p) || !(p._small?.Alive ?? false) && p._parts.TrueForAll(x => !GodotObject.IsInstanceValid(x.Mesh))) return true;
                 all.Add(p);
                 return false;
             });

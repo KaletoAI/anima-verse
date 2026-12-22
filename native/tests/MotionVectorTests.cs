@@ -34,6 +34,25 @@ public class MotionVectorTests
                 m!["flicker"]!.GetValue<bool>(), (int)N(m, "seed")), VectorCompare.Num(a[1]));
             return new JsonObject { ["yaw_deg"] = s.YawDeg, ["lift_m"] = s.LiftM, ["gain"] = s.Gain };
         },
+        ["spin"] = a => MotionMath.SpinDeg(new SpinMotion(S(a[0], "axis")[0], N(a[0], "rpm"), a[0]!["reverse"]!.GetValue<bool>(),
+            Array.Empty<string>(), (int)N(a[0], "seed")), VectorCompare.Num(a[1])),
+        ["sway"] = a => MotionMath.SwayDeg(new SwayMotion(true, S(a[0], "axis")[0], N(a[0], "amplitude_deg"), N(a[0], "period_s"),
+            Array.Empty<string>(), (int)N(a[0], "seed")), VectorCompare.Num(a[1]), VectorCompare.Num(a[2]), VectorCompare.Num(a[3])),
+        ["blink"] = a =>
+        {
+            var m = a[0];
+            bool turns = S(m, "pattern") == "sequence";
+            var (on, part) = MotionMath.Blink(new BlinkMotion(S(m, "pattern"), turns ? 0 : N(m, "period_s"), turns ? 0 : N(m, "on_share"),
+                turns ? 0 : N(m, "phase"), turns ? ((JsonArray)m!["seconds"]!).Select(VectorCompare.Num).ToArray() : Array.Empty<double>(),
+                Array.Empty<string>()), VectorCompare.Num(a[1]));
+            return new JsonObject { ["on"] = on, ["part"] = part };
+        },
+        ["steam"] = a =>
+        {
+            var (puffs, age, alpha) = MotionMath.Steam(new SteamMotion(0, 0, 0, N(a[0], "size_m"), N(a[0], "height_m"), S(a[0], "amount"),
+                S(a[0], "color"), (int)N(a[0], "seed")), VectorCompare.Num(a[1]), VectorCompare.Num(a[2]));
+            return new JsonObject { ["puffs"] = puffs, ["age"] = age, ["alpha"] = alpha };
+        },
     };
 
     public static TheoryData<string> Cases => VectorFile.Labels("motion");

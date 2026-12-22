@@ -219,8 +219,9 @@ public partial class WorldPropsLayer : Node3D
                 FacadeParts.Mounted(placed);
             }
             DropNode(r);
-            r.Node = placed; r.ShownUrl = url; r.Signs = SignTubes.Apply(placed);
+            r.Node = placed; r.ShownUrl = url;
             r.Motion = MotionProps.Apply(placed, r.Spec.Motion);
+            r.Signs = SignTubes.Apply(placed);
             r.Motion?.Tick(_motionTime, _lights, r.LightId);
             r.Glow = WindowGlowBinder.Apply(placed, r.Spec.WindowGlow, r.Building ? _glow : null);
             r.Glow?.SetNight(_night);

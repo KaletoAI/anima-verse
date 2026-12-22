@@ -705,10 +705,11 @@ public sealed partial class WorldBuilder
                 rec.Placeholder = node is not null && SceneModels.IsPlaceholder(node);
                 if (node is not null && !rec.Placeholder)
                 {
-                    // The texture slots FIRST (fillSlots): the cuts below clone what they find, slot materials included.
+                    // The moving parts first (they become meshes of their own), then the texture slots (fillSlots): the cuts
+                    // below clone what they find, slot materials included.
+                    rec.Motion = MotionProps.Apply(node, rec.Spec.Motion);
                     rec.Slots = FillSlots(node, rec.Spec);
                     rec.Signs = SignTubes.Apply(node);
-                    rec.Motion = MotionProps.Apply(node, rec.Spec.Motion);
                     // A door prop joins the swing list (registerDoorProp) — its leaf hangs in its pivot, shut.
                     rec.Door = DoorProps.Register(scene, rec.Spec, node);
                 }
