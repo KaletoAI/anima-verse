@@ -27,7 +27,15 @@ a SOLO clip. Hand-derived:
   [6] lone (no finale) -> only lone's two files; mixed -> its solo finale
       mixed-fin is not touched (another shape), mixed itself is.
   [7] finale_kinds_of("base") == ["base-fin"], of "base-fin" == [].
-  [8] With Blender: real pair FBX copies, yaw 90 on base -> both sidecars
+  [8] ROOT ANGLE AND CONTACT PIVOT (2026-12-22: four finales had lost the root angle of their clip, so the attached
+      chain jumped at the transition). (a) root 22/11.5 on base, base-fin has none -> it takes 22/11.5; base -> -10/0:
+      the change is -32/-11.5, so base-fin 22-32 / 11.5-11.5 = -10/0. (b) base-fin gets its own 5/0; base -10 -> -4
+      (+6) -> 11/0; base cleared (+4) -> 15/0 while base has none; base 60 (+60) -> 75, held at the bound 60.
+      (c) pivot [10, 20] on base -> base-fin the same; its own [12, 20], base -> [15, 18] (+5, -2) -> [17, 18];
+      base cleared -> base-fin keeps its own, different one; both [3, 4], base cleared -> both gone.
+      (d) auto carries 22/11.5 and [1, 2] from before this rule: any orient of it (shift [1, 0]) hands both to
+      auto-end, and a second one leaves them (no sum). (e) mixed's solo finale takes nothing.
+  [9] With Blender: real pair FBX copies, yaw 90 on base -> both sidecars
       yaw_deg 90 and the finale's a->b anchor axis equals the base's
       (same clip, so the same numbers to the millimetre). Skipped without
       Blender.
@@ -45,15 +53,15 @@ REPO = Path(__file__).resolve().parents[1]
 
 def main():
     with tempfile.TemporaryDirectory(prefix="clip-finale-follow-") as tmp:
-        root = Path(tmp)
+        root_dir = Path(tmp)
         for name in ("free", "licensed", "world", "instance"):
-            (root / name).mkdir()
-        os.environ["ANIMATION_CLIPS_DIR"] = str(root / "free")
-        os.environ["ANIMATION_CLIPS_LICENSED_DIR"] = str(root / "licensed")
+            (root_dir / name).mkdir()
+        os.environ["ANIMATION_CLIPS_DIR"] = str(root_dir / "free")
+        os.environ["ANIMATION_CLIPS_LICENSED_DIR"] = str(root_dir / "licensed")
         os.environ["ANIMATION_RIG_FILE"] = str(REPO / "shared/models/rig/reference.fbx")
         from app.core import paths
-        paths.init(root / "world")
-        paths.init_instance(root / "instance")
+        paths.init(root_dir / "world")
+        paths.init_instance(root_dir / "instance")
         from app.core import db
         db.init_schema()
         from app.core import animation_clips as ac, hooks, pose_catalog
@@ -61,19 +69,19 @@ def main():
 
         def pair(kind, data=b"never rewrite this FBX"):
             for role in ("a", "b"):
-                (root / "free" / f"{kind}__{role}.fbx").write_bytes(data)
-            (root / "free" / f"{kind}.json").write_text(json.dumps({"pair": True, "geometry": {}}))
+                (root_dir / "free" / f"{kind}__{role}.fbx").write_bytes(data)
+            (root_dir / "free" / f"{kind}.json").write_text(json.dumps({"pair": True, "geometry": {}}))
 
         def geometry(kind):
-            return json.loads((root / "free" / f"{kind}.json").read_text()).get("geometry", {})
+            return json.loads((root_dir / "free" / f"{kind}.json").read_text()).get("geometry", {})
 
         def sidecar(kind):
-            return json.loads((root / "free" / f"{kind}.json").read_text())
+            return json.loads((root_dir / "free" / f"{kind}.json").read_text())
 
         for kind in ("base", "base-fin", "auto", "auto-end", "lone", "mixed"):
             pair(kind)
-        (root / "free" / "mixed-fin.fbx").write_bytes(b"solo")
-        (root / "free" / "mixed-fin.json").write_text(json.dumps({"geometry": {}}))
+        (root_dir / "free" / "mixed-fin.fbx").write_bytes(b"solo")
+        (root_dir / "free" / "mixed-fin.json").write_text(json.dumps({"geometry": {}}))
         entries = pose_catalog.world_entries("pose")
         for key, animation, finale in (("p-base", "base", "base-fin"), ("p-auto", "auto", ""),
                                        ("p-lone", "lone", ""), ("p-mixed", "mixed", "mixed-fin")):
@@ -121,14 +129,54 @@ def main():
         assert ac.finale_kinds_of("base") == ["base-fin"] and ac.finale_kinds_of("base-fin") == []
         print("[7] PASS: finale lookup from the pose catalog")
 
+        def root(kind):
+            got = sidecar(kind).get("root_angle")
+            return None if got is None else (got["pitch_deg"], got["yaw_deg"])
+
+        rows = ac.set_clip_root_angle("free", "base__b.fbx", {"pitch_deg": 22, "yaw_deg": 11.5})
+        assert kinds(rows) == [("base", "a"), ("base", "b"), ("base-fin", "a"), ("base-fin", "b")], kinds(rows)
+        assert root("base") == root("base-fin") == (22, 11.5)
+        ac.set_clip_root_angle("free", "base__a.fbx", {"pitch_deg": -10})
+        assert root("base") == root("base-fin") == (-10, 0), root("base-fin")
+        ac.set_clip_root_angle("free", "base-fin__a.fbx", {"pitch_deg": 5})
+        assert root("base") == (-10, 0) and root("base-fin") == (5, 0)
+        ac.set_clip_root_angle("free", "base__a.fbx", {"pitch_deg": -4})
+        assert root("base-fin") == (11, 0), root("base-fin")
+        ac.set_clip_root_angle("free", "base__a.fbx", None)
+        assert root("base") is None and root("base-fin") == (15, 0), root("base-fin")
+        ac.set_clip_root_angle("free", "base__a.fbx", {"pitch_deg": 60})
+        assert root("base-fin") == (60, 0), root("base-fin")
+        pivot = lambda kind: sidecar(kind).get("pair_pivot_cm")  # noqa: E731
+        ac.set_clip_pair_pivot("free", "base__a.fbx", [10, 20])
+        assert pivot("base") == pivot("base-fin") == [10, 20]
+        ac.set_clip_pair_pivot("free", "base-fin__a.fbx", [12, 20])
+        ac.set_clip_pair_pivot("free", "base__a.fbx", [15, 18])
+        assert pivot("base") == [15, 18] and pivot("base-fin") == [17, 18], pivot("base-fin")
+        ac.set_clip_pair_pivot("free", "base__a.fbx", None)
+        assert pivot("base") is None and pivot("base-fin") == [17, 18]
+        ac.set_clip_pair_pivot("free", "base-fin__a.fbx", [3, 4])
+        ac.set_clip_pair_pivot("free", "base__a.fbx", [3, 4])
+        ac.set_clip_pair_pivot("free", "base__a.fbx", None)
+        assert pivot("base") is None and pivot("base-fin") is None
+        old = sidecar("auto")
+        old.update(root_angle={"pitch_deg": 22, "yaw_deg": 11.5}, pair_pivot_cm=[1, 2])
+        (root_dir / "free" / "auto.json").write_text(json.dumps(old))
+        for _ in range(2):
+            ac.orient_clip("free", "auto__a.fbx", shift_cm=[1, 0])
+            assert root("auto-end") == (22, 11.5) and pivot("auto-end") == [1, 2]
+        assert geometry("auto-end")["shift_cm"] == [5, 4]
+        ac.set_clip_root_angle("free", "mixed__a.fbx", {"pitch_deg": 7})
+        assert root("mixed") == (7, 0) and root("mixed-fin") is None
+        print("[8] PASS: root angle and contact pivot reach the finale; its own values move by the change")
+
         if not runner.is_available():
-            print("[8] SKIP: Blender not available")
+            print("[9] SKIP: Blender not available")
             return
         source = REPO / "shared/models/clips"
         for kind in ("turn", "turn-fin"):
             for role in ("a", "b"):
-                shutil.copy(source / f"kissing__{role}.fbx", root / "free" / f"{kind}__{role}.fbx")
-            shutil.copy(source / "kissing.json", root / "free" / f"{kind}.json")
+                shutil.copy(source / f"kissing__{role}.fbx", root_dir / "free" / f"{kind}__{role}.fbx")
+            shutil.copy(source / "kissing.json", root_dir / "free" / f"{kind}.json")
         entries = pose_catalog.world_entries("pose")
         entries["p-turn"] = dict(participants=2, animation="turn", group="stand", places=1,
                                  prompt="two people", finale_animation="turn-fin")
@@ -139,7 +187,7 @@ def main():
         assert base["yaw_deg"] == fin["yaw_deg"] == 90, (base.get("yaw_deg"), fin.get("yaw_deg"))
         assert all(base["roles"][r]["anchor_xz_m"] == fin["roles"][r]["anchor_xz_m"] for r in ("a", "b")), \
             (base["roles"], fin["roles"])
-        print("[8] PASS: a real turn reaches the finale file, same anchors")
+        print("[9] PASS: a real turn reaches the finale file, same anchors")
 
 
 if __name__ == "__main__":

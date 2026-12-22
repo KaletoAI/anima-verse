@@ -225,13 +225,13 @@ async def patch_animation_clip(library: str, rel: str, request: Request,
     target per state, ``{raised: {total_deg}, resting: {total_deg}}`` (partial =
     completed from the inherited value), ``null`` = inherit.
     ``root_angle`` (Ruling A158) is the attached part's direct root angle ``{pitch_deg: −60..60,
-    yaw_deg: −30..30}`` (pitch + = up toward the belly, yaw + = the figure's right); ``null`` / 0 = none.
+    yaw_deg: −30..30}`` (pitch + = up toward the belly, yaw + = the figure's right); ``null`` / 0 = none. The clip's finales follow.
     ``align_range_cm`` (Ruling A212) is how far Auto-align may move the part's role forward/back and
     up/down around the base arrangement (1..40 cm), ``null`` = the default 8 cm. ``align_applied`` (A212) is what
     "Also align end clips" has applied so far ``{role_shift_cm: {role: [3]}, role_turn_deg: {role: [3]}}``,
     ``null`` = none.
     ``pair_pivot_cm`` (owner decision 2026-11-20, § A8a) is the clip's contact pivot ``[side, forward]`` cm of the clip
-    frame (each within ±300) that real figure heights are scaled about, ``null`` = the clip frame's origin.
+    frame (each within ±300) that real figure heights are scaled about, ``null`` = the clip frame's origin. The clip's finales follow.
     ``contact_target`` (Ruling A139) is the clip's contact relations
     ``[{part, at, target}]`` (target ``channel`` / ``mouth`` / ``hand_left`` /
     ``hand_right`` / ``none``; a bare word = B → A), ``null`` = inherit the package

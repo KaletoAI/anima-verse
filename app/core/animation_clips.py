@@ -2537,10 +2537,76 @@ def clip_root_angle(meta: Optional[Dict[str, Any]]) -> Dict[str, float]:
     return {"pitch_deg": 0.0, "yaw_deg": 0.0}
 
 
+def _follow_contact(data: Dict[str, Any], before: Dict[str, Any], after: Dict[str, Any]) -> bool:
+    """Carries a clip's change of root angle and contact pivot into the sidecar ``data`` of ONE of its finales; whether
+    that changed anything. ``before`` / ``after`` are the clip's own sidecar before and after the edit (the same
+    twice = nothing changed, only what the finale lacks is filled in). A finale continues the clip's last frame, so
+    the attached chain and the point the figures scale about must not jump there:
+
+    * a finale WITHOUT its own value takes the clip's;
+    * one WITH its own value moves by the clip's change, the way the shifts and turns add up (equal values stay
+      equal, an end-clip alignment keeps its difference), within the value's bounds;
+    * a pivot is a measured point, not a sum: the finale's own one stays where the clip had none before, and goes
+      only when the clip's goes and both were the same."""
+    changed = False
+    old, new = clip_root_angle(before), clip_root_angle(after)
+    own = clip_root_angle(data) if "root_angle" in data else None
+    root = dict(new) if own is None else {
+        key: max(-bound, min(bound, round(own[key] + new[key] - old[key], 2))) + 0.0 for key, bound in ROOT_ANGLE_KEYS}
+    if root != (own or {k: 0.0 for k, _ in ROOT_ANGLE_KEYS}):
+        changed = True
+        if any(root.values()):
+            data["root_angle"] = root
+        else:
+            data.pop("root_angle", None)
+    was, now, mine = clip_pair_pivot(before), clip_pair_pivot(after), clip_pair_pivot(data)
+    pivot = mine
+    if now is None:
+        pivot = None if mine == was else mine
+    elif mine is None:
+        pivot = now
+    elif was is not None:
+        pivot = [max(-PAIR_PIVOT_BOUND_CM, min(PAIR_PIVOT_BOUND_CM, round(m + n - w, 2))) + 0.0
+                 for m, n, w in zip(mine, now, was)]
+    if pivot != mine:
+        changed = True
+        if pivot is None:
+            data.pop("pair_pivot_cm", None)
+        else:
+            data["pair_pivot_cm"] = pivot
+    return changed
+
+
+def _finales_follow_contact(path: Path, library: str, cset: str, before: Dict[str, Any],
+                            after: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """:func:`_follow_contact` on every finale of the pair or group clip ``path``; the listing views of the finales it
+    changed. A finale that cannot be written raises, naming both clips — the clip itself is already written."""
+    views: List[Dict[str, Any]] = []
+    for finale in _finale_files(path):
+        fkind = parse_clip_role(finale.name)[0]
+        sidecar = finale.parent / f"{fkind}.json"
+        try:
+            data = json.loads(sidecar.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("not an object")
+            if not _follow_contact(data, before, after):
+                continue
+            _write_json_atomic(sidecar, data)
+        except (OSError, ValueError) as e:
+            raise ClipLibraryError(f"'{parse_clip_role(path.name)[0]}' was changed, but its finale '{fkind}' was not: "
+                                   f"{sidecar.name}: {e}") from e
+        reload_clip_caches()
+        logger.info("clip finale follows: %s%s (%s) root angle %s, contact pivot %s", f"{cset}/" if cset else "", fkind,
+                    library, data.get("root_angle") or "0/0", data.get("pair_pivot_cm") or "origin")
+        views += [_view_of(p, cset, library) for p in _kind_files(finale.parent, fkind)]
+    return views
+
+
 @_library_writer
 def set_clip_root_angle(library: str, rel: str, angle: Any) -> List[Dict[str, Any]]:
     """Writes (or with ``None`` / all zero clears) a pair/group clip's root angle in its shared ``<kind>.json``
-    (Ruling A158). Refused for a solo clip, an invalid angle and a kind without a sidecar."""
+    (Ruling A158). Refused for a solo clip, an invalid angle and a kind without a sidecar. The clip's finales
+    follow (:func:`_follow_contact`)."""
     path = resolve_clip(library, rel)
     if not path.is_file():
         raise ClipNotFound(f"{rel} does not exist in the {library} library")
@@ -2559,6 +2625,7 @@ def set_clip_root_angle(library: str, rel: str, angle: Any) -> List[Dict[str, An
     if not isinstance(data, dict):
         raise ClipLibraryError(f"{sidecar.name} is not an object")
     got = None if angle is None else validate_root_angle(angle)
+    before = dict(data)
     if not got or not any(got.values()):
         data.pop("root_angle", None)
     else:
@@ -2567,7 +2634,8 @@ def set_clip_root_angle(library: str, rel: str, angle: Any) -> List[Dict[str, An
     reload_clip_caches()
     logger.info("clip root angle: %s%s (%s) -> %s", f"{cset}/" if cset else "", kind, library,
                 data.get("root_angle") or "0/0")
-    return [_view_of(p, cset, library) for p in _kind_files(path.parent, kind)]
+    return ([_view_of(p, cset, library) for p in _kind_files(path.parent, kind)]
+            + _finales_follow_contact(path, library, cset, before, data))
 
 
 #: Owner decision 2026-11-20 (docs/schnittstellen-3d.md § A8a, scene-render `pairScale.ts`): a pair/group clip's
@@ -2619,7 +2687,8 @@ def orient_pair_pivot(pivot: Any, yaw_deg: float, tilt_deg: float, roll_deg: flo
 @_library_writer
 def set_clip_pair_pivot(library: str, rel: str, value: Any) -> List[Dict[str, Any]]:
     """Writes (or with ``None`` clears = the origin) a pair/group clip's contact pivot in its shared ``<kind>.json``.
-    Refused for a solo clip, an invalid value and a kind without a sidecar."""
+    Refused for a solo clip, an invalid value and a kind without a sidecar. The clip's finales follow
+    (:func:`_follow_contact`)."""
     path = resolve_clip(library, rel)
     if not path.is_file():
         raise ClipNotFound(f"{rel} does not exist in the {library} library")
@@ -2637,6 +2706,7 @@ def set_clip_pair_pivot(library: str, rel: str, value: Any) -> List[Dict[str, An
         raise ClipLibraryError(f"{sidecar.name} is not readable: {e}")
     if not isinstance(data, dict):
         raise ClipLibraryError(f"{sidecar.name} is not an object")
+    before = dict(data)
     if value is None:
         data.pop("pair_pivot_cm", None)
     else:
@@ -2645,7 +2715,8 @@ def set_clip_pair_pivot(library: str, rel: str, value: Any) -> List[Dict[str, An
     reload_clip_caches()
     logger.info("clip contact pivot: %s%s (%s) -> %s", f"{cset}/" if cset else "", kind, library,
                 data.get("pair_pivot_cm") or "origin")
-    return [_view_of(p, cset, library) for p in _kind_files(path.parent, kind)]
+    return ([_view_of(p, cset, library) for p in _kind_files(path.parent, kind)]
+            + _finales_follow_contact(path, library, cset, before, data))
 
 
 #: Ruling A212: how far Auto-align may move the part's role around the user's base arrangement, forward/back and
@@ -3279,7 +3350,9 @@ def orient_clip(library: str, rel: str, *, yaw_deg: float = 0.0,
     same dials in the same call — the finale continues the pose, and a pose
     turned without its finale switched into a finale standing 90° or 180°
     off (2026-11-03). A finale that fails after the clip was written raises,
-    naming both, so the mismatch is never silent.
+    naming both, so the mismatch is never silent. After the dials a pair's or
+    group's finale also takes the clip's ``root_angle`` and ``pair_pivot_cm``
+    where it has none of its own (:func:`_follow_contact`).
     """
     from app.blender import runner
 
@@ -3466,6 +3539,10 @@ def orient_clip(library: str, rel: str, *, yaw_deg: float = 0.0,
                 raise ClipLibraryError(
                     f"'{kind}' was changed, but its finale '{parse_clip_role(finale.name)[0]}' "
                     f"was not: {e}") from e
+        if siblings:
+            followed = _finales_follow_contact(path, library, cset, meta, meta)
+            done = {v["rel"] for v in followed}
+            views = [v for v in views if v["rel"] not in done] + followed
     return views
 
 
