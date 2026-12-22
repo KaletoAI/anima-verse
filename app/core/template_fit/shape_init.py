@@ -165,22 +165,23 @@ def _get_kernels() -> Dict[str, Any]:
             return 1e-7 < t < 1.0 - 1e-7
 
         @numba.njit(parallel=True, cache=True, fastmath=False)
-        def detect_self_intersecting_tris(V, F, cand_nbrs):
+        def sweep_self_intersections(V, F, order, lo, hi):
+            # ``lo`` / ``hi`` are the triangle boxes in ``order`` (ascending lower z). A pair is tested once, by its
+            # member with the lower z; both are marked. Concurrent writes only ever store the same 1.
             n_f = F.shape[0]
-            k_n = cand_nbrs.shape[1]
             hit_tri = np.zeros(n_f, dtype=np.uint8)
-            for i in numba.prange(n_f):
+            for s in numba.prange(n_f):
+                i = order[s]
                 i0, i1, i2 = F[i, 0], F[i, 1], F[i, 2]
                 a0, a1, a2 = V[i0], V[i1], V[i2]
-                lo0 = min(a0[0], a1[0], a2[0])
-                hi0 = max(a0[0], a1[0], a2[0])
-                lo1 = min(a0[1], a1[1], a2[1])
-                hi1 = max(a0[1], a1[1], a2[1])
-                lo2 = min(a0[2], a1[2], a2[2])
-                hi2 = max(a0[2], a1[2], a2[2])
-                for jj in range(k_n):
-                    j = cand_nbrs[i, jj]
-                    if j == i or j < 0:
+                lo0, hi0, lo1, hi1, hi2 = lo[s, 0], hi[s, 0], lo[s, 1], hi[s, 1], hi[s, 2]
+                for t in range(s + 1, n_f):
+                    if lo[t, 2] > hi2:
+                        break
+                    if hi[t, 0] < lo0 or lo[t, 0] > hi0 or hi[t, 1] < lo1 or lo[t, 1] > hi1:
+                        continue
+                    j = order[t]
+                    if hit_tri[i] and hit_tri[j]:
                         continue
                     j0, j1, j2 = F[j, 0], F[j, 1], F[j, 2]
                     if (
@@ -190,12 +191,6 @@ def _get_kernels() -> Dict[str, Any]:
                     ):
                         continue
                     b0, b1, b2 = V[j0], V[j1], V[j2]
-                    if max(b0[0], b1[0], b2[0]) < lo0 or min(b0[0], b1[0], b2[0]) > hi0:
-                        continue
-                    if max(b0[1], b1[1], b2[1]) < lo1 or min(b0[1], b1[1], b2[1]) > hi1:
-                        continue
-                    if max(b0[2], b1[2], b2[2]) < lo2 or min(b0[2], b1[2], b2[2]) > hi2:
-                        continue
                     if (
                         seg_pierces_tri(a0, a1, b0, b1, b2)
                         or seg_pierces_tri(a1, a2, b0, b1, b2)
@@ -205,11 +200,199 @@ def _get_kernels() -> Dict[str, Any]:
                         or seg_pierces_tri(b2, b0, a0, a1, a2)
                     ):
                         hit_tri[i] = 1
-                        break
+                        hit_tri[j] = 1
             return hit_tri
 
+        @numba.njit(parallel=True, cache=True, fastmath=False)
+        def sweep_active_self_intersections(V, F, order, lo, hi, active, max_z):
+            # Only pairs with at least one ``active`` triangle (positions into ``order``): each active one looks both
+            # ways along z, downwards as far as the tallest box can reach.
+            n_f = F.shape[0]
+            hit_tri = np.zeros(n_f, dtype=np.uint8)
+            for k in numba.prange(active.shape[0]):
+                s = active[k]
+                i = order[s]
+                i0, i1, i2 = F[i, 0], F[i, 1], F[i, 2]
+                a0, a1, a2 = V[i0], V[i1], V[i2]
+                lo0, hi0, lo1, hi1, lo2, hi2 = lo[s, 0], hi[s, 0], lo[s, 1], hi[s, 1], lo[s, 2], hi[s, 2]
+                first = s
+                while first > 0 and lo[first - 1, 2] >= lo2 - max_z:
+                    first -= 1
+                for t in range(first, n_f):
+                    if lo[t, 2] > hi2:
+                        break
+                    if t == s or hi[t, 2] < lo2:
+                        continue
+                    if hi[t, 0] < lo0 or lo[t, 0] > hi0 or hi[t, 1] < lo1 or lo[t, 1] > hi1:
+                        continue
+                    j = order[t]
+                    if hit_tri[i] and hit_tri[j]:
+                        continue
+                    j0, j1, j2 = F[j, 0], F[j, 1], F[j, 2]
+                    if (
+                        i0 == j0 or i0 == j1 or i0 == j2
+                        or i1 == j0 or i1 == j1 or i1 == j2
+                        or i2 == j0 or i2 == j1 or i2 == j2
+                    ):
+                        continue
+                    b0, b1, b2 = V[j0], V[j1], V[j2]
+                    if (
+                        seg_pierces_tri(a0, a1, b0, b1, b2)
+                        or seg_pierces_tri(a1, a2, b0, b1, b2)
+                        or seg_pierces_tri(a2, a0, b0, b1, b2)
+                        or seg_pierces_tri(b0, b1, a0, a1, a2)
+                        or seg_pierces_tri(b1, b2, a0, a1, a2)
+                        or seg_pierces_tri(b2, b0, a0, a1, a2)
+                    ):
+                        hit_tri[i] = 1
+                        hit_tri[j] = 1
+            return hit_tri
+
+        @numba.njit(cache=True, fastmath=False)
+        def body_normals_vjp(F, e1, e2, nb, n_len, g_nb, g_xb):
+            n, m = nb.shape[0], F.shape[0]
+            g_n = np.zeros((n, 3), dtype=np.float64)
+            for i in range(n):
+                if n_len[i, 0] > 1e-12:
+                    dot = g_nb[i, 0] * nb[i, 0] + g_nb[i, 1] * nb[i, 1] + g_nb[i, 2] * nb[i, 2]
+                    for c in range(3):
+                        g_n[i, c] = (g_nb[i, c] - nb[i, c] * dot) / n_len[i, 0]
+            for f in range(m):
+                i0, i1, i2 = F[f, 0], F[f, 1], F[f, 2]
+                gx = g_n[i0, 0] + g_n[i1, 0] + g_n[i2, 0]
+                gy = g_n[i0, 1] + g_n[i1, 1] + g_n[i2, 1]
+                gz = g_n[i0, 2] + g_n[i1, 2] + g_n[i2, 2]
+                ax = e2[f, 1] * gz - e2[f, 2] * gy
+                ay = e2[f, 2] * gx - e2[f, 0] * gz
+                az = e2[f, 0] * gy - e2[f, 1] * gx
+                bx = gy * e1[f, 2] - gz * e1[f, 1]
+                by = gz * e1[f, 0] - gx * e1[f, 2]
+                bz = gx * e1[f, 1] - gy * e1[f, 0]
+                g_xb[i1, 0] += ax
+                g_xb[i1, 1] += ay
+                g_xb[i1, 2] += az
+                g_xb[i2, 0] += bx
+                g_xb[i2, 1] += by
+                g_xb[i2, 2] += bz
+                g_xb[i0, 0] -= ax + bx
+                g_xb[i0, 1] -= ay + by
+                g_xb[i0, 2] -= az + bz
+
+        @numba.njit(cache=True, fastmath=False)
+        def lbs_vjp(blend, vr, g_vp):
+            # Gradients of v' = B[:, :3] v + B[:, 3] on v and on the twelve entries of B, per vertex.
+            n = vr.shape[0]
+            g_vr = np.empty((n, 3), dtype=np.float64)
+            m_v = np.empty((n, 12), dtype=np.float64)
+            for i in range(n):
+                for c in range(3):
+                    g_vr[i, c] = (blend[i, 0, c] * g_vp[i, 0] + blend[i, 1, c] * g_vp[i, 1] + blend[i, 2, c] * g_vp[i, 2])
+                    for d in range(3):
+                        m_v[i, 4 * c + d] = g_vp[i, c] * vr[i, d]
+                    m_v[i, 4 * c + 3] = g_vp[i, c]
+            return g_vr, m_v
+
+        @numba.njit(cache=True, fastmath=False)
+        def fk_vjp(parents, T_all, A_all, R_loc, bh, g_T):
+            # Reverse sweep over the bone tree; ``g_T`` (b, 4, 4) is accumulated in place.
+            b = parents.shape[0]
+            g_R = np.zeros((b, 3, 3), dtype=np.float64)
+            g_bh = np.zeros((b, 3), dtype=np.float64)
+            g_A = np.zeros((4, 4), dtype=np.float64)
+            for bi in range(b - 1, -1, -1):
+                p = parents[bi]
+                if p < 0:
+                    g_A[:] = g_T[bi]
+                else:
+                    for r in range(4):
+                        for c in range(4):
+                            acc_a, acc_t = 0.0, 0.0
+                            for k in range(4):
+                                acc_a += T_all[p, k, r] * g_T[bi, k, c]
+                                acc_t += g_T[bi, r, k] * A_all[bi, c, k]
+                            g_A[r, c] = acc_a
+                            g_T[p, r, c] += acc_t
+                for r in range(3):
+                    acc = 0.0
+                    for c in range(3):
+                        g_R[bi, r, c] = g_A[r, c] - g_A[r, 3] * bh[bi, c]
+                        acc += R_loc[bi, c, r] * g_A[c, 3]
+                    g_bh[bi, r] = g_A[r, 3] - acc
+            return g_R, g_bh
+
+        @numba.njit(cache=True, fastmath=False)
+        def add_rows_at(out, idx, vals):
+            for i in range(idx.shape[0]):
+                r = idx[i]
+                for c in range(vals.shape[1]):
+                    out[r, c] += vals[i, c]
+
+        @numba.njit(cache=True, fastmath=False)
+        def body_normals(P, F):
+            m = F.shape[0]
+            e1 = np.empty((m, 3), dtype=np.float64)
+            e2 = np.empty((m, 3), dtype=np.float64)
+            fn = np.empty((m, 3), dtype=np.float64)
+            for f in range(m):
+                for c in range(3):
+                    e1[f, c] = P[F[f, 1], c] - P[F[f, 0], c]
+                    e2[f, c] = P[F[f, 2], c] - P[F[f, 0], c]
+                fn[f, 0] = e1[f, 1] * e2[f, 2] - e1[f, 2] * e2[f, 1]
+                fn[f, 1] = e1[f, 2] * e2[f, 0] - e1[f, 0] * e2[f, 2]
+                fn[f, 2] = e1[f, 0] * e2[f, 1] - e1[f, 1] * e2[f, 0]
+            n_raw = np.zeros_like(P)
+            for k in range(3):
+                for f in range(m):
+                    for c in range(3):
+                        n_raw[F[f, k], c] += fn[f, c]
+            return e1, e2, n_raw
+
+        @numba.njit(cache=True, fastmath=False)
+        def surface_loss(xb, nb, pt1, nt1, w1, sv_sub, i2, w2, s_n2, s_p2):
+            # Geman-McClure point-to-plane + 0.2 point-to-point, both directions; gradients on positions and normals.
+            g_xb = np.empty_like(xb)
+            g_nb = np.zeros_like(nb)
+            l1 = 0.0
+            for i in range(xb.shape[0]):
+                dx, dy, dz = xb[i, 0] - pt1[i, 0], xb[i, 1] - pt1[i, 1], xb[i, 2] - pt1[i, 2]
+                r = dx * nt1[i, 0] + dy * nt1[i, 1] + dz * nt1[i, 2]
+                r_sq = r * r
+                d_sq = dx * dx + dy * dy + dz * dz
+                l1 += (r_sq / (r_sq + s_n2) + 0.20 * (d_sq / (d_sq + s_p2))) * w1[i]
+                a = w1[i] * (2.0 * r * s_n2 / ((r_sq + s_n2) ** 2))
+                b = w1[i] * (0.20 * 2.0 * s_p2 / ((d_sq + s_p2) ** 2))
+                g_xb[i, 0] = a * nt1[i, 0] + b * dx
+                g_xb[i, 1] = a * nt1[i, 1] + b * dy
+                g_xb[i, 2] = a * nt1[i, 2] + b * dz
+            l2 = 0.0
+            for i in range(sv_sub.shape[0]):
+                if w2[i] == 0.0:
+                    continue
+                v = i2[i]
+                dx, dy, dz = sv_sub[i, 0] - xb[v, 0], sv_sub[i, 1] - xb[v, 1], sv_sub[i, 2] - xb[v, 2]
+                r = dx * nb[v, 0] + dy * nb[v, 1] + dz * nb[v, 2]
+                r_sq = r * r
+                d_sq = dx * dx + dy * dy + dz * dz
+                l2 += (r_sq / (r_sq + s_n2) + 0.20 * (d_sq / (d_sq + s_p2))) * w2[i]
+                a = w2[i] * (2.0 * r * s_n2 / ((r_sq + s_n2) ** 2))
+                b = w2[i] * (0.20 * 2.0 * s_p2 / ((d_sq + s_p2) ** 2))
+                g_xb[v, 0] -= a * nb[v, 0] + b * dx
+                g_xb[v, 1] -= a * nb[v, 1] + b * dy
+                g_xb[v, 2] -= a * nb[v, 2] + b * dz
+                g_nb[v, 0] += a * dx
+                g_nb[v, 1] += a * dy
+                g_nb[v, 2] += a * dz
+            return l1, l2, g_xb, g_nb
+
+        _COMPILED["sweep_active_self_intersections"] = sweep_active_self_intersections
+        _COMPILED["body_normals_vjp"] = body_normals_vjp
+        _COMPILED["lbs_vjp"] = lbs_vjp
+        _COMPILED["fk_vjp"] = fk_vjp
+        _COMPILED["add_rows_at"] = add_rows_at
+        _COMPILED["body_normals"] = body_normals
+        _COMPILED["surface_loss"] = surface_loss
         _COMPILED["closest_point_and_normal"] = closest_point_and_normal
-        _COMPILED["detect_self_intersecting_tris"] = detect_self_intersecting_tris
+        _COMPILED["sweep_self_intersections"] = sweep_self_intersections
         return _COMPILED
 
 
@@ -225,6 +408,50 @@ def run_parallel_kernel(name: str, *args):
         out = fn(*args)
         _SERIAL = numba.threading_layer() == "workqueue"
     return out
+
+
+def add_at(out: np.ndarray, idx: np.ndarray, vals: np.ndarray) -> None:
+    """``np.add.at(out, idx, vals)`` for row indices — same order, same bits, some 30 times faster. ``out`` is a
+    C-contiguous float64 array and is changed in place."""
+    if not (out.flags.c_contiguous and out.dtype == np.float64):
+        raise ValueError("add_at needs a C-contiguous float64 target")
+    if not len(idx):
+        return
+    _get_kernels()["add_rows_at"](
+        out.reshape(len(out), -1),
+        np.ascontiguousarray(idx, dtype=np.int64),
+        np.ascontiguousarray(vals, dtype=np.float64).reshape(len(idx), -1),
+    )
+
+
+class SelfIntersections:
+    """Which triangles pierce, or are pierced by, a triangle they share no vertex with (uint8 per triangle).
+
+    Exact: every pair with overlapping boxes is tested (boxes sorted by their lower z and swept). A nearest-centroid
+    candidate list may miss pairs in fine regions and cost 80 % of the whole fit (2026-12-22)."""
+
+    def __init__(self, F: np.ndarray) -> None:
+        self.F = np.ascontiguousarray(F, dtype=np.int64)
+        self._lo = self._hi = None
+
+    def find(self, V: np.ndarray, moved: np.ndarray | None = None) -> np.ndarray:
+        """All hits of ``V``. With ``moved`` (bool per vertex) only pairs with a moved triangle are tested, which is
+        complete when EVERY triangle hit in the previous call has moved: two resting triangles that did not touch
+        before do not touch now."""
+        V = np.ascontiguousarray(V, dtype=np.float64)
+        if moved is None or self._lo is None:
+            corners = V[self.F]
+            self._lo, self._hi = corners.min(axis=1), corners.max(axis=1)
+            order = np.argsort(self._lo[:, 2], kind="stable")
+            return run_parallel_kernel("sweep_self_intersections", V, self.F, order, self._lo[order], self._hi[order])
+        tri_moved = moved[self.F].any(axis=1)
+        corners = V[self.F[tri_moved]]
+        self._lo[tri_moved], self._hi[tri_moved] = corners.min(axis=1), corners.max(axis=1)
+        order = np.argsort(self._lo[:, 2], kind="stable")
+        return run_parallel_kernel(
+            "sweep_active_self_intersections", V, self.F, order, self._lo[order], self._hi[order],
+            np.flatnonzero(tri_moved[order]), float((self._hi[:, 2] - self._lo[:, 2]).max()),
+        )
 
 
 # --- Pure-NumPy Rodrigues, Phenotype Basis, FK & LBS + Analytical VJP ---------
@@ -727,12 +954,7 @@ class NumpyAnnyBasis:
         xb = s * vp_rot + trans[None, :]
 
         F_b = self.body_tris
-        e1 = xb[F_b[:, 1]] - xb[F_b[:, 0]]
-        e2 = xb[F_b[:, 2]] - xb[F_b[:, 0]]
-        fn = np.cross(e1, e2)
-        n_raw = np.zeros_like(xb)
-        for c in range(3):
-            np.add.at(n_raw, F_b[:, c], fn)
+        e1, e2, n_raw = _get_kernels()["body_normals"](np.ascontiguousarray(xb), F_b)
         n_len = np.linalg.norm(n_raw, axis=1, keepdims=True)
         n_denom = np.maximum(n_len, 1e-12)
         nb = n_raw / n_denom
@@ -758,7 +980,6 @@ class NumpyAnnyBasis:
             "e1": e1,
             "e2": e2,
             "n_len": n_len,
-            "n_denom": n_denom,
         }
 
     def loss_and_grads(
@@ -785,58 +1006,16 @@ class NumpyAnnyBasis:
         s_n2 = 0.015 * 0.015
         s_p2 = 0.020 * 0.020
 
-        # Term 1: template body vertices -> target surface
+        # Term 1: template body vertices -> target surface. Term 2: stratified target samples -> template body
+        # vertices & normals.
         denom1 = max(float(ok1.sum()), 1.0)
-        w1 = ok1 / denom1
-        diff1 = xb - pt1
-        r1 = np.sum(diff1 * nt1, axis=1)
-        r1_sq = r1 * r1
-        d1_sq = np.sum(diff1 * diff1, axis=1)
-        gm1_n = r1_sq / (r1_sq + s_n2)
-        gm1_p = d1_sq / (d1_sq + s_p2)
-        l1 = float(np.sum((gm1_n + 0.20 * gm1_p) * w1))
-
-        dl1_dr1 = w1 * (2.0 * r1 * s_n2 / ((r1_sq + s_n2) ** 2))
-        dl1_dd1 = w1 * (0.20 * 2.0 * s_p2 / ((d1_sq + s_p2) ** 2))
-        g_xb = dl1_dr1[:, None] * nt1 + dl1_dd1[:, None] * diff1
-
-        # Term 2: stratified target samples -> template body vertices & normals
         denom2 = max(float(ok2.sum()), 1.0)
-        w2 = ok2 / denom2
-        xb_i2 = xb[i2]
-        nb_i2 = nb[i2]
-        diff2 = sv_sub - xb_i2
-        r2 = np.sum(diff2 * nb_i2, axis=1)
-        r2_sq = r2 * r2
-        d2_sq = np.sum(diff2 * diff2, axis=1)
-        gm2_n = r2_sq / (r2_sq + s_n2)
-        gm2_p = d2_sq / (d2_sq + s_p2)
-        l2 = float(np.sum((gm2_n + 0.20 * gm2_p) * w2))
-
-        dl2_dr2 = w2 * (2.0 * r2 * s_n2 / ((r2_sq + s_n2) ** 2))
-        dl2_dd2 = w2 * (0.20 * 2.0 * s_p2 / ((d2_sq + s_p2) ** 2))
-        dl2_ddiff2 = dl2_dr2[:, None] * nb_i2 + dl2_dd2[:, None] * diff2
-        dl2_dnb_i2 = dl2_dr2[:, None] * diff2
-
-        np.add.at(g_xb, i2, -dl2_ddiff2)
-        g_nb = np.zeros_like(nb)
-        np.add.at(g_nb, i2, dl2_dnb_i2)
-
-        # Backprop through vnormals
-        active_n = st["n_len"][:, 0] > 1e-12
-        n_denom = st["n_denom"]
-        g_n_raw = np.where(
-            active_n[:, None],
-            (g_nb - nb * np.sum(g_nb * nb, axis=1, keepdims=True)) / n_denom,
-            0.0,
+        l1, l2, g_xb, g_nb = _get_kernels()["surface_loss"](
+            np.ascontiguousarray(xb), np.ascontiguousarray(nb), pt1, nt1, ok1 / denom1, sv_sub, i2, ok2 / denom2, s_n2, s_p2
         )
-        F_b = self.body_tris
-        g_fn = g_n_raw[F_b[:, 0]] + g_n_raw[F_b[:, 1]] + g_n_raw[F_b[:, 2]]
-        g_e1 = np.cross(st["e2"], g_fn)
-        g_e2 = np.cross(g_fn, st["e1"])
-        np.add.at(g_xb, F_b[:, 1], g_e1)
-        np.add.at(g_xb, F_b[:, 2], g_e2)
-        np.add.at(g_xb, F_b[:, 0], -(g_e1 + g_e2))
+
+        # Backprop through the vertex normals (``n_denom`` = ``n_len`` wherever the kernel uses it)
+        _get_kernels()["body_normals_vjp"](self.body_tris, st["e1"], st["e2"], np.ascontiguousarray(nb), st["n_len"], g_nb, g_xb)
 
         # Backprop through similarity transform: xb = s * (vp_b @ R_root.T) + trans
         s = st["s"]
@@ -851,34 +1030,15 @@ class NumpyAnnyBasis:
         # Backprop through sparse LBS on body_v_idx
         vr_b = st["vr_b"]
         blend_3x4 = st["blend_3x4"]
-        g_vr_b = np.einsum("vij,vi->vj", blend_3x4[:, :, :3], g_vp_b)
-        m_v = np.concatenate(
-            [g_vp_b[:, :, None] * vr_b[:, None, :], g_vp_b[:, :, None]],
-            axis=2,
-        ).reshape(self.n_body, 12)
+        g_vr_b, m_v = _get_kernels()["lbs_vjp"](blend_3x4, np.ascontiguousarray(vr_b), np.ascontiguousarray(g_vp_b))
         g_T_3x4 = (self.w_body_t_csr @ m_v).reshape(self.n_bones, 3, 4)
 
         # Backprop through FK on 163 bones
         g_T = np.zeros((self.n_bones, 4, 4), dtype=np.float64)
         g_T[:, :3, :4] = g_T_3x4
-        T_all = st["T_all"]
-        A_all = st["A_all"]
-        R_loc = st["R_loc"]
-        bh = st["bh"]
-        parents = self.bone_parents
-
-        g_R_loc = np.zeros((self.n_bones, 3, 3), dtype=np.float64)
-        g_bh = np.zeros((self.n_bones, 3), dtype=np.float64)
-        for bi in range(self.n_bones - 1, -1, -1):
-            p = int(parents[bi])
-            if p < 0:
-                g_A = g_T[bi]
-            else:
-                g_A = T_all[p].T @ g_T[bi]
-                g_T[p] += g_T[bi] @ A_all[bi].T
-            g_t = g_A[:3, 3]
-            g_R_loc[bi] = g_A[:3, :3] - np.outer(g_t, bh[bi])
-            g_bh[bi] = g_t - R_loc[bi].T @ g_t
+        g_R_loc, g_bh = _get_kernels()["fk_vjp"](
+            self.bone_parents, st["T_all"], st["A_all"], np.ascontiguousarray(st["R_loc"]), np.ascontiguousarray(st["bh"]), g_T
+        )
 
         g_rv_data = np.einsum("bmij,bij->bm", st["dR_loc"], g_R_loc) * self.pmask_f
 
@@ -973,18 +1133,10 @@ def relax_init_si(v_in: np.ndarray, f_tris: np.ndarray, max_passes: int = 60) ->
     deg_unw = np.maximum(np.asarray(a_unw.sum(axis=1)).ravel(), 1.0)
 
     passes = 0
+    crossing = SelfIntersections(f_tris)
+    moved = None
     for _ in range(max_passes):
-        cen = np.ascontiguousarray(v_cur[f_tris].mean(axis=1), dtype=np.float64)
-        _, cand = fit_kernels.kdtree(cen).query(cen, k=96)
-        si_tri = (
-            run_parallel_kernel(
-                "detect_self_intersecting_tris",
-                np.ascontiguousarray(v_cur, dtype=np.float64),
-                f_tris,
-                cand.astype(np.int32),
-            )
-            > 0
-        )
+        si_tri = crossing.find(v_cur, moved) > 0
         if not si_tri.any():
             break
         passes += 1
@@ -993,6 +1145,7 @@ def relax_init_si(v_in: np.ndarray, f_tris: np.ndarray, max_passes: int = 60) ->
         r1 = np.clip((a_unw @ bad_v) > 0, 0.0, 1.0)
         r2 = np.clip((a_unw @ r1) > 0, 0.0, 1.0)
         alpha = 0.65 * bad_v + 0.35 * (r1 - bad_v) + 0.15 * (r2 - r1)
+        moved = alpha != 0.0
         avg_v = (a_unw @ v_cur) / deg_unw[:, None]
         v_cur = (1.0 - alpha[:, None]) * v_cur + alpha[:, None] * avg_v
     return v_cur, passes
@@ -1059,6 +1212,55 @@ def estimate_kabsch_pose(
         },
     }
     return r_pose, root_shift, pose_meta
+
+
+#: A fitted index finger or wrist beyond this has slipped: the fingers sit one place further on, or the palm is
+#: turned. Sound fits stay below 18 / 30 degrees, slipped ones start at 28 / 63 (12 characters, 2026-12-22).
+SLIPPED_INDEX_DEG = 23.0
+SLIPPED_WRIST_DEG = 45.0
+
+
+def slipped_hands(bone_labels: List[str], rv: np.ndarray) -> List[str]:
+    """The sides (``"L"``, ``"R"``) whose hand slipped onto the wrong fingers, from the bones' rotation vectors."""
+    deg = np.degrees(np.linalg.norm(rv, axis=1))
+    at = {name: i for i, name in enumerate(bone_labels)}
+    return [side for side in ("L", "R")
+            if deg[at[f"finger2-1.{side}"]] > SLIPPED_INDEX_DEG or deg[at[f"wrist.{side}"]] > SLIPPED_WRIST_DEG]
+
+
+def reset_hands(bone_labels: List[str], rv: np.ndarray, sides: List[str]) -> None:
+    """Put the wrist and fingers of ``sides`` back, in place: to the mirror of the sound hand, or to the rest pose
+    when both slipped. Rotation vectors are in world axes; mirroring x keeps their x and turns y and z."""
+    at = {name: i for i, name in enumerate(bone_labels)}
+    for name, i in at.items():
+        stem, _, side = name.rpartition(".")
+        if side in sides and stem.startswith(("wrist", "metacarpal", "finger")):
+            other = at[f"{stem}.{'R' if side == 'L' else 'L'}"]
+            rv[i] = 0.0 if len(sides) == 2 else rv[other] * np.array([1.0, -1.0, -1.0])
+
+
+def _restart_slipped_hands(
+    bone_labels: List[str],
+    params: List[np.ndarray],
+    rv: np.ndarray,
+    refine: Any,
+    stage_stats: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """The closest-point fit has two resting places for a hand, and which one it finds hangs on rounding (about one
+    fit in four lands wrong). The surface distance hardly shows it, the rotations do. Refit from a reset hand and
+    keep whichever result has the lower loss."""
+    sides = slipped_hands(bone_labels, rv)
+    if not sides:
+        return {"slipped": []}
+    before, loss = [p.copy() for p in params], stage_stats[-1]["loss"]
+    reset_hands(bone_labels, rv, sides)
+    refine()
+    kept = stage_stats[-1]["loss"] < loss
+    if not kept:
+        for p, old in zip(params, before):
+            p[...] = old
+    return {"slipped": sides, "kept": kept, "loss_before": loss, "loss_after": stage_stats[-1]["loss"],
+            "still_slipped": slipped_hands(bone_labels, rv)}
 
 
 def fit_shape_init(
@@ -1202,6 +1404,13 @@ def fit_shape_init(
     run_stage("+phenotypes", True, False, 200, 0.010, max_dist=0.085, min_ndot=0.22)
     run_stage("+local_changes", True, True, 380, 0.010, max_dist=0.075, min_ndot=0.25)
     run_stage("refine", True, True, 200, 0.003, max_dist=0.065, min_ndot=0.30)
+    hand_restart = _restart_slipped_hands(
+        [str(x) for x in basis_arrays["bone_labels"]],
+        [log_s_arr, root_rv, trans, rv, ph_raw, lc_raw],
+        rv,
+        lambda: run_stage("hand restart", True, True, 200, 0.003, max_dist=0.065, min_ndot=0.30),
+        stage_stats,
+    )
 
     ph_final = 1.0 / (1.0 + np.exp(-2.0 * ph_raw))
     lc_final = np.tanh(lc_raw)
@@ -1273,6 +1482,7 @@ def fit_shape_init(
         },
         "kabsch_pose": kabsch_meta,
         "stages": stage_stats,
+        "hand_restart": hand_restart,
         "wall_time_s": wall_s,
     }
     return ShapeInitResult(

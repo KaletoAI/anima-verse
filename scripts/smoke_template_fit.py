@@ -54,6 +54,20 @@ Hand-derived expected numbers from the mathematical specification:
     and ``rig_frames_preserved(tol_deg=0.05)`` (``ok == True``).
   - Negative gate check: ``bake_body`` raises ``TemplateBakeError`` when handed a
     corrupted ``topology_id``.
+
+(d) Self-intersection sweep (``SelfIntersections``) on five triangles, by hand:
+  - A = (0,0,0) (1,0,0) (0,1,0) lies in z = 0; a point (x, y, 0) is inside it when x, y > 0 and x + y < 1.
+  - B = (.2,.2,-.5) (.3,.2,.5) (.2,.3,.5): its first edge meets z = 0 half way, at (.25, .2): .45 < 1 -> A and B hit.
+  - C = (.9,.9,-.5) (.95,.9,.5) (.9,.95,.5): meets z = 0 at (.925, .9): 1.825 > 1 -> no hit, although the boxes of
+    A and C overlap (x .9-.95 and z both lie in A's box).
+  - A' = A + (10,0,0) and D = A'0, (10.3,.3,-.2), (10.3,.3,.2): D's far edge pierces A' at (.3, .3), but the two
+    share the vertex A'0 -> not counted.
+  - Then B moves by (0,5,0) (off A) and C by (-.7,-.7,0) (meets z = 0 at (.225, .2): .425 < 1). With only the
+    vertices of B and C named as moved, the hits are A and C, the same as from a full search.
+  - Slipped hands: with every rotation 0 but the right index at 0.5 rad = 28.6 deg > 23, only "R" has slipped; its
+    reset copies the left wrist (0.1, 0.2, 0.3) mirrored in x: (0.1, -0.2, -0.3), and the left index (0) over it.
+    With the left wrist at 0.8 rad = 45.8 deg > 45 as well, both slipped and both go back to 0.
+  - ``add_at`` with rows (0, 2, 0) and values 1, 2, 4 on a zero target adds up the repeated row: (5, 0, 2).
 """
 
 from dataclasses import replace
@@ -88,6 +102,10 @@ from app.core.template_fit import (  # noqa: E402
 )
 from app.core.template_fit.shape_init import (  # noqa: E402
     NumpyAnnyBasis,
+    SelfIntersections,
+    add_at,
+    reset_hands,
+    slipped_hands,
     phenotype_weights_and_jac,
     rotvec_to_mat_and_jac,
 )
@@ -500,8 +518,49 @@ def check_b_c_synthetic_fit_and_bake() -> None:
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
+def check_d_self_intersections() -> None:
+    print("(d) Self-intersection sweep and row sums")
+    tri_a = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    tri_b = np.array([[0.2, 0.2, -0.5], [0.3, 0.2, 0.5], [0.2, 0.3, 0.5]])
+    tri_c = np.array([[0.9, 0.9, -0.5], [0.95, 0.9, 0.5], [0.9, 0.95, 0.5]])
+    far_d = np.array([[10.3, 0.3, -0.2], [10.3, 0.3, 0.2]])
+    V = np.vstack([tri_a, tri_b, tri_c, tri_a + [10.0, 0.0, 0.0], far_d])
+    F = np.array([[0, 1, 2], [3, 4, 5], [6, 7, 8], [9, 10, 11], [9, 12, 13]])
+    crossing = SelfIntersections(F)
+    hits = crossing.find(V).tolist()
+    check("A and B hit; the box neighbour C and the vertex neighbour D do not", hits == [1, 1, 0, 0, 0], str(hits))
+
+    V2 = V.copy()
+    V2[3:6] += [0.0, 5.0, 0.0]
+    V2[6:9] += [-0.7, -0.7, 0.0]
+    moved = np.zeros(len(V), dtype=bool)
+    moved[3:9] = True
+    part, full = crossing.find(V2, moved).tolist(), SelfIntersections(F).find(V2).tolist()
+    check("after B and C moved: A and C hit, by the partial and by the full search",
+          part == full == [1, 0, 1, 0, 0], f"{part} / {full}")
+
+    labels = ["upperarm01.L", "wrist.L", "finger2-1.L", "wrist.R", "finger2-1.R"]
+    rv = np.zeros((5, 3))
+    rv[0], rv[1], rv[4] = [0.4, 0.0, 0.0], [0.1, 0.2, 0.3], [0.0, 0.0, 0.5]
+    sides = slipped_hands(labels, rv)
+    reset_hands(labels, rv, sides)
+    check("a slipped right hand is found and reset to the mirrored left one",
+          sides == ["R"] and np.allclose(rv[3], [0.1, -0.2, -0.3]) and not rv[4].any(), f"{sides} {rv.tolist()}")
+    rv[1], rv[4] = [0.8, 0.0, 0.0], [0.0, 0.0, 0.5]
+    sides = slipped_hands(labels, rv)
+    reset_hands(labels, rv, sides)
+    check("two slipped hands go back to rest, the arm stays",
+          sides == ["L", "R"] and not rv[1:].any() and rv[0].tolist() == [0.4, 0.0, 0.0], f"{sides} {rv.tolist()}")
+
+    out = np.zeros((3, 1))
+    add_at(out, np.array([0, 2, 0]), np.array([[1.0], [2.0], [4.0]]))
+    add_at(out, np.zeros(0, dtype=np.int64), np.zeros((0, 1)))
+    check("add_at adds up a repeated row and accepts no rows", out[:, 0].tolist() == [5.0, 0.0, 2.0], str(out[:, 0]))
+
+
 def main() -> int:
     t0 = time.perf_counter()
+    check_d_self_intersections()
     check_a_numpy_shape_space()
     check_b_c_synthetic_fit_and_bake()
     elapsed_s = time.perf_counter() - t0

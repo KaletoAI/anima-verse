@@ -21,7 +21,7 @@ from scipy.sparse.linalg import splu
 from app.core import body_templates as bt
 from app.core import fit_kernels
 from app.core.template_fit.prepare import PreparedTarget
-from app.core.template_fit.shape_init import ShapeInitResult, run_parallel_kernel
+from app.core.template_fit.shape_init import SelfIntersections, ShapeInitResult, add_at, run_parallel_kernel
 
 
 def rot_between(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -131,7 +131,7 @@ def vnormals(P: np.ndarray, F: np.ndarray) -> np.ndarray:
     fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
     n = np.zeros_like(P)
     for c in range(3):
-        np.add.at(n, F[:, c], fn)
+        add_at(n, F[:, c], fn)
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
@@ -141,6 +141,12 @@ def fnorm(P: np.ndarray, F: np.ndarray) -> np.ndarray:
 
 def eval_joint_regressor(V: np.ndarray, R_J_idx: np.ndarray, R_J_w: np.ndarray) -> np.ndarray:
     return np.sum(R_J_w[:, :, None] * V[R_J_idx], axis=1)
+
+
+def factor_spd(k_mat: sp.csc_matrix) -> Any:
+    """``splu`` of a symmetric positive definite matrix: ordered on its own graph and without pivoting, so the
+    factor stays sparse (the default column ordering is made for unsymmetric matrices)."""
+    return splu(k_mat, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
 
 
 def build_area_balanced_cotangent_graph(
@@ -162,7 +168,7 @@ def build_area_balanced_cotangent_graph(
     v_area = np.zeros(n_v, dtype=np.float64)
     tri_a = 0.5 * dbl_area / 3.0
     for c in range(3):
-        np.add.at(v_area, f_tris[:, c], tri_a)
+        add_at(v_area, f_tris[:, c], tri_a)
     mean_v_area = float(np.median(v_area))
     inv_sqrt_area = np.clip(np.sqrt(mean_v_area / np.maximum(v_area, 1e-10)), 0.5, 4.5)
 
@@ -215,13 +221,13 @@ def compute_normal_guided_arap_rhs(
 
     cov_e = wd0[:, :, None] * d1[:, None, :]
     c_mat = np.zeros((n_v, 3, 3), dtype=np.float64)
-    np.add.at(c_mat, e_u, cov_e)
-    np.add.at(c_mat, e_v, cov_e)
+    add_at(c_mat, e_u, cov_e)
+    add_at(c_mat, e_v, cov_e)
 
     l2_e = w_e * np.sum(d0 * d0, axis=1)
     l2 = np.zeros(n_v, dtype=np.float64)
-    np.add.at(l2, e_u, l2_e)
-    np.add.at(l2, e_v, l2_e)
+    add_at(l2, e_u, l2_e)
+    add_at(l2, e_v, l2_e)
 
     nrm_w = (alpha_nrm * l2)[:, None, None]
     c_mat += nrm_w * (n0[:, :, None] * n_tgt_smooth[:, None, :]) + 1e-10 * np.eye(3)[None, :, :]
@@ -240,8 +246,8 @@ def compute_normal_guided_arap_rhs(
     rd0_u = np.einsum("vij,vj->vi", r_mat[e_u], d0)
     rd0_v = np.einsum("vij,vj->vi", r_mat[e_v], d0)
     num = np.zeros(n_v, dtype=np.float64)
-    np.add.at(num, e_u, w_e * np.sum(rd0_u * d1, axis=1))
-    np.add.at(num, e_v, w_e * np.sum(rd0_v * d1, axis=1))
+    add_at(num, e_u, w_e * np.sum(rd0_u * d1, axis=1))
+    add_at(num, e_v, w_e * np.sum(rd0_v * d1, axis=1))
     s_raw = num / np.maximum(l2, 1e-12)
     s = np.clip(s_raw, s_min, s_max)
 
@@ -249,8 +255,8 @@ def compute_normal_guided_arap_rhs(
     d_tgt_uv = -0.5 * np.einsum("vij,vj->vi", rs[e_u] + rs[e_v], d0)
     wd_tgt = w_e[:, None] * d_tgt_uv
     rhs_arap = np.zeros((n_v, 3), dtype=np.float64)
-    np.add.at(rhs_arap, e_u, wd_tgt)
-    np.add.at(rhs_arap, e_v, -wd_tgt)
+    add_at(rhs_arap, e_u, wd_tgt)
+    add_at(rhs_arap, e_v, -wd_tgt)
     return rhs_arap
 
 
@@ -266,22 +272,14 @@ def resolve_flips_and_self_intersections(
     fn_ref = fnorm(v_ref, f_tris)
     fn_ref_n = np.maximum(np.linalg.norm(fn_ref, axis=1), 1e-18)
 
+    crossing = SelfIntersections(f_tris)
+    moved = None
     for _ in range(max_passes):
         fn_c = fnorm(v_cur, f_tris)
         cos_f = np.sum(fn_c * fn_ref, axis=1) / (np.maximum(np.linalg.norm(fn_c, axis=1), 1e-18) * fn_ref_n)
         flip_tri = cos_f <= 0.08
 
-        cen = np.ascontiguousarray(v_cur[f_tris].mean(axis=1), dtype=np.float64)
-        _, cand = fit_kernels.kdtree(cen).query(cen, k=160)
-        si_tri = (
-            run_parallel_kernel(
-                "detect_self_intersecting_tris",
-                np.ascontiguousarray(v_cur, dtype=np.float64),
-                f_tris,
-                cand.astype(np.int32),
-            )
-            > 0
-        )
+        si_tri = crossing.find(v_cur, moved) > 0
 
         bad_tri = flip_tri | si_tri
         if not bad_tri.any():
@@ -292,6 +290,7 @@ def resolve_flips_and_self_intersections(
         ring1 = np.clip((a_unw @ bad_v) > 0, 0.0, 1.0)
         ring2 = np.clip((a_unw @ ring1) > 0, 0.0, 1.0)
         alpha = 0.72 * bad_v + 0.42 * (ring1 - bad_v) + 0.18 * (ring2 - ring1)
+        moved = alpha != 0.0
 
         avg_v = (a_unw @ v_cur) / deg_unw[:, None]
         v_cur = (1.0 - alpha[:, None]) * v_cur + alpha[:, None] * avg_v
@@ -523,8 +522,8 @@ def run_arap_and_unpose(
                 okr = (dr < max_d_b * 0.85) & (ndotr > 0.58) & allow_rev[ri]
                 acc = np.zeros_like(x_cur)
                 cnt = np.zeros(n_v, dtype=np.float64)
-                np.add.at(acc, ri[okr], sv_step[okr])
-                np.add.at(cnt, ri[okr], 1.0)
+                add_at(acc, ri[okr], sv_step[okr])
+                cnt += np.bincount(ri[okr], minlength=n_v)
                 acc_sm = 0.5 * acc + 0.5 * ((a_unw @ acc) / deg_unw[:, None])
                 cnt_sm = 0.5 * cnt + 0.5 * ((a_unw @ cnt) / deg_unw)
                 has = (cnt_sm > 0.5) & allow_rev
@@ -539,7 +538,7 @@ def run_arap_and_unpose(
             d_tot = sp.diags(wgt + wr + 1e-8)
             k_mat = (lam * l_stiff + lam_bi * ltl + d_tot).tocsc()
             rhs = lam * rhs_arap + lam_bi * (ltl @ x_prev) + (wgt[:, None] * tgt_pts) + (wr[:, None] * rev)
-            lu = splu(k_mat)
+            lu = factor_spd(k_mat)
             x_cur = np.column_stack([lu.solve(rhs[:, k]) for k in range(3)])
 
     x_posed = resolve_flips_and_self_intersections(x_cur, x_init, f_tris, a_unw, deg_unw, max_passes=45)
@@ -683,7 +682,7 @@ def run_arap_and_unpose(
             x_rest_raw, v_s, n_s, e_u, e_v, w_e_r, n_xr, np.zeros(n_v), np.full(n_v, 0.70), np.full(n_v, 1.35)
         )
         k_fair = (1.5 * l_stiff_r + sp.diags(pin_w)).tocsc()
-        lu_f = splu(k_fair)
+        lu_f = factor_spd(k_fair)
         rhs_f = 1.5 * rhs_r + pin_w[:, None] * x_rest_raw
         x_rest_faired = np.column_stack([lu_f.solve(rhs_f[:, k]) for k in range(3)])
     else:
@@ -798,15 +797,8 @@ def run_arap_and_unpose(
     fdom = dom[f_tris[:, 0]]
     flips_head_rest_count = int((flip_rest & (fdom == "head")).sum())
 
-    cen_posed = np.ascontiguousarray(x_posed[f_tris].mean(axis=1), dtype=np.float64)
-    _, cand_rp = fit_kernels.kdtree(cen_posed).query(cen_posed, k=128)
-    si_tris_posed = int(
-        run_parallel_kernel("detect_self_intersecting_tris", x_posed, f_tris, cand_rp.astype(np.int32)).sum()
-    )
-
-    cen_rest = np.ascontiguousarray(x_rest[f_tris].mean(axis=1), dtype=np.float64)
-    _, cand_rr = fit_kernels.kdtree(cen_rest).query(cen_rest, k=128)
-    hit_rr = run_parallel_kernel("detect_self_intersecting_tris", x_rest, f_tris, cand_rr.astype(np.int32))
+    si_tris_posed = int(SelfIntersections(f_tris).find(x_posed).sum())
+    hit_rr = SelfIntersections(f_tris).find(x_rest)
     si_tris_rest = int(hit_rr.sum())
     si_tris_head_rest = int(hit_rr[fdom == "head"].sum())
     si_tris_hands_rest = int(hit_rr[fdom == "hands"].sum())
