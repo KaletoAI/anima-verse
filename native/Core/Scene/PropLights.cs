@@ -355,6 +355,10 @@ public sealed class LightPoolState
     /// <summary>Paket 6 (<c>--shot-time</c>): the flicker clock stands at this second; null = it runs.</summary>
     public double? PinnedTime { get; set; }
 
+    /// <summary>Paket 6 stage 4: what a passing train leaves of a source's light (id, position → 1 = all of it); null = no such train.</summary>
+    public Func<string, Vec3, double>? ShakeOf { get; set; }
+    private double Shake(Source s) => ShakeOf?.Invoke(s.View.Id, s.View.Pos) ?? 1;
+
     public int Count => _sources.Count;
     public IReadOnlyList<string> Selected => _selected;
     /// <summary>The slots in use: six without a budget, else the budget.</summary>
@@ -412,7 +416,7 @@ public sealed class LightPoolState
     /// sign's tubes follow its light whether or not the light holds a slot. Null for an unknown source.
     /// </summary>
     public double? FactorOf(string id) => _sources.TryGetValue(id, out var s)
-        ? PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, _night) * s.Gain : null;
+        ? PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, _night) * s.Gain * Shake(s) : null;
 
     /// <summary>
     /// Paket 6 D8: the source takes the colour (null = its own) and the brightness of a moving picture until told otherwise —
@@ -464,13 +468,13 @@ public sealed class LightPoolState
                 : PropLights.PickByEffect(views, focus, view, n, night, visibleRooms, _selected);
         }
         bool Active(Source s) => !s.Muted && (s.View.RoomId.Length == 0 || visibleRooms.Contains(s.View.RoomId));
-        double Factor(Source s) => PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, night) * s.Gain;
+        double Factor(Source s) => PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase) * PropLights.NightLightGain(s.View.When, night) * s.Gain * Shake(s);
         var halos = new List<HaloOutput>();
         foreach (var s in _sources.Values)
             if (s.Light.GlowM > 0)
             {
                 bool visible = PropLights.HaloVisible(Active(s), s.View.When, night);
-                double gain = PropLights.NightLightGain(s.View.When, night) * s.Gain;
+                double gain = PropLights.NightLightGain(s.View.When, night) * s.Gain * Shake(s);
                 for (int k = 0, fl = PropLights.FlameCount(s.Light); k < fl; k++)
                     halos.Add(new HaloOutput(s.View.Id, visible,
                         PropLights.FlickerFactor(s.Light.Flicker, _time, s.Phase + k * PropLights.FlamePhaseStep) * gain, k));

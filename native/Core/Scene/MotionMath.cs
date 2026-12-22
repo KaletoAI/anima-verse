@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace AnimaNative.Scene;
 
@@ -20,6 +21,11 @@ public sealed record BlinkMotion(string Pattern, double PeriodS, double OnShare,
 
 /// <summary>A plume (kind <c>steam</c>) from a point of the placed prop before its yaw: metres from the middle of its footprint.</summary>
 public sealed record SteamMotion(double X, double Y, double Z, double SizeM, double HeightM, string Amount, string Color, int Seed);
+
+/// <summary>A train line (row field <c>trains</c> of a viaduct): <c>OffsetM</c> = its track right of the centre line, a reversed
+/// one runs from the end of the line to its start.</summary>
+public sealed record TrainMotion(string Id, double OffsetM, bool Reverse, double IntervalS, double OffsetS, double SpeedMps, int Cars, double CarM,
+                                 bool Lights, bool Sound, bool ShakeLights, string Color, int Seed);
 
 /// <summary>A screen at one moment: the two pictures and how far the second covers the first, the run of a scrolling picture
 /// as a share of its length, the brightness, the glitch pattern (0 = none) and the LINEAR colour of its light.</summary>
@@ -154,5 +160,34 @@ public static class MotionMath
     {
         var (puffs, alpha) = m.Amount switch { "light" => (6, 0.10), "heavy" => (16, 0.24), _ => (10, 0.16) };
         return (puffs, Frac(t / (m.HeightM / SteamRiseMps) + WindowGlowMath.Hash01(m.Seed, 0)), alpha * (1 + SteamRain * rain));
+    }
+
+    // ── Trains (stage 4) ──
+
+    public const double SparkShare = 0.3, SparkS = 0.12;
+    public const double ShakeHz = 12, ShakeDepth = 0.7, ShakeFullM = 4, ShakeEndM = 30;
+
+    /// <summary>The trains on a line of <paramref name="lengthM"/> now, oldest first: run k leaves the start of its way at
+    /// <c>OffsetS + k · IntervalS</c>; <c>HeadM</c> = how far its nose has come (past the line's end while the tail is still on it).</summary>
+    public static List<(long Run, double HeadM)> TrainRuns(TrainMotion m, double lengthM, double t)
+    {
+        double at = t - m.OffsetS, way = lengthM + m.Cars * m.CarM;
+        var runs = new List<(long, double)>();
+        for (long k = (long)Math.Ceiling((at - way / m.SpeedMps) / m.IntervalS); k <= (long)Math.Floor(at / m.IntervalS); k++)
+        {
+            double head = (at - k * m.IntervalS) * m.SpeedMps;
+            if (0 <= head && head < way) runs.Add((k, head));
+        }
+        return runs;
+    }
+
+    /// <summary>Whether the pantograph sparks.</summary>
+    public static bool TrainSpark(TrainMotion m, double t) => Burst(m.Seed + 4, t, SparkShare, SparkS);
+
+    /// <summary>What a lamp <paramref name="distanceM"/> from the passing train keeps of its light, 1 = all.</summary>
+    public static double TrainShake(TrainMotion m, double t, double distanceM)
+    {
+        double near = 1 - Smooth((distanceM - ShakeFullM) / (ShakeEndM - ShakeFullM));
+        return 1 - ShakeDepth * near * WindowGlowMath.Hash01(m.Seed + 5, unchecked((int)(long)Math.Floor(t * ShakeHz)));
     }
 }

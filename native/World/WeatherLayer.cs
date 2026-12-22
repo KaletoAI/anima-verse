@@ -187,6 +187,7 @@ public sealed partial class WeatherLayer : Node3D
                 if (r.Spec.Shelter) Footprint(node);
                 _walkList.Add((node, WeatherMath.PropK));
             }
+        b.Viaducts?.AddShelter(mask);
         _footprints.Clear();
         foreach (var (id, fp) in footprints) _footprints[id] = fp;
         if (_walkAt >= _walkList.Count) _walkAt = 0;

@@ -195,8 +195,13 @@ public partial class Main : Node3D
         var air = _weather is not null && IsInstanceValid(_weather) ? _weather : null;
         double windTo = (air?.Spec?.WindDeg ?? 0) * System.Math.PI / 180;
         SmallMotion.Air = (new Vector3((float)System.Math.Sin(windTo), 0, -(float)System.Math.Cos(windTo)), air?.Spec?.Wind ?? SmallMotion.CalmWind, air?.Rain ?? 0);
+        if (_builder.Viaducts is { } rails)
+        {
+            rails.Indoor = insideLoc is not null;
+            rails.SoundAllowed = () => _audio?.Prefs.AmbientOn ?? true;
+        }
         _builder.TickProps(delta, _camera, focus, _night, AvatarFigure()?.GlobalPosition, room,
-            _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "", insideLoc, SceneryTime(delta));
+            _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "", insideLoc, SceneryTime(delta), Embodied);
         var target = Ambience.Target(_builder.AmbienceAt(_openView.OpenId, focus));
         PublishFocusRoom(focus);
         _ambience = Ambience.Step(_ambience, target, delta);

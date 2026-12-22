@@ -53,6 +53,18 @@ public class MotionVectorTests
                 S(a[0], "color"), (int)N(a[0], "seed")), VectorCompare.Num(a[1]), VectorCompare.Num(a[2]));
             return new JsonObject { ["puffs"] = puffs, ["age"] = age, ["alpha"] = alpha };
         },
+        ["train"] = a =>
+        {
+            var m = new TrainMotion("", 0, false, N(a[0], "interval_s"), N(a[0], "offset_s"), N(a[0], "speed_mps"), (int)N(a[0], "cars"),
+                N(a[0], "car_m"), true, true, true, "#ffffff", (int)N(a[0], "seed"));
+            double t = VectorCompare.Num(a[2]);
+            return new JsonObject
+            {
+                ["runs"] = new JsonArray(MotionMath.TrainRuns(m, VectorCompare.Num(a[1]), t)
+                    .Select(r => (JsonNode)new JsonObject { ["run"] = r.Run, ["head_m"] = r.HeadM }).ToArray()),
+                ["spark"] = MotionMath.TrainSpark(m, t), ["shake"] = MotionMath.TrainShake(m, t, VectorCompare.Num(a[3])),
+            };
+        },
     };
 
     public static TheoryData<string> Cases => VectorFile.Labels("motion");

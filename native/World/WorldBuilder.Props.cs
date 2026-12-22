@@ -119,7 +119,7 @@ public sealed partial class WorldBuilder
     /// <paramref name="motion"/> is the motion second the screens and holograms are shown at (Paket 6).
     /// </summary>
     public void TickProps(double dt, Camera3D? camera, Vector3 focus, double night, Vector3? avatar = null, string avatarRoom = "", string groundRoom = "",
-                          string? insideLoc = null, double motion = 0)
+                          string? insideLoc = null, double motion = 0, bool embodied = false)
     {
         if (PropLights is { Visible: true } pool) pool.Tick(dt, focus, night, VisibleLightRooms(), ViewOf(camera));
         foreach (var slot in _slots.Values)
@@ -133,6 +133,7 @@ public sealed partial class WorldBuilder
             }
         }
         WorldProps?.TickGlow(dt, night, motion);
+        Viaducts?.Tick(dt, motion, night, focus, camera?.GlobalPosition ?? focus, avatar is not null && embodied);
         if (camera is not null) Mirrors?.Tick(camera);
         // Task 51 / E7-T6 §0.9: avatar proximity in ALL modes; light/camera focus never stands for the avatar.
         foreach (var slot in _slots.Values)

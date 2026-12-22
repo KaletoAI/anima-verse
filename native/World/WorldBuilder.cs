@@ -1188,6 +1188,9 @@ public sealed partial class WorldBuilder
     {
         WorldProps = new WorldPropsLayer(_models, height, PropLights, _log);
         root.AddChild(WorldProps);
+        Viaducts = new ViaductLayer(height, PropLights);
+        root.AddChild(Viaducts);
+        Viaducts.SyncWorldMap(map);
         WorldProps.WaterChanged += SyncWorldPropWater;
         WorldProps.SyncWorldMap(map);
         await WorldProps.TickAsync(camera);
@@ -1198,6 +1201,9 @@ public sealed partial class WorldBuilder
 
     /// <summary>Task 40: the sole runtime path replacing the static boot-only world props.</summary>
     public WorldPropsLayer? WorldProps { get; private set; }
+
+    /// <summary>Paket 6 stage 4: the elevated railways and their trains.</summary>
+    public ViaductLayer? Viaducts { get; private set; }
 
     /// <summary><c>worldPropSceneSpec</c>: role prop, measure fixed to xyz, max_m || 1, anchor (x, z) in world metres.</summary>
     public static SceneModelSpec WorldPropSpec(JsonElement wp, double x, double z, double bottom)
