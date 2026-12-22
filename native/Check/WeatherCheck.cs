@@ -139,6 +139,9 @@ public static class WeatherCheck
                          ("drop", WeatherLayer.DropShader, "wx_drift"), ("streak", WeatherLayer.StreakShader, "wx_gain") })
                 Expect($"W5 the {name} shader compiles (front end)", new Shader { Code = code }.GetShaderUniformList()
                        .Any(u => u.AsGodotDictionary()["name"].AsString() == uniform), "");
+            // The node's AmountRatio thins nothing by itself: the engine only hands it to the shader (no particle runs headless).
+            string start = WeatherLayer.ProcessShader[WeatherLayer.ProcessShader.IndexOf("void start()", StringComparison.Ordinal)..WeatherLayer.ProcessShader.IndexOf("void process()", StringComparison.Ordinal)];
+            Expect("W5 a drop beyond the rain's share is not born", start.Contains("if (wx_rand(s) > AMOUNT_RATIO) ACTIVE = false;"), start);
 
             foreach (var (name, code) in new[] { ("structure", ViaductLayer.StructureCode), ("train", ViaductLayer.CarCode) })
                 Expect($"W5 the viaduct's {name} shader compiles (front end) and is wet by its place", code.Contains(".xz).x *")

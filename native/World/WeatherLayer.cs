@@ -667,7 +667,8 @@ public sealed partial class WeatherLayer : Node3D
 
     // ---- the shaders ----
     /// <summary>The drops: born at random in the box round <c>wx_centre</c>, falling at <see cref="WeatherMath.FallMs"/> with
-    /// the wind's drift; a drop under a roof of the dry mask is hidden (alpha 0) for the rest of its life.</summary>
+    /// the wind's drift; a drop under a roof of the dry mask is hidden (alpha 0) for the rest of its life. Each time a drop is
+    /// due it is born with the chance <c>AMOUNT_RATIO</c>, so on average <see cref="WeatherMath.Drops"/> of them fall.</summary>
     public static readonly string ProcessShader = $@"shader_type particles;
 global uniform sampler2D wx_dry;
 global uniform vec4 wx_dry_geom;
@@ -695,6 +696,8 @@ void start() {{
 	TRANSFORM[3].xyz = wx_centre + vec3((r.x * 2.0 - 1.0) * h, (r.y - 0.25) * hh, (r.z * 2.0 - 1.0) * h);
 	VELOCITY = vec3(wx_drift.x, -{L(WeatherMath.FallMs)}, wx_drift.y);
 	COLOR = vec4(1.0);
+	// The node's AmountRatio only sets this value; the shader has to leave the rest of the drops out.
+	if (wx_rand(s) > AMOUNT_RATIO) ACTIVE = false;
 }}
 void process() {{
 	if (COLOR.a > 0.5 && wx_covered(TRANSFORM[3].xyz)) COLOR.a = 0.0;

@@ -632,7 +632,8 @@ ground shader skips its wet stage behind `if (wx_h.x > 0.0)` — a world without
 
 - **One truth, soft:** the client draws `weather.now` (the server's rule for fixed/season) and eases rain and wetness
   linearly over 10 s toward a changed value (`WeatherRamp`).
-- **Drops:** one `GPUParticles3D` of up to 9000 streaks in a 36 × 16 m box that follows the camera; the particle
+- **Drops:** one `GPUParticles3D` of up to 9000 streaks in a 36 × 16 m box that follows the camera, as many of them
+  as the rain says (rain × 9000, "simple" half of that: the particle shader reads `AMOUNT_RATIO`); the particle
   shader kills a drop above a roof (dry mask) and the draw shader is LIT, so a drop under a lamp is brighter than one
   in the dark — the real lights do it, no fake. The camera inside a room = no drops.
 - **Dry mask:** a 128 × 128 texture of 0.5 m texels round the focus (rebuilt when the focus moves 8 m or every
