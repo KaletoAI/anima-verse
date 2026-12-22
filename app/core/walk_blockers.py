@@ -12,9 +12,11 @@ snapshot (``{"boxes": [...], "barriers": [...], "walk_bounds": [...] | None}``):
    - Blocking along-stroke rows (``terrain_areas.meta.stroke.along[]`` with
      ``blocks: True``): every station produced by :mod:`app.core.stroke_stations`
      contributes one box (no occluder/footprint/occupancy rejection).
+   - The pillars of every viaduct (``scenery``, Paket 6): one box each, id
+     ``<viaduct>:<n>``.
    Shape::
 
-       {"id": str, "src": "prop" | "along",
+       {"id": str, "src": "prop" | "along" | "viaduct",
         "x": float, "z": float, "yaw_deg": float,
         "half_w": float, "half_d": float}
 
@@ -411,6 +413,7 @@ def _snapshot_key() -> Tuple[Any, ...]:
     from app.core.db import get_db_path
     from app.core.scene_recipe import prop_lib_token, season_token
     from app.core.terrain_types import types_generation, types_json_stat
+    from app.models.scenery import scenery_generation
     from app.models.terrain import terrain_generation
     from app.models.world_props import world_props_generation
 
@@ -423,6 +426,7 @@ def _snapshot_key() -> Tuple[Any, ...]:
         walk_bounds_generation(),
         prop_lib_token(),
         season_token(),
+        scenery_generation(),
     )
 
 
@@ -450,7 +454,8 @@ def snapshot(
             use_areas = (areas
                          if areas is not None and areas_key == key
                          else list_areas())
-            boxes = world_prop_boxes() + along_boxes(areas=use_areas)
+            from app.models.scenery import pillar_boxes
+            boxes = world_prop_boxes() + along_boxes(areas=use_areas) + pillar_boxes()
             barriers = barrier_areas(areas=use_areas) + building_barriers()
             bounds = get_walk_bounds()
             _cache = (key, {

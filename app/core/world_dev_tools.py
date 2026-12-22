@@ -257,6 +257,7 @@ _KEPT_HINTS = {"location": ("location", "update_location"),
                "character": ("character", "update_character"),
                "world_prop": ("world prop", "update_world_prop"),
                "world_light": ("world light", "update_light"),
+               "scenery": ("viaduct or train line", "delete_scenery"),
                "walk_bounds": ("walk bounds", "set_walk_bounds"),
                "world_setting": ("world setting", "set_atmosphere / set_backdrop"),
                "prop": ("library prop", "set_prop_blocking"),
@@ -1717,6 +1718,9 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
     moving = _moving_line()
     if moving:
         head.insert(-1, moving)
+    railway = _railway_line()
+    if railway:
+        head.insert(-1, railway)
     lacking = _missing_media_line()
     if lacking:
         head.insert(-1, lacking)
@@ -1748,6 +1752,20 @@ def _moving_line() -> str:
                                    for p in (room.get("layout") or {}).get("props") or [] if isinstance(p, dict))]
     found = Counter(kind for row in rows if (kind := kind_of(row)) and kind != "none")
     return "moving scenery: " + ", ".join(f"{n} {kind}" for kind, n in sorted(found.items())) if found else ""
+
+
+def _railway_line() -> str:
+    """"railways: …" of world_overview (Paket 6 stage 4), or ''."""
+    from app.models.scenery import list_scenery
+    rows = list_scenery()
+    parts = []
+    for row in [r for r in rows if r["kind"] == "viaduct"]:
+        trains = [t["id"] for t in rows if t["kind"] == "train_line" and t["spec"]["viaduct_id"] == row["id"]]
+        ends = [row["spec"]["path"][i] for i in (0, -1)]
+        parts.append(f"{row['id']}" + (f' "{_label(row["label"], 30)}"' if row["label"] else "")
+                     + f" ({_g(ends[0][0])},{_g(ends[0][1])})→({_g(ends[1][0])},{_g(ends[1][1])})"
+                     + (f" with {', '.join(trains)}" if trains else " without trains"))
+    return "viaducts: " + "; ".join(parts) if parts else ""
 
 
 def _missing_media_line() -> str:
@@ -2482,7 +2500,7 @@ def _list_catalog(step: _Step, args: Dict[str, Any]) -> str:
 
 
 @_tool("map_region", False, "map_region{min_x, min_z, max_x, max_z, polygons?}",
-       "terrain/height areas, places, world props and world lights in a box (bboxes; "
+       "terrain/height areas, places, world props, world lights and viaducts in a box (bboxes; "
        "polygons on request, a polygon too long for the result points to get_area)")
 def _map_region(step: _Step, args: Dict[str, Any]) -> str:
     from app.models.heightfield import list_height_areas
@@ -2608,6 +2626,15 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
             lines.append(f'light {wlight["id"]} ({_g(wlight["x"])},{_g(wlight["z"])}) '
                          f'h {_g(wlight["height_m"])} m {_light_text(wlight.get("light"))}'
                          + (f' "{_label(wlight["label"], 30)}"' if wlight.get("label") else ""))
+    from app.core import viaduct
+    from app.models.scenery import list_scenery
+    scenery = list_scenery()
+    for row in scenery:
+        if row["kind"] != "viaduct" or not hits(_bbox(viaduct.line_of(row["spec"]))):
+            continue
+        for r in (row, *(t for t in scenery if t["kind"] == "train_line" and t["spec"]["viaduct_id"] == row["id"])):
+            lines.append(f"{'viaduct' if r is row else 'train line'} {r['id']}" + (f' "{_label(r["label"], 30)}"' if r["label"] else "")
+                         + f" {_scenery_text(r)}" + (f" path {_fmt_points(r['spec']['path'])}" if r is row else ""))
     if not lines:
         return "nothing in this box"
     from app.core import atmosphere
@@ -12368,6 +12395,240 @@ def _delete_light(step: _Step, args: Dict[str, Any]) -> str:
     return line
 
 
+# ── Moving scenery that is no prop: viaducts and trains (Paket 6 stage 4) ──
+
+_VIADUCT_FIX = "read_manual{motion}"
+
+
+def _scenery_checked(kind: str, spec: Any, ident: Optional[str] = None) -> Dict[str, Any]:
+    from app.models import scenery
+    try:
+        return scenery.check(kind, spec, ident)
+    except ValueError as exc:
+        raise ToolRefusal(f"{exc} — {_VIADUCT_FIX}") from None
+
+
+def _scenery_row(ident: str, kind: Optional[str] = None) -> Dict[str, Any]:
+    from app.models import scenery
+    row = wu.scenery_row(ident)
+    if row is None or (kind and row["kind"] != kind):
+        what = scenery.KINDS[kind][1] if kind else "viaduct or train line"
+        raise ToolRefusal(f"no {what} {_shown(ident)} — map_region lists them")
+    return row
+
+
+def _scenery_text(row: Dict[str, Any]) -> str:
+    from app.core import viaduct
+    if row["kind"] == "viaduct":
+        return viaduct.describe_viaduct(row["spec"])
+    return f"{viaduct.describe_train(row['spec'])} on {row['spec']['viaduct_id']}"
+
+
+def _viaduct_warnings(vid: str, spec: Dict[str, Any]) -> List[str]:
+    """What a new or changed viaduct gets in the way of: doors, gates and
+    figures under its pillars, pillars inside a building, houses its deck
+    cuts through. Hints: a failure to look costs them, never the step."""
+    out = _blocker_warnings(box_prefixes=(f"{vid}:",))
+    try:
+        out += _viaduct_collisions(spec)
+    except Exception:  # noqa: BLE001 — a hint, the write is already journalled
+        logger.exception("world-dev: viaduct collision check failed")
+    return out
+
+
+def _viaduct_collisions(spec: Dict[str, Any]) -> List[str]:
+    from app.core import building_props, viaduct
+    from app.core.heightfield import world_height
+    from app.core.world_geometry import (boundary_world_points, is_open_ground, point_in_polygon,
+                                         polygon_distance)
+    from app.models.world import list_locations
+    from app.models.world_props import list_world_props
+    pillars, line = viaduct.pillars_of(spec), viaduct.line_of(spec)
+    under = viaduct.deck_y(spec) - viaduct.DECK_THICK_M
+    steps = max(1, math.ceil(viaduct.length_of(line) / 2.0))
+    deck = [viaduct.at_length(line, viaduct.length_of(line) * i / steps)[:2] for i in range(steps + 1)]
+    half = float(spec["width_m"]) / 2
+
+    def standing(ring: Any) -> List[int]:
+        return [i for i, (x, z, _yaw) in enumerate(pillars) if point_in_polygon(x, z, ring)]
+    houses, cut = [], []
+    for prop in list_world_props():
+        built = _building_of(prop)
+        if not built:
+            continue
+        ring = building_props.world_ring(built["spec"], prop["x"], prop["z"], prop["yaw_deg"])
+        if standing(ring):
+            houses.append(prop["id"])
+        top = world_height(prop["x"], prop["z"]) + building_props.storeys_of(built["spec"]) * building_props.STOREY_M
+        if top > under and any(point_in_polygon(x, z, ring) or polygon_distance(x, z, ring) < half for x, z in deck):
+            cut.append(f"{prop['id']} ({_g(top)} m)")
+    for loc in list_locations():
+        if loc.get("pos_x") is None or loc.get("pos_z") is None or is_open_ground(loc):
+            continue
+        ring = boundary_world_points(loc)
+        if ring and standing(ring):
+            houses.append(str(loc["id"]))
+    out = []
+    if houses:
+        out.append(f"pillars stand inside {', '.join(houses[:5])}" + (f" and {len(houses) - 5} more" if len(houses) > 5 else "")
+                   + " — move them with pillar_offset_m or pillar_spacing_m")
+    if cut:
+        out.append(f"the deck (underside {_g(under)} m) cuts through {', '.join(cut[:5])}"
+                   + (f" and {len(cut) - 5} more" if len(cut) > 5 else ""))
+    return out
+
+
+def _create_scenery(step: _Step, kind: str, spec: Dict[str, Any], label: Optional[str]) -> Dict[str, Any]:
+    """Store a new row; the caller completes the step (its line reads the world after the write)."""
+    from app.models import scenery
+    ident = _new_id(scenery.KINDS[kind][0], lambda i: wu.scenery_row(i) is not None)
+    inverse = {"op": "delete_scenery", "id": ident}
+    step.prepare()
+    step.begin("scenery", ident, inverse)
+
+    def reconcile():
+        stored = wu.scenery_row(ident)
+        return None if stored is None else (ident, inverse, stored)
+
+    with step.writing(reconcile):
+        scenery.save_scenery({"id": ident, "kind": kind, "spec": spec, "label": label or ""})
+    return wu.scenery_row(ident)
+
+
+def _patch_scenery(step: _Step, kind: str, args: Dict[str, Any], keys: Sequence[str],
+                   tool: str) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    """Merge the sent keys into a stored row; (None, []) when nothing changes."""
+    from app.core.bulk_edit import GoneError
+    from app.models import scenery
+    _only_keys(args, {"id", "label", *keys}, tool)
+    ident, label = _str(args, "id", required=True), _label_arg(args)
+    if not set(args) - {"id"}:
+        raise ToolRefusal(f"nothing to change — {tool} takes {', '.join(keys)}, label")
+    patch = {k: copy.deepcopy(args[k]) for k in keys if k in args}
+
+    def build(row: Dict[str, Any]) -> Dict[str, Any]:
+        return {**row, "label": row["label"] if label is None else label,
+                "spec": _scenery_checked(kind, {**row["spec"], **patch}, ident)}
+    pre = _scenery_row(ident, kind)
+    if wu._norm(build(pre)) == wu._norm(pre):
+        return None, []
+    step.prepare()
+    before = _scenery_row(ident, kind)
+    entry = build(before)
+    inverse = {"op": "restore_scenery", "row": before}
+    step.begin("scenery", ident, inverse)
+
+    def reconcile():
+        stored = wu.scenery_row(ident)
+        return None if stored is None or wu._norm(stored) == wu._norm(before) else (ident, inverse, stored)
+
+    with step.writing(reconcile):
+        try:
+            scenery.save_scenery(entry, must_exist=True)
+        except GoneError:
+            raise ToolRefusal(f"{ident} was removed meanwhile") from None
+    written = wu.scenery_row(ident)
+    changed = [k for k in keys if wu._norm(before["spec"].get(k)) != wu._norm(written["spec"].get(k))]
+    return written, changed + (["label"] if before["label"] != written["label"] else [])
+
+
+def _pillar_spots(spec: Dict[str, Any]) -> str:
+    from app.core import viaduct
+    spots = [f"({_g(x + 0.0)},{_g(z + 0.0)})" for x, z, _yaw in viaduct.pillars_of(spec)]
+    return "pillars at " + " ".join(spots[:12]) + (f" … {len(spots) - 12} more" if len(spots) > 12 else "")
+
+
+@_tool("place_viaduct", True,
+       "place_viaduct{path:[[x,z],…], deck_height_m, width_m, pillar_spacing_m, pillar_size_m, track_count?, style?, "
+       "pillar_offset_m?, run_out_m?, label?}",
+       "an elevated railway over the world: pillars that block walkers, a deck nobody can step on; run_out_m carries both ends "
+       "on into the backdrop; trains come with add_train_line; read_manual{motion} first")
+def _place_viaduct(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import viaduct
+    _only_keys(args, {"label", *viaduct.VIADUCT_KEYS}, "place_viaduct")
+    label = _label_arg(args)
+    spec = _scenery_checked("viaduct", {k: v for k, v in args.items() if k != "label"})
+    row = _create_scenery(step, "viaduct", spec, label)
+    line = (f"placed viaduct {row['id']}: {_scenery_text(row)}; {_pillar_spots(spec)}; its trains: "
+            f"add_train_line{{viaduct_id: {row['id']}}}" + _warn_suffix(_viaduct_warnings(row["id"], spec)))
+    step.complete(row, line)
+    return line
+
+
+@_tool("update_viaduct", True, "update_viaduct{id, …place_viaduct's keys}",
+       "change a viaduct: only the keys you send; path replaces the whole line, its trains stay on it")
+def _update_viaduct(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import viaduct
+    row, changed = _patch_scenery(step, "viaduct", args, viaduct.VIADUCT_KEYS, "update_viaduct")
+    if row is None:
+        return "nothing to change"
+    line = (f"updated viaduct {row['id']} ({', '.join(changed)}): {_scenery_text(row)}; {_pillar_spots(row['spec'])}"
+            + _warn_suffix(_viaduct_warnings(row["id"], row["spec"])))
+    step.complete(row, line)
+    return line
+
+
+def _train_note(row: Dict[str, Any]) -> str:
+    from app.core import viaduct
+    spec = row["spec"]
+    way = viaduct.length_of(viaduct.line_of(_scenery_row(spec["viaduct_id"])["spec"])) + spec["length_cars"] * viaduct.CAR_M
+    return f"; one passage takes {_g(way / spec['speed_mps'])} s"
+
+
+@_tool("add_train_line", True,
+       "add_train_line{viaduct_id, interval_s, length_cars, speed_mps, track?, direction?: forward|back, offset_s?, lights?, "
+       "sound?, shake_lights?, color?, label?}",
+       "a train that runs over a viaduct on the beat, at the same moment for every player: lit windows, sparks, sound; one line "
+       "per track")
+def _add_train_line(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import viaduct
+    _only_keys(args, {"label", *viaduct.TRAIN_KEYS}, "add_train_line")
+    label = _label_arg(args)
+    spec = _scenery_checked("train_line", {k: v for k, v in args.items() if k != "label"})
+    row = _create_scenery(step, "train_line", spec, label)
+    line = f"added train line {row['id']}: {_scenery_text(row)}{_train_note(row)}"
+    step.complete(row, line)
+    return line
+
+
+@_tool("update_train_line", True, "update_train_line{id, …add_train_line's keys}",
+       "change a train line: only the keys you send")
+def _update_train_line(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import viaduct
+    row, changed = _patch_scenery(step, "train_line", args, viaduct.TRAIN_KEYS, "update_train_line")
+    if row is None:
+        return "nothing to change"
+    line = f"updated train line {row['id']} ({', '.join(changed)}): {_scenery_text(row)}{_train_note(row)}"
+    step.complete(row, line)
+    return line
+
+
+@_tool("delete_scenery", True, "delete_scenery{id}",
+       "remove a train line or a viaduct (its train lines first) — also one from before the run; the discard brings it back")
+def _delete_scenery(step: _Step, args: Dict[str, Any]) -> str:
+    from app.models import scenery
+    _only_keys(args, {"id"}, "delete_scenery")
+    ident = _str(args, "id", required=True)
+    _scenery_row(ident)
+    lines = scenery.lines_of(ident)
+    if lines:
+        raise ToolRefusal(f"trains still run on {ident} — delete_scenery {', '.join(l['id'] for l in lines)} first")
+    step.prepare()
+    row = _scenery_row(ident)
+    inverse = {"op": "recreate_scenery", "row": copy.deepcopy(row)}
+    step.begin("scenery", ident, inverse)
+
+    def reconcile():
+        return None if wu.scenery_row(ident) is not None else (ident, inverse, None)
+
+    with step.writing(reconcile):
+        if not scenery.delete_scenery(ident) and wu.scenery_row(ident) is not None:
+            raise RuntimeError(f"{ident} was not deleted")
+    line = f"deleted {scenery.KINDS[row['kind']][1]} {ident}"
+    step.complete(None, line)
+    return line
+
+
 # ── check_lights: who gets a real light, who only a halo and a pool ──
 
 #: Side of one cell of the budget check, metres.
@@ -12536,6 +12797,12 @@ def _check_lights(step: _Step, args: Dict[str, Any]) -> str:
                      "smaller box")
     if not over and cells:
         lines.append("every cell fits the budget")
+    from app.models.scenery import viaduct_rows
+    for row in viaduct_rows():
+        lit = [t["id"] for t in row["trains"] if t["lights"]]
+        path = _bbox(row["line"])
+        if lit and not (path[2] < x0 or path[0] > x1 or path[3] < z0 or path[1] > z1):
+            lines.append(f"moving: one light more along {row['id']} while a train of {', '.join(lit)} passes")
     if not sources:
         lines.append("no light reaches this box")
     return _cut("\n".join(lines))

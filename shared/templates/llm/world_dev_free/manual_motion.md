@@ -1,6 +1,6 @@
-# Manual: motion (screens, holograms, effects, moving props)
+# Manual: motion (screens, holograms, effects, moving props, viaducts and trains)
 
-Everything here is an ordinary LIBRARY PROP, built at once without media: place it with
+Everything here but the viaduct is an ordinary LIBRARY PROP, built at once without media: place it with
 `place_world_prop` / `place_room_prop`, move, light and undo it like any prop. The game client moves it from the
 world's clock, so everyone sees the same picture at the same moment, a frozen world stands still, and low graphics
 shows the first picture. Signs, screens, holograms and effects share one limit of 24 new ones per run; the same one may be
@@ -85,9 +85,35 @@ from; keys as in `steam` above, without `at`.
 
 `update_effect{prop_id, …}` changes only the keys you send; another `effect` is a new prop.
 
+## place_viaduct, add_train_line — an elevated railway
+
+`{"path": [[-60, -19], [60, -19]], "deck_height_m": 14, "width_m": 6, "pillar_spacing_m": 24, "pillar_size_m": 1.6,
+"run_out_m": 300}` — no prop: it stands in the world by itself, at once.
+
+- `path` 2…32 points [x, z] in world metres, at least 5 m apart, no turn over 90°; the corners are rounded.
+- `deck_height_m` 4…60: the rails over the HIGHEST ground under the path; the deck is level. Houses under it must stay lower than the
+  underside (1.2 m below the rails): a storey of a backdrop building is 3 m. The answer names what the deck cuts through.
+- `width_m` 4.5…20; `track_count` 1 or 2 (two need 8 m).
+- `pillar_spacing_m` 6…60, `pillar_size_m` 0.5…5, `pillar_offset_m` = where the first one stands behind the first point (default half
+  a spacing). Pillars block walkers. The answer lists them all: shift them when one stands in a doorway, a gate or a house.
+- `run_out_m` 0…600 carries both ends straight on, beyond the world's edge, until the haze swallows them. Without it the
+  viaduct ends in the open and the trains come out of nothing: let it end behind houses instead.
+- `style` concrete (default) | steel | brick.
+
+`{"viaduct_id": "via_…", "interval_s": 180, "length_cars": 4, "speed_mps": 16}` lets a train pass every 3 minutes.
+
+- `interval_s` 20…3600, `offset_s` (below the interval) shifts the beat, `length_cars` 1…12 of 18 m, `speed_mps` 2…60.
+- `track` 1 or 2 and `direction` forward | back along the path: one line per track, so two tracks carry two lines.
+- `lights` (default true): lit windows, and ONE light of the budget while it passes. `sound` (default true).
+- `shake_lights` (default false): lamps under the deck tremble while the train is above them. `color` of the cars.
+
+`update_viaduct` / `update_train_line` `{id, …}` change only the keys you send. `delete_scenery{id}` removes one, a viaduct after its
+train lines. `map_region` and `world_overview` list them.
+
 ## With taste
 
 One large screen per square, two or three small ones in a side street. Slow changes (6–12 s) read as advertising,
 fast ones as an alarm. `glitch: often` belongs to a broken board. Neighbouring screens get different `interval_s`, so
 they do not change in step. Steam belongs to three or four places people walk past, not to every
 door. One string of lanterns over an alley does more than five.
+A train every two to four minutes is an event, one every thirty seconds is noise.

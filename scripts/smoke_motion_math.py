@@ -25,6 +25,10 @@ By hand:
     .4 … .6, so t .5 on, .9 off, 1.5 on, 2 off. sequence 3 / 1 / 2 s: t 0 -> 0, 3 -> 1, 4 -> 2, 5.9 -> 2, 6 -> 0.
 (m) steam 2.1 m high: at .7 m/s one puff lives 3 s, so a second is a third of the way; medium 10 puffs, alpha .16, in full rain
     .16 * 1.6 = .256.
+(n) train of 4 cars of 18 m (72 m) at 12 m/s every 120 s, 10 s late, on 240 m: its way is 312 m = 26 s. t 9.9 none, 10 nose at
+    0, 20 at 120 m, 30 at 240 m (the tail still on it), 35.9 at 310.8 m, 36 gone, 130 the next one at 0; t 0 none (the run
+    before left at -110). Every 20 s: two trains at t 35 (runs 0 and 1, noses at 300 and 60 m).
+(o) sparks in 30 % of the seconds. Lamps: 30 m off or more keep all their light, within 4 m between .3 and 1.
 """
 from __future__ import annotations
 
@@ -36,7 +40,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.motion_math import blink_state, hologram_state, screen_state, spin_deg, steam_look, sway_deg  # noqa: E402
+from app.core.motion_math import (blink_state, hologram_state, screen_state, spin_deg, steam_look, sway_deg, train_runs,  # noqa: E402
+                                  train_shake, train_spark)
 
 VECTORS = ROOT / "shared" / "test-vectors" / "motion.json"
 failures = []
@@ -134,6 +139,17 @@ now, later = steam_look(STEAM, 10, 0), steam_look(STEAM, 11, 1)
 check("(m) a third of the way in a second", near((later["age"] - now["age"]) % 1, 1 / 3), (now, later))
 check("(m) 10 puffs, .16 dry, .256 in the rain", now["puffs"] == 10 and near(now["alpha"], .16) and near(later["alpha"], .256))
 
+TRAIN = {"interval_s": 120, "offset_s": 10, "speed_mps": 12, "cars": 4, "car_m": 18, "seed": 21}
+BUSY = {**TRAIN, "interval_s": 20}
+for m, t, want in ((TRAIN, 9.9, []), (TRAIN, 10, [(0, 0)]), (TRAIN, 20, [(0, 120)]), (TRAIN, 30, [(0, 240)]), (TRAIN, 35.9, [(0, 310.8)]),
+                   (TRAIN, 36, []), (TRAIN, 130, [(1, 0)]), (TRAIN, 0, []), (BUSY, 35, [(0, 300), (1, 60)])):
+    got = [(r["run"], round(r["head_m"], 6)) for r in train_runs(m, 240, t)]
+    check(f"(n) every {m['interval_s']} s, t {t}: {want}", got == want, got)
+lit = sum(any(train_spark(TRAIN, s + i / 20) for i in range(20)) for s in range(5000)) / 5000
+check("(o) sparks in 30 % of the seconds", abs(lit - .3) < .02, lit)
+close = [train_shake(TRAIN, i / 7, 3) for i in range(2000)]
+check("(o) lamps", all(train_shake(TRAIN, i / 7, 30) == 1 for i in range(50)) and min(close) >= .3 and max(close) <= 1 and min(close) < .35 and max(close) > .95)
+
 times = [0, .75, 1.3, 2.25, 3.25, 3.5, 4, 11.9, 57.37, 1234.56, 86400.2, 1e7 + 5] + [i * .37 for i in range(1, 60)]
 fixtures = {"CUT": CUT, "FADE": FADE, "SHORT": SHORT, "ONE": ONE, "SCROLL": SCROLL, "FLICKER": FLICK,
             "TICKER_GLITCH": screen(mode="ticker", glitch="often"), "RARE": screen(glitch="rare", seed=99),
@@ -149,7 +165,12 @@ for name, m in small.items():
         fn, args = {"spin": (spin_deg, [t]), "blink": (blink_state, [t]), "steam": (steam_look, [t, .4]),
                     "sway": (sway_deg, [t, .6, -.5])}[m["kind"]]
         cases.append({"label": f"{name} t {t!r}", "fn": m["kind"], "args": [{"$fixture": name}, *args], "expect": fn(m, *args)})
+for name, m in {"TRAIN": TRAIN, "BUSY": BUSY}.items():
+    for t in [3.3, 12.7, 35.3, 57.37, 1234.56, 86400.2, 1e6 + 5.3]:
+        cases.append({"label": f"{name} t {t!r}", "fn": "train", "args": [{"$fixture": name}, 240, t, 12.5],
+                      "expect": {"runs": train_runs(m, 240, t), "spark": train_spark(m, t), "shake": train_shake(m, t, 12.5)}})
 fixtures.update(small)
+fixtures.update({"TRAIN": TRAIN, "BUSY": BUSY})
 doc = {"format": "anima-test-vectors/1", "source": "scripts/smoke_motion_math.py",
        "comment": "Paket 6. Written by the smoke (--write) after its hand numbers passed; the drift guard between motion_math.py and MotionMath.cs.",
        "fixtures": fixtures, "cases": cases}

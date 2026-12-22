@@ -1500,17 +1500,18 @@ def _terrain_sig_key():
     from app.core.terrain_types import types_generation, types_json_stat
     from app.core.scene_recipe import prop_lib_token, season_token
     from app.core.walk_blockers import walk_bounds_generation
+    from app.models.scenery import scenery_generation
     from app.models.world import world_generation
     from app.models.world_props import world_props_generation
     return (LAYER_CUT_VERSION, str(get_db_path()), terrain_generation(),
             types_generation(), world_props_generation(), world_generation(),
             walk_bounds_generation(),
-            prop_lib_token(), types_json_stat(), season_token())
+            prop_lib_token(), types_json_stat(), season_token(), scenery_generation())
 
 
 def _blocker_key_from_sig_key(key):
     """Project a pre-read ``_terrain_sig_key`` tuple onto ``walk_blockers._snapshot_key``."""
-    return (key[1], key[4], key[2], key[3], key[8], key[6], key[7], key[9])
+    return (key[1], key[4], key[2], key[3], key[8], key[6], key[7], key[9], key[10])
 
 
 def areas_key():

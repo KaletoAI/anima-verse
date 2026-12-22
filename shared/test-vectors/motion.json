@@ -218,6 +218,22 @@
    "amount": "medium",
    "color": "#cfd6da",
    "seed": 3
+  },
+  "TRAIN": {
+   "interval_s": 120,
+   "offset_s": 10,
+   "speed_mps": 12,
+   "cars": 4,
+   "car_m": 18,
+   "seed": 21
+  },
+  "BUSY": {
+   "interval_s": 20,
+   "offset_s": 10,
+   "speed_mps": 12,
+   "cars": 4,
+   "car_m": 18,
+   "seed": 21
   }
  },
  "cases": [
@@ -18473,6 +18489,306 @@
     "puffs": 10,
     "age": 0.033369579701684415,
     "alpha": 0.1984
+   }
+  },
+  {
+   "label": "TRAIN t 3.3",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "TRAIN"
+    },
+    240,
+    3.3,
+    12.5
+   ],
+   "expect": {
+    "runs": [],
+    "spark": false,
+    "shake": 0.8830441232933451
+   }
+  },
+  {
+   "label": "TRAIN t 12.7",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "TRAIN"
+    },
+    240,
+    12.7,
+    12.5
+   ],
+   "expect": {
+    "runs": [
+     {
+      "run": 0,
+      "head_m": 32.39999999999999
+     }
+    ],
+    "spark": false,
+    "shake": 0.5667774674810817
+   }
+  },
+  {
+   "label": "TRAIN t 35.3",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "TRAIN"
+    },
+    240,
+    35.3,
+    12.5
+   ],
+   "expect": {
+    "runs": [
+     {
+      "run": 0,
+      "head_m": 303.59999999999997
+     }
+    ],
+    "spark": false,
+    "shake": 0.6135798831244286
+   }
+  },
+  {
+   "label": "TRAIN t 57.37",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "TRAIN"
+    },
+    240,
+    57.37,
+    12.5
+   ],
+   "expect": {
+    "runs": [],
+    "spark": false,
+    "shake": 0.6139323863833613
+   }
+  },
+  {
+   "label": "TRAIN t 1234.56",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "TRAIN"
+    },
+    240,
+    1234.56,
+    12.5
+   ],
+   "expect": {
+    "runs": [
+     {
+      "run": 10,
+      "head_m": 294.71999999999935
+     }
+    ],
+    "spark": false,
+    "shake": 0.9235353084467983
+   }
+  },
+  {
+   "label": "TRAIN t 86400.2",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "TRAIN"
+    },
+    240,
+    86400.2,
+    12.5
+   ],
+   "expect": {
+    "runs": [],
+    "spark": false,
+    "shake": 0.9023561958894708
+   }
+  },
+  {
+   "label": "TRAIN t 1000005.3",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "TRAIN"
+    },
+    240,
+    1000005.3,
+    12.5
+   ],
+   "expect": {
+    "runs": [],
+    "spark": false,
+    "shake": 0.6213780981547028
+   }
+  },
+  {
+   "label": "BUSY t 3.3",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "BUSY"
+    },
+    240,
+    3.3,
+    12.5
+   ],
+   "expect": {
+    "runs": [
+     {
+      "run": -1,
+      "head_m": 159.60000000000002
+     }
+    ],
+    "spark": false,
+    "shake": 0.8830441232933451
+   }
+  },
+  {
+   "label": "BUSY t 12.7",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "BUSY"
+    },
+    240,
+    12.7,
+    12.5
+   ],
+   "expect": {
+    "runs": [
+     {
+      "run": -1,
+      "head_m": 272.4
+     },
+     {
+      "run": 0,
+      "head_m": 32.39999999999999
+     }
+    ],
+    "spark": false,
+    "shake": 0.5667774674810817
+   }
+  },
+  {
+   "label": "BUSY t 35.3",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "BUSY"
+    },
+    240,
+    35.3,
+    12.5
+   ],
+   "expect": {
+    "runs": [
+     {
+      "run": 0,
+      "head_m": 303.59999999999997
+     },
+     {
+      "run": 1,
+      "head_m": 63.599999999999966
+     }
+    ],
+    "spark": false,
+    "shake": 0.6135798831244286
+   }
+  },
+  {
+   "label": "BUSY t 57.37",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "BUSY"
+    },
+    240,
+    57.37,
+    12.5
+   ],
+   "expect": {
+    "runs": [
+     {
+      "run": 2,
+      "head_m": 88.43999999999997
+     }
+    ],
+    "spark": false,
+    "shake": 0.6139323863833613
+   }
+  },
+  {
+   "label": "BUSY t 1234.56",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "BUSY"
+    },
+    240,
+    1234.56,
+    12.5
+   ],
+   "expect": {
+    "runs": [
+     {
+      "run": 60,
+      "head_m": 294.71999999999935
+     },
+     {
+      "run": 61,
+      "head_m": 54.719999999999345
+     }
+    ],
+    "spark": false,
+    "shake": 0.9235353084467983
+   }
+  },
+  {
+   "label": "BUSY t 86400.2",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "BUSY"
+    },
+    240,
+    86400.2,
+    12.5
+   ],
+   "expect": {
+    "runs": [
+     {
+      "run": 4319,
+      "head_m": 122.39999999996508
+     }
+    ],
+    "spark": false,
+    "shake": 0.9023561958894708
+   }
+  },
+  {
+   "label": "BUSY t 1000005.3",
+   "fn": "train",
+   "args": [
+    {
+     "$fixture": "BUSY"
+    },
+    240,
+    1000005.3,
+    12.5
+   ],
+   "expect": {
+    "runs": [
+     {
+      "run": 49999,
+      "head_m": 183.6000000005588
+     }
+    ],
+    "spark": false,
+    "shake": 0.6213780981547028
    }
   }
  ]

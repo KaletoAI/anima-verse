@@ -974,6 +974,17 @@ SCHEMA_STATEMENTS = [
         updated_at TEXT NOT NULL
     )""",
 
+    # Moving scenery that is no prop (Paket 6): a viaduct, a train line. The
+    # canonical spec as JSON. See app/models/scenery.py.
+    """CREATE TABLE IF NOT EXISTS scenery (
+        id         TEXT PRIMARY KEY,
+        kind       TEXT NOT NULL,
+        spec       TEXT NOT NULL,
+        label      TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )""",
+
     # ── World relief (E8 task 2) ─────────────────────────────────────────
     # One authored HEIGHT AREA: an outline in world metres (JSON [[x, z], ...])
     # that lifts (or sinks) the ground inside it to `height_m`, ramping there

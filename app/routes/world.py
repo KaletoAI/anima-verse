@@ -821,6 +821,55 @@ def delete_world_light_route(light_id: str) -> Dict[str, Any]:
     return {"status": "success"}
 
 
+# ── Moving scenery that is no prop (Paket 6): viaducts and train lines ──
+
+@router.get("/scenery")
+def get_scenery_route() -> Dict[str, Any]:
+    """Every viaduct and train line, plus the finished geometry the map draws."""
+    from app.core import viaduct
+    from app.models import scenery
+    words = {"viaduct": viaduct.describe_viaduct, "train_line": viaduct.describe_train}
+    return {"scenery": [{**row, "text": words[row["kind"]](row["spec"])} for row in scenery.list_scenery()],
+            "viaducts": scenery.viaduct_rows(), "limits": viaduct.LIMITS}
+
+
+def _save_scenery(row: Any, must_exist: bool) -> Dict[str, Any]:
+    from app.core.bulk_edit import GoneError
+    from app.models import scenery
+    if not isinstance(row, dict):
+        raise HTTPException(status_code=400, detail="Body must be an object")
+    try:
+        return {"status": "success", "scenery": scenery.save_scenery(row, must_exist=must_exist)}
+    except GoneError:
+        raise HTTPException(status_code=404, detail="It was removed meanwhile")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/scenery")
+def post_scenery_route(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Create one: ``{kind, spec, label?}``; the id is the server's."""
+    return _save_scenery({**data, "id": None}, must_exist=False)
+
+
+@router.put("/scenery/{ident}")
+def put_scenery_route(ident: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    """Replace spec and label of an existing one; its kind stays."""
+    return _save_scenery({**data, "id": ident}, must_exist=True)
+
+
+@router.delete("/scenery/{ident}")
+def delete_scenery_route(ident: str, with_lines: bool = False) -> Dict[str, Any]:
+    """Remove one; a viaduct takes its train lines along only with ``with_lines`` (else 409)."""
+    from app.models import scenery
+    try:
+        if not scenery.delete_scenery(ident, with_lines=with_lines):
+            raise HTTPException(status_code=404, detail="Not found")
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"status": "success"}
+
+
 @router.put("/world-props/bulk")
 async def put_world_props_bulk_route(request: Request) -> Dict[str, Any]:
     """Save a whole placement edit at once — the world-prop twin of

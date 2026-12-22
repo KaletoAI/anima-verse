@@ -145,3 +145,35 @@ def steam_look(m: Dict[str, Any], t: float, rain: float) -> Dict[str, float]:
     age = t / life + hash01(int(m["seed"]), 0)
     return {"puffs": STEAM_PUFFS[m["amount"]], "age": age - math.floor(age),
             "alpha": STEAM_ALPHA[m["amount"]] * (1 + STEAM_RAIN * rain)}
+
+
+# ── Trains (stage 4) ────────────────────────────────────────────────────
+
+#: The pantograph sparks in this share of the seconds, for so long.
+SPARK_SHARE, SPARK_S = 0.3, 0.12
+#: Lamps under the deck: steps per second, the deepest dip, and how far from the train it is full / gone.
+SHAKE_HZ, SHAKE_DEPTH, SHAKE_FULL_M, SHAKE_END_M = 12, 0.7, 4.0, 30.0
+_SPARK, _SHAKE = 4, 5
+
+
+def train_runs(m: Dict[str, Any], length_m: float, t: float) -> List[Dict[str, Any]]:
+    """The trains on a line of ``length_m`` now: ``[{run, head_m}]``, oldest first. Run k leaves the start of its way at
+    ``offset_s + k * interval_s``; ``head_m`` is how far its nose has come (more than ``length_m`` while the tail is still on)."""
+    speed, interval = float(m["speed_mps"]), float(m["interval_s"])
+    at, way = t - float(m["offset_s"]), length_m + int(m["cars"]) * float(m["car_m"])
+    out = []
+    for k in range(math.ceil((at - way / speed) / interval), math.floor(at / interval) + 1):
+        head = (at - k * interval) * speed
+        if 0 <= head < way:
+            out.append({"run": k, "head_m": head})
+    return out
+
+
+def train_spark(m: Dict[str, Any], t: float) -> bool:
+    return _burst(int(m["seed"]) + _SPARK, t, SPARK_SHARE, SPARK_S)
+
+
+def train_shake(m: Dict[str, Any], t: float, distance_m: float) -> float:
+    """What a lamp ``distance_m`` from the passing train keeps of its light, 1 = all."""
+    near = 1 - _smooth((distance_m - SHAKE_FULL_M) / (SHAKE_END_M - SHAKE_FULL_M))
+    return 1 - SHAKE_DEPTH * near * hash01(int(m["seed"]) + _SHAKE, math.floor(t * SHAKE_HZ))

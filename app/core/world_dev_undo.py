@@ -99,6 +99,8 @@ Inverse ops (``inverse["op"]``):
   delete_world_light{id} · restore_world_light{row} · recreate_world_light{row}
   (place_light / update_light / delete_light of a light on the world plane; row =
   :func:`world_light_row`; a light in a room: restore_room_lights) ·
+  delete_scenery{id} · restore_scenery{row} · recreate_scenery{row} (viaducts and train lines: place_viaduct /
+  add_train_line, update_*, delete_scenery; row = :func:`scenery_row`) ·
   restore_walk_bounds{id "world", before} (set_walk_bounds; before / written = the
   polygon or None) ·
   restore_world_setting{id "atmosphere" | "backdrop", before:{dotted world-config
@@ -1513,6 +1515,65 @@ def _undo_recreate_world_light(entry: Dict[str, Any], inv: Dict[str, Any]) -> Li
     return []
 
 
+def scenery_row(ident: str) -> Optional[Dict[str, Any]]:
+    """One stored viaduct or train line (Paket 6 stage 4), or None."""
+    from app.models.scenery import get_scenery
+    return get_scenery(ident) if ident else None
+
+
+def _scenery_now(entry: Dict[str, Any], ident: str) -> Dict[str, Any]:
+    """The stored row, or the skip when it is gone or somebody changed it since."""
+    cur = scenery_row(ident)
+    if cur is None:
+        raise _Skip(REASON_GONE)
+    written = entry.get("written")
+    if written is not None and _norm(cur) != _norm(written):
+        b, _w = diff_keys({**written, **written["spec"]}, {**cur, **cur["spec"]})
+        raise _Skip(REASON_CHANGED, keys=sorted(k for k in b if k != "spec"))
+    return cur
+
+
+def _undo_delete_scenery(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    from app.models.scenery import delete_scenery
+    ident = str(inv.get("id") or "")
+    _scenery_now(entry, ident)
+    try:
+        delete_scenery(ident)
+    except ValueError as exc:  # somebody lets trains run on it
+        raise _Skip(REASON_REFUSED, error=str(exc)) from None
+    return []
+
+
+def _undo_restore_scenery(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    from app.core.bulk_edit import GoneError
+    from app.models.scenery import save_scenery
+    row = inv.get("row") or {}
+    _scenery_now(entry, str(row.get("id") or ""))
+    try:
+        save_scenery(copy.deepcopy(row), must_exist=True)
+    except GoneError:
+        raise _Skip(REASON_GONE) from None
+    except ValueError as exc:  # its track was given away since
+        raise _Skip(REASON_CHANGED, error=str(exc)) from None
+    return []
+
+
+def _undo_recreate_scenery(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
+    from app.models.scenery import save_scenery
+    row = inv.get("row") or {}
+    ident = str(row.get("id") or "")
+    if not ident:
+        raise RuntimeError("recreate_scenery without an id")
+    if scenery_row(ident) is not None:
+        return _recreate_exists(entry)
+    try:
+        save_scenery(copy.deepcopy(row))
+    except ValueError as exc:  # its viaduct is gone, its track taken, the cap
+        raise _Skip(REASON_RECREATE_REFUSED, error=str(exc)) from None
+    _check_recreated(scenery_row(ident), row)
+    return []
+
+
 def newest_written(run_id: str, kind: str, ident: str, fallback: Any) -> Any:
     """What this run's newest DONE, not undone write of one target stored
     (a creating step, or a later update of it) — the state the run itself
@@ -2650,6 +2711,9 @@ _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = 
     "delete_world_light": _undo_delete_world_light,
     "restore_world_light": _undo_restore_world_light,
     "recreate_world_light": _undo_recreate_world_light,
+    "delete_scenery": _undo_delete_scenery,
+    "restore_scenery": _undo_restore_scenery,
+    "recreate_scenery": _undo_recreate_scenery,
     "restore_walk_bounds": _undo_restore_walk_bounds,
     "restore_world_setting": _undo_restore_world_setting,
     "delete_terrain_type": _undo_delete_terrain_type,
@@ -3106,6 +3170,9 @@ _TARGET_KEYS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "delete_world_light": ("world_light", ("id",)),
     "restore_world_light": ("world_light", ("row", "id")),
     "recreate_world_light": ("world_light", ("row", "id")),
+    "delete_scenery": ("scenery", ("id",)),
+    "restore_scenery": ("scenery", ("row", "id")),
+    "recreate_scenery": ("scenery", ("row", "id")),
     "restore_walk_bounds": ("walk_bounds", ("id",)),
     "restore_world_setting": ("world_setting", ("id",)),
     "delete_terrain_type": ("terrain_type", ("kind",)),
@@ -3164,6 +3231,8 @@ def _exists(target: Tuple[str, str]) -> bool:
         return world_prop_row(ident) is not None
     if kind == "world_light":
         return world_light_row(ident) is not None
+    if kind == "scenery":
+        return scenery_row(ident) is not None
     if kind == "prop":
         from app.core import props
         return bool(props.read_sidecar(ident, read_only=True))
@@ -4108,7 +4177,7 @@ def discard_preview(run_id: str) -> List[str]:
         if target in foreign:
             continue
         if op in ("delete_location", "delete_terrain_area", "delete_height_area",
-                  "delete_character", "delete_world_prop", "delete_world_light", "delete_prop",
+                  "delete_character", "delete_world_prop", "delete_world_light", "delete_scenery", "delete_prop",
                   "delete_terrain_type", "delete_items", "delete_secret",
                   "delete_rule", "delete_event", "delete_quest_template"):
             # A target created, deleted and created again by this run has
@@ -4146,6 +4215,16 @@ def discard_preview(run_id: str) -> List[str]:
                                  "leaves it alone")
                 else:
                     lines.append(f"world light {wl['id']} ({(wl.get('light') or {}).get('color')})")
+        elif op == "delete_scenery":
+            row = scenery_row(str(inv.get("id") or ""))
+            if row:
+                from app.models.scenery import KINDS
+                # Newest first: what the run itself wrote last, a later update_* included.
+                last = next((e["written"] for e in entries if e.get("written") is not None
+                             and _target_of(e.get("inverse") or {}) == target), None)
+                changed = last is not None and _norm(row) != _norm(last)
+                lines.append(f"{KINDS[row['kind']][1]} {row['id']}"
+                             + (" was changed since — the discard leaves it alone" if changed else ""))
         elif op == "delete_prop":
             from app.core import props
             pid = str(inv.get("id") or "")

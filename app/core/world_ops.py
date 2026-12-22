@@ -1205,6 +1205,8 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     atmosphere = get_atmosphere()
     from app.models.world_lights import payload_rows as _world_light_rows
     world_lights = _world_light_rows()
+    from app.models.scenery import viaduct_rows as _viaduct_rows
+    viaducts = _viaduct_rows()
 
     payload = {
         "locations_rev": locations_rev(),
@@ -1306,6 +1308,9 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
         # ride-along as the world props (deco, never fogged). Absent while the
         # world has none, so the payload of a world without them is unchanged.
         **({"world_lights": world_lights} if world_lights else {}),
+        # Paket 6: viaducts with their train lines, finished geometry ("Moving
+        # scenery"). Absent without one, for the same reason.
+        **({"viaducts": viaducts} if viaducts else {}),
     }
     payload["sync"] = {
         "clock_age_ms": round((time.monotonic() - _read_mono) * 1000, 1),
