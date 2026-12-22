@@ -36,6 +36,8 @@ namespace AnimaNative.Check;
 ///      zeros in the uniforms, the map over 260 × 260 m wet in the zone; inside the drops of rain 0.5; the ramp refills it;
 ///   W11 the switches, indoors, a shot's layer, a dry island in a rainy world, a zone that leaves;
 ///   W12 a streak is as wet as its mirror point; the air of the lanterns mixes;
+///   W13 buildings and props wet by their place (<see cref="WetMeshes"/>): two placements of one model, levels, shared and own
+///       materials, the ramp, indoors and the switches, freed and swapped nodes, with and without zones, a few thousand at once;
 ///   N1 a 12 h shot from a 21 h dump: the night of the 12 h stage is 0, so the lit windows are dark and a night lamp off;
 ///   H1 the lit windows of the location the look point is inside take night 0 (glass from inside), the others the night.
 /// </summary>
@@ -389,6 +391,206 @@ public static class WeatherCheck
         var drift = layer.DriftAt(Shares(0.5));
         Expect("W12 the drops' drift", Math.Abs(drift.X - 0.5) < 1e-9 && Math.Abs(drift.Z) < 1e-9, $"{drift}");
         Expect("W12 no zones, no weather: the calm toward −Z as ever", Layer().AirAt(null) == (Vector3.Forward, SmallMotion.CalmWind, 0), "");
-        return $"zones: map 260 × 260, {fills} fills over a 10 s ramp";
+        return $"zones: map 260 × 260, {fills} fills over a 10 s ramp, {CheckMeshes(root)}";
+    }
+
+    /// <summary>W13: buildings and props wet by their place. The zone is wet over (0, 0)…(100, 100) and dry 80 m beside it.</summary>
+    private static string CheckMeshes(Node3D root)
+    {
+        var layer = new WeatherLayer();
+        root.AddChild(layer);
+        var frame = new WeatherFrame(new Vector3(0, 10, 20), new Vector3(-500, 0, 0), false, null, null);
+        var zones = ZoneList(0.5, 1);
+        ShareSet Shares(double zone) => new (string, double, AtmosphereZone?)[] { ("", 1 - zone, null), ("z", zone, zones.Zones[0]) }.Where(s => s.Item2 > 0).ToArray();
+        WeatherFrame Outside() => frame with { Shares = Shares(0) };
+        void Ticks(int n, WeatherFrame f, double dt = 0.016) { for (int i = 0; i < n; i++) layer.Tick(dt, f); }
+        var dry = new Color(0.6f, 0.5f, 0.4f, 1f);
+        StandardMaterial3D Matte() => new() { AlbedoColor = dry, Roughness = 0.9f };
+        (Color Albedo, float Rough) Look(MeshInstance3D mi) => WeatherLayer.TryRead(mi.GetActiveMaterial(0), out var a, out var r) ? (a, r) : default;
+        bool Dry(MeshInstance3D mi) => Look(mi) == (dry, 0.9f);
+        // Wetness w on a hull (k 0.6): albedo × (1 − 0.35·0.6·w) = 1 − 0.21w, roughness 0.9 − (0.9 − 0.3)·0.6·w = 0.9 − 0.36w.
+        bool Wet(MeshInstance3D mi, double w) => Math.Abs(Look(mi).Albedo.R - 0.6 * (1 - 0.21 * w)) < 1e-5 && Math.Abs(Look(mi).Rough - (0.9 - 0.36 * w)) < 1e-5;
+        MeshInstance3D Place(Material mat, double x, double z = 50)
+        {
+            var mi = Box(root, new Vector3(2, 2, 2), new Vector3((float)x, 0, (float)z), 0, mat);
+            layer.RegisterForCheck((Node3D)mi.GetParent(), WeatherMath.HullK);
+            return mi;
+        }
+
+        // ---- W13 two placements of one model ----
+        layer.Take(null, zones);
+        Ticks(1, Outside());
+        var model = Matte();
+        MeshInstance3D far = Place(model, -200), near = Place(model, 50);
+        var indoorTwin = Box(root, new Vector3(1, 1, 1), new Vector3(60, 0, 50), 0, model);
+        Ticks(2, Outside());
+        Expect("W13 one model, one placement dry and one wet at once", Dry(far) && Wet(near, 1), $"{Look(far)} {Look(near)}");
+        Expect("W13 the indoor twin in the zone keeps the model's own dry material", ReferenceEquals(indoorTwin.GetActiveMaterial(0), model) && Dry(indoorTwin), "");
+        Ticks(2, frame with { Shares = Shares(1) });
+        Expect("W13 the focus walks into the zone: nothing changes", Dry(far) && Wet(near, 1), $"{Look(far)} {Look(near)}");
+        var wet = layer.ByPlace;
+
+        // ---- W13 levels, shared and own materials ----
+        // 40 m outside of 80 m: half the zone → level 4. At 38 m (t 0.475): 1 − 0.2256·2.05 = 0.537 · 8 = 4.3 → level 4 too.
+        MeshInstance3D half = Place(model, -40), beside = Place(model, -38);
+        var cutSrc = Matte();
+        var cut = Place(cutSrc, 50);
+        var twin = CutMaterials.Convert(cutSrc, CutShader.Pack(null, null, 0, null))!;
+        cut.SetSurfaceOverrideMaterial(0, twin);
+        // Equal backdrop buildings wear ONE lit glass, as an override: it must not be written in place.
+        var glass = Matte();
+        glass.ResourceName = "glass";
+        var lit = new Dictionary<string, StandardMaterial3D>();
+        var glow = new WindowGlowSpec(0.4, new[] { "#ffd59e" }, 2, 4242, true);
+        MeshInstance3D glassFar = Place(glass, -210), glassNear = Place(glass, 55);
+        var binders = new[] { glassFar, glassNear }.Select(g => WindowGlowBinder.Apply((Node3D)g.GetParent(), glow, lit)!).ToArray();
+        var pane = glassFar.GetActiveMaterial(0);
+        Expect("W13 (the two buildings share their glass)", ReferenceEquals(pane, glassNear.GetActiveMaterial(0)), "");
+        Ticks(1, Outside());
+        Expect("W13 half way in: level 4 of 8, one copy for both", Wet(half, 0.5) && ReferenceEquals(half.GetActiveMaterial(0), beside.GetActiveMaterial(0)), $"{Look(half)}");
+        Expect("W13 the cut twin is written in place", ReferenceEquals(cut.GetActiveMaterial(0), twin) && Wet(cut, 1), $"{Look(cut)}");
+        Expect("W13 shared glass: dry there, wet here, the shared one untouched", Dry(glassFar) && Wet(glassNear, 1)
+               && WeatherLayer.TryRead(pane, out var pa, out var pr) && (pa, pr) == (dry, 0.9f), $"{Look(glassFar)} {Look(glassNear)}");
+        foreach (var b in binders) b.SetNight(0.5);
+        float Shine(MeshInstance3D mi) => ((StandardMaterial3D)mi.GetActiveMaterial(0)).EmissionEnergyMultiplier;
+        Expect("W13 both windows still turn with the night", Shine(glassFar) == 1f && Shine(glassNear) == 1f, $"{Shine(glassFar)} {Shine(glassNear)}");
+        // model × levels 0, 4, 8 and glass × levels 0, 8; and the twin.
+        Expect("W13 five copies, one material of its own", wet.Copies == 5 && layer.WetMaterials == 6 && wet.WetPlacements == 5, $"{wet.Copies} {layer.WetMaterials} {wet.WetPlacements}");
+
+        // ---- W13 nothing moves, nothing is asked ----
+        var (searches, asks) = (wet.Searches, wet.Asks);
+        Ticks(50, Outside());
+        Expect("W13 standing still: no search, no question", (wet.Searches, wet.Asks) == (searches, asks), $"{wet.Searches - searches} {wet.Asks - asks}");
+        ((Node3D)far.GetParent()).Position = new Vector3(50, 0, 60);
+        Ticks(1, Outside());
+        Expect("W13 a moved placement alone is asked again", (wet.Searches, wet.Asks) == (searches + 1, asks + 1) && Wet(far, 1), $"{Look(far)}");
+        ((Node3D)far.GetParent()).Position = new Vector3(-200, 0, 50);
+        Ticks(1, Outside());
+        Expect("W13 and dry again back home", Dry(far), $"{Look(far)}");
+
+        // ---- W13 indoors and the switches ----
+        Ticks(1, frame with { Shares = Shares(1), Interior = true });
+        Expect("W13 indoors: all dry at once", new[] { far, near, half, cut, glassNear }.All(Dry), $"{Look(near)} {Look(cut)}");
+        Ticks(1, Outside());
+        Expect("W13 and back", Dry(far) && Wet(near, 1) && Wet(half, 0.5) && Wet(cut, 1), $"{Look(near)}");
+        layer.Dry = true;
+        Ticks(1, Outside());
+        Expect("W13 dry: exactly dry, no mark left", new[] { far, near, half, cut, glassNear }.All(Dry) && !near.GetActiveMaterial(0).HasMeta(WeatherLayer.OrigMeta), $"{Look(near)}");
+        layer.Dry = false;
+        layer.BenchForce = true;
+        Ticks(1, Outside());
+        Expect("W13 --bench-rain: every one at level 8, the indoor twin dry", new[] { far, near, half, cut, glassFar }.All(m => Wet(m, 1)) && Dry(indoorTwin), $"{Look(far)}");
+        layer.BenchForce = false;
+        Ticks(1, Outside());
+        Expect("W13 and each its own again", Dry(far) && Wet(near, 1) && Wet(half, 0.5), $"{Look(far)}");
+
+        // ---- W13 the ramp ----
+        // Wetness 1 → 0 → 1 over 10 s each, ticks of 0.1 s: every eighth is worn for 1.25 s, so none is passed over.
+        zones = ZoneList(0.5, 0);
+        layer.Take(null, zones);
+        for (int i = 0; i < 101; i++) Ticks(1, Outside(), 0.1);
+        Expect("W13 dried by the ramp, nobody to visit", Dry(near) && Dry(cut) && Dry(half) && wet.WetPlacements == 0, $"{Look(near)}");
+        zones = ZoneList(0.5, 1);
+        layer.Take(null, zones);
+        var seen = new List<double>();
+        for (int i = 0; i < 101; i++)
+        {
+            Ticks(1, Outside(), 0.1);
+            double level = Math.Round((1 - Look(near).Albedo.R / 0.6) / 0.21 * 8, 3);
+            if (seen.Count == 0 || seen[^1] != level) seen.Add(level);
+        }
+        Expect("W13 the ramp passes every level", seen.SequenceEqual(Enumerable.Range(0, 9).Select(i => (double)i)) && Wet(near, 1) && Wet(cut, 1), string.Join(" ", seen));
+        Expect("W13 the levels left behind are dropped", wet.Copies == 5, $"{wet.Copies}");
+
+        // ---- W13 somebody hangs up another material, a node goes ----
+        // A flickering tube duplicates what is worn (SignTubes): wet once, not twice, and from now on its own.
+        var own = (StandardMaterial3D)near.GetActiveMaterial(0).Duplicate();
+        near.SetSurfaceOverrideMaterial(0, own);
+        Ticks(1, Outside());
+        Expect("W13 a duplicate made while wet stays and is wet once", ReferenceEquals(near.GetActiveMaterial(0), own) && Wet(near, 1) && wet.Copies == 4, $"{Look(near)} {wet.Copies}");
+        half.GetParent().Free();
+        beside.GetParent().Free();
+        Ticks(1, Outside());
+        Expect("W13 freed while wet: gone from the registry", wet.Copies == 3 && wet.Placements == 5 && wet.WetPlacements == 3, $"{wet.Copies} {wet.Placements} {wet.WetPlacements}");
+        var swapped = Place(model, 50);
+        Ticks(1, Outside());
+        Expect("W13 a fresh node of the model is wet at its first visit", Wet(swapped, 1), $"{Look(swapped)}");
+
+        // ---- W13 with and without zones ----
+        MeshInstance3D[] all = { far, near, cut, glassFar, glassNear, swapped };
+        void Plain(string what) => Expect(what, all.All(Dry) && far.GetSurfaceOverrideMaterial(0) is null && swapped.GetSurfaceOverrideMaterial(0) is null
+            && ReferenceEquals(cut.GetActiveMaterial(0), twin) && ReferenceEquals(near.GetActiveMaterial(0), own) && ReferenceEquals(glassFar.GetActiveMaterial(0), pane)
+            && ReferenceEquals(glassNear.GetActiveMaterial(0), pane) && wet.Copies == 0 && wet.Placements == 0, string.Join(" ", all.Select(m => Look(m).ToString())));
+        foreach (var b in binders) b.SetNight(0.25);
+        layer.Take(null);
+        Ticks(1, frame with { Shares = Shares(0.5) });
+        Expect("W13 the last zone gone, its look still fading: the meshes are the world's", all.All(Dry), $"{Look(near)}");
+        Ticks(1, frame);
+        Plain("W13 no zones: every original back, exactly dry");
+        Expect("W13 the shared glass has the night of its copies", Shine(glassFar) == 0.5f, $"{Shine(glassFar)}");
+        layer.Take(Fixed(0.5));
+        layer.Snap();
+        Ticks(2, frame);
+        Expect("W13 the world's rain alone: every placement 0.5", all.All(m => Wet(m, 0.5)) && wet.Placements == 0, $"{Look(far)} {Look(near)}");
+        zones = ZoneList(0, 0);
+        layer.Take(Fixed(0.5), zones);
+        Ticks(1, Outside());
+        Expect("W13 a dry zone comes into the rain: at once, level 4 outside", Wet(far, 0.5) && Wet(glassFar, 0.5) && Dry(near) && Dry(cut) && Dry(glassNear) && Dry(swapped), $"{Look(far)} {Look(near)}");
+        Ticks(1, frame);
+        Expect("W13 no-zones: the world's rain everywhere, at once", all.All(m => Wet(m, 0.5)), $"{Look(near)} {Look(cut)}");
+        layer.Take(null);
+        layer.Snap();
+        Ticks(2, frame);
+        Expect("W13 and dry", all.All(Dry), $"{Look(near)}");
+
+        // ---- W13 a town ----
+        zones = ZoneList(0.5, 1);
+        layer.Take(null, zones);
+        var town = Enumerable.Range(0, 3000).Select(i => Place(model, -400 + i % 100 * 6, i / 100 * 5)).ToArray();
+        layer.Tick(0.016, Outside());
+        layer.WalkAll();
+        // How many stand where the zone is worn at level 8.
+        int inZone = town.Count(m => Wet(m, 1));
+        Expect("W13 3000 placements share the levels", wet.Placements == 3006 && wet.Copies <= 2 * (WeatherMath.MeshLevels + 1), $"{wet.Placements} {wet.Copies}");
+        wet.Walk(layer.Clock, WeatherLayer.WalkPerFrame);
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        double best = double.PositiveInfinity;
+        for (int i = 0; i < 200; i++)
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            wet.Walk(layer.Clock, WeatherLayer.WalkPerFrame);
+            best = Math.Min(best, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds);
+        }
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        Expect("W13 a walk over them allocates nothing", bytes == 0, $"{bytes} bytes");
+        // More than a slice (3006 placements = 126 ticks): what has to happen at once and what the walk finishes.
+        int copies = wet.Copies;
+        bool All(Func<MeshInstance3D, bool> look) => town.All(look);
+        Expect("W13 (the town is wet in the zone and dry far from it)", town.Any(Dry) && town.Any(m => Wet(m, 1)), "");
+        Ticks(1, frame);
+        Expect("W13 no-zones in a dry world: the whole town dry at once", All(Dry) && Dry(cut) && Dry(near) && wet.Copies == 0, $"{Look(cut)}");
+        layer.Take(Fixed(0.5), zones);
+        layer.Snap();
+        Ticks(1, frame);
+        layer.WalkAll();
+        Expect("W13 (the world's rain over the town)", All(m => Wet(m, 0.5)), "");
+        Ticks(1, Outside());
+        Expect("W13 zones come: the whole town by place at once", town.Any(m => Wet(m, 1)) && All(m => !Dry(m)), "");
+        Ticks(1, frame);
+        Expect("W13 zones go: the whole town in the world's rain at once", All(m => Wet(m, 0.5)), "");
+        zones = ZoneList(0, 0);
+        layer.Take(null, zones);
+        Ticks(1, Outside());
+        layer.WalkAll();
+        Ticks(101, Outside(), 0.1);
+        Expect("W13 (the rain is over before the walk is)", layer.Uniforms == (0f, 0f, 0f) && wet.WetPlacements > 0, $"{wet.WetPlacements}");
+        Ticks(126, Outside());
+        Expect("W13 the walk goes on until the last one is dry", All(Dry) && wet.WetPlacements == 0, $"{wet.WetPlacements}");
+        layer.Instant = true;
+        zones = ZoneList(0.5, 1);
+        layer.Take(null, zones);
+        Ticks(1, Outside());
+        Expect("W13 a shot: the whole town in the first frame", town.Count(m => Wet(m, 1)) == inZone && wet.WetPlacements > inZone, $"{town.Count(m => Wet(m, 1))} of {inZone}");
+        return $"meshes by place, 3000 in {copies} copies, a slice of {WeatherLayer.WalkPerFrame} {best:0} µs";
     }
 }

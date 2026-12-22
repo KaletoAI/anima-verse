@@ -28,8 +28,9 @@ public readonly record struct WeatherFrame(Vector3 Camera, Vector3 Focus, bool I
 ///     (<see cref="WeatherMath.Streak"/>), and SSR on "full" (D7);
 ///   - the sound (<see cref="RainSound"/>, D8).
 ///
-/// With atmosphere zones (§ A17d) the weather belongs to a place (<see cref="ZoneWeather"/>): the drops, the sound, SSR and the
-/// meshes follow the shares at the focus, a lamp's streak its own point, and the ground reads a map (<see cref="WetMap"/>,
+/// With atmosphere zones (§ A17d) the weather belongs to a place (<see cref="ZoneWeather"/>): the drops, the sound and SSR
+/// follow the shares at the focus, a lamp's streak its own point, a building or prop the place it stands on
+/// (<see cref="WetMeshes"/>), and the ground reads a map (<see cref="WetMap"/>,
 /// globals <c>wx_zone</c> / <c>wx_zone_geom</c>) with <c>wx_wet</c> / <c>wx_rain</c> as the world's values around it. Without zones
 /// there is no map and no texture for one.
 ///
@@ -53,7 +54,7 @@ public sealed partial class WeatherLayer : Node3D
     public bool Indoor { get; private set; }
     public bool Sheltered { get; private set; }
     public DryMask? Mask { get; private set; }
-    public int WetMaterials => _materials.Count;
+    public int WetMaterials => _zoned ? _meshes.Materials : _materials.Count;
     public GpuParticles3D Drops => _drops;
     public RainSound Sound => _sound;
     public MultiMeshInstance3D Streaks => _streaks;
@@ -101,6 +102,11 @@ public sealed partial class WeatherLayer : Node3D
     private readonly Dictionary<ulong, (Transform3D At, (double, double)[]? Ring, double Top)> _footprints = new();
     private byte[]? _maskBytes;
     private double _appliedMeshWet;
+    /// <summary>The meshes while zones are drawn (<see cref="_zoned"/>); then <see cref="_materials"/> is empty.</summary>
+    private readonly WetMeshes _meshes;
+    private readonly Dictionary<Material, Material> _outdoorSource = new();
+    private bool _zoned, _wasRamping;
+    internal WetMeshes ByPlace => _meshes;
     private bool _ssrWas;
 
     public const int MaxStreaks = 32;
@@ -115,6 +121,7 @@ public sealed partial class WeatherLayer : Node3D
 
     public WeatherLayer()
     {
+        _meshes = new WetMeshes(_weather, _outdoorSource);
         _process = new ShaderMaterial { Shader = new Shader { Code = ProcessShader } };
         _dropMat = new ShaderMaterial { Shader = new Shader { Code = DropShader } };
         var quad = new QuadMesh { Size = new Vector2((float)WeatherMath.DropWidthM, (float)WeatherMath.DropLengthM), Material = _dropMat };
@@ -147,6 +154,7 @@ public sealed partial class WeatherLayer : Node3D
         _zones = zones;
         _weather.Take(spec, zones, _clock);
         if (Instant && zones is not null) _weather.Snap();
+        MeshesMoved();
         BuildMap();
     }
 
@@ -155,6 +163,14 @@ public sealed partial class WeatherLayer : Node3D
     {
         _weather.Snap();
         _mapDue = true;
+        MeshesMoved();
+    }
+
+    /// <summary>The placements ask for their wetness again, now and once more after the ramp that may have begun.</summary>
+    private void MeshesMoved()
+    {
+        _meshes.Touch();
+        _wasRamping = true;
     }
 
     /// <summary>The checks' and the ramp's clock (seconds since the layer started).</summary>
@@ -189,6 +205,7 @@ public sealed partial class WeatherLayer : Node3D
         // The weather belongs to a place: elsewhere it may rain although the focus is dry.
         bool zoned = f.Shares is not null && !Dry && !BenchForce;
         bool active = zoned ? _weather.Any(_clock) : rain > 0 || wet > 0;
+        SetZoned(f.Shares is not null, active);
         // The dry mask: only while there is weather (a dry world keeps wx_dry_geom at its default).
         _scanAgo += delta;
         if (active && f.Builder is { } b && (_scanAgo > 1.5 || Mask is null || !Mask.Serves(f.Focus.X, f.Focus.Z)))
@@ -196,7 +213,8 @@ public sealed partial class WeatherLayer : Node3D
             _scanAgo = 0;
             Scan(b, f.Focus);
         }
-        if (active) WalkSlice();
+        if (_zoned) WalkZoned(active);
+        else if (active) WalkSlice();
         Sheltered = Mask is { } m && m.Covered(f.Focus.X, f.Focus.Z, f.Focus.Y + 1);
         // Indoors the street is not seen wet from inside (the hulls stand round the camera): the wet look goes too.
         double shownWet = Indoor ? 0 : wet;
@@ -214,7 +232,8 @@ public sealed partial class WeatherLayer : Node3D
         RenderingServer.GlobalShaderParameterSet("wx_rain", Uniforms.Rain);
         RenderingServer.GlobalShaderParameterSet("wx_splash", Uniforms.Splash);
         TickMap(zoned && !Indoor, delta);
-        ApplyMeshes(shownWet);
+        if (_zoned) _meshes.Force = Dry || Indoor ? 0 : BenchForce ? WeatherMath.MeshLevels : null;
+        else ApplyMeshes(shownWet);
         TickDrops(f, shownRain);
         TickStreaks(f, shownWet, zoned && !Indoor);
         TickSsr(f, shownWet);
@@ -303,6 +322,7 @@ public sealed partial class WeatherLayer : Node3D
                 if (r.Spec.Shelter) Footprint(node);
                 _walkList.Add((node, WeatherMath.PropK));
             }
+        if (_zoned) _meshes.Sync(_walkList);
         b.Viaducts?.AddShelter(mask);
         _footprints.Clear();
         foreach (var (id, fp) in footprints) _footprints[id] = fp;
@@ -342,6 +362,11 @@ public sealed partial class WeatherLayer : Node3D
     /// <summary>The whole walk list at once (checks, shots: the frame must show every placement wet).</summary>
     public void WalkAll()
     {
+        if (_zoned)
+        {
+            _meshes.VisitAll(_clock);
+            return;
+        }
         var seen = new HashSet<Material>();
         foreach (var (node, k) in _walkList)
             if (GodotObject.IsInstanceValid(node)) Collect(node, k, seen);
@@ -377,7 +402,7 @@ public sealed partial class WeatherLayer : Node3D
         return ring;
     }
 
-    private static IEnumerable<MeshInstance3D> Meshes(Node root)
+    internal static IEnumerable<MeshInstance3D> Meshes(Node root)
     {
         if (root is MeshInstance3D mi && mi.Mesh is not null) yield return mi;
         foreach (var child in root.GetChildren())
@@ -386,7 +411,46 @@ public sealed partial class WeatherLayer : Node3D
 
     // ---- the wet meshes ----
     /// <summary>The check's way in: a node's materials into the registry as a live scan would put them.</summary>
-    internal void RegisterForCheck(Node3D node, double k) => Collect(node, k, new HashSet<Material>());
+    internal void RegisterForCheck(Node3D node, double k)
+    {
+        _walkList.Add((node, k));
+        if (_zoned) _meshes.Sync(_walkList);
+        else Collect(node, k, new HashSet<Material>());
+    }
+
+    /// <summary>
+    /// The change between one wetness for all and a wetness per place, at once and in both directions: what one side hung up
+    /// is dry or taken off before the other begins.
+    /// </summary>
+    private void SetZoned(bool on, bool active)
+    {
+        if (on == _zoned) return;
+        if (on)
+        {
+            ApplyMeshes(0);
+            _materials.Clear();
+            _zoned = true;
+            _meshes.Sync(_walkList);
+            _meshes.VisitAll(_clock);
+            return;
+        }
+        _meshes.Clear();
+        _zoned = false;
+        ApplyMeshes(Indoor ? 0 : Wetness);
+        if (active) WalkAll();
+    }
+
+    /// <summary>With zones: a slice of the placements, also when the rain is over until the last one is dry; all of them when
+    /// something moved and the picture is a shot or a bench.</summary>
+    private void WalkZoned(bool active)
+    {
+        bool ramping = _weather.Ramping(_clock);
+        if (ramping || _wasRamping) _meshes.Touch();
+        _wasRamping = ramping;
+        if (!active && _meshes.WetPlacements == 0) return;
+        if (Instant && _meshes.Due) _meshes.VisitAll(_clock);
+        else _meshes.Walk(_clock, WalkPerFrame);
+    }
 
     /// <summary>
     /// A placement's materials into the registry. A surface without an override of its own wears the model cache's
@@ -406,9 +470,7 @@ public sealed partial class WeatherLayer : Node3D
                     m = OutdoorCopy(m, k);
                     mi.SetSurfaceOverrideMaterial(s, m);
                 }
-                if (!seen.Add(m) || _materials.ContainsKey(m) || !TryRead(m, out var albedo, out var rough)) continue;
-                if (m.HasMeta(OrigMeta) && m.GetMeta(OrigMeta).AsGodotArray() is { Count: 2 } orig)
-                    (albedo, rough) = (orig[0].AsColor() with { A = albedo.A }, (float)orig[1].AsDouble());
+                if (!seen.Add(m) || _materials.ContainsKey(m) || !TryReadDry(m, out var albedo, out var rough)) continue;
                 _materials[m] = (albedo, rough, k);
                 Wet(m, _materials[m], _appliedMeshWet);
             }
@@ -419,7 +481,17 @@ public sealed partial class WeatherLayer : Node3D
         if (_outdoorCopies.TryGetValue((shared, k), out var copy) && GodotObject.IsInstanceValid(copy)) return copy;
         copy = (Material)shared.Duplicate();
         _outdoorCopies[(shared, k)] = copy;
+        _outdoorSource[copy] = shared;
         return copy;
+    }
+
+    /// <summary><see cref="TryRead"/>, for a wet material (<see cref="OrigMeta"/>) the values it has when dry.</summary>
+    internal static bool TryReadDry(Material m, out Color albedo, out float rough)
+    {
+        if (!TryRead(m, out albedo, out rough)) return false;
+        if (m.HasMeta(OrigMeta) && m.GetMeta(OrigMeta).AsGodotArray() is { Count: 2 } orig)
+            (albedo, rough) = (orig[0].AsColor() with { A = albedo.A }, (float)orig[1].AsDouble());
+        return true;
     }
 
     /// <summary>The albedo and roughness of a registrable material: a BaseMaterial3D's own, a cut twin's uniforms.</summary>
@@ -469,7 +541,7 @@ public sealed partial class WeatherLayer : Node3D
         }
     }
 
-    private static void Wet(Material m, (Color Albedo, float Rough, double K) o, double w)
+    internal static void Wet(Material m, (Color Albedo, float Rough, double K) o, double w)
     {
         if (!TryRead(m, out var now, out _)) return;
         if (w <= 0)
@@ -585,6 +657,7 @@ public sealed partial class WeatherLayer : Node3D
     public override void _ExitTree()
     {
         ApplyMeshes(0);
+        _meshes.Clear();
         RenderingServer.GlobalShaderParameterSet("wx_wet", 0f);
         RenderingServer.GlobalShaderParameterSet("wx_rain", 0f);
         RenderingServer.GlobalShaderParameterSet("wx_splash", 0f);

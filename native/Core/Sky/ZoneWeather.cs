@@ -107,16 +107,24 @@ public sealed class ZoneWeather
     }
 
     /// <summary>The values at a world point under the payload's zones.</summary>
-    public (double Rain, double Wetness) AtPoint(double x, double z, double t)
+    public (double Rain, double Wetness) AtPoint(double x, double z, double t) => At(SharesAt(x, z), t);
+
+    /// <summary>The payload's zones: <see cref="SharesAt"/> holds until this is another list.</summary>
+    public AtmosphereZones? Zones => _zones;
+
+    /// <summary>The shares of a world point under the payload's zones. Something that stands still searches once and asks
+    /// <see cref="At(ZoneShares, double)"/> while a ramp runs.</summary>
+    public ZoneShares SharesAt(double x, double z) => _zones?.SharesAt(x, z) ?? new ZoneShares(1, Array.Empty<(int, double)>());
+
+    /// <summary>The values at a point's shares (<see cref="SharesAt"/> of the same <see cref="Zones"/>).</summary>
+    public (double Rain, double Wetness) At(ZoneShares shares, double t)
     {
         var world = _world.Value(t);
-        if (_zones is not { } zones) return world;
-        var shares = zones.SharesAt(x, z);
         double rain = shares.World * world.Rain, wet = shares.World * world.Wetness;
         for (int i = 0; i < shares.Zones.Count; i++)
         {
             var (zone, share) = shares.Zones[i];
-            var v = Of(zones.Zones[zone], t);
+            var v = Of(_zones!.Zones[zone], t);
             rain += share * v.Rain;
             wet += share * v.Wetness;
         }

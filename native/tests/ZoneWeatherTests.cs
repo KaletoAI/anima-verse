@@ -53,6 +53,34 @@ public class ZoneWeatherTests
         Assert.Empty(w.Apart(210));
     }
 
+    /// <summary>Eighths: 1/16 = half a step counts up, 0.8 · 8 = 6.4 → 6, 0.95 · 8 = 7.6 → 8.</summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0.0624, 0)]
+    [InlineData(0.0625, 1)]
+    [InlineData(0.3125, 3)]
+    [InlineData(0.5, 4)]
+    [InlineData(0.8, 6)]
+    [InlineData(0.95, 8)]
+    [InlineData(1, 8)]
+    public void AMeshIsWetInEighths(double wet, int level) => Assert.Equal(level, WeatherMath.MeshLevel(wet));
+
+    [Fact]
+    public void KeptSharesFollowTheRampLikeAFreshSearch()
+    {
+        var w = new ZoneWeather();
+        w.Take(null, Zones(Zone("a", 0, 0, 100, 100, 80, Weather(0, 0))), 0);
+        w.Take(null, Zones(Zone("a", 0, 0, 100, 100, 80, Weather(0.5, 1))), 10);
+        // 40 m outside of 80 m: 1 − smoothstep(0.5) = half the zone. Half way up its ramp 0.25 / 0.5, so 0.125 / 0.25 here.
+        var kept = w.SharesAt(-40, 50);
+        Near(w.At(kept, 15), 0.125, 0.25);
+        Near(w.At(kept, 20), 0.25, 0.5);
+        Near(w.At(kept, 17), w.AtPoint(-40, 50, 17).Rain, w.AtPoint(-40, 50, 17).Wetness);
+        w.Take(Spec(Weather(0.4, 0.2)), null, 30);
+        Assert.Null(w.Zones);
+        Near(w.At(w.SharesAt(-40, 50), 40), 0.4, 0.2);
+    }
+
     [Fact]
     public void EverySourceHasItsOwnRamp()
     {

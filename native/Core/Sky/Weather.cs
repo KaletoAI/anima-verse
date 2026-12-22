@@ -193,6 +193,11 @@ public static class WeatherMath
     public static double MeshRoughness(double original, double w, double k)
         => w <= 0 ? original : original + (Math.Min(original, MeshWetRough) - original) * w * k;
 
+    /// <summary>With atmosphere zones a placement's meshes are wet in this many steps, so equally wet ones share a material.</summary>
+    public const int MeshLevels = 8;
+    /// <summary>The step (0 dry … <see cref="MeshLevels"/>) nearest to wetness <paramref name="w"/>, half a step counts up.</summary>
+    public static int MeshLevel(double w) => (int)Math.Floor(Math.Clamp(w, 0, 1) * MeshLevels + 0.5);
+
     public static double Volume(double rain) => rain <= 0 ? 0 : MaxVolume * Math.Pow(rain, 0.7);
 
     /// <summary>The drop count drawn at <paramref name="rain"/> for a level's budget.</summary>

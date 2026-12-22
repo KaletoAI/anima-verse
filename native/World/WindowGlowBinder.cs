@@ -64,7 +64,11 @@ public sealed class WindowGlowBinder
                         copy.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Multiply;
                         copy.EmissionEnergyMultiplier = 0f;
                         copies[src] = copy;
-                        if (shared is not null) shared[src.GetInstanceId() + pattern] = copy;
+                        if (shared is not null)
+                        {
+                            shared[src.GetInstanceId() + pattern] = copy;
+                            copy.SetMeta(WetMeshes.SharedMeta, true);
+                        }
                     }
                     mi.SetSurfaceOverrideMaterial(i, copy);
                     binder._surfaces.Add((mi, i));
