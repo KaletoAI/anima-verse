@@ -998,14 +998,15 @@ Eine Location-Zeile trägt genau ihre Kartengeometrie plus die
 **Wurzelfelder des Payloads — die vollständige Liste:** `avatar` · `current_location_id` · `locations` ·
 `characters` · `events_by_location` · `game_time` · `game_rate` · `world_bounds` ·
 `locations_rev` · `terrain_sig` · `height_sig` · `explored_sig` · `world_props` ·
-`world_props_sig` · `viaducts` (only with one) · `fogged` · `max_step_height_m` · `max_slope_deg` ·
+`world_props_sig` · `fogged` · `max_step_height_m` · `max_slope_deg` ·
 `door_tolerance` · `gate_tolerance_m` · `client_features` ·
 `motion_now` · `order_seq` (both § A11b) ·
 `sync` (§ A11, "Required root field `sync`") ·
 `backdrop` (**optionaler Schlüssel** — nur wenn die Fernkulisse eingeschaltet
-ist, § A17).
+ist, § A17) · `viaducts` (**optionaler Schlüssel** — nur wenn die Welt ein Viadukt
+hat, "Moving scenery").
 
-Dreiundzwanzig feste Schlüssel plus `backdrop`. Gebaut werden sie in
+Dreiundzwanzig feste Schlüssel plus `backdrop` und `viaducts`. Gebaut werden sie in
 `world_ops.build_worldmap_payload`; wer die Liste ändert, ändert
 `scripts/smoke_docs_schnittstellen_3d.py` mit, das sie gegen ein hier
 gebautes Payload hält.

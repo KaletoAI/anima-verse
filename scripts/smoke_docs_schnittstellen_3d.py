@@ -314,10 +314,10 @@ def main():
     wm = worldmap_payload()
     doc_root = worldmap_root_fields(text)
     emitted = set(wm)
-    # `backdrop` is documented as an optional key and is off in this fixture
+    # `backdrop` and `viaducts` are documented as optional keys and absent in this fixture
     check("no root key missing from the spec", not (emitted - doc_root),
           str(sorted(emitted - doc_root)))
-    check("the spec invents no root key", not (doc_root - emitted - {"backdrop"}),
+    check("the spec invents no root key", not (doc_root - emitted - {"backdrop", "viaducts"}),
           str(sorted(doc_root - emitted - {"backdrop"})))
 
     from app.core.world_ops import build_worldmap_payload  # noqa: F401
