@@ -16,9 +16,15 @@ public sealed record WeatherSpec(string Key, string Mode, double Rain, double We
     /// <summary><c>map.atmosphere.weather</c>: null when missing, not an object or <c>mode off</c>.</summary>
     public static WeatherSpec? Of(JsonElement map)
     {
-        if (map.ValueKind != JsonValueKind.Object || !map.TryGetProperty("atmosphere", out var a) || a.ValueKind != JsonValueKind.Object
-            || !a.TryGetProperty("weather", out var w) || w.ValueKind != JsonValueKind.Object)
+        if (map.ValueKind != JsonValueKind.Object || !map.TryGetProperty("atmosphere", out var a) || a.ValueKind != JsonValueKind.Object)
             return null;
+        return OfBlock(a);
+    }
+
+    /// <summary>The weather of an atmosphere block, wherever it stands (the world's or a zone's, § A17d).</summary>
+    public static WeatherSpec? OfBlock(JsonElement a)
+    {
+        if (!a.TryGetProperty("weather", out var w) || w.ValueKind != JsonValueKind.Object) return null;
         string mode = Str(w, "mode") is "fixed" or "season" ? Str(w, "mode")! : "off";
         if (mode == "off") return null;
         double rain = Num(w, "rain", 0), wet = Num(w, "wetness", rain);

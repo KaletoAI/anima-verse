@@ -27,6 +27,8 @@ public sealed record AtmosphereSpec(
     /// <summary>Today's values (the server's <c>DEFAULTS</c>): the constants the client has always used.</summary>
     public const double DefaultDayHemiI = 1.55, DefaultNightHemiI = 0.35;
     public static readonly LinearRgb DefaultHorizonDay = LinearRgb.FromSrgbHex(0x9fc7e8), DefaultHorizonNight = LinearRgb.FromSrgbHex(0x1a2340);
+    /// <summary>Today's look as a block: every default, for a mix with a block (alone, today's look is no block at all).</summary>
+    public static readonly AtmosphereSpec Today = OfBlock(JsonDocument.Parse("{}").RootElement);
 
     /// <summary>
     /// <c>map.atmosphere</c>: null when the key is missing or not an object (today's look). <see cref="Key"/> is the raw
@@ -36,6 +38,12 @@ public sealed record AtmosphereSpec(
     {
         if (map.ValueKind != JsonValueKind.Object || !map.TryGetProperty("atmosphere", out var a) || a.ValueKind != JsonValueKind.Object)
             return null;
+        return OfBlock(a);
+    }
+
+    /// <summary>The block itself, wherever it stands (the world's or a zone's, § A17d).</summary>
+    public static AtmosphereSpec OfBlock(JsonElement a)
+    {
         var vh = Obj(a, "visual_hour");
         string mode = Str(vh, "mode") is "fixed" or "range" ? Str(vh, "mode")! : "follow";
         var sky = Obj(a, "sky");
