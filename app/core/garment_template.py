@@ -2683,6 +2683,12 @@ def islands_path(character_name: str, item_id: str, sig: str) -> Path:
     return templates_dir(character_name) / f"{item_id}_{sig}.islands.json"
 
 
+def transfer_path(character_name: str, item_id: str, sig: str) -> Path:
+    """The drape's garment-transfer source bundle (``garment_transfer_bundle``) beside its GLB — written when the body
+    carries template vertices (plan 2026-12-20-garment-transfer.md, stage 1)."""
+    return templates_dir(character_name) / f"{item_id}_{sig}.transfer.npz"
+
+
 def failed_path(character_name: str, item_id: str, sig: str) -> Path:
     return templates_dir(character_name) / "failed" / f"{item_id}_{sig}.json"
 
@@ -4413,6 +4419,17 @@ def _build_drape(character_name: str, item_id: str, *, key: Tuple[str, str], pro
                 raw = ipath.read_bytes()
                 record["islands"] = {"file": ipath.name, "sha256": hashlib.sha256(raw).hexdigest(),
                                      "px_per_cm": json.loads(raw).get("px_per_cm")}
+            try:
+                # garment transfer, stage 1: the source bundle (on the body this piece was draped on); never fails
+                # the drape
+                from app.core import garment_transfer_bundle
+                garment_transfer_bundle.write_for_drape(
+                    transfer_path(character_name, item_id, sig), drape_glb=target, body_glb=body,
+                    base_meta=base_meta_for(character_name, base_sha),
+                    src_npz=(result.get("outputs") or {}).get("transfer_src"), kind=params["kind"])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Template drape of %s for %s: no transfer bundle (%s: %s)", item_id, character_name,
+                               type(exc).__name__, exc)
             write_record(target.with_suffix(".json"), {**record, "accepted": True})
             failed = failed_path(character_name, item_id, sig)
             if failed.is_file():

@@ -4126,7 +4126,84 @@ def _sphere_zone(obj, edges, co1, spheres, *, thickness):
     return near[edges[:, 0]] | near[edges[:, 1]]
 
 
+#: Layout of ``transfer_src.npz`` (``app.core.garment_transfer_bundle.SRC_VERSION``): the builder's part of a garment
+#: transfer's source bundle (plan 2026-12-20-garment-transfer.md, stage 1).
+TRANSFER_SRC_VERSION = 1
+#: ``measure_only``: a rim point (glTF axes, ``rim`` input) marks every garment vertex this close to it.
+RIM_MATCH_M = 1e-4
+
+
+def write_transfer_src(path, obj, n_single, layers, edges, rim):
+    """Stage 1 of the garment transfer — extra output, read by nothing in this script: the exported garment's welded
+    rest positions (the mesh's own vertices, every shape key at 0: its basis, in world space turned to glTF axes,
+    ``to_gltf``), its faces fanned into triangles, the Solidify columns (``n_single`` when the Solidify made exactly two
+    layers, else -1), the edges and the single layer's open border (``rim``)."""
+    me = obj.data
+    co = np.empty(len(me.vertices) * 3, np.float64)
+    me.vertices.foreach_get("co", co)
+    mw = np.array(obj.matrix_world)
+    co = co.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+    co = np.c_[co[:, 0], co[:, 2], -co[:, 1]]
+    tris = []
+    for p in me.polygons:
+        vs = list(p.vertices)
+        tris += [(vs[0], vs[k], vs[k + 1]) for k in range(1, len(vs) - 1)]
+    np.savez(str(path), version=np.array(TRANSFER_SRC_VERSION), garment_V=co, faces=np.asarray(tris, np.int64),
+             n_single=np.array(int(n_single) if layers == 2 else -1), edges=np.asarray(edges, np.int64),
+             rim=np.asarray(rim, np.int64))
+
+
+def measure_only(a):
+    """Stage 1 of the garment transfer: measure a GIVEN garment on the body, without a drape — the same
+    ``gd.measure_pose`` as after a drape (poke share per pose), so a transferred piece is judged by the same measure.
+    Inputs: ``body`` = ONE GLB with the plain rigged body and the garment as a node ``garment_*`` skinned to its
+    armature (a ``glb_mesh.graft`` of the piece onto the body), optional ``rim`` = an .npz with ``rim`` (k, 3): the
+    single layer's open border in glTF axes (skin near it is not judged; without it nothing is left out). Params:
+    ``measure_only``, ``poses`` (default rest), ``design_pose``. The body's outer shells are found as in a drape (its rest
+    collider), so hair lying on the skin is no skin here either. No output file."""
+    t_all = time.time()
+    inp, prm = a["inputs"], a["params"]
+    arm, body, garment, _parts = gd.load_fit(inp["body"])
+    if garment is None:
+        raise ValueError("measure_only: the GLB holds no garment_ node")
+    col, _tree = gd.rest_collider(body, spheres=())
+    bpy.data.objects.remove(col)
+    gd.set_pose(arm, "rest")
+    co = np.array([garment.matrix_world @ v.co for v in garment.data.vertices])
+    edges = gd.edges_of(garment)
+    rest_len = np.linalg.norm(co[edges[:, 0]] - co[edges[:, 1]], axis=1)
+    rim = np.zeros(0, int)
+    rim_points = 0
+    if inp.get("rim"):
+        from mathutils.kdtree import KDTree
+        rp = np.load(str(inp["rim"]))["rim"].astype(np.float64)
+        rim_points = len(rp)
+        rp = np.c_[rp[:, 0], -rp[:, 2], rp[:, 1]]                  # glTF -> Blender axes
+        kd = KDTree(max(1, len(co)))
+        for i, c in enumerate(co):
+            kd.insert(Vector(c), i)
+        kd.balance()
+        hit = set()
+        for p in rp:
+            hit.update(j for _c, j, _d in kd.find_range(Vector(p), RIM_MATCH_M))
+        rim = np.array(sorted(hit), int)
+    measured = {}
+    poses = list(prm.get("poses") or ["rest"])
+    for pose in poses:
+        gd.set_pose(arm, pose)
+        measured[pose] = gd.measure_pose(arm, body, garment, pose, rest_len, edges, rim)
+    gd.set_pose(arm, "rest")
+    data = {"measure_only": {"verts": len(garment.data.vertices), "rim_points": int(rim_points),
+                             "rim_verts": int(len(rim)), "outer_body_verts": {k: int(v.sum())
+                                                                               for k, v in gd.OUTER_BODY.items()}},
+            "gate_pose": str(prm.get("design_pose") or "rest"), "draped": measured,
+            "script_wall_s": round(time.time() - t_all, 2)}
+    return gd._plain(data), {}
+
+
 def run(a):
+    if a["params"].get("measure_only"):
+        return measure_only(a)
     t_all, c_all = time.time(), time.process_time()
     inp, prm = a["inputs"], a["params"]
     out = Path(a["out_dir"])
@@ -4760,6 +4837,12 @@ def run(a):
     outputs = {"glb": str(glb), "atlas": str(out / "template_atlas.png")}
     if uv_info:
         outputs["islands"] = str(out / "islands.json")
+    try:
+        # garment transfer, stage 1: the source bundle's builder part (extra output; never a reason to fail)
+        write_transfer_src(out / "transfer_src.npz", obj, n_single, layers, edges2, rim_single)
+        outputs["transfer_src"] = str(out / "transfer_src.npz")
+    except Exception as exc:  # noqa: BLE001
+        print(f"transfer_src not written: {type(exc).__name__}: {exc}", flush=True)
     for pose in measured:
         p = out / f"template_{pose}.png"
         if p.is_file():
