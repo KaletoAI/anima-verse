@@ -19,6 +19,7 @@ export interface ShapeSlider {
 
 /** A conversion of the picture body into slider values (`body_from_picture.py`). */
 export interface PictureRun {
+  id: string
   running: boolean
   error: string
   result: (ShapeValues & { accuracy: { surface_p50_mm: number; surface_p95_mm: number; lengths_max_mm: number } }) | null

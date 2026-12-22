@@ -24,7 +24,8 @@ from app.core import body_templates as bt
 from app.core.template_fit import shape_body as sb
 
 RIDGE, NUISANCE, LENGTHS = 0.001, 0.002, 0.5
-STEPS, STEP_MAX, DONE = 12, 0.5, 0.02
+#: At most so many steps, no value further than this in one; done once a step lowers the cost by less than this share.
+STEPS, STEP_MAX, DONE = 12, 0.5, 0.01
 #: Across the surface a vertex may slide along it: only this share of a sideways difference counts.
 SLIDE = 0.35
 FIXED = ("gender", "age")
@@ -50,6 +51,7 @@ class _Surface:
     segments: np.ndarray   # (V, S) weights of the rigid segments
     rings: Dict[str, np.ndarray]   # joint -> normalised vertex weights of its ring
     tris: np.ndarray
+    rest: np.ndarray       # the start body in the T-pose, on the preview's vertices
 
 
 def _surface(tpl: bt.BodyTemplate, preview: sb.ShapePreview, height_m: float, values: Mapping[str, float]) -> _Surface:
@@ -58,8 +60,8 @@ def _surface(tpl: bt.BodyTemplate, preview: sb.ShapePreview, height_m: float, va
     names = [str(n).split(":")[-1] for n in arrays["bone_names"]]
     parents = [int(p) for p in arrays["parent_idx"]]
     w52 = np.asarray(arrays["W52"], dtype=np.float64)
-    body = sb.shape_body(height_m, values, {}, tpl.id).vertices_posed
-    _d, match = fit_kernels.kdtree(np.ascontiguousarray(body)).query(_shape(preview, height_m, values, {})[0])
+    body = sb.shape_body(height_m, values, {}, tpl.id)
+    _d, match = fit_kernels.kdtree(np.ascontiguousarray(body.vertices_posed)).query(_shape(preview, height_m, values, {})[0])
     match = np.asarray(match, dtype=np.int64)
     w = w52[match]
     labels = list(dict.fromkeys(_segment(n) for n in names))
@@ -69,7 +71,7 @@ def _surface(tpl: bt.BodyTemplate, preview: sb.ShapePreview, height_m: float, va
         i = names.index(joint)
         ring = w[:, i] * w[:, parents[i]]
         rings[joint] = ring / ring.sum()
-    return _Surface(match, segments, rings, preview.tris.astype(np.int64))
+    return _Surface(match, segments, rings, preview.tris.astype(np.int64), body.vertices_rest[match])
 
 
 def _shape(preview: sb.ShapePreview, height_m: float, phenotypes: Mapping[str, float], details: Mapping[str, float]
@@ -80,9 +82,24 @@ def _shape(preview: sb.ShapePreview, height_m: float, phenotypes: Mapping[str, f
     return sb.placed(sb.own_shapes(raw, preview.masks, details), height_m), ph, raw
 
 
-def _jacobian(preview: sb.ShapePreview, sliders: List[sb.Slider], values: np.ndarray, details: Mapping[str, float],
-              ph: np.ndarray, raw: np.ndarray, height_m: float) -> np.ndarray:
-    """(3V, sliders): how the surface moves with every slider while the height stays the asked one."""
+#: One unknown of the solve: a slider and its side. A native detail has two shapes, one for each sign, that are not each
+#: other's mirror, so it is two unknowns (value = plus side - minus side); everything else has the one side 0.
+_Column = Tuple[sb.Slider, int]
+
+
+def _columns() -> List[_Column]:
+    out: List[_Column] = []
+    for s in sb.SLIDERS:
+        if s.key in FIXED:
+            continue
+        native = s.kind == sb.DETAIL and s.key not in sb.OWN_SHAPES
+        out += [(s, 1), (s, -1)] if native else [(s, 0)]
+    return out
+
+
+def _jacobian(preview: sb.ShapePreview, columns: List[_Column], details: Mapping[str, float], ph: np.ndarray,
+              raw: np.ndarray, height_m: float) -> np.ndarray:
+    """(3V, columns): how the surface moves with every column while the height stays the asked one."""
     own_base = sb.own_shapes(raw, preview.masks, details)
     weights = preview._weights(ph)
 
@@ -97,25 +114,33 @@ def _jacobian(preview: sb.ShapePreview, sliders: List[sb.Slider], values: np.nda
     taller = by_phenotype(i_height)
     grows = float(taller[3 * top + 2] - taller[3 * bottom + 2])
     solvable = 0.001 < ph[i_height] < 0.999 and grows > 1e-3
-    out = np.zeros((raw.size, len(sliders)))
-    for j, s in enumerate(sliders):
-        if s.key in FIXED:
-            continue
+    out = np.zeros((raw.size, len(columns)))
+    for j, (s, side) in enumerate(columns):
         if s.key in sb.OWN_SHAPES:
-            step = 0.05 if values[j] + 0.05 <= s.max else -0.05
-            moved = sb.own_shapes(raw, preview.masks, {**details, s.key: values[j] + step})
+            value = details.get(s.key, 0.0)
+            step = 0.05 if value + 0.05 <= s.max else -0.05
+            moved = sb.own_shapes(raw, preview.masks, {**details, s.key: value + step})
             out[:, j] = ((moved - own_base) / step).ravel()
             continue
         if s.kind == sb.PHENOTYPE:
             g = by_phenotype(preview.phenotypes.index(s.key))
         else:
             row = preview.details.index(s.key)
-            side = preview.pos[row] if values[j] >= 0.0 else -preview.neg[row]
-            g = np.asarray(side.todense(), dtype=np.float64).ravel()
+            g = np.asarray((preview.pos if side > 0 else preview.neg)[row].todense(), dtype=np.float64).ravel()
         gain = float(g[3 * top + 2] - g[3 * bottom + 2])
         # the height is held by the height value itself; at its end the whole body is scaled instead
         out[:, j] = g - (gain / grows) * taller if solvable else g - (gain / height_m) * raw.ravel()
     return out
+
+
+def _one_sided(v: np.ndarray, minus: np.ndarray) -> np.ndarray:
+    """``v`` with the shared part of every plus / minus pair (the minus follows its plus) taken off both."""
+    v = v.copy()
+    at = np.flatnonzero(minus)
+    shared = np.minimum(v[at], v[at - 1])
+    v[at] -= shared
+    v[at - 1] -= shared
+    return v
 
 
 def _laid_on(target: np.ndarray, onto: np.ndarray, segments: np.ndarray) -> np.ndarray:
@@ -147,16 +172,23 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
     t0 = time.perf_counter()
     tpl = sb._template(template_id)
     preview = sb.preview(template_id)
-    sliders = list(sb.SLIDERS)
-    lo, hi = (np.array([getattr(s, k) for s in sliders]) for k in ("min", "max"))
-    start = np.array([{"gender": gender, "age": age}.get(s.key, s.default) for s in sliders])
-    start = np.clip(start, lo, hi)
-    free = np.array([s.key not in FIXED for s in sliders])
+    columns = _columns()
+    given = {"gender": float(gender), "age": float(age)}
+    # one entry per column; a two-sided slider is plus - minus, both from 0 up
+    start = np.array([0.0 if side else s.default for s, side in columns])
+    lo = np.array([0.0 if side else s.min for s, side in columns])
+    hi = np.array([-s.min if side < 0 else s.max for s, side in columns])
 
-    def named(v: np.ndarray, kind: str) -> Dict[str, float]:
-        return {s.key: float(x) for s, x in zip(sliders, v) if s.kind == kind}
+    def named(v: np.ndarray) -> Tuple[Dict[str, float], Dict[str, float]]:
+        phenotypes, details = dict(given), {}
+        for (s, side), x in zip(columns, v):
+            if s.kind == sb.PHENOTYPE:
+                phenotypes[s.key] = float(x)
+            else:
+                details[s.key] = details.get(s.key, 0.0) + (float(x) if side >= 0 else -float(x))
+        return phenotypes, details
 
-    surface = _surface(tpl, preview, height_m, named(start, sb.PHENOTYPE))
+    surface = _surface(tpl, preview, height_m, named(start)[0])
     target = np.asarray(target_rest, dtype=np.float64)[surface.match]
     target = target * (height_m / float(np.ptp(np.asarray(target_rest)[:, 2])))
 
@@ -167,17 +199,35 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
         at = joints(x)
         return np.array([np.linalg.norm(at[a] - at[b]) for a, b in _LENGTHS])
 
-    wanted = lengths(target)
-    values, n_v = start.copy(), len(target)
+    # the target stands in the T-pose, the preview holds its arms down: the same body measures up to 12 mm differently
+    # there, so the start body's own difference is taken off
+    wanted = lengths(target) - (lengths(surface.rest) - lengths(_shape(preview, height_m, *named(start))[0]))
+    n_v, n_c = len(target), len(columns)
     root = np.sqrt(n_v)
-    steps, last = 0, np.inf
-    for steps in range(1, STEPS + 1):
-        details = named(values, sb.DETAIL)
-        x, ph, raw = _shape(preview, height_m, named(values, sb.PHENOTYPE), details)
-        jac = _jacobian(preview, sliders, values, details, ph, raw, height_m)
-        gap = _laid_on(target, x, surface.segments) - x
+
+    def seen(m: np.ndarray, normal: np.ndarray, weight: np.ndarray) -> np.ndarray:
+        m = m.reshape(n_v, 3, -1)
+        across = np.einsum("vi,vij->vj", normal, m)
+        return ((SLIDE * m + (1.0 - SLIDE) * normal[:, :, None] * across[:, None, :])
+                * weight[:, None, None]).reshape(3 * n_v, -1)
+
+    def compared(v: np.ndarray) -> Dict[str, Any]:
+        """The body of ``v`` beside the target: its surface, the gap to the target in its pose, and the cost."""
+        phenotypes, details = named(v)
+        x, ph, raw = _shape(preview, height_m, phenotypes, details)
         normal = _normals(x, surface.tris)
         weight = np.where(x[:, 2] > 0.87 * height_m, 1.6, 1.0) * np.where(np.abs(x[:, 0]) > 0.3, 0.6, 1.0)
+        right = np.concatenate([seen(_laid_on(target, x, surface.segments) - x, normal, weight).ravel(),
+                                -RIDGE * root * (v - start), (wanted - lengths(x)) * LENGTHS * root])
+        return {"v": v, "x": x, "ph": ph, "raw": raw, "details": details, "normal": normal, "weight": weight,
+                "right": right, "cost": float(right @ right)}
+
+    here = compared(start)
+    steps = 0
+    for steps in range(1, STEPS + 1):
+        x, values = here["x"], here["v"]
+        jac = _jacobian(preview, columns, here["details"], here["ph"], here["raw"], height_m)
+        minus = np.array([side < 0 for _s, side in columns])
         rigid = []
         for w in surface.segments.T:
             if w.sum() < 1.0:
@@ -187,42 +237,36 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
                 rigid.append((w[:, None] * axis).ravel())
                 rigid.append((8.0 * w[:, None] * np.cross(axis, x - centre)).ravel())
         rigid = np.array(rigid).T
-
-        def seen(m: np.ndarray) -> np.ndarray:
-            m = m.reshape(n_v, 3, -1)
-            across = np.einsum("vi,vij->vj", normal, m)
-            return ((SLIDE * m + (1.0 - SLIDE) * normal[:, :, None] * across[:, None, :])
-                    * weight[:, None, None]).reshape(3 * n_v, -1)
-
         at, moves = joints(x), jac.reshape(n_v, 3, -1)
         ring_moves = {k: np.einsum("v,vij->ij", ring, moves) for k, ring in surface.rings.items()}
-        now, length_jac = lengths(x), np.empty((len(_LENGTHS), len(sliders)))
+        length_jac = np.empty((len(_LENGTHS), n_c))
         for k, (a, b) in enumerate(_LENGTHS):
-            length_jac[k] = (at[a] - at[b]) / now[k] @ (ring_moves[a] - ring_moves[b])
-        n_s, n_r = len(sliders), rigid.shape[1]
-        rows = np.vstack([np.hstack([seen(jac), seen(rigid)]),
-                          np.hstack([np.eye(n_s) * RIDGE * root, np.zeros((n_s, n_r))]),
-                          np.hstack([np.zeros((n_r, n_s)), np.eye(n_r) * NUISANCE * root]),
-                          np.hstack([length_jac * LENGTHS * root, np.zeros((len(_LENGTHS), n_r))])])
-        right = np.concatenate([seen(gap).ravel(), -RIDGE * root * (values - start), np.zeros(n_r),
-                                (wanted - now) * LENGTHS * root])
-        # the triangle of the normal equations: the bounded solver works on ~150 rows instead of 37,000
+            length_jac[k] = (at[a] - at[b]) / np.linalg.norm(at[a] - at[b]) @ (ring_moves[a] - ring_moves[b])
+        n_r = rigid.shape[1]
+        rows = np.vstack([np.hstack([seen(jac, here["normal"], here["weight"]), seen(rigid, here["normal"], here["weight"])]),
+                          np.hstack([np.eye(n_c) * RIDGE * root, np.zeros((n_c, n_r))]),
+                          np.hstack([length_jac * LENGTHS * root, np.zeros((len(_LENGTHS), n_r))]),
+                          np.hstack([np.zeros((n_r, n_c)), np.eye(n_r) * NUISANCE * root])])
+        right = np.concatenate([here["right"], np.zeros(n_r)])
+        # the triangle of the normal equations: the bounded solver works on ~220 rows instead of 37,000
         r = np.linalg.cholesky(rows.T @ rows).T
-        seen_right = np.linalg.solve(r.T, rows.T @ right)
-        cost = float(right @ right)
-        if cost > 0.995 * last:
+        solved = lsq_linear(r, np.linalg.solve(r.T, rows.T @ right), bounds=(
+            np.concatenate([lo - values - 1e-9, np.full(n_r, -1.0)]), np.concatenate([hi - values + 1e-9, np.full(n_r, 1.0)])))
+        move = np.clip(solved.x[:n_c], -STEP_MAX, STEP_MAX)
+        better = None
+        for share in (1.0, 0.5, 0.25):   # a step that makes it worse is shortened, never kept
+            tried = compared(_one_sided(np.clip(values + share * move, lo, hi), minus))
+            if tried["cost"] < here["cost"]:
+                better = tried
+                break
+        if better is None:
             break
-        last = cost
-        room = np.where(free, 1.0, 0.0)
-        solved = lsq_linear(r, seen_right, bounds=(
-            np.concatenate([(lo - values) * room - 1e-9, np.full(n_r, -1.0)]),
-            np.concatenate([(hi - values) * room + 1e-9, np.full(n_r, 1.0)])))
-        move = np.clip(solved.x[:n_s], -STEP_MAX, STEP_MAX) * room
-        values = np.clip(values + move, lo, hi)
-        if np.abs(move).max() < DONE:
+        gain, here = 1.0 - better["cost"] / here["cost"], better
+        if gain < DONE:
             break
-    phenotypes, details = sb.clean_values({k: round(v, 3) for k, v in named(values, sb.PHENOTYPE).items()},
-                                          {k: round(v, 2) for k, v in named(values, sb.DETAIL).items() if abs(v) >= 0.02})
+    named_phenotypes, named_details = named(here["v"])
+    phenotypes, details = sb.clean_values({k: round(v, 3) for k, v in named_phenotypes.items()},
+                                          {k: round(v, 2) for k, v in named_details.items() if abs(v) >= 0.02})
     x, _ph, _raw = _shape(preview, height_m, phenotypes, details)
     gap = _laid_on(target, x, surface.segments) - x
     off = 1000.0 * np.abs(np.einsum("ij,ij->i", gap, _normals(x, surface.tris)))

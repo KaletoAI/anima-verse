@@ -49,7 +49,8 @@ Expected, by hand from the spec:
     overwritten, delete answers False the second time.
 [13] The way back (``shape_solve``): a slider body of known values is found again within 1.5 mm (median) and 5 mm in the limb
     lengths, gender and age as given, heavier than average like the body (0.52 or more; several sliders make a body
-    heavier, so the single value is not expected back). The nearest skin of a flat picture of tone 0.1 / 0.5 / 0.9 is that tone (0.06); a
+    heavier, so the single value is not expected back). The start body
+    comes back with every slider within 0.1 of its start, and a waist of -0.7 comes back below -0.3. The nearest skin of a flat picture of tone 0.1 / 0.5 / 0.9 is that tone (0.06); a
     blue picture has none.
 [9] Routes: PUT shape 200 (the skin alone keeps the sliders) / 400 (bad age) ; preview = 12 bytes per vertex; faces = 6 bytes per triangle.
 """
@@ -186,6 +187,14 @@ def main() -> int:
     check("[13] a known slider body is found again", solved["accuracy"]["surface_p50_mm"] <= 1.5
           and solved["accuracy"]["lengths_max_mm"] <= 5.0 and solved["phenotypes"]["weight"] > 0.52
           and solved["phenotypes"]["gender"] == 1.0 and solved["phenotypes"]["age"] == 0.72, str(solved))
+    plain = shape_solve.solve_sliders(sb.shape_body(1.74, {"gender": 1.0, "age": 0.72}, {}).vertices_rest, 1.74, 1.0, 0.72)
+    start = {s.key: s.default for s in sb.SLIDERS}
+    far = {k: v for k, v in {**plain["phenotypes"], **plain["details"]}.items()
+           if k not in ("gender", "age") and abs(v - start[k]) > 0.1}
+    check("[13] the start body stays the start body", not far, str(far))
+    low = shape_solve.solve_sliders(sb.shape_body(1.74, {"gender": 0.0, "age": 0.72},
+                                                  {"measure-waist-circ-incr": -0.7}).vertices_rest, 1.74, 0.0, 0.72)
+    check("[13] a slider below 0 is found below 0", low["details"].get("measure-waist-circ-incr", 0.0) < -0.3, str(low))
     from PIL import Image as _Image
     seen = [skin_mod.nearest(_Image.new("RGBA", (40, 40), tuple(int(round(255 * c)) for c in skin_mod.tone_colour(t, w)) + (255,)))
             for t, w in ((0.1, 0.3), (0.5, 0.5), (0.9, 0.8))]

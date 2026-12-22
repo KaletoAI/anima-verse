@@ -240,7 +240,10 @@ function FromPicture({ character, disabled, onDraft }: {
   useEffect(() => { latest.current = { onDraft, toast, t } })
   useEffect(() => {
     let alive = true
-    void apiGet<PictureRun>(path).then((run) => { if (alive && run.running) setRunning(true) }, () => undefined)
+    // a run that ended while this tab was closed still hands over its result, once
+    void apiGet<PictureRun>(path).then((run) => {
+      if (alive && (run.running || (run.id && run.id === sessionStorage.getItem(path)))) setRunning(true)
+    }, () => undefined)
     return () => { alive = false }
   }, [path])
   useEffect(() => {
@@ -254,6 +257,7 @@ function FromPicture({ character, disabled, onDraft }: {
       if (!run || run.running) { timer = window.setTimeout(() => { void poll() }, 2000); return }
       const { onDraft: put, toast: say, t: tr } = latest.current
       setRunning(false)
+      sessionStorage.removeItem(path)
       if (run.result) {
         put(values(run.result))
         say(tr('Sliders set from the picture body — typical difference {mm} mm. Save to keep them.')
@@ -264,7 +268,11 @@ function FromPicture({ character, disabled, onDraft }: {
     return () => { alive = false; window.clearTimeout(timer) }
   }, [running, path])
   const start = async () => {
-    try { await apiPost(path, {}); setRunning(true) }
+    try {
+      const run = await apiPost<PictureRun>(path, {})
+      sessionStorage.setItem(path, run.id)
+      setRunning(true)
+    }
     catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') }
   }
   return (

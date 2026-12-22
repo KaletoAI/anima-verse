@@ -45,7 +45,7 @@ logger = get_logger("body_shape")
 PROFILE_KEY = "body_shape"
 PICTURE, SLIDERS = "picture", "sliders"
 #: Part of the identity: raise it when the same values give another body.
-VERSION = 2
+VERSION = 3
 #: What the model's sidecar and the tab name as its maker.
 BACKEND = "Body sliders"
 #: The one step of a slider body in the plans (local, no hub job).

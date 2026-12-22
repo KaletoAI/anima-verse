@@ -192,8 +192,9 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
 - **From the picture** — `app/core/body_from_picture.py` turns the stored picture body into slider values: the template fit
   of its unrigged mesh, then `template_fit/shape_solve.py` (Gauss-Newton on the preview surface; pose solved apart per
   limb, joint distances matched on their own, gender and age from the profile), the skin tone from the front view. About
-  half a minute on the CPU. Measured on three real bodies: median surface difference 2.1 to 2.6 mm (95 %: 10 to 12 mm), joint
-  distances within 5 mm. It fills the draft only.
+  half a minute on the CPU. Measured on three real bodies: median surface difference 2 to 2.6 mm (95 %: about 10 mm), joint
+  distances within about 3 mm. Fine face details (nose hump, chin bones) hardly come through: the difference is smaller
+  than what the solve can tell apart. It fills the draft only.
 
 Routes: `PUT /characters/{c}/base-body/shape`, `POST` / `DELETE …/shape/presets`, `POST …/shape/preview` (raw float32 positions), `GET …/shape/faces`
 (raw uint16). `POST` / `GET …/shape/from-picture`. Checks: `scripts/smoke_body_sliders.py`,
