@@ -2282,7 +2282,10 @@ def _extension_rig_once(character_name: str, path: Path,
         if mouth_groups:
             mouth_applied = _run_mouth(character_name, staged, mouth_groups, state)
         if remaining:
-            result = refine.apply_script(staged, "extension_bones", {"groups": remaining, "neutralise": neutralise},
+            from app.core.template_fit.regions import with_template_outlines
+            result = refine.apply_script(staged, "extension_bones",
+                                         {"groups": with_template_outlines(remaining, staged.read_bytes(), meta),
+                                          "neutralise": neutralise},
                                          validator=validator,
                                          require_smaller=False, keep_original=False,
                                          base_joints_only=True)

@@ -781,7 +781,13 @@ def pair_plan(group, p, co, bones, front, owners, pinned=None):
                            key=lambda pair:pair[0][0].y+pair[1][0].y)[:1]
         colour = bool(pairs)
         outline = None
-        outline,outline_note = outline_locate(p,front,mid,lo,hi)
+        if group.get('outline'):
+            # A body template knows the pair's outline from its topology
+            # (``template_fit.regions``); nothing is measured from the surface.
+            outline = dict(group['outline'])
+            outline_note = 'template outline %.1f x %.1f cm'%tuple(200*v for v in outline['half'])
+        else:
+            outline,outline_note = outline_locate(p,front,mid,lo,hi)
         # With a marker the outline still sets the region (Ruling A164): the
         # tangent reach mirrors the medial side onto the lateral one and
         # stops short of the outer side and the top on a full pair.
@@ -1003,6 +1009,9 @@ def pair_plan(group, p, co, bones, front, owners, pinned=None):
             # move); there the ramp starts at the outline's top.
             value *= smooth((max(hi,z_hi+p['depth_ramp'] if shape else hi)-v.z)/p['depth_ramp'])
             value *= smooth((dist+p['front_margin'])/p['depth_ramp'])*max(0.,1-exclusion[i]/p['exclude_weight'])
+            if shape and shape.get('back') is not None:
+                # A template outline also names how far back the tissue reaches.
+                value *= smooth((shape['back']+p['depth_ramp']-v.y)/p['depth_ramp'])
             if value > p['weight_min']:
                 w[i] = value
         if not w:

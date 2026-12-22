@@ -567,7 +567,7 @@ def check_height_and_synthetic_run() -> None:
             check(
                 "result meta contains template_id, template_version, topology_id, p95, volume, and runtime",
                 meta.get("template_id") == "hm08_anny_frozen"
-                and meta.get("template_version") == "b1g.2"
+                and meta.get("template_version") == "b1g.3"
                 and meta.get("topology_id") == EXPECTED_TOPOLOGY_ID
                 and meta.get("height_m") == 1.75
                 and float(meta.get("tgt_to_fit_p95_mm", 999.0)) < 1.0
@@ -589,7 +589,7 @@ def check_height_and_synthetic_run() -> None:
             check(
                 "model3d sidecar carries top-level topology_id/template_id/template_version and rig_metrics, and skips MIA normalize",
                 dummy_meta.get("template_id") == "hm08_anny_frozen"
-                and dummy_meta.get("template_version") == "b1g.2"
+                and dummy_meta.get("template_version") == "b1g.3"
                 and dummy_meta.get("topology_id") == EXPECTED_TOPOLOGY_ID
                 and (dummy_meta.get("rig_metrics") or {}).get("topology_id") == EXPECTED_TOPOLOGY_ID
                 and (dummy_meta.get("blender") or {}).get("height_basis") == "template_fit"
@@ -630,7 +630,7 @@ def check_height_and_synthetic_run() -> None:
                 rerigged.get("ok") is True
                 and stored_sidecar.get("topology_id") == EXPECTED_TOPOLOGY_ID
                 and stored_sidecar.get("template_id") == "hm08_anny_frozen"
-                and stored_sidecar.get("template_version") == "b1g.2"
+                and stored_sidecar.get("template_version") == "b1g.3"
                 and (stored_sidecar.get("rig_metrics") or {}).get("topology_id") == EXPECTED_TOPOLOGY_ID,
                 f"ok={rerigged.get('ok')}, keys={sorted(stored_sidecar.keys())}",
             )

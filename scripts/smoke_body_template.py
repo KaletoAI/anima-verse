@@ -4,7 +4,7 @@
 Usage:
     ./.venv/bin/python scripts/smoke_body_template.py
 
-Hand-derived expected numbers for ``hm08_anny_frozen`` (version ``b1g.2``):
+Hand-derived expected numbers for ``hm08_anny_frozen`` (version ``b1g.3``):
 
 1. Mesh vertex, triangle, and loop counts from closed genus-0 Catmull-Clark
    subdivision of the closed MakeHuman ``hm08`` quad mesh:
@@ -195,7 +195,7 @@ def check_a_shipped_template() -> None:
         return
 
     check("source is 'repo'", tpl.source == "repo", tpl.source)
-    check("version is 'b1g.2'", tpl.version == "b1g.2", tpl.version)
+    check("version is 'b1g.3'", tpl.version == "b1g.3", tpl.version)
     check("rig is 'mixamo'", tpl.rig == "mixamo", tpl.rig)
     check(
         "topology_id matches pinned B1g SHA-256",
@@ -229,6 +229,43 @@ def check_a_shipped_template() -> None:
         new_w, old_w = _hipw(arr["R_Jout_idx"], arr["R_Jout_w"]), _hipw(arr["R_J_idx"], arr["R_J_w"])
         check("canonical hip-joint width: R_Jout within 0.09-0.11 x height, R_J above 0.12 x height",
               0.09 * h0 <= new_w <= 0.11 * h0 and old_w > 0.12 * h0, f"new={new_w / h0:.3f}H old={old_w / h0:.3f}H")
+    # b1g.3 chest region: Anny's two chest-bone weights on the template vertices, looked up on a model by UV.
+    # By hand: the canonical body as a model, its vertices in glTF corner order (one per UV corner, y up,
+    # front +z), must give the region back exactly; lifting the model by 0.10 m lifts bottom and top by
+    # 0.10 m and leaves inner / outer / back alone; the mirror permutation swaps the two columns; an atlas
+    # shifted by 0.01 (50 x the match limit) is no longer this template's and gives None.
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from app.core import glb_mesh
+    from app.core.template_fit import regions
+    chest = np.asarray(arr["chest_region_w"], dtype=np.float64)
+    check("chest_region_w is (V, 2), and the mirror permutation swaps its columns",
+          chest.shape == (len(arr["V0"]), 2)
+          and float(np.abs(chest[np.asarray(arr["sym_mirror_idx"]), 0] - chest[:, 1]).max()) < 0.02,
+          str(chest.shape))
+    corner_vertex = np.empty(len(arr["UV"]), dtype=np.int64)
+    corner_vertex[np.asarray(arr["FL"]).ravel()] = np.asarray(arr["F"]).ravel()
+    uv = np.column_stack([arr["UV"][:, 0], 1.0 - np.asarray(arr["UV"][:, 1])]).astype(np.float64)
+
+    def outline_of(lift: float = 0.0, uv_shift: float = 0.0):
+        p = np.asarray(arr["V0"], dtype=np.float64)[corner_vertex]
+        model = SimpleNamespace(positions=np.column_stack([p[:, 0], p[:, 2] + lift, -p[:, 1]]), uvs=uv + uv_shift)
+        with patch.object(glb_mesh, "body_arrays", return_value=model):
+            return regions.chest_outline(b"", tpl.id)
+
+    back = regions.vertex_values(uv, arr, chest[:, 0])
+    check("a region read back by UV equals the template's own values",
+          back is not None and float(np.abs(back - chest[corner_vertex, 0]).max()) < 1e-6)
+    low, high = outline_of(), outline_of(lift=0.10)
+    check("the outline follows the model: +0.10 m lifts bottom and top only",
+          bool(low and high) and all(abs(high[k] - low[k] - d) < 1e-6 for k, d in
+                                     (("bottom", 0.1), ("top", 0.1), ("inner", 0.0), ("outer", 0.0), ("back", 0.0))),
+          str(low))
+    check("a foreign atlas gives no outline", outline_of(uv_shift=0.01) is None)
+    pair, other = {"id": "a", "op": "pair_protrusion"}, {"id": "b", "op": "pair_tip"}
+    check("a model without a template keeps its groups as they are",
+          regions.with_template_outlines([pair, other], b"", {}) == [pair, other])
     check(
         "LICENSE.md exists next to template.json",
         (tpl.dir / "LICENSE.md").is_file(),
@@ -420,7 +457,7 @@ def check_b_c_d_external_and_validation() -> None:
             winner_first is not None
             and winner_second is not None
             and winner_first.source == "repo"
-            and winner_first.version == "b1g.2"
+            and winner_first.version == "b1g.3"
             and bt.is_redistributable(winner_first) is True,
             f"source={winner_first.source if winner_first else None}, "
             f"version={winner_first.version if winner_first else None}",

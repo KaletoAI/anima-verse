@@ -32,7 +32,7 @@ Each package is a directory `<root>/<template_id>/` containing **static data onl
 ```json
 {
   "template_id": "hm08_anny_frozen",
-  "template_version": "b1g.2",
+  "template_version": "b1g.3",
   "topology_id": "21f637efc61a162811aab047301979a0dc459a05f52224effe990973814478cf",
   "vertex_count": 50122,
   "joint_count": 52,
@@ -81,6 +81,7 @@ Inspection of the B1g build archive (`15` keys) retained the `14` numeric/string
 | `R_J_w` | `(52, 256)` | `float64` | Sparse joint-head regressor weights (`einsum("jk,jki->ji", R_J_w, V[R_J_idx])`) |
 | `R_Jout_idx` | `(52, 256)` | `int32` | *(optional, b1g.2+)* Output-skeleton regressor support (same support as `R_J_idx`) |
 | `R_Jout_w` | `(52, 256)` | `float64` | *(optional, b1g.2+)* Output-skeleton regressor weights; rows sum to 1 |
+| `chest_region_w` | `(50122, 2)` | `float32` | *(optional, b1g.3+)* Chest-pair region, columns left / right: Anny's CC0 skin weights of its two chest bones, subdivided onto the template vertices. `template_fit/regions.py` looks it up by UV on a finished model and hands the extension-bone script the pair's outline and rear limit, instead of measuring them from the surface |
 | `sym_mirror_idx` | `(50122,)` | `int32` | Bilateral X-mirror vertex permutation (`sym_mirror_idx[sym_mirror_idx] == arange(V)`); vertex structural grouping (no separate region-mask arrays were present in the B1g build) |
 
 ### Topology digest (`topology_id`)
