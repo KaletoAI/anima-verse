@@ -10,7 +10,7 @@ run onto the back.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -25,11 +25,49 @@ BACK_LEVEL = 0.25
 TOP_LEVEL = 0.40
 
 
+def _corner_vertex(arrays: Any) -> np.ndarray:
+    """The template vertex of every UV corner."""
+    out = np.empty(len(arrays["UV"]), np.int64)
+    out[np.asarray(arrays["FL"]).ravel()] = np.asarray(arrays["F"]).ravel()
+    return out
+
+
+def template_vertices(glb: bytes, template_id: str) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+    """``(V_tpl, tpl_to_glb)`` of a finished template-fitted model: per template vertex its position (glTF space,
+    y up, metres, bind pose) and its index in ``glb_mesh.body_arrays(glb).positions``, so
+    ``positions[tpl_to_glb] == V_tpl``. A template vertex the model no longer has (cut out by an inset part) has
+    index -1 and a NaN position. None when the model does not carry the template's atlas.
+
+    Read from the model itself, never stored: every later step (extension bones, hair strip, posture) may move or
+    re-order vertices, and a stored copy would have to follow each of them."""
+    from app.core import body_templates as bt
+    from app.core import fit_kernels, glb_mesh
+    tpl = bt.get_template(template_id)
+    if tpl is None:
+        return None
+    arrays = bt.load_arrays(tpl)
+    body = glb_mesh.body_arrays(glb)
+    corners = np.column_stack([arrays["UV"][:, 0], 1.0 - np.asarray(arrays["UV"][:, 1])]).astype(np.float64)
+    dist, idx = fit_kernels.kdtree(np.ascontiguousarray(body.uvs, np.float64)).query(
+        np.ascontiguousarray(corners), k=1)
+    dist, idx = np.ravel(dist), np.ravel(idx).astype(np.int64)
+    # the best of a vertex's corners: written in order of falling distance, so the closest one stays
+    order = np.argsort(-dist, kind="stable")
+    order = order[dist[order] <= UV_MATCH_MAX]
+    tpl_to_glb = np.full(len(arrays["V0"]), -1, np.int64)
+    tpl_to_glb[_corner_vertex(arrays)[order]] = idx[order]
+    found = tpl_to_glb >= 0
+    if found.mean() < UV_MATCH_MIN_SHARE:
+        return None
+    vertices = np.full((len(tpl_to_glb), 3), np.nan)
+    vertices[found] = body.positions[tpl_to_glb[found]]
+    return vertices, tpl_to_glb
+
+
 def vertex_values(uvs: np.ndarray, arrays: Any, values: np.ndarray) -> Optional[np.ndarray]:
     """``values`` (per template vertex) at the model vertices with glTF ``uvs``; None when the atlas differs."""
     from app.core import fit_kernels
-    corner_vertex = np.empty(len(arrays["UV"]), np.int64)
-    corner_vertex[np.asarray(arrays["FL"]).ravel()] = np.asarray(arrays["F"]).ravel()
+    corner_vertex = _corner_vertex(arrays)
     query = np.column_stack([uvs[:, 0], 1.0 - uvs[:, 1]])         # glTF counts V from the top
     dist, idx = fit_kernels.kdtree(np.ascontiguousarray(arrays["UV"], np.float64)).query(
         np.ascontiguousarray(query, np.float64), k=1)

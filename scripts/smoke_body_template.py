@@ -263,6 +263,26 @@ def check_a_shipped_template() -> None:
                                      (("bottom", 0.1), ("top", 0.1), ("inner", 0.0), ("outer", 0.0), ("back", 0.0))),
           str(low))
     check("a foreign atlas gives no outline", outline_of(uv_shift=0.01) is None)
+    # template_vertices: the same model with its vertices shuffled must give back V0 (glTF axes) vertex by vertex,
+    # with positions[tpl_to_glb] == V_tpl; a vertex whose corners were all cut out is -1 / NaN, nothing else is.
+    p0 = np.asarray(arr["V0"], dtype=np.float64)
+    want = np.column_stack([p0[:, 0], p0[:, 2], -p0[:, 1]])
+    order = np.random.default_rng(7).permutation(len(uv))
+    order_cut = order[corner_vertex[order] != 1234]
+
+    def template_of(keep):
+        model = SimpleNamespace(positions=want[corner_vertex[keep]], uvs=uv[keep])
+        with patch.object(glb_mesh, "body_arrays", return_value=model):
+            return model, regions.template_vertices(b"", tpl.id)
+
+    model, full = template_of(order)
+    check("template_vertices gives back every template vertex of a shuffled model",
+          full is not None and bool((full[1] >= 0).all()) and float(np.abs(full[0] - want).max()) < 1e-9
+          and np.array_equal(model.positions[full[1]], full[0]))
+    _model, cut = template_of(order_cut)
+    check("a vertex cut out of the model is -1 / NaN, and only that one",
+          cut is not None and np.flatnonzero(cut[1] < 0).tolist() == [1234]
+          and np.flatnonzero(np.isnan(cut[0]).any(axis=1)).tolist() == [1234])
     pair, other = {"id": "a", "op": "pair_protrusion"}, {"id": "b", "op": "pair_tip"}
     check("a model without a template keeps its groups as they are",
           regions.with_template_outlines([pair, other], b"", {}) == [pair, other])

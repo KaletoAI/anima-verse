@@ -212,6 +212,11 @@ def _rig_step(meta: Dict[str, Any], *, inherited: bool = False, source: str = "t
     detail = f"{rig} · {backend}" if backend else rig
     if inherited:
         detail += f" · from {source}"
+    passed_over = _dict(_dict(meta.get("rig_route_meta")).get("passed_over"))
+    if passed_over:
+        # An earlier rigger of the chain did not deliver: the figure stands on another rig than the routing asks for.
+        why = " · ".join(f"{name} did not deliver: {reason}" for name, reason in passed_over.items())
+        return step("rig", "Rig", WARNING, f"{detail} · {why}")
     return step("rig", "Rig", DONE, detail)
 
 

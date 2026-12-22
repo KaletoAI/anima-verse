@@ -36,6 +36,8 @@ from app.imagegen.base import (
 FIT_TO_TGT_P95_MAX_MM = 6.0
 SELF_INTERSECTION_MAX_TRIS = 10
 LIMB_SIDE_RATIO_MAX = 1.05
+#: Seconds a job gets at least, whatever the backend entry says.
+MIN_JOB_S = 600
 _LIMBS = (("upper arm", "Arm", "ForeArm"), ("forearm", "ForeArm", "Hand"),
           ("thigh", "UpLeg", "Leg"), ("shin", "Leg", "Foot"))
 
@@ -60,8 +62,9 @@ class LocalTemplateFitBackend(ImageBackend):
     def __init__(self, name, api_url, cost, env_prefix):
         super().__init__(name, api_url, cost, "local_template_fit", env_prefix)
         self.category = "mesh2rig"
-        self.timeout = int(os.environ.get(f"{env_prefix}TIMEOUT", "") or 600)
-        self.max_wait = int(os.environ.get(f"{env_prefix}MAX_WAIT", "") or 600)
+        # The schema default (120 s) is meant for HTTP backends; a fit plus bake takes 90-190 s here.
+        self.timeout = max(MIN_JOB_S, int(os.environ.get(f"{env_prefix}TIMEOUT", "") or 600))
+        self.max_wait = max(MIN_JOB_S, int(os.environ.get(f"{env_prefix}MAX_WAIT", "") or 600))
         self.template_id = (
             os.environ.get(f"{env_prefix}TEMPLATE_ID", "") or ""
         ).strip() or self.DEFAULT_TEMPLATE_ID

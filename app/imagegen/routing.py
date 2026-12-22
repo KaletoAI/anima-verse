@@ -38,7 +38,7 @@ from app.imagegen.occasions import (backend_fits, catalog_payload, get_occasion,
 
 logger = get_logger("image_routing")
 
-ROUTE_META_KEYS = ("routing", "fallback_from", "overflow_from")
+ROUTE_META_KEYS = ("routing", "fallback_from", "overflow_from", "passed_over")
 MAX_OVERFLOWS = 2
 
 STATUS_OK = "ok"
@@ -106,6 +106,8 @@ class Route:
     # Magic Prompt value this render ran with (app/imagegen/magic_prompt.py):
     # None = nothing sent, the hub default applied.
     magic_prompt: Optional[bool] = None
+    # Backends this call tried first and why each did not deliver (rejected the input, or failed).
+    passed_over: Dict[str, str] = field(default_factory=dict)
 
     @property
     def is_fallback(self) -> bool:
@@ -697,6 +699,8 @@ def route_meta(route: Optional[Route]) -> Dict[str, Any]:
                                  "waited_s": int(route.overflow_waited_s)}
     if route.magic_prompt is not None:
         meta["routing"]["magic_prompt"] = route.magic_prompt
+    if route.passed_over:
+        meta["passed_over"] = dict(route.passed_over)
     return meta
 
 
@@ -752,6 +756,7 @@ def run_routed(occasion: str, render: Callable[[Any], Any], *,
                                 probe=True, pool=pool, attempt=attempt)
     failed: List[str] = []
     rejected: Dict[str, str] = {}
+    passed_over: Dict[str, str] = {}
     left: set = set()
     hops = 0
     overflow_from = ""
@@ -760,6 +765,7 @@ def run_routed(occasion: str, render: Callable[[Any], Any], *,
         if overflow_from:
             route.overflow_from = overflow_from
             route.overflow_waited_s = waited_s
+        route.passed_over = dict(passed_over)
         if on_route is not None:
             on_route(route)
         after_s = image_overflow_after_seconds()
@@ -798,6 +804,7 @@ def run_routed(occasion: str, render: Callable[[Any], Any], *,
             if route.position is None or e.backend_name != route.backend.name:
                 raise
             rejected[e.backend_name] = e.reason
+            passed_over[e.backend_name] = e.reason
             logger.info("Image routing %s: %s not applicable (%s); no cooldown",
                         occasion, e.backend_name, e.reason)
             try:
@@ -818,6 +825,8 @@ def run_routed(occasion: str, render: Callable[[Any], Any], *,
                     or (e.backend_name or "") != route.backend.name):
                 raise
             failed.append(route.backend.name)
+            if occasion.startswith("rig_"):      # a picture's failure is told by ``fallback_from``
+                passed_over[route.backend.name] = str(e.cause)[:300]
             logger.warning("Image routing %s: %s failed (%s) — re-running the "
                            "occasion on the next chain entry (%d/%d)",
                            occasion, failed[-1], e.cause, len(failed), MAX_REENTRIES)

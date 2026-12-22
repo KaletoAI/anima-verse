@@ -675,6 +675,31 @@ def check_derailed_gates() -> None:
           "hands" in refusal(result(self_intersections={"si_tris_hands_rest": 83, "si_tris_head_rest": 0})))
     check("fit->target p95 6.1 mm is refused", "fit_to_tgt_p95" in refusal(result(fit_to_tgt_p95_mm=6.1)))
 
+    # A rejected first rigger is named with its reason: run_routed -> route_meta -> the overview's rig row.
+    from app.core import model_overview
+    first, second = _FallbackMiaStub("fit-first"), _FallbackMiaStub("mia-second")
+
+    def render(b):
+        if b is first:
+            raise BackendNotApplicableError(b, "derailed")
+        return "rig"
+
+    def resolve(occasion, *, not_applicable=None, **_kw):
+        chosen, position = (second, 2) if not_applicable else (first, 1)
+        return routing.Route(occasion, chosen, position, chosen.name, first.name, 1)
+
+    with patch.object(routing, "resolve_image_route", side_effect=resolve):
+        _out, route = routing.run_routed("rig_humanoid", render)
+        _out, clean = routing.run_routed("rig_humanoid", lambda b: "rig")
+    meta = routing.route_meta(route)
+    check("a rejected rigger and its reason are in the route meta, a clean run has no such key",
+          meta.get("passed_over") == {"fit-first": "derailed"} and "passed_over" not in routing.route_meta(clean),
+          str(meta))
+    row = model_overview._rig_step({"rig": "mixamo", "rig_backend": "mia-second", "rig_route_meta": meta})
+    check("the overview's rig row warns and names the reason",
+          row.get("status") == model_overview.WARNING and "fit-first did not deliver: derailed" in str(row), str(row))
+    check("a job gets at least 600 s", backend.timeout >= 600 and backend.max_wait >= 600)
+
     calls: List[Any] = []
     with patch.object(refit_pool, "run", side_effect=lambda fn, *a, **k: calls.append((fn, a)) or "fit"):
         out = fit_api.fit_body_pooled(Path("body.glb"), 1.7)
