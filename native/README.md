@@ -750,11 +750,12 @@ viaduct, flight path or moving prop of its own, so the stand-ins ran — 2 train
 |---|---|---|---|---|
 | RTX 4070 Ti SUPER, 1920×1080 | `--bench` | 59.5 | 16.73 / 21.8 ms | 7.50 ms |
 | | `--bench=kessel-motion` | 59.2 | 16.67 / 23.6 ms | 7.56 ms |
+| the same, display at 144 Hz | `--bench=kessel-motion` | 143.8 | 6.93 / 7.9 ms | 2.43 ms |
 | Intel ARL laptop, 1920×940 | `--bench` | 56.0 | 17.12 / 29.0 ms | 17.01 ms |
 | | `--bench=kessel-motion` | 55.5 | 17.25 / 25.0 ms | 16.96 ms |
 
-The GPU PC's median sits at 60 Hz although the bench asks for no vsync: something outside the bench seems to cap it, so there only
-the GPU time compares. Not covered: screens, holograms, steam and other moving props.
+On the GPU PC the frame rate follows the display's refresh rate although the bench asks for no vsync, so compare GPU times there, and
+only between runs at the same refresh rate (at 60 Hz the card probably clocks down). Not covered: screens, holograms, steam and other moving props.
 
 ### Figures on the gate (Task 35)
 
