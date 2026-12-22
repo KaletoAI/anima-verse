@@ -1656,7 +1656,7 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
          + (f" ({outside} out of the world)" if outside else "") + ", "
          f"{len(list_areas())} terrain areas, {len(list_height_areas())} height areas, "
          f"{len(list_world_props())} world props "
-         f"({sum(1 for b in snap.get('boxes') or [] if b.get('src') == 'prop')} blocking), "
+         f"({sum(1 for b in [*(snap.get('boxes') or []), *(snap.get('barriers') or [])] if b.get('src') == 'prop' or b.get('kind') == 'building')} blocking), "
          f"{_count_world_lights()} world lights"),
         "locations:",
     ]

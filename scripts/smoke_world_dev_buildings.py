@@ -223,6 +223,10 @@ snap = walk_blockers.snapshot()
 check("a corner house blocks as a polygon, not as a box", corner.ok and any(b["id"] == ident and len(b["polygon"]) == 6
       for b in snap["barriers"]) and not any(b["id"] == ident for b in snap["boxes"]), snap["barriers"])
 
+overview = call(4, "world_overview").line
+check("world_overview counts the corner house as blocking", "8 world props (8 blocking)" in overview,
+      [l for l in overview.splitlines() if "world props" in l])
+
 print("(i) refusals")
 before = rows()
 good = {"x": 0, "z": 60, **HOUSE}
