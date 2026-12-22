@@ -486,7 +486,8 @@ _LOC_STR = ("name", "description", "image_prompt_day", "image_prompt_night",
             "activity_hint", "terrain", "entry_room",
             "default_door_style", "default_window_style")
 _LOC_INT = ("danger_level",)
-_LOC_BOOL = ("swim_allowed",)
+#: "open_ground" is stored as map3d.open_ground (_take_open_ground).
+_LOC_BOOL = ("swim_allowed", "open_ground")
 #: The location editor's extra fields (gap 16): each is checked by
 #: _check_location_extras and read back after the write (_verify_extras).
 _LOC_EXTRA = ("event_settings", "stat_rates", "chattiness", "knowledge_item_id",
@@ -515,7 +516,8 @@ _MAP3D_KEYS = {"floors", "footprint", "style", "color", "ground_corridor",
 _MAP3D_PLAN_KEYS = ("stairs", "outline", "level_outlines", "boundary_openings")
 #: map3d keys with no reader-safe agent shape: the floor-plan editor sets them.
 _MAP3D_EDITOR_KEYS = ("elevator", "elevator_kind", "level_floors", "wall_kind",
-                      "level_walls", "area_model", "area_detail", "hull_openings")
+                      "level_walls", "area_model", "area_detail", "hull_openings",
+                      "open_ground")
 #: map3d keys written by build_hull (and attach_sign / detach_sign).
 _MAP3D_HULL_KEYS = ("hull_description", "facade_signs")
 #: Longest location or room name a tool stores.
@@ -1210,6 +1212,9 @@ def _check_location_fields(data: Dict[str, Any], what: str,
             if key in _MAP3D_PLAN_KEYS:
                 raise ToolRefusal(f"map3d.{key} is part of the floor plan — use "
                                   f"set_room_layout (read_manual layout)")
+            if key == "open_ground":
+                raise ToolRefusal("open_ground is a field of the place, beside map3d: "
+                                  '{"open_ground": true}')
             if key in _MAP3D_EDITOR_KEYS:
                 raise ToolRefusal(f"map3d.{key} is set in the floor-plan editor")
             if key in _MAP3D_HULL_KEYS:
@@ -1254,6 +1259,51 @@ def _check_location_fields(data: Dict[str, Any], what: str,
             if creating and rid.startswith("__"):
                 raise ToolRefusal(f"rooms[{i}]: the id {rid!r} is reserved for the "
                                   f"server — omit the id")
+
+
+#: The map3d flags open ground stands for (world_ops._sanitize_map3d).
+_OPEN_GROUND_FLAGS = ("open_ground", "area_model", "area_detail")
+
+
+def _take_open_ground(body: Dict[str, Any], stored: Optional[Dict[str, Any]] = None) -> None:
+    """The place field "open_ground" moved into the body's map3d. False clears
+    the area flags too, but only when open ground had set them — an area model
+    chosen in the floor-plan editor stays."""
+    value = body.pop("open_ground", None)
+    if value is None:
+        return
+    if value:
+        patch: Dict[str, Any] = {"open_ground": True}
+    elif (stored or {}).get("open_ground"):
+        patch = {key: False for key in _OPEN_GROUND_FLAGS}
+    else:
+        return
+    body["map3d"] = {**(body.get("map3d") or {}), **patch}
+
+
+def _open_ground_default(body: Dict[str, Any]) -> Optional[str]:
+    """create_location: an outdoor place without an indoor room is open ground
+    unless the call says otherwise (Paket 6 D2). Returns the warning for an
+    outdoor place that stays a wall, else None."""
+    if body.get("indoor") != "outdoor":
+        return None
+    if body.get("open_ground") is None and not any(
+            r.get("indoor") == "indoor" for r in body.get("rooms") or []):
+        body["open_ground"] = True
+    if body.get("open_ground"):
+        return None
+    return ("outdoor place without open_ground: its outline is a wall for check_enclosure "
+            "and for routes")
+
+
+def _open_ground_text(loc: Dict[str, Any]) -> str:
+    """" · open ground" of a place anybody may cross, " · open ground (fenced)"
+    when gates take that back, else ""."""
+    from app.core.world_geometry import is_open_ground
+    m3 = loc.get("map3d")
+    if not isinstance(m3, dict) or not m3.get("open_ground"):
+        return ""
+    return " · open ground" + ("" if is_open_ground(loc) else " (fenced)")
 
 
 def _map3d_dropped(sent: Dict[str, Any], merged: Dict[str, Any]) -> List[str]:
@@ -1664,12 +1714,24 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
     buildings = _buildings_line()
     if buildings:
         head.insert(-1, buildings)
+    lacking = _missing_media_line()
+    if lacking:
+        head.insert(-1, lacking)
     used = sum(len(h) + 1 for h in head)
     body = [f'{l.get("id")} "{_short(l.get("name"), 40)}" {_where(l)}' for l in locs]
     # The header is not capped by itself (a long terrain catalog), so the
     # whole result goes through the cut as well.
     return _cut("\n".join(head + (_cap_lines(body, "use find_locations", used=used)
                                   or ["(none)"])))
+
+
+def _missing_media_line() -> str:
+    """"media missing: …" of world_overview, or ''."""
+    from app.core import missing_media
+    n = missing_media.summary()
+    parts = ([f"{n['pictures']} places without a day or night picture"] if n["pictures"] else []) \
+        + ([f"{n['hulls']} without their full hull"] if n["hulls"] else [])
+    return "media missing: " + ", ".join(parts) if parts else ""
 
 
 #: Shortest and longest side of a run's build box (E3): a smaller side is a
@@ -2141,6 +2203,10 @@ def _check_enclosure(step: _Step, args: Dict[str, Any]) -> str:
     if res.get("sealed"):
         closed = res.get("closed_by") or {}
         parts = [f"{k} {closed[k]}" for k in _CLOSED_BY_ORDER if closed.get(k)]
+        ids = res.get("closed_by_places") or []
+        if ids:
+            shown = ", ".join(ids[:12]) + (f" … +{len(ids) - 12}" if len(ids) > 12 else "")
+            parts = [p + f" ({shown})" if p.startswith("place ") else p for p in parts]
         return (f"sealed: yes — {area} m² reachable from ({_g(sx)},{_g(sz)})"
                 + (f"; closed by {', '.join(parts)}" if parts else ""))
     leaks = res.get("leaks") or []
@@ -2204,6 +2270,8 @@ def _get_location(step: _Step, args: Dict[str, Any]) -> str:
         missing: Dict[str, str] = {}
         for key in dict.fromkeys(fields):  # a key asked for twice is answered once
             value = loc.get(key)
+            if key == "open_ground":
+                value = bool((loc.get("map3d") or {}).get("open_ground"))
             if key not in loc and key not in _LOC_READ_KEYS:
                 # Neither stored nor a location field: a typo, not an
                 # empty field.
@@ -2224,7 +2292,7 @@ def _get_location(step: _Step, args: Dict[str, Any]) -> str:
                    if k not in shown and v not in (None, "", [], {}))
     out = [
         f'{loc.get("id")} "{loc.get("name")}" {_where(loc)} · {_width(loc)} · '
-        f'{loc.get("indoor") or "indoor unset"} · danger {loc.get("danger_level") or 0}',
+        f'{loc.get("indoor") or "indoor unset"} · danger {loc.get("danger_level") or 0}' + _open_ground_text(loc),
         f"description: {_short(loc.get('description'), 300) or '(none)'}",
         "rooms: " + (", ".join(rooms) or "(none)"),
         "other fields: " + (", ".join(other) or "(none)"),
@@ -2473,7 +2541,7 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
             if ground is None:
                 ground = _placement_world()
             hull = _hull_text(loc)
-            lines.append("place " + _loc_line(loc, _place_extras(loc, ground) + (f" · {hull}" if hull else "")))
+            lines.append("place " + _loc_line(loc, _place_extras(loc, ground) + _open_ground_text(loc) + (f" · {hull}" if hull else "")))
             for entry in (loc.get("map3d") or {}).get("facade_signs") or []:
                 lines.append(f'sign on {loc["id"]}: {facade_signs.describe(entry)}'
                              + _signs_text(entry["prop_id"], entry.get("variant", 0)))
@@ -3484,6 +3552,8 @@ def _create_location(step: _Step, args: Dict[str, Any]) -> str:
     body["name"] = name
     body["rooms"] = body.get("rooms") or []
     _normalize_rooms(body["rooms"])
+    wall_note = _open_ground_default(body)
+    _take_open_ground(body)
     seeded = False
     if boundary is not None:
         body["map3d"] = {**(body.get("map3d") or {}), "boundary": boundary}
@@ -3555,13 +3625,15 @@ def _create_location(step: _Step, args: Dict[str, Any]) -> str:
             _verify_extras(lid, data)
             _verify_room_extras(lid, body["rooms"], set())
         after = get_location_by_id(lid) or {}
-        line = f'created location {lid} "{after.get("name") or name}" at {_where(after)}'
+        line = (f'created location {lid} "{after.get("name") or name}" at {_where(after)}'
+                + _open_ground_text(after))
         if seeded:
             line += f" · outline: {SEED_BOUNDARY_M:g} m square (no boundary given)"
         if spacing_info:
             line += f" · {spacing_info}"
         line += _warn_suffix(([f'a place called "{name}" already exists — '
-                               f"this is a second one"] if taken else []) + placement)
+                               f"this is a second one"] if taken else [])
+                             + ([wall_note] if wall_note else []) + placement)
         line += completeness.suffix(completeness.location_gaps(after, run_id=step.ctx.run_id))
         step.complete(after, line)
     return line
@@ -3719,6 +3791,7 @@ def _update_location(step: _Step, args: Dict[str, Any]) -> str:
         if "npc_slots" in body:
             _check_npc_slots(body["npc_slots"], _slot_room_ids(
                 body["rooms"] if body.get("rooms") is not None else stored_rooms))
+        _take_open_ground(body, cur.get("map3d"))
         if body.get("map3d") is not None:
             # A patch changes the map3d keys it names; the writer replaces the
             # whole object, so the stored keys are merged back in.
@@ -3796,6 +3869,7 @@ def _update_location(step: _Step, args: Dict[str, Any]) -> str:
         outline_info, outline_warns = _outline_overlaps(before, after, step.ctx.run_id)
         line = (f'updated location {lid} "{after.get("name") or ""}": '
                 + (", ".join(sorted(b)) if b else "no change")
+                + (_open_ground_text(after) if "open_ground" in patch else "")
                 + (f" · {outline_info}" if outline_info else "")
                 + _warn_suffix(outline_warns)
                 + completeness.location_suffix(step.ctx.run_id, after))

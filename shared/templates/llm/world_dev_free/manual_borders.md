@@ -43,6 +43,9 @@ blocker warns when it blocks a doorway (2 m in front of a door), a gate or a sta
 (`it blocks the doorway of <id> "<name>" at (x,z)`, `… the gate of …`, `character "<name>"
 stands in it …`) — move or shorten it.
 
+A place's outline closes too, unless it is `open_ground` (`read_manual{locations}`); the answer
+names the closing places by id.
+
 Work in this order: build the borders → `check_enclosure{from: [x, z]}` from inside → close
 every `leak at (x,z) width <w> m` → check again until `sealed: yes`. `bounds` limits the search
 box, `walk_bounds: false` leaves the world edge out (to see what the walls alone hold).

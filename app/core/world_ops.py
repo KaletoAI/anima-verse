@@ -1584,14 +1584,22 @@ def _sanitize_map3d(raw: Any) -> Dict[str, Any]:
     # indoor rooms placed outside it are cut out of it, outdoor rooms outside
     # it become walkable zones ON its surface. Only set when true; absent =
     # today's behaviour (single building, model fades).
-    if bool(raw.get("area_model")):
+    # Open ground (Paket 6 D1): a square or a street people cross. It implies
+    # the area pair; alone, area_model says nothing about routes.
+    open_ground = bool(raw.get("open_ground"))
+    if open_ground:
+        out["open_ground"] = True
+    if bool(raw.get("area_model")) or open_ground:
         out["area_model"] = True
     # Detail scene (plan-area-detail-scenes.md): ON TOP of area_model — the
     # location model becomes a FADING shell (display "shell_area") and the
     # rooms compose like a building interior (plates/textures instead of
     # cutouts/overlay zones). Only set when true; meaningless without
     # area_model, so it is dropped there.
-    if out.get("area_model") and bool(raw.get("area_detail")):
+    # An open ground without an area model of its own composes its rooms the way
+    # it did without the flags, which is the detail scene.
+    if out.get("area_model") and (bool(raw.get("area_detail"))
+                                  or (open_ground and not raw.get("area_model"))):
         out["area_detail"] = True
     # ``map3d.relief`` IS GONE ("Ein Boden" E5a, user decision 1). A location
     # used to carry a deterministic 17 x 17 height field of its OWN — amplitude,

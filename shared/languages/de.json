@@ -8279,6 +8279,12 @@
     "Facade storeys with real windows (lit at night)": "Fassadengeschosse mit echten Fenstern (nachts beleuchtet)",
     "Party walls (no windows)": "Brandwände (ohne Fenster)",
     "Style id": "Stil-ID",
-    "Another id saves a new style for this world.": "Eine andere ID speichert einen neuen Stil für diese Welt."
+    "Another id saves a new style for this world.": "Eine andere ID speichert einen neuen Stil für diese Welt.",
+    "They are queued when this turn ends": "Sie werden eingereiht, wenn dieser Zug endet",
+    "Open ground (people walk across)": "Offener Platz (man läuft darüber)",
+    "A square or a street: everybody walks straight across it. Off, routes go around its outline. Gates in the outline make it a fenced yard again.": "Ein Platz oder eine Straße: Alle laufen geradeaus darüber. Ausgeschaltet führen Wege um den Umriss herum. Tore im Umriss machen ihn wieder zum eingezäunten Hof.",
+    "Render missing media ({n} places)": "Fehlende Medien rendern ({n} Orte)",
+    "Media of {n} places are being rendered in the background": "Medien von {n} Orten werden im Hintergrund gerendert",
+    "These places have no day or night picture, or not their full hull yet. The server renders what is missing in the background; existing pictures stay.": "Diesen Orten fehlt ein Tag- oder Nachtbild oder noch die volle Hülle. Der Server rendert das Fehlende im Hintergrund; vorhandene Bilder bleiben."
   }
 }

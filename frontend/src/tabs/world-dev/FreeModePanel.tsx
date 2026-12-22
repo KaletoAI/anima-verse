@@ -728,10 +728,11 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
     if (!runId) return
     setMediaBusy(true)
     try {
-      const d = await apiPost<{ queued?: number[] }>(
+      const d = await apiPost<{ queued?: number[]; deferred?: boolean }>(
         `/world-dev/free/${encodeURIComponent(runId)}/media/retry`, {})
       const n = (d.queued || []).length
-      toast(n ? t('{n} media job(s) queued').replace('{n}', String(n)) : t('Nothing to retry'))
+      toast(n ? t('{n} media job(s) queued').replace('{n}', String(n))
+        : d.deferred ? t('They are queued when this turn ends') : t('Nothing to retry'))
     } catch (e) {
       toast(t('Media retry failed') + ': ' + (e as Error).message, 'error')
     } finally {
@@ -948,7 +949,7 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
                   <span>{t('Generate media')}</span>
                 </label>
                 <button type="button" className="ga-btn ga-btn-sm"
-                  disabled={mediaBusy || !inReview || status === 'interrupted'
+                  disabled={mediaBusy || !(inReview || running) || status === 'interrupted'
                     || !mediaView.enabled || !mediaRetryable}
                   onClick={() => { void retryMedia() }}>
                   {t('Retry failed/skipped')}

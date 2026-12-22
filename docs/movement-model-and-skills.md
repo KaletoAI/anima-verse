@@ -114,6 +114,12 @@ sie Fläche ist und kein Gebäude, sagt allein `map3d.area_model` (serverseitig
 `world_geometry.is_area_location`, im 3D-Client `tiles.isAreaLocation`). Es gibt keinen
 zweiten Ortstyp und kein Flag „Durchgangsort" mehr.
 
+Ob Wege **über** einen Ort führen, sagt `map3d.open_ground` (Paket 6,
+`world_geometry.is_open_ground`): Das Nav-Raster sperrt jeden fremden Umriss, auch den
+einer Fläche; ein offener Platz ist davon ausgenommen, und `check_enclosure` liest ihn
+nicht als Wand. Der Schlüssel bringt `area_model` + `area_detail` mit. Ein Zaun
+(`boundary_openings`) gewinnt immer. Welten ohne den Schlüssel behalten ihre Wege.
+
 **Vorlagen und Klone sind ersatzlos gestrichen**: keine Template-Location, keine Kopien
 auf der Karte. `template_location_id` und `passable` werden nirgends mehr gelesen — ein
 Datensatz, der sie noch trägt, wird beim Boot gelöscht

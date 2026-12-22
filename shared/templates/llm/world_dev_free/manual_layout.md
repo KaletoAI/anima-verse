@@ -108,7 +108,7 @@ says when rooms moved.
 (a yard with a fence and a gate, a walled market). Once a place has any `boundary_openings`, people
 can enter its plot ONLY through those openings. A house without a fence has NO `boundary_openings`;
 the building is entered through its outside doors (`"to": "outside"`), never through a boundary
-opening.
+opening. On a place with `open_ground` the gates win: it is fenced again.
 
 Each entry is an object in a list (a single gate is a list of one): `edge` = index into
 `map3d.boundary` (edge `i` runs from point `i` to point `i+1`), `at` `0`…`1`, `width_m` from 0.5 m

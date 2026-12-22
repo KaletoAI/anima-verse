@@ -325,6 +325,9 @@ export interface Map3D {
    *  rooms compose like a building interior — no cutouts, no overlay zones.
    *  Only meaningful together with area_model. */
   area_detail?: boolean
+  /** Open ground: everybody may walk straight across the place (a square, a
+   *  street). The server adds the area pair; a fence (boundary_openings) wins. */
+  open_ground?: boolean
   /** OPT-IN: the ground floor has a corridor between its rooms (§ A13b).
    *  Every other used storey gets its `__floor__<level>` room unconditionally;
    *  on storey 0 the complement is the YARD unless this says otherwise. Only

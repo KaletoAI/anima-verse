@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Smoke: World Dev free mode — the run lifecycle of the media lane (plan
-docs/superpowers/plans/2026-11-25-world-dev-free-media.md, Task 9): turn
-start cancels queued rows, turn end schedules, a rolled-back later turn
+docs/superpowers/plans/2026-11-25-world-dev-free-media.md, Task 9): a turn's
+first write of an element cancels its queued rows, turn end schedules, a rolled-back later turn
 re-plans (no row removal), Discard removes the run's media (bounded wait,
 pending, orphan sweep) before the journal undo and replays the triggers the
 undo suppressed, Accept keeps the lane going, a cross-turn delete_created
@@ -46,14 +46,15 @@ the mesh fake 1 model file (model.glb).
       the created location's gallery dir are gone (sweep_orphan_dirs),
       status rolled_back, media_state closed.
   (b) lane NOT inline: turn 1 [create_location "Demo Dale", "Built."] -> one
-      row queued; follow-up turn 2 starts -> that row cancelled with note
-      "turn 2 started"; turn 2 ends final -> one NEW queued row for the same
+      row queued; turn 2 writes nothing -> that row is still queued, 1 row;
+      turn 3 [update_location its description] -> that row cancelled with note
+      "turn 3 changes it", its end adds one NEW queued row for the same
       location with all 6 steps (re-planned: the cancelled row held no done
       step) -> 2 rows.
   (e) accept of that run with the queued row -> the row is still queued,
       status accepted, media_state "accepted".
-  (c3) like (b) but turn 2 fails (3 bad bodies): the rollback re-plans too
-      -> the turn-1 row cancelled "turn 2 started", one new queued row.
+  (c3) turn 2 writes the place and fails (3 bad bodies): the rollback re-plans
+      too -> the turn-1 row cancelled "turn 2 changes it", one new queued row.
   (f)/(g) turn 1 [create_character "Demo Gone" (no hair text), "Made."], lane
       inline -> is_deferred("Demo Gone") is False after the turn (g); its row
       done; the build fake wrote 600 KiB (more than MAX_SNAPSHOT_FILE_BYTES,
@@ -388,7 +389,7 @@ async def main():
           (st["status"], st.get("media_state")) == ("rolled_back", "closed"),
           (st["status"], st.get("media_state")))
 
-    print("(b) turn start cancels, turn end re-plans")
+    print("(b) the first write cancels, turn end re-plans")
     LANE["inline"] = False
     rm, fake = manager()
     fake.replies = [create_loc("Demo Dale"), "Built."]
@@ -397,11 +398,17 @@ async def main():
     check("(b) one queued row after turn 1", [s for s, _ in statuses(run)] == ["queued"], statuses(run))
     fake.replies = ["Nothing to change."]
     await rm.message(run, "look again")
+    await settle(rm, run)
+    check("(b) a turn that writes nothing leaves the row queued", statuses(run) == [("queued", "")],
+          statuses(run))
+    fake.replies = [call("update_location", {"id": loc_id("Demo Dale"), "patch": {"description": "A dale."}}),
+                    "Changed."]
+    await rm.message(run, "describe it")
     st = await settle(rm, run)
     rows = wr.media_rows(run)
     check("(b) awaiting_review", st["status"] == "awaiting_review", st)
-    check("(b) row 1 cancelled 'turn 2 started', a new queued row",
-          statuses(run)[:1] == [("cancelled", "turn 2 started")]
+    check("(b) row 1 cancelled 'turn 3 changes it', a new queued row",
+          statuses(run)[:1] == [("cancelled", "turn 3 changes it")]
           and [s for s, _ in statuses(run)][1:] == ["queued"], statuses(run))
     check("(b) the new row: same element, all 6 steps",
           len(rows) == 2 and rows[1]["target_id"] == loc_id("Demo Dale") and len(rows[1]["steps"]) == 6,
@@ -422,12 +429,13 @@ async def main():
     fake.replies = [create_loc("Demo Moor"), "Built."]
     run = await rm.start("build", "fake-model", "fake", "u1", building_models="mesh")
     await settle(rm, run)
-    fake.replies = [BAD, BAD, BAD]
+    fake.replies = [call("update_location", {"id": loc_id("Demo Moor"), "patch": {"description": "A moor."}}),
+                    BAD, BAD, BAD]
     await rm.message(run, "go on")
     st = await settle(rm, run)
     check("(c3) awaiting_review", st["status"] == "awaiting_review", st)
     check("(c3) cancelled + one new queued row",
-          statuses(run)[:1] == [("cancelled", "turn 2 started")]
+          statuses(run)[:1] == [("cancelled", "turn 2 changes it")]
           and [s for s, _ in statuses(run)][1:] == ["queued"], statuses(run))
     await rm.discard(run)
     check("(c3) discarded", wr.get_run(run)["status"] == "rolled_back", wr.get_run(run)["status"])

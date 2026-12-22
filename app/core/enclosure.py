@@ -671,6 +671,23 @@ def _build_wall_grid(
     return wall, xs, zs
 
 
+def _places_at(world: EnclosureWorld, cells: np.ndarray, xs: np.ndarray, zs: np.ndarray,
+               min_x: float, min_z: float, c: float) -> List[str]:
+    """The ids of the wall places whose outline marks one of ``cells``."""
+    out = set()
+    for place in world.places or []:
+        ring = polygon_points(place.get("ring")) if isinstance(place, dict) else None
+        if ring is None or not place.get("wall") or not place.get("id"):
+            continue
+        mask = np.zeros(cells.shape, dtype=bool)
+        for ax, az, bx, bz in _place_wall_segments(ring, place.get("openings") or ()):
+            _raster_segment_tile(mask, ax, az, bx, bz, FIGURE_RADIUS_M, False,
+                                 xs, zs, min_x, min_z, c)
+        if bool((mask & cells).any()):
+            out.add(str(place["id"]))
+    return sorted(out)
+
+
 def _flood_4(free_mask: np.ndarray, si: int, sj: int) -> np.ndarray:
     """4-connected flood over ``free_mask[nz, nx]`` starting at ``(si, sj)``."""
     nz, nx = free_mask.shape
@@ -1202,6 +1219,8 @@ def check(
     * ``closed_by`` — per wall rule (``bounds``, ``prop``, ``barrier``,
       ``terrain``, ``place``) the number of wall cells 4-adjacent to the
       reached region.
+    * ``closed_by_places`` — the ids of the places whose outline owns those
+      ``place`` cells, sorted.
     """
     t0 = time.monotonic()
 
@@ -1280,6 +1299,7 @@ def check(
     sj = min(max(int(math.floor((sz - min_z) / c)), 0), nz - 1)
 
     wall, xs, zs = _build_wall_grid(world, min_x, min_z, c, nx, nz, use_wb)
+    closing_places: List[str] = []
     start_kind = int(wall[sj, si])
     if start_kind != _KIND_FREE:
         raise ValueError(f"start point is not walkable: {_KIND_NAMES[start_kind]}")
@@ -1308,6 +1328,9 @@ def check(
         "terrain": int(counts[_KIND_TERRAIN]),
         "place": int(counts[_KIND_PLACE]),
     }
+
+    if counts[_KIND_PLACE]:
+        closing_places = _places_at(world, adj & (wall == _KIND_PLACE), xs, zs, min_x, min_z, c)
 
     leaks: List[Dict[str, float]] = []
     more_leaks = False
@@ -1399,6 +1422,7 @@ def check(
         "truncated": truncated,
         "use_walk_bounds": use_wb,
         "closed_by": closed_by,
+        "closed_by_places": closing_places,
     }
 
 

@@ -262,6 +262,7 @@ EXPECTED_KEYS = {
     "truncated",
     "use_walk_bounds",
     "closed_by",
+    "closed_by_places",
     "box_cells",
 }
 
@@ -614,6 +615,7 @@ r8_closed = check(w8_closed, 15.0, 15.0, bounds=BOUNDS_50)
 expect("[8] closed place -> sealed True", r8_closed["sealed"], True)
 expect("[8] closed place -> area_m2 == 90.25", r8_closed["area_m2"], 90.25)
 expect("[8] closed place -> closed_by place > 0", r8_closed["closed_by"]["place"] > 0, True)
+expect("[8] closed place -> named", r8_closed["closed_by_places"], ["loc_fenced"])
 
 w8_open_gate = yard_world(
     [],

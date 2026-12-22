@@ -442,12 +442,15 @@ async def free_media_switch(run_id: str, request: Request):
 
 @router.post("/free/{run_id}/media/retry")
 async def free_media_retry(run_id: str):
-    """Retry the failed/skipped steps; only in review (409 otherwise)."""
+    """Retry the failed/skipped steps. While a turn runs they are queued at its
+    end (``deferred``); 409 for an interrupted or closed run."""
     from app.core import world_dev_media as wm
+    from app.core import world_dev_runs as wr
     result = await _media_action(run_id, wm.retry)
     if isinstance(result, JSONResponse):
         return result
-    return {"queued": result}
+    run = await asyncio.to_thread(wr.get_run, run_id) or {}
+    return {"queued": result, "deferred": not result and run.get("status") == "running"}
 
 
 @router.get("/free/{run_id}/events")

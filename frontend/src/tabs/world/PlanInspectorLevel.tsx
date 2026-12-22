@@ -282,8 +282,21 @@ export function PlanInspectorLevel({
             {t('This location')}
           </div>
           <label className="ga-check-row" style={{ fontSize: '0.82em' }}
+            title={t('A square or a street: everybody walks straight across it. Off, routes go around its outline. Gates in the outline make it a fenced yard again.')}>
+            <input type="checkbox" checked={!!map3d?.open_ground}
+              onChange={(e) => {
+                onMap3d('open_ground', e.target.checked || undefined)
+                if (!e.target.checked) {
+                  onMap3d('area_model', undefined)
+                  onMap3d('area_detail', undefined)
+                }
+              }} />
+            <span>{t('Open ground (people walk across)')}</span>
+          </label>
+          <label className="ga-check-row" style={{ fontSize: '0.82em' }}
             title={t('For villages, lakes and other AREAS: the location model stays in the interior view and gets holes cut into it — the floor plan plus every indoor room placed outside it. Outdoor rooms outside the plan become walkable zones on the model surface. Off = single building, the model fades out.')}>
-            <input type="checkbox" checked={!!map3d?.area_model}
+            <input type="checkbox" checked={!!map3d?.area_model || !!map3d?.open_ground}
+              disabled={!!map3d?.open_ground}
               onChange={(e) => {
                 onMap3d('area_model', e.target.checked || undefined)
                 if (!e.target.checked) onMap3d('area_detail', undefined)

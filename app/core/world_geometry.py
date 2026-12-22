@@ -669,6 +669,18 @@ def is_area_location(loc: Dict[str, Any]) -> bool:
     return bool(isinstance(map3d, dict) and map3d.get("area_model"))
 
 
+def is_open_ground(loc: Dict[str, Any]) -> bool:
+    """May anybody walk straight across this location (Paket 6 D1)?
+
+    ``map3d.open_ground`` says so — a square, a street — and a fence
+    (``boundary_openings``) takes it back: a fenced yard is entered through its
+    gates only. Deliberately NOT the same question as :func:`is_area_location`:
+    a world that set ``area_model`` for its look keeps the routes it had."""
+    from app.core.boundary_entry import fenced
+    map3d = loc.get("map3d")
+    return bool(isinstance(map3d, dict) and map3d.get("open_ground")) and not fenced(loc)
+
+
 def location_at_point(x: float, z: float,
                       locations: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """The location whose effective boundary contains (x, z) — the smallest

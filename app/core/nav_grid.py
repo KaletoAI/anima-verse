@@ -84,6 +84,7 @@ from app.core.world_geometry import (
     _segments_intersect,
     boundary_world_points,
     is_area_location,
+    is_open_ground,
     point_in_polygon,
     point_segment_distance,
     polygon_area,
@@ -130,6 +131,8 @@ class Region(NamedTuple):
     area_m2: float
     is_area: bool
     built_floor: bool
+    #: Anybody may cross it (world_geometry.is_open_ground): exempt on EVERY route.
+    open_ground: bool = False
 
 
 # Raster resolution in metres. Narrow alleys between buildings or props are
@@ -449,9 +452,13 @@ def _placement_sig(regions: Sequence[Region],
     """
     places = sorted((r.lid, list(r.points), r.is_area, r.built_floor)
                     for r in regions)
-    basis = json.dumps({"places": places,
-                        "openings": sorted(openings),
-                        "limits": [max_step_m, max_slope_deg]}, sort_keys=True)
+    inputs: Dict[str, Any] = {"places": places,
+                              "openings": sorted(openings),
+                              "limits": [max_step_m, max_slope_deg]}
+    crossable = sorted(r.lid for r in regions if r.open_ground)
+    if crossable:
+        inputs["open_ground"] = crossable
+    basis = json.dumps(inputs, sort_keys=True)
     return hashlib.md5(basis.encode()).hexdigest()[:10]
 
 
@@ -533,7 +540,8 @@ def build_nav_context() -> NavContext:
                               # cannot step back for a place the ground was
                               # never levelled under (or fail to for one it
                               # was).
-                              built_floor=draws_built_floor(loc)))
+                              built_floor=draws_built_floor(loc),
+                              open_ground=is_open_ground(loc)))
     max_step_m = get_max_step_height_m()
     max_slope_deg = get_max_slope_deg()
 
@@ -1186,13 +1194,16 @@ def _exempt_and_box(ctx: NavContext, start: Point, goal: Point
 
     A boundary containing the start or the goal is exempt for THIS route — a
     character standing in a house has to be able to walk out of it, and
-    arriving means walking in. The box is :func:`_route_bounds` rastered to
+    arriving means walking in. An OPEN GROUND (a square, ``Region.open_ground``)
+    is exempt for every route: people cross it, and inside it the place wins
+    over painted terrain as it does for ``POST /play/pos``. The box is :func:`_route_bounds` rastered to
     ``(min_i, min_j, max_i, max_j)``. :class:`_Search` and
     :func:`leg_signature` both take them from here, so the two can never
     disagree."""
     exempt: Set[str] = set()
     for region in ctx.regions:
-        if (point_in_polygon(start[0], start[1], region.points)
+        if (region.open_ground
+                or point_in_polygon(start[0], start[1], region.points)
                 or point_in_polygon(goal[0], goal[1], region.points)):
             exempt.add(region.lid)
     min_x, min_z, max_x, max_z = _route_bounds(ctx, start, goal)

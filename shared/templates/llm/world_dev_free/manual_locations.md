@@ -16,6 +16,10 @@ moves a place on the map.
   value is refused (also in a room).
 - `decency` — `"public"` (default), `"private"` or `"nude_ok"`; `""` = public. Any other
   value is refused.
+- `open_ground` — true: a square, street or park people walk straight across. New
+  `"outdoor"` places without an indoor room get it by default; without it the outline is a wall
+  for routes and `check_enclosure`. false for a yard nobody crosses. `boundary_openings` (a
+  fence with gates) always wins over it.
 - `swim_allowed` — true only where swimming fits (beach, pool, lake shore).
 - `style_hint` — optional soft English style word ("cozy rustic", "neon nightclub").
 - `activity_hint` — free text in the content language: what characters typically do here.

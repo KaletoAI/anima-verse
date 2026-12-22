@@ -908,6 +908,26 @@ def get_buildings_route() -> Dict[str, Any]:
             "pending": len(building_props.pending())}
 
 
+@router.get("/media/missing")
+def get_missing_media_route(user=Depends(require_admin)) -> Dict[str, Any]:
+    """How many places still lack pictures or their hull."""
+    from app.core import missing_media
+    return missing_media.summary()
+
+
+@router.post("/media/missing")
+def post_missing_media_route() -> Dict[str, Any]:
+    """Render what the places lack, on the World Dev media lane. Refused while a
+    run is open: its Discard could not tell these pictures from its own."""
+    from app.core import missing_media, world_dev_runs
+    from app.imagegen.base import media_generation_enabled
+    if world_dev_runs.open_run():
+        raise HTTPException(status_code=409, detail="A World Dev run is open - accept or discard it first")
+    if not media_generation_enabled():
+        raise HTTPException(status_code=409, detail="Media generation is switched off")
+    return {"status": "success", "queued": missing_media.request()}
+
+
 @router.post("/buildings/full")
 def post_buildings_full_route() -> Dict[str, Any]:
     """Build the full hull of every building that is still a rough box."""

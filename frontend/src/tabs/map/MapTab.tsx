@@ -1870,6 +1870,24 @@ export function MapTab() {
     } catch (e) { toast((e as Error).message, 'error') }
   }
 
+  /** Places that still lack a picture or their hull (Paket 6): one button
+   *  renders them all on the World Dev media lane. */
+  const [missingMedia, setMissingMedia] = useState(0)
+  useEffect(() => {
+    let alive = true
+    apiGet<{ places: number }>('/world/media/missing')
+      .then((r) => { if (alive) setMissingMedia(r.places) })
+      .catch(() => { /* the button only appears with a count */ })
+    return () => { alive = false }
+  }, [])
+  const buildMissingMedia = async () => {
+    try {
+      const r = await apiPost<{ queued: number }>('/world/media/missing', {})
+      setMissingMedia(0)
+      toast(t('Media of {n} places are being rendered in the background').replace('{n}', String(r.queued)))
+    } catch (e) { toast((e as Error).message, 'error') }
+  }
+
   const selectedWp = useMemo(
     () => worldProps.find((p) => p.id === selWp) || null,
     [selWp, worldProps])
@@ -3100,6 +3118,13 @@ export function MapTab() {
           {/* The repair button for a world authored before contract v6. It
               only exists while there is something to repair, and it says how
               much — a button that is always there teaches nothing. */}
+          {mode === 'select' && missingMedia > 0 ? (
+            <button type="button" className="ga-btn ga-btn-sm"
+              title={t('These places have no day or night picture, or not their full hull yet. The server renders what is missing in the background; existing pictures stay.')}
+              onClick={() => { void buildMissingMedia() }}>
+              {t('Render missing media ({n} places)').replace('{n}', String(missingMedia))}
+            </button>
+          ) : null}
           {mode === 'select' && seedable.length > 0 ? (
             <button type="button" className="ga-btn ga-btn-sm"
               title={t('These locations stand on the map without a drawn outline, so they have no area at all — no ground, no walls, nothing to walk into. This writes each of them the centred square of its old width as a real boundary you can then reshape.')}

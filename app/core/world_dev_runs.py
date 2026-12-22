@@ -426,6 +426,17 @@ def add_media_row(run_id: str, kind: str, target_id: str, steps: List[dict],
         return int(cur.lastrowid)
 
 
+def cancel_queued_rows(run_id: str, kind: str, target_id: str, note: str) -> int:
+    """The element's rows that are STILL queued become ``cancelled``, in one
+    statement (a row the lane picked meanwhile is left alone). Returns how many."""
+    with _Db() as conn:
+        cur = conn.execute(
+            "UPDATE world_dev_media SET status='cancelled', note=?, updated_at=? "
+            "WHERE run_id=? AND kind=? AND target_id=? AND status='queued'",
+            (note, utc_now_iso(), run_id, kind, str(target_id)))
+        return int(cur.rowcount)
+
+
 def oldest_queued_row() -> Optional[Dict[str, Any]]:
     """The queued row with the lowest id across ALL runs (the one lane)."""
     with _Db() as conn:

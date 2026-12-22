@@ -48,8 +48,8 @@ the ONE terminal transition: status + ended_at, then the freeze state the
 world had before the run.
 
 Media (plan docs/superpowers/plans/2026-11-25-world-dev-free-media.md,
-Task 9): a follow-up turn's start cancels the run's queued media rows
-(`world_dev_media.cancel_queued`, "turn N started"); every turn end that
+Task 9): the media of an element are cancelled when a turn first writes it
+(`world_dev_media.cancel_element`), all others keep rendering; every turn end that
 leaves the run in review (final, budget cut, a rolled-back later turn)
 releases the turn's deferral WITHOUT a replay and queues the media of every
 touched element (`world_dev_media.schedule`, which re-plans what a cancel
@@ -823,15 +823,8 @@ class RunManager:
             if (steps, tokens) != (run["max_steps"], run["max_tokens_total"]):
                 await asyncio.to_thread(wr.set_budgets, run_id, steps, tokens)
             await asyncio.to_thread(wr.set_status, run_id, "running", "")
-            # The rows still queued would render a state the new turn may
-            # change: cancelled (a running row finishes its current step);
-            # the turn end re-plans every touched element (Task 9).
-            try:
-                await asyncio.to_thread(wdm.cancel_queued, run_id,
-                                        f"turn {int(run.get('turn') or 0) + 1} started")
-            except Exception as e:  # noqa: BLE001 — the turn starts either way
-                logger.error("world-dev %s: cancelling the queued media failed: %s",
-                             run_id, e, exc_info=True)
+            # The queued media keep rendering: the turn cancels those of an
+            # element when it writes it (world_dev_media.cancel_element).
             await self._emit(st, {"type": "status", "status": "running", "note": ""})
             self._spawn(run_id, st, text)
 

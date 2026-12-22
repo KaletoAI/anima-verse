@@ -142,7 +142,7 @@ removed only while unchanged since, a missing file or element is "already
 gone"; ``sweep_orphan_dirs`` clears the dirs of a created element that is gone.
 
 Task 9 — the run lifecycle (driven by ``world_dev_agent.RunManager``):
-``cancel_queued`` at a follow-up turn's start, ``release_turn`` + ``schedule`` at
+``cancel_element`` at an element's first write of a turn, ``release_turn`` + ``schedule`` at
 every turn end in review, ``close_run_media`` before a Discard's journal undo
 and ``finish_closed_run`` after it, ``finish_accepted_run`` on Accept;
 ``sweep_backups`` drops a closed / accepted run's sidecar backups once no row
@@ -538,6 +538,7 @@ def note_touch(run_id: str, kind: str, target_id: Optional[str],
     if (isinstance(inverse, dict) and inverse.get("op") == "delete_character"
             and not inverse.get("claimed")):
         return
+    cancel_element(run_id, kind, ident)
     try:
         if isinstance(inverse, dict) and inverse.get("op") in CREATE_INVERSE_OPS:
             wr.mark_created(run_id, kind, ident)
@@ -798,11 +799,16 @@ def _held(run_id: str, kind: str, target_id: str,
     for row in wr.media_rows(run_id, kind=kind, target_id=target_id):
         if row.get("status") == "removed":
             continue
-        whole = row.get("status") in HOLDING_ROW_STATUSES
+        # A running row told to stop renders its current step and no other: the
+        # rest is due again, or a turn that ends meanwhile would lose it.
+        stopping = (row.get("status") == "running"
+                    and _row_flags.get(int(row["id"]), ("", ""))[0] == "cancel")
+        whole = row.get("status") in HOLDING_ROW_STATUSES and not stopping
         in_flight = row.get("status") in IN_FLIGHT_ROW_STATUSES
         for step in row.get("steps") or []:
             if (isinstance(step, dict) and step.get("id")
-                    and (whole or step.get("status") == "done")
+                    and (whole or step.get("status") == "done"
+                         or (stopping and step.get("status") == "running"))
                     and (in_flight or not _rendered(step)
                          or str(step["id"]) not in missing_ids)):
                 out.add((str(step["id"]), str(step.get("fp") or "")))
@@ -2452,6 +2458,42 @@ def schedule(run_id: str, *, accepting: bool = False) -> List[int]:
     return added
 
 
+#: The reserved run id of media nobody's run asked for: what the world lacks
+#: (``missing_media``). Its rows share the one lane; there is no run row.
+WORLD_RUN = "world"
+
+
+def _run_record(run_id: str) -> Optional[Dict[str, Any]]:
+    """The run of a media row; :data:`WORLD_RUN` reads as an accepted one."""
+    if run_id == WORLD_RUN:
+        return {"id": WORLD_RUN, "status": "accepted", "media_state": "accepted",
+                "media_enabled": True, "building_models": "hull"}
+    from app.core import world_dev_runs as wr
+    return wr.get_run(run_id)
+
+
+def schedule_world(wanted: List[Tuple[str, List[StepSpec]]]) -> int:
+    """Queue the given steps of places on the one lane, without those any row
+    already has queued or running. Returns the number of places queued."""
+    from app.core import world_dev_runs as wr
+    n = 0
+    with _media_lock():
+        busy = {(str(row["target_id"]), str(step.get("id")))
+                for row in wr.media_rows_with_status(IN_FLIGHT_ROW_STATUSES)
+                if row["kind"] == "location"
+                for step in row.get("steps") or [] if isinstance(step, dict)}
+        for loc_id, steps in wanted:
+            due = [s for s in steps if (loc_id, s.id) not in busy]
+            if due:
+                wr.add_media_row(WORLD_RUN, "location", loc_id, [_step_dict(s) for s in due])
+                n += 1
+        if n:
+            _ensure_lane_locked()
+    if n:
+        _notify_generation()
+    return n
+
+
 def _row_final_status(steps: List[dict]) -> str:
     states = [str(s.get("status") or "") for s in steps]
     if any(s == "failed" for s in states):
@@ -2539,7 +2581,7 @@ def _run_row(row: Dict[str, Any], live: Optional[Dict[str, Any]] = None) -> str:
             note = "no longer needed"
         if spec is not None:
             step["fp"] = spec.fp
-            note = step_gate(wr.get_run(run_id), kind, ident, spec) or ""
+            note = step_gate(_run_record(run_id), kind, ident, spec) or ""
         if note:
             step.update(status="skipped", note=note)
         else:
@@ -2676,6 +2718,37 @@ def cancel_queued(run_id: str, note: str) -> int:
     return n
 
 
+def cancel_element(run_id: str, kind: str, target_id: str) -> int:
+    """A turn writes the element: what is still queued for it would render a
+    look that is about to change, so its queued rows are cancelled and its
+    running row stops after the current step; the turn's end plans the element
+    again. Rows of untouched elements keep rendering during the turn (a build
+    of many small turns used to starve the lane). Never raises.
+
+    WITHOUT the media lock on purpose: the caller may hold the world lock, and
+    the lane takes that one under the media lock when it removes images. The
+    flag is set before the row is cancelled, so a row the lane picks in between
+    still stops at its first check."""
+    from app.core import world_dev_runs as wr
+    try:
+        rows = wr.media_rows(run_id, kind=kind, target_id=str(target_id),
+                             statuses=("queued", "running"))
+        if not rows:
+            return 0
+        note = f"turn {int((wr.get_run(run_id) or {}).get('turn') or 0)} changes it"
+        for row in rows:
+            if _row_flags.get(int(row["id"]), ("", ""))[0] not in ("remove", "stop"):
+                _row_flags[int(row["id"])] = ("cancel", note)
+        n = wr.cancel_queued_rows(run_id, kind, str(target_id), note)
+    except Exception:  # noqa: BLE001 — bookkeeping never refuses a tool
+        logger.exception("World Dev media: queued rows of %s %s (run %s) not cancelled",
+                         kind, target_id, run_id)
+        return 0
+    if n:
+        _notify_generation()
+    return n
+
+
 def _running_step(row: Dict[str, Any]) -> str:
     return next((str(s.get("id")) for s in row.get("steps") or []
                  if isinstance(s, dict) and s.get("status") == "running"), "")
@@ -2797,7 +2870,7 @@ def sweep_backups(run_id: str) -> bool:
     from app.core import world_dev_runs as wr
     from app.core.media_cleanup import remove_owned_dir
     with _media_lock():
-        run = wr.get_run(run_id)
+        run = _run_record(run_id)
         if not run or (run.get("media_state") or "open") == "open":
             return False
         if wr.media_rows(run_id, statuses=("queued", "running")):
@@ -3063,8 +3136,9 @@ def set_run_switch(run_id: str, on: bool) -> Dict[str, Any]:
 
 
 def retry(run_id: str) -> List[int]:
-    """Retry what failed or was skipped, only while the run waits for review
-    (``SCHEDULE_STATUSES``; MediaConflict otherwise — running, interrupted
+    """Retry what failed or was skipped, while the run waits for review or a
+    turn runs — then the turn's end queues it and [] is returned
+    (MediaConflict otherwise — interrupted
     (its media wait for Accept, F1) or closed; KeyError for an unknown
     run; MediaConflict too when the run's media switch is off or its media
     state is not ``open`` — checked under the media lock BEFORE any
@@ -3085,9 +3159,8 @@ def retry(run_id: str) -> List[int]:
         if run.get("status") == "interrupted":
             raise MediaConflict("run is interrupted: media can be retried only after "
                                 "Accept or while the run waits for review")
-        if run.get("status") not in SCHEDULE_STATUSES:
-            raise MediaConflict(f"run is {run['status']}: media can be retried "
-                                "only while the run waits for review")
+        if run.get("status") not in (*SCHEDULE_STATUSES, "running"):
+            raise MediaConflict(f"run is {run['status']}: its media can not be retried")
         if not run.get("media_enabled"):
             raise MediaConflict("media are switched off: switch them on to retry")
         for row in wr.media_rows(run_id, statuses=RETRY_ROW_STATUSES):

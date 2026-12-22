@@ -7989,7 +7989,9 @@ Admin-Regler weg: der Sanitizer verwirft das Feld, es hat keinen Schreiber.
   area_detail: true,                       # OPTIONALER Schlüssel — nur an
                                            # einer Flächen-Location im
                                            # Detail-Modus (map3d.area_model +
-                                           # map3d.area_detail). Fade-Gate und
+                                           # map3d.area_detail; ein offener Platz,
+                                           # map3d.open_ground, bringt beide mit).
+                                           # Fade-Gate und
                                            # Zonen-Behandlung hängen daran
 
   # --- Etagen-Flure ---

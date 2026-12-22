@@ -154,8 +154,9 @@ Turn 1 creates "Demo R4" with the rooms Main and Back.
 29b. retry refused (409, nothing cleared or added) BEFORE any fingerprint is
     cleared when the media switch is off or the media state is closed (the
     discard window); switch-on 409 in that window too, the switch stays off.
-30. (f) wr.set_status(run, "running") -> retry 409 and switch-on 409 (both
-    with run_id, nothing queued, media_enabled unchanged True); switch-off
+30. (f) wr.set_status(run, "running") -> retry 200 {queued [], deferred true}
+    (the turn's end queues it) and switch-on 409 (with run_id); nothing queued,
+    media_enabled unchanged True; switch-off
     200 (media_enabled False, the queued row cancelled).
 31. (e) a player session -> 403 on GET media, media-switch and media/retry;
     an unknown run -> 404 on all three.
@@ -708,8 +709,8 @@ def run4(c, body):
     wr.set_status(run_id, "running")
     n_rows = len(wr.media_rows(run_id))
     r = c.post(url + "/media/retry", headers=ADMIN)
-    check("30 retry while running -> 409 with run_id",
-          r.status_code == 409 and r.json().get("run_id") == run_id, r.text)
+    check("30 retry while running -> deferred to the turn's end",
+          r.status_code == 200 and r.json() == {"queued": [], "deferred": True}, r.text)
     r = c.post(url + "/media-switch", headers=ADMIN, json={"enabled": True})
     check("30 switch-on while running -> 409 with run_id",
           r.status_code == 409 and r.json().get("run_id") == run_id, r.text)
