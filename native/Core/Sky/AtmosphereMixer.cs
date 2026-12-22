@@ -11,7 +11,8 @@ namespace AnimaNative.Sky;
 /// sources shows.
 /// </summary>
 /// <param name="Spec">The block to draw: a source's own object while it is alone, else the mixed values.</param>
-/// <param name="VisualHour">The hour drawn; null with today's look (the clock's). In a mix only the sun's direction follows it.</param>
+/// <param name="VisualHour">The hour drawn; null with today's look (the clock's). In a mix only the sun's direction follows it, and it is nearest
+/// to the source with the strongest sun.</param>
 /// <param name="Stars">0…1, the stars' visibility (the spec's own flag only says whether any source has them).</param>
 /// <param name="Moon">0…1, the moon's visibility.</param>
 /// <param name="FogOffsetShare">0…1, the share of the sources whose fog counts from the look point; today's look counts from the camera.</param>
@@ -28,7 +29,9 @@ public sealed record AtmosphereMix(AtmosphereSpec? Spec, double? VisualHour, dou
 ///
 /// The light of every source is finished at that source's OWN visible hour and then mixed: walking from noon into a night
 /// zone fades one into the other instead of running through an evening within a few metres. Only the sun's direction turns
-/// with the mixed hour, on the shorter way round the clock.
+/// with a mixed hour, on the shorter way round the clock. In it a source weighs share × the strength of its own sun: the
+/// shadows stay where the strong sun puts them and fade, and the turn happens where the light has become dim. The
+/// moonlight (0.25) counts too. Without it the direction would hold until the night has share 1 and then jump.
 ///
 /// For that it keeps the hours UNWRAPPED (they may lie outside 0…24) while more than one source is shown: the direction in which two
 /// hours meet is chosen when a transition is entered and holds until it is left, or a clock running past the point where
@@ -49,6 +52,7 @@ public sealed class AtmosphereMixer
 
     private readonly List<Source> _sources = new();
     private List<(string Id, double Hour)> _hours = new(), _nextHours = new();
+    private readonly List<StageBase> _lights = new();
     private double _shownHour, _clock;
 
     private AtmosphereMix? _last;
@@ -96,6 +100,8 @@ public sealed class AtmosphereMixer
 
     private AtmosphereMix Mixed(double clock)
     {
+        _lights.Clear();
+        foreach (var s in _sources) _lights.Add(StageLight.BaseOf(s.Spec, clock));
         double hour = Wrap(MixHour(clock));
         double cap = 0, stars = 0, moon = 0, offset = 0, pool = 0;
         double dayI = 0, nightI = 0, start = 0, end = 0, density = 0, height = 0, thinning = 0, fogged = 0;
@@ -106,10 +112,11 @@ public sealed class AtmosphereMixer
         LinearRgb zenithDay = default, zenithNight = default, fog = default;
         bool anyStars = false, anyMoon = false, ownZenithDay = false, ownZenithNight = false, ownFog = false;
         int budget = 0;
-        foreach (var (_, w, s, today, own) in _sources)
+        for (int i = 0; i < _sources.Count; i++)
         {
+            var (_, w, s, today, own) = _sources[i];
             // The light: what adds up is colour × intensity, so a colour weighs share × intensity.
-            var l = StageLight.BaseOf(s, clock);
+            var l = _lights[i];
             sunI += w * l.SunI;
             sun = Plus(sun, l.Sun, w * l.SunI);
             hemiI += w * l.HemiI;
@@ -183,7 +190,8 @@ public sealed class AtmosphereMixer
         return new AtmosphereMix(spec, hour, stars, moon, offset, pool > 0 ? budget : null, pool, light);
     }
 
-    /// <summary>The mixed hour, unwrapped; every source's own unwrapped hour is kept for the next call.</summary>
+    /// <summary>The mixed hour of the sun's direction, unwrapped; every source's own unwrapped hour is kept for the next call.
+    /// Weighed by share × sun; where all have the same sun (night everywhere) that is the share alone.</summary>
     private double MixHour(double clock)
     {
         bool afresh = _hours.Count == 0 || Math.Abs(Math.IEEERemainder(clock - _clock, 24)) > ClockJumpH;
@@ -196,9 +204,11 @@ public sealed class AtmosphereMixer
                 if (s.Share > largest) (largest, shown) = (s.Share, s.Spec.VisualHourAt(clock));
         }
         _nextHours.Clear();
-        double mixed = 0;
-        foreach (var s in _sources)
+        double mixed = 0, sun = 0, byShare = 0;
+        for (int i = 0; i < _sources.Count; i++)
         {
+            var s = _sources[i];
+            double w = s.Share * _lights[i].SunI;
             // A known source goes on from its own last hour, a joining one starts next to the hour shown.
             double near = shown;
             foreach (var (id, last) in _hours)
@@ -206,10 +216,12 @@ public sealed class AtmosphereMixer
             double hour = s.Spec.VisualHourAt(clock);
             hour += 24 * Math.Floor((near - hour) / 24 + 0.5);
             _nextHours.Add((s.Id, hour));
-            mixed += s.Share * hour;
+            mixed += w * hour;
+            sun += w;
+            byShare += s.Share * hour;
         }
         (_hours, _nextHours) = (_nextHours, _hours);
-        return _shownHour = mixed;
+        return _shownHour = sun > 0 ? mixed / sun : byShare;
     }
 
     private static double Wrap(double hour)

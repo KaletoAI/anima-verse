@@ -1180,9 +1180,10 @@ runs**: the stage has no mix, the ground no map, and every path above keeps its 
   lamps, the night, the fog and the backdrop read it, `StageAmbience.SetMix` draws it. A source with share 1 is used as it
   is. Numbers and linear colours mix by share.
 - **Light:** every source's light is finished at its OWN visible hour (`StageLight.BaseOf`) and mixed as a result
-  (`AtmosphereMix.Base`); only the sun's direction follows the mixed hour. Evaluating the sky at the mixed hour would run
-  through the whole dusk within a few metres. The price: between noon and night the sun stands low in the middle of the
-  transition while it still has about half its strength.
+  (`AtmosphereMix.Base`); only the sun's direction follows a mixed hour. Evaluating the sky at the mixed hour would run
+  through the whole dusk within a few metres. In that hour a source weighs share × the strength of its own sun, so between
+  noon and 23:00 the shadows stay where the noon sun puts them and fade (13:06 half way), and the direction turns where the
+  light is dim (17:30 at nine tenths of the night, with a fifth of the noon's strength).
 - **Tone map:** Godot cannot blend two mappers. The one with the larger share draws, exposed so that mid grey is the mix of
   all sources; the switch at one half keeps mid grey and is a visible step in dark areas and strong colours.
 - **Lamps:** the largest budget of all sources in reach; the light pools grow with the share of the sources that set one.

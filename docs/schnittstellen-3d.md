@@ -7700,11 +7700,15 @@ unbrauchbare Zone (kein Objekt, weniger als drei endliche Punkte, kein
    (§ A17b Regeln 1–3): Sonne, Umgebungs- und Füll-Licht, Himmelsfarbe,
    Nachtfaktor. Gemischt wird das Ergebnis, eine Lichtfarbe nach Anteil × Stärke.
    **Nur die Richtung der Sonne folgt einer gemischten Stunde**, gemischt auf dem
-   kürzeren Weg des 24-h-Kreises; die Drehrichtung bleibt fest, bis der Punkt den
-   Übergang verlässt oder die Uhr um mehr als 2 h springt. Der Himmel wird also nicht
+   kürzeren Weg des 24-h-Kreises nach Anteil × eigener Sonnenstärke der Quelle
+   (Mittag 2,25, Nacht 0,25; überall gleich starke Sonne = nach Anteil); die
+   Drehrichtung bleibt fest, bis der Punkt den Übergang verlässt oder die Uhr um
+   mehr als 2 h springt. Der Himmel wird also nicht
    für die gemischte Stunde gerechnet: beim Gehen vom Tag in die Nacht liefe er sonst
    in wenigen Metern durch die ganze Abenddämmerung. Folge: zwischen Mittag und Nacht
-   steht die Sonne in der Mitte des Übergangs tief und hat noch etwa die halbe Stärke.
+   (23 Uhr) bleiben die Schatten, wo die Mittagssonne sie wirft, und verblassen; bei
+   halbem Anteil steht die Sonne auf 13:06 Uhr. Erst wo sie schwach ist (ab etwa 0,8
+   Anteil der Nacht), dreht sie sich zum Stand der Nacht.
 3. **Zahlen und Farben** mischen linear nach Anteil, Farben im linearen Arbeitsraum.
    Eine Farbe `null` (Zenit, Nebel) wird erst je Quelle abgeleitet, dann gemischt.
    Schimmer, Höhennebel und Bloom, die eine Quelle nicht hat, zählen dort mit Stärke 0;

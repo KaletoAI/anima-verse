@@ -155,9 +155,10 @@ public class AtmosphereMixerTests
         Assert.Equal(1.0, l.HemiI, 12);
         Near(new(0.75, 0, 0.25), l.HemiSky);
         Near(new(0, 0.75, 0), l.HemiGround);
-        // Only the sun's direction follows the mixed hour: 12 and 24 → 18:00, the west (π).
-        Assert.Equal(18, mix.VisualHour!.Value, 12);
-        Assert.Equal(Math.PI, l.SunAngle, 12);
+        // Only the sun's direction follows the mixed hour, and that by share × sun: 12 with 2.25, 24 with 0.25 →
+        // (27 + 6) / 2.5 = 13.2, an angle of 7.2 / 12 · π.
+        Assert.Equal(13.2, mix.VisualHour!.Value, 12);
+        Assert.Equal(0.6 * Math.PI, l.SunAngle, 12);
         // The stage draws that base: the background is its sky, the sun's energy 1.25 / π.
         var frame = StageLight.Compose(l, AmbienceState.Neutral);
         Near(new(0.3, 0.35, 0.4), frame.Background.Linear);
@@ -278,6 +279,8 @@ public class AtmosphereMixerTests
     }
 
     // ---- the hour ----
+    // It weighs share × the source's own sun: 0.25 at night, 2.25 at noon, and at 10:00 (sin 60°) S = 0.25 + √3.
+    private static readonly double Ten = 0.25 + Math.Sqrt(3);
 
     private static double Half(AtmosphereMixer m, double clock, double fixedHour = 23)
         => m.Mix(Set(World(0.5), Of(0.5, Zone("a", Fixed(fixedHour)))), null, null, clock).VisualHour!.Value;
@@ -285,11 +288,11 @@ public class AtmosphereMixerTests
     [Fact]
     public void TheHourTakesTheShorterWay()
     {
-        // 10:00 → 23:00 is 13 h forward or 11 h back: 23 counts as −1, (10 − 1) / 2 = 4.5.
-        Assert.Equal(4.5, Half(new AtmosphereMixer(), 10), 12);
-        // 12:00 → 23:00 is 11 h forward: (12 + 23) / 2 = 17.5.
-        Assert.Equal(17.5, Half(new AtmosphereMixer(), 12), 12);
-        // Past midnight: 23 and 25 → 24 = 0.
+        // 10:00 → 23:00 is 13 h forward or 11 h back: 23 counts as −1, (10 S − 0.25) / (S + 0.25) = 8.77.
+        Assert.Equal((10 * Ten - 0.25) / (Ten + 0.25), Half(new AtmosphereMixer(), 10), 12);
+        // 12:00 → 23:00 is 11 h forward: (12 · 2.25 + 23 · 0.25) / 2.5 = 13.1.
+        Assert.Equal(13.1, Half(new AtmosphereMixer(), 12), 12);
+        // Past midnight: 23 and 25, the same moonlight → 24 = 0.
         var night = new AtmosphereMixer().Mix(Set(Of(0.5, Zone("a", Fixed(23))), Of(0.5, Zone("b", Fixed(1)))), null, null, 12);
         Assert.Equal(0, night.VisualHour!.Value, 12);
     }
@@ -302,24 +305,24 @@ public class AtmosphereMixerTests
         for (double clock = 10.5; clock <= 12; clock += 0.5)
         {
             double now = Half(m, clock);
-            Assert.Equal(0.25, now - last, 12); // half of the clock's 0.5 h, no swing to the other side at 11:00
+            Assert.InRange(now - last, 0.4, 0.55); // nine tenths of the clock's 0.5 h and more, no swing to the other side at 11:00
             last = now;
         }
-        Assert.Equal(5.5, last, 12); // (12 − 1) / 2
+        Assert.Equal(10.7, last, 12); // (12 · 2.25 − 1 · 0.25) / 2.5
         // Out and back in: afresh.
         m.Mix(Set(World(1)), null, null, 12);
-        Assert.Equal(17.5, Half(m, 12), 12);
+        Assert.Equal(13.1, Half(m, 12), 12);
     }
 
     [Fact]
     public void AClockJumpStartsAfresh()
     {
         var m = new AtmosphereMixer();
-        Assert.Equal(4.5, Half(m, 10), 12);
-        // +3 h: afresh (13 + 23) / 2 = 18, not (13 − 1) / 2 = 6.
-        Assert.Equal(18, Half(m, 13), 12);
-        // +2 h is no jump yet: 23 stays where it is, (15 + 23) / 2 = 19.
-        Assert.Equal(19, Half(m, 15), 12);
+        Half(m, 10);
+        // +3 h: afresh with 23, not −1. The sun of 13:00 is 0.25 + 2 sin 105° = 2.1818517: (13 · 2.1818517 + 5.75) / 2.4318517.
+        Assert.Equal(14.028023, Half(m, 13), 5);
+        // +2 h is no jump yet: 23 stays where it is. 0.25 + √2 at 15:00: (15 · 1.6642136 + 5.75) / 1.9142136.
+        Assert.Equal(16.044815, Half(m, 15), 5);
         // 23:30 → 00:30 is one hour on, not 23 back: 24.5 against 23 → 23.75.
         m = new AtmosphereMixer();
         Half(m, 23.5);
@@ -329,23 +332,46 @@ public class AtmosphereMixerTests
         Half(m, 10);
         Half(m, 12);
         m.Reset();
-        Assert.Equal(17.5, Half(m, 12), 12);
+        Assert.Equal(13.1, Half(m, 12), 12);
+    }
+
+    /// <summary>
+    /// The shadows of noon stay where the noon sun puts them while it is strong, and turn where the light is dim. Noon and
+    /// 23:00, shares n and z: the sun is 2.25 n + 0.25 z, the hour (27 n + 5.75 z) / that.
+    /// </summary>
+    [Fact]
+    public void TheDirectionTurnsWhereTheLightIsDim()
+    {
+        (double Sun, double Hour) At(double zone)
+        {
+            var mix = new AtmosphereMixer().Mix(Set(World(1 - zone), Of(zone, Zone("a", Fixed(23)))), null, null, 12);
+            return (mix.Base!.Value.SunI, mix.VisualHour!.Value);
+        }
+        // A quarter in: 1.75 of light at (20.25 + 1.4375) / 1.75 = 12.39 h, 6° of turn; by the shares it would be 14:45.
+        Assert.Equal(1.75, At(0.25).Sun, 12);
+        Assert.Equal(21.6875 / 1.75, At(0.25).Hour, 12);
+        // Half way of the turn (17:30) both weigh the same: 2.25 n = 0.25 z, the zone's share is 0.9 and the light down to 0.45.
+        Assert.Equal(0.45, At(0.9).Sun, 12);
+        Assert.Equal(17.5, At(0.9).Hour, 12);
+        // The moonlight counts, so the turn is finished when the zone is reached: no jump from noon to 23:00 there.
+        Assert.InRange(At(0.9999).Hour, 22.98, 23);
     }
 
     [Fact]
     public void AJoiningSourceIsNearTheHourShown()
     {
         var m = new AtmosphereMixer();
-        Assert.Equal(4.5, Half(m, 10), 12);
-        // 18:00 joins at 4.5 shown: 13.5 h ahead or 10.5 h back → −6. ¼ · 10 + ½ · −1 + ¼ · −6 = 0.5.
-        var three = m.Mix(Set(World(0.25), Of(0.5, Zone("a", Fixed(23))), Of(0.25, Zone("b", Fixed(18)))), null, null, 10);
-        Assert.Equal(0.5, three.VisualHour!.Value, 12);
+        Half(m, 10);
+        // 22:00 joins at 8.77 shown: 13.2 h ahead or 10.8 h back → −2. Weights ¼ S, ½ · 0.25, ¼ · 0.25:
+        // (10 · ¼ S − 0.125 − 2 · 0.0625) / (¼ S + 0.1875) = 6.89.
+        var three = m.Mix(Set(World(0.25), Of(0.5, Zone("a", Fixed(23))), Of(0.25, Zone("b", Fixed(22)))), null, null, 10);
+        Assert.Equal((2.5 * Ten - 0.25) / (Ten / 4 + 0.1875), three.VisualHour!.Value, 12);
     }
 
     [Fact]
     public void ThreeZonesWithoutTheWorld()
     {
-        // The largest share leads (22); 2 → 26, 20 stays: ½ · 22 + 0.3 · 26 + 0.2 · 20 = 11 + 7.8 + 4 = 22.8.
+        // Night everywhere, so the shares alone decide. The largest leads (22); 2 → 26, 20 stays: ½ · 22 + 0.3 · 26 + 0.2 · 20 = 11 + 7.8 + 4 = 22.8.
         var mix = new AtmosphereMixer().Mix(Set(Of(0.2, Zone("c", Fixed(20))), Of(0.5, Zone("a", Fixed(22) with { Tonemap = "aces" }, 12)),
                                                 Of(0.3, Zone("b", Fixed(2), 20))), null, 32, 12);
         Assert.Equal(22.8, mix.VisualHour!.Value, 12);
@@ -409,7 +435,6 @@ public class AtmosphereMixerTests
         {
             ["stars"] = mix.Stars, ["moon"] = mix.Moon, ["offset"] = mix.FogOffsetShare, ["pool"] = mix.PoolShare,
             ["sun"] = l.SunI, ["hemisphere"] = l.HemiI, ["fill"] = l.FillI, ["night"] = l.Night,
-            ["sun x"] = Math.Cos(l.SunAngle), ["sun y"] = Math.Sin(l.SunAngle),
             ["fog start"] = s.Fog.StartM, ["fog end"] = s.Fog.EndM, ["fog density"] = s.Fog.Density,
             ["fog height"] = s.Fog.HeightM ?? double.NaN, ["fog thinning"] = s.Fog.HeightM is null ? 0 : 1 / s.Fog.FalloffM,
             ["glow"] = s.GlowStrength, ["bloom"] = s.Bloom ? s.BloomIntensity : 0,
@@ -448,7 +473,9 @@ public class AtmosphereMixerTests
     /// share moves by at most 1.5 · 0.5 / 120 = 0.625 % per step (the steepest slope of smoothstep is 1.5). The steepest
     /// mix is the sun's colour, weighted by intensity: 2.25 at noon to 0.25 at night is 9 : 1, a slope of at most 3.3 →
     /// 1.4 %. So no number may move by 2 % of its range on the walk, whatever the clock: 6:12 and 17:48 lie beside the
-    /// jumps of the sky's own dusk (6:18 and 17:42), which a mixed hour would cross on foot.
+    /// jumps of the sky's own dusk (6:18 and 17:42), which a mixed hour would cross on foot. The sun as light: between d by day
+    /// and m = 0.25 the hour's slope is ΔH · d · m / I², times I it stays under ΔH · d · m / I. At noon (ΔH 11 h = 165°, d 2.25)
+    /// that peaks at 2.0 per metre, so 1° = 0.0175 per step, and with the strength's own 0.0125 it is 0.022 of 2.25: 1 %.
     /// </summary>
     [Theory]
     [InlineData(6.2)]
@@ -464,14 +491,23 @@ public class AtmosphereMixerTests
         var blend = new ZoneBlend();
         var mixer = new AtmosphereMixer();
         var walk = new List<Dictionary<string, double>>();
+        var beams = new List<(double X, double Y)>();
         for (double x = 395; x <= 525; x += 0.5)
-            walk.Add(Numbers(mixer.Mix(blend.Update(zones, x, 150, false, null, 0.1), null, null, clock), clock));
+        {
+            var mix = mixer.Mix(blend.Update(zones, x, 150, false, null, 0.1), null, null, clock);
+            walk.Add(Numbers(mix, clock));
+            var l = mix.Base ?? StageLight.BaseOf(mix.Spec ?? Base, clock);
+            beams.Add((l.SunI * Math.Cos(l.SunAngle), l.SunI * Math.Sin(l.SunAngle)));
+        }
         foreach (string key in walk[0].Keys)
         {
             var values = walk.Select(n => n[key]).Where(v => !double.IsNaN(v)).ToArray(); // NaN: the glow colour etc. of a side without
             double range = values.Max() - values.Min(), step = values.Zip(values.Skip(1), (p, q) => Math.Abs(q - p)).Max();
             Assert.True(range < 1e-9 || step < 0.02 * range, $"{key}: step {step:R} of range {range:R}");
         }
+        // The sun's direction turns fast where it is dim, so it is judged as light: strength × direction.
+        double light = beams.Max(b => Math.Sqrt(b.X * b.X + b.Y * b.Y)), swing = beams.Zip(beams.Skip(1), (p, q) => Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y))).Max();
+        Assert.True(swing < 0.02 * light, $"the sun: step {swing:R} of {light:R}");
         Assert.Contains(walk, n => n["stars"] is > 0.4 and < 0.6);
     }
 

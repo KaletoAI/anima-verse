@@ -258,10 +258,11 @@ public static class ZoneCheck
     /// plane, focus, far end); the second run has the gate, and in every frame each caster that meets the browser's EXACT
     /// box must carry the layer.
     ///
-    /// The walk: 60 frames of 6 cm around the middle of the transition at noon, x −61.8 … −58.26. The weight's slope there
-    /// is 1.5/120 per metre, so 3.54 m are 0.044 of the way from 12:00 to 23:00 = 0.49 h around 17:30, from 17:15 to 17:44.
-    /// The sun sinks from sin 0.195 to its floor of 0.08 (17:42), its offset from atan(15.6/64) = 13.7° to atan(6.4/65) = 5.6°
-    /// of height: 8.1° of turn. At one pass per 0.4° that is at most 21 passes, plus one per 0.5 s of real time.
+    /// The walk: 60 frames of 6 cm at noon where the direction turns fastest, x −24.5 … −20.96. The zone's share z there is
+    /// 0.8920 … 0.9191 (t = 0.2042 and 0.1747, 1 − t²·(3 − 2t)), noon weighs 2.25·(1 − z) and the zone's 23:00 0.25·z, so the
+    /// hour runs from (12 · 0.2431 + 23 · 0.2230) / 0.4661 = 17:16 to (12 · 0.1820 + 23 · 0.2298) / 0.4117 = 18:08. The sun sinks
+    /// from sin 0.192 to its floor of 0.08 (17:42), its offset from atan(15.3/64) = 13.5° to atan(6.4/65) = 5.6° of height: 7.9°
+    /// of turn. At one pass per 0.4° that is at most 20 passes, plus one per 0.5 s of real time.
     /// </summary>
     private static string CheckGate(Node3D root)
     {
@@ -324,12 +325,13 @@ public static class ZoneCheck
         }
         try
         {
-            var walk = Enumerable.Range(0, 60).Select(i => -61.8 + i * 0.06).ToList();
+            var walk = Enumerable.Range(0, 60).Select(i => -24.5 + i * 0.06).ToList();
             var (rig, passes, _) = Gated("the walk", 12, walk);
             Expect("Z13 the walk: a pass per 0.4° of turn, not per frame", passes is > 5 and <= 25, $"{passes} passes in 60 frames");
 
-            // Standing where the walk began (above the floor), a clock minute turns the mixed sun by ½ · 0.25° · 80/65 = 0.16°:
-            // the refresh's work. Six minutes are 0.9°: a pass in that frame, over the new light.
+            // Standing where the walk began (above the floor), the noon has 0.2431 / 0.4661 = 0.52 of the hour's weight, so a
+            // clock minute turns the mixed sun by 0.52 · 0.25° · 80/65 = 0.16°: the refresh's work. Six minutes are 0.96°: a pass
+            // in that frame, over the new light.
             void Still(double hour)
             {
                 rig.Stage.SetHour(hour);
