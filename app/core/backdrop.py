@@ -66,6 +66,10 @@ DEFAULT_PALETTE: Tuple[str, ...] = ("#ff2bd6", "#00e5ff", "#ffb000", "#7cff4f")
 MAX_PALETTE = 6
 _HEX_DIGITS = set("0123456789abcdef")
 
+#: Skyline: lanes of flying cars over it (Paket 6 stage 5; 0 = none) and the share of each lane that carries one.
+MAX_TRAFFIC = 6
+DEFAULT_TRAFFIC_DENSITY = 0.4
+
 _warned: Dict[str, bool] = {}
 
 
@@ -193,6 +197,22 @@ def get_backdrop_density() -> float:
     return min(max(value, _MIN_DENSITY), _MAX_DENSITY)
 
 
+def get_backdrop_air_traffic() -> int:
+    """Skyline: how many lanes of far air traffic (``game.backdrop_air_traffic``), 0…6."""
+    value = _float_setting("game.backdrop_air_traffic", 0)
+    if value is None or value < 0 or value != int(value):
+        value = _reject("game.backdrop_air_traffic", config_value("game.backdrop_air_traffic"), 0)
+    return min(int(value), MAX_TRAFFIC)
+
+
+def get_backdrop_air_traffic_density() -> float:
+    """Skyline: how busy a lane is (``game.backdrop_air_traffic_density``), [0.05, 1]."""
+    value = _float_setting("game.backdrop_air_traffic_density", DEFAULT_TRAFFIC_DENSITY)
+    if value is None or value <= 0:
+        value = _reject("game.backdrop_air_traffic_density", config_value("game.backdrop_air_traffic_density"), DEFAULT_TRAFFIC_DENSITY)
+    return min(max(value, _MIN_DENSITY), _MAX_DENSITY)
+
+
 def parse_palette(raw: Any) -> Optional[List[str]]:
     """PURE: a comma-separated "#rrggbb" list → lower-case colours, or None
     when anything in it is not a colour (a typo must not drop silently to
@@ -292,4 +312,7 @@ def get_backdrop() -> Optional[Dict[str, Any]]:
             "density": get_backdrop_density(),
             "palette": get_backdrop_palette(),
         })
+        lanes = get_backdrop_air_traffic()
+        if lanes:
+            block["air_traffic"] = {"lanes": lanes, "density": get_backdrop_air_traffic_density()}
     return block

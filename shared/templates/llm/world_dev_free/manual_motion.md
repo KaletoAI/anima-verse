@@ -110,6 +110,26 @@ from; keys as in `steam` above, without `at`.
 `update_viaduct` / `update_train_line` `{id, …}` change only the keys you send. `delete_scenery{id}` removes one, a viaduct after its
 train lines. `map_region` and `world_overview` list them.
 
+## add_flight_path — drones, flying cars, a blimp
+
+`{"kind": "police_drone", "orbit": {"center": [0, -60], "radius": 22, "height": 16}, "count": 2, "speed_mps": 5, "searchlight": true}`:
+two police drones circle opposite each other. `{"kind": "drone", "points": [[-40, 6, 12], [40, 6, 12]], "speed_mps": 4}` patrols a street.
+
+- `kind` drone (1 m) | police_drone (red and blue flashes) | air_car (4.8 m) | blimp (40 m, belongs 60 m up or more).
+- Either `points` `[[x, y, z], …]` (2…32) or `orbit` `{center: [x, z], radius, height}`. `y` and `height` are metres ABOVE THE
+  GROUND, 1.5…400. Corners are rounded.
+- `route`: `back_and_forth` (drones only, their default: they turn on the spot), `through` (the default of cars and blimps: they
+  appear at the first point, vanish at the last), `loop` (three points or more, the last leads back to the first). An orbit loops.
+- `count` 1…12, evenly spread; `speed_mps` 0.5…80 (drone 3–8, air_car 12–30, blimp 2–5).
+- `lights` (default true): position lights, no light of the budget. `sound`: default true for drones, false for the others.
+- `searchlight`: `true` or `{sweep_m 0…40, period_s 4…60, cone_deg 8…40, brightness 0.2…3, color}` — a beam that wanders
+  `sweep_m` around the point below the vehicle. Each vehicle takes ONE light of the budget at night.
+- `screen` (blimp only): the prop id of a `create_screen` board, shown on both flanks. `color` of the hull.
+
+The result names houses the way goes through. `update_flight_path{id, …}` changes only the keys you send (`points` replace an
+orbit), `delete_scenery{id}` removes it. Nobody collides with a vehicle. Air traffic far away over the towers is
+`set_backdrop{style: "skyline", air_traffic: 3}` (read_manual{atmosphere}).
+
 ## With taste
 
 One large screen per square, two or three small ones in a side street. Slow changes (6–12 s) read as advertising,
@@ -117,3 +137,4 @@ fast ones as an alarm. `glitch: often` belongs to a broken board. Neighbouring s
 they do not change in step. Steam belongs to three or four places people walk past, not to every
 door. One string of lanterns over an alley does more than five.
 A train every two to four minutes is an event, one every thirty seconds is noise.
+Two searchlights over a barrier tell of a watched place; ten of them are a fair. Cars belong above the roofs.

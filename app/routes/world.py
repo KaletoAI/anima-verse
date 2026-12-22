@@ -821,16 +821,17 @@ def delete_world_light_route(light_id: str) -> Dict[str, Any]:
     return {"status": "success"}
 
 
-# ── Moving scenery that is no prop (Paket 6): viaducts and train lines ──
+# ── Moving scenery that is no prop (Paket 6): viaducts, train lines, flight paths ──
 
 @router.get("/scenery")
 def get_scenery_route() -> Dict[str, Any]:
-    """Every viaduct and train line, plus the finished geometry the map draws."""
-    from app.core import viaduct
+    """Every viaduct, train line and flight path, plus the finished geometry the map draws."""
+    from app.core import flight, viaduct
     from app.models import scenery
-    words = {"viaduct": viaduct.describe_viaduct, "train_line": viaduct.describe_train}
+    words = {"viaduct": viaduct.describe_viaduct, "train_line": viaduct.describe_train,
+             "flight_path": flight.describe_flight}
     return {"scenery": [{**row, "text": words[row["kind"]](row["spec"])} for row in scenery.list_scenery()],
-            "viaducts": scenery.viaduct_rows(), "limits": viaduct.LIMITS}
+            "viaducts": scenery.viaduct_rows(), "flights": scenery.flight_rows(), "limits": viaduct.LIMITS}
 
 
 def _save_scenery(row: Any, must_exist: bool) -> Dict[str, Any]:

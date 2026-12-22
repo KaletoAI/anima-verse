@@ -1208,6 +1208,8 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
     world_lights = _world_light_rows()
     from app.models.scenery import viaduct_rows as _viaduct_rows
     viaducts = _viaduct_rows()
+    from app.models.scenery import flight_rows as _flight_rows
+    flights = _flight_rows()
 
     payload = {
         "locations_rev": locations_rev(),
@@ -1317,6 +1319,7 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
         # Paket 6: viaducts with their train lines, finished geometry ("Moving
         # scenery"). Absent without one, for the same reason.
         **({"viaducts": viaducts} if viaducts else {}),
+        **({"flights": flights} if flights else {}),
     }
     payload["sync"] = {
         "clock_age_ms": round((time.monotonic() - _read_mono) * 1000, 1),

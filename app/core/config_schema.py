@@ -1809,6 +1809,28 @@ SECTIONS = {
                                "\"#ff2bd6,#00e5ff\"). Empty = pink, cyan, amber, "
                                "green.",
             },
+            "backdrop_air_traffic": {
+                "type": "int",
+                "label": "Skyline: air traffic lanes",
+                "default": 0,
+                "min": 0,
+                "max": 6,
+                "description": "Skyline only: lanes of flying cars above and "
+                               "between the far towers, seen as chains of "
+                               "lights at night. 0 = none. They stop with the "
+                               "world and vanish with the graphics option "
+                               "\"Moving scenery\" off.",
+            },
+            "backdrop_air_traffic_density": {
+                "type": "float",
+                "label": "Skyline: air traffic density",
+                "default": 0.4,
+                "min": 0.05,
+                "max": 1,
+                "step": 0.05,
+                "description": "Skyline only: how busy each lane is (1 = an "
+                               "unbroken chain, 0.1 = a car now and then).",
+            },
         },
     },
     "ui": {

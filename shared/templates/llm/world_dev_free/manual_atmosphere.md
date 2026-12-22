@@ -99,7 +99,7 @@ Recipe "two worlds in one", a neon quarter in a normal country:
 
 ## set_backdrop
 
-`set_backdrop{style, height_m?, tower_min_m?, density?, arcs?, seed?, palette?}` — the silhouette at the
+`set_backdrop{style, height_m?, tower_min_m?, density?, arcs?, seed?, palette?, air_traffic?, air_traffic_density?}` — the silhouette at the
 horizon (no collision, never reachable, it rides with the camera).
 
 - `style`: `mountains` (a ridge ring), `skyline` (city towers) or `off`. `off` takes no other key and
@@ -110,6 +110,8 @@ horizon (no collision, never reachable, it rides with the camera).
 - `arcs` — compass words `N, NE, E, SE, S, SW, W, NW` (each 45°, neighbours join), `[]` = all around.
 - `seed` 0…4294967295 — which silhouette; the same seed draws the same one on every client.
 - `palette` — skyline only, 1–6 colours of the lit sign panels; `null` = pink, cyan, amber, green.
+- `air_traffic` 0…6 — skyline only, lanes of flying cars over and between the towers, chains of lights at
+  night (default 0 = none; 2–3 look busy). `air_traffic_density` 0.05…1 — how full a lane is (default 0.4).
 - Any key `null` = back to its default.
 
 The skyline is drawn behind the scene fog with its own haze: a short fog (15–140 m) does not hide it.

@@ -1,8 +1,8 @@
-"""Moving scenery that is no prop (Paket 6): viaducts and train lines.
+"""Moving scenery that is no prop (Paket 6): viaducts, train lines and flight paths.
 
 One row = one object: ``kind``, the canonical ``spec`` of its module
-(app/core/viaduct.py) and a label. The worldmap carries the finished geometry
-(:func:`viaduct_rows`), never fogged like every decoration of the world plane.
+(app/core/viaduct.py, app/core/flight.py) and a label. The worldmap carries the finished geometry
+(:func:`viaduct_rows`, :func:`flight_rows`), never fogged like every decoration of the world plane.
 """
 from __future__ import annotations
 
@@ -15,12 +15,14 @@ from app.core.db import get_connection, transaction
 from app.core.timeutils import utc_now_iso
 
 #: kind -> (id prefix, how a message names it, the most of them in one world).
-KINDS: Dict[str, Tuple[str, str, int]] = {"viaduct": ("via", "viaduct", 20), "train_line": ("trn", "train line", 40)}
+KINDS: Dict[str, Tuple[str, str, int]] = {"viaduct": ("via", "viaduct", 20), "train_line": ("trn", "train line", 40),
+                                          "flight_path": ("fly", "flight path", 40)}
 MAX_LABEL = 60
 
 _generation_lock = threading.Lock()
 _generation = 0
 _cache: Tuple[Any, List[Dict[str, Any]]] = (None, [])
+_flight_cache: Tuple[Any, List[Dict[str, Any]]] = (None, [])
 
 
 def scenery_generation() -> int:
@@ -61,7 +63,12 @@ def lines_of(vid: str) -> List[Dict[str, Any]]:
 
 def check(kind: str, spec: Any, ident: Optional[str] = None) -> Dict[str, Any]:
     """The canonical spec, checked against the other rows too; ValueError with the reason."""
-    from app.core import viaduct
+    from app.core import flight, motion_props, viaduct
+    if kind == "flight_path":
+        out = flight.check_flight(spec)
+        if out["screen"] and (motion_props.of_prop(out["screen"]) or ("",))[0] != "screen":
+            raise ValueError(f"{out['screen']!r} is no screen — create_screen makes one, find_props lists them")
+        return out
     if kind == "viaduct":
         out = viaduct.check_viaduct(spec)
         for line in lines_of(ident) if ident else []:
@@ -146,4 +153,19 @@ def viaduct_rows() -> List[Dict[str, Any]]:
     out = [viaduct.payload(r["id"], r["spec"], [(l["id"], l["spec"]) for l in lines if l["spec"]["viaduct_id"] == r["id"]])
            for r in rows if r["kind"] == "viaduct"]
     _cache = (key, out)
+    return out
+
+
+def flight_rows() -> List[Dict[str, Any]]:
+    """The worldmap's ``flights`` block; empty without one. Cached like the viaducts, plus the prop library (a blimp's screen)."""
+    global _flight_cache
+    from app.core import flight, heightfield
+    from app.core.db import get_db_path
+    from app.core.scene_recipe import prop_lib_token
+    key = (str(get_db_path()), scenery_generation(), heightfield.generation(), prop_lib_token())
+    cached = _flight_cache
+    if cached[0] == key:
+        return cached[1]
+    out = [flight.payload(r["id"], r["spec"]) for r in list_scenery("flight_path")]
+    _flight_cache = (key, out)
     return out

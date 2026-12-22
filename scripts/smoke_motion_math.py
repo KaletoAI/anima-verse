@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke: the arithmetic of moving scenery (Paket 6 stages 2 and 3) — pure functions, no world.
+"""Smoke: the arithmetic of moving scenery (Paket 6 stages 2 to 5) — pure functions, no world.
 
 Usage:
     ./.venv/bin/python scripts/smoke_motion_math.py            # check
@@ -29,6 +29,11 @@ By hand:
     0, 20 at 120 m, 30 at 240 m (the tail still on it), 35.9 at 310.8 m, 36 gone, 130 the next one at 0; t 0 none (the run
     before left at -110). Every 20 s: two trains at t 35 (runs 0 and 1, noses at 300 and 60 m).
 (o) sparks in 30 % of the seconds. Lamps: 30 m off or more keep all their light, within 4 m between .3 and 1.
+(p) Two drones on 100 m at 5 m/s, there and back = 200 m = 40 s; from the second t0 on which the first one starts: +4 s it is at
+    20 m, the second one half a round ahead at 120 = 80 m on its way back (180 deg). At +19 s 95 m, still ahead (0 deg), at +20
+    the end, half turned (90), at +21 95 m again (180), +30 50 m, +40 back at the start, half turned again (270), +41 5 m (0).
+(q) "through": at 12.5 m half of it is there (25 m of fading), at 50 m all, at 95 m a fifth; a loop never fades.
+(r) A searchlight stays within its sweep of 8 m and reaches at least 7.9 m on both axes over 1000 s; its x comes back after 12 s.
 """
 from __future__ import annotations
 
@@ -40,8 +45,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.core.motion_math import (blink_state, hologram_state, screen_state, spin_deg, steam_look, sway_deg, train_runs,  # noqa: E402
+from app.core.motion_math import (blink_state, flight_at, hologram_state, search_aim, screen_state, spin_deg, steam_look, sway_deg, train_runs,  # noqa: E402
                                   train_shake, train_spark)
+from app.core.window_glow import hash01  # noqa: E402
 
 VECTORS = ROOT / "shared" / "test-vectors" / "motion.json"
 failures = []
@@ -150,6 +156,21 @@ check("(o) sparks in 30 % of the seconds", abs(lit - .3) < .02, lit)
 close = [train_shake(TRAIN, i / 7, 3) for i in range(2000)]
 check("(o) lamps", all(train_shake(TRAIN, i / 7, 30) == 1 for i in range(50)) and min(close) >= .3 and max(close) <= 1 and min(close) < .35 and max(close) > .95)
 
+FLY = {"route": "back_and_forth", "count": 2, "speed_mps": 5, "seed": 77, "searchlight": {"sweep_m": 8, "period_s": 12}}
+begin = (1 - hash01(77, 0)) * 40
+for after, i, s, turn in ((4, 0, 20, 0), (4, 1, 80, 180), (19, 0, 95, 0), (20, 0, 100, 90), (21, 0, 95, 180), (30, 0, 50, 180), (40, 0, 0, 270), (41, 0, 5, 0)):
+    got = flight_at(FLY, 100, begin + after, i)
+    check(f"(p) {after} s, drone {i}: {s} m, {turn} deg", near(got["s"], s, 1e-6) and near(got["turn_deg"], turn, 1e-4) and got["keep"] == 1, got)
+THROUGH, LOOP = {**FLY, "route": "through", "count": 1}, {**FLY, "route": "loop", "count": 3}
+begin = (1 - hash01(77, 0)) * 20
+for s, keep in ((12.5, .5), (50, 1), (95, .2)):
+    got = flight_at(THROUGH, 100, begin + s / 5, 0)
+    check(f"(q) through at {s} m: {keep}", near(got["s"], s, 1e-6) and near(got["keep"], keep, 1e-6) and got["turn_deg"] == 0, got)
+    check("(q) a loop is all there", flight_at(LOOP, 100, begin + s / 5, 0)["keep"] == 1)
+aims = [search_aim(FLY, i / 10, 1) for i in range(10000)]
+check("(r) the sweep", all(max(abs(v) for v in a) <= 8 for a in aims) and all(max(a[k] for a in aims) > 7.9 and min(a[k] for a in aims) < -7.9 for k in (0, 1))
+      and near(search_aim(FLY, 3, 0)[0], search_aim(FLY, 15, 0)[0], 1e-9))
+
 times = [0, .75, 1.3, 2.25, 3.25, 3.5, 4, 11.9, 57.37, 1234.56, 86400.2, 1e7 + 5] + [i * .37 for i in range(1, 60)]
 fixtures = {"CUT": CUT, "FADE": FADE, "SHORT": SHORT, "ONE": ONE, "SCROLL": SCROLL, "FLICKER": FLICK,
             "TICKER_GLITCH": screen(mode="ticker", glitch="often"), "RARE": screen(glitch="rare", seed=99),
@@ -169,6 +190,11 @@ for name, m in {"TRAIN": TRAIN, "BUSY": BUSY}.items():
     for t in [3.3, 12.7, 35.3, 57.37, 1234.56, 86400.2, 1e6 + 5.3]:
         cases.append({"label": f"{name} t {t!r}", "fn": "train", "args": [{"$fixture": name}, 240, t, 12.5],
                       "expect": {"runs": train_runs(m, 240, t), "spark": train_spark(m, t), "shake": train_shake(m, t, 12.5)}})
+for name, m in {"FLY": FLY, "THROUGH": THROUGH, "LOOP": LOOP}.items():
+    for t in [3.3, 12.7, 35.3, 57.37, 1234.56, 86400.2, 1e6 + 5.3]:
+        cases.append({"label": f"{name} t {t!r}", "fn": "flight", "args": [{"$fixture": name}, 137.5, t],
+                      "expect": [{**flight_at(m, 137.5, t, i), "aim": list(search_aim(m, t, i))} for i in range(m["count"])]})
+fixtures.update({"FLY": FLY, "THROUGH": THROUGH, "LOOP": LOOP})
 fixtures.update(small)
 fixtures.update({"TRAIN": TRAIN, "BUSY": BUSY})
 doc = {"format": "anima-test-vectors/1", "source": "scripts/smoke_motion_math.py",

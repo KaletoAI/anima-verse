@@ -9,7 +9,7 @@ hash of the prop's seed and a time slot, never a random number.
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from app.core.window_glow import hash01
 
@@ -177,3 +177,39 @@ def train_shake(m: Dict[str, Any], t: float, distance_m: float) -> float:
     """What a lamp ``distance_m`` from the passing train keeps of its light, 1 = all."""
     near = 1 - _smooth((distance_m - SHAKE_FULL_M) / (SHAKE_END_M - SHAKE_FULL_M))
     return 1 - SHAKE_DEPTH * near * hash01(int(m["seed"]) + _SHAKE, math.floor(t * SHAKE_HZ))
+
+
+# ── Flight paths (stage 5) ──────────────────────────────────────────────
+
+#: A drone turns round for so long at the end of its way; vehicles of a "through" way fade in and out over so many metres.
+TURN_S = 2.0
+FADE_M = 25.0
+#: The second sweep of a searchlight runs this much slower than the first.
+SWEEP_RATIO = 1.618
+
+
+def flight_at(m: Dict[str, Any], length_m: float, t: float, i: int) -> Dict[str, float]:
+    """Vehicle ``i`` now: ``{s, turn_deg, keep}`` — its arc length on the way, how far it is turned from the way's direction
+    (0 = along it, 180 = against it) and how much of it is there (1 = all)."""
+    speed, back = float(m["speed_mps"]), m["route"] == "back_and_forth"
+    cycle = 2 * length_m if back else length_m
+    u = t * speed / cycle + i / int(m["count"]) + hash01(int(m["seed"]), 0)
+    s = (u - math.floor(u)) * cycle
+    if not back:
+        keep = 1.0 if m["route"] == "loop" else max(0.0, min(1.0, s / FADE_M, (length_m - s) / FADE_M))
+        return {"s": s, "turn_deg": 0.0, "keep": keep}
+    half = min(TURN_S / 2, length_m / speed / 2)
+    if abs(s - length_m) < half * speed:
+        turn = 180 * _smooth(.5 + (s - length_m) / speed / half / 2)
+    else:
+        near = s if s < length_m else s - cycle
+        turn = 180 + 180 * _smooth(.5 + near / speed / half / 2) if abs(near) < half * speed else 0.0 if s < length_m else 180.0
+    return {"s": s if s < length_m else cycle - s, "turn_deg": turn % 360, "keep": 1.0}
+
+
+def search_aim(m: Dict[str, Any], t: float, i: int) -> Tuple[float, float]:
+    """Where the searchlight of vehicle ``i`` points on the ground, in metres (x, z) from the point below it."""
+    light, seed = m["searchlight"], int(m["seed"])
+    a = t / float(light["period_s"]) + hash01(seed, 2 * i + 1)
+    b = t / float(light["period_s"]) / SWEEP_RATIO + hash01(seed, 2 * i + 2)
+    return (float(light["sweep_m"]) * math.sin(2 * math.pi * a), float(light["sweep_m"]) * math.sin(2 * math.pi * b))

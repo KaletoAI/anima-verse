@@ -99,7 +99,7 @@ Inverse ops (``inverse["op"]``):
   delete_world_light{id} · restore_world_light{row} · recreate_world_light{row}
   (place_light / update_light / delete_light of a light on the world plane; row =
   :func:`world_light_row`; a light in a room: restore_room_lights) ·
-  delete_scenery{id} · restore_scenery{row} · recreate_scenery{row} (viaducts and train lines: place_viaduct /
+  delete_scenery{id} · restore_scenery{row} · recreate_scenery{row} (viaducts, train lines, flight paths: place_viaduct / add_flight_path /
   add_train_line, update_*, delete_scenery; row = :func:`scenery_row`) ·
   restore_walk_bounds{id "world", before} (set_walk_bounds; before / written = the
   polygon or None) ·
@@ -1517,7 +1517,7 @@ def _undo_recreate_world_light(entry: Dict[str, Any], inv: Dict[str, Any]) -> Li
 
 
 def scenery_row(ident: str) -> Optional[Dict[str, Any]]:
-    """One stored viaduct or train line (Paket 6 stage 4), or None."""
+    """One stored viaduct, train line or flight path (Paket 6), or None."""
     from app.models.scenery import get_scenery
     return get_scenery(ident) if ident else None
 

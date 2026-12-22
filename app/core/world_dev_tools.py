@@ -257,7 +257,7 @@ _KEPT_HINTS = {"location": ("location", "update_location"),
                "character": ("character", "update_character"),
                "world_prop": ("world prop", "update_world_prop"),
                "world_light": ("world light", "update_light"),
-               "scenery": ("viaduct or train line", "delete_scenery"),
+               "scenery": ("viaduct, train line or flight path", "delete_scenery"),
                "walk_bounds": ("walk bounds", "set_walk_bounds"),
                "world_setting": ("world setting", "set_atmosphere / set_atmosphere_zone / set_backdrop"),
                "prop": ("library prop", "set_prop_blocking"),
@@ -1721,9 +1721,9 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
     moving = _moving_line()
     if moving:
         head.insert(-1, moving)
-    railway = _railway_line()
-    if railway:
-        head.insert(-1, railway)
+    for line in (_railway_line(), _flights_line()):
+        if line:
+            head.insert(-1, line)
     lacking = _missing_media_line()
     if lacking:
         head.insert(-1, lacking)
@@ -1769,6 +1769,18 @@ def _railway_line() -> str:
                      + f" ({_g(ends[0][0])},{_g(ends[0][1])})→({_g(ends[1][0])},{_g(ends[1][1])})"
                      + (f" with {', '.join(trains)}" if trains else " without trains"))
     return "viaducts: " + "; ".join(parts) if parts else ""
+
+
+def _flights_line() -> str:
+    """"flight paths: …" of world_overview (Paket 6 stage 5), or ''."""
+    from app.models.scenery import list_scenery
+    return _joined_flights([r["id"] + (f' "{_label(r["label"], 30)}"' if r["label"] else "") + " " + _scenery_text(r)
+                            for r in list_scenery("flight_path")])
+
+
+def _joined_flights(parts: List[str]) -> str:
+    shown = "; ".join(parts[:8]) + (f"; … {len(parts) - 8} more (map_region)" if len(parts) > 8 else "")
+    return "flight paths: " + shown if parts else ""
 
 
 def _missing_media_line() -> str:
@@ -2061,6 +2073,9 @@ def _backdrop_line() -> str:
                  f"{backdrop.get_backdrop_height_m():g} m, density "
                  f"{backdrop.get_backdrop_density():g}, palette "
                  + ",".join(backdrop.get_backdrop_palette()))
+        lanes = backdrop.get_backdrop_air_traffic()
+        if lanes:
+            dials += f", air traffic {lanes} lanes at density {backdrop.get_backdrop_air_traffic_density():g}"
     else:
         dials = f"height {backdrop.get_backdrop_height_m():g} m"
     return f"backdrop: {style}, {dials}, directions {arcs}, seed {backdrop.get_backdrop_seed()}"
@@ -2254,11 +2269,12 @@ def _delete_atmosphere_zone(step: _Step, args: Dict[str, Any]) -> str:
 #: set_backdrop's keys -> the world setting each one writes.
 _BACKDROP_PATHS = {"height_m": "game.backdrop_height_m", "tower_min_m": "game.backdrop_tower_min_m",
                    "density": "game.backdrop_density", "arcs": "game.backdrop_arc",
-                   "seed": "game.backdrop_seed", "palette": "game.backdrop_palette"}
+                   "seed": "game.backdrop_seed", "palette": "game.backdrop_palette",
+                   "air_traffic": "game.backdrop_air_traffic", "air_traffic_density": "game.backdrop_air_traffic_density"}
 
 
 @_tool("set_backdrop", True,
-       "set_backdrop{style, height_m?, tower_min_m?, density?, arcs?, seed?, palette?}",
+       "set_backdrop{style, height_m?, tower_min_m?, density?, arcs?, seed?, palette?, air_traffic?, air_traffic_density?}",
        "the far backdrop at the horizon (pure optics): style mountains | skyline | off; "
        "null = back to the default — read_manual atmosphere")
 def _set_backdrop(step: _Step, args: Dict[str, Any]) -> str:
@@ -2294,9 +2310,13 @@ def _set_backdrop(step: _Step, args: Dict[str, Any]) -> str:
             if not _is_num(v) or not 10 <= v <= 290:
                 raise ToolRefusal("'tower_min_m' must be a number 10…290 (metres)")
             values[path] = float(v)
-        elif key == "density":
+        elif key == "air_traffic":
+            if not _whole_in(v, 0, backdrop.MAX_TRAFFIC):
+                raise ToolRefusal(f"'air_traffic' must be a whole number 0…{backdrop.MAX_TRAFFIC} (lanes of flying cars)")
+            values[path] = int(v)
+        elif key in ("density", "air_traffic_density"):
             if not _is_num(v) or not 0.05 <= v <= 1:
-                raise ToolRefusal("'density' must be a number 0.05…1")
+                raise ToolRefusal(f"'{key}' must be a number 0.05…1")
             values[path] = float(v)
         elif key == "seed":
             if not _whole_in(v, 0, 2 ** 32 - 1):
@@ -2641,7 +2661,7 @@ def _list_catalog(step: _Step, args: Dict[str, Any]) -> str:
 
 
 @_tool("map_region", False, "map_region{min_x, min_z, max_x, max_z, polygons?}",
-       "terrain/height areas, places, world props, world lights, viaducts and atmosphere zones in a box (bboxes; "
+       "terrain/height areas, places, world props, world lights, viaducts, flight paths and atmosphere zones in a box (bboxes; "
        "polygons on request, a polygon too long for the result points to get_area)")
 def _map_region(step: _Step, args: Dict[str, Any]) -> str:
     from app.models.heightfield import list_height_areas
@@ -2785,6 +2805,12 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
         for r in (row, *(t for t in scenery if t["kind"] == "train_line" and t["spec"]["viaduct_id"] == row["id"])):
             lines.append(f"{'viaduct' if r is row else 'train line'} {r['id']}" + (f' "{_label(r["label"], 30)}"' if r["label"] else "")
                          + f" {_scenery_text(r)}" + (f" path {_fmt_points(r['spec']['path'])}" if r is row else ""))
+    from app.core import flight
+    for row in scenery:
+        if row["kind"] == "flight_path" and hits(_bbox([(x, z) for x, _y, z in flight.shape_of(row["spec"])])):
+            pts = row["spec"]["points"]
+            lines.append(f"flight path {row['id']}" + (f' "{_label(row["label"], 30)}"' if row["label"] else "") + f" {_scenery_text(row)}"
+                         + (" points " + " ".join(f"({_g(x)},{_g(y)},{_g(z)})" for x, y, z in pts) if pts else ""))
     if not lines:
         return "nothing in this box"
     weather = atmosphere.resolve(atmosphere.get_settings())["weather"]
@@ -12544,7 +12570,7 @@ def _delete_light(step: _Step, args: Dict[str, Any]) -> str:
     return line
 
 
-# ── Moving scenery that is no prop: viaducts and trains (Paket 6 stage 4) ──
+# ── Moving scenery that is no prop: viaducts, trains, flight paths (Paket 6 stages 4 and 5) ──
 
 _VIADUCT_FIX = "read_manual{motion}"
 
@@ -12561,13 +12587,15 @@ def _scenery_row(ident: str, kind: Optional[str] = None) -> Dict[str, Any]:
     from app.models import scenery
     row = wu.scenery_row(ident)
     if row is None or (kind and row["kind"] != kind):
-        what = scenery.KINDS[kind][1] if kind else "viaduct or train line"
+        what = scenery.KINDS[kind][1] if kind else "viaduct, train line or flight path"
         raise ToolRefusal(f"no {what} {_shown(ident)} — map_region lists them")
     return row
 
 
 def _scenery_text(row: Dict[str, Any]) -> str:
-    from app.core import viaduct
+    from app.core import flight, viaduct
+    if row["kind"] == "flight_path":
+        return flight.describe_flight(row["spec"])
     if row["kind"] == "viaduct":
         return viaduct.describe_viaduct(row["spec"])
     return f"{viaduct.describe_train(row['spec'])} on {row['spec']['viaduct_id']}"
@@ -12752,8 +12780,76 @@ def _update_train_line(step: _Step, args: Dict[str, Any]) -> str:
     return line
 
 
+def _flight_warnings(spec: Dict[str, Any]) -> List[str]:
+    """Houses and ground the way goes through — hints, never a refusal."""
+    try:
+        return _flight_collisions(spec)
+    except Exception:  # noqa: BLE001 — a hint, the write is already journalled
+        logger.exception("world-dev: flight path collision check failed")
+        return []
+
+
+def _flight_collisions(spec: Dict[str, Any]) -> List[str]:
+    from app.core import building_props, flight
+    from app.core.heightfield import world_height
+    from app.core.world_geometry import point_in_polygon
+    from app.models.world_props import list_world_props
+    way = flight.samples(flight.line_of(spec), 3.0)
+    out, cut = [], []
+    for prop in list_world_props():
+        built = _building_of(prop)
+        if not built:
+            continue
+        ring = building_props.world_ring(built["spec"], prop["x"], prop["z"], prop["yaw_deg"])
+        top = world_height(prop["x"], prop["z"]) + building_props.storeys_of(built["spec"]) * building_props.STOREY_M
+        if any(y < top and point_in_polygon(x, z, ring) for x, y, z in way):
+            cut.append(f"{prop['id']} ({_g(top)} m)")
+    if cut:
+        out.append(f"the way goes through {', '.join(cut[:5])}" + (f" and {len(cut) - 5} more" if len(cut) > 5 else "") + " — fly higher or around")
+    low = next(((x, z) for x, y, z in way if y < world_height(x, z) + 1), None)
+    if low:
+        out.append(f"the way touches the ground at ({_g(low[0])},{_g(low[1])})")
+    return out
+
+
+@_tool("add_flight_path", True,
+       "add_flight_path{kind: drone|police_drone|air_car|blimp, points:[[x,y,z],…] | orbit:{center:[x,z],radius,height}, speed_mps, "
+       "count?, route?: loop|back_and_forth|through, lights?, searchlight?: true|{…}, sound?, screen?: prop_id, color?, label?}",
+       "vehicles in the air on a fixed way, the same for every player; y / height = metres above the ground; a searchlight sweeps "
+       "the ground (one light of the budget each); a blimp carries a screen; read_manual{motion} first")
+def _add_flight_path(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import flight
+    _only_keys(args, {"label", *flight.FLIGHT_KEYS}, "add_flight_path")
+    label = _label_arg(args)
+    spec = _scenery_checked("flight_path", {k: v for k, v in args.items() if k != "label"})
+    row = _create_scenery(step, "flight_path", spec, label)
+    line = f"added flight path {row['id']}: {_scenery_text(row)}" + _warn_suffix(_flight_warnings(spec))
+    step.complete(row, line)
+    return line
+
+
+@_tool("update_flight_path", True, "update_flight_path{id, …add_flight_path's keys}",
+       "change a flight path: only the keys you send; points replace an orbit and the other way round; searchlight / screen null = none")
+def _update_flight_path(step: _Step, args: Dict[str, Any]) -> str:
+    from app.core import flight
+    args = dict(args)
+    # One of the two ways replaces the other, and its route with it.
+    for new, old in (("points", "orbit"), ("orbit", "points")):
+        if args.get(new) is not None and args.get(old) is None:
+            args[old] = None
+            stored = wu.scenery_row(str(args.get("id") or ""))
+            if stored and stored["kind"] == "flight_path" and stored["spec"][new] is None:
+                args.setdefault("route", None)
+    row, changed = _patch_scenery(step, "flight_path", args, flight.FLIGHT_KEYS, "update_flight_path")
+    if row is None:
+        return "nothing to change"
+    line = f"updated flight path {row['id']} ({', '.join(changed)}): {_scenery_text(row)}" + _warn_suffix(_flight_warnings(row["spec"]))
+    step.complete(row, line)
+    return line
+
+
 @_tool("delete_scenery", True, "delete_scenery{id}",
-       "remove a train line or a viaduct (its train lines first) — also one from before the run; the discard brings it back")
+       "remove a flight path, a train line or a viaduct (its train lines first) — also one from before the run; the discard brings it back")
 def _delete_scenery(step: _Step, args: Dict[str, Any]) -> str:
     from app.models import scenery
     _only_keys(args, {"id"}, "delete_scenery")
@@ -12994,6 +13090,13 @@ def _check_lights(step: _Step, args: Dict[str, Any]) -> str:
         path = _bbox(row["line"])
         if lit and not (path[2] < x0 or path[0] > x1 or path[3] < z0 or path[1] > z1):
             lines.append(f"moving: one light more along {row['id']} while a train of {', '.join(lit)} passes")
+    from app.models.scenery import flight_rows
+    for row in flight_rows():
+        light = row.get("searchlight")
+        path = _bbox([(x, z) for x, _y, z in row["line"]])
+        reach = light["sweep_m"] + 10 if light else 0
+        if light and not (path[2] + reach < x0 or path[0] - reach > x1 or path[3] + reach < z0 or path[1] - reach > z1):
+            lines.append(f"moving: {row['count']} light{'s' if row['count'] > 1 else ''} more along {row['id']} (searchlights)")
     if not sources:
         lines.append("no light reaches this box")
     return _cut("\n".join(lines))
