@@ -73,6 +73,9 @@ public sealed class WeatherRamp
         return k >= 1 ? _to : _from + (_to - _from) * k;
     }
 
+    /// <summary>The value still changes at <paramref name="t"/>.</summary>
+    public bool MovingAt(double t) => _from != _to && t - _start < DurationS;
+
     public void Retarget(double t, double to)
     {
         if (to == _to) return;

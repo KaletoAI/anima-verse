@@ -6,6 +6,7 @@ using AnimaNative.Scene;
 using AnimaNative.Sky;
 using AnimaNative.World;
 using Godot;
+using ShareSet = System.Collections.Generic.IReadOnlyList<(string Id, double Share, AnimaNative.Sky.AtmosphereZone? Zone)>;
 
 namespace AnimaNative.Check;
 
@@ -21,7 +22,8 @@ namespace AnimaNative.Check;
 ///   W4 a shelter placement (an awning 3 × 2 m at 2.4–2.6 m): the ground under it dry, a drop under it killed, one
 ///      over it falling; the ground two metres beside it wet;
 ///   W5 the puddle mask follows <c>puddles</c>: no puddle at 0, the cover grows with the share; the three ground shaders
-///      still compile (front end) with the wet stage and carry it inside the <c>wx_wet &gt; 0</c> branch;
+///      still compile (front end) with the wet stage and carry it inside the <c>wx_h.x &gt; 0</c> branch (the wetness of the
+///      place), with one read of the zones' map; so do the two viaduct shaders;
 ///   W6 wet meshes: a hull material darker and smoother while wet, EXACTLY its original values when dry again — also a
 ///      hull's cut twin (ShaderMaterial), never the model's shared material (its indoor twin stays dry), and a copy made
 ///      while wet is wet once and dry again afterwards;
@@ -29,6 +31,11 @@ namespace AnimaNative.Check;
 ///   W7 the streak of a lamp 4 m up seen from (0, 10, 20): at the mirror point z 5.714 (not the foot), 1.642 m toward the
 ///      camera; from above a round spot at 0.35 of the flat brightness;
 ///   W8 the sound: volume → 0.55 · rain^0.7, silent with no-rain, the lowpass closing indoors;
+///   W9 no atmosphere zones (§ A17d): no map and no texture for one, dry and raining;
+///   W10 a zone of rain 0.5 / wetness 0.8 over 100 × 100 m (transition 80 m) in a dry world: outside no drops and the world's
+///      zeros in the uniforms, the map over 260 × 260 m wet in the zone; inside the drops of rain 0.5; the ramp refills it;
+///   W11 the switches, indoors, a shot's layer, a dry island in a rainy world, a zone that leaves;
+///   W12 a streak is as wet as its mirror point; the air of the lanterns mixes;
 ///   N1 a 12 h shot from a 21 h dump: the night of the 12 h stage is 0, so the lit windows are dark and a night lamp off;
 ///   H1 the lit windows of the location the look point is inside take night 0 (glass from inside), the others the night.
 /// </summary>
@@ -118,9 +125,10 @@ public static class WeatherCheck
             foreach (var (isWater, detail) in new[] { (false, false), (false, true), (true, false), (true, true) })
             {
                 var code = Ground.GroundShader.Code(isWater, detail);
-                int wetIf = code.IndexOf("if (wx_wet > 0.0)", StringComparison.Ordinal), pud = code.IndexOf("wx_layer_puddles(p)", StringComparison.Ordinal);
-                Expect($"W5 ground shader water={isWater} detail={detail}: wet stage inside the wx_wet branch", wetIf > 0 && pud > wetIf
-                       && code.Contains("global uniform float wx_wet;"), "");
+                int wetIf = code.IndexOf("if (wx_h.x > 0.0)", StringComparison.Ordinal), pud = code.IndexOf("wx_layer_puddles(p)", StringComparison.Ordinal);
+                Expect($"W5 ground shader water={isWater} detail={detail}: wet stage inside the branch of the place's wetness, one map read",
+                       wetIf > 0 && pud > wetIf && code.Contains("global uniform float wx_wet;") && code.Split("wx_here(").Length == 3
+                       && code.Split("(wx_zone,").Length == 2, "");
                 Expect($"W5 ground shader water={isWater} detail={detail} compiles (front end)",
                        Ground.GroundShader.Get(isWater, detail).GetShaderUniformList().Count > 0, "");
             }
@@ -129,6 +137,10 @@ public static class WeatherCheck
                          ("drop", WeatherLayer.DropShader, "wx_drift"), ("streak", WeatherLayer.StreakShader, "wx_gain") })
                 Expect($"W5 the {name} shader compiles (front end)", new Shader { Code = code }.GetShaderUniformList()
                        .Any(u => u.AsGodotDictionary()["name"].AsString() == uniform), "");
+
+            foreach (var (name, code) in new[] { ("structure", ViaductLayer.StructureCode), ("train", ViaductLayer.CarCode) })
+                Expect($"W5 the viaduct's {name} shader compiles (front end) and is wet by its place", code.Contains(".xz).x *")
+                       && !code.Contains("= wx_wet") && new Shader { Code = OcclusionShader.Inject(code) }.GetShaderUniformList().Count > 0, "");
 
             // ---- W6 wet meshes, SSR ----
             var env = new Godot.Environment { SsrEnabled = false };
@@ -215,6 +227,8 @@ public static class WeatherCheck
             Expect("W8 no-rain: silent and no drops, the wet look stays", layer.Sound.Volume == 0 && !layer.Drops.Emitting
                    && Math.Abs(layer.Uniforms.Wet - 0.5f) < 1e-6, $"{layer.Sound.Volume} {layer.Uniforms}");
 
+            string zoned = CheckZones(root);
+
             // ---- N1 the shot hour ----
             var water = new ShaderMaterial { Shader = new Shader { Code = "shader_type spatial;\nuniform vec3 tw_sky = vec3(0.62, 0.78, 0.91);\n" } };
             var stage = StageAmbience.Build(root, () => water);
@@ -242,11 +256,139 @@ public static class WeatherCheck
                    && Math.Abs(binder.Energy - lit) < 1e-6 && WorldBuilder.GlowNight("tower", null, n21) == n21, $"{insideEnergy} {binder.Energy}");
 
             return $"weather ramp 10 s, room {mask.DryCount()} dry texels, awning {sm.DryCount()}, puddles {c3:0.###}/{c7:0.###}, "
-                + $"wet hull ×0.79 r0.54 → exact, ssr full only, streak at the mirror point {shape.Length:0.###} m, sound {WeatherMath.Volume(0.5):0.###}, shot-hour night {n21:0.##}→{n12}";
+                + $"wet hull ×0.79 r0.54 → exact, ssr full only, streak at the mirror point {shape.Length:0.###} m, sound {WeatherMath.Volume(0.5):0.###}, shot-hour night {n21:0.##}→{n12}, {zoned}";
         }
         finally
         {
             root.QueueFree();
         }
+    }
+
+    private static AtmosphereZones ZoneList(double rain, double wet, double blend = 80, double z0 = 0) => AtmosphereZones.Of(System.Text.Json.JsonDocument.Parse(
+        FormattableString.Invariant($$"""
+        {"atmosphere_zones": [{"id": "z", "polygon": [[0, {{z0}}], [100, {{z0}}], [100, 100], [0, 100]], "blend_m": {{blend}}, "atmosphere": {"preset": "p",
+          "weather": {"mode": "fixed", "rain": {{rain}}, "wetness": {{wet}}, "wind_deg": 90, "wind": 0.25, "now": {"rain": {{rain}}, "wetness": {{wet}} } } } } ] }
+        """)).RootElement)!;
+
+    /// <summary>W9…W12: the weather by place, on layers of their own.</summary>
+    private static string CheckZones(Node3D root)
+    {
+        WeatherLayer Layer(bool instant = false)
+        {
+            var l = new WeatherLayer { Instant = instant };
+            root.AddChild(l);
+            return l;
+        }
+        var env = new Godot.Environment { SsrEnabled = false };
+        var frame = new WeatherFrame(new Vector3(0, 10, 20), Vector3.Zero, false, null, env);
+        var zones = ZoneList(0.5, 0.8);
+        ShareSet Shares(double zone) => new (string, double, AtmosphereZone?)[] { ("", 1 - zone, null), ("z", zone, zones.Zones[0]) }.Where(s => s.Item2 > 0).ToArray();
+        WeatherFrame outside = frame with { Shares = Shares(0) }, inside = frame with { Shares = Shares(1) };
+        // The texel over a world point as filled last: (wetness, rain). The headless renderer drops a texture's updates.
+        (int, int) Texel(WeatherLayer l, double x, double z)
+        {
+            var (g, m) = (l.MapGeom, l.Map!);
+            int at = 2 * ((int)((z - g.Y) / g.W * m.Rows) * m.Cols + (int)((x - g.X) / g.Z * m.Cols));
+            return (m.Bytes[at], m.Bytes[at + 1]);
+        }
+
+        // ---- W9 no zones ----
+        var layer = Layer();
+        layer.Take(null);
+        layer.Tick(1, frame with { Env = null });
+        layer.Take(Fixed(0.5));
+        layer.Snap();
+        for (int i = 0; i < 5; i++) layer.Tick(1, frame with { Env = null });
+        Expect("W9 without zones no map, no texture; the world's values", layer.MapGeom == Vector4.Zero && layer.MapTexture is null && layer.MapFills == 0
+               && layer.Uniforms == (0.5f, 0.5f, 1f), $"{layer.MapGeom} {layer.Uniforms}");
+
+        // ---- W10 a wet zone in a dry world ----
+        layer = Layer();
+        layer.Take(null, zones);
+        for (int i = 0; i < 1000 && layer.Map is null; i++)
+        {
+            layer.Tick(0.016, outside);
+            System.Threading.Thread.Sleep(5);
+        }
+        // The zone's reach: −80…180 both ways, 260 m in 1 m texels; 0.8 → 204, 0.5 → 127.5, rounded up.
+        Expect("W10 the map over the zone's reach", layer.MapGeom == new Vector4(-80, -80, 260, 260) && layer.MapTexture!.GetSize() == new Vector2(260, 260)
+               && Texel(layer, 50.5, 50.5) == (204, 128) && Texel(layer, -79.5, 50.5) == (0, 0), $"{layer.MapGeom} {(layer.Map is null ? "" : Texel(layer, 50.5, 50.5))}");
+        Expect("W10 outside: the world's zeros, no drops, silent, no SSR; splashes wait for the local rain", layer.Uniforms == (0f, 0f, 1f) && layer.Rain == 0
+               && !layer.Drops.Emitting && layer.Sound.Volume == 0 && !env.SsrEnabled, $"{layer.Uniforms} {layer.Rain}");
+        layer.Tick(0.016, inside);
+        Expect("W10 inside: rain 0.5 at once, no ramp; the uniforms stay the world's", layer.Rain == 0.5 && layer.Wetness == 0.8 && layer.Uniforms == (0f, 0f, 1f)
+               && layer.Drops.Emitting && Math.Abs(layer.Drops.AmountRatio - 0.5f) < 1e-6 && layer.Sound.Volume > 0 && env.SsrEnabled, $"{layer.Rain} {layer.Uniforms}");
+        layer.Tick(0.016, frame with { Shares = Shares(0.25) });
+        Expect("W10 a quarter in: a quarter of the rain", Math.Abs(layer.Rain - 0.125) < 1e-9 && Math.Abs(layer.Wetness - 0.2) < 1e-9, $"{layer.Rain} {layer.Wetness}");
+        for (int i = 0; i < 20; i++) layer.Tick(0.1, outside);
+        Expect("W10 nothing changes, nothing is uploaded", layer.MapFills == 1, $"{layer.MapFills}");
+        // Rain 0.5 → 1 in 10 s: 1/128 of it every 0.156 s, so 64 refills at most (and the last one); a new list, a new map.
+        zones = ZoneList(1, 0.8);
+        layer.Take(null, zones);
+        for (int i = 0; i < 625; i++)
+        {
+            layer.Tick(0.016, outside);
+            Expect("W10 the old map stays while the new one is made", layer.MapGeom.Z == 260, $"{layer.MapGeom}");
+            if (i == 311) Expect("W10 half way after 5 s: rain 0.75", Math.Abs(Texel(layer, 50.5, 50.5).Item2 - 191) <= 3 && Texel(layer, 50.5, 50.5).Item1 == 204, $"{Texel(layer, 50.5, 50.5)}");
+        }
+        for (int i = 0; i < 10; i++) layer.Tick(0.1, outside);
+        Expect("W10 there after 10 s, exactly", Texel(layer, 50.5, 50.5) == (204, 255) && layer.MapFills is > 30 and <= 67, $"{Texel(layer, 50.5, 50.5)} {layer.MapFills} fills");
+        int fills = layer.MapFills;
+
+        // ---- W11 the switches ----
+        layer.NoRain = true;
+        layer.Tick(0.016, inside with { Shares = Shares(1) });
+        Expect("W11 no-rain: the ground stays wet, no rings, splashes or drops", Texel(layer, 50.5, 50.5) == (204, 0) && layer.Uniforms == (0f, 0f, 0f)
+               && !layer.Drops.Emitting && layer.Wetness == 0.8 && layer.MapFills == fills + 1, $"{Texel(layer, 50.5, 50.5)} {layer.Uniforms}");
+        layer.NoRain = false;
+        layer.Tick(0.016, inside);
+        Expect("W11 and back", Texel(layer, 50.5, 50.5) == (204, 255), "");
+        layer.Dry = true;
+        layer.Tick(0.016, inside);
+        Expect("W11 dry: no map, all 0", layer.MapGeom == Vector4.Zero && layer.Uniforms == (0f, 0f, 0f) && layer.Rain == 0 && !env.SsrEnabled, $"{layer.Uniforms}");
+        layer.Dry = false;
+        layer.BenchForce = true;
+        layer.Tick(0.016, outside);
+        Expect("W11 --bench-rain: 1 everywhere, no map", layer.MapGeom == Vector4.Zero && layer.Uniforms == (1f, 1f, 1f) && layer.Rain == 1, $"{layer.Uniforms}");
+        layer.BenchForce = false;
+        layer.Tick(0.016, frame);
+        Expect("W11 no-zones (no shares): the world alone", layer.MapGeom == Vector4.Zero && layer.Uniforms == (0f, 0f, 0f) && layer.Rain == 0 && !layer.Drops.Emitting, $"{layer.Uniforms}");
+        for (int i = 0; i < 40; i++) layer.Tick(0.25, inside with { Interior = true });
+        Expect("W11 in a house of the zone: no wet ground, the zone's rain muffled", layer.MapGeom == Vector4.Zero && layer.Uniforms == (0f, 0f, 0f)
+               && !layer.Drops.Emitting && Math.Abs(layer.Sound.Volume - WeatherMath.Volume(1)) < 1e-3 && layer.Sound.Cutoff < 1200, $"{layer.Sound.Volume} {layer.Sound.Cutoff}");
+        layer.Tick(0.016, outside);
+        Expect("W11 the map is back outside", layer.MapGeom.Z == 260, "");
+        layer.Take(null, null);
+        layer.Tick(0.016, frame with { Shares = Shares(0.5) });
+        Expect("W11 the zone left: the ground at once, the look with the shares still shown", layer.MapGeom == Vector4.Zero && Math.Abs(layer.Rain - 0.5) < 1e-9, $"{layer.Rain}");
+        layer.Tick(0.016, frame);
+        // A shot's layer: the map and the values in the first frame. The world rains 0.5, the zone is dry; half a metre from the
+        // map's edge the zone has a share of 1e-4, so 0.5 is a hair under 127.5.
+        layer = Layer(instant: true);
+        zones = ZoneList(0, 0);
+        layer.Take(Fixed(0.5), zones);
+        layer.Tick(0.016, inside with { Shares = Shares(1) });
+        Expect("W11 a shot: a dry island in a rainy world, at once", layer.MapGeom.Z == 260 && layer.Uniforms == (0.5f, 0.5f, 1f) && layer.Rain == 0 && layer.Wetness == 0
+               && !layer.Drops.Emitting && Texel(layer, 50.5, 50.5) == (0, 0) && Texel(layer, -79.5, 50.5) == (127, 127), $"{layer.Uniforms} {Texel(layer, 50.5, 50.5)}");
+
+        // ---- W12 streaks and air ----
+        // The lamp of W7 moved to (50, 4, −3), the camera to (50, 10, 17): mirror point z = 17 − 20·10/14 = 2.714, inside the hard
+        // edge at z 0 although the lamp stands outside. Wetness 0.8: 0.8 of the full gain.
+        layer = Layer(instant: true);
+        layer.Take(null, ZoneList(0.5, 0.8, blend: 0));
+        layer.Tick(0.016, outside);
+        double full = WeatherMath.Streak(50, 4, -3, 0, 50, 10, 17, 4, 1)!.Value.Gain;
+        var streak = layer.StreakOf(new Vector3(50, 4, -3), 0, new Vector3(50, 10, 17), 4, 0, zoned: true);
+        Expect("W12 the streak has the wetness of its mirror point", streak is { } s1 && Math.Abs(s1.Z - 2.714286) < 1e-5 && Math.Abs(s1.Gain - 0.8 * full) < 1e-9, $"{streak} of {full}");
+        Expect("W12 none on dry ground", layer.StreakOf(new Vector3(50, 4, -30), 0, new Vector3(50, 10, -10), 4, 1, zoned: true) is null, "");
+        // Half the zone's 0.25 toward +X, half the calm 0.2 toward −Z: (0.125, −0.1), strength 0.160078; the drops: 0.125 · 4 m/s east.
+        zones = ZoneList(0.5, 0.8);
+        var air = layer.AirAt(Shares(0.5));
+        Expect("W12 the air between", Math.Abs(air.Wind - 0.160078) < 1e-6 && Math.Abs(air.To.X * air.Wind - 0.125) < 1e-6 && Math.Abs(air.To.Z * air.Wind + 0.1) < 1e-6
+               && Math.Abs(air.Rain - 0.25) < 1e-9, $"{air}");
+        var drift = layer.DriftAt(Shares(0.5));
+        Expect("W12 the drops' drift", Math.Abs(drift.X - 0.5) < 1e-9 && Math.Abs(drift.Z) < 1e-9, $"{drift}");
+        Expect("W12 no zones, no weather: the calm toward −Z as ever", Layer().AirAt(null) == (Vector3.Forward, SmallMotion.CalmWind, 0), "");
+        return $"zones: map 260 × 260, {fills} fills over a 10 s ramp";
     }
 }

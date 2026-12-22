@@ -77,9 +77,9 @@ public partial class Main : Node3D
     private void TakeAtmosphere(JsonElement map)
     {
         TakeLightBudget(map);
+        if (_stage is not null) TakeZones(map);
         TakeWeather(map);
         if (_stage is null) return;
-        TakeZones(map);
         var spec = AnimaNative.Sky.AtmosphereSpec.Of(map);
         if (spec?.Key == _stage.Atmosphere?.Key) return;
         _stage.Atmosphere = spec;
@@ -125,26 +125,33 @@ public partial class Main : Node3D
     /// <summary>The sky that was last handed on together with <see cref="_night"/>.</summary>
     private AnimaNative.Sky.GodotSrgb _shownSky;
 
-    /// <summary>Paket 4 (§ A17b <c>atmosphere.weather</c>): the weather layer — made only once a world sends weather (or a
-    /// bench forces it), so a world without weather never has one and draws exactly what it drew before.</summary>
+    /// <summary>Paket 4 (§ A17b <c>atmosphere.weather</c>): the weather layer — made only once a world or one of its
+    /// zones (§ A17d) sends weather (or a bench forces it), so a world without weather never has one and draws exactly what it drew before.</summary>
     private WeatherLayer? _weather;
 
     private void TakeWeather(JsonElement map)
     {
         var spec = AnimaNative.Sky.WeatherSpec.Of(map);
-        if (spec is null && _weather is null) return;
+        int raining = 0;
+        foreach (var zone in _zones?.Zones ?? System.Array.Empty<AnimaNative.Sky.AtmosphereZone>())
+            if (zone.Weather is not null) raining++;
+        if (spec is null && raining == 0 && _weather is null) return;
         var layer = EnsureWeather();
         string before = layer.Spec?.Key ?? "";
-        layer.Take(spec);
+        layer.Take(spec, _zones);
+        if (raining != _weatherZones) Log($"weather: {_weatherZones = raining} zones with weather of their own");
         if ((spec?.Key ?? "") != before)
             Log(spec is null ? "weather: none (dry)" : $"weather: {spec.Mode}, now rain {spec.NowRain:0.##} wetness {spec.NowWetness:0.##}, "
                 + $"wind {spec.Wind:0.##} toward {spec.WindDeg:0}° — 10 s ramp");
     }
 
+    private int _weatherZones;
+
     internal WeatherLayer EnsureWeather()
     {
         if (_weather is not null && IsInstanceValid(_weather)) return _weather;
         _weather = new WeatherLayer { Name = "Weather", Level = AnimaNative.Sky.RainLevel.Of(_graphicsPrefs.RainLevel) };
+        _weather.Instant = _options is { } o && (o.Bench || o.Shot is not null);
         _weather.Sound.Allowed = () => _audio?.Prefs.AmbientOn ?? true;
         AddChild(_weather);
         return _weather;
@@ -236,10 +243,6 @@ public partial class Main : Node3D
         // location under the look point, else the building the camera itself stands in.
         var eyeAt = GetViewport().GetCamera3D()?.GlobalPosition ?? focus;
         string? insideLoc = _builder.InteriorAt(_openView.OpenId, focus) ? _openView.OpenId : _builder.BuildingAt(eyeAt);
-        // Paket 6: the air the lanterns and the steam move in.
-        var air = _weather is not null && IsInstanceValid(_weather) ? _weather : null;
-        double windTo = (air?.Spec?.WindDeg ?? 0) * System.Math.PI / 180;
-        SmallMotion.Air = (new Vector3((float)System.Math.Sin(windTo), 0, -(float)System.Math.Cos(windTo)), air?.Spec?.Wind ?? SmallMotion.CalmWind, air?.Rain ?? 0);
         if (_builder.Viaducts is { } rails)
         {
             rails.Indoor = insideLoc is not null;
@@ -252,6 +255,8 @@ public partial class Main : Node3D
         }
         double scenery = SceneryTime(delta);
         TickZones(delta, focus);
+        // Paket 6: the air the lanterns and the steam move in, with zones the one of the place.
+        SmallMotion.Air = _weather is not null && IsInstanceValid(_weather) ? _weather.AirAt(_zoneShares) : (Vector3.Forward, SmallMotion.CalmWind, 0);
         _builder.TickProps(delta, _camera, focus, _night, AvatarFigure()?.GlobalPosition, room,
             _hud?.HudOwned("groundRoomId")?.GetValue<string>() ?? "", insideLoc, scenery, Embodied);
         var target = Ambience.Target(_builder.AmbienceAt(_openView.OpenId, focus));
@@ -275,7 +280,7 @@ public partial class Main : Node3D
         if (_weather is not null && IsInstanceValid(_weather))
         {
             var eye = GetViewport().GetCamera3D()?.GlobalPosition ?? focus;
-            _weather.Tick(delta, new WeatherFrame(eye, focus, _builder.InteriorAt(_openView.OpenId, focus), _builder, _stage?.Env));
+            _weather.Tick(delta, new WeatherFrame(eye, focus, _builder.InteriorAt(_openView.OpenId, focus), _builder, _stage?.Env, _zoneShares));
         }
     }
 }

@@ -63,6 +63,14 @@ wx_splash={
 "type": "float",
 "value": 0.0
 }
+wx_zone={
+"type": "sampler2D",
+"value": ""
+}
+wx_zone_geom={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 wx_dry={
 "type": "sampler2D",
 "value": ""

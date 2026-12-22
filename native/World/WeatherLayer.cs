@@ -1,14 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using AnimaNative.Scene;
 using AnimaNative.Sky;
 using Godot;
+using ShareSet = System.Collections.Generic.IReadOnlyList<(string Id, double Share, AnimaNative.Sky.AtmosphereZone? Zone)>;
 
 namespace AnimaNative.World;
 
-/// <summary>What one frame of the weather reads from the scene.</summary>
-public readonly record struct WeatherFrame(Vector3 Camera, Vector3 Focus, bool Interior, WorldBuilder? Builder, Godot.Environment? Env);
+/// <summary>What one frame of the weather reads from the scene. <paramref name="Shares"/> = the atmosphere zones' shares shown
+/// at the focus (<see cref="StageZones.Shares"/>), null while no zones are drawn: the world's weather everywhere.</summary>
+public readonly record struct WeatherFrame(Vector3 Camera, Vector3 Focus, bool Interior, WorldBuilder? Builder, Godot.Environment? Env,
+                                           ShareSet? Shares = null);
 
 /// <summary>
 /// Paket 4 (§ A17b <c>atmosphere.weather</c>): the rain and the wet streets on the live scene, all of it from the eased
@@ -24,6 +28,11 @@ public readonly record struct WeatherFrame(Vector3 Camera, Vector3 Focus, bool I
 ///     (<see cref="WeatherMath.Streak"/>), and SSR on "full" (D7);
 ///   - the sound (<see cref="RainSound"/>, D8).
 ///
+/// With atmosphere zones (§ A17d) the weather belongs to a place (<see cref="ZoneWeather"/>): the drops, the sound, SSR and the
+/// meshes follow the shares at the focus, a lamp's streak its own point, and the ground reads a map (<see cref="WetMap"/>,
+/// globals <c>wx_zone</c> / <c>wx_zone_geom</c>) with <c>wx_wet</c> / <c>wx_rain</c> as the world's values around it. Without zones
+/// there is no map and no texture for one.
+///
 /// With no weather (<see cref="Spec"/> null) and nothing forced, every uniform stays 0, the meshes untouched, nothing drawn:
 /// the frame is the one without Paket 4 (the <c>dry</c> shot set proves it bit for bit).
 /// </summary>
@@ -36,7 +45,9 @@ public sealed partial class WeatherLayer : Node3D
     public bool Dry { get; set; }
     /// <summary><c>--bench-rain</c>: rain 1 and wetness 1 whatever the world says.</summary>
     public bool BenchForce { get; set; }
-    /// <summary>The values drawn now (eased, switches applied).</summary>
+    /// <summary>Shots and bench: with zones no ramp and the map at once, whatever the frame costs.</summary>
+    public bool Instant { get; set; }
+    /// <summary>The values drawn now (eased, switches applied), with zones those at the focus.</summary>
     public double Rain { get; private set; }
     public double Wetness { get; private set; }
     public bool Indoor { get; private set; }
@@ -51,7 +62,27 @@ public sealed partial class WeatherLayer : Node3D
     /// <summary>The three global uniforms as set last (the check reads them here; the RenderingServer getter is editor-only).</summary>
     public (float Wet, float Rain, float Splash) Uniforms { get; private set; }
 
-    private readonly WeatherRamp _rain = new(), _wet = new();
+    /// <summary>The map the ground reads now, null = none (<c>wx_zone_geom</c> 0).</summary>
+    public WetMap? Map => MapGeom.Z > 0 ? _map : null;
+    /// <summary><c>wx_zone_geom</c> as set last: origin x, z and width, depth in metres.</summary>
+    public Vector4 MapGeom { get; private set; }
+    public ImageTexture? MapTexture => _mapTex;
+    /// <summary>How often the map was filled and uploaded.</summary>
+    public int MapFills { get; private set; }
+
+    /// <summary>The map is filled again once a source moved this far, at most every <see cref="MapFillS"/>.</summary>
+    public const double MapStep = 1 / 128.0, MapFillS = 0.1;
+    /// <summary>With zones: no lamp streak on ground less wet than this.</summary>
+    public const double StreakMinWet = 0.01;
+
+    private readonly ZoneWeather _weather = new();
+    private AtmosphereZones? _zones;
+    private WetMap? _map;
+    private Task<WetMap?>? _mapJob;
+    private ImageTexture? _mapTex;
+    /// <summary>The map's texture is older than what it has to show, whatever the ramps say.</summary>
+    private bool _mapDue, _mapRain = true;
+    private double _mapAgo = double.PositiveInfinity;
     private double _clock;
     private double _scanAgo = double.PositiveInfinity;
     private readonly GpuParticles3D _drops;
@@ -106,34 +137,58 @@ public sealed partial class WeatherLayer : Node3D
         AddChild(_sound);
     }
 
-    /// <summary>The block of the latest poll: a new target starts the 10 s ramp; an unchanged block changes nothing.</summary>
-    public void Take(WeatherSpec? spec)
+    /// <summary>The block and the zones of the latest poll: a new target starts that source's 10 s ramp; unchanged ones (the
+    /// zones by reference, <see cref="StageZones.Take"/>) change nothing.</summary>
+    public void Take(WeatherSpec? spec, AtmosphereZones? zones = null)
     {
-        if (spec?.Key == Spec?.Key && (spec is null) == (Spec is null)) { Spec = spec; return; }
+        bool same = spec?.Key == Spec?.Key && (spec is null) == (Spec is null) && ReferenceEquals(zones, _zones);
         Spec = spec;
-        _rain.Retarget(_clock, spec?.NowRain ?? 0);
-        _wet.Retarget(_clock, spec?.NowWetness ?? 0);
+        if (same) return;
+        _zones = zones;
+        _weather.Take(spec, zones, _clock);
+        if (Instant && zones is not null) _weather.Snap();
+        BuildMap();
     }
 
     /// <summary>Skip the ramp: the targets at once (shots, bench, checks).</summary>
     public void Snap()
     {
-        _rain.Snap(_rain.Target);
-        _wet.Snap(_wet.Target);
+        _weather.Snap();
+        _mapDue = true;
     }
 
     /// <summary>The checks' and the ramp's clock (seconds since the layer started).</summary>
     public double Clock => _clock;
 
+    /// <summary>Rain and wetness at the shares shown (null = the world's), the switches applied.</summary>
+    private (double Rain, double Wetness) ValuesAt(ShareSet? shares)
+        => Dry ? (0, 0) : BenchForce ? (1, 1) : shares is null ? _weather.World(_clock) : _weather.At(shares, _clock);
+
+    /// <summary>The air at the shares shown for <see cref="SmallMotion.Air"/>: where the wind blows to, its strength, the rain.</summary>
+    public (Vector3 To, double Wind, double Rain) AirAt(ShareSet? shares)
+    {
+        double rain = ValuesAt(shares).Rain;
+        if (shares is null)
+        {
+            double to = (Spec?.WindDeg ?? 0) * Math.PI / 180;
+            return (new Vector3((float)Math.Sin(to), 0, -(float)Math.Cos(to)), Spec?.Wind ?? SmallMotion.CalmWind, rain);
+        }
+        var (x, z) = _weather.WindAt(shares, SmallMotion.CalmWind);
+        double wind = Math.Sqrt(x * x + z * z);
+        return (wind > 1e-6 ? new Vector3((float)(x / wind), 0, (float)(z / wind)) : Vector3.Forward, wind, rain);
+    }
+
     public void Tick(double delta, WeatherFrame f)
     {
         _clock += Math.Max(0, delta);
-        double rain = BenchForce ? 1 : _rain.At(_clock), wet = BenchForce ? 1 : _wet.At(_clock);
-        if (Dry) rain = wet = 0;
+        _weather.Forget(f.Shares ?? Array.Empty<(string, double, AtmosphereZone?)>());
+        var (rain, wet) = ValuesAt(f.Shares);
         Rain = rain;
         Wetness = wet;
         Indoor = f.Interior;
-        bool active = rain > 0 || wet > 0;
+        // The weather belongs to a place: elsewhere it may rain although the focus is dry.
+        bool zoned = f.Shares is not null && !Dry && !BenchForce;
+        bool active = zoned ? _weather.Any(_clock) : rain > 0 || wet > 0;
         // The dry mask: only while there is weather (a dry world keeps wx_dry_geom at its default).
         _scanAgo += delta;
         if (active && f.Builder is { } b && (_scanAgo > 1.5 || Mask is null || !Mask.Serves(f.Focus.X, f.Focus.Z)))
@@ -146,15 +201,76 @@ public sealed partial class WeatherLayer : Node3D
         // Indoors the street is not seen wet from inside (the hulls stand round the camera): the wet look goes too.
         double shownWet = Indoor ? 0 : wet;
         double shownRain = Indoor || NoRain ? 0 : rain;
-        Uniforms = ((float)shownWet, (float)shownRain, Level.Splashes && shownRain > 0 ? 1f : 0f);
+        // The ground: the values outside the map are the world's.
+        var (groundRain, groundWet, splash) = (shownRain, shownWet, shownRain > 0);
+        if (zoned)
+        {
+            var world = _weather.World(_clock);
+            (groundRain, groundWet) = (Indoor || NoRain ? 0 : world.Rain, Indoor ? 0 : world.Wetness);
+            splash = !Indoor && !NoRain && _weather.AnyRain(_clock);
+        }
+        Uniforms = ((float)groundWet, (float)groundRain, Level.Splashes && splash ? 1f : 0f);
         RenderingServer.GlobalShaderParameterSet("wx_wet", Uniforms.Wet);
         RenderingServer.GlobalShaderParameterSet("wx_rain", Uniforms.Rain);
         RenderingServer.GlobalShaderParameterSet("wx_splash", Uniforms.Splash);
+        TickMap(zoned && !Indoor, delta);
         ApplyMeshes(shownWet);
         TickDrops(f, shownRain);
-        TickStreaks(f, shownWet);
+        TickStreaks(f, shownWet, zoned && !Indoor);
         TickSsr(f, shownWet);
         _sound.Set(NoRain ? 0 : rain, Indoor || Sheltered, delta);
+    }
+
+    // ---- the map of the zones' weather ----
+    /// <summary>The shares of the map's texels for the zones of this payload: on a worker, the old map stays until they are
+    /// there; at once for a shot. No zone apart from the world = no map.</summary>
+    private void BuildMap()
+    {
+        _mapJob = null;
+        var which = _weather.Apart(_clock);
+        if (_zones is not { } zones || which.Count == 0) _map = null;
+        else if (Instant) _map = WetMap.Of(zones, which);
+        else _mapJob = Task.Run(() => WetMap.Of(zones, which));
+        _mapDue = true;
+    }
+
+    private void TickMap(bool on, double delta)
+    {
+        _mapAgo += delta;
+        if (_mapJob is { IsCompleted: true } job)
+        {
+            _mapJob = null;
+            _map = job.IsCompletedSuccessfully ? job.Result : null;
+            _mapDue = true;
+            if (job.Exception is { } e) GD.PushWarning("[native] weather map failed, the zones' ground keeps the world's weather: " + e.GetBaseException().Message);
+        }
+        if (!on || _map is not { } map || !_weather.AnyApart(_clock))
+        {
+            SetMapGeom(Vector4.Zero);
+            return;
+        }
+        if (!_mapDue && _mapRain == NoRain) _mapDue = true;
+        if (!_mapDue && _mapAgo >= MapFillS)
+        {
+            double moved = map.Moved(_weather, _clock);
+            _mapDue = moved >= MapStep || (moved > 0 && !_weather.Ramping(_clock));
+        }
+        if (_mapDue)
+        {
+            (_mapDue, _mapRain, _mapAgo) = (false, !NoRain, 0);
+            MapFills++;
+            var image = Image.CreateFromData(map.Cols, map.Rows, false, Image.Format.Rg8, map.Fill(_weather, _clock, _mapRain));
+            if (_mapTex is not null && _mapTex.GetWidth() == map.Cols && _mapTex.GetHeight() == map.Rows) _mapTex.Update(image);
+            else RenderingServer.GlobalShaderParameterSet("wx_zone", _mapTex = ImageTexture.CreateFromImage(image));
+        }
+        SetMapGeom(new Vector4((float)map.OriginX, (float)map.OriginZ, (float)map.WidthM, (float)map.DepthM));
+    }
+
+    private void SetMapGeom(Vector4 geom)
+    {
+        if (geom == MapGeom) return;
+        MapGeom = geom;
+        RenderingServer.GlobalShaderParameterSet("wx_zone_geom", geom);
     }
 
     // ---- the dry mask ----
@@ -377,6 +493,13 @@ public sealed partial class WeatherLayer : Node3D
         return len <= (float)WeatherMath.VolumeHalfM ? focus : camera + d / len * (float)WeatherMath.VolumeHalfM;
     }
 
+    /// <summary>The drops' drift in m/s at the shares shown; a source without weather brings none.</summary>
+    internal (double X, double Z) DriftAt(ShareSet shares)
+    {
+        var (x, z) = _weather.WindAt(shares);
+        return (x * WeatherMath.MaxDriftMs, z * WeatherMath.MaxDriftMs);
+    }
+
     private void TickDrops(WeatherFrame f, double rain)
     {
         int n = WeatherMath.Drops(rain, Level);
@@ -386,7 +509,7 @@ public sealed partial class WeatherLayer : Node3D
         if (!on) return;
         _drops.AmountRatio = (float)n / WeatherMath.MaxDrops;
         var c = DropCentre(f.Camera, f.Focus);
-        var (dx, dz) = Spec?.Drift() ?? (0, 0);
+        var (dx, dz) = f.Shares is null ? Spec?.Drift() ?? (0, 0) : DriftAt(f.Shares);
         _process.SetShaderParameter("wx_centre", c);
         _process.SetShaderParameter("wx_drift", new Vector2((float)dx, (float)dz));
         _dropMat.SetShaderParameter("wx_drift", new Vector2((float)dx, (float)dz));
@@ -395,11 +518,22 @@ public sealed partial class WeatherLayer : Node3D
     }
 
     // ---- the reflections ----
-    private void TickStreaks(WeatherFrame f, double wet)
+    /// <summary>A lamp's streak: as wet as the ground at its mirror point when the weather is <paramref name="zoned"/> (none under
+    /// <see cref="StreakMinWet"/>), else as <paramref name="wet"/>.</summary>
+    internal StreakShape? StreakOf(Vector3 lamp, double groundY, Vector3 cam, double energy, double wet, bool zoned)
+    {
+        if (!zoned) return WeatherMath.Streak(lamp.X, lamp.Y, lamp.Z, groundY, cam.X, cam.Y, cam.Z, energy, wet);
+        // Where the streak lies does not depend on the wetness, its brightness is proportional to it.
+        if (WeatherMath.Streak(lamp.X, lamp.Y, lamp.Z, groundY, cam.X, cam.Y, cam.Z, energy, 1) is not { } full) return null;
+        double here = _weather.AtPoint(full.X, full.Z, _clock).Wetness;
+        return here < StreakMinWet ? null : full with { Gain = full.Gain * here };
+    }
+
+    private void TickStreaks(WeatherFrame f, double wet, bool zoned)
     {
         var mm = _streaks.Multimesh;
         int n = 0;
-        if (wet > 0 && Level.Streaks && f.Builder?.PropLights is { } pool && GodotObject.IsInstanceValid(pool) && pool.Visible && f.Builder.Height is { } height)
+        if ((zoned ? _weather.Any(_clock) : wet > 0) && Level.Streaks && f.Builder?.PropLights is { } pool && GodotObject.IsInstanceValid(pool) && pool.Visible && f.Builder.Height is { } height)
         {
             var cam = f.Camera;
             foreach (var lamp in pool.Lamps.Cast<Light3D>().Concat(pool.Spots))
@@ -409,7 +543,7 @@ public sealed partial class WeatherLayer : Node3D
                 var p = lamp.GlobalPosition;
                 double gy = height.GroundAt(p.X, p.Z);
                 if (p.Y - gy > 14) continue;
-                if (WeatherMath.Streak(p.X, p.Y, p.Z, gy, cam.X, cam.Y, cam.Z, lamp.LightEnergy, wet) is not { } shape) continue;
+                if (StreakOf(p, gy, cam, lamp.LightEnergy, wet, zoned) is not { } shape) continue;
                 // The reflection lies on the ground at the mirror point: none where that ground is dry (a roof, a shelter).
                 if (Mask is { } m && m.DryAt(shape.X, shape.Z)) continue;
                 mm.SetInstanceTransform(n, StreakTransform(shape, height.GroundAt(shape.X, shape.Z)));
@@ -455,6 +589,7 @@ public sealed partial class WeatherLayer : Node3D
         RenderingServer.GlobalShaderParameterSet("wx_rain", 0f);
         RenderingServer.GlobalShaderParameterSet("wx_splash", 0f);
         RenderingServer.GlobalShaderParameterSet("wx_dry_geom", new Vector4(0, 0, 1, 0));
+        SetMapGeom(Vector4.Zero);
     }
 
     // ---- the shaders ----

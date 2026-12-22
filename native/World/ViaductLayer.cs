@@ -524,7 +524,7 @@ public sealed partial class ViaductLayer : Node3D
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
-global uniform float wx_wet;
+""" + Ground.GroundShader.WeatherHere + """
 uniform int va_style = 0;
 uniform vec3 va_eye = vec3(0.0);
 uniform vec3 va_look = vec3(0.0);
@@ -584,7 +584,7 @@ void fragment() {
 		tint *= mix(0.55, 1.0, kind == 3 ? 1.0 : gap);
 	}
 	float open_sky = clamp(va_face.y, 0.0, 1.0);
-	float wet = wx_wet * mix(0.35, 1.0, open_sky);
+	float wet = wx_here(va_world.xz).x * mix(0.35, 1.0, open_sky);
 	ALBEDO = tint * mix(1.0, 0.6, wet);
 	ROUGHNESS = mix(rough, 0.25, wet);
 	METALLIC = metal;
@@ -607,7 +607,7 @@ void fragment() {
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
-global uniform float wx_wet;
+""" + Ground.GroundShader.WeatherHere + """
 uniform vec4 car_from = vec4(0.0);
 uniform vec4 car_to = vec4(0.0);
 uniform vec4 car_color : source_color = vec4(0.5, 0.5, 0.5, 1.0);
@@ -670,7 +670,7 @@ void fragment() {
 		tint = vec3(0.05);
 		rough = 0.8;
 	}
-	float wet = wx_wet * 0.7;
+	float wet = wx_here(car_world.xz).x * 0.7;
 	ALBEDO = tint * mix(1.0, 0.75, wet);
 	ROUGHNESS = mix(rough, 0.18, wet);
 	METALLIC = metal;
