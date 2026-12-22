@@ -30,6 +30,26 @@ from app.imagegen.base import (
 )
 
 
+#: Gates against a derailed fit. A live figure with a broken left wrist and a dented thigh had fit->target p95
+#: 5.9 mm, 83 self-intersecting hand triangles and forearms of 0.187 / 0.206 m (ratio 0.91); sound fits of the
+#: same and of other characters have p95 below 3.3 mm, no crossing and side ratios within 1 %.
+FIT_TO_TGT_P95_MAX_MM = 6.0
+SELF_INTERSECTION_MAX_TRIS = 10
+LIMB_SIDE_RATIO_MAX = 1.05
+_LIMBS = (("upper arm", "Arm", "ForeArm"), ("forearm", "ForeArm", "Hand"),
+          ("thigh", "UpLeg", "Leg"), ("shin", "Leg", "Foot"))
+
+
+def limb_side_ratios(fit_res: Any) -> Dict[str, float]:
+    """Left / right length of each limb segment of the fitted rest skeleton."""
+    index = {str(name).rsplit(":", 1)[-1]: j for j, name in enumerate(fit_res.bone_names)}
+
+    def length(side: str, a: str, b: str) -> float:
+        return math.dist(fit_res.joints[index[side + a]], fit_res.joints[index[side + b]])
+
+    return {limb: length("Left", a, b) / max(length("Right", a, b), 1e-9) for limb, a, b in _LIMBS}
+
+
 class LocalTemplateFitBackend(ImageBackend):
     REQUIRES_URL = False
     MEDIA_TYPE = "mesh"
@@ -185,7 +205,7 @@ class LocalTemplateFitBackend(ImageBackend):
 
         fit_to_tgt_p95 = float(metrics.get("fit_to_tgt_p95_mm", float("inf")))
         tgt_to_fit_p95 = float(metrics.get("tgt_to_fit_p95_mm", float("inf")))
-        fit_to_tgt_limit = max(25.0, 20.0 * h)
+        fit_to_tgt_limit = FIT_TO_TGT_P95_MAX_MM
         tgt_to_fit_limit = max(50.0, 40.0 * h)
         if not math.isfinite(fit_to_tgt_p95) or fit_to_tgt_p95 > fit_to_tgt_limit:
             raise BackendNotApplicableError(
@@ -226,10 +246,25 @@ class LocalTemplateFitBackend(ImageBackend):
                 f"template fit rest-pose triangle flips too high ({flips_pct:.2f}% > 1.00%)",
             )
 
+        crossings = metrics.get("self_intersections") or {}
+        for key, part in (("si_tris_hands_rest", "hands"), ("si_tris_head_rest", "head")):
+            count = int(crossings.get(key) or 0)
+            if count > SELF_INTERSECTION_MAX_TRIS:
+                raise BackendNotApplicableError(
+                    self, f"template fit derailed: {count} self-intersecting triangles in the {part} "
+                          f"(limit {SELF_INTERSECTION_MAX_TRIS})")
+
+        for limb, ratio in limb_side_ratios(fit_res).items():
+            if not (1.0 / LIMB_SIDE_RATIO_MAX <= ratio <= LIMB_SIDE_RATIO_MAX):
+                raise BackendNotApplicableError(
+                    self, f"template fit derailed: left/right {limb} length ratio {ratio:.3f} "
+                          f"(limit {LIMB_SIDE_RATIO_MAX:.2f})")
+
     def _generate(self, prompt, negative_prompt, params):
         from app.blender import runner
         from app.core import body_templates as bt
-        from app.core.template_fit.api import fit_body, save_fit_artifact
+        from app.core import refit_pool
+        from app.core.template_fit.api import fit_body_pooled, save_fit_artifact
         from app.core.template_fit.bake import TemplateBakeError, bake_body
 
         t0 = time.perf_counter()
@@ -262,7 +297,9 @@ class LocalTemplateFitBackend(ImageBackend):
         with tempfile.TemporaryDirectory(prefix="av-tpl-fit-") as tmp:
             tmp_dir = Path(tmp)
             try:
-                fit_res = fit_body(source_path, height_m=height_m, template_id=template_id)
+                fit_res = fit_body_pooled(source_path, height_m=height_m, template_id=template_id)
+            except refit_pool.RefitInterrupted as exc:
+                raise BackendBusyError(f"template fit interrupted: {exc}") from exc
             except ValueError as exc:
                 raise BackendNotApplicableError(self, f"target mesh rejected: {exc}") from exc
 
@@ -312,6 +349,8 @@ class LocalTemplateFitBackend(ImageBackend):
                 "timing_s": timing_s,
                 "self_intersections": dict(fit_res.metrics.get("self_intersections") or {}),
                 "flips_rest_tpose_pct": fit_res.metrics.get("flips_rest_tpose_pct"),
+                "limb_side_ratio": {k: round(v, 4) for k, v in limb_side_ratios(fit_res).items()},
+                "compute": dict(fit_res.metrics.get("compute") or {}),
                 "finger_axis_dev_deg": dict(fit_res.metrics.get("finger_axis_dev_deg") or {}),
             }
             self.last_result_files = [

@@ -91,6 +91,42 @@ def fit_body(
     )
 
 
+def compute_environment() -> Dict[str, Any]:
+    """What the fit ran on, for the sidecar: a stray result can only be reproduced with the same thread setup."""
+    import numba
+
+    from app.core import fit_kernels, refit_pool
+    return {
+        "in_worker": bool(refit_pool._IN_WORKER),
+        "fit_threads": int(fit_kernels.threads()),
+        "openblas_threads": os.environ.get("OPENBLAS_NUM_THREADS", ""),
+        "numba": numba.__version__,
+        "numpy": np.__version__,
+    }
+
+
+def _fit_job(unrigged_glb: str, height_m: float, template_id: str, instance_templates: str) -> FitResult:
+    """``fit_body`` as a refit-pool job. A pool worker has no instance, so the parent names its template directory."""
+    from app.core import refit_pool
+    if refit_pool._IN_WORKER and instance_templates:
+        os.environ["BODY_TEMPLATES_DIR"] = instance_templates
+    result = fit_body(Path(unrigged_glb), height_m, template_id)
+    result.metrics["compute"] = compute_environment()
+    return result
+
+
+def fit_body_pooled(unrigged_glb: Path, height_m: float, template_id: str = "hm08_anny_frozen") -> FitResult:
+    """``fit_body`` in a refit-pool worker process, never on the server's own threads.
+
+    The worker also makes the result reproducible: the fit's bits depend on the BLAS thread count (up to 2.8 mm on
+    the same source), and a worker runs BLAS on one thread; the numba kernels give the same bits for any count."""
+    from app.core import refit_pool
+    from app.core.paths import get_body_templates_dirs
+    dirs = get_body_templates_dirs()
+    return refit_pool.run(_fit_job, str(unrigged_glb), float(height_m), template_id,
+                          str(dirs[1]) if len(dirs) > 1 else "")
+
+
 def save_fit_artifact(result: FitResult, path: Union[str, Path]) -> Path:
     """Atomically write ``result`` as a compressed, pickle-free ``.npz`` fit artifact."""
     dst = Path(path)

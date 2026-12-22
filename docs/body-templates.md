@@ -139,7 +139,8 @@ fit_npz = save_fit_artifact(result, Path("character_fit.npz"))
 bake_info = bake_body(Path("character_unrigged.glb"), fit_npz, Path("character_rigged.glb"))
 ```
 
-- **Thread budget:** All Numba kernels, KD-tree queries (`fit_kernels.kdtree`, `fit_kernels.band_distance`), and Cycles bake threads follow `fit_kernels.threads()` (`refit_pool.fit_threads_for`).
+- **Process and thread budget:** The backend runs the fit through `api.fit_body_pooled`, a refit-pool worker process (`refit_pool.run`), never on the server's own threads. Numba kernels and KD-tree queries follow the worker's live budget (`refit_pool.fit_threads_for`) and give the same bits for any thread count. The BLAS thread count does change the result (up to 2.8 mm on the same source); a worker runs BLAS on one thread, so the fit is reproducible there. The sidecar records the setup in `rig_metrics.compute`.
+- **Derailed-fit gates:** fit-to-target p95 at most 6 mm, at most 10 self-intersecting triangles in the hands and in the head, left/right limb segments within 5 %. A refused fit raises `BackendNotApplicableError` and the routing chain moves on.
 - **Hard export validation (`TemplateBakeError`):** `bake_body` validates every exported GLB with `app.core.model_validate.validate_glb` (`ok=True`, `rig="mixamo"`, `joint_count=52`, embedded textures) and `app.core.model_validate.rig_frames_preserved(tol_deg=0.05)` against the canonical template rest frames. Any failure raises `TemplateBakeError` instead of leaving an invalid or unverified GLB.
 
 ### Local rigger backend (`local_template_fit`)

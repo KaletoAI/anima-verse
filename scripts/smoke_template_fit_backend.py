@@ -23,6 +23,11 @@ Verifies:
      52 joints) and ``rig_frames_preserved``, and populates model sidecar meta
      with ``template_id``, ``template_version``, ``topology_id``, p95 deviation,
      volumes, and runtime timing.
+  5. Derailed-fit gates, on hand-made results. A body with every limb segment 0.200 m on both sides, no
+     crossing and p95 3.0 mm passes. The live defect passes no gate it should fail: a left forearm of
+     0.182 m against 0.200 m is a ratio of 0.91 < 1/1.05 = 0.952; 83 crossing hand triangles are above 10;
+     p95 6.1 mm is above 6.0 mm. A 4 % side difference (0.208 / 0.200 = 1.04 < 1.05) still passes.
+     The fit runs through ``refit_pool.run``, never directly on the caller's thread.
 """
 
 from __future__ import annotations
@@ -634,8 +639,52 @@ def check_height_and_synthetic_run() -> None:
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
+def check_derailed_gates() -> None:
+    print("\n(5) Derailed-fit gates and the pool path")
+    from types import SimpleNamespace
+
+    from app.core.template_fit import api as fit_api
+    names = [f"mixamorig:{side}{bone}" for side in ("Left", "Right")
+             for bone in ("Arm", "ForeArm", "Hand", "UpLeg", "Leg", "Foot")]
+
+    def result(left_forearm: float = 0.2, **over) -> SimpleNamespace:
+        joints = []
+        for sign, forearm in ((1.0, left_forearm), (-1.0, 0.2)):
+            joints += [[sign * 0.2, 0, 1.4], [sign * 0.4, 0, 1.4], [sign * (0.4 + forearm), 0, 1.4],
+                       [sign * 0.1, 0, 0.5], [sign * 0.1, 0, 0.3], [sign * 0.1, 0, 0.1]]
+        metrics = {"fit_to_tgt_p95_mm": 3.0, "tgt_to_fit_p95_mm": 1.0, "flips_rest_tpose_pct": 0.0,
+                   "volumes_liters": {"target_l": 60.0, "fit_posed_l": 60.0, "fit_rest_l": 60.0,
+                                      "ratio_posed_over_target": 1.0},
+                   "self_intersections": {"si_tris_hands_rest": 0, "si_tris_head_rest": 0}}
+        metrics.update(over)
+        return SimpleNamespace(height_m=1.7, bone_names=names, joints=np.array(joints, float), metrics=metrics)
+
+    backend = LocalTemplateFitBackend("local_template_fit", "", 0, "SMOKE_TPL_GATE_")
+
+    def refusal(res) -> str:
+        try:
+            backend._check_fit_quality(res)
+        except BackendNotApplicableError as exc:
+            return str(exc)
+        return ""
+
+    check("a symmetric clean fit passes", refusal(result()) == "", refusal(result()))
+    check("a 4 % side difference passes", refusal(result(left_forearm=0.208)) == "")
+    check("forearm ratio 0.91 is refused", "forearm" in refusal(result(left_forearm=0.182)))
+    check("83 crossing hand triangles are refused",
+          "hands" in refusal(result(self_intersections={"si_tris_hands_rest": 83, "si_tris_head_rest": 0})))
+    check("fit->target p95 6.1 mm is refused", "fit_to_tgt_p95" in refusal(result(fit_to_tgt_p95_mm=6.1)))
+
+    calls: List[Any] = []
+    with patch.object(refit_pool, "run", side_effect=lambda fn, *a, **k: calls.append((fn, a)) or "fit"):
+        out = fit_api.fit_body_pooled(Path("body.glb"), 1.7)
+    check("fit_body_pooled hands the job to refit_pool.run",
+          out == "fit" and calls[0][0] is fit_api._fit_job and calls[0][1][:2] == ("body.glb", 1.7), str(calls))
+
+
 def main() -> int:
     check_registration_and_occasions()
+    check_derailed_gates()
     check_height_and_synthetic_run()
     print()
     if FAILURES:
