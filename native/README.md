@@ -714,8 +714,16 @@ least one; the more different ones it has, the more honest the number. The resul
 **Target:** on the GPU PC, the `--bench=kessel-blocks` run's median frame time at most **3 ms** above the plain `--bench`
 run of the same size and switches, its P95 at most **5 ms** above and its median below **16.7 ms** in total.
 
-**Measurement:** not taken yet — it needs the GPU PC (this container's Godot runs headless on the dummy renderer).
-Enter both results here with the date and the `gpu` key. **If the target is missed**, the first dials are
+**Measurement 2026-12-22** (AppImage 891408bcb, `gpu` "Intel(R) Graphics (ARL)" — a laptop's integrated graphics, not the
+GPU PC; 1920×940, `--msaa=0`, `--offline` on a test corner in night rain with 9 backdrop buildings and 7 lamps):
+
+| run | buildings | frame median / P95 | GPU median | draw calls |
+|---|---|---|---|---|
+| `--bench` | 9 (8 full, 1 low) | 13.3 / 16.0 ms | 12.4 ms | 160 |
+| `--bench=kessel-blocks` | 59 (11 full, 23 low, 25 far) | 13.5 / 16.5 ms | 12.8 ms | 211 |
+
++0.2 ms median, +0.5 ms P95: the target is met on the weaker GPU already. Not covered: a built-up world with scatter,
+figures and many places around the quarter. **If a later run misses the target**, the first dials are
 `WorldPropMath.BuildingFullM` (60 → 40) and the shadow of the low tier (`FacadeParts.CastBody` for the full tier only).
 
 ### Figures on the gate (Task 35)
