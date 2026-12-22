@@ -884,7 +884,7 @@ check('[16] nothing worn', [bare.includes('No hairstyle worn.'), (await renderBa
   false)).includes('<button')], [true, false]);
 check('[16] the sub-tab sits between Extension bones and Collision capsules, renders BaseBodyHair', [
   /\{ id: 'extensions'[^\n]*\n[^\n]*\n\s*\{ id: 'hair', label: t\('Hair'\) \},\s*\{ id: 'collision'/.test(baseTab),
-  /sub === 'hair' \? \(\s*<BaseBodyHair figure=\{figure\} onOpenHairstyles=\{onOpenHairstyles\}/.test(baseTab),
+  /tab === 'hair' \? \(\s*<BaseBodyHair figure=\{figure\} onOpenHairstyles=\{onOpenHairstyles\}/.test(baseTab),
   /Hair \(in the plain body\)|Hair: bald/.test(baseTab)], [true, true, false]);
 check('[16] Figure tab: no hair line, no hair row', /Hair \(in the plain body\)|Hair: bald|hair\.name/.test(
   src('frontend/src/tabs/characters/FieldFigure.tsx')), false);
