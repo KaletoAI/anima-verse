@@ -8571,7 +8571,7 @@
     "Converting…": "Wird umgewandelt…",
     "The run was interrupted": "Der Lauf wurde unterbrochen",
     "Sets the sliders and the skin tone to come near the body from the picture. Takes about a minute on this server, no hub job; nothing is saved.": "Stellt Regler und Hautton so ein, dass sie dem Körper aus dem Bild nahekommen. Dauert etwa eine Minute auf diesem Server, kein Hub-Job; gespeichert wird nichts.",
-    "Sliders set from the picture body — typical difference {mm} mm. Save to keep them.": "Regler aus dem Bild-Körper übernommen – typische Abweichung {mm} mm. Speichern, um sie zu behalten.",
+    "Sliders set to come near the picture body: half of the skin within {mm} mm, single places more than {far} mm off. Save to keep them.": "Regler dem Bild-Körper angenähert: die halbe Haut liegt innerhalb von {mm} mm, einzelne Stellen mehr als {far} mm daneben. Speichern, um sie zu behalten.",
     "Body from sliders (local)": "Körper aus Reglern (lokal)",
     "Body from sliders": "Körper aus Reglern",
     "Body from": "Körper aus",

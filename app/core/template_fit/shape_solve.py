@@ -5,7 +5,8 @@ moved towards that body, vertex by vertex, by damped Gauss-Newton steps on the s
 approximation by nature: the sliders span far fewer shapes than a mesh has.
 
 - **Pose is not shape.** Every limb segment of the target is laid rigidly onto the slider body before the comparison, and
-  a small rigid motion per segment is solved along with the sliders; torso and head count as one segment each.
+  a small rigid motion per segment is solved along with the sliders; the torso bends at the
+  hips, the waist and the chest (a body in a picture rarely stands straight).
 - **Limb lengths would hide in that freedom**, so the distances between the joints (centres of the rings where two bones
   share the skin) are matched on their own.
 - **Gender and age are given**, never solved: they come from the profile, and a flat chest is no reason for another gender.
@@ -26,8 +27,10 @@ from app.core.template_fit import shape_body as sb
 RIDGE, NUISANCE, LENGTHS = 0.001, 0.002, 0.5
 #: At most so many steps, no value further than this in one; done once a step lowers the cost by less than this share.
 STEPS, STEP_MAX, DONE = 12, 0.5, 0.01
+#: How much more the head and the chest count than their area.
+HEAD, CHEST = 2.5, 3.0
 #: Across the surface a vertex may slide along it: only this share of a sideways difference counts.
-SLIDE = 0.35
+SLIDE = 0.5
 FIXED = ("gender", "age")
 
 _LENGTHS: Tuple[Tuple[str, str], ...] = (
@@ -38,9 +41,11 @@ _LENGTHS: Tuple[Tuple[str, str], ...] = (
 
 
 def _segment(bone: str) -> str:
-    if bone.startswith(("Hips", "Spine")) or bone.endswith("Shoulder"):
-        return "torso"
-    return "head" if bone.startswith(("Neck", "Head")) else bone
+    if bone.endswith("Shoulder") or bone == "Spine2":
+        return "chest"
+    if bone in ("Spine", "Spine1"):
+        return "waist"
+    return "head" if bone.startswith("Head") else bone
 
 
 @dataclass
@@ -159,6 +164,17 @@ def _laid_on(target: np.ndarray, onto: np.ndarray, segments: np.ndarray) -> np.n
     return out / np.maximum(np.where(segments > 0.02, segments, 0.0).sum(axis=1), 1e-9)[:, None]
 
 
+def _areas(x: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    size = np.linalg.norm(np.cross(x[tris[:, 1]] - x[tris[:, 0]], x[tris[:, 2]] - x[tris[:, 0]]), axis=1) / 6.0
+    return np.bincount(tris.ravel(), weights=np.repeat(size, 3), minlength=len(x))
+
+
+def _share_below(values: np.ndarray, area: np.ndarray, share: float) -> float:
+    """The value that ``share`` (0..1) of the area stays below."""
+    order = np.argsort(values)
+    return float(values[order][np.searchsorted(np.cumsum(area[order]), share * area.sum())])
+
+
 def _normals(x: np.ndarray, tris: np.ndarray) -> np.ndarray:
     face = np.cross(x[tris[:, 1]] - x[tris[:, 0]], x[tris[:, 2]] - x[tris[:, 0]])
     n = np.stack([np.bincount(tris.ravel(), weights=np.repeat(face[:, k], 3), minlength=len(x)) for k in range(3)], axis=1)
@@ -190,7 +206,12 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
 
     surface = _surface(tpl, preview, height_m, named(start)[0])
     target = np.asarray(target_rest, dtype=np.float64)[surface.match]
-    target = target * (height_m / float(np.ptp(np.asarray(target_rest)[:, 2])))
+    # A picture's body often stands on its toes, the slider body on flat soles, and both are "height_m" tall: compared as
+    # they are, the lift of the heels would have to go into the body (Kira: 3 cm of forehead). So the height from the
+    # ankles up is made equal instead.
+    def ankles(x: np.ndarray) -> float:
+        return float(np.mean([surface.rings[f"{side}Foot"] @ x[:, 2] for side in ("Left", "Right")])) - float(x[:, 2].min())
+    target = target * ((height_m - ankles(surface.rest)) / (float(np.ptp(target[:, 2])) - ankles(target)))
 
     def joints(x: np.ndarray) -> Dict[str, np.ndarray]:
         return {k: ring @ x for k, ring in surface.rings.items()}
@@ -204,6 +225,10 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
     wanted = lengths(target) - (lengths(surface.rest) - lengths(_shape(preview, height_m, *named(start))[0]))
     n_v, n_c = len(target), len(columns)
     root = np.sqrt(n_v)
+    # Every piece of skin counts by its area: two thirds of the vertices sit in the face, the hands and the feet, and
+    # counted one by one they leave the torso next to no say.
+    area = _areas(target, surface.tris)
+    extent = np.sqrt(area / area.mean()) * (1.0 + (CHEST - 1.0) * np.abs(preview.masks["breast"]))
 
     def seen(m: np.ndarray, normal: np.ndarray, weight: np.ndarray) -> np.ndarray:
         m = m.reshape(n_v, 3, -1)
@@ -216,18 +241,7 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
         phenotypes, details = named(v)
         x, ph, raw = _shape(preview, height_m, phenotypes, details)
         normal = _normals(x, surface.tris)
-        weight = np.where(x[:, 2] > 0.87 * height_m, 1.6, 1.0) * np.where(np.abs(x[:, 0]) > 0.3, 0.6, 1.0)
-        right = np.concatenate([seen(_laid_on(target, x, surface.segments) - x, normal, weight).ravel(),
-                                -RIDGE * root * (v - start), (wanted - lengths(x)) * LENGTHS * root])
-        return {"v": v, "x": x, "ph": ph, "raw": raw, "details": details, "normal": normal, "weight": weight,
-                "right": right, "cost": float(right @ right)}
-
-    here = compared(start)
-    steps = 0
-    for steps in range(1, STEPS + 1):
-        x, values = here["x"], here["v"]
-        jac = _jacobian(preview, columns, here["details"], here["ph"], here["raw"], height_m)
-        minus = np.array([side < 0 for _s, side in columns])
+        weight = extent * np.where(x[:, 2] > 0.87 * height_m, HEAD, 1.0) * np.where(np.abs(x[:, 0]) > 0.3, 0.6, 1.0)
         rigid = []
         for w in surface.segments.T:
             if w.sum() < 1.0:
@@ -236,14 +250,29 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
             for axis in np.eye(3):
                 rigid.append((w[:, None] * axis).ravel())
                 rigid.append((8.0 * w[:, None] * np.cross(axis, x - centre)).ravel())
-        rigid = np.array(rigid).T
+        rigid = seen(np.array(rigid).T, normal, weight)
+        gap = seen(_laid_on(target, x, surface.segments) - x, normal, weight).ravel()
+        # What a better pose would still take off is no difference of the shape: without this a good step looks worse
+        # than none and the solve ends early.
+        pose = np.linalg.solve(rigid.T @ rigid + np.eye(rigid.shape[1]) * (NUISANCE * root) ** 2, rigid.T @ gap)
+        right = np.concatenate([gap - rigid @ pose, -RIDGE * root * (v - start), (wanted - lengths(x)) * LENGTHS * root])
+        return {"v": v, "x": x, "ph": ph, "raw": raw, "details": details, "normal": normal, "weight": weight,
+                "rigid": rigid, "right": right, "cost": float(right @ right)}
+
+    here = compared(start)
+    steps = 0
+    for steps in range(1, STEPS + 1):
+        x, values = here["x"], here["v"]
+        jac = _jacobian(preview, columns, here["details"], here["ph"], here["raw"], height_m)
+        minus = np.array([side < 0 for _s, side in columns])
+        rigid = here["rigid"]
         at, moves = joints(x), jac.reshape(n_v, 3, -1)
         ring_moves = {k: np.einsum("v,vij->ij", ring, moves) for k, ring in surface.rings.items()}
         length_jac = np.empty((len(_LENGTHS), n_c))
         for k, (a, b) in enumerate(_LENGTHS):
             length_jac[k] = (at[a] - at[b]) / np.linalg.norm(at[a] - at[b]) @ (ring_moves[a] - ring_moves[b])
         n_r = rigid.shape[1]
-        rows = np.vstack([np.hstack([seen(jac, here["normal"], here["weight"]), seen(rigid, here["normal"], here["weight"])]),
+        rows = np.vstack([np.hstack([seen(jac, here["normal"], here["weight"]), rigid]),
                           np.hstack([np.eye(n_c) * RIDGE * root, np.zeros((n_c, n_r))]),
                           np.hstack([length_jac * LENGTHS * root, np.zeros((len(_LENGTHS), n_r))]),
                           np.hstack([np.zeros((n_r, n_c)), np.eye(n_r) * NUISANCE * root])])
@@ -271,5 +300,5 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
     gap = _laid_on(target, x, surface.segments) - x
     off = 1000.0 * np.abs(np.einsum("ij,ij->i", gap, _normals(x, surface.tris)))
     return {"phenotypes": phenotypes, "details": details, "steps": steps, "seconds": round(time.perf_counter() - t0, 1),
-            "accuracy": {"surface_p50_mm": round(float(np.median(off)), 1), "surface_p95_mm": round(float(np.percentile(off, 95)), 1),
+            "accuracy": {"surface_p50_mm": round(_share_below(off, area, 0.5), 1), "surface_p95_mm": round(_share_below(off, area, 0.95), 1),
                          "lengths_max_mm": round(1000.0 * float(np.abs(lengths(x) - wanted).max()), 1)}}

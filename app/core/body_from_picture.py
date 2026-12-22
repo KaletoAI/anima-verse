@@ -91,7 +91,7 @@ def _work(character_name: str, run_id: str, profile: Dict[str, Any], signature: 
 
 def convert(character_name: str, profile: Dict[str, Any], signature: str, mesh: Path) -> Dict[str, Any]:
     """``{phenotypes, details, skin, accuracy}`` for the mesh. Blocking."""
-    from app.core import refit_pool
+    from app.core import body_from_text, refit_pool
     from app.core.paths import get_body_templates_dirs
     t0 = time.monotonic()
     begin = body_shape.start_values(profile)["phenotypes"]
@@ -101,7 +101,7 @@ def convert(character_name: str, profile: Dict[str, Any], signature: str, mesh: 
     logger.info("Sliders from the picture body of %s: %s in %.0f s (%d steps)", character_name, solved["accuracy"],
                 time.monotonic() - t0, solved["steps"])
     return {"phenotypes": solved["phenotypes"], "details": solved["details"], "accuracy": solved["accuracy"],
-            "skin": {**body_shape.skin(profile), **_skin_of(character_name, signature)}}
+            "skin": {**body_shape.skin(profile), **body_from_text.describe(profile)["skin"], **_skin_of(character_name, signature)}}
 
 
 def _job(mesh: str, height_m: float, gender: float, age: float, template_id: str, instance_templates: str) -> Dict[str, Any]:

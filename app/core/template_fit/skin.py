@@ -80,8 +80,8 @@ def tone_colour(tone: float, warmth: float = 0.5) -> Tuple[float, float, float]:
 
 
 def nearest(picture: Any) -> Dict[str, float]:
-    """``{tone, warmth}`` nearest to the skin in an RGBA picture of a body: the median of its skin-coloured pixels
-    (red over green over blue, neither grey nor garish), {} with fewer than 2 % of them."""
+    """``{tone, warmth}`` nearest to the skin in an RGBA picture of a body: the lit part of its skin-coloured pixels
+    (red over green over blue, neither grey nor garish; the 90 % brightest of them, as the rest lies in shade), {} with fewer than 2 % of them."""
     pixels = np.asarray(picture, dtype=np.float64).reshape(-1, 4)
     pixels = pixels[pixels[:, 3] > 200, :3] / 255.0
     if not len(pixels):
@@ -91,7 +91,8 @@ def nearest(picture: Any) -> Dict[str, float]:
     skin = pixels[(r > g) & (g > b) & (spread > 0.12) & (spread < 0.70)]
     if len(skin) < 0.02 * len(pixels):
         return {}
-    colour = np.median(skin, axis=0)
+    light = skin.sum(axis=1)
+    colour = np.median(skin[(light >= np.percentile(light, 85)) & (light <= np.percentile(light, 95))], axis=0)
     grid = [(t / 50.0, w / 10.0) for t in range(51) for w in range(11)]
     # the hue decides the warmth, so differences between the channels count more than the brightness
     colours = np.array([tone_colour(t, w) for t, w in grid]) - colour

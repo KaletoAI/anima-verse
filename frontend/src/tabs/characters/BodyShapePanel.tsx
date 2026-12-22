@@ -260,8 +260,9 @@ function FromPicture({ character, disabled, onDraft }: {
       sessionStorage.removeItem(path)
       if (run.result) {
         put(values(run.result))
-        say(tr('Sliders set from the picture body — typical difference {mm} mm. Save to keep them.')
-          .replace('{mm}', String(run.result.accuracy.surface_p50_mm)), 'success')
+        say(tr('Sliders set to come near the picture body: half of the skin within {mm} mm, single places more than {far} mm off. Save to keep them.')
+          .replace('{mm}', String(run.result.accuracy.surface_p50_mm))
+          .replace('{far}', String(run.result.accuracy.surface_p95_mm)), 'success')
       } else say(tr('Error') + ': ' + (run.error || tr('The run was interrupted')), 'error')
     }
     timer = window.setTimeout(() => { void poll() }, 1500)

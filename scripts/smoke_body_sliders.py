@@ -50,7 +50,8 @@ Expected, by hand from the spec:
 [13] The way back (``shape_solve``): a slider body of known values is found again within 1.5 mm (median) and 5 mm in the limb
     lengths, gender and age as given, heavier than average like the body (0.52 or more; several sliders make a body
     heavier, so the single value is not expected back). The start body
-    comes back with every slider within 0.1 of its start, and a waist of -0.7 comes back below -0.3. The nearest skin of a flat picture of tone 0.1 / 0.5 / 0.9 is that tone (0.06); a
+    comes back with every slider within 0.1 of its start, and a waist of -0.7 comes back below -0.3. On its
+    toes (3 cm more under the ankles, same total height) it keeps its head: no head or forehead slider beyond 0.15. The nearest skin of a flat picture of tone 0.1 / 0.5 / 0.9 is that tone (0.06); a
     blue picture has none.
 [9] Routes: PUT shape 200 (the skin alone keeps the sliders) / 400 (bad age) ; preview = 12 bytes per vertex; faces = 6 bytes per triangle.
 """
@@ -192,6 +193,13 @@ def main() -> int:
     far = {k: v for k, v in {**plain["phenotypes"], **plain["details"]}.items()
            if k not in ("gender", "age") and abs(v - start[k]) > 0.1}
     check("[13] the start body stays the start body", not far, str(far))
+    # the same body on its toes: 3 cm more under the ankles, then made 1.74 m again
+    flat = sb.shape_body(1.74, {"gender": 1.0, "age": 0.72}, {}).vertices_rest
+    toes = flat.copy()
+    toes[:, 2] = np.where(flat[:, 2] < 0.1, flat[:, 2] * 1.3, flat[:, 2] + 0.03) * 1.74 / 1.77
+    lifted = shape_solve.solve_sliders(toes, 1.74, 1.0, 0.72)["details"]
+    head = {k: v for k, v in lifted.items() if k.startswith(("forehead", "head"))}
+    check("[13] lifted heels do not stretch the head", all(abs(v) <= 0.15 for v in head.values()), str(head))
     low = shape_solve.solve_sliders(sb.shape_body(1.74, {"gender": 0.0, "age": 0.72},
                                                   {"measure-waist-circ-incr": -0.7}).vertices_rest, 1.74, 0.0, 0.72)
     check("[13] a slider below 0 is found below 0", low["details"].get("measure-waist-circ-incr", 0.0) < -0.3, str(low))
