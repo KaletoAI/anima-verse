@@ -451,10 +451,11 @@ Arguments after `--` (no .env; all optional):
 | `--shot-cam=DIST,YAW,PITCH[,X,Z[,Y]]` | the camera for `--shot`: distance (m), yaw and pitch above the horizon (degrees, −60…85; below 0 the camera looks up, and never sinks into the ground), optional target x/z and its height Y in metres above the ground there (default 1.5) — a roof sign on a 30 m house: `40,20,12,0,0,31` |
 | `--shot-hour=H` / `--shot-name=PREFIX` | the game hour of the `--shot` pictures (default: the dump's clock) / their file name prefix (default `shot`) |
 | `--shot-time=S` | the motion second the `--shot` pictures are taken at (S ≥ 0): the moving scenery, the lamps' and signs' flicker stand there and the shaders' clock at 0, so two runs of a still world agree. Figures and raindrops keep running. Default: the running clock |
-| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all four ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro`; stage 5 adds `-no-far-undergrowth`; Paket 2 adds `-no-bloom` (the world atmosphere's glow off) and `-no-atmosphere` (the whole atmosphere off = today's look); Paket 3 adds `-no-prop-lights` (every lamp, halo and light pool off) and `-budget-6` (the light budget forced to 6: effect selection + light pools); Paket 4 adds `-no-rain` (no drops, streaks or sound; the streets stay wet) and `-dry` (no weather at all — bit-equal to the same world without a `weather` block). Paket 5 adds `-no-signs` (every neon sign and its light off) and `-no-facade-props` (fire escapes, air conditioners, pipes, awnings and walkways off). Wetness and rain jump to their target for a shot (no 10 s ease), and `--shot-hour` also sets the night factor (lamps, lit windows) of the shot. The atmosphere and the skyline come from the dump's `worldmap.json` (`atmosphere` / `backdrop` blocks, contract § A17b/§ A17c), as on a live server; `--shot-hour` is the GAME hour — a world with a fixed or ranged visible hour draws its own hour for it |
+| `--shot-sets=A,B` | only these pictures of `--shot` (default: all). Terrain look stage 3 adds `-no-ground-detail` (all four ground parts off = the Graphics tab's "Ground detail" off), `-no-slope-rock`, `-no-ground-normals`, `-no-ground-macro`; stage 5 adds `-no-far-undergrowth`; Paket 2 adds `-no-bloom` (the world atmosphere's glow off) and `-no-atmosphere` (the whole atmosphere off = today's look); Paket 3 adds `-no-prop-lights` (every lamp, halo and light pool off) and `-budget-6` (the light budget forced to 6: effect selection + light pools); Paket 4 adds `-no-rain` (no drops, streaks or sound; the streets stay wet) and `-dry` (no weather at all — bit-equal to the same world without a `weather` block). Paket 5 adds `-no-signs` (every neon sign and its light off) and `-no-facade-props` (fire escapes, air conditioners, pipes, awnings and walkways off). `-no-zones` switches the atmosphere zones off (§ A17d); with zones a picture shows the look of the place the camera looks at, at once (no 2 s blend). A software renderer (llvmpipe) draws neither fog nor SSR with MSAA: add `--msaa=0` there. Wetness and rain jump to their target for a shot (no 10 s ease), and `--shot-hour` also sets the night factor (lamps, lit windows) of the shot. The atmosphere and the skyline come from the dump's `worldmap.json` (`atmosphere` / `backdrop` blocks, contract § A17b/§ A17c), as on a live server; `--shot-hour` is the GAME hour — a world with a fixed or ranged visible hour draws its own hour for it |
 | `--check grounddetail` | only the ground detail section (`Check/GroundDetailCheck.cs`, terrain look stage 3): the detail-off programs byte-identical to e4ff99e4b's (SHA-256), the detail programs' 49 / 59 uniforms and their normal in both the sun and the hemisphere term, the slope-rock weight, the vegetation rule, the relief bake on known gradients and its distance fade, the macro bounds, the far blend, the switches on live materials, the shipped rock textures and (D6, stage 5) the far undergrowth pattern: its fade against the instances' coverage, strength, octave choice, look by hand and its place in the program, then exit 0/1 |
 | `--check shadow` | only the shadow section (`Check/ShadowCheck.cs` on `fixtures/s3c`: the browser's caster classes, the 140 m caster box gate, the cluster budget, the scatter hemisphere term, the compute-fog default), then exit 0/1 |
-| `--check weather` | only the weather section (`Check/WeatherCheck.cs`: W1 the 10 s ease, W2 a closed room's dry mask, W3 a shelter prop's mask, W4 the puddle mask, W5 the wet hull material, W6 SSR only on "full", W7 a lamp streak, W8 the sound level and muffle, N1 `--shot-hour` night factor; the drop/process/streak shaders compile), then exit 0/1 |
+| `--check weather` | only the weather section (`Check/WeatherCheck.cs`: W1 the 10 s ease, W2 a closed room's dry mask, W3 a shelter prop's mask, W4 the puddle mask, W5 the wet hull material, W6 SSR only on "full", W7 a lamp streak, W8 the sound level and muffle, N1 `--shot-hour` night factor, W9–W13 the weather by place of the atmosphere zones: the ground's map, the switches, streaks and air, wet buildings and props; the drop/process/streak shaders compile), then exit 0/1 |
+| `--check zones` | only the atmosphere zones (`Check/ZoneCheck.cs`, contract § A17d: outside, deep inside, a `today` zone, `no-zones` and the key gone are bit-equal to stages without zones; half way at 60 of 120 m, no step at the outer edge, the 2 s blend after a jump, a house counts by its centre, lamp budget and light pools, standing still mixes nothing), then exit 0/1 |
 | `--check motion` | only the moving scenery (`Check/MotionCheck.cs` on `fixtures/motion`, written by `scripts/make_motion_fixtures.py`): a fan, a string of lanterns, a traffic light and a plume (`Check/SmallMotionCheck.cs`: the turning part, the lean in the wind, the lamp in turn, the rain); the pictures change on time and take the light with them, the ticker's run, the hologram's turn, `no-motion`, a cut copy. With a display (or `xvfb-run`) it also reads the drawn pixels; `ANIMA_MOTION_SHOTS=DIR` keeps the pictures. Railways (`Check/ViaductCheck.cs`): pillars and deck, a train on the beat, its one light, trembling lamps, its sound, the hole in the deck for the overview. Air (`Check/FlightCheck.cs`): drones keep their path and turn at its ends, a searchlight is one source of the light budget and lands where it points, the blimp fades in, the hum, moving scenery off = nobody there; with a display the lit ground and the far traffic of a skyline |
 | `--check signs` | only the neon signs (`Check/SignCheck.cs` on `fixtures/signs`, a "HOTEL" written by the server's sign builder: size, both tiers, the dark letter, the tubes following the light's flicker, the stutter of a broken letter, a cut copy, `no-signs`), then exit 0/1 |
 | `--check blocks` | only the backdrop buildings (`Check/BlockCheck.cs` on `fixtures/blocks`, written by `tools/blocks_fixture.py`: they block, the tiers full / low / far, the far picture's box and window cells, shared meshes and materials, lit windows, shadows, `no-facade-props`, the bench quarter), then exit 0/1 |
@@ -626,7 +627,7 @@ here, with the vectors), so a world with a budget above 16 is capped at 16 unles
 
 The atmosphere block's `weather` (contract § A17b, `Core/Sky/Weather.cs`, `World/WeatherLayer.cs`). **Without it
 nothing below exists**: `MainLights` creates no `WeatherLayer`, the global shader uniforms `wx_*` stay 0 and every
-ground shader skips its wet stage behind `if (wx_wet > 0.0)` — a world without weather looks and sounds as before
+ground shader skips its wet stage behind `if (wx_h.x > 0.0)` — a world without weather looks and sounds as before
 (`--check grounddetail` D0/D5 still match the pinned pre-Paket-4 hashes once the four weather pieces are stripped).
 
 - **One truth, soft:** the client draws `weather.now` (the server's rule for fixed/season) and eases rain and wetness
@@ -672,6 +673,7 @@ ground shader skips its wet stage behind `if (wx_wet > 0.0)` — a world without
 - **Graphics option "Rain"** (`GraphicsPrefs.RainLevel`, HUD Graphics tab, shared vectors
   `shared/test-vectors/graphics_prefs.json`): off = no drops, splashes, streaks or SSR (wetness, puddles and sound
   stay), simple = half the drops + streaks, full = all drops + splashes + streaks + SSR. Default **full**.
+- With atmosphere zones the weather belongs to a place: see "Atmosphere zones".
 - Checks: `tests/WeatherTests.cs` (spec parse, ramp, dry mask, puddle field, mesh numbers, levels, sound),
   `--check weather` (above), the bench matrix variants `no-rain` / `dry`.
 
@@ -818,6 +820,7 @@ cancels; each baseline shows its own drift against the first. The full matrix is
 | `no-ground-macro` | terrain look stage 3: `gd_macro_on` 0: no large-scale brightness/saturation variation and no distance blend of the second texture scale |
 | `no-bloom` | Paket 2: the world atmosphere's glow off (`StageAmbience.BloomOff`); nothing to switch in a world without bloom |
 | `no-atmosphere` | Paket 2: today's look although the world sends an atmosphere block (`StageAmbience.AtmosphereOff`): lights, sky, fog band and colour, glow and tone map back to the defaults |
+| `no-zones` | § A17d: the atmosphere zones off (`StageZones.Off`): look, lamps, rain and wet ground of the world everywhere. Nothing to switch in a world without zones |
 | `no-rain` | Paket 4: no drops, streaks or rain sound; wetness and puddles stay (`WeatherLayer.NoRain`). Nothing to switch in a world without weather |
 | `dry` | Paket 4: the whole weather off (`WeatherLayer.Dry`): global wetness 0, materials restored, no SSR — the frame of a world without weather |
 | `no-signs` | Paket 5: every neon sign hidden and its light muted (`World/SignTubes.cs`). Nothing to switch in a world without signs |
@@ -1161,6 +1164,35 @@ the fog pass and the Environment keep their code and values byte for byte.
 - Checks: `tests/AtmosphereTests.cs` (visible hour, cap, fixed hour = same frame at 12 and 23 h, a default-valued
   block = today's frame, fog band, arcs, payload parsing) and `--check fog` F5 (the variants compile on the dummy
   renderer, swap in and back out).
+
+### Atmosphere zones
+
+The worldmap poll's `atmosphere_zones` (contract § A17d, `Core/Sky/AtmosphereZones.cs`). **Without the key nothing below
+runs**: the stage has no mix, the ground no map, and every path above keeps its code.
+
+- **Shares:** `AtmosphereZones.SharesAt` weighs the zones and the world at a point (sum 1; the vectors
+  `shared/test-vectors/atmosphere_zones.json` are the server's too). `ZoneBlend` shows them: walking follows the place, a
+  jump of more than 30 m in one frame, a house entered or left and an edited zone blend over 2 s.
+- **The point** is the camera's look point, inside a room of the open location that location's centre
+  (`WorldBuilder.ZonePointAt`).
+- **The look:** `AtmosphereMixer` makes ONE atmosphere of the shares, `World/StageZones.cs` steps it once a frame before the
+  lamps, the night, the fog and the backdrop read it, `StageAmbience.SetMix` draws it. A source with share 1 is used as it
+  is. Numbers and linear colours mix by share.
+- **Light:** every source's light is finished at its OWN visible hour (`StageLight.BaseOf`) and mixed as a result
+  (`AtmosphereMix.Base`); only the sun's direction follows the mixed hour. Evaluating the sky at the mixed hour would run
+  through the whole dusk within a few metres. The price: between noon and night the sun stands low in the middle of the
+  transition while it still has about half its strength.
+- **Tone map:** Godot cannot blend two mappers. The one with the larger share draws, exposed so that mid grey is the mix of
+  all sources; the switch at one half keeps mid grey and is a visible step in dark areas and strong colours.
+- **Lamps:** the largest budget of all sources in reach; the light pools grow with the share of the sources that set one.
+- **Rain and wet ground by place:** one 10 s ramp per source (`Core/Sky/ZoneWeather.cs`), never started by walking. The
+  ground and the viaducts read a map of wetness and rain (`Core/Sky/WetMap.cs`, 1 m texels, at most 512 a side) over the
+  zones whose weather is not the world's: wet streets are seen from the dry side. Buildings and props take the wetness at
+  their centre in eighths (`World/WetMeshes.cs`, one material copy per level), a lamp's streak the one at its mirror
+  point. Drops, sound, wind and SSR follow the point of the look.
+- **Shaders** of the sky and fog variants are compiled with the first payload that has zones, not at the border.
+- Checks: `tests/AtmosphereZone*.cs`, `AtmosphereMixerTests.cs`, `ZoneBlendTests.cs`, `ZoneWeatherTests.cs`,
+  `ToneCurveTests.cs`, `--check zones`, `--check weather` W9–W13, the switch `no-zones` (shots and bench matrix).
 
 ### Game-hour light, sky and shadows (Task 21)
 

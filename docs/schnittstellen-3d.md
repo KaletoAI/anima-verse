@@ -7686,9 +7686,50 @@ das Weltwetter. `mode` bedeutet dabei dasselbe wie in § A17b: nur `fixed`
 jedem Poll aus der Config gelesen, der Payload hat weder ETag noch eine eigene
 Signatur für ihn, und das Speichern sendet kein Sync-Signal.
 
-**Client:** wie er die Anteile auf Himmel, Licht, Nebel, Bloom und Wetter anwendet,
-folgt mit Teil 2 (Client). Bis dahin liest er den Schlüssel nicht und zeichnet
-überall die Welt-Atmosphäre.
+**Client-Regeln** (ohne den Schlüssel läuft der Weg von § A17b unverändert). Eine
+unbrauchbare Zone (kein Objekt, weniger als drei endliche Punkte, kein
+`atmosphere`-Objekt) lässt der Client aus, die anderen gelten.
+
+1. **Maßgeblicher Punkt:** der Blickpunkt (Kameraziel, verkörpert der Avatar);
+   in einem Raum des offenen Orts der Mittelpunkt dieses Orts, damit ein Haus am
+   Rand innen nicht umschlägt. Aus den Anteilen dort mischt der Client EINE
+   Atmosphäre und zeichnet sie wie einen Block. Hat eine Quelle (die Welt oder eine
+   Zone) den Anteil 1, gelten ihre Werte ungerechnet; eine Quelle mit heutigem
+   Aussehen nimmt dann den Weg ohne Block.
+2. **Licht:** Jede Quelle rechnet ihr fertiges Licht für IHRE sichtbare Stunde
+   (§ A17b Regeln 1–3): Sonne, Umgebungs- und Füll-Licht, Himmelsfarbe,
+   Nachtfaktor. Gemischt wird das Ergebnis, eine Lichtfarbe nach Anteil × Stärke.
+   **Nur die Richtung der Sonne folgt einer gemischten Stunde**, gemischt auf dem
+   kürzeren Weg des 24-h-Kreises; die Drehrichtung bleibt fest, bis der Punkt den
+   Übergang verlässt oder die Uhr um mehr als 2 h springt. Der Himmel wird also nicht
+   für die gemischte Stunde gerechnet: beim Gehen vom Tag in die Nacht liefe er sonst
+   in wenigen Metern durch die ganze Abenddämmerung. Folge: zwischen Mittag und Nacht
+   steht die Sonne in der Mitte des Übergangs tief und hat noch etwa die halbe Stärke.
+3. **Zahlen und Farben** mischen linear nach Anteil, Farben im linearen Arbeitsraum.
+   Eine Farbe `null` (Zenit, Nebel) wird erst je Quelle abgeleitet, dann gemischt.
+   Schimmer, Höhennebel und Bloom, die eine Quelle nicht hat, zählen dort mit Stärke 0;
+   ihre Farbe, Höhe und Schwelle kommen von den Quellen, die sie haben. Sterne und
+   Mond blenden mit dem Anteil.
+4. **Nebel-Bezugspunkt:** das `d` aus § A17b Regel 5 wird mit dem Anteil der Quellen
+   multipliziert, die nicht das heutige Aussehen sind (`today`).
+5. **Tonemapping:** Zwei Mapper lassen sich nicht mischen. Es zeichnet der mit dem
+   größeren Anteil, die Belichtung so, dass Mittelgrau (0,18) die Mischung aller
+   Quellen trifft. Beim Wechsel (zwischen zwei Quellen bei 0,5) bleibt Mittelgrau
+   gleich; dunkle Flächen und kräftige Farben machen einen sichtbaren Schritt.
+6. **Lichtbudget:** das größte der Quellen mit Anteil über 0, nicht gesetzt zählt als
+   6; setzt keine eines, bleibt die heutige Lampenwahl. Die Lichtflecken am Boden
+   wachsen mit dem Anteil der Quellen, die ein Budget setzen.
+7. **Zeit:** Beim Gehen hängt alles nur vom Ort ab. Springt der Punkt in einem Bild um
+   mehr als 30 m, beim Betreten und Verlassen eines Gebäudes und bei geänderten Zonen
+   blenden die Anteile 2 s über. Regen und Nässe laufen je Quelle über ihre eigene
+   10-s-Rampe (§ A17b), die Gehen nie startet.
+8. **Nässe hängt am Ort, nicht am Blickpunkt:** Boden und Viadukte lesen Nässe und
+   Regen aus einer Karte über die Zonen mit eigenem Wetter samt Übergang (höchstens
+   512 × 512 Texel), außerhalb gilt das Weltwetter. Gebäude und Props nehmen den Wert
+   an ihrem Mittelpunkt in acht Stufen, der Spiegelstreifen einer Lampe den an seinem
+   Punkt am Boden. So sieht man vom trockenen Norden die nassen Straßen im Süden.
+   Tropfen, Regenton, Wind und die Bildschirm-Spiegelungen (SSR) folgen dem
+   maßgeblichen Punkt.
 
 **Autoriert** per World Dev: `set_atmosphere_zone` / `delete_atmosphere_zone`
 (Handbuch `read_manual{atmosphere}`, Abschnitt „Zones“).
@@ -7697,7 +7738,9 @@ folgt mit Teil 2 (Client). Bis dahin liest er den Schlüssel nicht und zeichnet
 `shared/test-vectors/atmosphere_zones.json`, die auch der Client liest;
 Auflösung, Ablehnungen, Speicherwege, Payload),
 `scripts/smoke_zone_weather_prompts.py` (Wetter in Prompts je Standort),
-`scripts/smoke_world_dev_zones.py` (die World-Dev-Werkzeuge und ihr Undo).
+`scripts/smoke_world_dev_zones.py` (die World-Dev-Werkzeuge und ihr Undo);
+Client `native/tests/AtmosphereZone*.cs`, `AtmosphereMixerTests.cs`,
+`ZoneBlendTests.cs`, `ZoneWeatherTests.cs` und `--check zones` / `--check weather`.
 
 ## A18–A20. Entfällt seit 2026-08-21 — zusammengezogen in § A16
 
