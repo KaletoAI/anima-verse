@@ -2,7 +2,7 @@
 
 Two world settings shape the LOOK of the 3D world: the atmosphere (light, sky, fog, bloom) and the far
 backdrop at the horizon. Both are pure optics — nothing here moves the game clock, changes who can walk
-where or what an NPC knows. Every write has undo. `world_overview` shows both in one line each. An area can have
+where or what an NPC knows. Every write has undo. `world_overview` shows both. An area can have
 an atmosphere of its own: see Zones.
 
 ## set_atmosphere
@@ -99,20 +99,37 @@ Recipe "two worlds in one", a neon quarter in a normal country:
 
 ## set_backdrop
 
-`set_backdrop{style, height_m?, tower_min_m?, density?, arcs?, seed?, palette?, air_traffic?, air_traffic_density?}` — the silhouette at the
-horizon (no collision, never reachable, it rides with the camera).
+`set_backdrop{style, section?, arcs?, height_m?, tower_min_m?, density?, seed?, palette?, air_traffic?, air_traffic_density?}` — the
+silhouette at the horizon (no collision, never reachable, it rides with the camera). The horizon can be split into
+SECTIONS, each with its own directions, style and dials.
 
-- `style`: `mountains` (a ridge ring), `skyline` (city towers) or `off`. `off` takes no other key and
-  keeps the dials for later.
+- `style`: `mountains` (a ridge ring), `skyline` (city towers) or `off`. `off` alone switches the whole backdrop
+  off and keeps every dial for later; `off` with `section` REMOVES that section. It takes no other key.
+- `arcs` — compass words `N, NE, E, SE, S, SW, W, NW` (each 45°, neighbours join), `[]` = all around (only for
+  the only section). A direction belongs to one section; directions without one stay empty.
+- `section` — which one you mean: its number (`world_overview` shows it), a direction it holds (`"N"`), or `"new"`.
+  - No or one section: leave it out; the call sets up or changes that one. Send `section: "new"` to put a second
+    one beside it.
+  - Several: `section` is needed to change one. Without it, `arcs` with only free directions make a new one.
+  - Taking a direction from another section is refused: change that section's `arcs` first.
+  - After a removal the numbers move up.
 - `height_m` 20…300 — the ridge height, for a skyline the TALLEST tower (default 120).
 - `tower_min_m` 10…290 — skyline only, the lowest tower; at least 10 m below `height_m` (default 30).
 - `density` 0.05…1 — skyline only, the share of the horizon built up (1 = a closed wall; default 0.6).
-- `arcs` — compass words `N, NE, E, SE, S, SW, W, NW` (each 45°, neighbours join), `[]` = all around.
 - `seed` 0…4294967295 — which silhouette; the same seed draws the same one on every client.
 - `palette` — skyline only, 1–6 colours of the lit sign panels; `null` = pink, cyan, amber, green.
 - `air_traffic` 0…6 — skyline only, lanes of flying cars over and between the towers, chains of lights at
   night (default 0 = none; 2–3 look busy). `air_traffic_density` 0.05…1 — how full a lane is (default 0.4).
-- Any key `null` = back to its default.
+- Any key `null` = back to its default; a key you leave out keeps its value.
+
+Where two sections touch they overlap a little, so the horizon has no gap; mountains stand in front of a skyline.
+Next to an empty direction a silhouette sinks to the ground.
+
+Recipe "mountains in the north, city in the south":
+1. `set_backdrop{style: "mountains", arcs: ["N", "NE", "NW"], height_m: 200}`.
+2. `set_backdrop{section: "new", style: "skyline", arcs: ["S", "SE", "SW"], height_m: 150, tower_min_m: 40}`.
+3. `world_overview` — one line per section. East and west stay empty; add `E` and `W` to one of them to close the ring:
+   `set_backdrop{section: "N", style: "mountains", arcs: ["W", "NW", "N", "NE", "E"]}`.
 
 The skyline is drawn behind the scene fog with its own haze: a short fog (15–140 m) does not hide it.
 At night its windows light up at random and a few towers carry a coloured sign panel — they shine with

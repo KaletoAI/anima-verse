@@ -166,16 +166,16 @@ for up, named in ((10, True), (20, False)):
 
 print("(i) the backdrop")
 res = call(run, 5, "set_backdrop", {"style": "skyline"})
-check("no key without lanes", res.ok and "air_traffic" not in backdrop.get_backdrop(), res.line)
+check("no key without lanes", res.ok and "air_traffic" not in backdrop.get_payload()["backdrop"], res.line)
 res = call(run, 5, "set_backdrop", {"style": "skyline", "air_traffic": 3})
-check("three lanes", res.ok and "air traffic 3 lanes" in res.line and backdrop.get_backdrop()["air_traffic"] == {"lanes": 3, "density": .4}, res.line)
+check("three lanes", res.ok and "air traffic 3 lanes" in res.line and backdrop.get_payload()["backdrop"]["air_traffic"] == {"lanes": 3, "density": .4}, res.line)
 for value in (7, -1, 1.5, True):
     check(f"refused: {value}", not call(run, 5, "set_backdrop", {"style": "skyline", "air_traffic": value}).ok)
 call(run, 5, "set_backdrop", {"style": "mountains"})
-check("mountains carry none", "air_traffic" not in backdrop.get_backdrop())
+check("mountains carry none", "air_traffic" not in backdrop.get_payload()["backdrop"])
 report = wu.undo(run)
-check("the discard leaves nothing", scenery.list_scenery() == [] and backdrop.get_backdrop() is None
-      and config_admin.world_values(["game.backdrop_air_traffic"])["game.backdrop_air_traffic"] in (0, None, config_admin.UNSET)
+check("the discard leaves nothing", scenery.list_scenery() == [] and backdrop.get_payload() == {}
+      and config_admin.world_values([backdrop.SECTIONS_PATH])[backdrop.SECTIONS_PATH] == config_admin.UNSET
       and wu.is_complete(report["skipped"] if isinstance(report, dict) else report), report)
 text = wt.render_manual("motion")
 check("manual", len(text) < 16000 and all(k in text for k in (*flight.FLIGHT_KEYS, *flight.KINDS, *flight.ROUTES, *flight.SEARCH)),

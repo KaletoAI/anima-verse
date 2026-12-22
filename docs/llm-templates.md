@@ -372,7 +372,7 @@ of the templates `create_character` offers):
 | `manual_locations.md` | Location and room fields, position, outline |
 | `manual_map.md` | Terrain areas, strokes, height areas, composition |
 | `manual_borders.md` | Hard borders: blocking props and rows (`set_prop_blocking`, `blocks`), barrier and overlay kinds, the world edge (`set_walk_bounds`), `check_enclosure` and its answer |
-| `manual_atmosphere.md` | The world's look (`set_atmosphere`: presets, visible hour, daylight cap, sky, ambient, fog, bloom, tone map; emission guide values for neon props and glow ground), its zones (`set_atmosphere_zone` / `delete_atmosphere_zone`: outline, transition width, priority, inheritance) and the far backdrop (`set_backdrop`: mountains / skyline / off) |
+| `manual_atmosphere.md` | The world's look (`set_atmosphere`: presets, visible hour, daylight cap, sky, ambient, fog, bloom, tone map; emission guide values for neon props and glow ground), its zones (`set_atmosphere_zone` / `delete_atmosphere_zone`: outline, transition width, priority, inheritance) and the far backdrop (`set_backdrop`: mountains / skyline / off, sections per direction) |
 | `manual_weather.md` | Rain and wet streets (`set_atmosphere{weather}`: mode off/fixed/season, rain, wetness, wind; the weather of a zone; puddles per terrain kind; rain shelters `set_prop_shelter` / world prop `shelter`) |
 | `manual_signs.md` | Neon signs (`create_sign` / `update_sign`: text, symbols, forms, colours, mounting, flicker, broken letters) |
 | `manual_buildings.md` | Backdrop buildings and stacks (`place_building`, `place_stack`, `update_building`, `delete_building`, `promote_building`): footprint, party walls, street fronts, signs, lit windows, rough box and full hull |

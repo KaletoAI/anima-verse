@@ -105,8 +105,8 @@ Inverse ops (``inverse["op"]``):
   polygon or None) ·
   restore_world_setting{id "atmosphere" | "atmosphere_zones" | "backdrop", before:{dotted
   world-config path: the world layer's own value or ABSENT}} (set_atmosphere / set_atmosphere_zone /
-  delete_atmosphere_zone / set_backdrop; zones: the whole list, so one
-  zone changed since keeps them all; written = the same paths read back, config_admin.world_values) ·
+  delete_atmosphere_zone / set_backdrop; zones and backdrop sections: the whole list, so one
+  entry changed since keeps them all; written = the same paths read back, config_admin.world_values) ·
   restore_terrain_type{kind, before (the world row or ABSENT = shipped only)}
   (update_terrain_type; written = :func:`terrain_type_row` after) ·
   restore_building_style{style_id, before (the world's document or ABSENT)}
@@ -1617,19 +1617,26 @@ def _undo_restore_world_setting(entry: Dict[str, Any], inv: Dict[str, Any]) -> L
     try:
         config_admin.set_world_values({p: (config_admin.UNSET if _norm(v) == _norm(ABSENT) else v)
                                        for p, v in before.items()})
-    except ValueError as exc:  # a zone added since does not fit the old values
+    except ValueError as exc:  # e.g. a zone added since does not fit the old values
         raise _Skip(REASON_CHANGED, error=str(exc)) from None
     return []
 
 
-def _atmosphere_refusal(values: Dict[str, Any]) -> str:
+def _setting_refusal(values: Dict[str, Any]) -> str:
     """What the config write says against the world with these setting values
     (path -> value) put back, "" when it takes them."""
-    from app.core import atmosphere, config_admin
+    from app.core import atmosphere, backdrop, config_admin
     paths = {"settings": atmosphere.SETTING_PATH, "zones": atmosphere.ZONES_PATH}
-    now = {**config_admin.world_values(paths.values()), **values}
+    game = {"backdrop_enabled": backdrop.ENABLED_PATH, "backdrop_sections": backdrop.SECTIONS_PATH}
+    now = {**config_admin.world_values([*paths.values(), *game.values()]), **values}
+
+    def part(of: Dict[str, str]) -> Dict[str, Any]:
+        return {k: now[p] for k, p in of.items() if not is_absent(now[p])}
+
     try:
-        atmosphere.validate_world({k: now[p] for k, p in paths.items() if not is_absent(now[p])})
+        atmosphere.validate_world(part(paths))
+        if any(path in values for path in game.values()):
+            backdrop.validate_settings(part(game))
     except ValueError as exc:
         return str(exc)
     return ""
@@ -4160,7 +4167,7 @@ def discard_preview(run_id: str) -> List[str]:
             written, before = entry.get("written") or {}, inv.get("before") or {}
             now = {p: settings_sim.get(p, v) for p, v in config_admin.world_values(sorted(written)).items()}
             name = f"the {target[1].replace('_', ' ')} setting"
-            refusal = _atmosphere_refusal({**settings_sim, **before})
+            refusal = _setting_refusal({**settings_sim, **before})
             if entry.get("state") == "done" and _norm(now) != _norm(written):
                 lines.append(f"{name} was changed since — the discard leaves it alone")
                 foreign.add(target)

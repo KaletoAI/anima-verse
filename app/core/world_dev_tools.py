@@ -1704,7 +1704,7 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
         _atmosphere_line(),
         *_cap_lines([_zone_line(z) for z in get_zones()], "map_region shows those of a box",
                     budget=MAX_ZONE_OVERVIEW_CHARS),
-        _backdrop_line(),
+        *_backdrop_lines(),
         "terrain kinds: " + (", ".join(kinds) or "none"),
         (f"counts: {len(locs)} locations ({len(placed)} placed), "
          f"{len(roster)} characters"
@@ -2061,24 +2061,42 @@ def _count_world_lights() -> int:
     return count_world_lights()
 
 
-def _backdrop_line() -> str:
-    """world_overview: the far backdrop's style and dials."""
+def _stored_backdrop() -> List[Any]:
+    """The world's backdrop sections, as stored (a section's number is its place in the list, from 1)."""
     from app.core import backdrop, config
-    if not backdrop.get_backdrop_enabled():
-        return "backdrop: off — set_backdrop{style} draws mountains or a skyline"
-    arcs = str(config.get("game.backdrop_arc", "") or "").strip() or "all around"
-    style = backdrop.get_backdrop_style()
-    if style == "skyline":
-        dials = (f"towers {backdrop.get_backdrop_tower_min_m():g}–"
-                 f"{backdrop.get_backdrop_height_m():g} m, density "
-                 f"{backdrop.get_backdrop_density():g}, palette "
-                 + ",".join(backdrop.get_backdrop_palette()))
-        lanes = backdrop.get_backdrop_air_traffic()
-        if lanes:
-            dials += f", air traffic {lanes} lanes at density {backdrop.get_backdrop_air_traffic_density():g}"
+    raw = config.get(backdrop.SECTIONS_PATH)
+    return copy.deepcopy(raw) if isinstance(raw, list) else []
+
+
+def _backdrop_text(section: Dict[str, Any]) -> str:
+    """One backdrop section: style, dials, directions, seed."""
+    from app.core import backdrop
+    r = backdrop.resolve(section)
+    if r["style"] == "skyline":
+        dials = (f"towers {r['tower_min_m']:g}–{r['height_m']:g} m, density {r['density']:g}, palette "
+                 + ",".join(r["palette"]))
+        if r["air_traffic"]:
+            dials += f", air traffic {r['air_traffic']} lanes at density {r['air_traffic_density']:g}"
     else:
-        dials = f"height {backdrop.get_backdrop_height_m():g} m"
-    return f"backdrop: {style}, {dials}, directions {arcs}, seed {backdrop.get_backdrop_seed()}"
+        dials = f"height {r['height_m']:g} m"
+    return f"{r['style']}, {dials}, directions {','.join(r['arcs']) or 'all around'}, seed {r['seed']}"
+
+
+def _backdrop_lines() -> List[str]:
+    """world_overview: the far backdrop, one line — or one per section when there are several."""
+    from app.core import backdrop
+    stored = _stored_backdrop()
+    usable, problems = backdrop.read_sections(stored)
+    if not stored or not backdrop.get_enabled():
+        if len(stored) > 1:
+            return ["backdrop: off, keeps " + ", ".join(backdrop.section_name(s, i) for i, s in enumerate(stored, 1))
+                    + " — set_backdrop{section, style} switches them on again"]
+        return ["backdrop: off — set_backdrop{style} draws mountains or a skyline"]
+    if len(stored) == 1 and usable:
+        return ["backdrop: " + _backdrop_text(usable[0][1])]
+    lines = {number: f"backdrop section {number}: {_backdrop_text(section)}" for number, section in usable}
+    lines.update({number: f"backdrop, not drawn: {text}" for number, text in problems})
+    return [lines[number] for number in sorted(lines)]
 
 
 _ATMOSPHERE_PATH = "atmosphere.settings"
@@ -2263,107 +2281,112 @@ def _delete_atmosphere_zone(step: _Step, args: Dict[str, Any]) -> str:
     return line
 
 
-#: set_backdrop's keys -> the world setting each one writes.
-_BACKDROP_PATHS = {"height_m": "game.backdrop_height_m", "tower_min_m": "game.backdrop_tower_min_m",
-                   "density": "game.backdrop_density", "arcs": "game.backdrop_arc",
-                   "seed": "game.backdrop_seed", "palette": "game.backdrop_palette",
-                   "air_traffic": "game.backdrop_air_traffic", "air_traffic_density": "game.backdrop_air_traffic_density"}
+def _backdrop_index(stored: List[Any], wanted: Any) -> int:
+    """The place in the list of the section named by its number or by a direction it holds."""
+    from app.core import backdrop
+    if _whole_in(wanted, 1, len(stored)):
+        return int(wanted) - 1
+    if isinstance(wanted, str) and wanted in backdrop.SEGMENTS:
+        for i, section in enumerate(stored):
+            if isinstance(section, dict) and wanted in (section.get("arcs") or backdrop.SEGMENTS):
+                return i
+    known = ", ".join(backdrop.section_name(s, i) for i, s in enumerate(stored, 1))
+    raise ToolRefusal(f"no backdrop section {_shown(wanted)} — "
+                      + (f"there is {known}; " if known else "there are none yet; ")
+                      + "'section' is a number, a direction the section holds, or \"new\"")
 
 
-@_tool("set_backdrop", True,
-       "set_backdrop{style, height_m?, tower_min_m?, density?, arcs?, seed?, palette?, air_traffic?, air_traffic_density?}",
-       "the far backdrop at the horizon (pure optics): style mountains | skyline | off; "
-       "null = back to the default — read_manual atmosphere")
-def _set_backdrop(step: _Step, args: Dict[str, Any]) -> str:
-    """The game.backdrop_* world settings (backdrop.py), journaled with a
-    restore_world_setting inverse. Ranges are backdrop.py's own clamps — a
-    value it would clamp is refused here instead."""
-    from app.core import backdrop, config_admin
-    _only_keys(args, {"style"} | set(_BACKDROP_PATHS), "set_backdrop")
-    style = args.get("style")
-    if style not in ("mountains", "skyline", "off"):
-        raise ToolRefusal("'style' must be mountains, skyline or off")
-    if style == "off":
-        extra = sorted(k for k in args if k != "style")
-        if extra:
-            raise ToolRefusal(f"style off takes no other key ({', '.join(extra)}) — it only "
-                              "switches the backdrop off and keeps its dials")
-        values: Dict[str, Any] = {"game.backdrop_enabled": False}
-    else:
-        values = {"game.backdrop_enabled": True, "game.backdrop_style": style}
-    unset = config_admin.UNSET
-    for key, path in _BACKDROP_PATHS.items():
+def _backdrop_target(stored: List[Any], args: Dict[str, Any]) -> int:
+    """Which section a set_backdrop call with a style means; len(stored) = a new one."""
+    from app.core import backdrop
+    wanted, arcs = args.get("section"), args.get("arcs")
+    if wanted is None:
+        if len(stored) < 2:
+            return 0
+        held = {w for s in stored if isinstance(s, dict) for w in s.get("arcs") or []}
+        if not (isinstance(arcs, list) and arcs and not any(w in held for w in arcs)):
+            raise ToolRefusal("the backdrop has several sections: "
+                              + ", ".join(backdrop.section_name(s, i) for i, s in enumerate(stored, 1))
+                              + " — name one with 'section' (its number or a direction it holds), or send only free "
+                                "directions in 'arcs' for a new one")
+    elif wanted != "new":
+        return _backdrop_index(stored, wanted)
+    if stored and not arcs:
+        raise ToolRefusal("a new backdrop section beside another needs its free directions in 'arcs'")
+    return len(stored)
+
+
+def _patch_backdrop(section: Any, args: Dict[str, Any]) -> Dict[str, Any]:
+    """A section with the sent keys laid over it; null drops a key (= its default)."""
+    from app.core import backdrop
+    out = dict(section) if isinstance(section, dict) else {}
+    for key in backdrop.DEFAULTS:
         if key not in args:
             continue
         v = args[key]
         if v is None:
-            values[path] = unset
-            continue
-        if key == "height_m":
-            if not _is_num(v) or not backdrop._MIN_HEIGHT_M <= v <= backdrop._MAX_HEIGHT_M:
-                raise ToolRefusal("'height_m' must be a number 20…300 (metres)")
-            values[path] = float(v)
-        elif key == "tower_min_m":
-            if not _is_num(v) or not 10 <= v <= 290:
-                raise ToolRefusal("'tower_min_m' must be a number 10…290 (metres)")
-            values[path] = float(v)
-        elif key == "air_traffic":
-            if not _whole_in(v, 0, backdrop.MAX_TRAFFIC):
-                raise ToolRefusal(f"'air_traffic' must be a whole number 0…{backdrop.MAX_TRAFFIC} (lanes of flying cars)")
-            values[path] = int(v)
-        elif key in ("density", "air_traffic_density"):
-            if not _is_num(v) or not 0.05 <= v <= 1:
-                raise ToolRefusal(f"'{key}' must be a number 0.05…1")
-            values[path] = float(v)
-        elif key == "seed":
-            if not _whole_in(v, 0, 2 ** 32 - 1):
-                raise ToolRefusal("'seed' must be a whole number 0…4294967295")
-            values[path] = int(v)
-        elif key == "arcs":
-            words = backdrop._SEGMENTS
-            if (not isinstance(v, list) or any(not isinstance(w, str) or w not in words for w in v)
-                    or len(set(v)) != len(v)):
-                raise ToolRefusal("'arcs' must be a list of distinct compass words "
-                                  + ", ".join(words) + " ([] = all around)")
-            values[path] = ",".join(v)
-        elif key == "palette":
-            if (not isinstance(v, list) or not all(isinstance(c, str) for c in v)
-                    or backdrop.parse_palette(",".join(v)) is None):
-                raise ToolRefusal("'palette' must be a list of 1–6 colours \"#rrggbb\"")
-            values[path] = ",".join(c.lower() for c in v)
-    # The tower range: the lowest tower stays 10 m under the tallest (backdrop.py
-    # would clamp it there) — checked against the height this call leaves.
-    if style == "skyline":
-        height = (values["game.backdrop_height_m"] if _is_num(values.get("game.backdrop_height_m"))
-                  else backdrop.DEFAULT_HEIGHT_M if values.get("game.backdrop_height_m") == unset
-                  else backdrop.get_backdrop_height_m())
-        low = values.get("game.backdrop_tower_min_m")
-        low = (low if _is_num(low) else backdrop.DEFAULT_TOWER_MIN_M if low == unset
-               else _current_tower_min())
-        if low > height - 10:
-            raise ToolRefusal(f"'tower_min_m' ({low:g}) must stay at least 10 m below "
-                              f"'height_m' ({height:g})")
+            out.pop(key, None)
+        elif key in ("seed", "air_traffic"):
+            out[key] = int(v) if _is_num(v) and v == int(v) else v
+        elif key == "palette" and isinstance(v, list):
+            out[key] = [c.lower() if isinstance(c, str) else c for c in v]
+        else:
+            out[key] = float(v) if _is_num(v) else v
+    return out
+
+
+@_tool("set_backdrop", True,
+       "set_backdrop{style, section?, arcs?, height_m?, tower_min_m?, density?, seed?, palette?, air_traffic?, "
+       "air_traffic_density?}",
+       "the far backdrop at the horizon (pure optics): style mountains | skyline | off; "
+       "null = back to the default. Several sections, each with its own directions (arcs) and style: section = its "
+       "number, a direction it holds, or \"new\" — read_manual atmosphere")
+def _set_backdrop(step: _Step, args: Dict[str, Any]) -> str:
+    """The world settings game.backdrop_enabled and game.backdrop_sections (backdrop.py), journaled
+    with the whole list as their restore_world_setting inverse. Everything is checked before the
+    step is journaled."""
+    from app.core import backdrop, config_admin
+    _only_keys(args, {"section"} | set(backdrop.DEFAULTS), "set_backdrop")
+    style = args.get("style")
+    if style not in (*backdrop.STYLES, "off"):
+        raise ToolRefusal("'style' must be mountains, skyline or off")
+    stored = _stored_backdrop()
+    removed = ""
+    if style == "off":
+        extra = sorted(k for k in args if k not in ("style", "section"))
+        if extra:
+            raise ToolRefusal(f"style off takes no other key than 'section' ({', '.join(extra)}) — it switches the "
+                              "backdrop off and keeps its dials, or removes the named section")
+        if args.get("section") is None:
+            values: Dict[str, Any] = {backdrop.ENABLED_PATH: False}
+        else:
+            index = _backdrop_index(stored, args["section"])
+            removed = backdrop.section_name(stored[index], index + 1)
+            rest = stored[:index] + stored[index + 1:]
+            values = ({backdrop.SECTIONS_PATH: rest} if rest else
+                      {backdrop.SECTIONS_PATH: config_admin.UNSET, backdrop.ENABLED_PATH: False})
+    else:
+        index = _backdrop_target(stored, args)
+        section = _patch_backdrop(stored[index] if index < len(stored) else {}, args)
+        values = {backdrop.ENABLED_PATH: True,
+                  backdrop.SECTIONS_PATH: stored[:index] + [section] + stored[index + 1:]}
     now = config_admin.world_values(sorted(values))
-    if all(_same_setting(now[p], values[p]) for p in values):
+    if all(now[p] == v for p, v in values.items()):
         return "nothing to change"
+    try:
+        backdrop.validate_settings({p.partition(".")[2]: v for p, v in values.items() if v != config_admin.UNSET})
+    except ValueError as exc:
+        raise ToolRefusal(str(exc)) from None
     written = _write_world_setting(step, "backdrop", values)
-    line = _backdrop_line()
+    lines = _backdrop_lines()
+    if removed:
+        line = f"removed backdrop {removed}; now " + "; ".join(lines)
+    elif style != "off" and len(lines) > 1:
+        line = f"{lines[index]} ({len(lines)} sections)"
+    else:
+        line = lines[0]
     step.complete(written, line)
     return line
-
-
-def _current_tower_min() -> float:
-    """The stored lowest tower, unclamped (the check above is a refusal, not a clamp)."""
-    from app.core import backdrop, config
-    raw = config.get("game.backdrop_tower_min_m", backdrop.DEFAULT_TOWER_MIN_M)
-    return float(raw) if _is_num(raw) else backdrop.DEFAULT_TOWER_MIN_M
-
-
-def _same_setting(now: Any, want: Any) -> bool:
-    from app.core import config_admin
-    if want == config_admin.UNSET or now == config_admin.UNSET:
-        return want == now
-    return _same_leaf(want, now)
 
 
 #: check_enclosure's "closed by" order (enclosure.check's closed_by keys).
