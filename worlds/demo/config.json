@@ -44,7 +44,13 @@
   },
   "game": {
     "backdrop_enabled": true,
-    "backdrop_height_m": 60.0,
-    "backdrop_seed": 7
+    "backdrop_sections": [
+      {
+        "arcs": [],
+        "style": "mountains",
+        "height_m": 60.0,
+        "seed": 7
+      }
+    ]
   }
 }

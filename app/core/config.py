@@ -2018,6 +2018,16 @@ def _migrate_mesh_rig_split(config: dict) -> bool:
     return changed
 
 
+def _migrate_backdrop_sections(config: dict) -> bool:
+    """The flat far-backdrop settings of the world become one entry of
+    ``game.backdrop_sections`` (``backdrop_migration.py``). Idempotent."""
+    game = config.get("game")
+    if not isinstance(game, dict):
+        return False
+    from app.core.backdrop_migration import migrate
+    return migrate(game)
+
+
 def _apply_file_migrations(config: dict) -> bool:
     """Normalize the config; the legacy LoRA move writes its dedicated file.
 
@@ -2083,6 +2093,8 @@ def _apply_file_migrations(config: dict) -> bool:
     if _migrate_lora_library_out(config):
         changed = True
     if _migrate_tts_extra_aliases(config):
+        changed = True
+    if _migrate_backdrop_sections(config):
         changed = True
     return changed
 

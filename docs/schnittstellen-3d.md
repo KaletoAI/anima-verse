@@ -160,7 +160,7 @@ user acceptance; the proxy smoke checks forwarding configuration only.
   - [A14. Der Sperr-Zustand kommt vom Server](#a14-der-sperr-zustand-kommt-vom-server)
   - [A15. Plausibilitäts-Meldung — `POST /play/pos` — Melderegel seit 2026-12-08 (Client-Ausführung E4)](#a15-plausibilitäts-meldung-post-playpos-melderegel-seit-2026-12-08-client-ausführung-e4)
   - [A16. Ein Boden — Höhe, Material und Wasser der offenen Welt](#a16-ein-boden-höhe-material-und-wasser-der-offenen-welt)
-  - [A17. Die Fernkulisse — `backdrop` im Worldmap-Payload](#a17-die-fernkulisse-backdrop-im-worldmap-payload)
+  - [A17. Die Fernkulisse — `backdrop` / `backdrops` im Worldmap-Payload](#a17-die-fernkulisse-backdrop-backdrops-im-worldmap-payload)
   - [A17b. Die Welt-Atmosphäre — `atmosphere` im Worldmap-Payload](#a17b-die-welt-atmosphäre-atmosphere-im-worldmap-payload)
   - [A17c. Die Skyline — `backdrop.style = "skyline"`](#a17c-die-skyline-backdropstyle-skyline)
   - [A17d. Atmosphären-Zonen — `atmosphere_zones` im Worldmap-Payload](#a17d-atmosphären-zonen-atmosphere_zones-im-worldmap-payload)
@@ -1004,12 +1004,13 @@ Eine Location-Zeile trägt genau ihre Kartengeometrie plus die
 `motion_now` · `order_seq` (both § A11b) ·
 `sync` (§ A11, "Required root field `sync`") ·
 `backdrop` (**optionaler Schlüssel** — nur wenn die Fernkulisse eingeschaltet
-ist, § A17) · `atmosphere` (optional, § A17b) · `atmosphere_zones` (optional,
+und genau ein Abschnitt da ist, § A17) · `backdrops` (optional — stattdessen, bei mehreren
+Abschnitten, § A17) · `atmosphere` (optional, § A17b) · `atmosphere_zones` (optional,
 § A17d) · `world_lights` (optional, § A9c) · `viaducts` (optional — nur wenn die Welt ein
 Viadukt hat, "Moving scenery") · `flights` (optional — nur wenn die Welt eine Flugbahn hat,
 "Moving scenery").
 
-Dreiundzwanzig feste Schlüssel plus die sechs optionalen. Gebaut werden sie in
+Dreiundzwanzig feste Schlüssel plus die sieben optionalen. Gebaut werden sie in
 `world_ops.build_worldmap_payload`; wer die Liste ändert, ändert
 `scripts/smoke_docs_schnittstellen_3d.py` mit, das sie gegen ein hier
 gebautes Payload hält.
@@ -1034,7 +1035,8 @@ gebautes Payload hält.
 | `door_tolerance` | `{"along_pad_m": float, "across_m": float}` | Tür-Toleranzen aus `boundary_entry` (`DOOR_ALONG_PAD_M = 0.3`, `DOOR_ACROSS_M = 1.5`): ein Punkt steht an einer Außentür (`at_door`), wenn `|along| <= width_m/2 + along_pad_m` entlang der Wand und `|across| <= across_m` entlang der Auswärts-Normalen (§ B1 Nr. 13, § A15) |
 | `gate_tolerance_m` | `float` | Tor-Toleranz aus `boundary_entry` (`GATE_TOLERANCE_M = 1.5` m): maximaler Abstand zu einem Zaun-Tor (`at_gate`, § B1 Nr. 13, § A15) |
 | `client_features` | `[str]` | The client features an add-on package switched on (capability `client.features`, `app/core/client_features.py`): words of a closed core catalogue, sorted and de-duplicated; `[]` without such a package. Known today: `section_view` — the native client builds its section view window and takes key `X` only while this word is listed; it reacts when the list changes from one poll to the next; its drawings come from `GET /play/section-art` (§ A1.10). Computed on every poll (the payload has no ETag), never fogged. |
-| `backdrop` | `{"height_m","seed","arcs"[,"style","tower_min_m","density","palette"]} \| fehlt` | Die **Fernkulisse** (§ A17, Skyline § A17c) — reine Optik. Fehlt der Schlüssel, ist sie aus (oder der Server ist älter); beides ist für den Client derselbe Zustand |
+| `backdrop` | `{"height_m","seed","arcs"[,"style","tower_min_m","density","palette"]} \| fehlt` | Die **Fernkulisse** (§ A17, Skyline § A17c) — reine Optik. Fehlt der Schlüssel, ist sie aus (oder der Server ist älter); beides ist für den Client derselbe Zustand — außer es kommt `backdrops` |
+| `backdrops` | `[{…}, …] \| fehlt` | **Mehrere Abschnitte** der Fernkulisse (§ A17), jeder in der Form von `backdrop`. Kommt nur bei zwei oder mehr, und dann **ohne** `backdrop` |
 | `atmosphere` | `{…} \| fehlt` | Die **Welt-Atmosphäre** (§ A17b) — sichtbare Uhrzeit, Tageslicht-Deckel, Himmel, Umgebungslicht, Nebel, Bloom, Tonemapping. Fehlt der Schlüssel, gilt das heutige Aussehen, und der Client rechnet genau wie zuvor |
 | `atmosphere_zones` | `[{"id","polygon","blend_m","priority"[,"today"],"atmosphere"}, …] \| fehlt` | Die **Atmosphären-Zonen** (§ A17d) — Gebiete mit eigener Atmosphäre, fertig aufgelöst. Fehlt der Schlüssel, gibt es keine Zonen. **Nie gefoggt** |
 
@@ -7390,7 +7392,7 @@ sie produziert.
 | `scripts/smoke_terrain_shape.py` | Geländebild Stufe 2 (§ A16.2): Sanitizer der Form-Keys und von `relief_octaves`, Hügel- und Bergpunkte von Hand (Gratfeld Oktave für Oktave), Berg ≤ `height_m` und 0 auf der Kontur, Rauheit 0 = Hügel, Spiegel-Schlucht, grobes Gitter = feines Gitter, Relief-Oktaven von Hand, Signatur über jedes neue Feld, unveränderte Daten = dieselben Bits wie Commit c9151aec5 |
 
 
-## A17. Die Fernkulisse — `backdrop` im Worldmap-Payload
+## A17. Die Fernkulisse — `backdrop` / `backdrops` im Worldmap-Payload
 
 **Reine Optik: der Server autoriert, der Renderer zeichnet.** Die Fernkulisse
 ist ein Gebirgs-Schattenriss am Welthorizont — kein Kollisionskörper, keine
@@ -7401,7 +7403,8 @@ nicht den Weg. Sie reist im Worldmap-Poll mit, aus denselben Gründen wie die
 beiden Laufgrenzen (§ A1.3): sie ist eine Welt-Einstellung, dieser Poll läuft
 ohnehin, und sie wird **nie gefoggt** — eine Silhouette am Horizont ist von
 überall sichtbar und verrät nichts über die Welt. **Fehlt der Schlüssel, ist
-sie aus** (das ist auch, was ein älterer Server schickt): absent und
+sie aus** (das ist auch, was ein älterer Server schickt; mehrere Abschnitte
+reisen als `backdrops`, siehe unten): absent und
 ausgeschaltet sind für den Client ein und derselbe Zustand, es gibt keinen
 Default-Ring.
 
@@ -7413,29 +7416,73 @@ Default-Ring.
 }
 ```
 
-**Die Bögen sind serverseitig fertig gerechnet** (`app/core/backdrop.py`). Die
-Autorierung nennt Himmelsrichtungen (`game.backdrop_arc`, kommasepariert aus
-{N, NE, E, SE, S, SW, W, NW}; leer = Vollring), der Client bekommt nur noch
+**Gespeichert** wird die Liste `game.backdrop_sections` in der Welt-Config, dazu
+der Schalter `game.backdrop_enabled`:
+
+```jsonc
+"backdrop_sections": [
+  {"arcs": ["N", "NE", "NW"], "style": "mountains", "height_m": 200, "seed": 7},
+  {"arcs": ["S", "SE", "SW"], "style": "skyline", "height_m": 150, "tower_min_m": 40}
+]
+```
+
+Jeder Wert ist optional: `arcs` (leer = rundum), `style` `mountains` (Default) |
+`skyline`, `height_m` 20…300 (120), `seed` 0…2³²−1 (1), und für die Skyline
+`tower_min_m` 10…290 (30, mindestens 10 m unter `height_m`), `density` 0,05…1
+(0,6), `palette` 1–6 Farben, `air_traffic` 0…6 (0), `air_traffic_density`
+0,05…1 (0,4). **Eine Richtung gehört zu höchstens einem Abschnitt**, freie
+Richtungen bleiben leer, „rundum" geht nur als einziger Abschnitt; höchstens
+acht. Beim Speichern (Setup, World Dev) wird Ungültiges mit dem Namen des
+Abschnitts abgelehnt, nichts wird geklemmt; auch „eingeschaltet ohne Abschnitt"
+wird abgelehnt. Beim Lesen fällt ein unbrauchbarer Abschnitt mit einer Warnung
+weg, der Rest bleibt (`app/core/backdrop.py`). Die früheren neun Einzelfelder
+(`game.backdrop_arc`, `…_height_m`, …) wandern beim Start einmalig in einen
+Abschnitt (`app/core/backdrop_migration.py`).
+
+**Ein Abschnitt oder mehrere:**
+
+- **genau einer** → `backdrop` wie oben;
+- **zwei oder mehr** → **kein** `backdrop`, sondern `backdrops`: eine Liste von
+  Blöcken derselben Form, sortiert nach ihrer ersten Richtung im Ring S, SE, E,
+  NE, N, NW, W, SW. Ein Client, der nur `backdrop` kennt, zeichnet dann keine
+  Kulisse statt einer halben;
+- keiner oder ausgeschaltet → keiner der beiden Schlüssel.
+
+```jsonc
+"backdrops": [
+  {"height_m": 150.0, "seed": 1, "arcs": [[292.5, 427.5]], "style": "skyline", /* … § A17c */},
+  {"height_m": 200.0, "seed": 7, "arcs": [[112.5, 247.5]]}
+]
+```
+
+**Die Bögen sind serverseitig fertig gerechnet.** Die Autorierung nennt
+Himmelsrichtungen, der Client bekommt nur noch
 Grad. Verbindlich ist der Figuren-Kompass dieses Vertrags (§ A1.8): **0 = Süd,
 90 = Ost, 180 = Nord, 270 = West**, also Bodenrichtung
 `(x, z) = (sin a, cos a)` bei x nach Osten und z nach Süden. Jedes Segment
 deckt 45° zentriert auf seine Richtung ab (N = 180 ± 22,5 → `[157.5, 202.5]`),
-benachbarte Segmente wachsen zu EINEM Bogen zusammen, und **ein Bogen wickelt
-nicht um**: `0 ≤ start < 360` und `start < end ≤ start + 360`, ein über 0
-laufender Lauf wird also als `[337.5, 382.5]` geliefert und nicht in zwei
+benachbarte Segmente eines Abschnitts wachsen zu EINEM Bogen zusammen, und **ein
+Bogen wickelt nicht um**: `0 ≤ start < 360` und `start < end ≤ start + 360`, ein
+über 0 laufender Lauf wird also als `[337.5, 382.5]` geliefert und nicht in zwei
 Stücke zerlegt — der Renderer streicht nur von `start` nach `end`. Der
-Vollring ist der eine Bogen `[0, 360]`. Die drei Zahlen sind validiert und
-geklemmt: `height_m` auf [20; 300] (Default 120), `seed` auf uint32 (Default
-1), Unbrauchbares fällt auf den Default zurück (Muster `relief.py`, ein
-Warn-Log pro Einstellung). Autoriert wird in `/admin/settings → Game`
-(`backdrop_enabled` / `backdrop_arc` / `backdrop_height_m` / `backdrop_seed`);
-die Seite ist serverseitig gerendert, die FELDER erscheinen also erst nach
-einem Server-Neustart — die WERTE wirken danach mit dem nächsten Poll.
+Vollring ist der eine Bogen `[0, 360]`.
+
+**Die Naht.** Der Client lässt jedes Bogen-Ende über 12° auf Höhe 0 fallen. Wo
+zwei Abschnitte aneinanderstoßen, laufen deshalb **beide Bögen 6° über die
+Grenze**: dort steht jeder auf halber Höhe, und der Horizont hat kein Loch (O
+neben N/NO/NW: Grenze 112,5 → `[67.5, 118.5]` und `[106.5, 247.5]`). Enden zu
+einer leeren Richtung und ein einzelner Abschnitt bleiben unverändert. Der
+Client rechnet nichts nach. Wo sich die Bögen überlappen, stehen die Berge (Mesh)
+vor der Skyline (Himmels-Shader); bei zwei Skylines gilt die mit dem größeren
+Bogen-Faktor.
+
+**Autoriert** per World Dev `set_backdrop` (Handbuch `read_manual{atmosphere}`);
+die Werte wirken mit dem nächsten Poll.
 
 **Verifikation:** `scripts/smoke_backdrop.py` (Kompass gegen die
-Richtungsformel, die Handfälle "N" / "N,S" / "N,NE,NW" / Vollring / Junk, die
-Klemmen und der Payload-Block; rote Gegenprobe mit der gespiegelten
-Grad-Konvention 0 = Nord), Client-Seite in
+Richtungsformel, Bögen und Naht von Hand, Ablehnungen, Payload, die Migration
+byte-gleich gegen `backdrop.py` von Commit a2c018552, die Speicherwege; rote
+Gegenprobe mit der gespiegelten Grad-Konvention 0 = Nord), Client-Seite in
 `native/tests/Derivations/backdrop_math.md`.
 
 ## A17b. Die Welt-Atmosphäre — `atmosphere` im Worldmap-Payload
@@ -7585,8 +7632,8 @@ puddles and sound stay at every level.
 
 ## A17c. Die Skyline — `backdrop.style = "skyline"`
 
-Neu 2026-12-19 (Paket 2). \`game.backdrop_style\` = \`mountains\` (§ A17, Default)
-oder \`skyline\`. Ein Gebirgs-Block trägt **keinen** \`style\`-Schlüssel — er ist
+Neu 2026-12-19 (Paket 2). Der \`style\` eines Abschnitts (§ A17) ist \`mountains\`
+(Default) oder \`skyline\`. Ein Gebirgs-Block trägt **keinen** \`style\`-Schlüssel — er ist
 byte-gleich der von § A17. Die Skyline ergänzt:
 
 \`\`\`jsonc
@@ -7595,9 +7642,8 @@ byte-gleich der von § A17. Die Skyline ergänzt:
              "palette": ["#ff2bd6", "#00e5ff", "#ffb000", "#7cff4f"]}
 \`\`\`
 
-\`tower_min_m\` geklemmt auf [10; \`height_m\` − 10], \`density\` auf [0,05; 1],
-\`palette\` 1–6 Farben (Unbrauchbares → Default, eine Warnung). Bögen und Seed
-wie § A17. **Zeichnung (Client):** zwei Zylinder-Ringe um das Kameraziel
+Wertebereiche, Bögen und Seed wie § A17; in \`backdrops\` trägt jede Skyline ihre
+eigenen Werte. **Zeichnung (Client):** zwei Zylinder-Ringe um das Kameraziel
 (380 m und 440 m, wie die Gebirgsringe), Zellen von 14 m (vorn) bzw. 18 m
 (hinten) Bogenlänge; je Zelle entscheidet ein Hash aus (Seed, Ring, Zelle), ob
 ein Turm steht (Anteil \`density\`), wie hoch (\`tower_min_m\` … \`height_m\`) und
@@ -7608,13 +7654,11 @@ tragen eine farbige Leuchtfläche aus \`palette\` (Emission > 1, mit Bloom
 Hintergrund, der Nebel-Pass lässt sie aus, sie trägt ihren eigenen Dunst zum
 Horizont (vorn 45 %, hinten 65 %) — ein kurzer Nebel verdeckt sie nie ganz;
 Gelände davor verdeckt sie wie jeder Hintergrund. Ohne prozeduralen Himmel
-(Grafik „Fog & horizon“ aus) gibt es keine Skyline. Autoriert in Setup →
-Gameplay → Game (\`backdrop_style\`, \`backdrop_tower_min_m\`, \`backdrop_density\`,
-\`backdrop_palette\`) und per World Dev \`set_backdrop\`.
+(Grafik „Fog & horizon“ aus) gibt es keine Skyline. Autoriert wie
+§ A17.
 
 **Ferner Luftverkehr (Paket 6).** `backdrop.air_traffic` = `{"lanes": 1…6, "density": 0,05…1}`, nur bei der
-Skyline und nur mit `lanes` > 0 — sonst fehlt der Schlüssel (`game.backdrop_air_traffic`,
-`game.backdrop_air_traffic_density`, World Dev `set_backdrop{air_traffic, air_traffic_density}`). Der
+Skyline und nur mit `lanes` > 0 — sonst fehlt der Schlüssel (`air_traffic` und `air_traffic_density` des Abschnitts). Der
 Himmels-Shader zeichnet je Ebene eine Lichterkette auf einem Zylinder von 370 m um das Kameraziel: 210 Plätze,
 belegt mit Anteil `density`, Ebene k mit 15 + 4 · (2k mod 5) m/s, jede zweite gegenläufig, Höhen vom 0,5- bis
 1,15-Fachen von `height_m`. Nur nachts, nur innerhalb der Bögen, nach der Bewegungsuhr; „Moving scenery“ aus =
@@ -15349,6 +15393,7 @@ und C.
 | 2026-08-14 | A17. Die Fernkulisse — `backdrop` im Worldmap-Payload | A17. |
 | 2026-12-19 | A17b. Die Welt-Atmosphäre; A17c. Die Skyline (Paket 2) | A17b., A17c. |
 | 2026-12-22 | A17d. Atmosphären-Zonen — `atmosphere_zones` im Worldmap-Payload (Server) | A17d. |
+| 2026-12-23 | A17. Fernkulisse je Richtung — Abschnitte, `backdrops`, die Naht (Server) | A17., A17c. |
 | 2026-08-16 | Der Schleier hat ein Gedächtnis | A12. |
 | 2026-08-19 | Ein Prop, mehrere Modell-Varianten | § B2 |
 | 2026-08-20 | A13a. Die Grundfläche trägt einen REDUZIERTEN Grundriss | A13a. |

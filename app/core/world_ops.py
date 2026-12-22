@@ -836,7 +836,7 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
         get_character_current_room, get_character_current_feeling,
     )
     from app.core.exploration import explored_sig
-    from app.core.backdrop import get_backdrop
+    from app.core.backdrop import get_payload as get_backdrop_payload
     from app.core.atmosphere import get_atmosphere, get_atmosphere_zones
     from app.core.relief import get_max_slope_deg, get_max_step_height_m
     from app.core.expression_pose_maps import resolve_pose_animation
@@ -1201,7 +1201,8 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
                                          DOOR_ALONG_PAD_M as _door_along_pad_m,
                                          GATE_TOLERANCE_M as _gate_tolerance_m)
     from app.core.client_features import enabled as _client_features
-    backdrop = get_backdrop()
+    backdrop_payload = get_backdrop_payload()
+    backdrop, backdrops = backdrop_payload.get("backdrop"), backdrop_payload.get("backdrops")
     atmosphere = get_atmosphere()
     atmosphere_zones = get_atmosphere_zones()
     from app.models.world_lights import payload_rows as _world_light_rows
@@ -1293,13 +1294,15 @@ def build_worldmap_payload(avatar_name: Optional[str] = None,
         # world (a silhouette at the horizon is visible from everywhere, so it
         # is never fogged), and this poll already runs. PURE OPTICS — no
         # collision, no routing, no height.
-        # The compass segments of `game.backdrop_arc` are resolved to finished
+        # The compass words of `game.backdrop_sections` are resolved to finished
         # degree ranges HERE, in this contract's figure compass (§ A1.8:
         # 0 = South, 90 = East, 180 = North, 270 = West); the renderer only
         # sweeps what it is given.
-        # `None` = switched off, and the key then stays OUT of the payload —
-        # exactly what an older server sends, so absent and off are one state.
+        # One section = `backdrop`, several = `backdrops`; switched off = no key
+        # at all, exactly what an older server sends, so absent and off are one
+        # state.
         **({"backdrop": backdrop} if backdrop else {}),
+        **({"backdrops": backdrops} if backdrops else {}),
         # The WORLD ATMOSPHERE (§ A17b): visible hour, daylight cap, sky,
         # ambient light, fog, bloom, tone map — resolved here from the preset
         # and the world's own values. Same ride-along as the backdrop (a world

@@ -1730,118 +1730,30 @@ SECTIONS = {
                                "off — locations then only become known by other "
                                "means.",
             },
-            # --- Far backdrop (the world-edge mountain ring, § A17) ---
+            # --- Far backdrop (mountains and skylines at the horizon, § A17) ---
             "backdrop_enabled": {
                 "type": "bool",
                 "label": "Far backdrop",
                 "default": False,
-                "description": "Draw a distant mountain silhouette around the "
-                               "horizon of the 3D world. PURE OPTICS — it "
-                               "blocks nothing and is never walked to; what "
-                               "keeps a traveller out of the distance is "
-                               "painted impassable terrain. The ring follows "
-                               "the camera at a fixed distance, so it looks "
-                               "the same in a 200 m world and a 16 km one.",
+                "description": "Draw the backdrop sections at the horizon of "
+                               "the 3D world. PURE OPTICS — they block nothing "
+                               "and are never walked to; what keeps a traveller "
+                               "out of the distance is painted impassable "
+                               "terrain. The silhouettes follow the camera at a "
+                               "fixed distance, so they look the same in a "
+                               "200 m world and a 16 km one.",
             },
-            "backdrop_arc": {
-                "type": "str",
-                "label": "Backdrop directions",
-                "default": "",
-                "description": "Which compass directions carry mountains, as "
-                               "a comma-separated list of N, NE, E, SE, S, "
-                               "SW, W, NW (e.g. \"N\" or \"N,NE,NW\"). Each "
-                               "entry covers 45° centred on its direction, "
-                               "and neighbours grow into one range. Empty = "
-                               "all around.",
-            },
-            "backdrop_height_m": {
-                "type": "float",
-                "label": "Backdrop height (m)",
-                "default": 120.0,
-                "min": 20,
-                "max": 300,
-                "step": 10,
-                "description": "How high the ridge line stands, in world "
-                               "metres (120 m ≈ a range of hills at the edge "
-                               "of sight). Lower ranges sink into the haze, "
-                               "higher ones climb the sky.",
-            },
-            "backdrop_seed": {
-                "type": "int",
-                "label": "Backdrop seed",
-                "default": 1,
-                "min": 0,
-                "description": "Which mountains are drawn. The silhouette is "
-                               "a pure function of this number, so the same "
-                               "seed always draws the same skyline — change "
-                               "it for a different range, keep it and every "
-                               "client sees the same one.",
-            },
-            "backdrop_style": {
-                "type": "select",
-                "label": "Backdrop style",
-                "default": "mountains",
-                "options": ["mountains", "skyline"],
-                "description": "What stands at the horizon: a mountain ridge "
-                               "or a city SKYLINE — tower silhouettes that "
-                               "show lit window dots and a few coloured sign "
-                               "panels at night. The skyline is drawn behind "
-                               "the fog with its own haze, so a short fog "
-                               "never hides it completely. Directions and "
-                               "seed apply to both.",
-            },
-            "backdrop_tower_min_m": {
-                "type": "float",
-                "label": "Skyline: lowest tower (m)",
-                "default": 30.0,
-                "min": 10,
-                "max": 290,
-                "step": 5,
-                "description": "Skyline only: the lowest tower in world "
-                               "metres; the tallest is \"Backdrop height\". "
-                               "Kept at least 10 m below it.",
-            },
-            "backdrop_density": {
-                "type": "float",
-                "label": "Skyline: density",
-                "default": 0.6,
-                "min": 0.05,
-                "max": 1,
-                "step": 0.05,
-                "description": "Skyline only: the share of the horizon that "
-                               "carries a tower (1 = a closed wall of "
-                               "buildings, 0.3 = scattered towers).",
-            },
-            "backdrop_palette": {
-                "type": "str",
-                "label": "Skyline: sign colours",
-                "default": "",
-                "description": "Skyline only: the colours of the lit sign "
-                               "panels, comma-separated \"#rrggbb\" (1–6, e.g. "
-                               "\"#ff2bd6,#00e5ff\"). Empty = pink, cyan, amber, "
-                               "green.",
-            },
-            "backdrop_air_traffic": {
-                "type": "int",
-                "label": "Skyline: air traffic lanes",
-                "default": 0,
-                "min": 0,
-                "max": 6,
-                "description": "Skyline only: lanes of flying cars above and "
-                               "between the far towers, seen as chains of "
-                               "lights at night. 0 = none. They stop with the "
-                               "world and vanish with the graphics option "
-                               "\"Moving scenery\" off.",
-            },
-            "backdrop_air_traffic_density": {
-                "type": "float",
-                "label": "Skyline: air traffic density",
-                "default": 0.4,
-                "min": 0.05,
-                "max": 1,
-                "step": 0.05,
-                "description": "Skyline only: how busy each lane is (1 = an "
-                               "unbroken chain, 0.1 = a car now and then).",
+            "backdrop_sections": {
+                "type": "json_str",
+                "label": "Backdrop sections",
+                "default": [],
+                "description": "What stands at the horizon, one section per "
+                               "part of it (app/core/backdrop.py, contract "
+                               "§ A17): its directions, a mountain ridge or a "
+                               "city skyline, height, seed and the skyline's "
+                               "dials. A direction belongs to at most one "
+                               "section, free ones stay empty; the only "
+                               "section may stand all around.",
             },
         },
     },

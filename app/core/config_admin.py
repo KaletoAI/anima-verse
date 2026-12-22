@@ -226,6 +226,9 @@ def set_world_values(values: Dict[str, Any]) -> None:
         if "atmosphere" in part:
             from app.core.atmosphere import validate_world
             validate_world(part["atmosphere"])
+        if any(path.startswith("game.backdrop_") for path in values):
+            from app.core.backdrop import validate_settings
+            validate_settings(part.get("game"))
         config.save_part(config_scope.WORLD, part)
 
 
@@ -709,6 +712,12 @@ def prepare_layer(scope: str, values: dict, resets=(), confirm_drop=(), base_rev
             validate_world(merged["atmosphere"])
         except ValueError as e:
             raise LayerSaveError(f"atmosphere: {e}") from e
+    if scope == config_scope.WORLD and isinstance(merged.get("game"), dict):
+        from app.core.backdrop import validate_settings
+        try:
+            validate_settings(merged["game"])
+        except ValueError as e:
+            raise LayerSaveError(f"far backdrop: {e}") from e
     duplicates = duplicate_names(merged)
     if duplicates:
         raise LayerSaveError("; ".join(duplicates))
