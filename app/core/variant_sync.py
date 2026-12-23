@@ -14,7 +14,8 @@ into the world in core.variant_apply, which caches go in core.variant_refresh. H
   freezes or thaws the world meanwhile changes what is owed (:func:`admin_freezes`).
 * **People and their things.** Who stands in a room that goes is put on the ground, who stands in a place that goes where they belong.
   What players laid there goes along: to the ground, or into the nearest place that stays. Undo brings it back. The commit owes this too
-  (``variant_syncs.unsettled``), until all of it is done: at the end of the sync, else at the next boot or sync (:func:`_settle_owed`).
+  (``variant_syncs.unsettled``), until all of it is done: at the end of the sync, else at the next boot or sync (:func:`_settle_owed`). As long
+  as files are missing it stays owed: with them in place it is done once more.
 * **Undo** is a sync as well: its base is the world after the last sync, its new state the world before it. So a unit somebody changed
   since stays, and is named.
 * **A new world** (:func:`fill`) goes the same way with nothing on both other sides, in a process without a server: no freeze, no gate.
@@ -566,9 +567,9 @@ def _forget_older(conn: sqlite3.Connection, root: Path) -> None:
 
 
 def _forget_values(own: sqlite3.Connection) -> None:
-    """Of every sync that can neither be undone nor has people and things to settle, which needs them."""
+    """Of every sync that can neither be undone, nor still needs them: for its files, for people and things, for the undo it will have."""
     own.execute("UPDATE variant_undo SET before=NULL, after=NULL, base_before=NULL WHERE sync_id IS NOT ? "
-                "AND sync_id NOT IN (SELECT id FROM variant_syncs WHERE unsettled) "
+                "AND sync_id NOT IN (SELECT id FROM variant_syncs WHERE unsettled OR status='committed') "
                 "AND (before IS NOT NULL OR after IS NOT NULL OR base_before IS NOT NULL)", (_undoable(own),))
 
 
@@ -623,13 +624,15 @@ def _settle_people(settling: _Settling) -> bool:
 
 
 def _settle_owed() -> List[int]:
-    """Settle, from their journals, all committed syncs that owe it; which ones have it behind them now. What fails stays owed."""
+    """Settle, from their journals, all syncs that owe it; which ones have it behind them now. What fails stays owed, and so does a sync whose
+    files are not all in place: a spot on a prop cannot be judged without them."""
     out: List[int] = []
     try:
         conn = get_connection()
-        for sync_id, in conn.execute("SELECT id FROM variant_syncs WHERE unsettled ORDER BY id").fetchall():
+        for sync_id, status in conn.execute("SELECT id, status FROM variant_syncs WHERE unsettled ORDER BY id").fetchall():
             journal = apply.read_journal(conn, sync_id)
-            if _settle_people(_to_settle((unit, journal.before.get(unit), journal.after.get(unit)) for unit in journal.units)):
+            settled = _settle_people(_to_settle((unit, journal.before.get(unit), journal.after.get(unit)) for unit in journal.units))
+            if settled and status != "committed":
                 with transaction() as own:
                     own.execute("UPDATE variant_syncs SET unsettled=0 WHERE id=?", (sync_id,))
                     _forget_values(own)
@@ -773,6 +776,8 @@ def undo() -> Dict[str, Any]:
         if sync_id is None:
             raise NothingToUndo("There is no sync that could be undone.")
         journal, hashes = apply.read_journal(conn, sync_id), _hashes()
+        if not (journal.before or journal.after or journal.base_before):
+            raise NothingToUndo("What the last sync replaced is not stored any more, so it cannot be undone.")
         files = conn.execute("SELECT path, sha256, before_sha256 FROM variant_files WHERE sync_id=? AND state='done'", (sync_id,)).fetchall()
         strange = [row[0] for row in files if not is_safe(row[0])]
         files = [tuple(row) for row in files if is_safe(row[0])]

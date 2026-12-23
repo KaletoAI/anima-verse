@@ -74,14 +74,14 @@ def create(base: Union[str, Path], target: Union[str, Path], name: str, port: in
     above = [folder for folder in work.parents if not folder.exists()]      # from the inside out
     try:
         work.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            work.mkdir()
+        except FileExistsError:
+            raise Refusal("{path} is there already: this variant is being created right now, or an attempt was broken off. In that case delete "
+                          "the folder.", path=str(work)) from None
     except BaseException:
         _remove_empty(above)
         raise
-    try:
-        work.mkdir()
-    except FileExistsError:
-        raise Refusal("{path} is there already: this variant is being created right now, or an attempt was broken off. In that case delete "
-                      "the folder.", path=str(work)) from None
     try:
         _build(work, base, export.world_id, name.strip())
         files = [p.stat().st_size for p in work.rglob("*") if p.is_file() and side_of_entry(p.relative_to(work).parts[0]) == BUILD]

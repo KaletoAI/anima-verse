@@ -349,6 +349,22 @@ def full_disk(root, base, target):
         return [e.strerror, len(count)]
 
 
+def no_folder(root, base, target):
+    """The folders above can be made, the one for the world itself cannot."""
+    from app.core import variant_create
+    mkdir = Path.mkdir
+
+    def failing(self, *args, **kwargs):
+        if self.name.endswith(".creating"):
+            raise PermissionError(13, "Permission denied")
+        return mkdir(self, *args, **kwargs)
+    Path.mkdir = failing
+    try:
+        variant_create.create(base, target, "x", 8001)
+    except OSError as e:
+        return e.strerror
+
+
 def flush_fails(root, base, target):
     from app.core import variant_create
 
@@ -371,7 +387,7 @@ def textures(root):
 
 
 ROLES = {f.__name__: f for f in (furnish, decided, commands, computed, preview, without_markers, frozen, five_items, migrate_base, set_new, mine, migrate, values, pieces,
-                                 hidden, older_tables, failing, ordinary, full_disk, flush_fails, textures, rooms_counted, base_counts, says, recovered, lying_on)}
+                                 hidden, older_tables, failing, ordinary, full_disk, no_folder, flush_fails, textures, rooms_counted, base_counts, says, recovered, lying_on)}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------
@@ -670,6 +686,8 @@ def main():
         (folder / "there").mkdir()
         check("g) a full disk, far down", run(empty, "full_disk", house, folder / "there/far/down/never", noisy=True), ["No space left on device", 2])
         check("g) a full disk, far down: the folders that were made go, the one that was there stays", worlds.list_dir(folder / "there"), [])
+        check("g) no folder for the world itself", run(empty, "no_folder", house, folder / "there/far/down/never", noisy=True), "Permission denied")
+        check("g) no folder for the world itself: those above go as well", worlds.list_dir(folder / "there"), [])
         flushed = folder / "there/new/flushed"
         check("g) the last flush fails: the world is there, and that is what is said", run(empty, "flush_fails", house, flushed, noisy=True), [str(flushed), True])
         half = worlds.copy_world(fresh, "fresh.creating")

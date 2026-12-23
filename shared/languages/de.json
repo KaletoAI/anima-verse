@@ -8848,6 +8848,7 @@
     "The world kept changing. Try again in a moment.": "Die Welt hat sich ständig geändert. Gleich noch einmal versuchen.",
     "The files of the last sync are not all in place yet: {error}": "Die Dateien des letzten Abgleichs liegen noch nicht alle an ihrem Platz: {error}",
     "This variant is filled already.": "Diese Variante ist schon gefüllt.",
+    "What the last sync replaced is not stored any more, so it cannot be undone.": "Was der letzte Abgleich ersetzt hat, ist nicht mehr gespeichert, deshalb lässt er sich nicht rückgängig machen.",
     "There is no sync that could be undone.": "Es gibt keinen Abgleich, der rückgängig gemacht werden könnte.",
     "{path} is no absolute path.": "{path} ist kein absoluter Pfad.",
     "The variant needs a name.": "Die Variante braucht einen Namen.",
