@@ -57,6 +57,24 @@ vertex plus that offset.
     target, which does not move), and x and y stay equal (same gravity, same constraints), so the output is the
     skinned vertex plus -0.001 / sqrt(2) = -0.000707106781 on x and on y, 0 on z. The other cases use SILK with reach
     0.5 m, far above every offset they reach (0.05 m), so the leash changes none of them.
+[10] / [11] the room by fit and opening (fn rooms: per particle how far it may move from its draped place). GRID is a
+    7 x 5 grid of 0.01 m (rest (i 0.01, j 0.01, 0), vertex j 7 + i, two triangles per square), one particle per vertex,
+    its one border ring = the 20 outer particles. FITTED: reach 0.03 (the opening's edge), body_reach 0.01,
+    sleeve_reach 0.002, opening_band 0.02.
+    [10] as LeftArm: every particle is an arm's, so the only ring is a cuff, not an opening: every room is
+         sleeve_reach = 0.002.
+    [11] as Trunk: the ring is the opening. Along the threads the shortest way from (i, j) to the border is straight
+         along a grid line, d = 0.01 min(i, 6 - i, j, 4 - j) (a diagonal of 0.01414 never shortens it); room =
+         0.03 + (0.01 - 0.03) d / 0.02 for d < 0.02, else 0.01: the border 0.03, the next ring (d 0.01) 0.02, the
+         three middle particles (2..4, 2) with d = 0.02 the body's 0.01. (The top edge is also held here, a trunk
+         nothing carries; the room is reported for every particle.)
+[12] GRID_PAIR = GRID and a copy shifted by x 0.075 (its left column at 0.075, 0.015 from GRID's right column at 0.06):
+    two border rings, both with their highest point at y 0.04; the first (GRID's, the lower particle indices) is the
+    opening, and the copy's ring lies 0.015 < opening_band 0.02 from it, so it joins. The threads do not connect the
+    two, so each grid measures from its own border: both get [11]'s 35 rooms. (Without the join the copy would have
+    no opening within reach: every room 0.01.)
+    The SILK and SILK_SHORT fixtures carry body_reach = sleeve_reach = reach and opening_band 0, so [4]-[9] keep their
+    numbers.
 [7] ToBind: the matrix rows (0, -2, 0, 1), (2, 0, 0, 2), (0, 0, 2, 3) (turn 90 degrees about z, scale 2, then move
     (1, 2, 3)) sends the bind point (0.3, 0.5, 0.7) to (1 - 1.0, 2 + 0.6, 3 + 1.4) = (0, 2.6, 4.4); ToBind of the
     output (0, 2.6, 4.4) gives back (0.3, 0.5, 0.7), and of the normal (0, 1, 0) the unit (1, 0, 0) (M^-1 (0, 1, 0) =

@@ -2716,7 +2716,8 @@ The numbers of the check follow from these sizes and are derived in `Check/Block
 `(0, 1.6, 0)`; a body cylinder of radius 0.15 m from y 0.9 to 1.7 (24 sides, 408 vertices) whose faces between y 1.05 and
 1.5 are hidden under the garment and served as the undrawn mesh `body_under` (336 drawn / 432 hidden faces, the same
 accessors); a garment tube of radius 0.165 m from y 1.0 to 1.5 (264 vertices), node `garment_clothing_tube` with
-`extras.garment.cloth` = silk (`bend 0.15, friction 0.2, drag 1.2, settle 25, reach 0.03`, `app/core/cloth_fabrics.py`).
+`extras.garment.cloth` = silk (`bend 0.15, friction 0.2, drag 1.2, settle 25, reach 0.03, body_reach 0.03, sleeve_reach 0.03,
+opening_band 0`, `app/core/cloth_fabrics.py`).
 `Check/ClothCheck.cs` K1–K9 (solved synchronously) follow from these sizes:
 - the garment hangs 1.5 cm off the skin, inside the solver's gap range, so at rest relative gravity is zero and nothing
   moves (K4 ≤ 1 mm, the uploaded buffer equals the solver's output to 1e-6);

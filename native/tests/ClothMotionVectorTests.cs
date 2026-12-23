@@ -42,7 +42,8 @@ public class ClothMotionVectorTests
         var bodyRest = Vs(Key(plane, "rest"));
         var body = ClothBody.Build(bodyRest, Vs(Key(plane, "normals")), new int[bodyRest.Length],
                                    Enumerable.Repeat(1f, bodyRest.Length).ToArray(), rest, 0.12f)!;
-        var fabric = ClothFabric.Of("silk", Num(Key(fab, "bend")), Num(Key(fab, "friction")), Num(Key(fab, "drag")), Num(Key(fab, "settle")), Num(Key(fab, "reach")))!.Value;
+        var fabric = ClothFabric.Of("silk", Num(Key(fab, "bend")), Num(Key(fab, "friction")), Num(Key(fab, "drag")), Num(Key(fab, "settle")), Num(Key(fab, "reach")),
+            Num(Key(fab, "body_reach")), Num(Key(fab, "sleeve_reach")), Num(Key(fab, "opening_band")))!.Value;
         var part = Enum.Parse<ClothPart>(Str(a[3]));
         var faces = ((JsonArray)Key(quad, "faces")!).Select(x => (int)Num(x)).ToArray();
         return (new ClothMotion(fabric, cloth, faces, Enumerable.Repeat(part, rest.Length).ToArray(), body), body);
@@ -55,6 +56,11 @@ public class ClothMotionVectorTests
         {
             var (c, _) = Build(Arity(a, 4, 4));
             return new JsonObject { ["particles"] = c.Particles, ["edges"] = c.Edges, ["bends"] = c.BendCount, ["held"] = c.HeldCount };
+        },
+        ["rooms"] = a =>
+        {
+            var (c, _) = Build(Arity(a, 4, 4));
+            return new JsonArray(Enumerable.Range(0, c.Particles).Select(i => (JsonNode)c.RoomOf(i)).ToArray());
         },
         ["run"] = a =>
         {
@@ -89,11 +95,13 @@ public class ClothMotionVectorTests
     [Fact]
     public void FabricOutOfRangeIsRefused()
     {
-        Assert.Null(ClothFabric.Of("x", 1.5, 0.2, 1, 25, 0.03));
-        Assert.Null(ClothFabric.Of("x", 0.2, null, 1, 25, 0.03));
-        Assert.Null(ClothFabric.Of("x", 0.2, 0.2, -1, 25, 0.03));
-        Assert.Null(ClothFabric.Of("x", 0.2, 0.2, 1, 25, null));
-        Assert.Null(ClothFabric.Of("x", 0.2, 0.2, 1, 25, 0));
-        Assert.NotNull(ClothFabric.Of("silk", 0.15, 0.2, 1.2, 25, 0.03));
+        Assert.Null(ClothFabric.Of("x", 1.5, 0.2, 1, 25, 0.03, 0.01, 0.01, 0));
+        Assert.Null(ClothFabric.Of("x", 0.2, null, 1, 25, 0.03, 0.01, 0.01, 0));
+        Assert.Null(ClothFabric.Of("x", 0.2, 0.2, -1, 25, 0.03, 0.01, 0.01, 0));
+        Assert.Null(ClothFabric.Of("x", 0.2, 0.2, 1, 25, null, 0.01, 0.01, 0));
+        Assert.Null(ClothFabric.Of("x", 0.2, 0.2, 1, 25, 0, 0.01, 0.01, 0));
+        Assert.Null(ClothFabric.Of("x", 0.2, 0.2, 1, 25, 0.03, -0.01, 0.01, 0));
+        Assert.Null(ClothFabric.Of("x", 0.2, 0.2, 1, 25, 0.03, 0.01, 0.01, null));
+        Assert.NotNull(ClothFabric.Of("silk", 0.15, 0.2, 1.2, 25, 0.03, 0, 0.01, 0.05));
     }
 }

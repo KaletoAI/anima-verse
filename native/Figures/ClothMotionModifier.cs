@@ -129,7 +129,8 @@ public partial class ClothMotionModifier : SkeletonModifier3D
         var d = c.AsGodotDictionary();
         double? Num(string key) => d.TryGetValue(key, out var v) && v.VariantType is Variant.Type.Float or Variant.Type.Int ? v.AsDouble() : null;
         string fabric = d.TryGetValue("fabric", out var f) && f.VariantType == Variant.Type.String ? f.AsString() : "";
-        return ClothFabric.Of(fabric, Num("bend"), Num("friction"), Num("drag"), Num("settle"), Num("reach"));
+        return ClothFabric.Of(fabric, Num("bend"), Num("friction"), Num("drag"), Num("settle"), Num("reach"),
+            Num("body_reach"), Num("sleeve_reach"), Num("opening_band"));
     }
 
     /// <summary>The modifier of a figure with at least one cloth piece and a skinned body; null otherwise.</summary>

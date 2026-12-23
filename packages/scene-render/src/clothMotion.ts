@@ -12,9 +12,14 @@
  */
 
 /** What a piece's cloth is made of (the server decides, `app/core/cloth_fabrics.py`). `reach` = how far (m) a particle
- *  may move from its draped place: real cloth hangs from the shoulders and hardly stretches, so it swings and slips
- *  within this and never balloons off the body. */
-export interface ClothFabric { fabric: string; bend: number; friction: number; drag: number; settle: number; reach: number }
+ *  may move from its draped place at the piece's opening (the neckline): real cloth hangs from the shoulders and hardly
+ *  stretches, so it swings and slips within this and never balloons off the body; `bodyReach` / `sleeveReach` = the
+ *  same away from the opening on the trunk and legs / the arms (the fabric's reach times the fit, 0 = tight);
+ *  `openingBand` = over how much cloth (m) the reach falls from `reach` at the opening's edge to those (0 = none). */
+export interface ClothFabric {
+  fabric: string; bend: number; friction: number; drag: number; settle: number; reach: number
+  bodyReach: number; sleeveReach: number; openingBand: number
+}
 
 /** The block of `extras.garment.cloth`; null when a number is missing or out of range (the piece stays skinned). */
 export function clothFabricOf(block: unknown): ClothFabric | null {
@@ -22,9 +27,11 @@ export function clothFabricOf(block: unknown): ClothFabric | null {
   const b = block as Record<string, unknown>
   const num = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
   if (!num(b.bend, 0, 1) || !num(b.friction, 0, 2) || !num(b.drag, 0, 50) || !num(b.settle, 0, 5000)
-    || !num(b.reach, 0.001, 0.5)) return null
+    || !num(b.reach, 0.001, 0.5) || !num(b.body_reach, 0, 0.5) || !num(b.sleeve_reach, 0, 0.5)
+    || !num(b.opening_band, 0, 0.5)) return null
   return { fabric: typeof b.fabric === 'string' ? b.fabric : '', bend: b.bend as number, friction: b.friction as number,
-    drag: b.drag as number, settle: b.settle as number, reach: b.reach as number }
+    drag: b.drag as number, settle: b.settle as number, reach: b.reach as number, bodyReach: b.body_reach as number,
+    sleeveReach: b.sleeve_reach as number, openingBand: b.opening_band as number }
 }
 
 /** Which part of the figure a garment vertex belongs to: cloth of two parts never shares a particle. */
@@ -346,6 +353,8 @@ export class ClothMotion {
   /** Along the bind drape, and this frame's (never short of the posed drape). */
   private readonly reach0: Float64Array
   private readonly reach: Float64Array
+  /** How far each particle may move from its draped place (`rooms`). */
+  readonly room: Float64Array
   private readonly link: Int32Array
   private readonly linkW: Float64Array
   private readonly links: number
@@ -469,6 +478,7 @@ export class ClothMotion {
     this.anchor = t.anchor
     this.reach0 = t.reach
     this.reach = Float64Array.from(t.reach)
+    this.room = this.rooms(rest, parts, cells ? null : edges, p)
     for (let i = 0; i < p; i++) this.w[i] = this.held[i] ? 0 : 1 / Math.max(area[i], 1e-9)
 
     // render vertex → particles
@@ -528,23 +538,84 @@ export class ClothMotion {
 
   /** Per particle the held particle nearest along the cloth and that distance (-1: none reaches it). */
   private tethers(count: number, held: Uint8Array): { anchor: Int32Array; reach: Float64Array } {
-    const adj: [number, number][][] = Array.from({ length: count }, () => [])
-    for (let e = 0; e < this.ea.length; e++) {
-      adj[this.ea[e]].push([this.eb[e], this.el[e]])
-      adj[this.eb[e]].push([this.ea[e], this.el[e]])
-    }
-    const anchor = new Int32Array(count).fill(-1)
-    const reach = new Float64Array(count).fill(Infinity)
-    const queue = new Heap()
-    for (let i = 0; i < count; i++) if (held[i]) { anchor[i] = i; reach[i] = 0; queue.push(0, i) }
-    while (queue.size > 0) {
-      const [d, at] = queue.pop()
-      if (d > reach[at]) continue
-      for (const [to, l] of adj[at])
-        if (d + l < reach[to]) { reach[to] = d + l; anchor[to] = anchor[at]; queue.push(reach[to], to) }
-    }
+    const { from: anchor, dist: reach } = this.along(count, held)
     for (let i = 0; i < count; i++) if (held[i] || anchor[i] < 0) anchor[i] = -1
     return { anchor, reach }
+  }
+
+  /** Per particle the nearest of the `sources` along the threads (bind lengths) and that distance (-1 / Infinity:
+   *  none reaches it). */
+  private along(count: number, sources: Uint8Array): { from: Int32Array; dist: Float64Array } {
+    const adj: [number, number][][] = Array.from({ length: count }, () => [])
+    for (let e = 0; e < this.ea.length; e++) {
+      adj[this.ea[e]].push([this.eb[e], this.el0[e]])
+      adj[this.eb[e]].push([this.ea[e], this.el0[e]])
+    }
+    const from = new Int32Array(count).fill(-1)
+    const dist = new Float64Array(count).fill(Infinity)
+    const queue = new Heap()
+    for (let i = 0; i < count; i++) if (sources[i]) { from[i] = i; dist[i] = 0; queue.push(0, i) }
+    while (queue.size > 0) {
+      const [d, at] = queue.pop()
+      if (d > dist[at]) continue
+      for (const [to, l] of adj[at])
+        if (d + l < dist[to]) { dist[to] = d + l; from[to] = from[at]; queue.push(dist[to], to) }
+    }
+    return { from, dist }
+  }
+
+  /**
+   * How far each particle may move from its draped place: `sleeveReach` on the arms, `bodyReach` elsewhere — and,
+   * when the piece has an opening (`openingBand` > 0, a welded mesh), the full `reach` on the opening's edge, falling
+   * linearly to that over the band along the cloth. The opening is the highest border ring (by its highest point)
+   * that is not a cuff — a neckline reaches up to the neck, the hem stays lower — together with every other non-cuff
+   * border piece nearer than the band to it (a neckline cut by a placket or a collar).
+   */
+  private rooms(rest: Float64Array, part: Int32Array, edges: Map<string, { a: number; b: number; uses: number }> | null,
+    count: number): Float64Array {
+    const f = this.fabric
+    const room = new Float64Array(count)
+    const arm = (i: number) => part[i] === ClothPart.LeftArm || part[i] === ClothPart.RightArm
+    for (let i = 0; i < count; i++) room[i] = arm(i) ? f.sleeveReach : f.bodyReach
+    if (f.openingBand <= 0 || !edges) return room
+    const rings = borderRings(edges)
+      .filter(r => !r.every(i => part[i] === ClothPart.LeftArm) && !r.every(i => part[i] === ClothPart.RightArm))
+    let first = -1
+    let top = -Infinity
+    for (let r = 0; r < rings.length; r++) {
+      if (rings[r].length < 8) continue
+      let y = -Infinity
+      for (const i of rings[r]) y = Math.max(y, rest[3 * i + 1])
+      if (y > top) { top = y; first = r }
+    }
+    if (first < 0) return room
+    // a neckline is often cut into pieces (a placket, a collar): every border piece nearer than the band to the
+    // opening belongs to it, the hem far below does not
+    const edge = new Uint8Array(count)
+    const taken = new Uint8Array(rings.length)
+    taken[first] = 1
+    for (const i of rings[first]) edge[i] = 1
+    const d = (i: number, j: number) => Math.hypot(rest[3 * i] - rest[3 * j], rest[3 * i + 1] - rest[3 * j + 1],
+      rest[3 * i + 2] - rest[3 * j + 2])
+    for (let grew = true; grew;) {
+      grew = false
+      for (let r = 0; r < rings.length; r++) {
+        if (taken[r]) continue
+        let near = false
+        for (const i of rings[r]) {
+          for (let j = 0; j < count && !near; j++) if (edge[j] && d(i, j) < f.openingBand) near = true
+          if (near) break
+        }
+        if (!near) continue
+        taken[r] = 1
+        grew = true
+        for (const i of rings[r]) edge[i] = 1
+      }
+    }
+    const { dist } = this.along(count, edge)
+    for (let i = 0; i < count; i++)
+      if (dist[i] < f.openingBand) room[i] = f.reach + (room[i] - f.reach) * (dist[i] / f.openingBand)
+    return room
   }
 
   /**
@@ -561,24 +632,7 @@ export class ClothMotion {
       if (part[i] === ClothPart.Neck || part[i] === ClothPart.LeftArm || part[i] === ClothPart.RightArm) carried = true
     }
     if (edges) {
-      const next = new Map<number, number[]>()
-      const add = (a: number, b: number) => { const l = next.get(a); if (l) l.push(b); else next.set(a, [b]) }
-      for (const e of edges.values()) {
-        if (e.uses !== 1) continue
-        add(e.a, e.b)
-        add(e.b, e.a)
-      }
-      const done = new Set<number>()
-      for (const start of [...next.keys()].sort((a, b) => a - b)) {
-        if (done.has(start)) continue
-        done.add(start)
-        const ring: number[] = []
-        const open = [start]
-        while (open.length > 0) {
-          const at = open.pop()!
-          ring.push(at)
-          for (const o of next.get(at)!) if (!done.has(o)) { done.add(o); open.push(o) }
-        }
+      for (const ring of borderRings(edges)) {
         if (ring.length < 8) continue
         const arm = ring.every(i => part[i] === ClothPart.LeftArm) || ring.every(i => part[i] === ClothPart.RightArm)
         const neck = ring.some(i => part[i] === ClothPart.Neck)
@@ -811,11 +865,12 @@ export class ClothMotion {
     }
   }
 
-  /** No free particle further than the fabric's `reach` from its draped place at this substep. */
+  /** No free particle further than its room (`rooms`) from its draped place at this substep. */
   private leash(t: number): void {
-    const X = this.position, T = this.target, TB = this.targetBefore, r = this.fabric.reach
+    const X = this.position, T = this.target, TB = this.targetBefore
     for (let i = 0; i < this.particles; i++) {
       if (this.w[i] === 0) continue
+      const r = this.room[i]
       const gx = TB[3 * i] + (T[3 * i] - TB[3 * i]) * t, gy = TB[3 * i + 1] + (T[3 * i + 1] - TB[3 * i + 1]) * t,
         gz = TB[3 * i + 2] + (T[3 * i + 2] - TB[3 * i + 2]) * t
       const dx = X[3 * i] - gx, dy = X[3 * i + 1] - gy, dz = X[3 * i + 2] - gz
@@ -927,6 +982,33 @@ export class ClothMotion {
       clothUnskin(m, v * 12, p, q, pos, nrm, 3 * v)
     }
   }
+}
+
+/** The closed borders of a welded mesh: the edges one face uses, joined into rings (in the order of their lowest
+ *  particle). */
+function borderRings(edges: Map<string, { a: number; b: number; uses: number }>): number[][] {
+  const next = new Map<number, number[]>()
+  const add = (a: number, b: number) => { const l = next.get(a); if (l) l.push(b); else next.set(a, [b]) }
+  for (const e of edges.values()) {
+    if (e.uses !== 1) continue
+    add(e.a, e.b)
+    add(e.b, e.a)
+  }
+  const rings: number[][] = []
+  const done = new Set<number>()
+  for (const start of [...next.keys()].sort((a, b) => a - b)) {
+    if (done.has(start)) continue
+    done.add(start)
+    const ring: number[] = []
+    const open = [start]
+    while (open.length > 0) {
+      const at = open.pop()!
+      ring.push(at)
+      for (const o of next.get(at)!) if (!done.has(o)) { done.add(o); open.push(o) }
+    }
+    rings.push(ring)
+  }
+  return rings
 }
 
 /** The RMS distance of points from their best plane (smallest eigenvalue of the covariance, closed form). */

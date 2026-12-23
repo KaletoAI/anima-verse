@@ -134,6 +134,18 @@ SECTIONS = {
                        "preview). A change re-assembles the served figures once on the CPU (no refit, no hub job); "
                        "clients see it when they load the figure again.",
         "fields": {
+            "opening_band_cm": {
+                "type": "float",
+                "label": "Opening band (cm)",
+                "default": 5.0,
+                "min": 0.0,
+                "max": 20.0,
+                "step": 0.5,
+                "description": "A piece's room to move follows its fit (0 tight: none; the reach below x the fit), "
+                               "except at its neckline: there the cloth has the fabric's full reach, falling to the "
+                               "fit's over this much cloth from the neckline's edge, in cm. 0 = the neckline moves "
+                               "like the rest.",
+            },
             "reach_cm_silk": {
                 "type": "float",
                 "label": "Reach — Silk (cm)",
@@ -143,7 +155,9 @@ SECTIONS = {
                 "step": 0.1,
                 "description": "How far a piece of silk (flowing template fabric) may move from its draped place while the "
                                "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
-                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+                               "like cloth hanging from the shoulders. This is the room at a neckline and of a piece "
+                               "without a pattern; elsewhere a pattern piece gets this times its fit (0 tight = none). "
+                               "Lower keeps it closer to the body.",
             },
             "reach_cm_sheer": {
                 "type": "float",
@@ -154,7 +168,9 @@ SECTIONS = {
                 "step": 0.1,
                 "description": "How far a piece of sheer (sheer template fabric) may move from its draped place while the "
                                "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
-                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+                               "like cloth hanging from the shoulders. This is the room at a neckline and of a piece "
+                               "without a pattern; elsewhere a pattern piece gets this times its fit (0 tight = none). "
+                               "Lower keeps it closer to the body.",
             },
             "reach_cm_medium": {
                 "type": "float",
@@ -165,7 +181,9 @@ SECTIONS = {
                 "step": 0.1,
                 "description": "How far a piece of medium (cotton) (plain template fabric and the cotton preset) may move from its draped place while the "
                                "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
-                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+                               "like cloth hanging from the shoulders. This is the room at a neckline and of a piece "
+                               "without a pattern; elsewhere a pattern piece gets this times its fit (0 tight = none). "
+                               "Lower keeps it closer to the body.",
             },
             "reach_cm_knit": {
                 "type": "float",
@@ -176,7 +194,9 @@ SECTIONS = {
                 "step": 0.1,
                 "description": "How far a piece of knit (knit preset) may move from its draped place while the "
                                "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
-                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+                               "like cloth hanging from the shoulders. This is the room at a neckline and of a piece "
+                               "without a pattern; elsewhere a pattern piece gets this times its fit (0 tight = none). "
+                               "Lower keeps it closer to the body.",
             },
             "reach_cm_stiff": {
                 "type": "float",
@@ -187,7 +207,9 @@ SECTIONS = {
                 "step": 0.1,
                 "description": "How far a piece of stiff (denim) (stiff template fabric and the denim preset) may move from its draped place while the "
                                "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
-                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+                               "like cloth hanging from the shoulders. This is the room at a neckline and of a piece "
+                               "without a pattern; elsewhere a pattern piece gets this times its fit (0 tight = none). "
+                               "Lower keeps it closer to the body.",
             },
             "reach_cm_leather": {
                 "type": "float",
@@ -198,7 +220,9 @@ SECTIONS = {
                 "step": 0.1,
                 "description": "How far a piece of leather (both leather fabrics and the leather preset) may move from its draped place while the "
                                "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
-                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+                               "like cloth hanging from the shoulders. This is the room at a neckline and of a piece "
+                               "without a pattern; elsewhere a pattern piece gets this times its fit (0 tight = none). "
+                               "Lower keeps it closer to the body.",
             },
             "reach_cm_rubber": {
                 "type": "float",
@@ -209,7 +233,9 @@ SECTIONS = {
                 "step": 0.1,
                 "description": "How far a piece of rubber (rubber preset) may move from its draped place while the "
                                "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
-                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+                               "like cloth hanging from the shoulders. This is the room at a neckline and of a piece "
+                               "without a pattern; elsewhere a pattern piece gets this times its fit (0 tight = none). "
+                               "Lower keeps it closer to the body.",
             },
         },
     },

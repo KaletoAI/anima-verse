@@ -21,6 +21,14 @@ The numbers (``FABRICS``), per fabric:
   stretches, so it swings and slips within this and never balloons off the body. It is the one number a world
   tunes: the world setting ``cloth_motion.reach_cm_<fabric>`` (Game-Admin → Setup, cm, read live, ``reach_m``).
 
+The reach is the room at the piece's OPENING (its neckline). Away from it the piece's fit decides (owner 2026-12-23: a
+tight blouse has no room to move, only its neckline does): ``body_reach`` = reach x the template's ``fit`` (trunk and
+legs, 0 tight .. 1 loose), ``sleeve_reach`` = reach x ``sleeve_fit`` (arms) — a field the kind does not have counts as
+loose (1), and a piece without a template has the full reach everywhere. A kind with a neckline (``KIND_FIELDS``) gets
+``opening_band`` = the world setting ``cloth_motion.opening_band_cm``: over that much cloth from the neckline's edge
+the room falls from the reach to the fit's; the clients find the neckline as the highest border ring
+(``ClothMotion.Rooms``).
+
 Measured 2026-12-23 on a real drape (a deep-necked blouse, 3433 particles) with the walk clip, a 180° turn and a
 65° bend forward, 60 fps: the neckline swayed 17 / 17 / 16 / 14 / 10 mm while walking (silk / medium / knit /
 stiff / leather), three seconds after the bend the median gap to a piece that never moved was 13 / 15 / 17 / 13 /
@@ -35,11 +43,13 @@ from typing import Any, Dict, Optional
 
 #: Raised when a number or the choice rule changes: the assembly state carries it (``garment_assembly._state``),
 #: so every figure is assembled once more on the CPU.
-VERSION = 2
+VERSION = 3
 
 #: The world settings of the reach (``config_schema`` section ``cloth_motion``) and their clamp in cm.
 REACH_SECTION = "cloth_motion"
 REACH_LIMITS_CM = (0.2, 15.0)
+BAND_KEY = "opening_band_cm"
+BAND_LIMITS_CM = (0.0, 20.0)
 
 FABRICS: Dict[str, Dict[str, float]] = {
     "silk": {"bend": 0.15, "friction": 0.2, "drag": 1.2, "settle": 25.0},
@@ -79,7 +89,8 @@ def fabric_of(template_params: Optional[Dict[str, Any]], preset: Optional[str]) 
 
 def cloth_of(template_params: Optional[Dict[str, Any]], preset: Optional[str], *,
              mesh_mode: str = "") -> Optional[Dict[str, Any]]:
-    """The ``extras.garment.cloth`` block of a clothing piece (``{fabric, bend, friction, drag, settle, reach}``), None
+    """The ``extras.garment.cloth`` block of a clothing piece (``{fabric, bend, friction, drag, settle, reach,
+    body_reach, sleeve_reach, opening_band}``), None
     for one that stays skinned: rigid, a shell, or a skin-tight template kind."""
     from app.core.garment_set import SHELL
     if mesh_mode == SHELL or str((template_params or {}).get("kind") or "") in SKIN_TIGHT_KINDS:
@@ -87,15 +98,21 @@ def cloth_of(template_params: Optional[Dict[str, Any]], preset: Optional[str], *
     fabric = fabric_of(template_params, preset)
     if fabric is None:
         return None
-    return {"fabric": fabric, **FABRICS[fabric], "reach": reach_m(fabric)}
+    reach = reach_m(fabric)
+    kind = str((template_params or {}).get("kind") or "")
+    from app.core import garment_template
+    band = opening_band_m() if "neckline" in garment_template.KIND_FIELDS.get(kind, ()) else 0.0
+    return {"fabric": fabric, **FABRICS[fabric], "reach": reach,
+            "body_reach": round(reach * _fit(template_params, "fit"), 5),
+            "sleeve_reach": round(reach * _fit(template_params, "sleeve_fit"), 5),
+            "opening_band": band}
 
 
-def reach_m(fabric: str) -> float:
-    """The world's reach of ``fabric`` in metres (``cloth_motion.reach_cm_<fabric>``, read live): the schema default
-    when unset or not a number, clamped to ``REACH_LIMITS_CM``."""
+def _setting_m(key: str, limits) -> float:
+    """A world setting of ``cloth_motion`` in cm, read live, as metres: the schema default when unset or not a
+    number, clamped to ``limits``."""
     from app.core import config
     from app.core.config_schema import field_default
-    key = f"reach_cm_{fabric}"
     default = float(field_default(REACH_SECTION, key))
     try:
         cm = float(config.get(f"{REACH_SECTION}.{key}", default))
@@ -103,12 +120,42 @@ def reach_m(fabric: str) -> float:
         cm = default
     if not math.isfinite(cm):
         cm = default
-    return round(min(max(cm, REACH_LIMITS_CM[0]), REACH_LIMITS_CM[1]) / 100.0, 5)
+    return round(min(max(cm, limits[0]), limits[1]) / 100.0, 5)
+
+
+def reach_m(fabric: str) -> float:
+    """The world's reach of ``fabric`` in metres (``cloth_motion.reach_cm_<fabric>``, read live)."""
+    return _setting_m(f"reach_cm_{fabric}", REACH_LIMITS_CM)
+
+
+def opening_band_m() -> float:
+    """The world's opening band in metres (``cloth_motion.opening_band_cm``, read live)."""
+    return _setting_m(BAND_KEY, BAND_LIMITS_CM)
+
+
+def _fit(template_params: Optional[Dict[str, Any]], field: str) -> float:
+    """The template's ``fit`` / ``sleeve_fit`` (0 tight .. 1 loose): its value, else the field's default when the kind
+    has the field, else 1 (no template, or a kind without it)."""
+    from app.core import garment_template
+    params = template_params or {}
+    kind = str(params.get("kind") or "")
+    if field not in garment_template.KIND_FIELDS.get(kind, ()):
+        return 1.0
+    _, (lo, hi), default = garment_template.PARAM_SPEC[field]
+    try:
+        value = float(params.get(field, default))
+    except (TypeError, ValueError):
+        value = float(default)
+    if not math.isfinite(value):
+        value = float(default)
+    return min(max(value, lo), hi)
 
 
 def state_key(cloth: Optional[Dict[str, Any]]) -> str:
-    """The assembly identity of a piece's cloth: ``<fabric>.r<reach mm>.v<VERSION>`` (a new reach re-assembles),
-    ``rigid.v<VERSION>`` without one."""
+    """The assembly identity of a piece's cloth: ``<fabric>.r<reach>.b<body>.s<sleeve>.o<band>.v<VERSION>`` (mm; a new
+    reach, fit or band re-assembles), ``rigid.v<VERSION>`` without one."""
     if not cloth:
         return f"rigid.v{VERSION}"
-    return f"{cloth['fabric']}.r{cloth['reach'] * 1000:g}.v{VERSION}"
+    mm = lambda key: f"{cloth[key] * 1000:g}"  # noqa: E731
+    return (f"{cloth['fabric']}.r{mm('reach')}.b{mm('body_reach')}.s{mm('sleeve_reach')}.o{mm('opening_band')}"
+            f".v{VERSION}")

@@ -15,16 +15,26 @@ namespace AnimaNative.Figures;
 /// <param name="Friction">Coulomb friction on the skin (and on the layer below).</param>
 /// <param name="Drag">Air drag as a decay rate of the velocity in 1/s.</param>
 /// <param name="Settle">How strongly the piece returns to its draped place, as an acceleration per metre in 1/s².</param>
-/// <param name="Reach">How far (m) a particle may move from its draped place: real cloth hangs from the shoulders and
-/// hardly stretches, so it swings and slips within this and never balloons off the body.</param>
-public readonly record struct ClothFabric(string Fabric, float Bend, float Friction, float Drag, float Settle, float Reach)
+/// <param name="Reach">How far (m) a particle may move from its draped place at the piece's opening (the neckline):
+/// real cloth hangs from the shoulders and hardly stretches, so it swings and slips within this and never balloons off
+/// the body.</param>
+/// <param name="BodyReach">The same away from the opening on the trunk and the legs — the fabric's reach times the
+/// piece's fit (0 = tight: the cloth stays where it is draped).</param>
+/// <param name="SleeveReach">The same on the arms, by the sleeves' fit.</param>
+/// <param name="OpeningBand">Over how much cloth (m, along it) the reach falls from <paramref name="Reach"/> at the
+/// opening's edge to the body's or sleeve's; 0 = the piece has no opening.</param>
+public readonly record struct ClothFabric(string Fabric, float Bend, float Friction, float Drag, float Settle, float Reach,
+                                          float BodyReach, float SleeveReach, float OpeningBand)
 {
     /// <summary>The block of <c>extras.garment.cloth</c>; null when a number is missing or out of range.</summary>
-    public static ClothFabric? Of(string fabric, double? bend, double? friction, double? drag, double? settle, double? reach)
+    public static ClothFabric? Of(string fabric, double? bend, double? friction, double? drag, double? settle, double? reach,
+                                  double? bodyReach, double? sleeveReach, double? openingBand)
     {
         if (bend is not (>= 0 and <= 1) || friction is not (>= 0 and <= 2) || drag is not (>= 0 and <= 50)
-            || settle is not (>= 0 and <= 5000) || reach is not (>= 0.001 and <= 0.5)) return null;
-        return new ClothFabric(fabric, (float)bend, (float)friction, (float)drag, (float)settle, (float)reach);
+            || settle is not (>= 0 and <= 5000) || reach is not (>= 0.001 and <= 0.5) || bodyReach is not (>= 0 and <= 0.5)
+            || sleeveReach is not (>= 0 and <= 0.5) || openingBand is not (>= 0 and <= 0.5)) return null;
+        return new ClothFabric(fabric, (float)bend, (float)friction, (float)drag, (float)settle, (float)reach,
+                               (float)bodyReach, (float)sleeveReach, (float)openingBand);
     }
 }
 
@@ -308,6 +318,8 @@ public sealed class ClothMotion
     // nearest place the piece hangs from — the weave never stretches under its weight, however few iterations run
     private readonly int[] _anchor;
     private readonly float[] _reach0, _reach;   // along the bind drape; this frame's (never short of the posed drape)
+    // how far each particle may move from its draped place (the fabric's reach by fit and opening, Rooms)
+    private readonly float[] _room;
     // render vertex → particles (Links per vertex; a welded mesh uses the first only)
     private readonly int[] _link;
     private readonly float[] _linkW;
@@ -414,6 +426,7 @@ public sealed class ClothMotion
         _gravity = new Vector3[p];
         (_anchor, _reach0) = Tethers(p, Held);
         _reach = (float[])_reach0.Clone();
+        _room = Rooms(rest, parts, cells ? null : edges, p);
         for (int i = 0; i < p; i++)
             _w[i] = Held[i] ? 0 : 1f / MathF.Max(area[i], 1e-9f);
 
@@ -478,21 +491,112 @@ public sealed class ClothMotion
     /// <summary>Per particle the held particle nearest along the cloth and that distance (-1: none reaches it).</summary>
     private (int[] Anchor, float[] Reach) Tethers(int count, bool[] held)
     {
-        var adj = new List<(int To, float L)>[count];
-        for (int i = 0; i < count; i++) adj[i] = new List<(int, float)>();
-        for (int e = 0; e < _ea.Length; e++) { adj[_ea[e]].Add((_eb[e], _el[e])); adj[_eb[e]].Add((_ea[e], _el[e])); }
-        var anchor = Enumerable.Repeat(-1, count).ToArray();
-        var reach = Enumerable.Repeat(float.PositiveInfinity, count).ToArray();
-        var queue = new PriorityQueue<int, float>();
-        for (int i = 0; i < count; i++) if (held[i]) { anchor[i] = i; reach[i] = 0; queue.Enqueue(i, 0); }
-        while (queue.TryDequeue(out int at, out float d))
-        {
-            if (d > reach[at]) continue;
-            foreach (var (to, l) in adj[at])
-                if (d + l < reach[to]) { reach[to] = d + l; anchor[to] = anchor[at]; queue.Enqueue(to, reach[to]); }
-        }
+        var (anchor, reach) = Along(count, held);
         for (int i = 0; i < count; i++) if (held[i] || anchor[i] < 0) anchor[i] = -1;
         return (anchor, reach);
+    }
+
+    /// <summary>Per particle the nearest of the <paramref name="sources"/> along the threads (bind lengths) and that
+    /// distance (-1 / infinity: none reaches it).</summary>
+    private (int[] From, float[] D) Along(int count, bool[] sources)
+    {
+        var adj = new List<(int To, float L)>[count];
+        for (int i = 0; i < count; i++) adj[i] = new List<(int, float)>();
+        for (int e = 0; e < _ea.Length; e++) { adj[_ea[e]].Add((_eb[e], _el0[e])); adj[_eb[e]].Add((_ea[e], _el0[e])); }
+        var from = Enumerable.Repeat(-1, count).ToArray();
+        var dist = Enumerable.Repeat(float.PositiveInfinity, count).ToArray();
+        var queue = new PriorityQueue<int, float>();
+        for (int i = 0; i < count; i++) if (sources[i]) { from[i] = i; dist[i] = 0; queue.Enqueue(i, 0); }
+        while (queue.TryDequeue(out int at, out float d))
+        {
+            if (d > dist[at]) continue;
+            foreach (var (to, l) in adj[at])
+                if (d + l < dist[to]) { dist[to] = d + l; from[to] = from[at]; queue.Enqueue(to, dist[to]); }
+        }
+        return (from, dist);
+    }
+
+    /// <summary>
+    /// How far each particle may move from its draped place: <see cref="ClothFabric.SleeveReach"/> on the arms,
+    /// <see cref="ClothFabric.BodyReach"/> elsewhere — and, when the piece has an opening (<see
+    /// cref="ClothFabric.OpeningBand"/> &gt; 0, a welded mesh), the full <see cref="ClothFabric.Reach"/> on the opening's
+    /// edge, falling linearly to that over the band along the cloth. The opening is the highest border ring (by its
+    /// highest point) that is not a cuff — a neckline reaches up to the neck, the hem stays lower — together with every
+    /// other non-cuff border piece nearer than the band to it (a neckline cut by a placket or a collar).
+    /// </summary>
+    private float[] Rooms(Vector3[] rest, ClothPart[] part, Dictionary<(int, int), (int Opp, int Uses)>? edges, int count)
+    {
+        var room = new float[count];
+        for (int i = 0; i < count; i++)
+            room[i] = part[i] is ClothPart.LeftArm or ClothPart.RightArm ? Fabric.SleeveReach : Fabric.BodyReach;
+        float band = Fabric.OpeningBand;
+        if (band <= 0 || edges is null) return room;
+        var rings = BorderRings(edges)
+            .Where(r => !r.All(i => part[i] is ClothPart.LeftArm) && !r.All(i => part[i] is ClothPart.RightArm))
+            .ToList();
+        int first = -1;
+        float top = float.NegativeInfinity;
+        for (int r = 0; r < rings.Count; r++)
+        {
+            if (rings[r].Count < 8) continue;
+            float y = rings[r].Max(i => rest[i].Y);
+            if (y > top) { top = y; first = r; }
+        }
+        if (first < 0) return room;
+        // a neckline is often cut into pieces (a placket, a collar): every border piece nearer than the band to the
+        // opening belongs to it, the hem far below does not
+        var edge = new bool[count];
+        var taken = new bool[rings.Count];
+        taken[first] = true;
+        foreach (int i in rings[first]) edge[i] = true;
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            for (int r = 0; r < rings.Count; r++)
+            {
+                if (taken[r] || !rings[r].Any(i => Enumerable.Range(0, count).Any(j => edge[j] && Vector3.Distance(rest[i], rest[j]) < band)))
+                    continue;
+                taken[r] = grew = true;
+                foreach (int i in rings[r]) edge[i] = true;
+            }
+        }
+        var (_, dist) = Along(count, edge);
+        for (int i = 0; i < count; i++)
+            if (dist[i] < band) room[i] = Fabric.Reach + (room[i] - Fabric.Reach) * (dist[i] / band);
+        return room;
+    }
+
+    /// <summary>How far particle <paramref name="i"/> may move from its draped place (<see cref="Rooms"/>).</summary>
+    public float RoomOf(int i) => _room[i];
+
+    /// <summary>The closed borders of a welded mesh: the edges one face uses, joined into rings (in the order of their
+    /// lowest particle).</summary>
+    private static List<List<int>> BorderRings(Dictionary<(int, int), (int Opp, int Uses)> edges)
+    {
+        var next = new Dictionary<int, List<int>>();
+        foreach (var (e, use) in edges)
+        {
+            if (use.Uses != 1) continue;
+            (next.TryGetValue(e.Item1, out var l) ? l : next[e.Item1] = new List<int>()).Add(e.Item2);
+            (next.TryGetValue(e.Item2, out var m) ? m : next[e.Item2] = new List<int>()).Add(e.Item1);
+        }
+        var rings = new List<List<int>>();
+        var done = new HashSet<int>();
+        foreach (int start in next.Keys.OrderBy(k => k))
+        {
+            if (!done.Add(start)) continue;
+            var ring = new List<int>();
+            var open = new Stack<int>();
+            open.Push(start);
+            while (open.Count > 0)
+            {
+                int at = open.Pop();
+                ring.Add(at);
+                foreach (int o in next[at]) if (done.Add(o)) open.Push(o);
+            }
+            rings.Add(ring);
+        }
+        return rings;
     }
 
     private static void Thread(Dictionary<(int, int), (int Opp, int Uses)> edges, HashSet<(int, int)> bends, int a, int b, int opp)
@@ -523,26 +627,8 @@ public sealed class ClothMotion
         }
         if (edges is not null)
         {
-            var next = new Dictionary<int, List<int>>();
-            foreach (var (e, use) in edges)
+            foreach (var ring in BorderRings(edges))
             {
-                if (use.Uses != 1) continue;
-                (next.TryGetValue(e.Item1, out var l) ? l : next[e.Item1] = new List<int>()).Add(e.Item2);
-                (next.TryGetValue(e.Item2, out var m) ? m : next[e.Item2] = new List<int>()).Add(e.Item1);
-            }
-            var done = new HashSet<int>();
-            foreach (int start in next.Keys.OrderBy(k => k))
-            {
-                if (!done.Add(start)) continue;
-                var ring = new List<int>();
-                var open = new Stack<int>();
-                open.Push(start);
-                while (open.Count > 0)
-                {
-                    int at = open.Pop();
-                    ring.Add(at);
-                    foreach (int o in next[at]) if (done.Add(o)) open.Push(o);
-                }
                 if (ring.Count < 8) continue;
                 bool arm = ring.All(i => part[i] is ClothPart.LeftArm) || ring.All(i => part[i] is ClothPart.RightArm);
                 bool neck = ring.Any(i => part[i] == ClothPart.Neck);
@@ -791,14 +877,14 @@ public sealed class ClothMotion
         }
     }
 
-    /// <summary>No free particle further than <see cref="ClothFabric.Reach"/> from its draped place at this substep.</summary>
+    /// <summary>No free particle further than its room (<see cref="Rooms"/>) from its draped place at this substep.</summary>
     private void Leash(float t)
     {
         var x = Position;
-        float r = Fabric.Reach;
         for (int i = 0; i < x.Length; i++)
         {
             if (_w[i] == 0) continue;
+            float r = _room[i];
             var goal = Vector3.Lerp(_targetBefore[i], Target[i], t);
             var d = x[i] - goal;
             float l = d.Length();
