@@ -689,6 +689,17 @@ time. A dry run (0 jobs) with `placket` lacing put 22 eyelets down the back cent
   The sketch's 18.4 px/cm for Ylva's skirt is out of reach: hip girth 0.989 m + 2 cm clearance = 111.5 cm of panel
   width side by side, plus the margins 116 cm on a 2048 atlas -> at most 17.66 px/cm; the corrected floor is
   0.95 x 17.66 = 16.8.
+- **The stride** (`STRIDE_VERSION` 1, `garment_template.stride_piece`: a skirt or dress of `STRIDE_LENGTH_M` 0.35 m or more;
+  2026-12-23). In the stride such a piece had no pose shape: skinned alone, the cloth between the legs takes the mean of
+  both and the calf swinging back came through the back panel (`poke_share` of a midi skirt in "walk" 0.035–0.153 on four
+  bodies). Both strides (`walk`, `walk_mirror`) are now draped as shapes of their own beside "sit" and "kneel" and measured:
+  0.000 in "walk" on all four bodies, the mirrored one 0.007 on one of them. They are a pose-shape group of their own
+  (`STRIDE_GROUP`, `sigma` 0.33, anchors rest, sit and kneel): a stride lies so close to standing that in the leg group
+  (`sigma` 0.5) a standing figure wore 8.5 % of each stride and the idle clip up to 13.5 %; now it is 0.5 % and 2 %, 50 %
+  half way and 99.5 % in the stride. The leg group, and with it sit and kneel, is the one of a short skirt. One dropped (the cloth moves further than `SHAPE_MAX_MOVE_P90_MM`) drops the
+  other, or the piece would limp: so on two of four bodies a maxi skirt stays as it was (0.077 and 0.151). Only the
+  drape changes: the cut, its atlas and its image jobs stay. The shapes play in every renderer that reads `extras.garment.pose_shapes`
+  (`docs/schnittstellen-3d.md` § A3a; the admin's viewers: `packages/scene-render/src/poseShapes.ts`).
 - **Straight straps** (`STRAP_VERSION` 1, `strap_piece`: a strapped dress or top whose neckline is not strapless;
   build arg `straight_straps`). The faces are kept by their centre, so the straps' sides and the top edge stepped
   one column / one row at a time (Lirien's dress: saw-tooth straps, a stepped top edge). Every border vertex above
@@ -922,14 +933,30 @@ shoulders over the arms, open at the centre front with a clasp at the neck:
 ## 1j. Garment transfer: one drape for several bodies (2026-12-22)
 
 A skirt's drape made on one template-fitted body can be carried over to another body of the same template topology in
-5–6 seconds instead of 53–63. `_build_drape` asks
+about 10 seconds (mini 8–10, midi 12–14) instead of 53–63 (a mini) or about twice that (a midi). `_build_drape` asks
 `app/core/garment_transfer_build.py` before it drapes; when no transfer passes, the ordinary drape runs and one log line
 ("Garment transfer of … refused: …") names the failed checks with their values.
 
 **Which pieces.** The skirt alone (`SOURCE_KINDS`). A top is left out: one that passed every check still showed a hole at
-the armhole, a fault of the source drape no check sees (measured before the armhole was evened out, version 14); a dress was never measured; trousers come out wavy. In practice it
-works for SHORT skirts: midi and maxi skirts show skin when walking or sitting, already in their own drape (poke in
-the walk pose 0.077 and 0.20 on the two bodies measured), so they are refused and draped. Further: no corset shell, no chest shaping, nothing under the
+the armhole, a fault of the source drape no check sees (measured before the armhole was evened out, version 14). Measured 2026-12-23 on
+all pairs of four bodies, counted over the sources that show no skin themselves, every passed skirt clean in the renders:
+
+| piece | passed | refused for |
+|---|---|---|
+| skirt 0.30 m | 5 of 6 | stretch |
+| skirt 0.35 m | 9 of 12 | stretch, skin when seated |
+| skirt 0.40 m | 6 of 9 | stretch |
+| skirt 0.50 m | 2 of 3 | stretch |
+| skirt 0.65 m (midi) | 5 of 9 | skin when seated, stretch |
+| skirt 0.95 m (maxi) | 0 of 3 | skin in the stride, stretch |
+| dress 0.60 m, long sleeves / sleeveless | 3 of 9 / 2 of 9 | folds on chest and belly (`squash`), stretch, skin |
+| dress 0.95 m, long sleeves / sleeveless | 0 of 3 / 0 of 3 | the same |
+| trousers | 0 of 9 | wavy legs (`bend_gain` 0.034–0.10, limit 0.01) |
+
+A dress stays out: one that passed shows a hole at the front hem in the stride. Trousers stay out: the anchor's
+48 nearest vertices are a few centimetres of skin, so the knee's and calf's own relief is printed into cloth that hangs free
+of it; a 9 cm kernel smoothed along the leg brought one pair from 0.063 to 0.009, and still only 1 of 9 passed (stretch,
+skin when seated). A maxi skirt is refused by the checks. Further: no corset shell, no chest shaping, nothing under the
 piece that keys its drape, a base body with template vertices. The source is another character's accepted REAL drape of
 the same item with the same parameters and texture source and the same `topology_id`; a transferred drape is never a
 source, nor is one that is due itself because its pattern was cut anew (`cut_behind`), nor one that shows skin in a
@@ -941,7 +968,14 @@ the posed measure may take `MEASURE_TIMEOUT_S` 120, and a timeout or a missing B
 with its `glb_sha256`) anchors each cloth vertex to the source body; the piece is rebuilt on the target body, smoothed,
 held within the strain limit and pushed out of the skin (`garment_transfer.transfer`). Skin weights follow the body's
 (`transfer_weights`). The pose shapes are carried by the body's deformation gradient (`carry_deltas`) and their driver
-directions are read off the target's skeleton.
+directions are read off the target's skeleton. Then every leg shape is fitted to the target in its own pose
+(`garment_transfer_bundle.clear_poses`, `POSE_PUSH_VERSION` 1; the poses without Blender: `app/core/garment_pose.py`): the cloth is
+posed with the weights the shape was solved for and taken back through the new ones (two bodies weighted differently at the
+crotch gave a spike on the seated lap), and rows under the skin are pushed out 2 mm. A row that would have to go
+further than `POSE_PUSH_MAX_M` 3 cm lies in a fold of the seated body, where the nearest skin is the wrong side: it gets no
+push of its own, and one last evening-out over the neighbours keeps the step beside it small (at most 22 mm of push
+between neighbouring rows, 50 without; cut to 3 cm instead of left out 32). The checks judge what stays under the skin.
+Without the push 2 of 6 mini pairs passed instead of 5.
 
 **What it must pass** (`judge_transfer`): no penetration, no flipped faces, the stretch band, wall thickness, bend
 gain, and two checks that are stricter than a drape's:
@@ -973,7 +1007,7 @@ draped. While the carried atlas is worn the Texture tab makes none of its own ("
 Drape on this body first", `/cut/generate` and a rendered back job answer 409) and no cut is scheduled: an atlas for this
 body's own cut would be paid for and shown nowhere.
 
-**In the Figure tab** the Build step reads "Template transfer · {name} (CPU ~6 s, 0 hub jobs)" and the row
+**In the Figure tab** the Build step reads "Template transfer · {name} (CPU ~10 s, 0 hub jobs)" and the row
 "Transferred from {character}" with the button **Drape on this body**
 (`POST /characters/{c}/figure/template/{item_id}/real-drape`, then the Build). The step's label is a plan: a refused
 transfer drapes instead, and a cut-textured piece keeps its own step with its image jobs until the transfer is in.
@@ -1302,8 +1336,9 @@ tab lists it. A remade piece under it does not take it off either. Any other cha
 `scripts/smoke_outdated_drape.py`.
 
 - `TEMPLATE_VERSIONS` / `FITTED_VERSIONS` per built kind (`template_version`, `fitted_version`); the feature versions
-  (`PANEL_VERSION`, `LEG_VERSION`, `STRAP_VERSION`, `CORSET_VERSION`, `CORSET_STRAPS_VERSION`, `NECK_VERSION`,
-  `BRA_EDGE_VERSION`, `CUP_TIP_VERSION`, `SLEEVELESS_VERSION`, `PINCH_VERSION`) only in the keys of the pieces their predicate names.
+  (`PANEL_VERSION`, `LEG_VERSION`, `STRIDE_VERSION`, `STRAP_VERSION`, `CORSET_VERSION`, `CORSET_STRAPS_VERSION`,
+  `NECK_VERSION`, `BRA_EDGE_VERSION`, `CUP_TIP_VERSION`, `SLEEVELESS_VERSION`, `PINCH_VERSION`) only in the keys of the pieces
+  their predicate names.
 - Kind-specific schema fields (`CAPE_FIELDS` = `("cape_sweep",)`, like `TROUSER_FIELDS` and `OFF_SHOULDER_FIELDS`) are
   popped in `keyed_params` for every piece outside their kind, so adding a new kind's field to `PARAM_SPEC` leaves every
   existing `tsig` and `cut_sig` byte-for-byte unchanged.

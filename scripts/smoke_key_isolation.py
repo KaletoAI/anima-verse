@@ -52,6 +52,7 @@ WHAT IS CHECKED, and where every expected value comes from
       FITTED_VERSIONS[k]        -> the cases whose build_kind is the fitted kind k
       PANEL_VERSION             -> panel = yes
       LEG_VERSION               -> leg = yes
+      STRIDE_VERSION            -> leg = yes and 0.35 m long or more (every such case has the default length, 0.5 m)
       STRAP_VERSION             -> strap = yes (dress_straps only)
       CORSET_VERSION            -> corset = yes
       CORSET_STRAPS_VERSION     -> corset_straps = yes
@@ -69,7 +70,7 @@ WHAT IS CHECKED, and where every expected value comes from
       CORSET_DARTS_KEYS[v]      -> the corset top of variant v (``corset_variant``: shoulders "straps" -> "straps",
                                    else "strapless"): [strapless] top_corset only, [straps] top_corset_straps only
       NECK_VERSION              -> neck = yes
-      STRAPLESS_UNDERARM_M      -> none (drape-only)
+      STRAPLESS_UNDERARM_M, STRIDE_VERSION -> none (drape-only: the pattern is the same, no image is made anew)
     For the gloves: TEMPLATE_VERSIONS["gloves"], FITTED_VERSIONS["gloves"], UV_PATTERN_KEYS["gloves"],
     FITTED_PATTERN_KEYS["gloves"] and nothing else.
 [C] No key moved when the tables came in: every TEMPLATE_VERSIONS entry is 10 (the cape's 11 since its own
@@ -261,6 +262,7 @@ for g in GROUPS:
 KNOBS += [
     ("PANEL_VERSION", lambda: bump_attr(gt, "PANEL_VERSION"), PANEL, PANEL),
     ("LEG_VERSION", lambda: bump_attr(gt, "LEG_VERSION"), LEG, LEG),
+    ("STRIDE_VERSION", lambda: bump_attr(gt, "STRIDE_VERSION"), LEG, set()),
     ("STRAP_VERSION", lambda: bump_attr(gt, "STRAP_VERSION"), STRAP, STRAP),
     ("CORSET_VERSION", lambda: bump_attr(gt, "CORSET_VERSION"), CORSET, CORSET),
     ("CORSET_STRAPS_VERSION", lambda: bump_attr(gt, "CORSET_STRAPS_VERSION"), CORSET_STRAPS, CORSET_STRAPS),

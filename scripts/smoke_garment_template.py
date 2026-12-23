@@ -83,8 +83,18 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
       0.04 = 0.135) = 0.135, front open. No sleeves -> sleeve None.
     * shape_groups: a top with hem 0.865 above hip_y 0.85 -> the two arm groups (arms_down, arms_forward, arms_up),
       no leg group; length 0.6 (hem 0.815 < 0.85) adds the leg group with "sit" only; a strapless dress -> legs
-      (sit, kneel) only; a covered dress with sleeves -> legs + both arms with "arms_down" only.
-    * shape_targets folds sides: ["sit", "arms_down_l", "arms_down_r"] -> ["sit", "arms_down"].
+      (sit, kneel) and, from STRIDE_LENGTH_M 0.35 on (the default length is 0.5), stride (walk, walk_mirror) only; a covered
+      dress with sleeves -> these two + both arms with "arms_down" only.
+    * the stride: a skirt of 0.34 m keeps (sit, kneel) with the anchors (rest, walk) and no "stride" in its key; one of
+      0.35 m has the same leg group and beside it the two strides as shapes with the anchors rest, sit, kneel, both
+      measured, and "stride": 1 in its key; a top of 0.6 m has none.
+    * how much of a stride a figure wears (the rule: exp(-d2 / 2 sigma^2) over the sum of all samples). Between standing and
+      a stride the thighs turn 25 and 20 deg, the shins -25 + 10 = -15 and 20 + 30 = 50: d2 = 625 + 400 + 225 + 2500 =
+      3750 deg^2 = 1.1423. Between the strides 45, 45, 65, 65: 12500 deg^2 = 3.8077. Sit and kneel are farther still and
+      left out. Sigma 0.33: exp(-1.1423 / 0.2178) = 0.00527; standing 0.00527 / 1.01055 = 0.52 %, in the stride
+      1 / 1.00527 = 99.5 %. At the leg group's 0.5 standing wore exp(-2.2846) = 0.1018 / 1.2036 = 8.46 % of each.
+    * shape_targets folds sides: ["sit", "arms_down_l", "arms_down_r"] -> ["sit", "arms_down"], and the two strides:
+      ["walk", "walk_mirror"] -> ["walk"].
     * judge_build takes the sheet renders out of the wall: wall 63 with render 4 -> 59 passes.
 [13] Ruling A142 layering: a jacket worn with a template top lists the top as its collider (collider_pieces), the
      top lists nothing (rank 1 < 2 only one way); an own-mesh piece is no collider. The jacket's key changes when
@@ -144,11 +154,11 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
             ``waistband_m`` = ``WAISTBAND_M[waistband]`` (wide 0.03, thin 0.012); a top with a bodice gets no
             ``waistband_m`` key.
      [17.2] ``PANEL_VERSION`` is 1: a strapless top's ``tsig`` is md5 of the [16] payload PLUS ``"panels": 1``, a
-            skirt's PLUS ``"panels": 1`` and ``"legs": 1`` (stage "geometry", [17.5]) — each differs from the bare
+            skirt's PLUS ``"panels": 1``, ``"legs": 1`` (stage "geometry", [17.5]) and, 0.5 m long, ``"stride": 1`` — each differs from the bare
             payload; a top with sleeves carries none (its key is the base commit's, [16]); a fitted kind none either.
      [17.5] Stage "geometry": ``LEG_VERSION`` 1 keys a skirt and a dress (``leg_piece``), ``STRAP_VERSION`` 1 a
             strapped dress / top whose neckline is not strapless (``strap_piece``): a dress with straps and a crew
-            neck has ``tsig`` = md5(payload + panels 1 + legs 1 + straps 1); a strapped top with a sweetheart neckline
+            neck, 0.5 m long, has ``tsig`` = md5(payload + panels 1 + legs 1 + stride 1 + straps 1); a strapped top with a sweetheart neckline
             (A221's corset, its straps drawn in already) and a jacket have neither key. ``build_args`` sends
             ``leg_centres`` True for the skirt and the dress, ``straight_straps`` True for the strapped crew dress,
             neither key for the jacket. ``garment_template_cut.cut_sig`` gains ``"legs"`` / ``"straps"`` the same
@@ -177,6 +187,7 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
             ``corset_rules`` and ``corset_straps``.
 """
 import json
+import math
 import shutil
 import sys
 import tempfile
@@ -562,14 +573,37 @@ check("[12] long top adds sit", [g["name"] for g in args["shape_groups"]] == ["l
       and args["shape_groups"][0]["poses"] == ["sit"])
 args = gt.build_args(top, spec_t, item_id="x")
 check("[12] hip-length top: no legs", [g["name"] for g in args["shape_groups"]] == ["arm_l", "arm_r"])
-check("[12] strapless dress: legs", names(gt.shape_groups(d0)) == [("legs", ("sit", "kneel"))])
+check("[12] strapless dress: legs + stride", names(gt.shape_groups(d0)) == [
+    ("legs", ("sit", "kneel")), ("stride", ("walk", "walk_mirror"))])
 check("[12] strapless dress: leg shapes at the builder default (no frames key)", "frames" not in gt.shape_groups(d0)[0])
 dc, _ = gt.validate_params({"kind": "dress", "shoulders": "covered", "sleeves": "short"})
-check("[12] covered dress: legs + arms_down", names(gt.shape_groups(dc)) == [
-    ("legs", ("sit", "kneel")), ("arm_l", ("arms_down",)), ("arm_r", ("arms_down",))])
-check("[12] covered dress: leg shapes 20 frames (DRESS_LEG_FRAMES)", gt.shape_groups(dc)[0]["frames"] == 20)
+check("[12] covered dress: legs + stride + arms_down", names(gt.shape_groups(dc)) == [
+    ("legs", ("sit", "kneel")), ("stride", ("walk", "walk_mirror")), ("arm_l", ("arms_down",)), ("arm_r", ("arms_down",))])
+check("[12] covered dress: leg shapes 20 frames (DRESS_LEG_FRAMES)", [g["frames"] for g in gt.shape_groups(dc)[:2]] == [20, 20])
 check("[12] shape_targets folds sides", gt.shape_targets({"targets": ["sit", "arms_down_l", "arms_down_r"]})
-      == ["sit", "arms_down"])
+      == ["sit", "arms_down"] and gt.shape_targets({"targets": ["walk", "walk_mirror"]}) == ["walk"])
+_s34, _s35 = (gt.validate_params({"kind": "skirt", "length_m": v})[0] for v in (0.34, 0.35))
+_g34, (_l35, _g35) = gt.shape_groups(_s34)[0], gt.shape_groups(_s35)
+check("[12] skirt 0.34 m: no stride shapes, walk an anchor", (_g34["poses"], list(_g34["anchors"])) == (
+    ["sit", "kneel"], ["rest", "walk"]) and len(gt.shape_groups(_s34)) == 1 and "walk_mirror" not in gt.measured_poses(_s34), _g34)
+check("[12] skirt 0.35 m: both strides are shapes and measured", (_g35["poses"], _g35["anchors"]) == (
+    ["walk", "walk_mirror"], ["rest", "sit", "kneel"]) and gt.measured_poses(_s35).count("walk_mirror") == 1, _g35)
+check("[12] ... beside the leg group of the short skirt", _l35 == _g34, _l35)
+_far12 = {"rest": 0, "walk": 3750, "walk_mirror": 3750}
+def _shares12(at, sigma):  # noqa: E302
+    """The rule's shares at ``at`` = {sample: summed squared angle in deg^2}."""
+    g = {k: math.exp(-math.radians(1) ** 2 * v / (2 * sigma * sigma)) for k, v in at.items()}
+    return {k: v / sum(g.values()) for k, v in g.items()}
+_r12, _w12 = _shares12(_far12, _g35["sigma"]), _shares12({"rest": 3750, "walk": 0, "walk_mirror": 12500}, _g35["sigma"])
+check("[12] standing wears 0.5 % of each stride", close(_r12["walk"], 0.0052, 5e-4) and _r12["walk"] < 0.01, _r12)
+check("[12] the stride wears its own shape", _w12["walk"] >= 0.99, _w12)
+check("[12] control: at the leg group's sigma standing wore 8.5 %", close(_shares12(_far12, _l35["sigma"])["walk"], 0.0846, 5e-4))
+_kw12 = {"base_sha": "a" * 64, "texture_sha": "t1", "lower": []}
+_k12 = [gt.tsig(p, **_kw12) for p in (_s34, _s35, top)]
+_v12, gt.STRIDE_VERSION = gt.STRIDE_VERSION, 99
+_m12 = [gt.tsig(p, **_kw12) for p in (_s34, _s35, top)]
+gt.STRIDE_VERSION = _v12
+check("[12] STRIDE_VERSION keys the 0.35 m skirt alone", [a != b for a, b in zip(_k12, _m12)] == [False, True, False])
 check("[12] renders out of the wall", {r["check"]: r for r in gt.judge_build(
     {"wall_total_s": 63.0, "render_wall_s": 4.0})}["build_wall_s"]["ok"])
 
@@ -769,7 +803,7 @@ for _p17 in (_sk17, _sl17):
     _pre17 = {"params": gt.keyed_params(_p17), "version": gt.template_version(_p17), "base": "a" * 64, "texture": "t1",
               "lower": ["a", "b"]}
     _got17 = gt.tsig(_p17, **_kw16)
-    _want17 = {**_pre17, "panels": 1, **({"legs": 1} if _p17["kind"] == "skirt" else {}),
+    _want17 = {**_pre17, "panels": 1, **({"legs": 1, "stride": 1} if _p17["kind"] == "skirt" else {}),
                **({"corset": 9} if _p17["kind"] == "top" else {}), "view_clean": 2}
     check(f"[17.2] {_p17['kind']} {_p17['shoulders']}: tsig = payload + panels 1 (+ legs 1 for the skirt, + corset 9 for the top)",
           _got17 == gt._md5(_want17) and _got17 != gt._md5(_pre17))
@@ -788,8 +822,9 @@ _ct17 = gt.validate_params({"kind": "top", "shoulders": "straps", "neckline": "s
 _jk17 = gt.validate_params({"kind": "jacket"})[0]
 _pd17 = {"params": gt.keyed_params(_dr17), "version": gt.template_version(_dr17), "base": "a" * 64, "texture": "t1",
          "lower": ["a", "b"]}
-check("[17.5] strapped crew dress: tsig = payload + panels + legs + straps + sleeveless + pinch",
-      gt.tsig(_dr17, **_kw16) == gt._md5({**_pd17, "panels": 1, "legs": 1, "straps": 1, "sleeveless": 1, "pinch": 1, "view_clean": 2}))
+check("[17.5] strapped crew dress: tsig = payload + panels + legs + stride + straps + sleeveless + pinch",
+      gt.tsig(_dr17, **_kw16) == gt._md5({**_pd17, "panels": 1, "legs": 1, "stride": 1, "straps": 1, "sleeveless": 1,
+                                          "pinch": 1, "view_clean": 2}))
 check("[17.5] corset top with straps, jacket: no legs / straps key",
       not gt.strap_piece(_ct17) and not gt.leg_piece(_ct17) and not gt.strap_piece(_jk17) and not gt.leg_piece(_jk17))
 _bd17 = gt.build_args(_dr17, gt.panel_spec(_dr17, MU), item_id="x")

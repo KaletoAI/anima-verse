@@ -755,6 +755,11 @@ MEASURED_UPPER_POSES = ("rest", "walk", "arms_down", "arms_forward", "arms_up", 
 LEG_GROUP = {"name": "legs", "frame": "Hips", "sigma": 0.5, "anchors": ["rest", "walk"], "mirror": True,
              "segments": [["LeftUpLeg", "LeftLeg"], ["RightUpLeg", "RightLeg"], ["LeftLeg", "LeftFoot"],
                           ["RightLeg", "RightFoot"]]}
+#: The two strides are blended on their own, beside the leg group: a stride lies much closer to standing (summed squared
+#: segment angle 25^2 + 20^2 + 15^2 + 50^2 = 3750 deg^2 = 1.142 rad^2) than sit and kneel do, so at the leg group's sigma
+#: a figure at rest wore 8.5 % of each stride and one idling 13 %. At 0.33 it is exp(-1.142 / 0.2178) = 0.5 % at rest and
+#: 99 % in the stride, half way still half; the leg group and its sit and kneel stay what they are on a short skirt.
+STRIDE_GROUP = {**LEG_GROUP, "name": "stride", "sigma": 0.33, "anchors": ["rest", "sit", "kneel"], "mirror": False}
 ARM_GROUPS = [{"name": "arm_" + side[0].lower(), "side": side[0].lower(), "frame": "Spine2", "sigma": 0.55,
                "frames": ARM_SHAPE_FRAMES,
                "anchors": ["rest"], "mirror": False,
@@ -888,10 +893,24 @@ def _validate_off_shoulder(params: Dict[str, Any]) -> None:
         params["lace_depth_m"] = PARAM_SPEC["lace_depth_m"][2]
 
 
+#: A skirt or dress this long cannot follow a stride by its skinning alone (the free cloth between the legs takes the
+#: mean of both, the calf swinging back comes out behind it), so each of the two strides gets a shape of its own.
+STRIDE_POSES = ("walk", "walk_mirror")
+#: 0.35 m showed skin in the stride (poke 0.017 on one test body); the shorter ones keep the drape they have, although one
+#: of 0.30 m still shows as much on one body of four (0.018).
+STRIDE_LENGTH_M = 0.35
+STRIDE_VERSION = 1
+
+
+def stride_piece(params: Dict[str, Any]) -> bool:
+    return leg_piece(params) and float(params.get("length_m") or 0.0) >= STRIDE_LENGTH_M
+
+
 def shape_groups(params: Dict[str, Any], long_top: bool = False) -> List[Dict[str, Any]]:
-    """The pose-shape groups of a piece (Rulings A141 / A142): skirts and dresses get the leg group (sit, kneel); a
-    piece with a bodice gets the two arm groups (``ARM_SHAPE_POSES``; a dress only ``DRESS_ARM_SHAPE_POSES``); a top
-    or jacket whose hem reaches below the hip joints (``long_top``) also the sit shape (its hem lies on the lap)."""
+    """The pose-shape groups of a piece (Rulings A141 / A142): skirts and dresses get the leg group (sit, kneel) and, from
+    ``STRIDE_LENGTH_M`` on, the stride group (both strides); a piece with a bodice gets the two arm groups (``ARM_SHAPE_POSES``;
+    a dress only ``DRESS_ARM_SHAPE_POSES``); a top or jacket whose hem reaches below the hip
+    joints (``long_top``) also the sit shape (its hem lies on the lap)."""
     groups: List[Dict[str, Any]] = []
     if build_kind(params) in FITTED_KINDS or build_kind(params) == "cape":
         # A223: a fitted piece follows the skin by its weights alone (a sit shape drape of briefs was tried on Glut's
@@ -899,10 +918,10 @@ def shape_groups(params: Dict[str, Any], long_top: bool = False) -> List[Dict[st
         # shoulder bones only and carries no pose shapes.
         return []
     if params["kind"] in ("skirt", "dress"):
-        leg = {**LEG_GROUP, "poses": list(SHAPE_POSES)}
-        if has_bodice(params):
-            leg["frames"] = DRESS_LEG_FRAMES
-        groups.append(leg)
+        legs = [{**LEG_GROUP, "poses": list(SHAPE_POSES)}]
+        if stride_piece(params):
+            legs.append({**STRIDE_GROUP, "poses": list(STRIDE_POSES)})
+        groups.extend({**g, "frames": DRESS_LEG_FRAMES} if has_bodice(params) else g for g in legs)
     elif params["kind"] in UPPER_KINDS and long_top:
         groups.append({**LEG_GROUP, "poses": list(UPPER_LEG_POSES), "frames": UPPER_SIT_FRAMES})
     if has_bodice(params):
@@ -927,15 +946,18 @@ def measured_poses(params: Dict[str, Any]) -> Tuple[str, ...]:
     if build_kind(params) in FITTED_POSES:
         return FITTED_POSES[build_kind(params)]
     if has_bodice(params):
-        return MEASURED_UPPER_POSES if params["kind"] != "dress" else (*MEASURED_POSES, "arms_down", "arms_up")
-    return MEASURED_POSES
+        if params["kind"] != "dress":
+            return MEASURED_UPPER_POSES
+        return (*MEASURED_POSES, *(("walk_mirror",) if stride_piece(params) else ()), "arms_down", "arms_up")
+    return (*MEASURED_POSES, "walk_mirror") if stride_piece(params) else MEASURED_POSES
 
 
 def shape_targets(payload: Optional[Dict[str, Any]]) -> List[str]:
-    """The pose names a drape carries a shape for, side suffixes folded ("arms_down_l" + "_r" -> "arms_down")."""
+    """The pose names a drape carries a shape for, side suffixes folded ("arms_down_l" + "_r" -> "arms_down", "walk" +
+    "walk_mirror" -> "walk")."""
     out: List[str] = []
     for name in (payload or {}).get("targets") or []:
-        base = re.sub(r"_[lr]$", "", str(name))
+        base = re.sub(r"_([lr]|mirror)$", "", str(name))
         if base not in out:
             out.append(base)
     return out
@@ -2646,6 +2668,8 @@ def tsig(params: Dict[str, Any], *, base_sha: str, texture_sha: str, lower: List
         payload["panels"] = PANEL_VERSION
     if leg_piece(params):
         payload["legs"] = LEG_VERSION
+    if stride_piece(params):
+        payload["stride"] = STRIDE_VERSION
     if strap_piece(params):
         payload["straps"] = STRAP_VERSION
     if corset_top(params):
@@ -3626,7 +3650,7 @@ def build_args(params: Dict[str, Any], spec: Dict[str, Any], *, item_id: str, re
                        int((spec.get("fitted") or {}).get("frames") or 50)),
             "thickness": FITTED_THICKNESS_M if spec.get("fitted") else drape_thickness(params),
             "smooth_weights": bool(corrective), "shape_groups": groups,
-            "shape_poses": [p for g in groups if g["name"] == "legs" for p in g["poses"]],
+            "shape_poses": [p for g in groups if "side" not in g for p in g["poses"]],
             "lower_shapes": list(lower_shapes or []), "lower_offsets": list(lower_offsets or []),
             # step 3b (B2): a skirt's waistband rows (``uv_pattern.wrap_parts``); read before the cut
             **({"waistband_m": WAISTBAND_M[params["waistband"]]} if params["kind"] == "skirt" else {}),

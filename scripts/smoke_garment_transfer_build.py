@@ -29,7 +29,7 @@ the GLB's sha256 and the body. ``carry`` notes its source and passes or not as t
     T (distance 0), A, B — then one drape.
 [7] ``decline`` on B's transfer -> 1; the piece is "missing" with REAL_DRAPE_DUE, a second decline -> 0; the next build drapes for
     real although T is there; the record then has no ``transfer`` and the piece is not declined any more.
-[13] What the user sees: N with a source for i1 -> the Build step "Template transfer · i1 (CPU ~6 s, 0 hub jobs)"; i7
+[13] What the user sees: N with a source for i1 -> the Build step "Template transfer · i1 (CPU ~10 s, 0 hub jobs)"; i7
     without one -> "Template drape · …"; after the build the row's ``transferred_from`` names the source (T's own row ""); the
     route real-drape marks 1, a second call is 409, and the step is a drape again.
 [8] ``sweep_bundles``: a bundle without its GLB, one whose GLB is another file and one of another BUNDLE_VERSION go; the matching one and a file that is
@@ -342,7 +342,7 @@ try:
     from app.routes import figure as figure_routes
     figure.worn_sets = lambda name, pieces=None, profile=None: SimpleNamespace(own=[], template=["i6"])
     step = figure_build._template_step("N", "i1", SimpleNamespace(pieces={}), {})
-    check(f"[13] step label {step.label!r}", step.label == "Template transfer · i1 (CPU ~6 s, 0 hub jobs)" and step.jobs == 0,
+    check(f"[13] step label {step.label!r}", step.label == "Template transfer · i1 (CPU ~10 s, 0 hub jobs)" and step.jobs == 0,
           step)
     step = figure_build._template_step("N", "i7", SimpleNamespace(pieces={}), {}) if item("i7") else None
     check(f"[13] without a source: {step.label!r}", step.label.startswith("Template drape · i7"), step)

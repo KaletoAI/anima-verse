@@ -3246,6 +3246,8 @@ DRIVER_SEGMENTS = (("LeftUpLeg", "LeftLeg"), ("RightUpLeg", "RightLeg"),
                    ("LeftLeg", "LeftFoot"), ("RightLeg", "RightFoot"))
 #: Gaussian width of the sample blend (radians of summed segment angle).
 DRIVER_SIGMA = 0.5
+#: The pose-shape groups driven by the legs: their targets are named after the pose (an arm group's after pose and side).
+LEG_GROUPS = ("legs", "stride")
 SHAPE_FRAMES = 40
 #: Weight inpainting: a cloth vertex within NEAR_M of the body keeps its transferred weights, beyond
 #: FAR_M it takes the weights diffused from its neighbours (linear in between).
@@ -3681,11 +3683,11 @@ def shape_samples(arm, name, segments, frame, anchors, poses, targets, mirror=Fa
     for pose in [*anchors, *poses]:
         gd.set_pose(arm, pose)
         f = driver_features(arm, segments, frame)
-        target = (pose if name == "legs" else f"{pose}_{side}") if pose in poses else None
+        target = (pose if name in LEG_GROUPS else f"{pose}_{side}") if pose in poses else None
         if target not in targets:
             target = None              # an anchor, or a shape that was dropped
         samples.append({"pose": pose, "target": target, "dirs": f})
-        if mirror:
+        if mirror and pose + "_mirror" not in poses and not pose.endswith("_mirror"):   # else it has a shape of its own
             mf = mirror_features(f)
             if max(abs(a - b) for u, v in zip(f, mf) for a, b in zip(u, v)) > 1e-3:
                 samples.append({"pose": pose + "_mirror", "target": target, "dirs": mf})
@@ -4564,7 +4566,7 @@ def measure_only(a):
     out_groups = []
     for g in prm.get("shape_groups") or []:
         side = g.get("side")
-        own = [t for t in (p if g["name"] == "legs" else f"{p}_{side}" for p in g["poses"]) if t in targets]
+        own = [t for t in (p if g["name"] in LEG_GROUPS else f"{p}_{side}" for p in g["poses"]) if t in targets]
         samples = shape_samples(arm, g["name"], g["segments"], g["frame"], g["anchors"], g["poses"], own,
                                 mirror=bool(g.get("mirror")), side=side)
         out_groups.append({"name": g["name"], "frame": g["frame"], "segments": [list(x) for x in g["segments"]],
@@ -5083,7 +5085,7 @@ def run(a):
                 frames = int(g.get("frames") or SHAPE_FRAMES)
                 # the arm poses collide with the skinned rest collider; a leg pose bends the hips far, where the
                 # skinned surface folds into itself (sit poke 0.64 % with it, 0 with a fresh remesh: A144)
-                arm_pose = g["name"] != "legs"
+                arm_pose = g["name"] not in LEG_GROUPS
                 if arm_pose and collider is None and (not lower or bod):
                     collider = gd.skinned_collider(body, arm, rest=rest_me)
                     if bod:
@@ -5100,7 +5102,7 @@ def run(a):
             if shape_info[pose]["moved_p90_mm"] > SHAPE_MAX_MOVE_P90_MM:
                 shape_info[pose]["dropped"] = f"moved p90 {shape_info[pose]['moved_p90_mm']} mm"
                 continue
-            if g["name"] == "legs":
+            if g["name"] in LEG_GROUPS:
                 mask = np.clip((band - zs) / 0.05, 0.0, 1.0) if bod else np.ones(len(zs))
                 name = pose
             else:
@@ -5112,6 +5114,14 @@ def run(a):
             deltas[name] = d * mask[:, None]
             g["targets"].append(name)
     deltas.pop("_raw", None)
+    for g in groups:
+        # a stride and its mirror image stand or fall together: with a shape for one of them only a skirt would limp
+        pair = [p for p in g["poses"] if p.endswith("_mirror") or p + "_mirror" in g["poses"]]
+        if any(p not in g["targets"] for p in pair):
+            for p in [p for p in pair if p in g["targets"]]:
+                g["targets"].remove(p)
+                deltas.pop(p)
+                shape_info[p]["dropped"] = "the other stride was dropped"
     if collider is not None:
         bpy.data.objects.remove(collider)
     gd.set_pose(arm, "rest")

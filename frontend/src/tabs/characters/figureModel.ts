@@ -842,7 +842,7 @@ export function templateCost(c: TemplateInfo['cost'] | undefined, t: Tr = EN): s
 
 /** Rulings A141 / A142: the words of the poses a drape carries a corrective shape for. */
 export const POSE_SHAPE_LABELS: Record<string, string> = {
-  sit: 'Sit', kneel: 'Kneel', arms_down: 'Arms down', arms_forward: 'Arms forward', arms_up: 'Arms raised',
+  sit: 'Sit', kneel: 'Kneel', walk: 'Walk', arms_down: 'Arms down', arms_forward: 'Arms forward', arms_up: 'Arms raised',
 }
 
 /** "Draped <time> · 14 s wall · stretch 1.10 · texture from the cut-out views · shaped for Sit, Kneel" — the built line

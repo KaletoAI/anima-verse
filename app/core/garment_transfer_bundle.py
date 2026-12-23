@@ -75,11 +75,16 @@ MATCH_MAX_M = 1e-4
 SPACE_MEDIAN_MAX_M = 0.10
 #: The kinds a transfer takes as its source; a drape of another kind writes no bundle (``write_for_drape``), and an index
 #: entry or bundle of another kind is never used (``garment_transfer_build.source_record``). The skirt alone, by what was
-#: measured and rendered on 2026-12-22:
+#: measured and rendered on 2026-12-22 / 23 (four bodies, the pairs whose source shows no skin itself):
+#: - skirt: 5 of 6 pairs pass at 0.30 m, 9 of 12 at 0.35, 6 of 9 at 0.40, 2 of 3 at 0.50, 5 of 9 at 0.65 (midi), all clean
+#:   in the renders; none of a floor-length one (0.95 m) — the checks refuse it, so no length is asked for here.
 #: - top: passes every check on 3 of 12 body pairs, but the render of one that passed shows a hole at the armhole. It
 #:   comes from the source drape, and no check of ``judge_transfer`` sees a fault the source already has.
-#: - dress: never measured.
-#: - trousers: come out wavy (``bend_gain`` 0.035 / 0.064 against a native spread of 0.0054) already in the raw rebuild.
+#: - dress: 0.6 m long 3 of 9 with sleeves and 2 of 9 without, 0.95 m 0 of 3; the rest lies in folds on the chest or belly
+#:   (``squash`` 0.19-0.30) or is stretched (1.5-1.8). One that passed shows a hole at the front hem in the stride.
+#: - trousers: 0 of 9, wavy legs (``bend_gain`` 0.034-0.10): the anchor's 48 nearest vertices are a few cm of skin, so the
+#:   leg's own relief (knee, calf) is printed into cloth that hangs free of it. A wider kernel smoothed along the leg brings
+#:   one pair to 0.009, and still 1 of 9 passes (stretch 1.34-1.84, skin when seated).
 SOURCE_KINDS = ("skirt",)
 
 
@@ -428,6 +433,96 @@ def pose_deltas(bundle: Mapping[str, Any], anchor_: Mapping[str, Any], garment: 
         D[t][inv] = np.asarray(d, np.float64)
     out = gtr.carry_deltas(anchor_, dst_V_tpl, template_faces(str(bundle["template_id"])), D)
     return [str(n) for n in garment.target_names], out[:, inv]
+
+
+#: ``clear_poses``: how far the cloth of a posed shape is kept off the posed body (less where it lay closer on the source,
+#: never under ``garment_transfer.CLEAR_FLOOR_M``), and the rounds that spread the push over the cloth around it.
+POSE_CLEAR_M = 0.002
+POSE_SPREAD_ITERS = 6
+#: A column that would have to travel further stays where the source's shape put it: a row that deep lies in a fold of the
+#: posed body (seated: between thigh and belly), where the nearest skin is the wrong side — it was thrown 20 cm out of it.
+#: The checks judge what is left.
+POSE_PUSH_MAX_M = 0.03
+#: A shape with less influence than this in its own pose is not corrected (its share would be blown up).
+POSE_MIN_INFLUENCE = 0.5
+POSE_PUSH_VERSION = 1
+
+
+def _shallow(push: np.ndarray) -> np.ndarray:
+    """A push without the rows that would travel further than ``POSE_PUSH_MAX_M`` (their neighbours carry them along when
+    the push is evened out). They are not cut to that length instead: such a row is mostly pushed out at the wrong side,
+    against its neighbours — measured on 36 pairs, neighbouring rows then stood up to 32 mm apart, this way 22."""
+    return np.where((push ** 2).sum(1, keepdims=True) <= POSE_PUSH_MAX_M ** 2, push, 0.0)
+
+
+def clear_poses(bundle: Mapping[str, Any], anchor_: Mapping[str, Any], V_glb: np.ndarray, *,
+                skin: Tuple[np.ndarray, np.ndarray, Any], shapes: Tuple[list, np.ndarray], body_glb: bytes,
+                body: Mapping[str, Any], dst_V_tpl: np.ndarray, influence: Mapping[str, Mapping[str, float]],
+                own_skin: Tuple[np.ndarray, np.ndarray, Any]) -> Tuple[Tuple[list, np.ndarray], Dict[str, float]]:
+    """The carried pose shapes fitted to the TARGET body in their own pose -> (shapes, {pose: farthest push in mm}).
+
+    A shape was solved for the source garment's weights (``own_skin``), the piece now wears the transferred ones
+    (``skin``): where the two bodies are weighted differently (one's crotch hangs on the hips, the other's on the thighs)
+    the same shape puts the cloth elsewhere — a 7 cm spike on a seated lap. So the cloth is posed with its own weights
+    and taken back through the new ones. Then it is pushed out: the carried shape follows the source's legs; on other
+    legs a few of its rows come to lie under the skin. Per pose that has a shape of its own name (a leg pose; a sided arm
+    shape is left as it is) the cloth is posed (``garment_pose``, the
+    transferred ``skin`` and every shape at its ``influence`` there — the source drape's measured one), pushed out as the
+    rest shape is (``garment_transfer._push_out``), the push evened out over the neighbours, made again and evened
+    once more, and taken back through the skinning into the shape. The rest shape is not touched. ``body`` = the target's ``body_skin``."""
+    from app.core import garment_pose as gp
+    from app.core import garment_transfer as gtr
+    from app.core.rig_contract import norm_bone_name
+    names, D = [str(n) for n in shapes[0]], np.asarray(shapes[1], np.float64)
+    inv = np.asarray(bundle["inv"], np.int64)
+    n = len(bundle["garment_V"])
+    row = np.zeros(n, np.int64)
+    row[inv] = np.arange(len(inv))                        # a GLB vertex of every welded row
+    X = np.asarray(V_glb, np.float64)[row]
+    Dw = D[:, row].copy()
+    inner = np.asarray(anchor_["wall_inner"], np.int64)
+    head = np.where(inner >= 0, inner, np.arange(n))      # the outer wall moves and is skinned with its inner row
+    F = np.asarray(anchor_["garment_F"], np.int64)
+    target = np.minimum(POSE_CLEAR_M, np.maximum(np.asarray(anchor_["h"], np.float64), gtr.CLEAR_FLOOR_M))
+    s_idx, s_w = gtr._face_samples(F, head == np.arange(n))
+    samples = (s_idx, s_w, np.full(len(s_idx), POSE_CLEAR_M))
+    E = _edges_of(F)
+    degree = np.maximum(np.bincount(E.ravel(), minlength=n), 1)[:, None]
+
+    def evened(push):
+        mean = np.zeros_like(push)
+        np.add.at(mean, E[:, 0], push[E[:, 1]])
+        np.add.at(mean, E[:, 1], push[E[:, 0]])
+        return 0.5 * push + 0.5 * mean / degree
+
+    at = {norm_bone_name(b): i for i, b in enumerate(body["names"])}
+    joint = np.array([at.get(norm_bone_name(str(b)), -1) for b in skin[2]], np.int64)
+    J, Wt = joint[np.asarray(skin[0], np.int64)[row][head]], np.asarray(skin[1], np.float64)[row][head]
+    if (J[Wt > 0] < 0).any():
+        raise ValueError("the garment is skinned to a joint the target body lacks")
+    own_joint = np.array([at.get(norm_bone_name(str(b)), -1) for b in own_skin[2]], np.int64)
+    J0, W0 = own_joint[np.asarray(own_skin[0], np.int64)[row][head]], np.asarray(own_skin[1], np.float64)[row][head]
+    if (J0[W0 > 0] < 0).any():
+        J0, W0 = J, Wt                                    # a joint this body lacks: only the new weights can be posed
+    V_b = np.asarray(dst_V_tpl, np.float64)
+    out: Dict[str, float] = {}
+    for pose, shares in influence.items():
+        own = float(shares.get(pose) or 0.0)
+        if pose not in names or pose not in gp.POSES or own < POSE_MIN_INFLUENCE:
+            continue
+        M = gp.body_matrices(body_glb, body, pose)
+        posed = gtr._Body(gp.apply(gp.blended(M, body["joints"], body["weights"]), V_b),
+                          template_faces(str(bundle["template_id"])))
+        Mg = gp.blended(M, np.maximum(J, 0), Wt)
+        shaped = X + sum(float(w) * Dw[names.index(t)] for t, w in shares.items() if t in names)
+        carried, P = gp.apply(Mg, shaped), gp.apply(gp.blended(M, np.maximum(J0, 0), W0), shaped)
+        push = _shallow(gtr._push_out(P, posed, inner, target, gtr.PUSH_PASSES, samples)[0] - P)
+        for _ in range(POSE_SPREAD_ITERS):
+            push = evened(push)
+        push = evened(_shallow(gtr._push_out(P + push[head], posed, inner, target, gtr.PUSH_PASSES, samples)[0] - P))
+        out[pose] = round(float(np.sqrt((push ** 2).sum(1)).max(initial=0.0)) * 1000.0, 1)
+        Dw[names.index(pose)] += np.einsum("nij,nj->ni", np.linalg.inv(Mg[:, :3, :3]), P + push - carried) / own
+    return (names, Dw[:, inv]), out
 
 
 def transfer(bundle: Mapping[str, Any], anchor_: Mapping[str, Any], dst_V_tpl: np.ndarray, dst_topology_id: str, *,

@@ -52,13 +52,14 @@ from app.core.log import get_logger
 logger = get_logger(__name__)
 
 INDEX_KEY = "garment_transfer_sources"
-#: Sources tried for one skirt. A try costs about two seconds until its geometry is judged and three to four more for the
-#: posed measure (2026-12-22), against 53-63 s of a mini skirt's drape: three refused tries stay below a third of one.
+#: Sources tried for one skirt. A try costs one to two seconds until its geometry is judged and six to twelve more for the
+#: pose shapes and the posed measure (2026-12-23), against 53-63 s of a mini skirt's drape and about twice that of a midi's:
+#: three refused tries stay below two thirds of one.
 MAX_TRIES = 3
 #: Sources whose bodies are compared for the order of the tries (a bundle is read for each, about 0.05 s).
 MAX_RANKED = 12
-#: The seconds the plan names for a transfer (measured 2026-12-22: a mini skirt judged and stored in 5-6 s).
-ESTIMATE_S = 6
+#: The seconds the plan names for a transfer (measured 2026-12-23: a mini skirt 8-10 s, a midi 12-14 s).
+ESTIMATE_S = 10
 #: The posed measure takes 3-8 s; past this the machine is not answering and the drape is the better use of the time.
 MEASURE_TIMEOUT_S = 120
 #: Entries kept per item (one per character and key).
@@ -432,9 +433,11 @@ def body_distance(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def carry(raw: bytes, bundle: Mapping[str, Any], *, body_glb: bytes, topology_id: str, kind: str,
-          groups: List[Dict[str, Any]], poses, gate_pose: str, name: str, scratch: Path) -> Dict[str, Any]:
+          groups: List[Dict[str, Any]], poses, gate_pose: str, name: str, scratch: Path,
+          influence: Mapping[str, Mapping[str, float]]) -> Dict[str, Any]:
     """One transfer, judged: ``{ok, rows, metrics, glb, pose_shapes, anchor_sig, error}``. The geometry is judged first;
-    only a piece that passes there is measured in Blender."""
+    only a piece that passes there is measured in Blender. ``influence`` = per pose the source's shape influences
+    (its record's ``draped[pose]["shapes"]``)."""
     from app.core import garment_transfer as gtr
     from app.core import garment_transfer_bundle as gtb
     from app.core import glb_mesh
@@ -451,12 +454,17 @@ def carry(raw: bytes, bundle: Mapping[str, Any], *, body_glb: bytes, topology_id
     out["rows"] = [r for r in gtr.judge_transfer(m, kind) if not r["check"].startswith("poke_share")]
     if not gtr.transfer_passed(out["rows"]):
         return out
+    target_skin = gtb.body_skin(body_glb, tpl_to_glb)
     J, Wt, names, winfo = gtr.transfer_weights(
         anchor, gtb.template_faces(str(bundle["template_id"])), garment.joints, garment.weights, garment.joint_names,
-        gtb.bundle_skin(bundle), gtb.body_skin(body_glb, tpl_to_glb), rows=np.asarray(bundle["inv"], np.int64),
+        gtb.bundle_skin(bundle), target_skin, rows=np.asarray(bundle["inv"], np.int64),
         parents=garment.joint_parents)
     m["weights"] = winfo
     shapes = gtb.pose_deltas(bundle, anchor, garment, V_tpl)
+    if shapes:
+        shapes, m["pose_push_mm"] = gtb.clear_poses(bundle, anchor, V, skin=(J, Wt, names), shapes=shapes, body_glb=body_glb,
+                                                    body=target_skin, dst_V_tpl=V_tpl, influence=influence,
+                                                    own_skin=(garment.joints, garment.weights, garment.joint_names))
     res = gtb.measure(body_glb, raw, V, rim_positions=gtb.row_positions(bundle, V, "rim"),
                       hem_positions=[gtb.row_positions(bundle, V, k) for k in ("hem", "hem_up")], poses=poses,
                       design_pose=gate_pose, out_dir=scratch, timeout_s=MEASURE_TIMEOUT_S, skin=(J, Wt, names), shapes=shapes, shape_groups=groups)
@@ -497,7 +505,7 @@ def anchor_sig(bundle: Mapping[str, Any]) -> str:
     from app.core import garment_transfer as gtr
     from app.core import garment_transfer_bundle as gtb
     raw = "|".join(str(x) for x in (bundle["glb_sha256"], gtb.DEFAULT_MODE, gtb.DEFAULT_SMOOTH_ITERS,
-                                    gtr.ANCHOR_VERSION, int(bundle["bundle_version"])))
+                                    gtr.ANCHOR_VERSION, int(bundle["bundle_version"]), gtb.POSE_PUSH_VERSION))
     return hashlib.md5(raw.encode("utf-8")).hexdigest()[:12]
 
 
@@ -547,7 +555,9 @@ def attempt(character_name: str, item_id: str, *, params: Dict[str, Any], source
                            groups=gt.shape_groups(params, long_top=any(t in gt.UPPER_LEG_POSES for t in garment_targets)),
                            poses=gt.measured_poses(params),
                            gate_pose=str((rec.get("metrics") or {}).get("gate_pose") or "rest"),
-                           name=f"garment_template_{item_id}", scratch=Path(scratch) / f"transfer{n}")
+                           name=f"garment_template_{item_id}", scratch=Path(scratch) / f"transfer{n}",
+                           influence={p: (d or {}).get("shapes") or {} for p, d in
+                                      ((rec.get("metrics") or {}).get("draped") or {}).items()})
         except Exception as exc:  # noqa: BLE001 — a Build never fails on the transfer
             logger.warning("Garment transfer of %s from %s to %s failed (%s: %s)", item_id, who, character_name,
                            type(exc).__name__, exc)

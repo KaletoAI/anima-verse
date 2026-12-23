@@ -2249,7 +2249,8 @@ eine andere `body`-Frisur als die des Grundkörpers ist eine eigene Körperform.
   Morph-Target (`POSITION`-Deltas in der Bindpose, `mesh.extras.targetNames` =
   `targets`, Gewichte 0). Jeder Renderer mischt sie pro Bild und Gruppe nach
   deren Gliedrichtungen (`segments`: Gelenkpaare — Beine: Oberschenkel, dann
-  Unterschenkel, Rahmen `Hips`; je Arm eine Gruppe: Ober-, dann Unterarm,
+  Unterschenkel, Rahmen `Hips`; ab 0,35 m Rocklänge zwei Gruppen mit denselben
+  Gliedern: `legs` (sitzen, knien) und `stride` (die beiden Schritte, engeres `sigma`); je Arm eine Gruppe: Ober-, dann Unterarm,
   Rahmen `Spine2`, Ziele `<pose>_l` / `<pose>_r`; Richtung im Modellraum ohne die
   Drehung des Rahmengelenks seit der Bindpose; Gauß über die summierten
   Quadratwinkel zu `samples[].dirs`, normiert innerhalb der Gruppe; ein Sample

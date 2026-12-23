@@ -40,6 +40,7 @@ async function loadSR() {
 const POSES = {
   rest: [],
   walk: [['LeftUpLeg', 'X', -25], ['RightUpLeg', 'X', 20], ['RightLeg', 'X', 30], ['LeftLeg', 'X', 10]],
+  walk_mirror: [['RightUpLeg', 'X', -25], ['LeftUpLeg', 'X', 20], ['LeftLeg', 'X', 30], ['RightLeg', 'X', 10]],
   sit: [['LeftUpLeg', 'X', -85], ['RightUpLeg', 'X', -85], ['LeftLeg', 'X', 90], ['RightLeg', 'X', 90]],
   kneel: [['LeftUpLeg', 'X', -10], ['RightUpLeg', 'X', -10], ['LeftLeg', 'X', 100], ['RightLeg', 'X', 100]],
   arms_down: [['LeftArm', 'Y', 72], ['RightArm', 'Y', -72], ['LeftForeArm', 'X', -15], ['RightForeArm', 'X', -15]],

@@ -12,7 +12,7 @@ The table (derived by hand from the predicates; "D" = the corset top with straps
 | top strapless               | top        | False      | True       | True        | False         | no             | MEASURED_POSES           | []           | strapless   |
 | top with cups bra           | bra        | False      | False      | False       | False         | yes            | FITTED_POSES["bra"]      | []           | bra         |
 | bra                         | bra        | False      | False      | False       | False         | yes            | FITTED_POSES["bra"]      | []           | bra         |
-| dress with straps           | dress      | True       | False      | True        | False         | no             | MEASURED_POSES + arms    | legs + 2 arm | dress       |
+| dress with straps           | dress      | True       | False      | True        | False         | no             | MEASURED_POSES + walk_mirror + arms | legs + stride + 2 arm | dress |
 
 (the cupped top is stored with ``shoulders`` straps and ``neckline`` sweetheart, parked: it must NOT read as the D
 corset — ``validate_params`` puts the parked fields to their defaults and every predicate reads ``build_kind``.)
@@ -86,14 +86,14 @@ CASES = {
     "bra": V(kind="bra", cup_style="balconette", straps="wide"),
     "dress straps": V(kind="dress", shoulders="straps", length_m=0.6),
 }
-DRESS_POSES = (*gt.MEASURED_POSES, "arms_down", "arms_up")
+DRESS_POSES = (*gt.MEASURED_POSES, "walk_mirror", "arms_down", "arms_up")   # 0.5 m, over STRIDE_LENGTH_M
 TABLE = {  # build_kind, has_bodice, corset_top, panel_piece, corset_straps, fitted, poses, groups, prompt
     "top covered": ("top", True, False, False, False, False, gt.MEASURED_UPPER_POSES, ["arm_l", "arm_r"], "top"),
     "top straps (D)": ("top", False, True, True, True, False, gt.MEASURED_POSES, [], "strapless"),
     "top strapless": ("top", False, True, True, False, False, gt.MEASURED_POSES, [], "strapless"),
     "top cups bra": ("bra", False, False, False, False, True, gt.FITTED_POSES["bra"], [], "bra"),
     "bra": ("bra", False, False, False, False, True, gt.FITTED_POSES["bra"], [], "bra"),
-    "dress straps": ("dress", True, False, True, False, False, DRESS_POSES, ["legs", "arm_l", "arm_r"], "dress"),
+    "dress straps": ("dress", True, False, True, False, False, DRESS_POSES, ["legs", "stride", "arm_l", "arm_r"], "dress"),
 }
 
 
