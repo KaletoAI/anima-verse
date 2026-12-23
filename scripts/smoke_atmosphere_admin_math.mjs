@@ -23,7 +23,8 @@
  *      false preset; a world never says "world".
  * [2] The same cases, every preset in every other and some odd ones through atmosphere.resolve /
  *     resolve_zone: deep equal, the preset name included.
- * [3] putValue: sets one leaf and leaves the input alone; dropping the last value of a group drops the group;
+ * [3] putValue: sets one leaf and leaves the input alone; dropping the last value of a group drops the group,
+ *     and the emptied object inside a group (ambient.day);
  *     dropping one of two keeps the other.
  * [4] zoneId: the server's form zone-<8 hex> (set_atmosphere_zone: secrets.token_hex(4)), never a taken one.
  * [5] refusedZones finds the zones a refusal names by label (config_admin puts "atmosphere: " in front),
@@ -144,6 +145,9 @@ if (!process.env.ATMOSPHERE_MATH_BUNDLED) {
   assert.deepEqual(math.putValue(own, 'sky.horizon_glow.strength', 1), { ...own, sky: { horizon_glow: { strength: 1 } } })
   assert.deepEqual(math.putValue(own, 'fog.start_m', undefined), { preset: 'dusk' })
   assert.deepEqual(math.putValue({ fog: { start_m: 50, end_m: 90 } }, 'fog.end_m', undefined), { fog: { start_m: 50 } })
+  assert.deepEqual(math.putValue({ ambient: { day: { intensity: 2 } } }, 'ambient.day.intensity', undefined), {})
+  assert.deepEqual(math.putValue({ ambient: { day: { intensity: 2 }, night: { intensity: 1 } } }, 'ambient.day.intensity', undefined),
+    { ambient: { night: { intensity: 1 } } })
   assert.deepEqual(math.putValue({ visual_hour: 3 }, 'visual_hour', undefined), {})
   assert.deepEqual(own, { preset: 'dusk', fog: { start_m: 50 } })
 

@@ -36,10 +36,9 @@ const keyOf = (zone: Obj, index: number): string => (typeof zone.id === 'string'
 const number = (value: Json | undefined, unset: number): number => (typeof value === 'number' ? value : unset)
 
 /**
- * The atmosphere zones under the world's values (atmosphere.zones, app/core/atmosphere.py): areas with a look of
- * their own, laid over the world's. Everything stays in the page's values until Save at the top.
+ * The atmosphere zones (atmosphere.zones, app/core/atmosphere.py): areas with a look of their own, laid over the world's. Everything stays in the page's values until Save at the top.
  */
-export function AtmosphereZones({ cat, world, stored, refusal, onChange }: {
+export function AtmosphereZones({ cat, world, stored, refusal, visible, onChange }: {
   cat: Catalog
   /** The world's own atmosphere values. */
   world: Obj
@@ -47,6 +46,8 @@ export function AtmosphereZones({ cat, world, stored, refusal, onChange }: {
   stored: Json[]
   /** Why the server refused the last save, '' when it did not. */
   refusal: string
+  /** The sub-tab is open: only then can a row be scrolled to. */
+  visible: boolean
   onChange: (zones: Json[]) => void
 }) {
   const { t } = useI18n()
@@ -60,11 +61,11 @@ export function AtmosphereZones({ cat, world, stored, refusal, onChange }: {
 
   // A refused save leads to the zone it is about.
   useEffect(() => {
-    if (!refusedKey) return
+    if (!refusedKey || !visible) return
     setSelected(refusedKey)
     setOpen(old => new Set(old).add(refusedKey))
     list.current?.querySelector('[data-refused]')?.scrollIntoView({ block: 'center' })
-  }, [refusal, refusedKey])
+  }, [refusal, refusedKey, visible])
 
   /** A click on the map brings the zone's row into view, unless that would move the map away. */
   const select = (key: string) => {
@@ -89,7 +90,6 @@ export function AtmosphereZones({ cat, world, stored, refusal, onChange }: {
   const deletingAt = zones.findIndex((zone, i) => keyOf(zone, i) === deleting)
 
   return <section className="ga-atm-zones">
-    <h3 className="ga-setup-heading">{t('Zones')} <small className="ga-hint">{zones.length} / {cat.zones.max}</small></h3>
     <p className="ga-hint">{t('Areas of the world with a look and weather of their own. What a zone does not set, it takes from the world. The transition lies outside the outline; where zones overlap, the higher priority lies on top.')}</p>
     <ConfirmDialog open={deletingAt >= 0} title={t('Delete this zone?')}
       message={t('“{name}” and its values go; the area gets the look of the world again. It is final with Save.')

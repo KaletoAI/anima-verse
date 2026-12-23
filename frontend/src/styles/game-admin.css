@@ -3590,9 +3590,10 @@ select.ga-input optgroup {
 /* Setup → Atmosphere: short fields in a grid, one fieldset per group. */
 .ga-atm-section { margin: 10px 0; }
 .ga-atm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; align-items: end; }
+/* A hint explains the group: its own row under the fields. */
+.ga-atm-grid > .ga-hint { grid-column: 1 / -1; margin: 4px 0 0; }
 .ga-atm-field { display: flex; flex-direction: column; gap: 2px; }
 .ga-atm-field > span { display: flex; gap: 6px; align-items: center; }
-.ga-atm-zones { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border, #30363d); }
 .ga-atm-zone-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
 @media (min-width: 1100px) {
   .ga-atm-zone-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }

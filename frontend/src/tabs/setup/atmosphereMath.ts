@@ -88,21 +88,14 @@ export function zoneOrigins(cat: Catalog, zone: Obj): (path: string) => Origin {
   }
 }
 
-/** A copy with one own value set at a dotted path, or with undefined dropped; an emptied group goes too. */
+/** A copy with one own value set at a dotted path, or with undefined dropped; an object emptied by that goes too. */
 export function putValue(own: Obj, path: string, value: Json | undefined): Obj {
-  const [group, ...rest] = path.split('.')
+  const [key, ...rest] = path.split('.')
   const next = structuredClone(own)
-  if (!rest.length) {
-    if (value === undefined) delete next[group]
-    else next[group] = value
-    return next
-  }
-  let node = (isObj(next[group]) ? next[group] : (next[group] = {})) as Obj
-  for (const key of rest.slice(0, -1)) node = (isObj(node[key]) ? node[key] : (node[key] = {})) as Obj
-  const leaf = rest[rest.length - 1]
-  if (value === undefined) delete node[leaf]
-  else node[leaf] = value
-  if (!Object.keys(next[group] as Obj).length) delete next[group]
+  const inner = isObj(next[key]) ? next[key] as Obj : {}
+  const put = rest.length ? putValue(inner, rest.join('.'), value) : value
+  if (put === undefined || (rest.length && isObj(put) && !Object.keys(put).length)) delete next[key]
+  else next[key] = put
   return next
 }
 

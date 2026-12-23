@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { MutableRefObject } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { MapCanvas, useMapView } from '../map/MapCanvas'
@@ -63,15 +64,20 @@ function useBackground(): { data: Background | null; error: string } {
 }
 
 /** Shows the whole picture once, when the canvas is measured and everything is loaded, and on every new `turn`. */
-function Fit({ points, turn, onView }: { points: Pt[] | null; turn: number; onView: (view: View) => void }) {
+function Fit({ points, turn, done, onView }: {
+  points: Pt[] | null
+  turn: number
+  /** The last turn shown; kept outside, because a hidden canvas drops its children. */
+  done: MutableRefObject<number>
+  onView: (view: View) => void
+}) {
   const { w, h } = useMapView()
-  const done = useRef(-1)
   useEffect(() => {
     if (!w || !h || !points || done.current === turn) return
     done.current = turn
     const bounds = pointsBounds(points)
     if (bounds) onView(fitBounds(bounds, w, h))
-  }, [w, h, points, turn, onView])
+  }, [w, h, points, turn, done, onView])
   return null
 }
 
@@ -166,6 +172,7 @@ export function AtmosphereZoneMap({ limits, zones, selected, onSelect, onOutline
   const { data, error } = useBackground()
   const [view, setView] = useState<View>({ cx: 0, cz: 0, pxPerM: FIT_FALLBACK_PX_PER_M })
   const [turn, setTurn] = useState(0)
+  const fitted = useRef(-1)
   const [tool, setTool] = useState<'draw' | 'copy' | null>(null)
   const [draft, setDraft] = useState<Pt[]>([])
   const [cursor, setCursor] = useState<Pt | null>(null)
@@ -260,7 +267,7 @@ export function AtmosphereZoneMap({ limits, zones, selected, onSelect, onOutline
         if (tool === 'draw') setCursor([x, z])
         else if (tool === 'copy') setHover(areaAt(x, z)?.id ?? '')
       }}>
-      <Fit points={points} turn={turn} onView={setView} />
+      <Fit points={points} turn={turn} done={fitted} onView={setView} />
       {data && <BackgroundLayer data={data} copying={tool === 'copy'} hover={hover} />}
       {zones.filter(zone => zone !== current || tool).map(zone => <ZoneShape key={zone.key} zone={zone} />)}
       {current && !tool && <PolygonHandles points={current.outline} closed minPoints={least}

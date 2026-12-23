@@ -11,7 +11,9 @@
  * place at (0,0). Clicks are aimed through the drawn meadow: its corners give pixels per metre and the origin.
  *
  * Expected, by hand:
- *   1. A world without zones: "No zones", no "World" mark; Save on the untouched page writes nothing, and
+ *   1. The page opens on World; Zones (0) says "No zones" and is remembered over a reload. In every field group of
+ *      the world one changed value says own and, dropped, leaves nothing to save (world dusk). The hints of Fog,
+ *      Lights and Weather are as wide as their grid and below the last field. No "World" mark; Save on the untouched page writes nothing, and
  *      sending the loaded values again leaves config.json byte for byte; a world preset alone stores {settings: {preset: dusk}} and no zones key.
  *   2. Esc drops a half-drawn outline. Clicks at (-60,-60) (60,-60) (60,60) (-60,60) and on the first corner
  *      give 4 points within half a pixel (rounded to two decimals), id zone-<8 hex>, nothing else stored.
@@ -23,7 +25,9 @@
  *   6. Priority "-5" can be typed. The transition line of blend 40 is drawn 40 m outside.
  *   7. A corner dragged across the outline turns it red DURING the drag and shows a message, the fields stay
  *      usable, Save is refused, the reason stands at that zone; dragged back it saves, and a reload shows it.
- *   8. blend 301 is refused by the server at the second zone, not the first, and scrolled into view.
+ *   8. blend 301 is refused by the server at the second zone, not the first; saved from the World tab it opens
+ *      Zones and scrolls to it, the map keeps its view. World fog end 100 under dusk's start 120 is refused with
+ *      a toast, the tab stays.
  *   9. Another save in between: "Settings changed elsewhere", nothing overwritten.
  *  10. Revert brings back a zone changed on the map. 32 zones: both create buttons are off; 33 are refused.
  *  11. Deleting asks first; one of two zones and the fog of the other go in one save. Without the last zone the key atmosphere.zones is gone from config.json.
@@ -108,12 +112,18 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
     await page.locator(`[data-area="${ground.meadow}"]`).waitFor({ state: 'attached' })
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
   }
-  const open = async () => {
+  /** The two sub-tabs, by place: the labels are translated. */
+  const tab = i => page.locator('.ga-setup-content > .ga-subtabs button').nth(i)
+  const open = async (sub = 'zones') => {
     await page.goto(base + '/game-admin')
-    await page.evaluate(() => localStorage.setItem('ga-setup-subtab', 'atmosphere'))
+    await page.evaluate(id => {
+      localStorage.setItem('ga-setup-subtab', 'atmosphere')
+      localStorage.setItem('ga-atmosphere-subtab', id)
+    }, sub)
     await page.reload()
     await page.getByRole('button', { name: 'Setup', exact: true }).or(page.getByRole('tab', { name: 'Setup', exact: true })).first().click()
-    await loaded()
+    if (sub === 'zones') await loaded()
+    else await tab(0).waitFor()
   }
   const save = async () => {
     const answer = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/admin/world-settings'))
@@ -154,8 +164,13 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
   const unsaved = () => page.getByText('Unsaved changes').count()
 
   // 1 — no zones
-  await open()
-  await page.getByText('No zones: the world looks the same everywhere.').waitFor()
+  await page.goto(base + '/game-admin')
+  await page.evaluate(() => localStorage.setItem('ga-setup-subtab', 'atmosphere'))
+  await page.reload()
+  await page.getByRole('button', { name: 'Setup', exact: true }).or(page.getByRole('tab', { name: 'Setup', exact: true })).first().click()
+  await page.getByText('How the 3D world looks').waitFor()
+  assert.deepEqual(await tab(0).locator('..').getByRole('button').allTextContents(), ['World', 'Zones (0)'])
+  assert.equal(await page.locator('.ga-atm-zones').count(), 0)
   assert.equal(await page.locator('.ga-atm-field small', { hasText: 'World' }).count(), 0)
   assert.equal(await unsaved(), 0)
   const fresh = file()
@@ -166,11 +181,43 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
   const before = file()
   assert.equal((await put(() => {})).status(), 200)
   assert.equal(file(), before)
-  await open()
+  await open('world')
   await page.locator('.ga-form > .ga-atm-grid select').first().selectOption('dusk')
   assert.equal(await save(), 200)
   assert.deepEqual(JSON.parse(file()).atmosphere, { settings: { preset: 'dusk' } })
   await shot('01-no-zones')
+  for (const [group, label, change] of [
+    ['Time and daylight', 'Daylight max', '0.5'], ['Sky', 'Stars', 'check'], ['Ambient light', 'Day: intensity', '2'],
+    ['Fog', 'End (m)', '400'], ['Bloom', 'Threshold', '2'], ['Lights', 'Light budget', 'button'],
+    ['Weather', 'Mode', 'fixed'], ['Tone map', 'Exposure', '2'],
+  ]) {
+    const set = page.locator('fieldset.ga-atm-section').filter({ has: page.locator('legend', { hasText: new RegExp('^' + group) }) })
+    assert.equal(await set.count(), 1, group)
+    const one = field(set, label)
+    assert.equal(await one.locator('small').textContent(), 'preset', group)
+    if (change === 'check') await one.locator('input').click()
+    else if (change === 'button') await one.getByRole('button').click()
+    else if (await one.locator('select').count()) await one.locator('select').selectOption(change)
+    else await one.locator('input').fill(change)
+    await one.getByText('own ×').waitFor()
+    assert.equal(await unsaved(), 1, group)
+    await one.getByText('own ×').click()
+    assert.equal(await one.locator('small').textContent(), 'preset', group)
+    assert.equal(await unsaved(), 0, group + ': nothing is left of it')
+  }
+  for (const group of ['Fog', 'Lights', 'Weather']) {
+    const [grid, hint, last] = await page.locator('fieldset.ga-atm-section').filter({ has: page.locator('legend', { hasText: new RegExp('^' + group) }) })
+      .evaluate(set => [set.querySelector('.ga-atm-grid'), set.querySelector('p.ga-hint'), [...set.querySelectorAll('.ga-atm-field')].pop()]
+        .map(el => { const r = el.getBoundingClientRect(); return { w: r.width, top: r.top, bottom: r.bottom } }))
+    assert.ok(Math.abs(grid.w - hint.w) < 1 && hint.top >= last.bottom, group + ': the hint has its own row')
+  }
+  await tab(1).click()
+  await page.getByText('No zones: the world looks the same everywhere.').waitFor()
+  assert.equal(await page.getByText('How the 3D world looks').isVisible(), false)
+  await page.reload()
+  await page.getByRole('button', { name: 'Setup', exact: true }).or(page.getByRole('tab', { name: 'Setup', exact: true })).first().click()
+  await loaded()
+  assert.equal(await tab(1).getAttribute('aria-pressed'), 'true', 'the last tab is remembered')
   step('1 a world without zones')
 
   // 2 — draw
@@ -284,8 +331,11 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
   // 8 — refused at the second zone
   await rows.nth(0).getByRole('button', { name: /Values/ }).click()
   await field(rows.nth(1), 'Transition (m)').locator('input').fill('301')
-  await page.locator('.ga-page-scroll').first().evaluate(el => el.scrollTo(0, 0))
+  const was = await scale()
+  await tab(0).click()
+  assert.equal(await rows.nth(1).isVisible(), false)
   assert.equal(await save(), 400)
+  await rows.nth(1).getByRole('alert').waitFor()
   await page.waitForTimeout(300)
   assert.match(await rows.nth(1).getByRole('alert').textContent(), /blend_m/)
   assert.equal(await rows.nth(0).locator('.ga-atm-refused').count(), 0)
@@ -296,6 +346,19 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
   await shot('08-refused')
   await field(rows.nth(1), 'Transition (m)').locator('input').fill('0')
   assert.equal(await save(), 200)
+  assert.equal(Math.abs((await scale()).ppm - was.ppm) < 1e-6, true, 'the map kept its view')
+  await tab(0).click()
+  const end = field(page.locator('fieldset.ga-atm-section').filter({ has: page.locator('legend', { hasText: /^Fog/ }) }).first(), 'End (m)')
+  await end.locator('input').fill('100')
+  await tab(1).click()
+  assert.equal(await save(), 400)
+  await page.getByText(/Error: atmosphere: 'fog.start_m'/).waitFor()
+  assert.equal(await tab(1).getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('.ga-atm-zone .ga-atm-refused').count(), 0)
+  await tab(0).click()
+  await end.getByText('own ×').click()
+  assert.equal(await unsaved(), 0)
+  await tab(1).click()
   step('8 refused at its zone')
 
   // 9 — stale
@@ -360,6 +423,17 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
     await open()
     await rows.nth(0).evaluate(el => el.scrollIntoView())
     await shot('11-narrow')
+    await page.setViewportSize({ width: 1500, height: 950 })
+    await open('world')
+    await page.locator('select').filter({ has: page.locator('option[value="de"]') }).first().selectOption('de')
+    await page.getByText('Uhrzeit und Tageslicht').waitFor()
+    assert.equal(await page.locator('.ga-atm-field > span', { hasText: 'Lichtbudget' }).count(), 1)
+    await page.locator('fieldset.ga-atm-section').nth(3).evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await shot('de-world')
+    await tab(1).click()
+    await loaded()
+    await rows.nth(0).getByRole('button', { name: /Werte/ }).click()
+    await shot('de-zones')
   }
   step('11 delete')
   assert.deepEqual(errors, [])
