@@ -303,7 +303,11 @@ check("E overview", [l.split(",")[0] for l in overview(B)]
 backdrop_call(B, 1, {"style": "mountains", "height_m": 90}, False, NORTH, SOUTH, "'section'")
 backdrop_call(B, 1, {"style": "mountains", "arcs": ["E", "N"]}, False, NORTH, SOUTH)
 backdrop_call(B, 1, {"section": "new", "style": "mountains", "arcs": ["E", "SE"]}, False, "direction SE", SOUTH)
-backdrop_call(B, 1, {"section": 1, "style": "mountains", "arcs": ["N", "SW"]}, False, "direction SW", "section 1 (N, SW)")
+# Named is the section that HOLDS the direction, as stored — before the asking one or behind it.
+backdrop_call(B, 1, {"section": 1, "style": "mountains", "arcs": ["N", "SW"]}, False, f"direction SW belongs to {SOUTH}")
+backdrop_call(B, 1, {"section": 2, "style": "skyline", "arcs": ["S", "NE"]}, False, f"direction NE belongs to {NORTH}")
+line = backdrop_call(B, 1, {"section": "new", "style": "off"}, False, "no backdrop section", NORTH, SOUTH)
+check("E off offers no new section", 'or "new"' not in line, line)
 backdrop_call(B, 1, {"section": 1, "style": "mountains", "arcs": []}, False, "only one")
 for wanted in (3, 0, "W", "north", True):
     backdrop_call(B, 1, {"section": wanted, "style": "mountains"}, False, "no backdrop section", NORTH, SOUTH)

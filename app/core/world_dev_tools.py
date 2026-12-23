@@ -2281,8 +2281,9 @@ def _delete_atmosphere_zone(step: _Step, args: Dict[str, Any]) -> str:
     return line
 
 
-def _backdrop_index(stored: List[Any], wanted: Any) -> int:
-    """The place in the list of the section named by its number or by a direction it holds."""
+def _backdrop_index(stored: List[Any], wanted: Any, new: bool = True) -> int:
+    """The place in the list of the section named by its number or by a direction it holds.
+    ``new``: the refusal offers "new" as well."""
     from app.core import backdrop
     if _whole_in(wanted, 1, len(stored)):
         return int(wanted) - 1
@@ -2293,7 +2294,8 @@ def _backdrop_index(stored: List[Any], wanted: Any) -> int:
     known = ", ".join(backdrop.section_name(s, i) for i, s in enumerate(stored, 1))
     raise ToolRefusal(f"no backdrop section {_shown(wanted)} — "
                       + (f"there is {known}; " if known else "there are none yet; ")
-                      + "'section' is a number, a direction the section holds, or \"new\"")
+                      + "'section' is a number"
+                      + (', a direction the section holds, or "new"' if new else " or a direction the section holds"))
 
 
 def _backdrop_target(stored: List[Any], args: Dict[str, Any]) -> int:
@@ -2314,6 +2316,18 @@ def _backdrop_target(stored: List[Any], args: Dict[str, Any]) -> int:
     if stored and not arcs:
         raise ToolRefusal("a new backdrop section beside another needs its free directions in 'arcs'")
     return len(stored)
+
+
+def _check_directions_free(stored: List[Any], index: int, arcs: Any) -> None:
+    """Refuse sent directions another STORED section holds, naming that one: ``validate_settings`` sees
+    only the finished list and would name the section that asks when it stands further up."""
+    from app.core import backdrop
+    for i, section in enumerate(stored):
+        held = section.get("arcs") if isinstance(section, dict) and i != index else None
+        for word in arcs if isinstance(arcs, list) and isinstance(held, list) else ():
+            if word in held:
+                raise ToolRefusal(f"direction {word} belongs to {backdrop.section_name(section, i + 1)} — "
+                                  "take it away from that section first")
 
 
 def _patch_backdrop(section: Any, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -2360,13 +2374,14 @@ def _set_backdrop(step: _Step, args: Dict[str, Any]) -> str:
         if args.get("section") is None:
             values: Dict[str, Any] = {backdrop.ENABLED_PATH: False}
         else:
-            index = _backdrop_index(stored, args["section"])
+            index = _backdrop_index(stored, args["section"], new=False)
             removed = backdrop.section_name(stored[index], index + 1)
             rest = stored[:index] + stored[index + 1:]
             values = ({backdrop.SECTIONS_PATH: rest} if rest else
                       {backdrop.SECTIONS_PATH: config_admin.UNSET, backdrop.ENABLED_PATH: False})
     else:
         index = _backdrop_target(stored, args)
+        _check_directions_free(stored, index, args.get("arcs"))
         section = _patch_backdrop(stored[index] if index < len(stored) else {}, args)
         values = {backdrop.ENABLED_PATH: True,
                   backdrop.SECTIONS_PATH: stored[:index] + [section] + stored[index + 1:]}

@@ -36,8 +36,10 @@ export function BackdropSetup({ cat, values, refusal, visible, onChange }: {
   const { on, sections } = state
   const [chosen, setChosen] = useState(0)
   const [deleting, setDeleting] = useState(-1)
-  /** Why the last click on the compass did nothing. */
-  const [note, setNote] = useState('')
+  /** Why the last click on the compass did nothing; it speaks of these values only (an edit, Revert). */
+  const [blocked, setBlocked] = useState<{ text: string; values: Json } | null>(null)
+  const note = blocked?.values === values ? blocked.text : ''
+  const setNote = (text: string) => setBlocked({ text, values })
   const list = useRef<HTMLDivElement | null>(null)
   const selected = Math.min(chosen, sections.length - 1)
   const refused = refusedBackdrop(refusal)
@@ -56,11 +58,10 @@ export function BackdropSetup({ cat, values, refusal, visible, onChange }: {
     return styleName(resolveSection(cat, sections[index]).style) + ' – '
       + (words.length === cat.segments.length ? t('all around') : words.map(word => directionShort(t, word)).join(', '))
   }
-  const store = (next: Backdrop) => { setNote(''); onChange(next) }
   const pick = (word: string) => {
     if (selected < 0) { setNote(t('Add a section first.')); return }
     const got = clickDirection(cat, sections, selected, word)
-    if ('sections' in got) store({ on, sections: got.sections })
+    if ('sections' in got) onChange({ on, sections: got.sections })
     else setNote(t('This is the last direction of section {n}: a section needs one. Give it another first, or delete it.')
       .replace('{n}', String(got.blocked + 1)))
   }
@@ -75,11 +76,11 @@ export function BackdropSetup({ cat, values, refusal, visible, onChange }: {
         : t('“{name}” and its values go; its directions are empty then. It is final with Save.'))
         .replace('{name}', () => (deleting >= 0 && deleting < sections.length ? title(deleting) : ''))}
       confirmLabel={t('Delete')} danger
-      onConfirm={() => { store(removeSection(state, deleting)); setDeleting(-1) }}
+      onConfirm={() => { onChange(removeSection(state, deleting)); setDeleting(-1) }}
       onClose={() => setDeleting(-1)} />
     <div className="ga-atm-zone-actions">
       <label className="ga-bd-switch"><input type="checkbox" checked={on}
-        onChange={e => store(switchBackdrop(cat, state, e.target.checked))} /> {t('Draw the far backdrop')}</label>
+        onChange={e => onChange(switchBackdrop(cat, state, e.target.checked))} /> {t('Draw the far backdrop')}</label>
       {!on && sections.length > 0 && <small className="ga-hint">{t('Switched off: the sections are kept, but not drawn.')}</small>}
     </div>
     {refused && refusedAt < 0 && <p role="alert" className="ga-atm-refused">{t('Not saved')}: {refused.reason}</p>}
@@ -96,12 +97,12 @@ export function BackdropSetup({ cat, values, refusal, visible, onChange }: {
           {sections.map((section, i) => <SectionCard key={i} cat={cat} section={section} number={i + 1} title={title(i)}
             styleName={styleName} selected={i === selected} reason={refused && refusedAt === i ? refused.reason : ''}
             onSelect={() => { if (i !== selected) { setChosen(i); setNote('') } }} onDelete={() => setDeleting(i)}
-            onChange={next => store({ on, sections: sections.map((other, k) => (k === i ? next : other)) })} />)}
+            onChange={next => onChange({ on, sections: sections.map((other, k) => (k === i ? next : other)) })} />)}
         </div>
         <div className="ga-atm-zone-actions">
           <button type="button" className="ga-btn ga-btn-sm" disabled={!more} onClick={() => {
             if (!more) return
-            store({ on, sections: more })
+            onChange({ on, sections: more })
             setChosen(more.length - 1)
           }}>+ {t('Add section')}</button>
           <small className="ga-hint">{free.length

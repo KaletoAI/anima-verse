@@ -67,7 +67,7 @@ export function clickDirection(cat: BackdropCatalog, sections: readonly Json[], 
   const held = sections.map(section => directionsOf(cat, section))
   const giving = ownerOf(cat, sections, word) !== at
   const next = held.map((words, i) => clockwise(cat, i === at && giving ? [...words, word] : words.filter(other => other !== word)))
-  const blocked = next.findIndex(words => !words.length)
+  const blocked = next.findIndex((words, i) => held[i].length > 0 && !words.length)
   if (blocked >= 0) return { blocked }
   return { sections: sections.map((section, i) => (next[i].length === held[i].length && !(i === at && giving)
     ? section : { ...asObj(section), arcs: next[i] })) }

@@ -12,7 +12,9 @@
  *      NE (r/√2, -r/√2). Clockwise from a gap: {N,NE,NW} -> NW,N,NE; {SW,S,SE} -> SE,S,SW; all -> N first.
  *  [2] Sections A {NW,N,NE}, B {SE,S,SW}. A selected: E -> A NW,N,NE,E. SE -> A SE,NW,N,NE (it follows a gap, clockwise from N the first), B S,SW. N again -> A NE,NW
  *      (two runs; clockwise after a gap: NE, NW). A {N}: N -> blocked 0. B {S}, A takes S -> blocked 1. A section
- *      without arcs holds all eight: freeing S leaves seven from SW on to SE. The input is never changed.
+ *      without arcs holds all eight: freeing S leaves seven from SW on to SE. A stored section
+ *      with unknown words only ("north") holds nothing, so it loses nothing and blocks no click of another.
+ *      The input is never changed.
  *  [3] Payload: [NW,N,NE] alone 3·45-22.5 = 112.5 … 5·45+22.5 = 247.5, key `backdrop`. With B: `backdrops`, S first,
  *      7·45-22.5 = 292.5 … 292.5+135 = 427.5, no seam (E and W are empty). A with E too: its low end is
  *      2·45-22.5 = 67.5, it touches B's SE there: 6° over it each -> A [61.5, 247.5], B [292.5, 433.5].
@@ -93,6 +95,8 @@ if (!process.env.BACKDROP_MATH_TMP) {
   assert.deepEqual(click([A, B], 0, 'N'), [['NE', 'NW'], B.arcs])
   assert.equal(click([{ arcs: ['N'] }, B], 0, 'N'), 0)
   assert.equal(click([A, { arcs: ['S'] }], 0, 'S'), 1)
+  assert.deepEqual(click([{ arcs: ['N'] }, { arcs: ['north'] }], 0, 'S'), [['N', 'S'], ['north']])
+  assert.equal(click([{ arcs: ['N'] }, { arcs: ['north'] }], 0, 'N'), 0)
   assert.deepEqual(click([{}], 0, 'S'), [['SW', 'W', 'NW', 'N', 'NE', 'E', 'SE']])
   assert.deepEqual(math.freeDirections(cat, [A, B]), ['E', 'W'])
   assert.deepEqual(math.addSection(cat, [A, B])[2], { style: 'mountains', arcs: ['E'] })

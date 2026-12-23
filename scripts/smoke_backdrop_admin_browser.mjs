@@ -13,7 +13,7 @@
  *      clockwise. As a skyline (keyboard: Enter and Space) with SE, S, SW and without E: `backdrops`, first the
  *      skyline [292.5, 427.5] with its dials, then the mountains; no `backdrop`. A reload shows the same.
  *   3. Section 2 selected takes N from section 1 and gives it back. The last direction of a section stays, by a click of its
- *      own section and of another, with the reason below the compass.
+ *      own section and of another, with the reason below the compass; Revert takes the reason away with the state it speaks of.
  *   4. Mountains show height and seed only; back to the skyline its values are all there. Flying cars 0 hide their density.
  *      Palette: one colour more, one less, the last one stays.
  *   5. Nothing left to save: a section added and deleted; a direction freed and given back; a height changed and back.
@@ -144,6 +144,12 @@ await withAdminBrowser({ name: 'backdrop', shots }, async ({ page, base, get, pu
   assert.equal(await ring(), '22-222-1')
   await click('N', 'NE')
   assert.deepEqual([await ring(), await note.textContent(), await unsaved()], ['11-222-1', '', 0])
+  await select(1)
+  await click('N', 'NE', 'NW')
+  assert.match(await note.textContent(), /last direction of section 1/)
+  await page.getByRole('button', { name: 'Revert' }).click()
+  await dialog.getByRole('button', { name: 'Discard' }).click()
+  assert.deepEqual([await ring(), await note.textContent()], ['11-222-1', ''])
   step('3 a direction changes hands, the last one stays')
 
   // 4
