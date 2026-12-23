@@ -27,7 +27,8 @@ inverse (run_tool); "nothing journaled" below means exactly that and no more.
     Squares x 0…10 and x 20…30, both z 0…10: hull (0,0) (30,0) (30,10) (0,10).
     A 200-point circle: 64 points (simplified to the limit). A stored bow tie:
     refused with the hint to send 'polygon'. A height area, an unknown id, an
-    empty list: refused. Moving the terrain area afterwards: zone unchanged.
+    empty list: refused. The Setup route (area-outline) answers with the same outlines, the
+    bow tie included (the page draws it red), and 404 for an unknown id. Moving the terrain area afterwards: zone unchanged.
 (c) Change by id. blend_m 60 keeps everything else; fog null inherits again (no
     key fog); the same again -> "nothing to change"; from_area replaces the
     outline only; preset "default" is stored and its line says today's look.
@@ -237,6 +238,18 @@ for label, value, needle in (("height area", HILL, "height area"), ("unknown are
                              ("empty list", [], "from_area"), ("a number", 5, "from_area"),
                              ("bow tie", TIE, "send 'polygon'")):
     refused(f"(b) {label}", R, Z, {"label": "X", "from_area": value}, needle)
+
+from fastapi import HTTPException  # noqa: E402
+from app.routes.world_settings import get_area_outline  # noqa: E402
+check("(b) Setup: the L", points(get_area_outline(RIGHT)["outline"]) == {(20, 0), (30, 0), (30, 10), (20, 10)},
+      get_area_outline(RIGHT))
+check("(b) Setup: 200 points become the tool's 64", get_area_outline(ROUND)["outline"] == zone(new_id(res))["polygon"])
+check("(b) Setup: a bow tie comes back", len(get_area_outline(TIE)["outline"]) == 4)
+try:
+    get_area_outline("nope")
+    check("(b) Setup: unknown area", False)
+except HTTPException as e:
+    check("(b) Setup: unknown area", e.status_code == 404, e.status_code)
 
 print("(c) change by id")
 wu.undo(R)

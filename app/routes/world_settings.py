@@ -88,6 +88,20 @@ def get_atmosphere_catalog():
                       "blend_default": atmosphere.ZONE_BLEND_DEFAULT, "priority": list(atmosphere.ZONE_PRIORITY)}}
 
 
+@router.get("/atmosphere/area-outline")
+def get_area_outline(area_id: str):
+    """The outline of a terrain area as the outline of a zone — what
+    ``from_area`` of the World Dev tool copies. Read only: the page puts it into
+    its values and saves them as always."""
+    from app.core.atmosphere import ZONE_POINTS
+    from app.core.atmosphere_zones import outline_from_rings
+    from app.models.terrain import get_area
+    area = get_area(area_id)
+    if area is None:
+        raise HTTPException(404, "This terrain area does not exist (any more)")
+    return {"outline": outline_from_rings([area["polygon"]], ZONE_POINTS[1])}
+
+
 @router.get("/packages")
 def get_packages():
     """Every package on disk for the Setup → Packages checklist; what is

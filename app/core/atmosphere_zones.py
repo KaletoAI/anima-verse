@@ -15,6 +15,7 @@ import math
 from itertools import groupby
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
+from app.core.hull_util import convex_hull
 from app.core.log import get_logger
 from app.core.world_geometry import polygon_bounds, polygon_distance
 
@@ -79,6 +80,15 @@ def dominant_zone(x: float, z: float, zones: List[dict]) -> Optional[str]:
     if not tied:
         return None
     return min(tied, key=lambda zone: (-zone["priority"], zone["id"]))["id"]
+
+
+def outline_from_rings(rings: List[List[List[float]]], max_points: int) -> List[List[float]]:
+    """The outline of a zone taken from terrain areas: a COPY of the one ring, or the
+    convex hull of several, simplified to ``max_points``. It may cross itself when
+    the ring does: the caller judges that."""
+    from app.core.map_layout_apply import simplify_polygon
+    ring = rings[0] if len(rings) == 1 else [list(p) for p in convex_hull([p for r in rings for p in r])]
+    return simplify_polygon(ring, max_points)
 
 
 # ── where a figure or a place is ──────────────────────────────────────────

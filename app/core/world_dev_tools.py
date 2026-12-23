@@ -2165,11 +2165,9 @@ def _set_atmosphere(step: _Step, args: Dict[str, Any]) -> str:
 
 
 def _zone_outline(value: Any) -> List[List[float]]:
-    """from_area: a COPY of the outline of one terrain area, or the convex hull of
-    several, simplified to the point limit of a zone."""
+    """from_area: the outline of terrain areas (``atmosphere_zones.outline_from_rings``)."""
     from app.core import atmosphere
-    from app.core.hull_util import convex_hull
-    from app.core.map_layout_apply import simplify_polygon
+    from app.core.atmosphere_zones import outline_from_rings
     from app.core.world_geometry import polygon_self_intersects
     from app.models.terrain import get_area
     idents = [value] if isinstance(value, str) else value
@@ -2184,8 +2182,7 @@ def _zone_outline(value: Any) -> List[List[float]]:
                 raise ToolRefusal(f"{ident} is a height area — 'from_area' takes terrain areas only")
             raise ToolRefusal(f"terrain area {_shown(ident)} does not exist — map_region lists the areas")
         rings.append(area["polygon"])
-    ring = rings[0] if len(rings) == 1 else [list(p) for p in convex_hull([p for r in rings for p in r])]
-    ring = simplify_polygon(ring, atmosphere.ZONE_POINTS[1])
+    ring = outline_from_rings(rings, atmosphere.ZONE_POINTS[1])
     if polygon_self_intersects(ring):
         raise ToolRefusal(f"the outline taken from {', '.join(idents)} crosses itself — send 'polygon' instead")
     return ring

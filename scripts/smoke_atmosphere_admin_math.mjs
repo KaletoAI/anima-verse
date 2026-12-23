@@ -29,6 +29,11 @@
  * [5] refusedZones finds the zones a refusal names by label (config_admin puts "atmosphere: " in front),
  *     (cut at 80 characters), by id without a label, by "#n" without both; nothing for a refusal about the world. The texts come from
  *     the server's own validate_world.
+ * [6] outlineCrosses is world_geometry.polygon_self_intersects. By hand: the bow tie (0,0) (4,4) (4,0) (0,4)
+ *     crosses at (2,2) (x = z meets x + z = 4), as an open line too: those are its first and third edge; the L
+ *     does not; (0,0) (4,0) (4,4) (2,0) touches its first edge with the last corner -> true. An open line leaves
+ *     out the edge back to the start: (0,0) (4,4) (8,0) (8,3) is clean while drawn, closed its last edge
+ *     z = 3x/8 meets the second, z = 8 - x, at x = 5.82 -> true. Then 400 pseudo-random rings: the server's answer.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -49,6 +54,14 @@ const CASES = [A, B, C, D, [{}, {}], [E, {}],
   [{ fog: { height: { height_m: 4, falloff_m: 12 } } }, { fog: { height: { height_m: 9 } } }],
   [{ visual_hour: [20, 4] }, { visual_hour: 'follow', light_budget: null, weather: { mode: 'fixed', wetness: null } }]]
 const SQUARE = [[0, 0], [10, 0], [10, 10], [0, 10]]
+const TIE = [[0, 0], [4, 4], [4, 0], [0, 4]]
+const ELL = [[0, 0], [40, 0], [40, 20], [20, 20], [20, 40], [0, 40]]
+const PIN = [[0, 0], [4, 0], [4, 4], [2, 0]]
+let seed = 7
+const roll = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n
+const RINGS = [TIE, ELL, PIN, ...Array.from({ length: 400 }, () =>
+  Array.from({ length: 4 + roll(6) }, () => [roll(97) % 12, roll(89) % 12]))]
+  .filter(ring => String(ring[0]) !== String(ring[ring.length - 1])) // refused for another reason
 const REFUSED = [
   [{}, [{ id: 'a', label: 'North', polygon: SQUARE }, { id: 'b', label: 'Neon', polygon: SQUARE, blend_m: 301 }], [1]],
   [{}, [{ id: 'a', label: 'Same', polygon: SQUARE }, { id: 'b', label: 'Same', polygon: SQUARE, priority: 1.5 }], [0, 1]],
@@ -68,6 +81,7 @@ if (!process.env.ATMOSPHERE_MATH_BUNDLED) {
       'from app.core import atmosphere as a',
       'from app.routes.world_settings import get_atmosphere_catalog',
       'sent = json.load(sys.stdin)',
+      'from app.core.world_geometry import polygon_self_intersects',
       'def refusal(world, zones):',
       '    try:',
       '        a.validate_world({"settings": world, "zones": zones})',
@@ -75,8 +89,9 @@ if (!process.env.ATMOSPHERE_MATH_BUNDLED) {
       '        return f"atmosphere: {e}"',
       'print(json.dumps({"catalog": get_atmosphere_catalog(),',
       '  "resolved": [[a.resolve(w), a.resolve_zone(w, z)] for w, z in sent["cases"]],',
+      '  "crosses": [polygon_self_intersects(r) for r in sent["rings"]],',
       '  "refusals": [refusal(w, z) for w, z, _ in sent["refused"]]}))',
-    ].join('\n')], { encoding: 'utf8', input: JSON.stringify({ cases: CASES, refused: REFUSED }),
+    ].join('\n')], { encoding: 'utf8', input: JSON.stringify({ cases: CASES, refused: REFUSED, rings: RINGS }),
       env: { ...process.env, PYTHONPATH: root, STORAGE_DIR: tmp, INSTANCE_DIR: tmp } })
     assert.equal(py.status, 0, py.error ? String(py.error) : py.stderr)
     const output = join(tmp, 'smoke.mjs')
@@ -146,5 +161,15 @@ if (!process.env.ATMOSPHERE_MATH_BUNDLED) {
     assert.deepEqual(got.at, expected, message)
     if (expected.length) assert.ok(got.reason && !got.reason.includes('zone "'), got.reason)
   })
-  console.log(`atmosphere admin math: ${CASES.length} cases equal to the server, hand cases a-e, put, ids, refusals: OK`)
+  // [6] a crossing outline
+  const { outlineCrosses } = await import('../frontend/src/tabs/setup/zoneOutline.ts')
+  assert.deepEqual([TIE, ELL, PIN].map(ring => outlineCrosses(ring)), [true, false, true])
+  assert.equal(outlineCrosses(TIE, false), true)
+  assert.equal(outlineCrosses(ELL, false), false)
+  const late = [[0, 0], [4, 4], [8, 0], [8, 3]]
+  assert.deepEqual([outlineCrosses(late, false), outlineCrosses(late)], [false, true])
+  RINGS.forEach((ring, i) => assert.equal(outlineCrosses(ring), server.crosses[i], JSON.stringify(ring)))
+  assert.ok(new Set(server.crosses).size === 2)
+
+  console.log(`atmosphere admin math: ${CASES.length} cases equal to the server, hand cases a-e, put, ids, refusals, ${RINGS.length} outlines: OK`)
 }

@@ -19,7 +19,7 @@
  * what that means (optimistic patch, PUT, refusal).
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useMapView } from './MapCanvas'
 import { screenToWorld, worldPolyToPath, worldToScreen } from './mapMath'
 
@@ -52,8 +52,12 @@ export interface PolygonHandlesProps {
   /** A ring wraps (its last edge closes it); an open line does not, and its
    *  last point has no edge after it. */
   closed: boolean
-  /** Colour of the outline and the handles. */
-  color: string
+  /** Colour of the outline and the handles; a function decides it from the live
+   *  (dragged) points. */
+  color: string | ((pts: Array<[number, number]>) => string)
+  /** Drawn under the outline from the live points — what follows from the shape,
+   *  such as a margin around it. */
+  underlay?: (pts: Array<[number, number]>) => ReactNode
   /** The shape the points DESCRIBE, when it is not the points themselves — a
    *  centre line describes the ribbon around it. Called with the live (dragged)
    *  points; returning null keeps the last usable shape, which is what stops a
@@ -78,7 +82,7 @@ export interface PolygonHandlesProps {
 }
 
 export function PolygonHandles({
-  points, closed, color, outlineOf, dashed, minPoints,
+  points, closed, color: colorOf, underlay, outlineOf, dashed, minPoints,
   snap, onMove, onDelete, onInsert,
 }: PolygonHandlesProps) {
   const { view, w, h } = useMapView()
@@ -160,10 +164,12 @@ export function PolygonHandles({
   // server has it.
   const pts: Array<[number, number]> = points.map((p, i) => (
     drag && drag.i === i ? [drag.x, drag.z] as [number, number] : p))
+  const color = typeof colorOf === 'function' ? colorOf(pts) : colorOf
   const outline = outlineOf ? (outlineOf(pts) || []) : pts
 
   return (
     <g>
+      {underlay ? <g pointerEvents="none">{underlay(pts)}</g> : null}
       {/* The shape again, on top of every fill: the selected area may well be
           buried under later ones. */}
       {outline.length >= 3 ? (
