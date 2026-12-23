@@ -3,11 +3,13 @@
  * from. The twin of app/core/atmosphere.py (resolve, resolve_zone) — scripts/smoke_atmosphere_admin_math.mjs
  * holds the two together. Pure: no React, no requests.
  */
+import type { BackdropCatalog } from './backdropMath'
 import { getAt, type Json } from './schemaValues'
 
 export type Obj = { [key: string]: Json }
 /** GET /admin/world-settings/atmosphere. */
 export type Catalog = {
+  backdrop: BackdropCatalog
   defaults: Obj
   presets: Record<string, Obj>
   limits: Record<string, [number, number]>

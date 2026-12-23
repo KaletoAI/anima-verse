@@ -18,6 +18,8 @@ export type SchemaFieldDef = {
   choices?: (string | number)[]
   choice_labels?: Record<string, string>
   visible_when?: Record<string, Json>
+  /** The Setup sub-tab whose own page edits this field; the generic form leaves it out. */
+  editor?: string
   endpoint?: string
   method?: string
   body_from?: string[]
@@ -120,6 +122,7 @@ export function SchemaField({ field, fieldKey, revision, refresh, ...props }: Sc
   const defaultValue = props.inListItem ? field.default : getAt(props.shipped, path) ?? field.default
   const change = (next: Json | undefined) => props.onChange(path,
     next === undefined ? deleteAt(props.values, path) : setAt(props.values, path, next))
+  if (field.editor) return null
   if (field.visible_when && !Object.entries(field.visible_when).every(([key, expected]) => {
     const sibling = getAt(props.values, `${props.path}.${key}`) ?? props.node.fields?.[key]?.default
     return Array.isArray(expected) ? expected.includes(sibling ?? null) : sibling === expected

@@ -78,9 +78,11 @@ def get_atmosphere_catalog():
     """The Atmosphere sub-tab's catalogue: today's values, every preset's
     start values, the limits and the tone mappers (app/core/atmosphere.py) —
     the page shows the EFFECTIVE value of each field and stores only the
-    world's own ones. ``zones`` are the limits of a zone's own fields."""
-    from app.core import atmosphere
-    return {"defaults": atmosphere.DEFAULTS, "presets": atmosphere.PRESETS,
+    world's own ones. ``zones`` are the limits of a zone's own fields,
+    ``backdrop`` what the Backdrop sub-tab edits (app/core/backdrop.py)."""
+    from app.core import atmosphere, backdrop
+    return {"backdrop": backdrop.catalog(),
+            "defaults": atmosphere.DEFAULTS, "presets": atmosphere.PRESETS,
             "limits": {k: list(v) for k, v in atmosphere.LIMITS.items()},
             "tonemappers": list(atmosphere.TONEMAPPERS),
             "zones": {"max": atmosphere.MAX_ZONES, "label_len": atmosphere.ZONE_LABEL_LEN,

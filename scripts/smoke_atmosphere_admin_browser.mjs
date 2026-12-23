@@ -2,11 +2,8 @@
 /** Setup -> Atmosphere in a real browser: the zone list and the zone map against a real server.
  *
  * Usage:  node scripts/smoke_atmosphere_admin_browser.mjs [screenshot dir]   (from the repo root, after npm run build)
- *         PYTHON=/path/to/python       (default ./.venv/bin/python)
- *         PLAYWRIGHT=/path/to/playwright-core   (default: the newest one npx has cached)
- *         CHROME_BIN=/path/to/chrome   (default: the newest under ~/.cache/ms-playwright)
+ *         PYTHON, PLAYWRIGHT, CHROME_BIN: see admin_browser.mjs, which brings the temp world and the server.
  *
- * A temp world and instance on a free port (never 8000), without the lifespan: no agent loop, no queue, no LLM.
  * The ground: meadow, a square (-100,-100)…(100,100); pond, a 200-point circle of 80 m around (250,0); one
  * place at (0,0). Clicks are aimed through the drawn meadow: its corners give pixels per metre and the origin.
  *
@@ -36,107 +33,30 @@
  *      set by nobody. g-i as named.
  */
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
-import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL, fileURLToPath } from 'node:url'
+import { withAdminBrowser } from './admin_browser.mjs'
 
-const root = fileURLToPath(new URL('../', import.meta.url))
 const shots = process.argv[2]
-const python = process.env.PYTHON ?? join(root, '.venv/bin/python')
-const newest = (dir, tail) => (existsSync(dir) ? readdirSync(dir) : []).sort().reverse().map(d => join(dir, d, tail)).find(existsSync)
-const driver = process.env.PLAYWRIGHT ?? newest(join(homedir(), '.npm/_npx'), 'node_modules/playwright-core')
-const chrome = process.env.CHROME_BIN ?? newest(join(homedir(), '.cache/ms-playwright'), 'chrome-headless-shell-linux64/chrome-headless-shell')
-assert.ok(driver && chrome, 'needs playwright-core (PLAYWRIGHT) and Chromium (CHROME_BIN)')
-const { chromium } = await import(pathToFileURL(join(driver, 'index.mjs')).href)
-
-const tmp = mkdtempSync(join(tmpdir(), 'atmosphere-browser-'))
-const world = join(tmp, 'world'), instance = join(tmp, 'instance')
-for (const dir of [world, instance]) mkdirSync(dir)
-if (shots) mkdirSync(shots, { recursive: true })
-const env = { ...process.env, PYTHONPATH: root, STORAGE_DIR: world, INSTANCE_DIR: instance, ANIMATION_CLIPS_DIR: join(tmp, 'clips') }
-mkdirSync(env.ANIMATION_CLIPS_DIR)
-let server, browser
-
-try {
-  const prep = spawnSync(python, ['-c', `
-import json, math
-from app.core import paths
-paths.init(); paths.init_instance()
-from app.core import config, db
-config.load(paths.get_config_path()); db.init_schema()
-from app.core import users
-users.ensure_default_admin()
+await withAdminBrowser({ name: 'atmosphere', shots, prepare: `
+import math
 from app.models import terrain, world
 meadow = terrain.save_area({"kind": "grass", "polygon": [[-100, -100], [100, -100], [100, 100], [-100, 100]]})["id"]
 pond = terrain.save_area({"kind": "water", "polygon":
     [[250 + 80 * math.cos(i * math.tau / 200), 80 * math.sin(i * math.tau / 200)] for i in range(200)]})
 world.upsert_location({"id": "hall", "name": "Hall", "pos_x": 0, "pos_z": 0, "rooms": [],
     "map3d": {"boundary": [[-10, -10], [10, -10], [10, 10], [-10, 10]]}}, sync_world=False)
-print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond["polygon"]}))
-`], { cwd: root, env, encoding: 'utf8' })
-  assert.equal(prep.status, 0, prep.stderr)
-  const ground = JSON.parse(prep.stdout.split('\n').find(line => line.startsWith('READY ')).slice(6))
-  const password = /BOOTSTRAP ADMIN CREATED.*password='([^']+)'/.exec(prep.stdout + prep.stderr)?.[1]
-  assert.ok(password, 'no bootstrap admin in the log')
-
-  const port = await new Promise(done => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => done(p)) }) })
-  assert.notEqual(port, 8000)
-  const base = `http://127.0.0.1:${port}`
-  let output = ''
-  server = spawn(python, ['-m', 'uvicorn', 'app.server:app', '--host', '127.0.0.1', '--port', String(port), '--lifespan', 'off'], { cwd: root, env })
-  for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { output += chunk })
-  for (let i = 0; ; i++) {
-    if (await fetch(base + '/health').then(r => r.ok, () => false)) break
-    assert.ok(i < 240 && server.exitCode === null, 'server did not start: ' + output.slice(-2000))
-    await new Promise(done => setTimeout(done, 250))
-  }
-
-  browser = await chromium.launch({ executablePath: chrome })
-  const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 }, locale: 'en-US' })).newPage()
-  const errors = []
-  page.on('pageerror', e => errors.push(String(e)))
-  page.on('console', m => { if (m.type() === 'error' && !/status of (400|409)/.test(m.text())) errors.push(m.text()) })
-  const login = await page.request.post(base + '/auth/login', { data: { username: 'admin', password } })
-  assert.equal(login.status(), 200, await login.text())
-
-  const get = async () => (await page.request.get(base + '/admin/world-settings')).json()
+ready = {"meadow": meadow, "pond": pond["id"], "ring": pond["polygon"]}
+` }, async ({ page, base, ready: ground, get, put, file, openSetup, save, tab, unsaved, shot, step }) => {
   const stored = async () => (await get()).values.atmosphere ?? {}
-  const put = async (change, resets = []) => {
-    const now = await get()
-    change(now.values)
-    return page.request.put(base + '/admin/world-settings', { data: { values: now.values, resets, base_revision: now.revision } })
-  }
-  const file = () => readFileSync(join(world, 'config.json'), 'utf8')
   /** The ground is drawn and the first fit of the view is through. */
   const loaded = async () => {
     await page.locator(`[data-area="${ground.meadow}"]`).waitFor({ state: 'attached' })
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
   }
-  /** The two sub-tabs, by place: the labels are translated. */
-  const tab = i => page.locator('.ga-setup-content > .ga-subtabs button').nth(i)
   const open = async (sub = 'zones') => {
-    await page.goto(base + '/game-admin')
-    await page.evaluate(id => {
-      localStorage.setItem('ga-setup-subtab', 'atmosphere')
-      localStorage.setItem('ga-atmosphere-subtab', id)
-    }, sub)
-    await page.reload()
-    await page.getByRole('button', { name: 'Setup', exact: true }).or(page.getByRole('tab', { name: 'Setup', exact: true })).first().click()
+    await openSetup({ 'ga-setup-subtab': 'atmosphere', 'ga-atmosphere-subtab': sub })
     if (sub === 'zones') await loaded()
     else await tab(0).waitFor()
   }
-  const save = async () => {
-    const answer = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/admin/world-settings'))
-    await page.getByRole('button', { name: 'Save', exact: true }).first().click()
-    const status = (await answer).status()
-    await page.waitForFunction(() => !document.querySelector('fieldset.ga-setup-content')?.disabled)
-    return status
-  }
-  const shot = async name => { if (shots) await page.screenshot({ path: join(shots, name + '.png') }) }
-  const step = text => console.log('  ok  ', text)
   const map = page.locator('.ga-atm-map-canvas')
   const toMap = () => map.evaluate(el => el.scrollIntoView({ block: 'center' }))
   /** World metres -> page pixels, from the two corners of the drawn meadow. */
@@ -164,15 +84,10 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
   const rows = page.locator('.ga-atm-zone')
   const field = (row, label) => row.locator('.ga-atm-field').filter({ has: page.locator('span', { hasText: label }) }).first()
 
-  const unsaved = () => page.getByText('Unsaved changes').count()
-
   // 1 — no zones
-  await page.goto(base + '/game-admin')
-  await page.evaluate(() => localStorage.setItem('ga-setup-subtab', 'atmosphere'))
-  await page.reload()
-  await page.getByRole('button', { name: 'Setup', exact: true }).or(page.getByRole('tab', { name: 'Setup', exact: true })).first().click()
+  await openSetup({ 'ga-setup-subtab': 'atmosphere' })
   await page.getByText('How the 3D world looks').waitFor()
-  assert.deepEqual(await tab(0).locator('..').getByRole('button').allTextContents(), ['World', 'Zones (0)'])
+  assert.deepEqual(await tab(0).locator('..').getByRole('button').allTextContents(), ['World', 'Zones (0)', 'Backdrop'])
   assert.equal(await page.locator('.ga-atm-zones').count(), 0)
   assert.equal(await page.locator('.ga-atm-field small', { hasText: 'World' }).count(), 0)
   assert.equal(await unsaved(), 0)
@@ -564,10 +479,5 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
     await rows.nth(0).getByRole('button', { name: /Werte/ }).click()
     await shot('de-zones')
   }
-  assert.deepEqual(errors, [])
-  console.log('atmosphere admin browser: OK')
-} finally {
-  await browser?.close()
-  server?.kill()
-  rmSync(tmp, { recursive: true, force: true })
-}
+})
+console.log('atmosphere admin browser: OK')

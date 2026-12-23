@@ -7476,7 +7476,9 @@ Client rechnet nichts nach. Wo sich die Bögen überlappen, stehen die Berge (Me
 vor der Skyline (Himmels-Shader); bei zwei Skylines gilt die mit dem größeren
 Bogen-Faktor, je Turm an der Mitte seiner Zelle, damit die Naht keinen Turm zerschneidet.
 
-**Autoriert** per World Dev `set_backdrop` (Handbuch `read_manual{atmosphere}`);
+**Autoriert** per World Dev `set_backdrop` (Handbuch `read_manual{atmosphere}`) und in
+Game-Admin → Setup → Atmosphere → Backdrop (Kompass, je Abschnitt eine Karte; Grenzen und
+Vorgaben aus `GET /admin/world-settings/atmosphere`, Schlüssel `backdrop`);
 die Werte wirken mit dem nächsten Poll.
 
 **Verifikation:** `scripts/smoke_backdrop.py` (Kompass gegen die

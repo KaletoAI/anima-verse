@@ -56,7 +56,9 @@ SCENE_PROMPT_LEGACY_DEFAULTS = (
 # Game-Admin → Setup: the sub-tabs the world-scope settings are grouped into,
 # in display order. Every section that carries world-scope values names its
 # group with "world_group" (scripts/smoke_config_scope_views.py checks that
-# none is missing). "image_styles" is rendered by its own editor.
+# none is missing). "image_styles" is rendered by its own editor. A single field
+# with "editor": "<sub-tab>" belongs to the page of that sub-tab, and the generic
+# form of its own group leaves it out (the far backdrop: Atmosphere).
 WORLD_GROUPS = [
     {"id": "extension_motion", "label": "Extension motion"},
     {"id": "gameplay", "label": "Gameplay"},
@@ -1734,6 +1736,7 @@ SECTIONS = {
             "backdrop_enabled": {
                 "type": "bool",
                 "label": "Far backdrop",
+                "editor": "atmosphere",
                 "default": False,
                 "description": "Draw the backdrop sections at the horizon of "
                                "the 3D world. PURE OPTICS — they block nothing "
@@ -1746,6 +1749,7 @@ SECTIONS = {
             "backdrop_sections": {
                 "type": "json_str",
                 "label": "Backdrop sections",
+                "editor": "atmosphere",
                 "default": [],
                 "description": "What stands at the horizon, one section per "
                                "part of it (app/core/backdrop.py, contract "

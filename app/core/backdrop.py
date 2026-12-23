@@ -63,7 +63,13 @@ SEAM_DEG = 6.0
 #: One direction each is the least a section can hold.
 MAX_SECTIONS = len(SEGMENTS)
 
-STYLES: Tuple[str, ...] = ("mountains", "skyline")
+#: Each style with the dials it draws from, in the order an editor shows them. The other style's
+#: keys may wait in a section, they change nothing.
+STYLE_DIALS: Dict[str, Tuple[str, ...]] = {
+    "mountains": ("height_m", "seed"),
+    "skyline": ("height_m", "tower_min_m", "density", "seed", "palette", "air_traffic", "air_traffic_density"),
+}
+STYLES: Tuple[str, ...] = tuple(STYLE_DIALS)
 
 #: Limits (inclusive) — the Setup save, the World Dev tool and the manual quote them.
 HEIGHT_M = (20.0, 300.0)
@@ -90,6 +96,19 @@ DEFAULTS: Dict[str, Any] = {
 }
 
 _warned: Dict[str, bool] = {}
+
+
+def catalog() -> Dict[str, Any]:
+    """What an editor needs to know (Game-Admin → Setup → Atmosphere → Backdrop)."""
+    return {
+        "segments": list(SEGMENTS),
+        "styles": {style: list(dials) for style, dials in STYLE_DIALS.items()},
+        "defaults": DEFAULTS,
+        "limits": {"height_m": list(HEIGHT_M), "seed": list(SEED), "tower_min_m": list(TOWER_MIN_M),
+                   "density": list(SHARE), "air_traffic": list(AIR_TRAFFIC), "air_traffic_density": list(SHARE)},
+        "tower_gap_m": TOWER_GAP_M,
+        "palette_max": MAX_PALETTE,
+    }
 
 
 def _warn_once(key: str, msg: str, *args: Any) -> None:

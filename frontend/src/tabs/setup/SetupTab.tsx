@@ -10,6 +10,7 @@ import { UseCaseStyles } from './UseCaseStyles'
 import { ExtensionMotion } from './ExtensionMotion'
 import { PackagesSetup } from './PackagesSetup'
 import { AtmosphereSetup } from './AtmosphereSetup'
+import { refusedBackdrop } from './backdropMath'
 import { deleteAt, getAt, originOf, setAt, type Json } from './schemaValues'
 
 type WorldSettings = WorldSettingsPayload & { revision: string }
@@ -113,7 +114,11 @@ export function SetupTab() {
           ? detail.paths.filter((path): path is string => typeof path === 'string') : [])
         return
       }
-      if (e instanceof ApiError && e.status === 400) setRefusal(e.message)
+      if (e instanceof ApiError && e.status === 400) {
+        setRefusal(e.message)
+        // Its fields stand on the Atmosphere page, whatever page was open.
+        if (refusedBackdrop(e.message)) setActiveSub('atmosphere')
+      }
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     } finally {
       setSaving(false)
@@ -138,7 +143,8 @@ export function SetupTab() {
   const reset = (path: string) => {
     setRefusal('')
     const shipped = getAt(ws!.shipped, path)
-    setValues(shipped === undefined ? deleteAt(values, path) : setAt(values, path, shipped))
+    // On top of a change of the same moment (the last backdrop section goes, the switch goes off with it).
+    setValues(current => shipped === undefined ? deleteAt(current, path) : setAt(current, path, shipped))
     setResets(previous => [...new Set([...previous, path])])
     setOverrides(previous => previous.filter(other => other !== path && !other.startsWith(path + '.')))
   }
