@@ -2254,7 +2254,20 @@ eine andere `body`-Frisur als die des Grundkörpers ist eine eigene Körperform.
   Drehung des Rahmengelenks seit der Bindpose; Gauß über die summierten
   Quadratwinkel zu `samples[].dirs`, normiert innerhalb der Gruppe; ein Sample
   ohne `target` ist ein Anker) — die eine Regel ist `poseShapes.ts` in
-  `@anima/scene-render`, gerufen in `FigureRuntime.poseStep`. Material: **Haare**
+  `@anima/scene-render`, gerufen in `FigureRuntime.poseStep`, und ihr Port
+  `native/Core/Figures/PoseShapes.cs` im nativen Client, gerufen von
+  `native/Figures/PoseShapeDriver.cs` nach der letzten Körperpose in
+  `Figure.UpdateFigure`. Auch die ferne Stufe trägt die Morphs: `lod.py` löscht
+  zwar Shape Keys, läuft aber nur über den nackten Körper und die eigene
+  Low-Fassung eines Fits; ein Schnittmuster-Garment hat keine und wird mit seinem
+  vollen Fit auf den dezimierten Körper gepfropft (`garment_assembly`). Ein Ziel, das
+  dem Mesh fehlt, fällt weg und behält seinen Anteil; eine Gruppe mit einem
+  fehlenden Gelenk entfällt. Ein gerade als Stoff simuliertes Teil (`garment.cloth`)
+  trägt in keinem Renderer Posenformen: Ruheform des Lösers ist der ungeformte
+  Drape, die Gewichte wirken wieder, sobald die Simulation endet. Beweis: `shared/test-vectors/pose_shapes.json` (Herleitung und Lauf
+  `node scripts/smoke_pose_shapes.mjs`; nativ `native/tests/PoseShapesVectorTests.cs`),
+  `--check poseshapes` (`native/Check/PoseShapeCheck.cs` auf
+  `native/fixtures/poseshapes/figure.glb`). Material: **Haare**
   (`kind` `hair`) sind Alpha-Karten — `alphaMode: MASK` mit `alphaCutoff` =
   Welt-Einstellung `base_body.hair_alpha_cutoff` (Default 0,15), `doubleSided`,
   Basisfarb-Textur = der Strähnen-Atlas (`app/core/hair_cards.py`, RGBA, fast

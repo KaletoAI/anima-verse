@@ -508,6 +508,7 @@ public partial class Figure : Node3D
         _channels = null;   // bound to the old body's skins and skeleton
         ClothMotion?.Release();
         ClothMotion = null;
+        PoseShapes = null;   // bound to the old body's meshes; it owns nothing
         GarmentPush?.Release();
         GarmentPush = null;
         _secondaryPlaced = false;
@@ -556,6 +557,12 @@ public partial class Figure : Node3D
         // figureRuntime.ts: createGarmentCollision(three, inst, opts.collision) — only with --garment-push (null otherwise).
         if (isGlb && skeleton is not null) GarmentPush = GarmentPushModifier.TryCreate(body, skeleton, Collision, CollidePrimitives);
         if (isGlb && skeleton is not null) ClothMotion = ClothMotionModifier.TryCreate(body, skeleton, BodyUnder, Secondary, GarmentPush);
+        // figureRuntime.ts: bindPoseShapes(three, inst) — on either tier, whatever the body carries.
+        if (isGlb && skeleton is not null) PoseShapes = PoseShapeDriver.TryCreate(body, skeleton, Ghost);
+        if (ClothMotion is not null) ClothMotion.PoseShapes = PoseShapes;
+        // A tier swap runs after this frame's UpdateFigure (FigureManager._Process → SyncTier), so does a finished load:
+        // the first frame is drawn before the next one.
+        PoseShapes?.Update();
         InitFirstPersonBody();
     }
 
@@ -572,6 +579,8 @@ public partial class Figure : Node3D
     public GarmentPushModifier? GarmentPush { get; private set; }
     /// <summary>The cloth motion of the pieces with <c>extras.garment.cloth</c> (null = none; runs with "Cloth physics").</summary>
     public ClothMotionModifier? ClothMotion { get; private set; }
+    /// <summary>The pose shapes of the draped garments (<c>extras.garment.pose_shapes</c>; null = none on this body).</summary>
+    public PoseShapeDriver? PoseShapes { get; private set; }
     /// <summary>The model's hidden body under the clothing (<see cref="GlbLoader.BodyUnder"/>), set before the body.</summary>
     public ArrayMesh? BodyUnder { get; set; }
     /// <summary>The GLB primitives with a <c>_COLLIDE</c> weight (the template's; empty = weight 1), set before the body.</summary>
@@ -1564,6 +1573,8 @@ public partial class Figure : Node3D
         ApplyBody();
         // after the clip pose, in phase A: the offset is in the bone poses before any skeleton updates (PairHeightPose)
         TickPairHeight(dt);
+        // figureRuntime.ts poseStep: the pose is final, the draped garments take their pose shapes.
+        PoseShapes?.Update();
         TickSecondary();
     }
 }

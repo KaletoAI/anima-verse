@@ -2727,3 +2727,17 @@ accessors); a garment tube of radius 0.165 m from y 1.0 to 1.5 (264 vertices), n
   tier and a camera past `NearM` 12 m swap the template back and hide `body_under` (K9).
 K10 is information only: `ANIMA_CLOTH_FIGURE=<a served figure GLB>` runs that figure asynchronously at 60 fps and prints
 the main-thread, solve and late-frame numbers. The solver itself is pinned by `shared/test-vectors/cloth_motion.json`.
+
+## Pose shapes (`poseshapes/figure.glb`, `--check poseshapes`)
+
+`poseshapes/figure.glb` is written by `tools/pose_shapes_glb.py` (its docstring has every size): eleven joints without a
+right arm, the hips bound 90° about Y; a body cylinder with the morph `mouth_open` (position and normal); a skirt tube
+with the morphs `other` and `sit` (z + 0.2 (1 − y)) and a payload whose third target `kneel` the mesh lacks; a top with
+`arms_down_l` / `arms_down_r`, the right group naming missing joints. The skirt also carries `extras.garment.cloth`.
+`Check/PoseShapeCheck.cs` P1–P10 (listed in its summary) follow from these sizes and from G = exp(−π²), A = exp(−π²/1.21):
+- sitting gives the skirt w = 1 / (1 + G + G²) = 0.999948, so its hem (y 0.5) moves 0.1 m forward before the skin leans it
+  (P4, every vertex to 1e-5 m); the arm down gives the top 1 / (1 + A) = 0.999713 (P5);
+- simulated, the skirt wears a copy without blend shapes and hangs on its drape (P8 ≤ 1 mm); switched off, its weights
+  are back in the same frame.
+P11 is information only: `ANIMA_POSE_FIGURE=<a served figure GLB>` prints that figure's weights in one bent pose and the
+time per frame. The same file goes through three's GLTFLoader in `node scripts/smoke_pose_shapes.mjs` [10].

@@ -1,0 +1,2114 @@
+{
+ "format": "anima-test-vectors/1",
+ "source": "scripts/smoke_pose_shapes.mjs",
+ "fixtures": {
+  "SAMPLES": [
+   {
+    "pose": "rest",
+    "target": null,
+    "dirs": [
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ]
+    ]
+   },
+   {
+    "pose": "sit",
+    "target": "sit",
+    "dirs": [
+     [
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ]
+    ]
+   }
+  ],
+  "RIG": [
+   {
+    "name": "mixamorig:Hips",
+    "parent": null,
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "turn": [
+     [
+      0,
+      1,
+      0
+     ],
+     90
+    ]
+   },
+   {
+    "name": "mixamorig:LeftUpLeg",
+    "parent": 0,
+    "at": [
+     0.1,
+     0.95,
+     0
+    ],
+    "turn": null
+   },
+   {
+    "name": "mixamorig:LeftLeg",
+    "parent": 1,
+    "at": [
+     0.1,
+     0.5,
+     0
+    ],
+    "turn": null
+   },
+   {
+    "name": "mixamorig:LeftFoot",
+    "parent": 2,
+    "at": [
+     0.1,
+     0.05,
+     0
+    ],
+    "turn": null
+   },
+   {
+    "name": "mixamorig:RightUpLeg",
+    "parent": 0,
+    "at": [
+     -0.1,
+     0.95,
+     0
+    ],
+    "turn": null
+   },
+   {
+    "name": "mixamorig:RightLeg",
+    "parent": 4,
+    "at": [
+     -0.1,
+     0.5,
+     0
+    ],
+    "turn": null
+   },
+   {
+    "name": "mixamorig:RightFoot",
+    "parent": 5,
+    "at": [
+     -0.1,
+     0.05,
+     0
+    ],
+    "turn": null
+   },
+   {
+    "name": "mixamorig:Spine2",
+    "parent": 0,
+    "at": [
+     0,
+     1.3,
+     0
+    ],
+    "turn": null
+   },
+   {
+    "name": "mixamorig:LeftArm",
+    "parent": 7,
+    "at": [
+     0.15,
+     1.4,
+     0
+    ],
+    "turn": null
+   },
+   {
+    "name": "mixamorig:LeftForeArm",
+    "parent": 8,
+    "at": [
+     0.4,
+     1.4,
+     0
+    ],
+    "turn": null
+   },
+   {
+    "name": "mixamorig:LeftHand",
+    "parent": 9,
+    "at": [
+     0.65,
+     1.4,
+     0
+    ],
+    "turn": null
+   }
+  ],
+  "LEGS": {
+   "version": 2,
+   "targets": [
+    "sit"
+   ],
+   "groups": [
+    {
+     "name": "legs",
+     "frame": "Hips",
+     "segments": [
+      [
+       "LeftUpLeg",
+       "LeftLeg"
+      ],
+      [
+       "RightUpLeg",
+       "RightLeg"
+      ],
+      [
+       "LeftLeg",
+       "LeftFoot"
+      ],
+      [
+       "RightLeg",
+       "RightFoot"
+      ]
+     ],
+     "sigma": 0.5,
+     "targets": [
+      "sit"
+     ],
+     "samples": [
+      {
+       "pose": "rest",
+       "target": null,
+       "dirs": [
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ]
+       ]
+      },
+      {
+       "pose": "sit",
+       "target": "sit",
+       "dirs": [
+        [
+         0,
+         0,
+         1
+        ],
+        [
+         0,
+         0,
+         1
+        ],
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "BOTH": {
+   "version": 2,
+   "targets": [
+    "sit",
+    "arms_down_l"
+   ],
+   "groups": [
+    {
+     "name": "legs",
+     "frame": "Hips",
+     "segments": [
+      [
+       "LeftUpLeg",
+       "LeftLeg"
+      ],
+      [
+       "RightUpLeg",
+       "RightLeg"
+      ],
+      [
+       "LeftLeg",
+       "LeftFoot"
+      ],
+      [
+       "RightLeg",
+       "RightFoot"
+      ]
+     ],
+     "sigma": 0.5,
+     "targets": [
+      "sit"
+     ],
+     "samples": [
+      {
+       "pose": "rest",
+       "target": null,
+       "dirs": [
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ]
+       ]
+      },
+      {
+       "pose": "sit",
+       "target": "sit",
+       "dirs": [
+        [
+         0,
+         0,
+         1
+        ],
+        [
+         0,
+         0,
+         1
+        ],
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "name": "arm_l",
+     "frame": "Spine2",
+     "segments": [
+      [
+       "LeftArm",
+       "LeftForeArm"
+      ],
+      [
+       "LeftForeArm",
+       "LeftHand"
+      ]
+     ],
+     "sigma": 0.55,
+     "targets": [
+      "arms_down_l"
+     ],
+     "samples": [
+      {
+       "pose": "rest",
+       "target": null,
+       "dirs": [
+        [
+         1,
+         0,
+         0
+        ],
+        [
+         1,
+         0,
+         0
+        ]
+       ]
+      },
+      {
+       "pose": "arms_down",
+       "target": "arms_down_l",
+       "dirs": [
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "DROP": {
+   "version": 2,
+   "targets": [
+    "kneel",
+    "sit"
+   ],
+   "groups": [
+    {
+     "name": "legs",
+     "frame": "Hips",
+     "segments": [
+      [
+       "LeftUpLeg",
+       "LeftLeg"
+      ],
+      [
+       "RightUpLeg",
+       "RightLeg"
+      ],
+      [
+       "LeftLeg",
+       "LeftFoot"
+      ],
+      [
+       "RightLeg",
+       "RightFoot"
+      ]
+     ],
+     "sigma": 0.5,
+     "targets": [
+      "kneel",
+      "sit"
+     ],
+     "samples": [
+      {
+       "pose": "rest",
+       "target": null,
+       "dirs": [
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ]
+       ]
+      },
+      {
+       "pose": "sit",
+       "target": "sit",
+       "dirs": [
+        [
+         0,
+         0,
+         1
+        ],
+        [
+         0,
+         0,
+         1
+        ],
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ]
+       ]
+      },
+      {
+       "pose": "kneel",
+       "target": "kneel",
+       "dirs": [
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         0,
+         -1
+        ],
+        [
+         0,
+         0,
+         -1
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "ARMS": {
+   "version": 2,
+   "targets": [
+    "arms_down_l",
+    "arms_down_r"
+   ],
+   "groups": [
+    {
+     "name": "arm_l",
+     "frame": "Spine2",
+     "segments": [
+      [
+       "LeftArm",
+       "LeftForeArm"
+      ],
+      [
+       "LeftForeArm",
+       "LeftHand"
+      ]
+     ],
+     "sigma": 0.55,
+     "targets": [
+      "arms_down_l"
+     ],
+     "samples": [
+      {
+       "pose": "rest",
+       "target": null,
+       "dirs": [
+        [
+         1,
+         0,
+         0
+        ],
+        [
+         1,
+         0,
+         0
+        ]
+       ]
+      },
+      {
+       "pose": "arms_down",
+       "target": "arms_down_l",
+       "dirs": [
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "name": "arm_r",
+     "frame": "Spine2",
+     "segments": [
+      [
+       "RightArm",
+       "RightForeArm"
+      ],
+      [
+       "RightForeArm",
+       "RightHand"
+      ]
+     ],
+     "sigma": 0.55,
+     "targets": [
+      "arms_down_r"
+     ],
+     "samples": [
+      {
+       "pose": "rest",
+       "target": null,
+       "dirs": [
+        [
+         -1,
+         0,
+         0
+        ],
+        [
+         -1,
+         0,
+         0
+        ]
+       ]
+      },
+      {
+       "pose": "arms_down",
+       "target": "arms_down_r",
+       "dirs": [
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "ONE_R": {
+   "version": 2,
+   "targets": [
+    "arms_down_r"
+   ],
+   "groups": [
+    {
+     "name": "arm_r",
+     "frame": "Spine2",
+     "segments": [
+      [
+       "RightArm",
+       "RightForeArm"
+      ],
+      [
+       "RightForeArm",
+       "RightHand"
+      ]
+     ],
+     "sigma": 0.55,
+     "targets": [
+      "arms_down_r"
+     ],
+     "samples": [
+      {
+       "pose": "rest",
+       "target": null,
+       "dirs": [
+        [
+         -1,
+         0,
+         0
+        ],
+        [
+         -1,
+         0,
+         0
+        ]
+       ]
+      },
+      {
+       "pose": "arms_down",
+       "target": "arms_down_r",
+       "dirs": [
+        [
+         0,
+         -1,
+         0
+        ],
+        [
+         0,
+         -1,
+         0
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "cases": [
+  {
+   "label": "[1] standing: the sit shape has the tail of its Gaussian",
+   "fn": "influences",
+   "args": [
+    [
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ]
+    ],
+    {
+     "$fixture": "SAMPLES"
+    },
+    0.5
+   ],
+   "expect": {
+    "sit": 0.000051720511054188524
+   },
+   "eps": 1e-12
+  },
+  {
+   "label": "[2] sitting: the mirror case",
+   "fn": "influences",
+   "args": [
+    [
+     [
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ]
+    ],
+    {
+     "$fixture": "SAMPLES"
+    },
+    0.5
+   ],
+   "expect": {
+    "sit": 0.9999482794889458
+   },
+   "eps": 1e-12
+  },
+  {
+   "label": "[3] half way: one half",
+   "fn": "influences",
+   "args": [
+    [
+     [
+      0,
+      -0.7071067811865476,
+      0.7071067811865476
+     ],
+     [
+      0,
+      -0.7071067811865476,
+      0.7071067811865476
+     ],
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ]
+    ],
+    {
+     "$fixture": "SAMPLES"
+    },
+    0.5
+   ],
+   "expect": {
+    "sit": 0.5
+   },
+   "eps": 1e-12
+  },
+  {
+   "label": "[3b] two samples of one target add up: two thirds half way",
+   "fn": "influences",
+   "args": [
+    [
+     [
+      0,
+      -0.7071067811865476,
+      0.7071067811865476
+     ],
+     [
+      0,
+      -0.7071067811865476,
+      0.7071067811865476
+     ],
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ]
+    ],
+    [
+     {
+      "pose": "rest",
+      "target": null,
+      "dirs": [
+       [
+        0,
+        -1,
+        0
+       ],
+       [
+        0,
+        -1,
+        0
+       ],
+       [
+        0,
+        -1,
+        0
+       ],
+       [
+        0,
+        -1,
+        0
+       ]
+      ]
+     },
+     {
+      "pose": "sit",
+      "target": "sit",
+      "dirs": [
+       [
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        -1,
+        0
+       ],
+       [
+        0,
+        -1,
+        0
+       ]
+      ]
+     },
+     {
+      "pose": "sit_mirror",
+      "target": "sit",
+      "dirs": [
+       [
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        -1,
+        0
+       ],
+       [
+        0,
+        -1,
+        0
+       ]
+      ]
+     }
+    ],
+    0.5
+   ],
+   "expect": {
+    "sit": 0.6666666666666666
+   },
+   "eps": 1e-12
+  },
+  {
+   "label": "[3c] far from every sample: every Gaussian underflows, the weight is 0",
+   "fn": "influences",
+   "args": [
+    [
+     [
+      0,
+      -0.7071067811865476,
+      0.7071067811865476
+     ],
+     [
+      0,
+      -0.7071067811865476,
+      0.7071067811865476
+     ],
+     [
+      0,
+      -1,
+      0
+     ],
+     [
+      0,
+      -1,
+      0
+     ]
+    ],
+    {
+     "$fixture": "SAMPLES"
+    },
+    0.01
+   ],
+   "expect": {
+    "sit": 0
+   },
+   "eps": 1e-12
+  },
+  {
+   "label": "[3d] every limb straight up: pi away from rest",
+   "fn": "influences",
+   "args": [
+    [
+     [
+      0,
+      1,
+      0
+     ],
+     [
+      0,
+      1,
+      0
+     ],
+     [
+      0,
+      1,
+      0
+     ],
+     [
+      0,
+      1,
+      0
+     ]
+    ],
+    {
+     "$fixture": "SAMPLES"
+    },
+    0.5
+   ],
+   "expect": {
+    "sit": 0.9999999999998617
+   },
+   "eps": 1e-12
+  },
+  {
+   "label": "[4] the payload is valid",
+   "fn": "valid",
+   "args": [
+    {
+     "$fixture": "LEGS"
+    }
+   ],
+   "expect": true
+  },
+  {
+   "label": "[4] three directions for four segments: refused",
+   "fn": "valid",
+   "args": [
+    {
+     "version": 2,
+     "targets": [
+      "sit"
+     ],
+     "groups": [
+      {
+       "name": "legs",
+       "frame": "Hips",
+       "segments": [
+        [
+         "LeftUpLeg",
+         "LeftLeg"
+        ],
+        [
+         "RightUpLeg",
+         "RightLeg"
+        ],
+        [
+         "LeftLeg",
+         "LeftFoot"
+        ],
+        [
+         "RightLeg",
+         "RightFoot"
+        ]
+       ],
+       "sigma": 0.5,
+       "targets": [
+        "sit"
+       ],
+       "samples": [
+        {
+         "pose": "x",
+         "target": null,
+         "dirs": [
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "expect": false
+  },
+  {
+   "label": "[4] sigma 0: refused",
+   "fn": "valid",
+   "args": [
+    {
+     "version": 2,
+     "targets": [
+      "sit"
+     ],
+     "groups": [
+      {
+       "name": "legs",
+       "frame": "Hips",
+       "segments": [
+        [
+         "LeftUpLeg",
+         "LeftLeg"
+        ],
+        [
+         "RightUpLeg",
+         "RightLeg"
+        ],
+        [
+         "LeftLeg",
+         "LeftFoot"
+        ],
+        [
+         "RightLeg",
+         "RightFoot"
+        ]
+       ],
+       "sigma": 0,
+       "targets": [
+        "sit"
+       ],
+       "samples": [
+        {
+         "pose": "rest",
+         "target": null,
+         "dirs": [
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ]
+         ]
+        },
+        {
+         "pose": "sit",
+         "target": "sit",
+         "dirs": [
+          [
+           0,
+           0,
+           1
+          ],
+          [
+           0,
+           0,
+           1
+          ],
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "expect": false
+  },
+  {
+   "label": "[4] version 1: refused",
+   "fn": "valid",
+   "args": [
+    {
+     "version": 1,
+     "targets": [
+      "sit"
+     ],
+     "groups": [
+      {
+       "name": "legs",
+       "frame": "Hips",
+       "segments": [
+        [
+         "LeftUpLeg",
+         "LeftLeg"
+        ],
+        [
+         "RightUpLeg",
+         "RightLeg"
+        ],
+        [
+         "LeftLeg",
+         "LeftFoot"
+        ],
+        [
+         "RightLeg",
+         "RightFoot"
+        ]
+       ],
+       "sigma": 0.5,
+       "targets": [
+        "sit"
+       ],
+       "samples": [
+        {
+         "pose": "rest",
+         "target": null,
+         "dirs": [
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ]
+         ]
+        },
+        {
+         "pose": "sit",
+         "target": "sit",
+         "dirs": [
+          [
+           0,
+           0,
+           1
+          ],
+          [
+           0,
+           0,
+           1
+          ],
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "expect": false
+  },
+  {
+   "label": "[4] no group: refused",
+   "fn": "valid",
+   "args": [
+    {
+     "version": 2,
+     "targets": [
+      "sit"
+     ],
+     "groups": []
+    }
+   ],
+   "expect": false
+  },
+  {
+   "label": "[4] one bad group refuses the whole payload",
+   "fn": "valid",
+   "args": [
+    {
+     "version": 2,
+     "targets": [
+      "sit",
+      "arms_down_l"
+     ],
+     "groups": [
+      {
+       "name": "legs",
+       "frame": "Hips",
+       "segments": [
+        [
+         "LeftUpLeg",
+         "LeftLeg"
+        ],
+        [
+         "RightUpLeg",
+         "RightLeg"
+        ],
+        [
+         "LeftLeg",
+         "LeftFoot"
+        ],
+        [
+         "RightLeg",
+         "RightFoot"
+        ]
+       ],
+       "sigma": 0.5,
+       "targets": [
+        "sit"
+       ],
+       "samples": [
+        {
+         "pose": "rest",
+         "target": null,
+         "dirs": [
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ]
+         ]
+        },
+        {
+         "pose": "sit",
+         "target": "sit",
+         "dirs": [
+          [
+           0,
+           0,
+           1
+          ],
+          [
+           0,
+           0,
+           1
+          ],
+          [
+           0,
+           -1,
+           0
+          ],
+          [
+           0,
+           -1,
+           0
+          ]
+         ]
+        }
+       ]
+      },
+      {
+       "name": "arm_l",
+       "frame": "Spine2",
+       "segments": [
+        [
+         "LeftArm",
+         "LeftForeArm"
+        ],
+        [
+         "LeftForeArm",
+         "LeftHand"
+        ]
+       ],
+       "sigma": 0.55,
+       "targets": [
+        "arms_down_l"
+       ],
+       "samples": []
+      }
+     ]
+    }
+   ],
+   "expect": false
+  },
+  {
+   "label": "[4] no payload: refused",
+   "fn": "valid",
+   "args": [
+    null
+   ],
+   "expect": false
+  },
+  {
+   "label": "[5a] bind pose",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "LEGS"
+    },
+    [
+     "sit"
+    ],
+    {
+     "turns": [],
+     "root": null
+    }
+   ],
+   "expect": {
+    "features": [
+     [
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ]
+     ]
+    ],
+    "weights": {
+     "sit": 0.000051720511054188524
+    }
+   }
+  },
+  {
+   "label": "[5b] sitting",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "LEGS"
+    },
+    [
+     "sit"
+    ],
+    {
+     "turns": [
+      [
+       "LeftUpLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       -90
+      ],
+      [
+       "LeftLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       90
+      ],
+      [
+       "RightUpLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       -90
+      ],
+      [
+       "RightLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       90
+      ]
+     ],
+     "root": null
+    }
+   ],
+   "expect": {
+    "features": [
+     [
+      [
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ]
+     ]
+    ],
+    "weights": {
+     "sit": 0.9999482794889458
+    }
+   }
+  },
+  {
+   "label": "[5c] sitting, the hips leaned 30 degrees and the figure turned, moved and scaled",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "LEGS"
+    },
+    [
+     "sit"
+    ],
+    {
+     "turns": [
+      [
+       "Hips",
+       [
+        1,
+        0,
+        0
+       ],
+       30
+      ],
+      [
+       "LeftUpLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       -90
+      ],
+      [
+       "LeftLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       90
+      ],
+      [
+       "RightUpLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       -90
+      ],
+      [
+       "RightLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       90
+      ]
+     ],
+     "root": {
+      "at": [
+       3,
+       0.5,
+       -2
+      ],
+      "turn": [
+       [
+        0,
+        1,
+        0
+       ],
+       90
+      ],
+      "scale": 0.9
+     }
+    }
+   ],
+   "expect": {
+    "features": [
+     [
+      [
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ]
+     ]
+    ],
+    "weights": {
+     "sit": 0.9999482794889458
+    }
+   }
+  },
+  {
+   "label": "[5e] thighs half way",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "LEGS"
+    },
+    [
+     "sit"
+    ],
+    {
+     "turns": [
+      [
+       "LeftUpLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       -45
+      ],
+      [
+       "LeftLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       45
+      ],
+      [
+       "RightUpLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       -45
+      ],
+      [
+       "RightLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       45
+      ]
+     ],
+     "root": null
+    }
+   ],
+   "expect": {
+    "features": [
+     [
+      [
+       0,
+       -0.7071067811865476,
+       0.7071067811865476
+      ],
+      [
+       0,
+       -0.7071067811865476,
+       0.7071067811865476
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ]
+     ]
+    ],
+    "weights": {
+     "sit": 0.5
+    }
+   }
+  },
+  {
+   "label": "[6] no morph target of the payload on the mesh: not bound",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "LEGS"
+    },
+    [
+     "other"
+    ],
+    {
+     "turns": [],
+     "root": null
+    }
+   ],
+   "expect": null
+  },
+  {
+   "label": "[7a] legs and left arm in the bind pose",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "BOTH"
+    },
+    [
+     "sit",
+     "arms_down_l"
+    ],
+    {
+     "turns": [],
+     "root": null
+    }
+   ],
+   "expect": {
+    "features": [
+     [
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ]
+     ],
+     [
+      [
+       1,
+       0,
+       0
+      ],
+      [
+       1,
+       0,
+       0
+      ]
+     ]
+    ],
+    "weights": {
+     "sit": 0.000051720511054188524,
+     "arms_down_l": 0.0002867256797627854
+    }
+   }
+  },
+  {
+   "label": "[7b] the arm down leaves the legs alone",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "BOTH"
+    },
+    [
+     "sit",
+     "arms_down_l"
+    ],
+    {
+     "turns": [
+      [
+       "LeftArm",
+       [
+        0,
+        0,
+        1
+       ],
+       -90
+      ]
+     ],
+     "root": null
+    }
+   ],
+   "expect": {
+    "features": [
+     [
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ]
+     ]
+    ],
+    "weights": {
+     "sit": 0.000051720511054188524,
+     "arms_down_l": 0.9997132743202373
+    }
+   }
+  },
+  {
+   "label": "[7c] the spine leaned 30 degrees changes nothing",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "BOTH"
+    },
+    [
+     "sit",
+     "arms_down_l"
+    ],
+    {
+     "turns": [
+      [
+       "Spine2",
+       [
+        1,
+        0,
+        0
+       ],
+       30
+      ],
+      [
+       "LeftArm",
+       [
+        0,
+        0,
+        1
+       ],
+       -90
+      ]
+     ],
+     "root": null
+    }
+   ],
+   "expect": {
+    "features": [
+     [
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ]
+     ],
+     [
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ]
+     ]
+    ],
+    "weights": {
+     "sit": 0.000051720511054188524,
+     "arms_down_l": 0.9997132743202373
+    }
+   }
+  },
+  {
+   "label": "[8a] a target the mesh lacks keeps its share: bind pose",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "DROP"
+    },
+    [
+     "other",
+     "sit"
+    ],
+    {
+     "turns": [],
+     "root": null
+    }
+   ],
+   "expect": {
+    "weights": {
+     "other": 0,
+     "sit": 0.000051717836181270614
+    }
+   }
+  },
+  {
+   "label": "[8b] a target the mesh lacks keeps its share: sitting",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "DROP"
+    },
+    [
+     "other",
+     "sit"
+    ],
+    {
+     "turns": [
+      [
+       "LeftUpLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       -90
+      ],
+      [
+       "LeftLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       90
+      ],
+      [
+       "RightUpLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       -90
+      ],
+      [
+       "RightLeg",
+       [
+        1,
+        0,
+        0
+       ],
+       90
+      ]
+     ],
+     "root": null
+    }
+   ],
+   "expect": {
+    "weights": {
+     "other": 0,
+     "sit": 0.9999482768139345
+    }
+   }
+  },
+  {
+   "label": "[9a] a group with missing joints is left out, its target stays at 0",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "ARMS"
+    },
+    [
+     "arms_down_l",
+     "arms_down_r"
+    ],
+    {
+     "turns": [
+      [
+       "LeftArm",
+       [
+        0,
+        0,
+        1
+       ],
+       -90
+      ]
+     ],
+     "root": null
+    }
+   ],
+   "expect": {
+    "features": [
+     [
+      [
+       0,
+       -1,
+       0
+      ],
+      [
+       0,
+       -1,
+       0
+      ]
+     ]
+    ],
+    "weights": {
+     "arms_down_l": 0.9997132743202373,
+     "arms_down_r": 0
+    }
+   }
+  },
+  {
+   "label": "[9b] no group left: not bound",
+   "fn": "pose",
+   "args": [
+    {
+     "$fixture": "RIG"
+    },
+    {
+     "$fixture": "ONE_R"
+    },
+    [
+     "arms_down_r"
+    ],
+    {
+     "turns": [],
+     "root": null
+    }
+   ],
+   "expect": null
+  }
+ ]
+}

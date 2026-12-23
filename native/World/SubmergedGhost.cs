@@ -39,6 +39,8 @@ public sealed class SubmergedGhost
 
     private readonly Node3D _root;
     private readonly List<MeshInstance3D> _meshes = new();
+    /// <summary>The mesh each ghost doubles (same order as <see cref="_meshes"/>).</summary>
+    private readonly List<MeshInstance3D> _sources = new();
     private readonly List<ShaderMaterial> _materials = new();
     private bool _built, _shown;
     private double? _level;
@@ -82,8 +84,18 @@ public sealed class SubmergedGhost
         foreach (var g in _meshes)
             if (GodotObject.IsInstanceValid(g)) { g.GetParent()?.RemoveChild(g); g.QueueFree(); }
         _meshes.Clear();
+        _sources.Clear();
         _materials.Clear();
         _built = _shown = false;
+    }
+
+    /// <summary>A blend-shape weight of <paramref name="source"/>, on the ghost that doubles it too: the ghost is an instance of
+    /// its own (<see cref="Figures.PoseShapeDriver"/>). Nothing without a built ghost of that mesh.</summary>
+    public void SetBlend(MeshInstance3D source, int index, float weight)
+    {
+        for (int i = 0; i < _meshes.Count; i++)
+            if (_sources[i] == source && GodotObject.IsInstanceValid(_meshes[i]) && index < _meshes[i].GetBlendShapeCount())
+                _meshes[i].SetBlendShapeValue(index, weight);
     }
 
     private void Build()
@@ -115,6 +127,7 @@ public sealed class SubmergedGhost
             if (src.Skin is not null && src.GetNodeOrNull(src.Skeleton) is Skeleton3D skel)
                 ghost.Skeleton = ghost.GetPathTo(skel);
             _meshes.Add(ghost);
+            _sources.Add(src);
         }
     }
 

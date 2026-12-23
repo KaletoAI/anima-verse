@@ -411,6 +411,9 @@ public partial class ClothMotionModifier : SkeletonModifier3D
         });
     }
 
+    /// <summary>The pose shapes of this body: told of every mesh swap, in the same frame.</summary>
+    public PoseShapeDriver? PoseShapes { get; set; }
+
     /// <summary>Swap every piece to its simulated copy (and show the body under the clothing), or back.</summary>
     private void Show(bool on)
     {
@@ -461,6 +464,7 @@ public partial class ClothMotionModifier : SkeletonModifier3D
             parent.AddChild(_under);
             _under.Skeleton = _under.GetPathTo(GetSkeleton()!);
         }
+        PoseShapes?.MeshesSwapped();
         if (_under is not null) _under.Visible = on;
         _placed = false;
     }

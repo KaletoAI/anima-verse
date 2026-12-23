@@ -99,7 +99,8 @@ interface Entry { mesh: SkinnedMesh; groups: BoundGroup[]; slots: Map<string, nu
 export interface PoseShapes {
   /** Sets the morph influences of every pose-shaped garment from the current pose. */
   update(): void
-  /** The last features (per group, in payload order of the first garment) and influences (inspection, checks). */
+  /** The last features (per group, in payload order of the first garment) and the influences of all garments together
+   *  (inspection, checks). */
   readonly last: { features: number[][][]; influences: Record<string, number> } | null
 }
 
@@ -146,10 +147,12 @@ export function bindPoseShapes(three: Three, instance: Object3D): PoseShapes | n
     update() {
       for (const bone of ends) bone.updateWorldMatrix(true, false)
       let allFeatures: number[][][] = []
-      const influences: Record<string, number> = {}
+      const all: Record<string, number> = {}
       entries.forEach((e, ei) => {
         const inf = e.mesh.morphTargetInfluences!
         const feats: number[][][] = []
+        // per garment: a target whose group was left out here must not take another garment's influence
+        const influences: Record<string, number> = {}
         for (const g of e.groups) {
           g.frame.bone.matrixWorld.decompose(sv, now, sc)
           // model direction with the frame's rotation since bind removed: bind · now⁻¹ · world
@@ -165,9 +168,10 @@ export function bindPoseShapes(three: Three, instance: Object3D): PoseShapes | n
           Object.assign(influences, poseShapeInfluences(features, g.group.samples, g.group.sigma))
         }
         for (const [name, slot] of e.slots) inf[slot] = influences[name] ?? 0
+        Object.assign(all, influences)
         if (ei === 0) allFeatures = feats
       })
-      last = { features: allFeatures, influences }
+      last = { features: allFeatures, influences: all }
     },
   }
 }

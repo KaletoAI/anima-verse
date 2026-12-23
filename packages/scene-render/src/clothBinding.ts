@@ -136,6 +136,9 @@ function skinnedArrays(three: Three, g: BufferGeometry, toCommon: Matrix4, base:
 /** The piece's own geometry: the template's, with its own plain float position and normal (the solver writes them). */
 function ownCopy(three: Three, template: BufferGeometry): BufferGeometry {
   const copy = template.clone()
+  // No morphs: the solver's result is the whole shape. The mesh keeps its influences (the pose shapes go on writing
+  // them), so they act again the moment the template is back.
+  copy.morphAttributes = {}
   for (const name of ['position', 'normal'] as const) {
     const src = template.getAttribute(name)
     const out = new Float32Array(src.count * 3)
