@@ -23,6 +23,15 @@
  *     d) O behind the root (0, 0.9, −0.1) with u of a): λ clamps to 0, Δ = 1 − 0.9 = 0.10.
  *     `pairRelationFrame` of the chain [(0,1,0), (0,1.06,0.08)] = u (0, 0.6, 0.8), L 0.10.
  *     `pairNeededBendDeg` of a): atan(0.08/0.15) = 28.0725°; with the part figure 8 cm down: 0°.
+ *     e) THE CHANNEL'S GUIDANCE (`pairGuidedAxis` through `pairRelationFrame` with the channel's U and a budget):
+ *        P (0, 0.03, 0), u (1, 0, 0), L 0.05, O (0.02, 0, 0), U (1, 0, 0): d = O − P = (0.02, −0.03, 0), ⟨d, U⟩ = 0.02,
+ *        |d|² = 0.0013, disc = 0.02² − 0.0013 + 0.05² = 0.0016 → t = −0.02 + 0.04 = 0.02, target d + U·t = (0.04, −0.03, 0)
+ *        of length 0.05 → (0.8, −0.6, 0), acos 0.8 = 36.8699° from u. Budget 40° → u' = (0.8, −0.6, 0): λ = 0.02·0.8/0.64
+ *        = 0.025, Δ = 0.03 − 0.6·0.025 = 0.015. Budget 30° → u stays: λ = 0.02, Δ = 0.03. No U (a hand) or budget 0 → u.
+ *     f) none that far: P (0, 0.06, 0), u (0.1, −1, 0)/√1.01, the same L, O, U: d = (0.02, −0.06, 0), disc = 0.0004 −
+ *        0.004 + 0.0025 = −0.0011 < 0 → t = −⟨d, U⟩ = −0.02, the nearest axis point O − 0.02·U = (0, 0, 0), target
+ *        (0, −0.06, 0) → (0, −1, 0), acos(1/√1.01) = 5.7106° ≤ 30° → u' = (0, −1, 0), vertical: λ = ⟨O − P, u'⟩ = 0.06,
+ *        Δ = 0.06 − 0.06 − 0 = 0.
  * [2] THE CONTACT PHASE (`pairContactFrame`): frames [a with O at y 0.60 (distance 0.40), a (0.08), null, b (distance
  *     of (0, 0.8, 0.2) from the segment: t = ⟨(0, −0.2, 0.2), u⟩ = 0.12 + 0.16 = 0.28 > L 0.2 → the end (0, 0.88, 0.16):
  *     √(0.0064 + 0.0016) = 0.0894)] → index 1. All null → −1.
@@ -136,7 +145,21 @@ const relFrame = (gap) => ({ root: [0, 1, 0], axis: [0, 0, 1], lengthM: 0.2, ope
   const fa = { root: [0, 1, 0], axis: [0, 0, 1], lengthM: 0.2, opening: [0, 0.92, 0.15] }
   near(S.pairNeededBendDeg(fa), Math.atan(0.08 / 0.15) * 180 / Math.PI, 1e-9, 'bend'); near(S.pairNeededBendDeg(fa), 28.0725, 1e-4, 'bend hand')
   near(S.pairNeededBendDeg(fa, -0.08, 0), 0, 1e-6, 'bend 0')
-  ok('[1] the gap: 0.08 (level axis), 0.05 (tilted), 0 (vertical), 0.10 (behind the root); bend 28.07° → 0° at o_p −0.08')
+  const DEG = Math.PI / 180
+  const ge = S.pairRelationFrame([[0, 0.03, 0], [0.05, 0.03, 0]], [0.02, 0, 0], [1, 0, 0], 40 * DEG)
+  near(ge.axis[0], 0.8, 1e-12, 'e u x'); near(ge.axis[1], -0.6, 1e-12, 'e u y'); near(ge.lengthM, 0.05, 1e-12, 'e L')
+  near(S.pairAxisGap(ge), 0.015, 1e-12, 'e gap guided')
+  near(S.pairAxisGap(S.pairRelationFrame([[0, 0.03, 0], [0.05, 0.03, 0]], [0.02, 0, 0], [1, 0, 0], 30 * DEG)), 0.03, 1e-12, 'e budget 30')
+  near(S.pairAxisGap(S.pairRelationFrame([[0, 0.03, 0], [0.05, 0.03, 0]], [0.02, 0, 0], null, 40 * DEG)), 0.03, 1e-12, 'e no U')
+  near(S.pairAxisGap(S.pairRelationFrame([[0, 0.03, 0], [0.05, 0.03, 0]], [0.02, 0, 0], [1, 0, 0], 0)), 0.03, 1e-12, 'e budget 0')
+  near(Math.acos(0.8) / DEG, 36.8699, 1e-4, 'e angle hand')
+  const n01 = Math.sqrt(1.01)
+  const gf = S.pairGuidedAxis([0, 0.06, 0], [0.1 / n01, -1 / n01, 0], 0.05, [0.02, 0, 0], [1, 0, 0], 30 * DEG)
+  near(gf[0], 0, 1e-12, 'f u x'); near(gf[1], -1, 1e-12, 'f u y')
+  near(Math.acos(1 / n01) / DEG, 5.7106, 1e-4, 'f angle hand')
+  near(S.pairAxisGap({ root: [0, 0.06, 0], axis: gf, lengthM: 0.05, opening: [0.02, 0, 0] }), 0, 1e-12, 'f gap')
+  ok('[1] the gap: 0.08 (level axis), 0.05 (tilted), 0 (vertical), 0.10 (behind the root); bend 28.07° → 0° at o_p −0.08; '
+    + 'guided by the channel: 0.03 → 0.015 within a 40° budget (36.87° needed), unchanged at 30°, without U or budget; none that far → 0')
 }
 // [2]
 {

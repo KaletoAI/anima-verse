@@ -153,7 +153,10 @@ public static class ChannelRealCheck
                 Expect($"{kind}: phase {k}, on a place the hips moved by the offsets", Math.Abs(place.HipsAByPhase[k] - placeNone.HipsAByPhase[k] - place.OffsetA) < 2e-4
                        && Math.Abs(place.HipsBByPhase[k] - placeNone.HipsBByPhase[k] - place.OffsetB) < 2e-4,
                        $"{place.HipsAByPhase[k] - placeNone.HipsAByPhase[k]} vs {place.OffsetA}, {place.HipsBByPhase[k] - placeNone.HipsBByPhase[k]} vs {place.OffsetB}");
-            if (placeNone.Engaged > 0 && place.Engaged > 0)
+            // A solve that applies nothing leaves comp = none but for the sample's own settle noise (the sampled motion starts
+            // over, measured up to 2e-4° / 2e-7 m after the warm-up): the acceptance compares what an applied offset changed.
+            bool placeApplied = place.OffsetA != 0 || place.OffsetB != 0, applied = comp.OffsetA != 0 || comp.OffsetB != 0;
+            if (placeNone.Engaged > 0 && place.Engaged > 0 && placeApplied)
                 Expect($"{kind}: on a place compensated misses the opening vertically (mean) no more than none", place.MissUpMean <= placeNone.MissUpMean + 1e-6,
                        $"{place.MissUpMean * 1000:0.0} mm vs {placeNone.MissUpMean * 1000:0.0} mm");
             // At the reference size nothing is measured and nothing applied.
@@ -173,7 +176,7 @@ public static class ChannelRealCheck
                        $"{comp.SnapHipsAByPhase[k] - none.SnapHipsAByPhase[k]} vs {comp.OffsetA}, {comp.SnapHipsBByPhase[k] - none.SnapHipsBByPhase[k]} vs {comp.OffsetB}");
             }
             // ACCEPTANCE: over the phases within reach the compensation is never worse than none.
-            if (none.Engaged > 0 && comp.Engaged > 0)
+            if (none.Engaged > 0 && comp.Engaged > 0 && applied)
             {
                 Expect($"{kind}: compensated needs no more bend (mean) than none", comp.WantMean <= none.WantMean + 1e-6, $"{comp.WantMean:0.00}° vs {none.WantMean:0.00}°");
                 Expect($"{kind}: compensated misses the opening vertically (mean) no more than none", comp.MissUpMean <= none.MissUpMean + 1e-6,
@@ -526,6 +529,9 @@ public static class ChannelRealCheck
                     row.OffsetA = s2.Offsets.GetValueOrDefault(role); row.OffsetB = s2.Offsets.GetValueOrDefault(other);
                     if (s2.Ranges.TryGetValue(role, out var ra)) { row.DownA = ra.Down; row.UpA = ra.Up; row.StanceA = ra.Stance; row.PlantedA = Flags(ra.Planted); }
                     if (s2.Ranges.TryGetValue(other, out var rb)) { row.DownB = rb.Down; row.UpB = rb.Up; row.StanceB = rb.Stance; row.PlantedB = Flags(rb.Planted); }
+                    // A solve whose gaps are all inside the deadband classes nobody: the stance is the class of the sampled loop.
+                    if (!s2.Ranges.ContainsKey(role) && m.Roles.TryGetValue(role, out var sa)) row.StanceA = PairHeight.RoleClass(sa).Stance;
+                    if (!s2.Ranges.ContainsKey(other) && m.Roles.TryGetValue(other, out var sb)) row.StanceB = PairHeight.RoleClass(sb).Stance;
                     Expect($"{clip}: the offsets are applied in full after the warm-up", Math.Abs(a.PairHeightShown - row.OffsetA) < 1e-9 && Math.Abs(b.PairHeightShown - row.OffsetB) < 1e-9,
                            $"{a.PairHeightShown} / {b.PairHeightShown} vs {row.OffsetA} / {row.OffsetB}");
                 }

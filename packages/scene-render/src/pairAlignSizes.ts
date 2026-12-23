@@ -47,7 +47,8 @@ export function sizePairRows(frames: readonly SizeFrame[], pivot: PairXZ,
     let op = 0, or = 0, residual = 0
     if (ap !== 1 || ar !== 1) {
       const solve = pairHeightOffsets({ roles: { p: { frames: frames.map((f) => body(f.part, ap)) }, r: { frames: frames.map((f) => body(f.receiver, ar)) } },
-        relations: [{ key: 'c', part: 'p', receiver: 'r', frames: scaled.map((s) => pairRelationFrame([s.chain?.[0] ?? s.base, s.tip], s.o)) }] })
+        relations: [{ key: 'c', part: 'p', receiver: 'r', frames: scaled.map((s) => pairRelationFrame([s.chain?.[0] ?? s.base, s.tip], s.o,
+          s.channel !== false ? s.u : null, s.guideRad ?? 0)) }] })
       op = solve.offsets.p ?? 0; or = solve.offsets.r ?? 0; residual = solve.residuals.c ?? 0
     }
     const up = (v: Vec3, d: number): Vec3 => [v[0], v[1] + d, v[2]]

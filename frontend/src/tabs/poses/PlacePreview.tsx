@@ -1713,9 +1713,11 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             hits.forEach((h, j) => {
               const ie = res.figures[h.e].inspection, ir = res.figures[h.r].inspection
               // The part's axis is the chain AS RENDERED before the bend (root → tip of this frame's sample, the root
-              // angle turned in) — never its bind axis, which hangs where the rendered part is raised.
+              // angle turned in) — never its bind axis, which hangs where the rendered part is raised — in a channel as
+              // the channel's guidance leaves it (pairHeight.ts THE CHANNEL'S GUIDANCE).
               const s = ie && ir ? contactSampleOf(ie, ir, h, [0, 0, 0]) : null
-              input.relations[j].frames.push(s ? pairRelationFrame([toStageP(s.base), toStageP(s.tip)], toStageP(s.o)) : null)
+              input.relations[j].frames.push(s ? pairRelationFrame([toStageP(s.base), toStageP(s.tip)], toStageP(s.o),
+                s.channel ? toStageP(s.u, true) : null, s.guideRad ?? 0) : null)
             })
           }
           for (const f of figs) f.runtime.reset()

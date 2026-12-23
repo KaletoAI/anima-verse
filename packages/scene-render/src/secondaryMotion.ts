@@ -255,8 +255,10 @@ export interface SecondaryMotion {
     /** The depth scale the last update applied (blended by w; 1 = none) — the channel readout's `compressK`. */ k: number
     /** The mouth approach 0 … 1 (0 for any other channel). */ approach: number }[]
   /** Ruling A126: every chain with an op (no hair) as last rendered, engaged or not — its links as world segments
-   *  (joint → tip, the link's capsule radius r_c, 0 without one), root first. What the auto contact samples. */
-  opChains(): { op: string; segments: { a: Vec3; b: Vec3; r: number }[]; raised: number }[]
+   *  (joint → tip, the link's capsule radius r_c, 0 without one), root first. What the auto contact samples. `guideRad`:
+   *  what a channel's radial guidance may turn the chain in all (the links' shares of max(max_deg, sag_max_deg), which
+   *  sum to one — `guideLink`), radians. */
+  opChains(): { op: string; segments: { a: Vec3; b: Vec3; r: number }[]; raised: number; guideRad: number }[]
   /** Ruling A145 (`chainBend.ts`): bend chain `index` of `opChains()` as rendered — per joint (a link index) its turn
    *  q [x, y, z, w] relative to its parent link in world axes, applied root-most first about the joint's world
    *  position; the links past it ride along (skinning reads the bones' world matrices at render). Acts on this
@@ -1750,7 +1752,8 @@ export function createSecondaryMotion(
           segments.push({ a: [head.x, head.y, head.z], b: [tip.x, tip.y, tip.z], r: Math.max(0, linkRadius(link, chain) || 0) })
         }
         // Ruling A145: the raised state = the chain's straightening fraction.
-        if (segments.length) rows.push({ op, segments, raised: chain.straighten })
+        if (segments.length) rows.push({ op, segments, raised: chain.straighten,
+          guideRad: Math.max(chain.params.max_deg, chain.params.sag_max_deg ?? 0) * Math.PI / 180 })
       }
       return rows
     },

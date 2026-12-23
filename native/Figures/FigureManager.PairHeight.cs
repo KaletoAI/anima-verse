@@ -37,8 +37,9 @@ public sealed class PairHeightMeasure
 /// members, the halves they play, their sizes and bodies, the anchor) is sampled once: each member placed where its half
 /// puts it at <see cref="PairHeight.Samples"/> phases of one loop and posed from the clip's own tracks, then its
 /// ground, hips and legs, the part's chain AT REST ON THAT POSE — the chain as it is rendered before the bend, the
-/// clip's root angle turned in; not its bind axis, which hangs where the rendered part is raised — and THIS receiver's
-/// opening are read. Everything moved is put back within the same tick (<see cref="Figure.SnapshotPairPose"/>).
+/// clip's root angle turned in; not its bind axis, which hangs where the rendered part is raised; in a channel turned as
+/// the channel's guidance leaves it (<see cref="PairHeight.GuidedAxis"/>, the chain's <see cref="SecondaryMotion.OpChain.GuideRad"/>)
+/// — and THIS receiver's opening are read. Everything moved is put back within the same tick (<see cref="Figure.SnapshotPairPose"/>).
 ///
 /// COST: one phase of a pair costs about 0.3 ms, a whole loop 6–10 ms (measured by <c>--check channels-real</c>), so the
 /// sample is SPREAD OVER TICKS: all samples together get <see cref="SliceBudgetMs"/> per tick (at least one phase).
@@ -222,7 +223,8 @@ public partial class FigureManager
                         var chains = secondary.Motion.OpChains();
                         if (ChainBend.FindContact(chains, channels.Snapshot.Channels, channels.Targets, jobs[j].Target ?? "channel") is { } hit
                             && ChainBend.SampleOf(chains, channels.Snapshot.Channels, channels.Targets, hit) is { } sample)
-                            frame = PairHeight.RelationFrame(new[] { sample.Base, sample.Tip }, sample.O);
+                            frame = PairHeight.RelationFrame(new[] { sample.Base, sample.Tip }, sample.O,
+                                                             sample.Channel ? sample.U : null, sample.Channel ? chains[hit.Chain].GuideRad : 0);
                     }
                     m.Frames[j].Add(frame);
                 }

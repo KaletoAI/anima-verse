@@ -82,15 +82,43 @@ public static class PairHeight
         return s.Length % 2 == 1 ? s[(s.Length - 1) / 2] : (s[s.Length / 2 - 1] + s[s.Length / 2]) / 2;
     }
 
-    /// <summary><c>pairRelationFrame</c>: a relation frame from the chain's points (root first, tip last); null when degenerate.</summary>
-    public static PairHeightRelationFrame? RelationFrame(IReadOnlyList<V3> chain, V3 opening)
+    /// <summary><c>pairRelationFrame</c>: a relation frame from the chain's points (root first, tip last); null when degenerate.
+    /// With a channel's inward axis <paramref name="channelU"/> and the part's guidance budget <paramref name="guideRad"/> > 0
+    /// the straight part is the one the channel's guidance leaves (<see cref="GuidedAxis"/>).</summary>
+    public static PairHeightRelationFrame? RelationFrame(IReadOnlyList<V3> chain, V3 opening, V3? channelU = null, double guideRad = 0)
     {
         if (chain.Count < 2) return null;
         var root = chain[0];
         var d = chain[^1] - root;
         double l = Len(d);
         if (!(l > 1e-6)) return null;
-        return new PairHeightRelationFrame(root, d * (1 / l), l, opening);
+        var axis = d * (1 / l);
+        if (channelU is { } u && guideRad > 0) axis = GuidedAxis(root, axis, l, opening, u, guideRad);
+        return new PairHeightRelationFrame(root, axis, l, opening);
+    }
+
+    /// <summary>
+    /// <c>pairGuidedAxis</c>: THE CHANNEL'S GUIDANCE on the straight part (a rigid turn about its root, engaged, w = 1). Its
+    /// target direction points from the root to the point of the channel's axis (opening O, inward unit U) that lies the
+    /// part's <paramref name="length"/> from the root — the deeper one; the axis point nearest the root when none is that
+    /// far. A part that turn reaches within its budget <paramref name="guideRad"/> is caught and lies on the target
+    /// direction; one that points further off is never caught and keeps <paramref name="axis"/>.
+    /// </summary>
+    public static V3 GuidedAxis(V3 root, V3 axis, double length, V3 opening, V3 u, double guideRad)
+    {
+        double lu = Len(u);
+        if (!(lu > 1e-9) || !(guideRad > 0)) return axis;
+        u = u * (1 / lu);
+        var d = opening - root;
+        double du = Dot(d, u);
+        double disc = du * du - Dot(d, d) + length * length;
+        double t = -du + Math.Sqrt(Math.Max(0, disc));
+        var to = d + u * t;
+        double lt = Len(to);
+        if (!(lt > 1e-9)) return axis;
+        var b = to * (1 / lt);
+        double theta = Math.Acos(Math.Max(-1, Math.Min(1, Dot(axis, b))));
+        return theta <= guideRad ? b : axis;
     }
 
     /// <summary><c>pairAxisDistance</c>: the opening's distance from the straight segment.</summary>

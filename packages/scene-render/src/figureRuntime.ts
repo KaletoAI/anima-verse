@@ -481,7 +481,7 @@ export class FigureRuntime {
       channels: (channels?.channels ?? []).map(ch => ({ id: ch.id, o: v(ch.o), u: v(ch.u),
         r: Math.max(ch.r, this.openingState.get(ch.id)?.channelR ?? 0), depth: ch.depth,
         funnel: ch.funnel, coneDeg: ch.coneDeg, accepts: [...ch.accepts], suppress: [...ch.suppress] })),
-      chains: this.disposed ? [] : this.secondary.opChains().map(c => ({ op: c.op, raised: c.raised,
+      chains: this.disposed ? [] : this.secondary.opChains().map(c => ({ op: c.op, raised: c.raised, guideRad: c.guideRad,
         segments: c.segments.map(seg => ({ a: v(seg.a), b: v(seg.b), r: seg.r })) })),
       engaged: this.channelOccupants().filter(o => o.w > 0).map(o => ({ partner: o.partner, channel: o.channel, w: o.w,
         radius: o.segments.length ? Math.max(...o.segments.map(seg => seg.r)) : 0 })),

@@ -140,6 +140,28 @@ public class PairScaleVectorTests
         Assert.All(s.Offsets.Values, v => Assert.Equal(0.0, v));
     }
 
+    /// <summary>H[1] e/f beyond the vector (hand derivation in scripts/smoke_pair_height.mjs): THE CHANNEL'S GUIDANCE.</summary>
+    [Fact]
+    public void TheChannelsGuidanceTurnsTheAxisWithinTheBudget()
+    {
+        const double deg = Math.PI / 180;
+        var chain = new[] { new V3(0, 0.03, 0), new V3(0.05, 0.03, 0) };
+        var o = new V3(0.02, 0, 0);
+        var guided = PairHeight.RelationFrame(chain, o, new V3(1, 0, 0), 40 * deg)!;
+        Assert.Equal(0.8, guided.Axis.X, 12);
+        Assert.Equal(-0.6, guided.Axis.Y, 12);
+        Assert.Equal(0.015, PairHeight.AxisGap(guided), 12);
+        Assert.Equal(0.03, PairHeight.AxisGap(PairHeight.RelationFrame(chain, o, new V3(1, 0, 0), 30 * deg)!), 12);
+        Assert.Equal(0.03, PairHeight.AxisGap(PairHeight.RelationFrame(chain, o, null, 40 * deg)!), 12);
+        Assert.Equal(0.03, PairHeight.AxisGap(PairHeight.RelationFrame(chain, o, new V3(1, 0, 0), 0)!), 12);
+        // none that far: the nearest axis point, straight down
+        double n = Math.Sqrt(1.01);
+        var down = PairHeight.GuidedAxis(new V3(0, 0.06, 0), new V3(0.1 / n, -1 / n, 0), 0.05, o, new V3(1, 0, 0), 30 * deg);
+        Assert.Equal(0.0, down.X, 12);
+        Assert.Equal(-1.0, down.Y, 12);
+        Assert.Equal(0.0, PairHeight.AxisGap(new PairHeightRelationFrame(new V3(0, 0.06, 0), down, 0.05, o)), 12);
+    }
+
     /// <summary>[3] beyond the vector: a == 1 returns the very input (no arithmetic) — the bit-identity of a 1.70 m figure.</summary>
     [Fact]
     public void ScaleOneIsBitIdentical()

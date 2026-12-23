@@ -299,7 +299,7 @@ export type { FitSample, PairFix, ClearLamp } from './pairFit'
 export { pairFigureScale, pairPivotOf, scalePairRoot, scalePairShift, clipFramePivot, pairPivotCm, PAIR_PIVOT_BOUND_CM,
   PAIR_PIVOT_ORIGIN } from './pairScale'
 export type { PairXZ } from './pairScale'
-export { PAIR_HEIGHT, PAIR_HEIGHT_SAMPLES, pairRelationFrame, pairAxisDistance, pairContactFrame, pairAxisGap,
+export { PAIR_HEIGHT, PAIR_HEIGHT_SAMPLES, pairRelationFrame, pairGuidedAxis, pairAxisDistance, pairContactFrame, pairAxisGap,
   pairNeededBendDeg, ikKnee, legBendDeg, pairSupportM, pairRoleClass, pairOffsetAllowed, pairRoleRange, pairHeightOffsets } from './pairHeight'
 export type { PairLeg, PairHeightRoleFrame, PairHeightRole, PairHeightRelationFrame, PairHeightRelation, PairHeightInput,
   PairStance, PairRoleClass, PairHeightRange, PairHeightSolve } from './pairHeight'

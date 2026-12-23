@@ -3146,6 +3146,14 @@ in ihrer Größe, mit ihrem Körper. Je Phase und Rolle: Bodenhöhe, Hüfte, Bei
 die GERADE ACHSE des Teils (die Kette in Bind-Lage am posierten Körper, der Wurzelwinkel des Clips eingerechnet:
 Wurzel P, Richtung u, Länge L) und die ÖFFNUNG O der empfangenden Figur (Kanal, Mund oder Hand, wie der Renderer sie
 auflöst). Gelände, Figurengröße und die Lage der Öffnung an DIESEM Körper stecken damit schon in den Zahlen.
+- DIE FÜHRUNG DES KANALS (2026-12-23, `pairGuidedAxis`): ist die Öffnung ein Kanal (Kanal oder Mund, keine Hand), zählt
+  die Achse so, wie die radiale Führung des Kanals sie im Eingriff hinterlässt (`guideLink`, w = 1, eine starre Drehung
+  um P): Ziel ist der Punkt der Kanalachse (O, einwärts U), der L von P entfernt liegt — der tiefere; liegt keiner so
+  weit, der P nächste Achsenpunkt. Liegt das Ziel höchstens das FÜHRUNGSBUDGET des Teils von u entfernt
+  (`max(max_deg, sag_max_deg)` seiner Kette, die Summe der Glied-Anteile), ist u diese Richtung; zeigt es weiter ab,
+  fängt die Führung es nie und u bleibt. Ohne das läse die Lücke den Winkelfehler, den die Führung ohnehin nimmt, als
+  Höhe (standing-mission, neu ausgerichtet: die Ruheachse 17–25° über dem Kanal, Δ 31 mm statt 0 — der Ausgleich
+  senkte die größere Figur und verdoppelte den senkrechten Fehlgriff).
 - KONTAKTPHASE einer Relation: die abgetastete Phase, in der O dem Segment P … P + L·u am nächsten ist. LÜCKE dort:
   `λ = ⟨(O − P)_xz, u_xz⟩ / |u_xz|²` (λ ≥ 0; eine fast senkrechte Achse nimmt `⟨O − P, u⟩`), `Δ = P_y + λ·u_y − O_y` —
   wie weit die Achse dort, wo sie waagrecht der Öffnung am nächsten kommt, über ihr vorbeiläuft. |Δ| < 5 mm zählt als 0.

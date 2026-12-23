@@ -351,6 +351,9 @@ public sealed class SecondaryMotion
         public double Radius(int i) => Math.Max(0, _owner.LinkRadius(_root.ChainLinks[i], _root));
         /// <summary>The rig node of link i.</summary>
         public int Node(int i) => _root.ChainLinks[i].Bind.Node;
+        /// <summary>The chain's guidance budget in radians: what a channel's radial guidance may turn it in all (the links'
+        /// shares of max(max_deg, sag_max_deg), which sum to one — <see cref="GuideLink"/>).</summary>
+        public double GuideRad => Math.Max(_root.Params.MaxDeg, _root.Params.SagMaxDeg ?? 0) * Math.PI / 180;
     }
 
     private readonly MotionRig _rig;

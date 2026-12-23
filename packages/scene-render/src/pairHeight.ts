@@ -14,6 +14,13 @@
  * the opening by 82 mm — and the receiving figure's OPENING O (its channel,
  * mouth or hand as that renderer resolves them; a renderer without built channels uses the declared anchors on the
  * skeleton). Terrain, the figure scale and where the opening sits on THIS body are therefore in the numbers already.
+ * THE CHANNEL'S GUIDANCE (2026-12-23, `pairGuidedAxis`): when the opening is a channel (a channel or the mouth, not a
+ * hand) the axis is the one the channel's radial guidance leaves while engaged (`guideLink`, w = 1, one rigid turn about
+ * P): toward the point of the channel's axis (O, inward U) that lies L from P — the deeper one; the axis point nearest P
+ * when none is that far. A target within the part's guidance budget (max(max_deg, sag_max_deg) of its chain, the sum of
+ * the links' shares) of u becomes u; one further off is never caught and u stays. Without it the gap read the angle the
+ * guidance takes anyway as a height (re-aligned standing-mission: the rest axis 17–25° above the channel, Δ 31 mm
+ * instead of 0 — the compensation lowered the taller figure and doubled the vertical miss).
  *
  * THE CONTACT PHASE of a relation (`pairContactFrame`): the sampled phase where O is closest to the straight segment
  * P … P + L·u.
@@ -141,12 +148,37 @@ const median = (xs: number[]): number => {
   return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : 0
 }
 
-/** A relation frame from the part chain's points (root first, tip last) and the opening; null when degenerate. */
-export function pairRelationFrame(chain: readonly Vec3[], opening: Vec3): PairHeightRelationFrame | null {
+/** A relation frame from the part chain's points (root first, tip last) and the opening; null when degenerate. With a
+ *  channel's inward axis `channelU` and the part's guidance budget `guideRad` > 0 the axis is the one the channel's
+ *  guidance leaves (`pairGuidedAxis`). */
+export function pairRelationFrame(chain: readonly Vec3[], opening: Vec3, channelU: Vec3 | null = null,
+  guideRad = 0): PairHeightRelationFrame | null {
   if (chain.length < 2) return null
   const root = chain[0], d = sub(chain[chain.length - 1], root), l = len(d)
   if (!(l > 1e-6)) return null
-  return { root, axis: mul(d, 1 / l), lengthM: l, opening }
+  let axis = mul(d, 1 / l)
+  if (channelU && guideRad > 0) axis = pairGuidedAxis(root, axis, l, opening, channelU, guideRad)
+  return { root, axis, lengthM: l, opening }
+}
+
+/** THE CHANNEL'S GUIDANCE on the straight part (module docstring): the unit `axis` (root `root`, length `lengthM`) as
+ *  the guidance of the channel (opening, inward `u`) leaves it — the direction from the root to the axis point
+ *  `lengthM` from it (the deeper one; the nearest one when none is that far) when that lies within `guideRad` of
+ *  `axis`, else `axis` unchanged. */
+export function pairGuidedAxis(root: Vec3, axis: Vec3, lengthM: number, opening: Vec3, u: Vec3, guideRad: number): Vec3 {
+  const lu = len(u)
+  if (!(lu > 1e-9) || !(guideRad > 0)) return axis
+  const uu = mul(u, 1 / lu)
+  const d = sub(opening, root)
+  const du = dot(d, uu)
+  const disc = du * du - dot(d, d) + lengthM * lengthM
+  const t = -du + Math.sqrt(Math.max(0, disc))
+  const to = add(d, mul(uu, t))
+  const lt = len(to)
+  if (!(lt > 1e-9)) return axis
+  const b = mul(to, 1 / lt)
+  const theta = Math.acos(Math.max(-1, Math.min(1, dot(axis, b))))
+  return theta <= guideRad ? b : axis
 }
 
 /** The distance of the opening from the straight segment P … P + L·u. */

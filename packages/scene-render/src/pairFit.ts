@@ -39,6 +39,8 @@ export interface FitSample extends ContactSample {
   chain?: Vec3[]
   raised?: number
   channel?: boolean
+  /** The chain's guidance budget in a channel (radians; `pairHeight.ts` THE CHANNEL'S GUIDANCE). Absent = none. */
+  guideRad?: number
   /** Ruling A150: the entering figure's support this frame (absent = no posture term). */
   support?: SupportSample | null
 }
@@ -181,7 +183,9 @@ export function fixPivot(rootPosition: Vec3, frame: readonly number[], hipsBind:
 interface InspectionLike {
   chains: readonly { op: string; segments: readonly { a: readonly number[]; b: readonly number[] }[]
     /** Ruling A145: the chain's raised (straightening) fraction, 0 … 1. */
-    raised?: number }[]
+    raised?: number
+    /** The chain's guidance budget (radians, `SecondaryMotion.opChains`); absent = none. */
+    guideRad?: number }[]
   channels: readonly { id: string; o: readonly number[]; u: readonly number[]; accepts: readonly string[] }[]
   /** Ruling A139: the point targets the figure's bones resolve (`contactTarget.ts`). */
   targets?: readonly { id: string; o: readonly number[]; u: readonly number[] }[]
@@ -222,7 +226,8 @@ export function contactSampleOf(entering: InspectionLike, receiving: InspectionL
   const pts = [...chain.segments.map((x) => v(x.a)), tip]
   const support = entering.capsules ? supportSample(entering.capsules) : null
   return { tip, base, o: v(ch.o), u: orientAlong(hit.channel, scale(u, 1 / l), tip, base), pivot, chain: pts,
-    raised: chain.raised ?? 0, channel: !isPointTarget(hit.channel), ...(support ? { support } : {}) }
+    raised: chain.raised ?? 0, channel: !isPointTarget(hit.channel), ...(chain.guideRad ? { guideRad: chain.guideRad } : {}),
+    ...(support ? { support } : {}) }
 }
 
 // ── the honest interpenetration check ──
