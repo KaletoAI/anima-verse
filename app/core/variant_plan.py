@@ -8,7 +8,9 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4. Units and
     all different    a conflict, V stays
 
 Objects: one only in N is taken, one only in V is ``added``, one in B that V no longer has is ``hidden`` and stays so whatever the base
-changes in it. Where the comparison is of an object, only the outermost one is named: a place, not each of its rooms.
+changes in it. What the base says anew may point to a hidden one (a door to a hidden room, a placement of a hidden prop): that is
+taken as it is and is no conflict; an ordinary deletion leaves such targets too. Where the comparison is of an object, only the
+outermost one is named: a place, not each of its rooms.
 
 A conflict never advances B, so every later comparison finds it again; nothing has to remember it.
 
@@ -20,8 +22,8 @@ A conflict never advances B, so every later comparison finds it again; nothing h
 * A prop variant whose screen, sign, … deviates keeps its own model: the base's new files are not for it. As long as it still shows
   the base's model, or when a changed description was taken over, it is in ``stale_media``.
 * What an object shows is a prop AND its variant: where the prop changed, both are one decision. A pick of a variant (a placement shows
-  the second lamp) that could not be shown afterwards is a conflict. One the plan would bring
-  is not taken; when it is one of the variant, the whole prop waits.
+  the second lamp) that could not be shown afterwards is a conflict. One the plan would bring is not taken; when it is one of the
+  variant, the whole prop waits.
 * A cache (variant_units.CACHES) is taken when it is new, and missed by nobody.
 
 :func:`make_plan` is pure; :func:`wanted` reads an export, :func:`current` the active world.
@@ -39,7 +41,7 @@ from app.core.build_names import name_finder
 from app.core.build_state import HashCache, read_without_characters, until_stable
 from app.core.variant import WORK_DIR
 from app.core.variant_references import references
-from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, Object,
+from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, ID_LISTS, Object,
                                     Unit, Units, showing, is_shared_document, join, parent_of, parts_of, same, split)
 
 BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE = "both changed", "deleted in base", "same id", "file exists", "in use"
@@ -183,9 +185,8 @@ class _Comparison:
         self.added: List[Object] = []
         self.hidden: List[Object] = []
         self.conflicts: List[Conflict] = []
-        self.stale: List[Object] = []
+        self.own_models: Dict[Object, List[Unit]] = {}      # variants described otherwise here -> the units that describe them
         self.gone: List[Object] = []        # the base deleted it, the variant has it
-        self.told: Set[Unit] = set()        # lost picks that were dealt with
         self.units: Dict[Object, List[Unit]] = {}
         for unit in {**base, **new, **variant}:
             self.units.setdefault(unit[:2], []).append(unit)
@@ -210,7 +211,9 @@ class _Comparison:
         for root, reason in kept.items():
             if reason:
                 self._conflict((*root, PRESENT), reason)
-        return Plan(self.set, self.drop, self.base, self.own, self.added, self.hidden, self.conflicts, self.stale)
+        self._forget_dropped_in_orders()
+        return Plan(self.set, self.drop, self.base, self.own, self.added, self.hidden, self.conflicts,
+                    [one for one in self.own_models if self._is_stale(one)])
 
     def _with_all_in_it(self, one: Object) -> Iterator[Object]:
         yield one
@@ -331,7 +334,13 @@ class _Comparison:
         if swapped:         # a variant belongs to its prop
             self._decide(shown)
         if own_model:
-            self._own_model((*units[0][:2], FILES), any(unit in self.set or unit in self.drop for unit in described))
+            self.own_models[units[0][:2]] = described
+            files = (*units[0][:2], FILES)
+            if not same(files, self.v.get(files), self.b.get(files)):
+                if same(files, self.n.get(files), self.b.get(files)):
+                    self.own.append(files)
+                else:
+                    self.base[files] = self.n.get(files)
 
     def _order(self, unit: Unit) -> None:
         """An order is compared on the ids all three have. New ones make a difference too: it says where they go."""
@@ -342,12 +351,32 @@ class _Comparison:
         if here in (old, now):
             if named or now != old:
                 self.base[unit] = n
-            if n != v and (named or now != here):
-                self.set[unit] = n
+            wanted_order = self._with_own_entries(unit, n)
+            if wanted_order != v and (named or now != here):
+                self.set[unit] = wanted_order
         elif now == old:
             self.own.append(unit)
         else:
             self._conflict(unit, BOTH_CHANGED)
+
+    def _with_own_entries(self, order: Unit, new: List[str]) -> List[str]:
+        """The base's order with the entries only V has, each behind the one it is behind in V, or first."""
+        listed = self.v.get(order)
+        if listed is None:      # a single entry has no order
+            child = _listed_kind(order)
+            listed = [parts_of(*one)[-1] for one in self.inside.get(order[:2], ()) if one[0] == child and self._there(one)[2]]
+        out = list(new)
+        for position, name in enumerate(listed):
+            if name not in out:
+                out.insert(out.index(listed[position - 1]) + 1 if position else 0, name)
+        return out
+
+    def _forget_dropped_in_orders(self) -> None:
+        for order in [unit for unit in self.set if unit[2].endswith(ORDER)]:
+            child = _listed_kind(order)
+            dropped = {parts_of(*one)[-1] for one in self.inside.get(order[:2], ()) if one[0] == child and (*one, PRESENT) in self.drop}
+            if dropped:
+                self.set[order] = [name for name in self.set[order] if name not in dropped]
 
     def _field(self, unit: Unit) -> None:
         if unit[2].endswith(ORDER):
@@ -379,18 +408,13 @@ class _Comparison:
             is_file = unit[2] in (FILES, IMAGE) or unit[2].startswith(LOOSE_FILE)
             self._conflict(unit, FILE_EXISTS if is_file and self.b.get(unit) is None else BOTH_CHANGED)
 
-    def _own_model(self, files: Unit, description_taken: bool) -> None:
+    def _is_stale(self, one: Object) -> bool:
+        """Whether a variant described otherwise here shows a model that was not made for that. Asked when it is certain what is taken."""
+        files = (*one, FILES)
         b, n, v = self.b.get(files), self.n.get(files), self.v.get(files)
-        base_model = same(files, v, b)
-        if base_model and v is None and n is None:
-            return
-        if not base_model:
-            if same(files, n, b):
-                self.own.append(files)
-            else:
-                self.base[files] = n
-        if base_model or description_taken:
-            self.stale.append(files[:2])
+        if same(files, v, b):
+            return not (v is None and n is None)
+        return any(unit in self.set or unit in self.drop for unit in self.own_models[one])
 
     # --- what the base deleted ---
 
@@ -466,25 +490,30 @@ class _Comparison:
         target = {unit: value for unit, value in {**self.v, **self.set}.items() if unit not in self.drop
                   and (unit[0] in _PICKING or unit[2].endswith(UNNAMED))}
         changed = False
+        done: Set[Unit] = set()     # taken back in this round: what else it showed is not what V shows
         for unit, said in join(target).lost_picks:
-            if unit in self.told:
+            if unit in done:
                 continue
-            self.told.add(unit)
             brought = ({unit, _prop_of(unit)} if unit[2] == "variant" else {unit}) & self.set.keys()
             if (*unit[:2], PRESENT) in self.set:       # a new object comes without the pick
                 self.base.pop(unit, None)
-                self._conflict(unit, BOTH_CHANGED)
+                self._refuse(unit, BOTH_CHANGED)
             elif brought:
                 for one in brought:
                     del self.set[one]
                     self.base.pop(one, None)
-                self._conflict(unit, BOTH_CHANGED)
+                self._refuse(unit, BOTH_CHANGED)
+                done.add(unit)
                 changed = True
             elif self._hold_back(set(_props_shown(target, unit, said)), kept):
+                self._refuse(unit, IN_USE)
                 changed = True
-                if not any(conflict[:3] == unit for conflict in self.conflicts):
-                    self._conflict(unit, IN_USE)
         return changed
+
+    def _refuse(self, pick: Unit, reason: str) -> None:
+        """One conflict for a unit, however many of its picks are lost and in however many rounds."""
+        if not any(conflict[:3] == pick for conflict in self.conflicts):
+            self._conflict(pick, reason)
 
     def _hold_back(self, props: Set[str], kept: Dict[Object, str]) -> bool:
         """Take back every change of these props; False when there is none. The pick is the conflict, not what it keeps."""
@@ -499,6 +528,11 @@ class _Comparison:
         for root in filter(waits, self.gone):
             kept.setdefault(root, "")
         return True
+
+
+def _listed_kind(order: Unit) -> str:
+    """The kind of the entries an order is about."""
+    return ID_LISTS[order[0]][order[2].removesuffix(ORDER)][0]
 
 
 def _prop_of(unit: Unit) -> Unit:

@@ -29,8 +29,10 @@ f) A screen with own frames, whose size and model the base changes: the size is 
    model as well: B follows, the next plan has nothing. A deviating name of the variant is no reason to keep the model.
 g) Picks. V shows B at w1, the base switches B off: the prop waits as a whole ("in use" on the pick), the next plan says the same. The base
    lets w1 show C, V switched C off: not taken, a conflict. The base puts the table there instead: prop and variant come together or not at all,
-   and then the lamp stays, too, although the base deleted it. A new world prop that shows C: comes without the pick.
-h) Orders: the base inserts a room between two; V, which added one of its own, gets the base's order.
+   and then the lamp stays, too, although the base deleted it.
+   The base lets w1 show C and switches A off; V has C off: w1 keeps A, so A stays on (l1 follows the base to B). A larger screen that waits
+   with the lamp makes no model stale. After every case, a pick nobody can show is one of a new object or was already lost. A new world prop that shows C: comes without the pick.
+h) Orders: the base inserts a room between two; V, which added one of its own, gets the base's order. Its own room stays behind the room it was behind, or first.
 i) Held things: a rule and an item held back come neither in, nor go when V has them. In a prop the picture slot of a held character is
    empty, another one stays.
 j) A door model is a cache: a new one is taken, a missing one is neither hidden nor taken again, one gone in the base drops nothing.
@@ -131,6 +133,9 @@ def plan_of(label, base=None, new=None, variant=None, in_use=(), waiting=()):
     lost = [u for u, value in v.items() if not vu.same(u, value, b.get(u)) and not vu.same(u, value, n.get(u))
             and u[0] != "room_item" and not vu.same(u, value, v2.get(u))]
     check(f"{label}: nothing of the variant is lost", lost, [])
+    refused = {c[:3] for c in plan.conflicts if (*c[:2], "") in plan.set}
+    earlier = vu.join(v).lost_picks
+    check(f"{label}: every pick can be shown", [p for p in vu.join(plan.target(v)).lost_picks if p[0] not in refused and p not in earlier], [])
     return plan
 
 
@@ -376,6 +381,15 @@ def picks():
     says("... and shows it itself no more", plan_of("own pick, base too", new=switched(1), variant=shows(1), base=None), own=[pick], conflicts=[(*pick, vp.IN_USE)])
     says("V switched off what the base shows now", plan_of("base pick", new=shows(2), variant=switched(2)), own=[("prop_variant", f"lamp/{C}", "active")],
          conflicts=[(*pick, BOTH)], base={})
+    says("... and switches off what V goes on showing: the lamp waits too", plan_of(
+        "two lost picks", new=every(switched(0), shows(1)), variant=switched(2)), own=[("prop_variant", f"lamp/{C}", "active")],
+        conflicts=[(*pick, BOTH)], set={("placement", "P/hall/l1", "variant"): B})
+    resized = lambda w: w["lamp"]["model_variants"][1]["screen"].update(size_m=[2, 1])  # noqa: E731
+    own_screen = lambda w: (w["lamp"]["model_variants"][1]["screen"].update(frames=[{"text": "SHUT"}]),  # noqa: E731
+                            w["files"].update({"props/lamp/model-v2_1.glb": file("model", 7)}))
+    says("a description that waits makes no model stale", plan_of(
+        "stale taken back", new=every(resized, switched(2)), variant=every(own_screen, shows(2))),
+        own=[pick, (*SCREEN_B, "screen.frames"), (*SCREEN_B, "#files")], conflicts=[(*pick, vp.IN_USE)], base={})
     second = {"id": "w2", "prop_id": "lamp", "x": 1.0, "z": 1.0, "variant": 2}
     newcomer = plan_of("new, cannot show it", new=lambda w: w["world_props"].append(dict(second)), variant=switched(2))
     check("a new one comes without", ([c[:3] + (c.reason,) for c in newcomer.conflicts], ("world_prop", "w2", "") in newcomer.set,
@@ -422,6 +436,14 @@ def orders():
     _, after = carried_out(vp.make_plan(b, n, v, set()), b, v)
     plan_of("order of rooms", new=between, variant=with_attic)
     check("the new room is where the base has it", after["place", "P", "rooms.#order"], ["hall", "middle", "shed", "attic"])
+
+    def attic_at(position):
+        return lambda w: w["place"]["rooms"].insert(position, copy.deepcopy(ATTIC))
+
+    rooms = ("place", "P", "rooms.#order")
+    for label, position, want in (("behind the hall", 1, ["hall", "attic", "middle", "shed"]), ("first", 0, ["attic", "hall", "middle", "shed"])):
+        says(f"an own room {label} stays there", plan_of(f"own room {label}", new=between, variant=attic_at(position)), added=[("room", "P/attic")],
+             set={**{u: v for u, v in units(between).items() if u[1] == "P/middle"}, rooms: want})
 
 
 def held_things(tmp):
