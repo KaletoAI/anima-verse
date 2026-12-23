@@ -34,7 +34,7 @@ g) Picks. V shows B at w1, the base switches B off: the prop waits as a whole ("
    with the lamp makes no model stale. After every case, a pick nobody can show is one of a new object or was already lost. A new world prop that shows C: comes without the pick.
 h) Orders: the base inserts a room between two; V, which added one of its own, gets the base's order. Its own room stays behind the room it was behind, or first.
 i) Held things: a rule and an item held back come neither in, nor go when V has them. In a prop the picture slot of a held character is
-   empty, another one stays.
+   empty, another one stays. wanted() says both in one value, so nobody can forget it.
 j) A door model is a cache: a new one is taken, a missing one is neither hidden nor taken again, one gone in the base drops nothing.
 k) A real export and a real world: wanted(export) and current(base) are the same units, the plan of the three is empty and the one for an
    empty variant drops nothing. current() writes hashes.json and believes it: a hash changed in there is the hash of the file. What play made
@@ -124,10 +124,11 @@ def plan_of(label, base=None, new=None, variant=None, in_use=(), waiting=()):
     """The plan of the small world, changed by these functions; and what has to hold for every plan."""
     b, n, v = (one if isinstance(one, dict) else units(one) for one in (base, new, variant))
     before = copy.deepcopy((b, n, v))
-    plan = vp.make_plan(b, n, v, set(in_use), set(waiting))
+    wanted = vp.Wanted(n, set(waiting))
+    plan = vp.make_plan(b, wanted, v, set(in_use))
     check(f"{label}: the states are untouched", (b, n, v) == before)
     b2, v2 = carried_out(plan, b, v)
-    second = vp.make_plan(b2, n, v2, set(in_use), set(waiting))
+    second = vp.make_plan(b2, wanted, v2, set(in_use))
     names = [c[:3] + (c.reason,) for c in plan.conflicts]
     check(f"{label}: settled", (second.set, second.drop, second.base, [c[:3] + (c.reason,) for c in second.conflicts]), ({}, set(), {}, names))
     lost = [u for u, value in v.items() if not vu.same(u, value, b.get(u)) and not vu.same(u, value, n.get(u))
@@ -202,7 +203,7 @@ def the_table():
     print("a) the table")
     name = ("place", "P", "name")
     says("nothing changed", plan_of("BBB"), base={})
-    check("... is empty", vp.make_plan(units(), units(), units(), set()).empty)
+    check("... is empty", vp.make_plan(units(), vp.Wanted(units(), set()), units(), set()).empty)
     says("V = B", plan_of("BNB", new=rename("N")), set={name: "N"}, base={name: "N"})
     says("N = B", plan_of("BBV", variant=rename("V")), own=[name], base={})
     equal = plan_of("BNN", new=rename("N"), variant=rename("N"))
@@ -337,7 +338,7 @@ def items_in_rooms():
     says("laid down where the base puts one", plan_of("laid down there", variant=lay("shed", "key", 1), new=lay("shed", "key", 2, note="base")), base={})
     says("more of them in the base", plan_of("quantity", new=lay("hall", "key", 9, anchors=[])), base={})
     # carried out by hand: the sync moves the piece into another room, which join does not know
-    rid = vp.make_plan(units(), units(every(without_room("shed"), no_key)), units(lay("shed", "key", 1)), set())
+    rid = vp.make_plan(units(), vp.Wanted(units(every(without_room("shed"), no_key)), set()), units(lay("shed", "key", 1)), set())
     check("a player's piece keeps no room", [c[:3] + (c.reason,) for c in rid.conflicts], [("item", "key", "", GONE)])
     check("... the shed goes with it", ("room", "P/shed", "") in rid.drop and ("room_item", "P/shed/key", "") in rid.drop)
 
@@ -433,7 +434,7 @@ def orders():
         world["place"]["rooms"].insert(1, {"id": "middle", "name": "Middle"})
 
     b, n, v = units(), units(between), units(with_attic)
-    _, after = carried_out(vp.make_plan(b, n, v, set()), b, v)
+    _, after = carried_out(vp.make_plan(b, vp.Wanted(n, set()), v, set()), b, v)
     plan_of("order of rooms", new=between, variant=with_attic)
     check("the new room is where the base has it", after["place", "P", "rooms.#order"], ["hall", "middle", "shed", "attic"])
 
@@ -525,12 +526,16 @@ def held_world(folder):
         "config": {}, "world_setup": {}, "walk_bounds": None, "settings": {}, "files": files,
         "held_items": {"coat": ["Ann"]}, "held_rules": {"r2": ["Ann"]}, "held_quests": {"q1": ["Ann"]}, "held_props": {"frame": ["Ann"]}}
     got = vp.wanted(manifest, blobs)
-    check("what waits", vp.held(manifest), {("item", "coat"), ("rule", "r2"), ("quest", "q1")})
-    check("... is not wanted, with its files", sorted({u[:2] for u in got}), [
+    check("what waits", got.held, {("item", "coat"), ("rule", "r2"), ("quest", "q1")})
+    check("... is not wanted, with its files", sorted({u[:2] for u in got.units}), [
         ("item", "cup"), ("prop", "frame"), ("prop_variant", f"frame/{A}"), ("rule", "r1")])
-    check("the picture of a held character is not there", {u[2]: v for u, v in got.items() if "slot_values" in u[2]},
+    check("the picture of a held character is not there", {u[2]: v for u, v in got.units.items() if "slot_values" in u[2]},
           {"slot_values.b.picture.image_url": "/world/P/1.png"})
-    free = vp.wanted({**manifest, "held_items": {}, "held_rules": {}, "held_quests": {}, "held_props": {}}, blobs)
+    # a variant that has what the base holds back now
+    earlier = vp.wanted({**manifest, "held_items": {}, "held_rules": {}, "held_quests": {}}, blobs).units
+    waits = vp.make_plan(earlier, got, earlier, set())
+    check("what the variant has of it stays", (waits.empty, waits.conflicts), (True, []))
+    free = vp.wanted({**manifest, "held_items": {}, "held_rules": {}, "held_quests": {}, "held_props": {}}, blobs).units
     check("without holding, all of it", len({u[:2] for u in free}), 7)
     check("... with the picture", sum("slot_values" in u[2] for u in free), 2)
     blob = blobs / files["props/frame/sidecar.json"]["sha256"]
@@ -574,13 +579,14 @@ def real_world(root):
                    "config.json": {"memory": {"days": 3}}, "world_setup.json": {"description": "A valley"}})
     build_export.write_export()
     manifest = build_export.read_current(root)
-    wanted = vp.wanted(manifest, root / "build_export" / "blobs")
+    new = vp.wanted(manifest, root / "build_export" / "blobs")
+    wanted = new.units
     here = vp.current(get_connection(), root)
     check("the export says what the world is", same_everywhere(wanted, here), [])
     check("what play made is in neither", [u for u in {**wanted, **here} if u[1] in ("loot", "P/hall/q1")], [])
     check("no transaction is left open", get_connection().in_transaction, False)
-    check("the plan of the three is empty", vp.make_plan(wanted, wanted, here, set()).empty)
-    first = vp.make_plan({}, wanted, {}, set())
+    check("the plan of the three is empty", vp.make_plan(wanted, new, here, set()).empty)
+    first = vp.make_plan({}, new, {}, set())
     check("into nothing: everything", (first.set, first.base, first.drop, first.conflicts), (wanted, wanted, set(), []))
     with transaction() as conn:
         check("the same inside a transaction", same_everywhere(vp.current(conn, root), here), [])

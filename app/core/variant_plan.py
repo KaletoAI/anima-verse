@@ -69,6 +69,12 @@ class Conflict(NamedTuple):
     reason: str
 
 
+class Wanted(NamedTuple):
+    """N. ``held`` waits in the base until a character is released: it is not in ``units``, and that does not mean it was deleted."""
+    units: Units
+    held: AbstractSet[Object]
+
+
 @dataclass(frozen=True)
 class Plan:
     """``set`` and ``drop`` turn V into the wanted state (:meth:`target`). ``base`` is what B says afterwards, None for a unit that is no
@@ -119,13 +125,8 @@ def _parsed(data: bytes) -> Optional[Dict[str, Any]]:
     return value if isinstance(value, dict) else None
 
 
-def held(manifest: Mapping[str, Any]) -> Set[Object]:
-    """What waits in this export until a character is released."""
-    return {(kind, ident) for key, kind in _HELD.items() for ident in manifest[key]}
-
-
-def wanted(manifest: Mapping[str, Any], blobs: Path) -> Units:
-    """N: what an export says, without what is :func:`held` and without the pictures of characters in the slots of its props.
+def wanted(manifest: Mapping[str, Any], blobs: Path) -> Wanted:
+    """N: what an export says, without what it holds back and without the pictures of characters in the slots of its props.
     FileNotFoundError when a blob was swept meanwhile: there is a newer export. ValueError for a damaged one."""
     documents: Dict[str, Any] = {}
     for path, info in manifest["files"].items():
@@ -145,8 +146,8 @@ def wanted(manifest: Mapping[str, Any], blobs: Path) -> Units:
             documents[path] = document
     units = split(manifest["tables"], manifest["config"], manifest["world_setup"], manifest["walk_bounds"], manifest["settings"],
                   documents, manifest["files"])
-    waits = held(manifest)
-    return {unit: value for unit, value in units.items() if unit[:2] not in waits}
+    held = {(kind, ident) for key, kind in _HELD.items() for ident in manifest[key]}
+    return Wanted({unit: value for unit, value in units.items() if unit[:2] not in held}, held)
 
 
 def current(conn: sqlite3.Connection, root: Path) -> Units:
@@ -166,13 +167,11 @@ def current(conn: sqlite3.Connection, root: Path) -> Units:
 
 # --- the comparison ----------------------------------------------------------------------------------------------------
 
-def make_plan(base: Units, new: Units, variant: Units, in_use: AbstractSet[str],
-              waiting: AbstractSet[Object] = frozenset()) -> Plan:
-    """``in_use``: the items in inventories, clothing and outfits of the variant. ``waiting``: what the base has but holds back
-    (:func:`held`); it is not missing in N, so what the variant has of it stays as it is."""
-    if waiting:
-        new = {**new, **{unit: value for unit, value in base.items() if unit[:2] in waiting}}
-    return _Comparison(base, new, variant, in_use).plan()
+def make_plan(base: Units, new: Wanted, variant: Units, in_use: AbstractSet[str]) -> Plan:
+    """``in_use``: the items in inventories, clothing and outfits of the variant. What the base holds back counts as unchanged, so what
+    the variant has of it stays as it is."""
+    unchanged = {unit: value for unit, value in base.items() if unit[:2] in new.held}
+    return _Comparison(base, {**new.units, **unchanged}, variant, in_use).plan()
 
 
 class _Comparison:
