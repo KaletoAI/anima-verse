@@ -5,8 +5,8 @@ import { WorldLightsPanel } from '../world/LightEditors'
 import { AtmosphereFields } from './AtmosphereFields'
 import { AtmospherePreset } from './AtmospherePreset'
 import { AtmosphereZones } from './AtmosphereZones'
-import { isObj, putValue, refusedZones, resolveWorld, worldOrigins, type Catalog, type Obj } from './atmosphereMath'
-import { getAt, setAt, type Json } from './schemaValues'
+import { dropValue, isObj, putValue, refusedZones, resolveWorld, worldOrigins, type Catalog, type Obj } from './atmosphereMath'
+import { deleteAt, getAt, setAt, type Json } from './schemaValues'
 
 const PATH = 'atmosphere.settings'
 const ZONES_PATH = 'atmosphere.zones'
@@ -20,8 +20,10 @@ type Tab = 'world' | 'zones'
  * field shows its EFFECTIVE value; an edit stores only an own value. Saved with Save at the top; the server
  * checks the same limits as the World Dev tools set_atmosphere and set_atmosphere_zone.
  */
-export function AtmosphereSetup({ values, refusal, onChange, onReset }: {
+export function AtmosphereSetup({ values, loaded, refusal, onChange, onReset }: {
   values: Json
+  /** The values as they are stored. */
+  loaded: Json
   /** Why the server refused the last save, '' when it did not. */
   refusal: string
   onChange: (path: string, next: Json) => void
@@ -53,6 +55,14 @@ export function AtmosphereSetup({ values, refusal, onChange, onReset }: {
   useEffect(() => { if (zoneRefused) show('zones') }, [zoneRefused, refusal, show])
   if (error) return <div role="alert">{t('Failed to load')}: {error}</div>
   if (!cat) return <div>{t('Loading…')}</div>
+  const storeZones = (next: Json[]) => {
+    const before = getAt(loaded, ZONES_PATH)
+    if (next.length) onChange(ZONES_PATH, setAt(values, ZONES_PATH, next))
+    // No zone left is the shipped default: said as a reset, the save does not ask about a dropped setting.
+    else if (Array.isArray(before) && before.length) onReset(ZONES_PATH)
+    // None was stored either: back to what was loaded, nothing to save.
+    else onChange(ZONES_PATH, before === undefined ? deleteAt(values, ZONES_PATH) : setAt(values, ZONES_PATH, before))
+  }
   const store = (next: Obj) => onChange(PATH, setAt(values, PATH, next))
   const tabs: Array<[Tab, string]> = [['world', t('World')], ['zones', `${t('Zones')} (${zones.length})`]]
   return <>
@@ -69,14 +79,14 @@ export function AtmosphereSetup({ values, refusal, onChange, onReset }: {
           <button type="button" className="ga-btn ga-btn-sm" onClick={() => store({})}>{t("Today's look (clear all)")}</button></div>}
       </div>
       <AtmosphereFields cat={cat} values={resolveWorld(cat, own)} own={own} origin={worldOrigins(own)}
-        put={(path, value) => store(putValue(own, path, value))}>
+        put={(path, value) => store(value === undefined
+          ? dropValue(own, path, next => resolveWorld(cat, next)) : putValue(own, path, value))}>
         <WorldLightsPanel />
       </AtmosphereFields>
     </div></div>}
     {visited.has('zones') && <div hidden={tab !== 'zones'}><div className="ga-form">
       <AtmosphereZones cat={cat} world={own} stored={zones} refusal={refusal} visible={tab === 'zones'}
-        // No zone left is the shipped default: said as a reset, the save does not ask about a dropped setting.
-        onChange={next => (next.length ? onChange(ZONES_PATH, setAt(values, ZONES_PATH, next)) : onReset(ZONES_PATH))} />
+        onChange={storeZones} />
     </div></div>}
   </>
 }

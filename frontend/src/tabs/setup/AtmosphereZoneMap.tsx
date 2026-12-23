@@ -178,6 +178,11 @@ export function AtmosphereZoneMap({ limits, zones, selected, onSelect, onOutline
   const [cursor, setCursor] = useState<Pt | null>(null)
   const [hover, setHover] = useState('')
   const [note, setNote] = useState('')
+  /** The answer to a copy is awaited: no second one meanwhile. */
+  const [waiting, setWaiting] = useState(false)
+  /** Counts the copies; whoever ends one raises it, and an answer with an older number is dropped. */
+  const request = useRef(0)
+  useEffect(() => () => { request.current++ }, [])
   const [least, most] = limits.points
   const full = zones.length >= limits.max
   const current = zones.find(zone => zone.key === selected)
@@ -188,12 +193,12 @@ export function AtmosphereZoneMap({ limits, zones, selected, onSelect, onOutline
     ...(data ? [...data.areas, ...data.places].flatMap(shape => shape.outline) : []),
   ] : null), [data, error, zones])
 
-  const stop = () => { setTool(null); setDraft([]); setCursor(null); setHover(''); setNote('') }
+  const stop = () => { request.current++; setWaiting(false); setTool(null); setDraft([]); setCursor(null); setHover(''); setNote('') }
   const start = (next: 'draw' | 'copy') => { stop(); setTool(next) }
   const finish = (outline: Pt[]) => { stop(); onCreate(outline) }
   // What a request or a key press meets later is the state of that moment, not of this render.
-  const live = useRef({ tool, stop, finish })
-  live.current = { tool, stop, finish }
+  const live = useRef({ stop, finish })
+  live.current = { stop, finish }
 
   useEffect(() => {
     if (!tool) return
@@ -206,11 +211,16 @@ export function AtmosphereZoneMap({ limits, zones, selected, onSelect, onOutline
 
   const areaAt = (x: number, z: number) => data?.areas.filter(area => pointInPolygon(x, z, area.outline)).pop()
   const copy = async (id: string) => {
+    if (waiting) return
+    const mine = ++request.current
     setNote('')
+    setWaiting(true)
     try {
       const got = await apiGet<{ outline: Pt[] }>('/admin/world-settings/atmosphere/area-outline?area_id=' + encodeURIComponent(id))
-      if (live.current.tool === 'copy') live.current.finish(got.outline)
+      if (mine === request.current) live.current.finish(got.outline)
     } catch (e) {
+      if (mine !== request.current) return
+      setWaiting(false)
       setNote((e as Error).message)
     }
   }
@@ -241,7 +251,7 @@ export function AtmosphereZoneMap({ limits, zones, selected, onSelect, onOutline
         {tool === 'draw'
           ? <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={draft.length < least} onClick={() => finish(draft)}>
               {t('Done ({n} points)').replace('{n}', String(draft.length))}</button>
-          : <select className="ga-input" value="" aria-label={t('Terrain area')} onChange={e => { void copy(e.target.value) }}>
+          : <select className="ga-input" value="" disabled={waiting} aria-label={t('Terrain area')} onChange={e => { void copy(e.target.value) }}>
               <option value="" disabled>{t('Terrain area')} …</option>
               {data?.areas.map((area, i) => <option key={area.id} value={area.id}>
                 {i + 1}. {area.name} · {formatAreaM2(polygonAreaM2(area.outline))}</option>)}

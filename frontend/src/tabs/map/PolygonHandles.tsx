@@ -1,8 +1,8 @@
 /**
  * PolygonHandles — the ONE point-editing gesture of the map canvas.
  *
- * Drag a vertex to move it, double-click it to remove it, click an edge to
- * insert one. Three gestures, one implementation: the painted terrain edits
+ * Drag a vertex to move it, double-click it to remove it (both presses on that
+ * vertex), click an edge to insert one. Three gestures, one implementation: the painted terrain edits
  * its outlines (or the centre line of a ribbon) with it, and the world relief
  * edits the outlines of its height areas with it. They used to be the same
  * ninety lines twice — including the window-level pointer listeners, which is
@@ -100,7 +100,14 @@ export function PolygonHandles({
     moved: boolean; x: number; z: number
   } | null>(null)
 
+  /** The handles hit by the press before the last one and by the last one; null = something else was hit. A
+   *  double-click removes a vertex only when both presses hit it: the first one may have been what put the
+   *  handle there (closing a drawing, selecting a shape, inserting a point). */
+  const presses = useRef<[number | null, number | null]>([null, null])
+
   useEffect(() => {
+    // Capture: before the press reaches a handle, and also when somebody stops it.
+    const press = () => { presses.current = [presses.current[1], null] }
     const move = (e: PointerEvent) => {
       const d = dragRef.current
       if (!d) return
@@ -126,10 +133,12 @@ export function PolygonHandles({
       setDrag(null)
       if (d.moved) moveRef.current(d.i, d.x, d.z)
     }
+    window.addEventListener('pointerdown', press, true)
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', up)
     return () => {
+      window.removeEventListener('pointerdown', press, true)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
@@ -152,6 +161,7 @@ export function PolygonHandles({
     if (e.button !== 0) return
     // The canvas must not pan while a vertex is being moved.
     e.stopPropagation()
+    presses.current[1] = i
     dragRef.current = {
       i, sx: e.clientX, sy: e.clientY, ox: pt[0], oz: pt[1],
       moved: false, x: pt[0], z: pt[1],
@@ -215,7 +225,10 @@ export function PolygonHandles({
             stroke={color} strokeWidth={2}
             style={{ cursor: 'move' }}
             onPointerDown={(e) => startDrag(e, i, p)}
-            onDoubleClick={(e) => { e.stopPropagation(); onDelete(i) }} />
+            onDoubleClick={(e) => {
+              e.stopPropagation()
+              if (presses.current.every(hit => hit === i)) onDelete(i)
+            }} />
         )
       })}
     </g>

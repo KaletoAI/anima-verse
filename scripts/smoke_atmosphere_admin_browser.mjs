@@ -31,6 +31,9 @@
  *   9. Another save in between: "Settings changed elsewhere", nothing overwritten.
  *  10. Revert brings back a zone changed on the map. 32 zones: both create buttons are off; 33 are refused.
  *  11. Deleting asks first; one of two zones and the fog of the other go in one save. Without the last zone the key atmosphere.zones is gone from config.json.
+ *  12. a, b: a corner goes only when both presses of a double-click hit it. c, d: the answer to a copy that was left or
+ *      cancelled makes no zone. e: dusk has no height fog, so a zone's half of one is nothing. f: colour own, strength
+ *      set by nobody. g-i as named.
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -101,10 +104,10 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
 
   const get = async () => (await page.request.get(base + '/admin/world-settings')).json()
   const stored = async () => (await get()).values.atmosphere ?? {}
-  const put = async (change) => {
+  const put = async (change, resets = []) => {
     const now = await get()
     change(now.values)
-    return page.request.put(base + '/admin/world-settings', { data: { values: now.values, resets: [], base_revision: now.revision } })
+    return page.request.put(base + '/admin/world-settings', { data: { values: now.values, resets, base_revision: now.revision } })
   }
   const file = () => readFileSync(join(world, 'config.json'), 'utf8')
   /** The ground is drawn and the first fit of the view is through. */
@@ -398,7 +401,7 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
   await shot('10-limit')
   step('10 Revert, 32 zones')
 
-  // 11 — delete; narrow and German
+  // 11 — delete
   assert.equal((await put(values => { many(2)(values); values.atmosphere.zones[0].fog = { start_m: 30, end_m: 90 } })).status(), 200)
   await open()
   await rows.nth(0).getByRole('button', { name: 'Delete' }).click()
@@ -417,6 +420,132 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
   assert.equal(await rows.count(), 0)
   assert.equal(await save(), 200)
   assert.deepEqual(JSON.parse(file()).atmosphere, { settings: { preset: 'dusk' } })
+
+  step('11 delete')
+
+  // 12 — each case on its own, so that one failure does not hide the others
+  const handles = () => map.locator('circle[style*="move"]').count()
+  const square = { id: 'sq', label: 'Square', blend_m: 5, polygon: [[-60, -60], [60, -60], [60, 60], [-60, 60]] }
+  const begin = async (atmosphere, sub) => {
+    // An empty list is said as a reset, as the page does it.
+    assert.equal((await put(values => { values.atmosphere = atmosphere }, atmosphere.zones.length ? [] : ['atmosphere.zones'])).status(), 200)
+    await open(sub)
+    if (sub !== 'world') await toMap()
+  }
+  /** The next page load sees other stored values than the server would accept. */
+  const altered = async (change, run) => {
+    await page.route('**/admin/world-settings', async route => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const answer = await route.fetch(), body = await answer.json()
+      change(body.values)
+      return route.fulfill({ response: answer, json: body })
+    })
+    try { await open(); await run() } finally { await page.unroute('**/admin/world-settings') }
+  }
+  const slow = async run => {
+    await page.route('**/area-outline*', async route => { await new Promise(done => setTimeout(done, 1500)); await route.continue().catch(() => {}) })
+    try { await run() } finally { await page.unroute('**/area-outline*') }
+  }
+  const cases = {
+    'a a double-click closes a drawing and keeps its corners': async () => {
+      await begin({ settings: { preset: 'dusk' }, zones: [] })
+      await page.getByRole('button', { name: '+ Draw a zone' }).click()
+      for (const p of [[-60, -60], [60, -60], [60, 60], [-60, 60]]) await click(...p)
+      await page.mouse.dblclick(...await at(-60, -60))
+      assert.deepEqual([await rows.count(), await handles()], [1, 4])
+    },
+    'b a double-click selects a zone and keeps its corner; on a line it inserts one point': async () => {
+      await begin({ settings: {}, zones: [square] })
+      const [x, y] = await at(-60, -60)
+      await page.mouse.dblclick(x + 3, y + 3)
+      assert.equal(await handles(), 4)
+      await page.waitForTimeout(600)
+      await page.mouse.dblclick(...await at(0, -60))
+      assert.equal(await handles(), 5)
+      await page.waitForTimeout(600)
+      await page.mouse.dblclick(...await at(0, -60))
+      assert.equal(await handles(), 4)
+    },
+    'c a late copy is dropped after leaving the page': () => slow(async () => {
+      await begin({ settings: {}, zones: [square] })
+      await page.getByRole('button', { name: '+ Copy a terrain area' }).click()
+      await click(250, 0)
+      await page.locator('.ga-setup > .ga-subtabs button', { hasText: 'Gameplay' }).click()
+      const number = page.locator('.ga-setup-content input[type="number"]').first()
+      const typed = String(Number(await number.inputValue() || await number.getAttribute('placeholder') || 1) + 1)
+      await number.fill(typed)
+      await page.waitForTimeout(2200)
+      assert.equal(await number.inputValue(), typed)
+      await page.locator('.ga-setup > .ga-subtabs button', { hasText: 'Atmosphere' }).click()
+      await loaded()
+      assert.equal(await rows.count(), 1)
+    }),
+    'd a cancelled copy does not answer the next one; the tool waits': () => slow(async () => {
+      await begin({ settings: {}, zones: [square] })
+      await page.getByRole('button', { name: '+ Copy a terrain area' }).click()
+      await click(250, 0)
+      assert.equal(await page.getByLabel('Terrain area').isDisabled(), true)
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await page.getByRole('button', { name: '+ Copy a terrain area' }).click()
+      await page.waitForTimeout(2200)
+      assert.equal(await rows.count(), 1)
+      assert.equal(await page.getByLabel('Terrain area').isDisabled(), false)
+    }),
+    'e half of a height fog goes with the other half when the world has none': async () => {
+      await begin({ settings: { preset: 'dusk' }, zones: [square] })
+      await rows.nth(0).getByRole('button', { name: /Values/ }).click()
+      const height = field(rows.nth(0), 'Height fog')
+      await height.locator('input').click()
+      await field(rows.nth(0), 'Fog height (m)').getByRole('button').click()
+      assert.equal(await height.locator('input').isChecked(), false)
+      assert.equal(await height.locator('small').textContent(), 'World')
+      assert.equal(await unsaved(), 0)
+    },
+    'f a glow strength nobody sets is called missing': async () => {
+      await altered(values => { values.atmosphere = { settings: { sky: { horizon_glow: null } }, zones: [{ ...square, sky: { horizon_glow: { color: '#112233' } } }] } }, async () => {
+        await rows.nth(0).getByRole('button', { name: /Values/ }).click()
+        const strength = field(rows.nth(0), 'Glow strength')
+        assert.deepEqual([await strength.locator('small').textContent(), await strength.locator('input').inputValue()], ['missing', ''])
+      })
+    },
+    'g an unknown stored preset is shown and can be left': async () => {
+      await altered(values => { values.atmosphere = { settings: {}, zones: [{ ...square, preset: 'gone' }] } }, async () => {
+        const preset = field(rows.nth(0), 'Preset').locator('select')
+        assert.equal(await preset.inputValue(), 'gone')
+        await preset.selectOption('')
+        assert.equal(await preset.inputValue(), '')
+        assert.equal(await preset.locator('option', { hasText: 'gone' }).count(), 0)
+      })
+    },
+    'h a click on the name of a field focuses it and presses no button': async () => {
+      await begin({ settings: { fog: { start_m: 50 } }, zones: [] }, 'world')
+      const fog = page.locator('fieldset.ga-atm-section').filter({ has: page.locator('legend', { hasText: /^Fog/ }) })
+      await fog.getByText('Start (m)').click({ position: { x: 5, y: 8 } })
+      assert.equal(await field(fog, 'Start (m)').getByText('own ×').count(), 1)
+      assert.equal(await field(fog, 'Start (m)').locator('input').evaluate(el => el === document.activeElement), true)
+      await page.getByText('Zenith (day)').click({ position: { x: 5, y: 8 } })
+      assert.equal(await unsaved(), 0)
+    },
+    'i a zone made and deleted again leaves nothing to save': async () => {
+      await begin({ settings: { preset: 'dusk' }, zones: [] })
+      await page.getByRole('button', { name: '+ Draw a zone' }).click()
+      for (const p of [[-60, -60], [60, -60], [60, 60], [-60, -60]]) await click(...p)
+      assert.equal(await rows.count(), 1)
+      await rows.nth(0).getByRole('button', { name: 'Delete' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+      assert.equal(await unsaved(), 0)
+    },
+  }
+  const failed = []
+  for (const [name, run] of Object.entries(cases)) {
+    try { await run(); console.log('  ok   12' + name) } catch (e) {
+      failed.push(name)
+      console.log('  FAIL 12' + name + ': ' + String(e.message).split('\n').filter(Boolean).slice(0, 6).join(' | '))
+    }
+  }
+  assert.deepEqual(failed, [])
+
+  // the narrow and the German page, to be looked at
   if (shots) {
     assert.equal((await put(many(3))).status(), 200)
     await page.setViewportSize({ width: 800, height: 1000 })
@@ -435,7 +564,6 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
     await rows.nth(0).getByRole('button', { name: /Werte/ }).click()
     await shot('de-zones')
   }
-  step('11 delete')
   assert.deepEqual(errors, [])
   console.log('atmosphere admin browser: OK')
 } finally {

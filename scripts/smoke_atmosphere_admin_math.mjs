@@ -25,7 +25,8 @@
  *     resolve_zone: deep equal, the preset name included.
  * [3] putValue: sets one leaf and leaves the input alone; dropping the last value of a group drops the group,
  *     and the emptied object inside a group (ambient.day);
- *     dropping one of two keeps the other.
+ *     dropping one of two keeps the other. dropValue: half of a height fog or glow goes with the other half when
+ *     the layer below has none (default has no height fog), and stays when it has.
  * [4] zoneId: the server's form zone-<8 hex> (set_atmosphere_zone: secrets.token_hex(4)), never a taken one.
  * [5] refusedZones finds the zones a refusal names by label (config_admin puts "atmosphere: " in front),
  *     (cut at 80 characters), by id without a label, by "#n" without both; nothing for a refusal about the world. The texts come from
@@ -150,6 +151,14 @@ if (!process.env.ATMOSPHERE_MATH_BUNDLED) {
     { ambient: { night: { intensity: 1 } } })
   assert.deepEqual(math.putValue({ visual_hour: 3 }, 'visual_hour', undefined), {})
   assert.deepEqual(own, { preset: 'dusk', fog: { start_m: 50 } })
+
+  const drop = (world, zone, path) => math.dropValue(zone, path, own => math.resolveZone(cat, world, own))
+  const mist = { fog: { height: { height_m: 9, falloff_m: 12 } } }
+  assert.deepEqual(drop({}, mist, 'fog.height.height_m'), {})
+  assert.deepEqual(drop({ fog: { height: { height_m: 4, falloff_m: 6 } } }, mist, 'fog.height.height_m'), { fog: { height: { falloff_m: 12 } } })
+  assert.deepEqual(drop({ sky: { horizon_glow: null } }, { sky: { stars: false, horizon_glow: { color: '#112233', strength: 0.4 } } },
+    'sky.horizon_glow.color'), { sky: { stars: false } })
+  assert.deepEqual(drop({}, { fog: { start_m: 50, end_m: 90 } }, 'fog.end_m'), { fog: { start_m: 50 } })
 
   // [4] ids
   const ids = Array.from({ length: 50 }, () => math.zoneId([]))

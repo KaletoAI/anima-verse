@@ -3,7 +3,7 @@ import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { AtmosphereFields } from './AtmosphereFields'
 import { AtmospherePreset } from './AtmospherePreset'
-import { GROUPS, isObj, putValue, refusedZones, resolveZone, zoneId, zoneOrigins, type Catalog, type Obj } from './atmosphereMath'
+import { dropValue, GROUPS, isObj, putValue, refusedZones, resolveZone, zoneId, zoneOrigins, type Catalog, type Obj } from './atmosphereMath'
 import { AtmosphereZoneMap } from './AtmosphereZoneMap'
 import type { Json } from './schemaValues'
 import { readOutline, type Pt } from './zoneOutline'
@@ -127,7 +127,8 @@ export function AtmosphereZones({ cat, world, stored, refusal, visible, onChange
               <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" onClick={() => setDeleting(key)}>{t('Delete')}</button>
             </div>
             {values && <AtmosphereFields cat={cat} values={resolveZone(cat, world, zone)} own={zone} zone
-              origin={zoneOrigins(cat, zone)} put={(path, value) => replace(i, putValue(zone, path, value))} />}
+              origin={zoneOrigins(cat, zone)} put={(path, value) => replace(i, value === undefined
+                ? dropValue(zone, path, own => resolveZone(cat, world, own)) : putValue(zone, path, value))} />}
           </article>
         })}
       </div>

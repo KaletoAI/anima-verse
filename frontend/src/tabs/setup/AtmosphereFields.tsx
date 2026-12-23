@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { isObj, type Catalog, type Obj, type Origin } from './atmosphereMath'
 import { getAt, type Json } from './schemaValues'
@@ -27,24 +27,29 @@ export function AtmosphereFields({ cat, values, own, origin, put, zone = false, 
 }) {
   const { t } = useI18n()
   const at = (path: string) => getAt(values, path)
+  const form = useId()
+  const id = (path: string) => form + path
   const lim = (key: string) => cat.limits[key] ?? [0, 1]
+  /** A part of a glow or height fog that no layer sets: the server refuses the other half alone. */
+  const half = (path: string) => /^(sky\.horizon_glow|fog\.height)\./.test(path) && at(path) === undefined
   const num = (path: string, limit: string, step = 0.05) => {
     const [lo, hi] = lim(limit)
-    return <input type="number" className="ga-input" min={lo} max={hi} step={step} value={Number(at(path) ?? 0)}
+    return <input type="number" id={id(path)} className="ga-input" min={lo} max={hi} step={step} value={half(path) ? '' : Number(at(path) ?? 0)}
       onChange={e => { if (e.target.value !== '') put(path, Number(e.target.value)) }} />
   }
-  const colour = (path: string) => <input type="color" value={String(at(path) ?? '#000000')}
+  const colour = (path: string) => <input type="color" id={id(path)} value={String(at(path) ?? '#000000')}
     onChange={e => put(path, e.target.value)} />
-  const flag = (path: string) => <input type="checkbox" checked={at(path) === true} onChange={e => put(path, e.target.checked)} />
+  const flag = (path: string) => <input type="checkbox" id={id(path)} checked={at(path) === true} onChange={e => put(path, e.target.checked)} />
   const row = (label: string, path: string, input: JSX.Element) => {
     const from = origin(path)
-    return <label className="ga-atm-field" key={path}>
-      <span>{t(label)} {from === 'own'
+    // The label holds the name alone: a click on it must not press the button beside it.
+    return <div className="ga-atm-field" key={path}>
+      <span><label htmlFor={id(path)}>{t(label)}</label> {from === 'own'
         ? <button type="button" className="ga-btn ga-btn-xs" title={zone ? t('Drop the own value') : t('Back to the preset value')}
             onClick={() => put(path, undefined)}>{t('own')} ×</button>
-        : <small className="ga-hint">{from === 'world' ? t('World') : t('preset')}</small>}</span>
+        : <small className="ga-hint">{half(path) ? t('missing') : from === 'world' ? t('World') : t('preset')}</small>}</span>
       {input}
-    </label>
+    </div>
   }
   const hour = at('visual_hour')
   const hourMode = Array.isArray(hour) ? 'range' : typeof hour === 'number' ? 'fixed' : 'follow'
@@ -58,7 +63,7 @@ export function AtmosphereFields({ cat, values, own, origin, put, zone = false, 
   </fieldset>
   return <>
     {section('Time and daylight', 'visual_hour', <>
-      {row('Visible hour', 'visual_hour', <select className="ga-input" value={hourMode} onChange={e => {
+      {row('Visible hour', 'visual_hour', <select id={id('visual_hour')} className="ga-input" value={hourMode} onChange={e => {
         const m = e.target.value
         put('visual_hour', m === 'follow' ? 'follow' : m === 'fixed' ? 23 : [20, 4])
       }}>
@@ -83,7 +88,7 @@ export function AtmosphereFields({ cat, values, own, origin, put, zone = false, 
           : <>{colour('sky.' + k)} <button type="button" className="ga-btn ga-btn-xs" onClick={() => put('sky.' + k, null)}>{t('derive')}</button></>}</span>))}
       {row('Stars', 'sky.stars', flag('sky.stars'))}
       {row('Moon', 'sky.moon', flag('sky.moon'))}
-      {row('Horizon glow', 'sky.horizon_glow', <input type="checkbox" checked={isObj(glow)}
+      {row('Horizon glow', 'sky.horizon_glow', <input type="checkbox" id={id('sky.horizon_glow')} checked={isObj(glow)}
         onChange={e => put('sky.horizon_glow', e.target.checked ? { color: '#ff3d9a', strength: 0.4 } : null)} />)}
       {isObj(glow) && row('Glow colour', 'sky.horizon_glow.color', colour('sky.horizon_glow.color'))}
       {isObj(glow) && row('Glow strength', 'sky.horizon_glow.strength', num('sky.horizon_glow.strength', 'glow_strength'))}
@@ -102,7 +107,7 @@ export function AtmosphereFields({ cat, values, own, origin, put, zone = false, 
       {row('Start (m)', 'fog.start_m', num('fog.start_m', 'fog_m', 5))}
       {row('End (m)', 'fog.end_m', num('fog.end_m', 'fog_m', 5))}
       {row('Density', 'fog.density', num('fog.density', 'fog_density'))}
-      {row('Height fog', 'fog.height', <input type="checkbox" checked={isObj(height)}
+      {row('Height fog', 'fog.height', <input type="checkbox" id={id('fog.height')} checked={isObj(height)}
         onChange={e => put('fog.height', e.target.checked ? { height_m: 4, falloff_m: 12 } : null)} />)}
       {isObj(height) && row('Fog height (m)', 'fog.height.height_m', num('fog.height.height_m', 'fog_height_m', 1))}
       {isObj(height) && row('Falloff (m)', 'fog.height.falloff_m', num('fog.height.falloff_m', 'fog_falloff_m', 1))}
@@ -118,14 +123,14 @@ export function AtmosphereFields({ cat, values, own, origin, put, zone = false, 
     {section('Lights', 'light_budget', <>
       {row('Light budget', 'light_budget', <span>{at('light_budget') === null || at('light_budget') === undefined
         ? <button type="button" className="ga-btn ga-btn-xs" onClick={() => put('light_budget', 16)}>{t("unset (today's six nearest) — set")}</button>
-        : <><input type="number" className="ga-input" min={LIGHT_BUDGET[0]} max={LIGHT_BUDGET[1]} step={1} value={Number(at('light_budget'))}
+        : <><input type="number" id={id('light_budget')} className="ga-input" min={LIGHT_BUDGET[0]} max={LIGHT_BUDGET[1]} step={1} value={Number(at('light_budget'))}
             onChange={e => { if (e.target.value !== '' && Number.isInteger(e.target.valueAsNumber))
               put('light_budget', Math.min(LIGHT_BUDGET[1], Math.max(LIGHT_BUDGET[0], e.target.valueAsNumber))) }} />
           {' '}<button type="button" className="ga-btn ga-btn-xs" onClick={() => put('light_budget', null)}>{t('unset')}</button></>}</span>)}
       <p className="ga-hint">{t('How many lamps may light at once (6–32), chosen by their effect on the view; the rest keep their halo and a light pool on the ground. Unset = today: the six nearest, no light pools. The player\'s graphics option caps it (low 6, medium 16, high 32).')}</p>
     </>)}
     {section('Weather', 'weather', <>
-      {row('Mode', 'weather.mode', <select className="ga-input" value={String(at('weather.mode') ?? 'off')}
+      {row('Mode', 'weather.mode', <select id={id('weather.mode')} className="ga-input" value={String(at('weather.mode') ?? 'off')}
         onChange={e => put('weather.mode', e.target.value)}>
         {WEATHER_MODES.map(m => <option key={m} value={m}>{t(m === 'off' ? 'off (no weather)' : m === 'fixed' ? 'fixed (always)' : 'season (where the season says rain)')}</option>)}
       </select>)}
@@ -141,7 +146,7 @@ export function AtmosphereFields({ cat, values, own, origin, put, zone = false, 
     </>)}
     {children}
     {section('Tone map', 'tonemap', <>
-      {row('Mapper', 'tonemap.mapper', <select className="ga-input" value={String(at('tonemap.mapper'))}
+      {row('Mapper', 'tonemap.mapper', <select id={id('tonemap.mapper')} className="ga-input" value={String(at('tonemap.mapper'))}
         onChange={e => put('tonemap.mapper', e.target.value)}>
         {cat.tonemappers.map(m => <option key={m} value={m}>{m}</option>)}
       </select>)}

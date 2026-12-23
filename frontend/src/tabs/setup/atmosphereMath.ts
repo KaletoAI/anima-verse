@@ -99,6 +99,18 @@ export function putValue(own: Obj, path: string, value: Json | undefined): Obj {
   return next
 }
 
+/** Drops one own value. Where that leaves half of an object the layer below does not have (a glow's colour
+ *  without a strength), the other half goes too. `resolve` is what the values look like on their layer. */
+export function dropValue(own: Obj, path: string, resolve: (own: Obj) => Obj): Obj {
+  const keys = path.split('.')
+  for (let n = 2; n < keys.length; n++) {
+    const parent = keys.slice(0, n).join('.')
+    const without = putValue(own, parent, undefined)
+    if (!isObj(getAt(resolve(without), parent))) return without
+  }
+  return putValue(own, path, undefined)
+}
+
 // getRandomValues, not randomUUID: the admin page is often opened over plain http.
 const randomHex = (): string =>
   [...crypto.getRandomValues(new Uint8Array(4))].map(b => b.toString(16).padStart(2, '0')).join('')

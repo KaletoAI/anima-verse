@@ -222,7 +222,7 @@ export function SetupTab() {
         values={values} overrides={overrides} onChange={change} onReset={reset} />
         : ws && selected === 'extension_motion' ? <ExtensionMotion values={values} onChange={change} />
         : ws && selected === 'packages' ? <PackagesSetup values={values} onChange={change} />
-        : ws && selected === 'atmosphere' ? <AtmosphereSetup values={values} refusal={refusal} onChange={change} onReset={reset} />
+        : ws && selected === 'atmosphere' ? <AtmosphereSetup values={values} loaded={origValues} refusal={refusal} onChange={change} onReset={reset} />
         : ws && group ? <WorldSettingsGroup group={group} schema={ws.schema} values={values}
           shipped={ws.shipped} overrides={overrides} onChange={change} onReset={reset} /> : null}
       </fieldset>

@@ -28,6 +28,8 @@ export function AtmospherePreset({ cat, own, zone = false, onChoose }: {
         if (ownGroups.length) setPending(e.target.value)
         else onChoose(stored(e.target.value))
       }}>
+        {typeof own.preset === 'string' && !(own.preset in cat.presets)
+          && <option value={own.preset}>{own.preset} ({t('unknown')})</option>}
         {zone && <option value="">{t('inherit from the world')}</option>}
         {Object.keys(cat.presets).map(p => <option key={p} value={p}>
           {zone && p === 'default' ? t("default (today's look, inherits nothing)") : p}</option>)}
