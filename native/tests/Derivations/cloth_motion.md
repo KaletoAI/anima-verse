@@ -45,6 +45,18 @@ vertex plus that offset.
     part's up is its matrix's second column (-1, 0, 0) and g_rel = (-1, -1, 0) * 9.81; goal = target is fixed. One
     frame after the first: U_j per axis with a = -9.81: v' = v keep + a h; U <- (U + v' h) soft:
       U = -0.001624219236 on x and on y, 0 on z.
+[8] a stretched pose holds its drape: the bind matrix scales x by 1.25 (rows (1.25, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0)),
+    as skinning stretches a drape in a real pose. The target is (0, 0.1, 0), (0.125, 0.1, 0), (0, 0, 0), (0.125, 0, 0);
+    the second column stays (0, 1, 0), so g_rel = 0; the body plane, posed alike, stays 0.05 m behind the cloth. The
+    threads, bends and tethers take their lengths from the POSED drape (the 0.1 m edges are 0.125 m now), so the
+    target meets every constraint, goal = x, and two frames after the first the output IS the target (to 1e-6).
+    With the bind lengths (0.1 m) the horizontal threads would pull the quad's sides 0.025 m towards each other.
+[9] the reach holds the tilted part: case [6] with the fixture SILK_SHORT (SILK with reach 0.001 m). Free, the
+    particle would end 0.001624219236 m off its target on x and on y (length 0.002297 > 0.001); the leash runs after
+    the tethers in every substep and puts each particle back on the sphere of radius reach about its goal (= the
+    target, which does not move), and x and y stay equal (same gravity, same constraints), so the output is the
+    skinned vertex plus -0.001 / sqrt(2) = -0.000707106781 on x and on y, 0 on z. The other cases use SILK with reach
+    0.5 m, far above every offset they reach (0.05 m), so the leash changes none of them.
 [7] ToBind: the matrix rows (0, -2, 0, 1), (2, 0, 0, 2), (0, 0, 2, 3) (turn 90 degrees about z, scale 2, then move
     (1, 2, 3)) sends the bind point (0.3, 0.5, 0.7) to (1 - 1.0, 2 + 0.6, 3 + 1.4) = (0, 2.6, 4.4); ToBind of the
     output (0, 2.6, 4.4) gives back (0.3, 0.5, 0.7), and of the normal (0, 1, 0) the unit (1, 0, 0) (M^-1 (0, 1, 0) =

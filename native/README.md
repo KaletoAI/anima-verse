@@ -126,7 +126,8 @@ The figures of the browser, every number on the E5 vectors (`figure_clips`, `ret
 - **cloth motion** (graphics option "Cloth physics"): a piece whose node carries `extras.garment.cloth` moves as cloth
   against the real skinned body and the hidden body under it (`body_under`) — `Core/Figures/ClothMotion.cs`, run by
   `Figures/ClothMotionModifier.cs` on a worker thread one frame behind (the main thread pays ~1 ms per figure for the
-  matrices and the upload; a solve that is not done skips that frame's step instead of waiting), at most 4 figures
+  matrices and the upload; a solve that is not done skips that frame's step instead of waiting; how far each fabric may move
+  is the world setting `cloth_motion.reach_cm_<fabric>`), at most 4 figures
   within 12 m of the camera, never on the low tier. Contract `docs/schnittstellen-3d.md` § A3a "Cloth motion"; check
   `--check cloth` (`fixtures/README.md` "Cloth motion"); vectors `shared/test-vectors/cloth_motion.json`. It replaced
   the NeDO cloth modifier, which matched garment node names that the assembly never writes and so never ran;

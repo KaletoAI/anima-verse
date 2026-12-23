@@ -73,7 +73,8 @@ B) The scope table of the plan (spec § 5, E3, E4, E5), written out by hand:
                random_events, quests, npc, game, messaging_frame,
                game_calendar, game_seasons, memory (section), base_body
                (the hair method, plan 2026-11-09-hairdeck-hair Task 4 — a
-               world decides how its characters' hair is made)
+               world decides how its characters' hair is made), cloth_motion (how far each fabric
+               may move as cloth, 2026-12-23)
      mixed:    skills
    plus the four deeper declarations:
      memory.fields.chat_retention_days        -> instance
@@ -566,7 +567,8 @@ TABLE_INSTANCE = ["server", "providers", "llm_retry", "llm_routing", "lanes",
                   "llm_refusal"]   # body_retexture left with the painted mode (A224)
 TABLE_WORLD = ["extension_motion", "chat", "thoughts", "intents", "relationships", "social_reactions",
                "random_events", "quests", "npc", "game", "messaging_frame",
-               "game_calendar", "game_seasons", "memory", "packages", "inventory", "base_body"]
+               "game_calendar", "game_seasons", "memory", "packages", "inventory", "base_body",
+               "cloth_motion"]
 # story_engine left with the story arc engine (quest system stage 1, D16)
 TABLE_MIXED = ["skills"]
 TABLE_VIRTUAL = []

@@ -15,14 +15,16 @@ namespace AnimaNative.Figures;
 /// <param name="Friction">Coulomb friction on the skin (and on the layer below).</param>
 /// <param name="Drag">Air drag as a decay rate of the velocity in 1/s.</param>
 /// <param name="Settle">How strongly the piece returns to its draped place, as an acceleration per metre in 1/s².</param>
-public readonly record struct ClothFabric(string Fabric, float Bend, float Friction, float Drag, float Settle)
+/// <param name="Reach">How far (m) a particle may move from its draped place: real cloth hangs from the shoulders and
+/// hardly stretches, so it swings and slips within this and never balloons off the body.</param>
+public readonly record struct ClothFabric(string Fabric, float Bend, float Friction, float Drag, float Settle, float Reach)
 {
     /// <summary>The block of <c>extras.garment.cloth</c>; null when a number is missing or out of range.</summary>
-    public static ClothFabric? Of(string fabric, double? bend, double? friction, double? drag, double? settle)
+    public static ClothFabric? Of(string fabric, double? bend, double? friction, double? drag, double? settle, double? reach)
     {
         if (bend is not (>= 0 and <= 1) || friction is not (>= 0 and <= 2) || drag is not (>= 0 and <= 50)
-            || settle is not (>= 0 and <= 5000)) return null;
-        return new ClothFabric(fabric, (float)bend, (float)friction, (float)drag, (float)settle);
+            || settle is not (>= 0 and <= 5000) || reach is not (>= 0.001 and <= 0.5)) return null;
+        return new ClothFabric(fabric, (float)bend, (float)friction, (float)drag, (float)settle, (float)reach);
     }
 }
 
@@ -296,15 +298,16 @@ public sealed class ClothMotion
     private readonly Vector3[] _gravity;
     private readonly int[] _at;            // particle → body point
     private readonly float[] _gap, _lid;   // least and greatest distance from the skin
+    // thread and bend lengths: those of the bind drape (`_el0`, `_bl0`), and this frame's (the POSED drape's, `_el`, `_bl`)
     private readonly int[] _ea, _eb;
-    private readonly float[] _el;
+    private readonly float[] _el0, _el;
     private readonly int[] _ba, _bb;
-    private readonly float[] _bl;
+    private readonly float[] _bl0, _bl;
     private readonly int[] _faces;
     // tethers (long range attachments, Kim et al. 2012): every free particle stays within the cloth's own length of the
     // nearest place the piece hangs from — the weave never stretches under its weight, however few iterations run
     private readonly int[] _anchor;
-    private readonly float[] _reach;
+    private readonly float[] _reach0, _reach;   // along the bind drape; this frame's (never short of the posed drape)
     // render vertex → particles (Links per vertex; a welded mesh uses the first only)
     private readonly int[] _link;
     private readonly float[] _linkW;
@@ -385,11 +388,13 @@ public sealed class ClothMotion
         var threads = edges.Keys.OrderBy(e => e).ToArray();
         _ea = threads.Select(e => e.Item1).ToArray();
         _eb = threads.Select(e => e.Item2).ToArray();
-        _el = threads.Select(e => Vector3.Distance(rest[e.Item1], rest[e.Item2])).ToArray();
+        _el0 = threads.Select(e => Vector3.Distance(rest[e.Item1], rest[e.Item2])).ToArray();
+        _el = (float[])_el0.Clone();
         var across = bends.Where(e => !edges.ContainsKey(e)).OrderBy(e => e).ToArray();
         _ba = across.Select(e => e.Item1).ToArray();
         _bb = across.Select(e => e.Item2).ToArray();
-        _bl = across.Select(e => Vector3.Distance(rest[e.Item1], rest[e.Item2])).ToArray();
+        _bl0 = across.Select(e => Vector3.Distance(rest[e.Item1], rest[e.Item2])).ToArray();
+        _bl = (float[])_bl0.Clone();
 
         // the skin under every particle, and the room the drape leaves there
         _at = new int[p];
@@ -407,7 +412,8 @@ public sealed class ClothMotion
         Held = Holds(rest, parts, gap, cells ? null : edges, p);
         _w = new float[p];
         _gravity = new Vector3[p];
-        (_anchor, _reach) = Tethers(p, Held);
+        (_anchor, _reach0) = Tethers(p, Held);
+        _reach = (float[])_reach0.Clone();
         for (int i = 0; i < p; i++)
             _w[i] = Held[i] ? 0 : 1f / MathF.Max(area[i], 1e-9f);
 
@@ -670,6 +676,13 @@ public sealed class ClothMotion
             var up = ClothSkin.Unit(new Vector3(Mesh.Blend[o + 1], Mesh.Blend[o + 5], Mesh.Blend[o + 9]));
             _gravity[i] = (up - Vector3.UnitY) * Gravity;
         }
+        // The drape AS POSED is the shape the cloth belongs to. Skinning stretches and squeezes it a little in every pose;
+        // lengths kept from the bind drape would fight that and push the cloth off the body, so the threads and bends
+        // take this frame's lengths, and a tether always reaches the particle's own drape place.
+        for (int e = 0; e < _ea.Length; e++) _el[e] = Vector3.Distance(Target[_ea[e]], Target[_eb[e]]);
+        for (int e = 0; e < _ba.Length; e++) _bl[e] = Vector3.Distance(Target[_ba[e]], Target[_bb[e]]);
+        for (int i = 0; i < n; i++)
+            if (_anchor[i] >= 0) _reach[i] = MathF.Max(_reach0[i], Vector3.Distance(Target[i], Target[_anchor[i]]));
         if (!_placed)
         {
             Array.Copy(Target, Position, n);
@@ -740,6 +753,7 @@ public sealed class ClothMotion
         Bends();
         Threads(_ea, _eb, _el, 0);
         Tether();
+        Leash(t);
         Contacts(t, share);
         float inv = 1f / h;
         for (int i = 0; i < n; i++) Velocity[i] = (x[i] - _previous[i]) * inv;
@@ -774,6 +788,21 @@ public sealed class ClothMotion
             var d = x[i] - x[a];
             float l = d.Length();
             if (l > _reach[i]) x[i] = x[a] + d * (_reach[i] / l);
+        }
+    }
+
+    /// <summary>No free particle further than <see cref="ClothFabric.Reach"/> from its draped place at this substep.</summary>
+    private void Leash(float t)
+    {
+        var x = Position;
+        float r = Fabric.Reach;
+        for (int i = 0; i < x.Length; i++)
+        {
+            if (_w[i] == 0) continue;
+            var goal = Vector3.Lerp(_targetBefore[i], Target[i], t);
+            var d = x[i] - goal;
+            float l = d.Length();
+            if (l > r) x[i] = goal + d * (r / l);
         }
     }
 

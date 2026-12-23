@@ -2316,12 +2316,15 @@ eine andere `body`-Frisur als die des Grundkörpers ist eine eigene Körperform.
   on the skin through its skin weights. Beweis: `scripts/smoke_accessory_mesh.py`, `scripts/smoke_accessory_build.py`.
 - **Cloth motion (`garment.cloth`, `body_under`; 2026-12-23):** a piece whose fabric moves (an `own_mesh` or
   `template` piece that is neither skin-tight nor metal; `app/core/cloth_fabrics.py`) carries on its node
-  `extras.garment.cloth = {fabric, bend, friction, drag, settle}` — the fabric's name and the solver's numbers (bend
-  stiffness 0..1, Coulomb friction against the skin 0..2, air drag per second 0..50, the settle spring toward the
-  drape 0..5000 per s²). A renderer with "Cloth physics" on simulates such a piece against the real skinned body
+  `extras.garment.cloth = {fabric, bend, friction, drag, settle, reach}` — the fabric's name and the solver's numbers
+  (bend stiffness 0..1, Coulomb friction against the skin 0..2, air drag per second 0..50, the settle spring toward
+  the drape 0..5000 per s², and `reach` 0.001..0.5 m: how far a free particle may move from its draped place — the
+  world setting `cloth_motion.reach_cm_<fabric>` in cm, Game-Admin → Setup; a change re-assembles the figures). A renderer with "Cloth physics" on simulates such a piece against the real skinned body
   (extended position-based dynamics: the skinned drape is the rest shape and the place it belongs to, gravity relative
   to the drape, one-sided contact with friction against the skin, threads that push back with 35 %, bends, tethers to
-  the held particles); a block with a number out of range is ignored and the piece stays skinned. So the cloth has a
+  the held particles, the reach around the drape place). Threads, bends and tethers take their lengths from the drape
+  AS POSED in this frame (skinning stretches it a little in every pose; bind lengths would push the cloth off the
+  body); a block with a number out of range is ignored and the piece stays skinned. So the cloth has a
   body to lie on where the clothing hides it, the FULL tier of an assembly with such a piece keeps the hidden body faces
   as one extra mesh **`body_under`** (`extras.body_under = true`) that no node uses: the same vertex accessors as the
   drawn body, only the hidden faces. A renderer draws it only while the cloth moves; without cloth motion it stays

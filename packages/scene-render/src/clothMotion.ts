@@ -11,17 +11,20 @@
  * Arrays are flat (x, y, z per point); matrices 12 numbers per bind, row major (3×4).
  */
 
-/** What a piece's cloth is made of (the server decides, `app/core/cloth_fabrics.py`). */
-export interface ClothFabric { fabric: string; bend: number; friction: number; drag: number; settle: number }
+/** What a piece's cloth is made of (the server decides, `app/core/cloth_fabrics.py`). `reach` = how far (m) a particle
+ *  may move from its draped place: real cloth hangs from the shoulders and hardly stretches, so it swings and slips
+ *  within this and never balloons off the body. */
+export interface ClothFabric { fabric: string; bend: number; friction: number; drag: number; settle: number; reach: number }
 
 /** The block of `extras.garment.cloth`; null when a number is missing or out of range (the piece stays skinned). */
 export function clothFabricOf(block: unknown): ClothFabric | null {
   if (!block || typeof block !== 'object') return null
   const b = block as Record<string, unknown>
   const num = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
-  if (!num(b.bend, 0, 1) || !num(b.friction, 0, 2) || !num(b.drag, 0, 50) || !num(b.settle, 0, 5000)) return null
+  if (!num(b.bend, 0, 1) || !num(b.friction, 0, 2) || !num(b.drag, 0, 50) || !num(b.settle, 0, 5000)
+    || !num(b.reach, 0.001, 0.5)) return null
   return { fabric: typeof b.fabric === 'string' ? b.fabric : '', bend: b.bend as number, friction: b.friction as number,
-    drag: b.drag as number, settle: b.settle as number }
+    drag: b.drag as number, settle: b.settle as number, reach: b.reach as number }
 }
 
 /** Which part of the figure a garment vertex belongs to: cloth of two parts never shares a particle. */
@@ -330,13 +333,18 @@ export class ClothMotion {
   private readonly at: Int32Array
   private readonly gap: Float64Array
   private readonly lid: Float64Array
+  // thread and bend lengths of the bind drape (`el0`, `bl0`) and of this frame's POSED drape (`el`, `bl`)
   private readonly ea: Int32Array
   private readonly eb: Int32Array
+  private readonly el0: Float64Array
   private readonly el: Float64Array
   private readonly ba: Int32Array
   private readonly bb: Int32Array
+  private readonly bl0: Float64Array
   private readonly bl: Float64Array
   private readonly anchor: Int32Array
+  /** Along the bind drape, and this frame's (never short of the posed drape). */
+  private readonly reach0: Float64Array
   private readonly reach: Float64Array
   private readonly link: Int32Array
   private readonly linkW: Float64Array
@@ -433,11 +441,13 @@ export class ClothMotion {
     const threads = [...edges.values()].sort((x, y) => x.a - y.a || x.b - y.b)
     this.ea = Int32Array.from(threads, e => e.a)
     this.eb = Int32Array.from(threads, e => e.b)
-    this.el = Float64Array.from(threads, e => dist(e.a, e.b))
+    this.el0 = Float64Array.from(threads, e => dist(e.a, e.b))
+    this.el = Float64Array.from(this.el0)
     const across = [...bends.entries()].filter(([k]) => !edges.has(k)).map(([, v]) => v).sort((x, y) => x[0] - y[0] || x[1] - y[1])
     this.ba = Int32Array.from(across, e => e[0])
     this.bb = Int32Array.from(across, e => e[1])
-    this.bl = Float64Array.from(across, e => dist(e[0], e[1]))
+    this.bl0 = Float64Array.from(across, e => dist(e[0], e[1]))
+    this.bl = Float64Array.from(this.bl0)
 
     // the skin under every particle, and the room the drape leaves there
     this.at = new Int32Array(p)
@@ -457,7 +467,8 @@ export class ClothMotion {
     this.gravity = new Float64Array(p * 3)
     const t = this.tethers(p, this.held)
     this.anchor = t.anchor
-    this.reach = t.reach
+    this.reach0 = t.reach
+    this.reach = Float64Array.from(t.reach)
     for (let i = 0; i < p; i++) this.w[i] = this.held[i] ? 0 : 1 / Math.max(area[i], 1e-9)
 
     // render vertex → particles
@@ -684,6 +695,14 @@ export class ClothMotion {
       this.gravity[3 * i + 1] = (this.gravity[3 * i + 1] - 1) * ClothMotion.GRAVITY
       this.gravity[3 * i + 2] *= ClothMotion.GRAVITY
     }
+    // The drape AS POSED is the shape the cloth belongs to. Skinning stretches and squeezes it a little in every pose;
+    // lengths kept from the bind drape would fight that and push the cloth off the body, so the threads and bends take
+    // this frame's lengths, and a tether always reaches the particle's own drape place.
+    const len = (i: number, j: number) =>
+      Math.hypot(T[3 * i] - T[3 * j], T[3 * i + 1] - T[3 * j + 1], T[3 * i + 2] - T[3 * j + 2])
+    for (let e = 0; e < this.ea.length; e++) this.el[e] = len(this.ea[e], this.eb[e])
+    for (let e = 0; e < this.ba.length; e++) this.bl[e] = len(this.ba[e], this.bb[e])
+    for (let i = 0; i < n; i++) if (this.anchor[i] >= 0) this.reach[i] = Math.max(this.reach0[i], len(i, this.anchor[i]))
     if (!this.placed) {
       X.set(T)
       TB.set(T)
@@ -754,6 +773,7 @@ export class ClothMotion {
     this.bends()
     this.threads()
     this.tether()
+    this.leash(t)
     this.contacts(t, share)
     const inv = 1 / h
     for (let j = 0; j < n * 3; j++) V[j] = (X[j] - P[j]) * inv
@@ -787,6 +807,22 @@ export class ClothMotion {
       if (l > this.reach[i]) {
         const s = this.reach[i] / l
         X[3 * i] = X[3 * a] + dx * s; X[3 * i + 1] = X[3 * a + 1] + dy * s; X[3 * i + 2] = X[3 * a + 2] + dz * s
+      }
+    }
+  }
+
+  /** No free particle further than the fabric's `reach` from its draped place at this substep. */
+  private leash(t: number): void {
+    const X = this.position, T = this.target, TB = this.targetBefore, r = this.fabric.reach
+    for (let i = 0; i < this.particles; i++) {
+      if (this.w[i] === 0) continue
+      const gx = TB[3 * i] + (T[3 * i] - TB[3 * i]) * t, gy = TB[3 * i + 1] + (T[3 * i + 1] - TB[3 * i + 1]) * t,
+        gz = TB[3 * i + 2] + (T[3 * i + 2] - TB[3 * i + 2]) * t
+      const dx = X[3 * i] - gx, dy = X[3 * i + 1] - gy, dz = X[3 * i + 2] - gz
+      const l = Math.sqrt(dx * dx + dy * dy + dz * dz)
+      if (l > r) {
+        const s = r / l
+        X[3 * i] = gx + dx * s; X[3 * i + 1] = gy + dy * s; X[3 * i + 2] = gz + dz * s
       }
     }
   }

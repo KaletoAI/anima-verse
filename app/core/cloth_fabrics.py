@@ -16,21 +16,30 @@ The numbers (``FABRICS``), per fabric:
   weight, leather keeps its shape;
 - ``friction`` — Coulomb friction against the body and the pieces under it;
 - ``drag`` — the air's damping (1/s): silk and chiffon float, leather swings through;
-- ``settle`` — the pull back to the draped place (1/s²), which keeps hours of walking from wandering the piece off.
+- ``settle`` — the pull back to the draped place (1/s²), which keeps hours of walking from wandering the piece off;
+- ``reach`` — how far (m) a particle may move from its draped place: real cloth hangs from the shoulders and hardly
+  stretches, so it swings and slips within this and never balloons off the body. It is the one number a world
+  tunes: the world setting ``cloth_motion.reach_cm_<fabric>`` (Game-Admin → Setup, cm, read live, ``reach_m``).
 
 Measured 2026-12-23 on a real drape (a deep-necked blouse, 3433 particles) with the walk clip, a 180° turn and a
 65° bend forward, 60 fps: the neckline swayed 17 / 17 / 16 / 14 / 10 mm while walking (silk / medium / knit /
 stiff / leather), three seconds after the bend the median gap to a piece that never moved was 13 / 15 / 17 / 13 /
-6 mm, and kinks sharper than 60° stayed at 2–5 % of the edges. A friction of 0.6 kept leather ridden up for good
+6 mm, and kinks sharper than 60° stayed at 2–5 % of the edges. Without a reach the silk blouse's front stood up to
+57 mm (p95) off its drape while walking; a reach of 3.5 cm held it at 32 mm, 2 cm at 17 mm (2026-12-23). A friction of 0.6 kept leather ridden up for good
 (30 mm, 74 mm at p90) — so no fabric is above 0.5. ``sheer`` and ``rubber`` sit between their neighbours unmeasured.
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, Optional
 
 #: Raised when a number or the choice rule changes: the assembly state carries it (``garment_assembly._state``),
 #: so every figure is assembled once more on the CPU.
-VERSION = 1
+VERSION = 2
+
+#: The world settings of the reach (``config_schema`` section ``cloth_motion``) and their clamp in cm.
+REACH_SECTION = "cloth_motion"
+REACH_LIMITS_CM = (0.2, 15.0)
 
 FABRICS: Dict[str, Dict[str, float]] = {
     "silk": {"bend": 0.15, "friction": 0.2, "drag": 1.2, "settle": 25.0},
@@ -70,7 +79,7 @@ def fabric_of(template_params: Optional[Dict[str, Any]], preset: Optional[str]) 
 
 def cloth_of(template_params: Optional[Dict[str, Any]], preset: Optional[str], *,
              mesh_mode: str = "") -> Optional[Dict[str, Any]]:
-    """The ``extras.garment.cloth`` block of a clothing piece (``{fabric, bend, friction, drag, settle}``), None
+    """The ``extras.garment.cloth`` block of a clothing piece (``{fabric, bend, friction, drag, settle, reach}``), None
     for one that stays skinned: rigid, a shell, or a skin-tight template kind."""
     from app.core.garment_set import SHELL
     if mesh_mode == SHELL or str((template_params or {}).get("kind") or "") in SKIN_TIGHT_KINDS:
@@ -78,9 +87,28 @@ def cloth_of(template_params: Optional[Dict[str, Any]], preset: Optional[str], *
     fabric = fabric_of(template_params, preset)
     if fabric is None:
         return None
-    return {"fabric": fabric, **FABRICS[fabric]}
+    return {"fabric": fabric, **FABRICS[fabric], "reach": reach_m(fabric)}
+
+
+def reach_m(fabric: str) -> float:
+    """The world's reach of ``fabric`` in metres (``cloth_motion.reach_cm_<fabric>``, read live): the schema default
+    when unset or not a number, clamped to ``REACH_LIMITS_CM``."""
+    from app.core import config
+    from app.core.config_schema import field_default
+    key = f"reach_cm_{fabric}"
+    default = float(field_default(REACH_SECTION, key))
+    try:
+        cm = float(config.get(f"{REACH_SECTION}.{key}", default))
+    except (TypeError, ValueError):
+        cm = default
+    if not math.isfinite(cm):
+        cm = default
+    return round(min(max(cm, REACH_LIMITS_CM[0]), REACH_LIMITS_CM[1]) / 100.0, 5)
 
 
 def state_key(cloth: Optional[Dict[str, Any]]) -> str:
-    """The assembly identity of a piece's cloth: ``<fabric>.v<VERSION>``, ``rigid.v<VERSION>`` without one."""
-    return f"{cloth['fabric'] if cloth else 'rigid'}.v{VERSION}"
+    """The assembly identity of a piece's cloth: ``<fabric>.r<reach mm>.v<VERSION>`` (a new reach re-assembles),
+    ``rigid.v<VERSION>`` without one."""
+    if not cloth:
+        return f"rigid.v{VERSION}"
+    return f"{cloth['fabric']}.r{cloth['reach'] * 1000:g}.v{VERSION}"

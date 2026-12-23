@@ -126,6 +126,94 @@ SECTIONS = {
         },
     },
 
+    "cloth_motion": {
+        "label": "Cloth motion",
+        "scope": "world",
+        "world_group": "gameplay",
+        "description": "How far each fabric may move as cloth (the client's \"Cloth physics\" and the Game-Admin "
+                       "preview). A change re-assembles the served figures once on the CPU (no refit, no hub job); "
+                       "clients see it when they load the figure again.",
+        "fields": {
+            "reach_cm_silk": {
+                "type": "float",
+                "label": "Reach — Silk (cm)",
+                "default": 3.0,
+                "min": 0.2,
+                "max": 15.0,
+                "step": 0.1,
+                "description": "How far a piece of silk (flowing template fabric) may move from its draped place while the "
+                               "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
+                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+            },
+            "reach_cm_sheer": {
+                "type": "float",
+                "label": "Reach — Sheer (cm)",
+                "default": 3.0,
+                "min": 0.2,
+                "max": 15.0,
+                "step": 0.1,
+                "description": "How far a piece of sheer (sheer template fabric) may move from its draped place while the "
+                               "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
+                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+            },
+            "reach_cm_medium": {
+                "type": "float",
+                "label": "Reach — Medium (cotton) (cm)",
+                "default": 2.0,
+                "min": 0.2,
+                "max": 15.0,
+                "step": 0.1,
+                "description": "How far a piece of medium (cotton) (plain template fabric and the cotton preset) may move from its draped place while the "
+                               "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
+                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+            },
+            "reach_cm_knit": {
+                "type": "float",
+                "label": "Reach — Knit (cm)",
+                "default": 1.5,
+                "min": 0.2,
+                "max": 15.0,
+                "step": 0.1,
+                "description": "How far a piece of knit (knit preset) may move from its draped place while the "
+                               "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
+                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+            },
+            "reach_cm_stiff": {
+                "type": "float",
+                "label": "Reach — Stiff (denim) (cm)",
+                "default": 1.0,
+                "min": 0.2,
+                "max": 15.0,
+                "step": 0.1,
+                "description": "How far a piece of stiff (denim) (stiff template fabric and the denim preset) may move from its draped place while the "
+                               "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
+                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+            },
+            "reach_cm_leather": {
+                "type": "float",
+                "label": "Reach — Leather (cm)",
+                "default": 0.6,
+                "min": 0.2,
+                "max": 15.0,
+                "step": 0.1,
+                "description": "How far a piece of leather (both leather fabrics and the leather preset) may move from its draped place while the "
+                               "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
+                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+            },
+            "reach_cm_rubber": {
+                "type": "float",
+                "label": "Reach — Rubber (cm)",
+                "default": 0.4,
+                "min": 0.2,
+                "max": 15.0,
+                "step": 0.1,
+                "description": "How far a piece of rubber (rubber preset) may move from its draped place while the "
+                               "figure moves, in cm. Within it the cloth swings and slips freely; past it, it is held "
+                               "like cloth hanging from the shoulders. Lower keeps it closer to the body.",
+            },
+        },
+    },
+
     "base_body": {
         "label": "Base body",
         "scope": "world",

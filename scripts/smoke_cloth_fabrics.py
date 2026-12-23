@@ -14,9 +14,13 @@ Expected, by hand:
     flowing + denim -> silk; stiff + leather -> stiff; leather_rough -> leather; sheer -> sheer;
     medium + denim -> stiff; medium + knit -> knit; medium + cotton -> medium; medium + none -> medium;
     no template + leather -> leather; no template + metal -> None (rigid); no template + none -> medium.
-[C] ``cloth_of``: a flowing top -> {fabric silk, bend 0.15, friction 0.2, drag 1.2, settle 25}; a bra, tights,
-    briefs or gloves (any fabric) -> None; a shell piece -> None; an own-mesh metal piece -> None. ``state_key``:
-    "silk.v1" / "rigid.v1" (VERSION 1).
+[C] ``cloth_of``: a flowing top -> {fabric silk, bend 0.15, friction 0.2, drag 1.2, settle 25, reach 0.03} (the
+    schema default of ``cloth_motion.reach_cm_silk``, 3 cm, with no world setting); a bra, tights, briefs or gloves
+    (any fabric) -> None; a shell piece -> None; an own-mesh metal piece -> None. ``state_key``: "silk.r30.v2" /
+    "rigid.v2" (VERSION 2, the reach in mm).
+[R] the world's reach, read live: reach_cm_silk 5 -> 0.05 m and the key "silk.r50.v2" (a change re-assembles);
+    100 -> clamped to 15 cm = 0.15 m; 0 -> clamped to 0.2 cm = 0.002 m; "x" -> the default 0.03 m; every fabric of
+    ``FABRICS`` has a schema field (``field_default`` answers) with a default inside the clamp.
 [H] ``_hidden_faces``: before [[0,1,2],[0,2,3],[1,2,3]], after [[0,1,2],[1,2,3]] -> {0: [[0,2,3]]}; an unchanged
     primitive -> no entry.
 [U1] rewrite {0: A' = the unit square (0,0,0) (1,0,0) (1,1,0) (0,1,0), drawn face [0,1,2]}, under {0: [[0,2,3]]}:
@@ -70,12 +74,29 @@ def main() -> int:
 
     print("[C] cloth_of")
     top = cloth_fabrics.cloth_of({"kind": "top", "fabric": "flowing"}, None)
-    check("flowing top", top == {"fabric": "silk", "bend": 0.15, "friction": 0.2, "drag": 1.2, "settle": 25.0}, top)
+    check("flowing top", top == {"fabric": "silk", "bend": 0.15, "friction": 0.2, "drag": 1.2, "settle": 25.0,
+                                 "reach": 0.03}, top)
     for kind in ("bra", "tights", "briefs", "gloves"):
         check(f"{kind} stays skinned", cloth_fabrics.cloth_of({"kind": kind, "fabric": "flowing"}, None) is None)
     check("shell stays skinned", cloth_fabrics.cloth_of(None, "cotton", mesh_mode="shell") is None)
     check("metal stays skinned", cloth_fabrics.cloth_of(None, "metal", mesh_mode="own_mesh") is None)
-    check("state keys", (cloth_fabrics.state_key(top), cloth_fabrics.state_key(None)) == ("silk.v1", "rigid.v1"))
+    check("state keys", (cloth_fabrics.state_key(top), cloth_fabrics.state_key(None)) == ("silk.r30.v2", "rigid.v2"),
+          (cloth_fabrics.state_key(top), cloth_fabrics.state_key(None)))
+
+    print("[R] the world's reach")
+    from app.core import config
+    from app.core.config_schema import field_default
+    for cm, want in ((5, 0.05), (100, 0.15), (0, 0.002), ("x", 0.03)):
+        config._CONFIG["cloth_motion"] = {"reach_cm_silk": cm}
+        check(f"reach_cm_silk {cm!r} -> {want} m", cloth_fabrics.reach_m("silk") == want, cloth_fabrics.reach_m("silk"))
+    config._CONFIG["cloth_motion"] = {"reach_cm_silk": 5}
+    key = cloth_fabrics.state_key(cloth_fabrics.cloth_of({"kind": "top", "fabric": "flowing"}, None))
+    check("a new reach is a new assembly key", key == "silk.r50.v2", key)
+    config._CONFIG.pop("cloth_motion", None)
+    lo, hi = cloth_fabrics.REACH_LIMITS_CM
+    for fabric in cloth_fabrics.FABRICS:
+        d = float(field_default(cloth_fabrics.REACH_SECTION, f"reach_cm_{fabric}"))
+        check(f"{fabric} has a reach setting inside the clamp", lo <= d <= hi, d)
 
     print("[H] the hidden faces")
     from app.core.garment_assembly import _hidden_faces
