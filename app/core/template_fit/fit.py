@@ -697,6 +697,7 @@ def unpose_to_rest(
     lo_r, hi_r = x_rest.min(axis=0), x_rest.max(axis=0)
     rest_shift = np.array([-0.5 * (lo_r[0] + hi_r[0]), -0.5 * (lo_r[1] + hi_r[1]), -lo_r[2]], dtype=np.float64)
     x_rest = np.ascontiguousarray(x_rest + rest_shift[None, :], dtype=np.float64)
+    grow = 1.0
     if tiptoe:
         # Set down from tiptoe the body lost height; the T-pose stands at the target's height exactly.
         grow = float(np.ptp(x_posed[:, 2])) / max(float(np.ptp(x_rest[:, 2])), 1e-9)
@@ -738,6 +739,7 @@ def unpose_to_rest(
         "x_rest": x_rest, "j_posed": j_posed, "j_rest": j_rest, "j_rest_tail": j_rest_tail, "r_unpose": r_unpose,
         "rest_shift": rest_shift, "n_sing": n_sing, "time_unpose_s": time_unpose_s, "time_reg_s": time_reg_s,
         "tiptoe_deg": tiptoe,
+        "rest_growth": grow,
     }
 
 
@@ -1042,6 +1044,7 @@ def run_arap_and_unpose(
             "ratio_posed_over_target": round(vol_posed_l / max(vol_tgt_l, 1e-12), 4),
             "ratio_rest_over_target": round(vol_rest_ratio, 4),
             "rest_delta_pct": round(vol_rest_delta_pct, 2),
+            "rest_growth": round(rest["rest_growth"], 5),
             "height_rest_m": round(h_rest, 4),
             "height_rest_minus_target_cm": round((h_rest - h_tgt) * 100.0, 2),
         },

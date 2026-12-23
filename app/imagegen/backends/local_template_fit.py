@@ -248,7 +248,8 @@ class LocalTemplateFitBackend(ImageBackend):
                 f"template fit volume mismatch: posed/target={ratio_posed:.3f} "
                 f"(posed={posed_l:.1f} L, target={target_l:.1f} L)",
             )
-        rest_over_posed = rest_l / max(posed_l, 1e-9)
+        # a body set down from tiptoe was scaled back to its height: that growth is no drift
+        rest_over_posed = rest_l / max(posed_l * float(volumes.get("rest_growth", 1.0)) ** 3, 1e-9)
         if not (0.85 <= rest_over_posed <= 1.15):
             raise BackendNotApplicableError(
                 self,

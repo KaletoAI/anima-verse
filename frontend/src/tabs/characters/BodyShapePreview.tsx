@@ -173,9 +173,10 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
 
   /** The picture head of the draft as the server takes it, '' without one. */
   const head = values.head ? JSON.stringify({ id: values.head.id, texture_only: !!values.head.texture_only }) : ''
-  // The painted eyes are fitted to the openings of the head from the sliders, so those sliders ask for a new texture too.
+  // The painted eyes are fitted to the openings of the head from the sliders, and the size of the head moves those too: every slider asks for a texture, the server
+  // paints a new one only when the openings changed.
   const painted = head || values.skin.face ? JSON.stringify({ skin: values.skin, head: head ? JSON.parse(head) : null, ...(!head || values.head?.texture_only ? {
-    phenotypes: values.phenotypes, details: Object.fromEntries(Object.entries(values.details).filter(([key]) => key.startsWith('eye'))),
+    phenotypes: values.phenotypes, details: values.details,
   } : {}) }) : ''
   useEffect(() => {
     if (!ready) return

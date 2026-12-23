@@ -70,8 +70,13 @@ def remember(source: bytes, fit: Any) -> None:
         os.replace(tmp, path)
     finally:
         Path(tmp).unlink(missing_ok=True)
-    kept = sorted(path.parent.glob("*.npz"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for old in kept[KEEP:]:
+    ages = []
+    for p in path.parent.glob("*.npz"):
+        try:
+            ages.append((p.stat().st_mtime, p))
+        except FileNotFoundError:      # another fit tidied it away meanwhile
+            continue
+    for _age, old in sorted(ages, reverse=True)[KEEP:]:
         old.unlink(missing_ok=True)
 
 
@@ -79,17 +84,25 @@ def _pose(source: bytes, template_id: str, height_m: float) -> np.ndarray:
     from app.core.keyed_lock import keyed_lock
     path = _cache_path(source, template_id, height_m)
     with keyed_lock("template_pose", path.name):
-        if not path.is_file():
+        try:
+            return _read(path)
+        except FileNotFoundError:
             from app.core.template_fit.api import fit_body_pooled
             logger.info("Template fit: the pose of a rigged body is not stored — fitting its source once more")
             with tempfile.TemporaryDirectory(prefix="av-tpl-pose-") as tmp:
                 glb = Path(tmp) / "source.glb"
                 glb.write_bytes(source)
-                remember(source, fit_body_pooled(glb, height_m, template_id))
-        with np.load(path, allow_pickle=False) as arch:
-            posed = np.asarray(arch["posed"], np.float64)
-        os.utime(path)
-    return posed
+                fit = fit_body_pooled(glb, height_m, template_id)
+            remember(source, fit)
+            return np.asarray(fit.vertices_posed, np.float32).astype(np.float64)
+
+
+def _read(path: Path) -> np.ndarray:
+    """A kept pose; it counts as just used."""
+    with open(path, "rb") as opened:
+        os.utime(opened.fileno())
+        with np.load(opened, allow_pickle=False) as arch:
+            return np.asarray(arch["posed"], np.float64)
 
 
 def on_template(uvs: np.ndarray, template_id: str) -> Tuple[np.ndarray, np.ndarray]:

@@ -157,7 +157,9 @@ def albedo(skin: Any, path: str, painted_eyes: Any = None) -> np.ndarray:
     head = load(path)
     size = skin_mod.SIZE
     rows, cols, share, covered = _texels(head["template_id"])
-    body = skin_mod.albedo(skin, head["template_id"], size, painted_eyes or skin_mod.PLAIN_EYES)[::-1].astype(np.float32)
+    # Painted in the head's colour, so that the lids round a painted eye are its skin too, whatever the tone slider says.
+    body = skin_mod.albedo(skin, head["template_id"], size, painted_eyes or skin_mod.PLAIN_EYES,
+                           np.asarray(head["neck"], dtype=np.float64) / 255.0)[::-1].astype(np.float32)
     painted = body[rows, cols]
     seam = (share > 0.2) & (share < 0.8)
     body = np.clip(body * (head["neck"] / np.median(body[rows, cols][seam], axis=0)), 0.0, 255.0)

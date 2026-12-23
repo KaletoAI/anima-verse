@@ -28,7 +28,7 @@ import scipy.sparse as sp
 from app.core import body_templates as bt
 from app.core.template_fit import fit as fit_mod
 from app.core.template_fit.api import FitResult, compute_environment
-from app.core.template_fit.shape_init import (NumpyAnnyBasis, SelfIntersections, estimate_kabsch_pose,
+from app.core.template_fit.shape_init import (NumpyAnnyBasis, SelfIntersections, close_cage_from_basis, estimate_kabsch_pose,
                                               phenotype_weights_and_jac, relax_init_si)
 
 DEFAULT_TEMPLATE = "hm08_anny_frozen"
@@ -535,7 +535,17 @@ class ShapePreview:
         has in this pose, for the triangles and the atlas of the template."""
         ph, lc = self.params(phenotypes, details, height_m)
         body = own_shapes(self.raw(ph, lc), self.masks, details, self.plain)
-        return placed(self.fine @ body[self.order], height_m)
+        eyes = self._eyes(ph, lc).astype(np.float64)
+        left, right = eyes[:len(eyes) // 2], eyes[len(eyes) // 2:]
+        closed = close_cage_from_basis(body[self.order].astype(np.float64), right, left,
+                                       bt.load_companion_arrays(self.template, "subdiv.npz"))
+        return placed(self.fine @ closed, height_m)
+
+    def _eyes(self, ph: np.ndarray, lc: np.ndarray) -> np.ndarray:
+        """The eyeballs' vertices in the space's own size, the left one's first."""
+        e, plus, minus = self.eyes, np.maximum(lc, 0.0).astype(np.float32), np.maximum(-lc, 0.0).astype(np.float32)
+        return (e["base"] + np.tensordot(self._weights(ph), e["pheno_deltas"], 1) + np.tensordot(plus, e["local_pos"], 1)
+                + np.tensordot(minus, e["local_neg"], 1))
 
     @functools.cached_property
     def fine(self) -> sp.csr_matrix:
@@ -547,10 +557,7 @@ class ShapePreview:
         the eyeballs the surface leaves open: the centre of the left one, of the right one, and (radius, 0, 0)."""
         ph, lc = self.params(phenotypes, details, height_m)
         body = own_shapes(self.raw(ph, lc), self.masks, details, self.plain)[:self.shown]
-        e, plus, minus = self.eyes, np.maximum(lc, 0.0).astype(np.float32), np.maximum(-lc, 0.0).astype(np.float32)
-        eyes = (e["base"] + np.tensordot(self._weights(ph), e["pheno_deltas"], 1) + np.tensordot(plus, e["local_pos"], 1)
-                + np.tensordot(minus, e["local_neg"], 1))
-        x = placed(np.vstack([body, eyes]), height_m)[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
+        x = placed(np.vstack([body, self._eyes(ph, lc)]), height_m)[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
         balls = x[len(body):].reshape(2, -1, 3)
         centres = 0.5 * (balls.min(axis=1) + balls.max(axis=1))
         radius = float(np.linalg.norm(balls - centres[:, None], axis=2).mean())

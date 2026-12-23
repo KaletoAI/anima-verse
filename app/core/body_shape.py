@@ -151,8 +151,12 @@ def values(profile: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
 
 def skin(profile: Dict[str, Any]) -> Dict[str, Any]:
     """The saved skin values, else the defaults."""
+    saved = stored(profile).get("skin")
+    if isinstance(saved, dict) and saved.get("face") and saved["face"] not in skin_mod.faces(skin_mod.FACES_OF):
+        logger.warning("The saved face %r is not there any more — the painted one counts", saved["face"])
+        saved = {k: v for k, v in saved.items() if k != "face"}
     try:
-        return skin_mod.clean(stored(profile).get("skin"))
+        return skin_mod.clean(saved)
     except skin_mod.SkinValueError as e:
         logger.warning("Saved skin values are not readable (%s) — the defaults count", e)
         return skin_mod.clean(None)

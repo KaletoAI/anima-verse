@@ -65,9 +65,11 @@ Expected, by hand from the spec:
     slider body: head vertices keep their distances to each other (rigid, times body height / 1.80 m), vertices without
     head or neck weight keep their bits, no triangle crosses another. The texture on the head is the source's (its drawn
     skin within 12 of 255), the body has the head's colour (within 20: the tone varies over the body), the textured
-    preview is the built surface (95 % of its vertices to 0.1 mm; the build moves only folds apart, and by less than 12 mm).
+    preview is the built surface (99 % of its vertices to 0.1 mm; the build moves only folds apart, and by less than 12 mm).
     The texture alone (``texture_only``): the sliders' own surface, the eye (up to 4 mm
     round the middle of an eye's opening) has the painted colours to the bit, 30 mm away it is the picture's; a third signature.
+    The preview's eye openings are the built ones (``eye_stretch`` within 0.03), and the lids under a painted eye are no lighter
+    than the head's own skin (red 90 of 255 at most 100), however light the tone slider stands (243).
     A pupil (a circle in its own right) is as wide as tall within 12 % on a body whose eyes stand wide open, where the paint for
     the reference shape is over 1.3 times taller than wide. Another head = another signature, no head = the
     old one; an unknown id or a path is refused; a save that does not name the head keeps it.
@@ -130,7 +132,7 @@ def picture_head(name: str, check, refused) -> None:
         seen = seen.reshape(-1, 3)[:, [0, 2, 1]] * [1, -1, 1]
         gap = np.linalg.norm(seen - built.vertices_posed[drawn_of], axis=1)
         check(f"[14] the preview is the built surface (texture only: {'texture_only' in wish})",
-              np.percentile(gap, 95) < 1e-4 and gap.max() < 0.012, f"{1000 * np.percentile(gap, 95):.3f} / {1000 * gap.max():.1f} mm")
+              np.percentile(gap, 99) < 1e-4 and gap.max() < 0.012, f"{1000 * np.percentile(gap, 99):.3f} / {1000 * gap.max():.1f} mm")
     blob = body_shape.textured_mesh_bytes(profile)
     count = np.frombuffer(blob[:8], "<u4")
     check("[14] its mesh: header, uint16 triangles, float32 places", len(blob) == 8 + 6 * count[1] + 8 * count[0]
@@ -159,7 +161,8 @@ def picture_head(name: str, check, refused) -> None:
           and base_body.base_signature(name) not in (whole, before), str(alone))
     own = {"tone": 0.2, "eyes": "blue"}
     mixed, picture, drawn = (f(own)[::-1].astype(int) for f in (
-        lambda s: head_mod.albedo(s, str(file), skin_mod.PLAIN_EYES), lambda s: head_mod.albedo(s, str(file)), skin_mod.albedo))
+        lambda s: head_mod.albedo(s, str(file), skin_mod.PLAIN_EYES), lambda s: head_mod.albedo(s, str(file)),
+        lambda s: skin_mod.albedo(s, base=head_mod.load(str(file))["neck"] / 255.0)))
     from app.core import body_templates as bt
     tpl = bt.get_template(sb.DEFAULT_TEMPLATE)
     tx = skin_mod._texels(tpl.id, tpl.version, skin_mod.SIZE)
@@ -182,6 +185,21 @@ def picture_head(name: str, check, refused) -> None:
         dark = (skin_mod.albedo({"eyes": "blue"}, eyes=eyes)[::-1].max(axis=2) < 14) & face & (away < 0.004) & (tri >= 0) & (at[..., 0] > 0)
         ratios.append(np.ptp(spot[dark][:, 2]) / np.ptp(spot[dark][:, 0]))
     check("[14] a pupil is round on wide open eyes", ratios[0] > 1.3 and abs(ratios[1] - 1.0) < 0.12, f"{ratios} {stretch}")
+    for sliders in ({}, {"eye-height2-incr": 1.0, "head-scale-horiz-incr": 1.0}, {"eye-scale-incr": -0.8, "eye-corner1-up": 0.7}):
+        a, b = (np.array(skin_mod.eye_stretch(v, tpl.id)) for v in (
+            sb.preview().surface(*sb.clean_values({}, sliders), 1.70), sb.shape_body(1.70, {}, sliders).vertices_posed))
+        check(f"[14] the preview's eyes are the built ones {sliders}", np.abs(a - b).max() <= 0.03, f"{a} {b}")
+    # a dark head on light sliders: the lids round the painted eye are dark too
+    dim = {**head_mod.load(str(file)), "neck": np.array([90.0, 60.0, 45.0], np.float32)}
+    real_load = head_mod.load
+    try:
+        head_mod.load = lambda _path: dim
+        lids = head_mod.albedo({"tone": 0.0}, str(file), skin_mod.PLAIN_EYES)[::-1].astype(float)
+    finally:
+        head_mod.load = real_load
+    ring = face & (at[..., 2] < middle[:, 1].min() - 0.0042) & (at[..., 2] > middle[:, 1].min() - 0.0046) & (away < 0.0048) & (tri >= 0)
+    check("[14] the lids of a painted eye have the head's colour", ring.sum() > 50 and np.median(lids[ring], axis=0)[0] <= 100,
+          f"{ring.sum()} {np.median(lids[ring], axis=0)}")
     check("[14] the reference shape stretches nothing", skin_mod.eye_stretch(np.asarray(bt.load_arrays(tpl)["V0"]), tpl.id) == skin_mod.PLAIN_EYES)
     result = base_body.generate_base_model(name)
     built = model3d.find_model3d(name, base_body.base_signature(name))
@@ -220,6 +238,8 @@ def ready_faces(check, refused) -> None:
           and np.abs(worn[on] - plain[on]).mean() > 3, f"{off}")
     profile = {"gender": "female", "age": 30, "height": 170, "body_shape": {"source": "sliders", "phenotypes": {}, "details": {}, "skin": {}}}
     other = {**profile, "body_shape": {**profile["body_shape"], "skin": {"face": "young_asian_female"}}}
+    gone = {**profile, "body_shape": {**profile["body_shape"], "skin": {"tone": 0.7, "face": "gone"}}}
+    check("[16] a face that is gone takes only itself along", body_shape.skin(gone) == skin_mod.clean({"tone": 0.7}))
     check("[16] another face is another body", body_shape.identity(profile) != body_shape.identity(other))
     told = [body_from_text.describe({"gender": g, "age": a, "character_appearance": text})["skin"]["face"] for g, a, text in (
         ("female", 28, "pale skin"), ("male", 45, "a japanese man"), ("male", 70, "dark brown skin"))]

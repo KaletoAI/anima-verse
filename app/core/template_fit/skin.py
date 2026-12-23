@@ -357,11 +357,13 @@ def _on_body(flat: np.ndarray, rim: np.ndarray, stretch: Any) -> np.ndarray:
     return (flat - 0.5 * (rim.min(axis=0) + rim.max(axis=0))) @ np.asarray(stretch, dtype=np.float64).reshape(2, 2).T
 
 
-def _paint(tx: Dict[str, np.ndarray], skin: Mapping[str, Any], eyes: Any = PLAIN_EYES, face: Any = None) -> np.ndarray:
-    """The covered texels' colours, sRGB 0..1; ``face`` = ``_face`` of a ready-made one."""
+def _paint(tx: Dict[str, np.ndarray], skin: Mapping[str, Any], eyes: Any = PLAIN_EYES, face: Any = None,
+           base: Any = None) -> np.ndarray:
+    """The covered texels' colours, sRGB 0..1; ``face`` = ``_face`` of a ready-made one, ``base`` = a skin colour instead of
+    the sliders'."""
     p, n = tx["p"], tx["n"]
     x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
-    base = np.asarray(tone_colour(skin["tone"], skin["warmth"]), dtype=np.float32)
+    base = np.asarray(tone_colour(skin["tone"], skin["warmth"]) if base is None else base, dtype=np.float32)
     deep = float(skin["tone"])
     rgb = np.repeat(base[None, :], len(p), axis=0)
     rgb *= 1.0 + tx["uneven"][:, None]
@@ -472,16 +474,17 @@ def eye_share(template_id: str, eyes: Any = PLAIN_EYES) -> np.ndarray:
     return share[tx["fill"]]
 
 
-def albedo(skin: Any = None, template_id: str = "hm08_anny_frozen", size: int = SIZE, eyes: Any = PLAIN_EYES) -> np.ndarray:
+def albedo(skin: Any = None, template_id: str = "hm08_anny_frozen", size: int = SIZE, eyes: Any = PLAIN_EYES,
+           base: Any = None) -> np.ndarray:
     """The albedo texture (size, size, 3) uint8 sRGB, row 0 at the TOP of the image (v = 1); ``eyes`` = the body's
-    ``eye_stretch``."""
+    ``eye_stretch``, ``base`` = a skin colour (0..1) instead of the sliders'."""
     values = clean(skin)
     tpl = bt.get_template(template_id)
     if tpl is None:
         raise ValueError(f"Unknown body template: {template_id!r}")
     tx = _texels(tpl.id, tpl.version, int(size))
     face = _face(tpl.id, values["face"], int(size)) if values.get("face") in faces(tpl.id) else None
-    rgb = np.rint(_paint(tx, values, eyes, face) * 255.0).astype(np.uint8)
+    rgb = np.rint(_paint(tx, values, eyes, face, base) * 255.0).astype(np.uint8)
     return rgb[tx["fill"]][::-1]
 
 
