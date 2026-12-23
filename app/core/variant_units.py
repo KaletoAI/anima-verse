@@ -9,11 +9,11 @@ Objects and their ids (:func:`object_id`):
 * every row of a build table (:data:`RECORDS`)
 * inside a place ``room``, ``facade_sign``, ``npc_slot`` (by role), ``gallery_image`` (by file) and ``place_model`` ("building" or the room's
   id); inside a room ``placement``, ``marker``, ``room_light`` and ``room_item``: their id starts with the ids of what they are in
-* ``prop`` and ``prop_variant`` (by uid, by file stem when a record has no uid yet)
+* ``prop`` and ``prop_variant`` (by uid; a record without one gets the uid props.variant_uid derives)
 * ``config`` and ``world_setup`` (id ""), ``settings`` (by key), ``ui_file``, ``door_model``, and ``file`` for a build file nobody else claims
 
 Fields: ``""`` is the object's presence (True); a file can belong to an object without one (an item of the shared library).
-A nested object is taken apart key by key, the keys joined with "." ("~", "." and "#" inside a key are written "~0", "~1", "~2").
+A nested object is taken apart key by key, the keys joined with "." ("~", "." and "#" inside a key are written "~0", "~1", "~2", an empty key "~3").
 A list is one value. What belongs together is one unit whose name starts with "#" (:data:`GROUPS`); its value names its members.
 A list with ids (:data:`ID_LISTS`) gives an object per entry and ``<list>.#order``, the ids in order; entries without an id of their
 own are together ``<list>.#unnamed``. Files are ``#files`` of a variant, model, item or door and ``#image`` of a picture, with their
@@ -29,12 +29,14 @@ WHAT COUNTS AS EQUAL decides :func:`same`, never ``==``:
 
 A world prop, a placement, a sign and a row of a terrain area show a prop variant by its POSITION among the variants that are
 active and have a mesh. In a unit this position is the variant's uid, so that a new order of the variants moves nothing. A
-position outside that list, and one of a prop whose variants follow the seasons, names no variant and stays a number.
+position outside that list, and one of a prop whose variants follow the seasons, names no variant and stays a number. A uid that
+has no position in the joined state keeps the stored number or goes; either way ``Joined.lost_picks`` names it.
 
 No unit holds what play or a clock wrote (:data:`NOT_UNITS`); :func:`join` takes that from the stored state.
 
 Pure: no database, no storage, no import that needs them at module level.
 """
+import hashlib
 import json
 import re
 from copy import deepcopy
@@ -55,7 +57,10 @@ Row = Dict[str, Any]
 
 class Joined(NamedTuple):
     """A build state as records and files, with the same parts :func:`split` takes. ``documents`` are the prop sidecars and the
-    JSON files several objects share; ``files`` never lists those."""
+    JSON files several objects share, and a model's sidecar :func:`join` had to rewrite; ``files`` never lists those.
+
+    Only :func:`join` fills the last two. ``renames``: where a prop variant's file lies in the state its unit came from -> its path
+    here. ``lost_picks``: the units that show a prop variant which cannot be shown here, with what they asked for."""
     rows: Dict[str, List[Row]] = {}
     config: Dict[str, Any] = {}
     world_setup: Dict[str, Any] = {}
@@ -63,6 +68,8 @@ class Joined(NamedTuple):
     settings: Dict[str, str] = {}
     documents: Dict[str, Any] = {}
     files: Dict[str, Dict[str, Any]] = {}
+    renames: Dict[str, str] = {}
+    lost_picks: Tuple[Tuple[Unit, str], ...] = ()
 
 
 class Record(NamedTuple):
@@ -158,7 +165,8 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
 }
 
 #: Kind -> fields that are no unit: marks of play, time stamps, what follows from other fields. "#created_at" and
-#: "#updated_at" are the columns of a place, whose record is its ``meta``.
+#: "#updated_at" are the columns of a place, whose record is its ``meta``. A place without a boundary keeps ``plan_width_m`` as a
+#: unit: nothing else says how wide it is.
 NOT_UNITS: Dict[str, Tuple[str, ...]] = {
     **{record.kind: tuple(sorted(IGNORED_FIELDS.get(table, frozenset()) - set(NOT_COMPARED.get(record.kind, ()))))
        for table, record in RECORDS.items()},
@@ -182,6 +190,8 @@ _TABLE_OF = {record.kind: table for table, record in RECORDS.items()}
 #: Kinds whose object id has more than one part.
 _COMPOSITE = {*_PARENTS, *(record.kind for record in RECORDS.values() if len(record.keys) > 1)}
 _BUILDING = "building"
+#: What the entry of a file in a unit says beyond size and hash.
+_BESIDE_THE_FILE = ("path", "content", "variants", "source_created")
 _STAMPS = ("created_at", "updated_at")
 _MISSING = object()
 
@@ -212,11 +222,11 @@ def parent_of(kind: str, ident: str) -> Optional[Object]:
 
 
 def _key(name: Any) -> str:
-    return str(name).replace("~", "~0").replace(".", "~1").replace("#", "~2")
+    return str(name).replace("~", "~0").replace(".", "~1").replace("#", "~2") or "~3"
 
 
 def _names(path: str) -> List[str]:
-    return [p.replace("~2", "#").replace("~1", ".").replace("~0", "~") for p in path.split(".")]
+    return ["" if p == "~3" else p.replace("~2", "#").replace("~1", ".").replace("~0", "~") for p in path.split(".")]
 
 
 def _get(record: Any, path: str) -> Any:
@@ -275,12 +285,20 @@ def _same_file(a: Any, b: Any) -> bool:
     if not isinstance(a, dict) or not isinstance(b, dict):
         return a == b
     if "content" in a and "content" in b:
-        return _without_fingerprint(a["content"]) == _without_fingerprint(b["content"])
+        return _neutral(a) == _neutral(b)
     return a.get("sha256") == b.get("sha256")
 
 
-def _without_fingerprint(sidecar: Dict[str, Any]) -> Dict[str, Any]:
-    return {**sidecar, "hull": {k: v for k, v in sidecar["hull"].items() if k != "fingerprint"}}
+def _neutral(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """The content of a sidecar without the fingerprint of a hull, and with the variants' uids instead of their stems."""
+    content = dict(entry["content"])
+    if isinstance(content.get("hull"), dict):
+        content["hull"] = {k: v for k, v in content["hull"].items() if k != "fingerprint"}
+    uids = entry.get("variants") or {}
+    content = _with_names(content, lambda name, stem: f"{uids[stem]}/{_renamed(name, stem, 'model')}" if stem in uids else name)
+    if "source_created" in entry:
+        content["copied_from"]["signature"] = [entry["source_created"]]
+    return content
 
 
 def _same_files(a: Any, b: Any) -> bool:
@@ -301,6 +319,7 @@ def same(unit: Unit, a: Any, b: Any) -> bool:
     if field == _FILES:
         return _same_files(a, b)
     if field.startswith(_LOOSE_FILE):
+        a, b = (None if side is None or "empty" in side else side for side in (a, b))     # a document that says nothing
         return field.endswith(tuple(_key(suffix) for suffix in FOLLOWS_GLB)) or _same_file(a, b)
     if field == _IMAGE:
         a, b = a or {}, b or {}
@@ -312,13 +331,35 @@ def same(unit: Unit, a: Any, b: Any) -> bool:
 
 _SIDECAR = re.compile(r"^props/([^/]+)/sidecar\.json$")
 _VARIANT_FILE = re.compile(r"^(model|source)(-v\d+)?(?=[._])(.+)$")
+#: A text that is such a file name as a whole.
+_VARIANT_NAME = re.compile(r"^(model|source)(-v\d+)?(?=[._])[\w.-]*\.\w+$")
 _MESH = re.compile(r"^props/([^/]+)/(model(?:-v\d+)?)(?:_\d+)?\.glb$")
 _MODEL_URL = re.compile(r"^/assets/props/([^/?#]+)/model$")
 _NO_MODEL = "__none__"
 
 
-def _variant_id(entry: Mapping[str, Any]) -> Any:
-    return entry.get("uid") or entry.get("stem")
+def _identified(documents: Mapping[str, Any]) -> Dict[str, Any]:
+    """The documents with a uid on every prop variant, the way props reads a sidecar that has none."""
+    from app.core import props
+    out = dict(documents)
+    for path, sidecar in documents.items():
+        found = _SIDECAR.match(path)
+        if not found or not isinstance(sidecar, dict):
+            continue
+        prop, listed = found.group(1), sidecar.get("model_variants")
+        if not listed:
+            listed = props._variant_list({}, prop)
+        elif isinstance(listed, list):
+            listed = list(listed)
+            uids: Set[str] = set()
+            stems: Set[str] = set()
+            for index, entry in enumerate(listed):
+                stem = entry.get("stem") if isinstance(entry, dict) else None
+                if isinstance(stem, str) and stem and stem not in stems:
+                    stems.add(stem)
+                    listed[index] = {**entry, "uid": props.variant_uid(prop, stem, entry.get("uid"), uids)}
+        out[path] = {**sidecar, "model_variants": listed}
+    return out
 
 
 class _Shown:
@@ -337,14 +378,15 @@ class _Shown:
     def _read(self, prop: Any) -> List[str]:
         sidecar = self.documents.get(f"props/{prop}/sidecar.json")
         listed = sidecar.get("model_variants") if isinstance(sidecar, dict) else None
-        entries = [e for e in listed if isinstance(e, dict) and _variant_id(e)] if isinstance(listed, list) else []
+        entries = [e for e in listed if isinstance(e, dict) and e.get("uid")] if isinstance(listed, list) else []
         if any(e.get("seasons") for e in entries):
             return []
+        from app.core.props import variant_max
         chosen = self.documents.get(f"props/{prop}/selection.json")
         declined = {stem for stem, tiers in (chosen.items() if isinstance(chosen, dict) else ())
                     if isinstance(tiers, dict) and tiers.get("full") == _NO_MODEL}
-        return [_variant_id(e) for e in [e for e in entries if e.get("active", True)] or entries[:1]
-                if (prop, e.get("stem")) in self.meshes and e.get("stem") not in declined]
+        active = [e for e in entries if e.get("active", True)] or entries[:1]
+        return [e["uid"] for e in active[:variant_max()] if (prop, e.get("stem")) in self.meshes and e.get("stem") not in declined]
 
     def to_uid(self, prop: Any, variant: Any) -> Any:
         shown = self.of(prop)
@@ -362,34 +404,40 @@ def _entries(value: Any) -> List[Dict[str, Any]]:
     return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
 
 
-def _showing(kind: str, record: Dict[str, Any]) -> Iterator[Tuple[Any, Dict[str, Any]]]:
-    """``(prop id, entry)`` of everything in a record that shows a prop by the position of its variant."""
-    listed: List[Dict[str, Any]] = []
-    if kind == "place":
-        listed = _entries((record.get("map3d") or {}).get("facade_signs") if isinstance(record.get("map3d"), dict) else None)
-        for room in _entries(record.get("rooms")):
-            if isinstance(room.get("layout"), dict):
-                listed = listed + _entries(room["layout"].get("props"))
-    elif kind == "world_prop":
-        building = record.get("building")
-        listed = [record, *_entries(building.get("signs") if isinstance(building, dict) else None)]
-    elif kind == "terrain_area" and isinstance(record.get("meta"), dict):
-        stroke = record["meta"].get("stroke")
-        for entry in (*_entries(record["meta"].get("scatter")), *_entries(stroke.get("along") if isinstance(stroke, dict) else None)):
+def _showing(kind: str, field: str, value: Any) -> Iterator[Tuple[Any, Dict[str, Any]]]:
+    """``(prop id, entry)`` of everything INSIDE a unit's value that shows a prop by the position of its variant."""
+    if (kind, field) in (("world_prop", "building.signs"), ("place", "map3d.facade_signs" + _UNNAMED), ("room", "layout.props" + _UNNAMED)):
+        yield from ((entry.get("prop_id"), entry) for entry in _entries(value))
+    elif (kind, field) == ("place", "rooms" + _UNNAMED):
+        for room in _entries(value):
+            layout = room.get("layout")
+            yield from ((entry.get("prop_id"), entry) for entry in _entries(layout.get("props") if isinstance(layout, dict) else None))
+    elif kind == "terrain_area" and field in ("meta.scatter", "#shape"):
+        if field == "#shape":
+            stroke = value.get("meta.stroke")
+            value = stroke.get("along") if isinstance(stroke, dict) else None
+        for entry in _entries(value):
             found = _MODEL_URL.match(str(entry.get("model") or ""))
             if found:
                 yield found.group(1), entry
-    for entry in listed:
-        yield entry.get("prop_id"), entry
 
 
-def _translate(kind: str, record: Dict[str, Any], change: Callable[[Any, Any], Any]) -> None:
-    """Say every ``variant`` of a record the other way, in place; one that means nothing any more goes."""
-    for prop, entry in _showing(kind, record):
-        if entry.get("variant") is not None:
-            entry["variant"] = change(prop, entry["variant"])
-            if entry["variant"] is None and entry is not record:
-                del entry["variant"]
+def _translate(units: Units, change: Callable[[Unit, Any, Any], Any]) -> None:
+    """Say every pick of a variant the other way, in place: ``change(unit, prop id, variant)``; None means there is none any more."""
+    for unit, value in list(units.items()):
+        kind, ident, field = unit
+        if field == "variant" and kind in ("placement", "facade_sign", "world_prop"):
+            if value is not None:
+                units[unit] = change(unit, units.get((kind, ident, "prop_id")), value)
+                if units[unit] is None and kind != "world_prop":        # there it is a column
+                    del units[unit]
+        elif any(entry.get("variant") is not None for _, entry in _showing(kind, field, value)):
+            units[unit] = deepcopy(value)
+            for prop, entry in _showing(kind, field, units[unit]):
+                if entry.get("variant") is not None:
+                    entry["variant"] = change(unit, prop, entry["variant"])
+                    if entry["variant"] is None:
+                        del entry["variant"]
 
 
 # --- a record into units -----------------------------------------------------------------------------------------------
@@ -398,7 +446,7 @@ def _own_id(kind: str, key: str, entry: Any) -> str:
     """The id of a list entry, "" when it has none that can be used."""
     if not isinstance(entry, dict):
         return ""
-    value = _variant_id(entry) if kind == "prop_variant" else entry.get(key)
+    value = entry.get(key)
     if not isinstance(value, str) or not value.strip():
         return ""
     return value.strip().lower() if kind == "npc_slot" else value
@@ -421,9 +469,8 @@ def _split_object(units: Units, kind: str, parts: Tuple[str, ...], record: Dict[
                 unnamed.append(entry)
                 continue
             order.append(own)
-            # the spelling of a role, and a missing uid, are not in the id
-            _split_object(units, child, (*parts, own), {k: v for k, v in entry.items()
-                                                        if k != key or child in ("npc_slot", "prop_variant")})
+            # the spelling of a role is not in the id
+            _split_object(units, child, (*parts, own), {k: v for k, v in entry.items() if k != key or child == "npc_slot"})
         if len(order) > 1 and child != "room_item":
             units[(kind, ident, path + _ORDER)] = order
         if unnamed:
@@ -471,7 +518,7 @@ def _place_record(row: Row, rooms: List[Row]) -> Dict[str, Any]:
     return record
 
 
-def _split_rows(units: Units, tables: Mapping[str, List[Row]], shown: _Shown) -> None:
+def _split_rows(units: Units, tables: Mapping[str, List[Row]]) -> None:
     rooms: Dict[Any, List[Row]] = {}
     for row in tables.get("rooms") or []:
         rooms.setdefault(row.get("location_id"), []).append(row)
@@ -490,7 +537,6 @@ def _split_rows(units: Units, tables: Mapping[str, List[Row]], shown: _Shown) ->
             else:
                 record = _decoded(table, row)
             record = deepcopy(record)
-            _translate(record_of.kind, record, shown.to_uid)
             for key in record_of.keys:
                 record.pop(key, None)
             parts = tuple(str(row[key]) for key in record_of.keys)
@@ -509,6 +555,49 @@ def _entry(path: str, files: Mapping[str, Dict[str, Any]], documents: Mapping[st
     sidecar = documents.get(path)
     hull = sidecar.get("hull") if isinstance(sidecar, dict) else None
     return {**files[path], "content": sidecar} if isinstance(hull, dict) and "fingerprint" in hull else dict(files[path])
+
+
+def _variant_entry(path: str, prop: str, files: Mapping[str, Dict[str, Any]], documents: Mapping[str, Any],
+                   stems: Mapping[Tuple[str, str], str]) -> Dict[str, Any]:
+    """What a unit says of a file of a prop variant: where it lies, and for a sidecar that names files of variants
+    (``source_file``, ``copied_from``) its content, whose stems these are, and when the source of a copy was made, as long as the
+    signature the copy remembers is that source's."""
+    out = {**files[path], "path": path}
+    sidecar = documents.get(path)
+    if not isinstance(sidecar, dict):
+        return out
+    named: Dict[str, str] = {}
+
+    def note(name: str, stem: str) -> str:
+        if (prop, stem) in stems:
+            named[stem] = stems[prop, stem]
+        return name
+
+    _with_names(sidecar, note)
+    if named:
+        out.update(content=sidecar, variants=named)
+        copied = sidecar.get("copied_from")
+        if isinstance(copied, dict) and isinstance(copied.get("file"), str):
+            source = documents.get(f"props/{prop}/{copied['file'].rsplit('.', 1)[0]}.json")
+            created = str(source.get("created_at", "")) if isinstance(source, dict) else ""
+            if copied.get("signature") == _signature(copied["file"], created):
+                out["source_created"] = created
+    return out
+
+
+def _signature(name: str, created: str) -> str:
+    """model_store.ModelGallery.signature of the full tier."""
+    return hashlib.md5(f"full:{name}:{created}".encode()).hexdigest()[:12]
+
+
+def _with_names(value: Any, change: Callable[[str, str], str]) -> Any:
+    """A copy of a document with ``change(file name, stem)`` in the place of every name of a variant's file."""
+    if isinstance(value, dict):
+        return {key: _with_names(inner, change) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [_with_names(inner, change) for inner in value]
+    found = _VARIANT_NAME.match(value) if isinstance(value, str) else None
+    return change(value, "model" + (found.group(2) or "")) if found else value
 
 
 def is_shared_document(path: str) -> bool:
@@ -545,7 +634,8 @@ def _split_files(units: Units, documents: Mapping[str, Any], files: Mapping[str,
     stems = {(parts[0], stem): parts[1] for (kind, ident, field), stem in units.items()
              if kind == "prop_variant" and field == "stem" and (parts := parts_of(kind, ident))}
     for path in files:
-        if path in documents and is_shared_document(path):
+        shared = is_shared_document(path)
+        if shared and isinstance(documents.get(path), dict):
             continue
         folder, _, rest = path.partition("/")
         owner, _, name = rest.partition("/")
@@ -554,6 +644,8 @@ def _split_files(units: Units, documents: Mapping[str, Any], files: Mapping[str,
             _add_file(units, "ui_file", rest.split(".")[0], path, entry)
         elif not name:
             _add_file(units, "file", path, path, entry)
+        elif shared:        # unread, or not the object it should be: a file like any other
+            units[("prop" if folder == "props" else "place", owner, _LOOSE_FILE + _key(path))] = entry
         elif folder == "world_gallery":
             ident = object_id(owner, name)
             units[("gallery_image", ident, _PRESENT)] = True
@@ -566,7 +658,8 @@ def _split_files(units: Units, documents: Mapping[str, Any], files: Mapping[str,
             found = _VARIANT_FILE.match(name) if "/" not in name else None
             uid = stems.get((owner, "model" + (found.group(2) or ""))) if found else None
             if uid:
-                _add_file(units, "prop_variant", object_id(owner, uid), found.group(1) + found.group(3), entry)
+                _add_file(units, "prop_variant", object_id(owner, uid), found.group(1) + found.group(3),
+                          _variant_entry(path, owner, files, documents, stems))
             else:
                 units[("prop", owner, _LOOSE_FILE + _key(path))] = entry
         elif folder == "locations":
@@ -579,8 +672,16 @@ def _split_files(units: Units, documents: Mapping[str, Any], files: Mapping[str,
         else:
             _add_file(units, "file", path, path, entry)
     for path, document in documents.items():
-        if is_shared_document(path) and isinstance(document, dict):
-            _split_shared(units, path, document, stems)
+        if not is_shared_document(path) or _SIDECAR.match(path) or not isinstance(document, dict):
+            continue
+        said: Units = {}
+        _split_shared(said, path, document, stems)
+        for unit, value in said.items():
+            merge = unit in units and isinstance(value, dict)
+            units[unit] = {**units[unit], **{k: v for k, v in value.items() if k != "files"}} if merge else value
+        if path in files and all(kind == "gallery_image" and (kind, ident, _PRESENT) not in units for kind, ident, _ in said):
+            folder, owner = path.split("/")[:2]
+            units[("prop" if folder == "props" else "place", owner, _LOOSE_FILE + _key(path))] = {**files[path], "empty": document}
 
 
 def _split_shared(units: Units, path: str, document: Dict[str, Any], stems: Mapping[Tuple[str, str], str]) -> None:
@@ -625,12 +726,15 @@ def _renamed(name: Any, stem: str, other: str) -> Any:
 def _split_all(state: Joined) -> Units:
     """Everything a state says, with what is no unit."""
     units: Units = {}
-    _split_rows(units, state.rows, _Shown(state.documents, state.files))
-    for path, sidecar in state.documents.items():
+    documents = _identified(state.documents)
+    shown = _Shown(documents, state.files)
+    _split_rows(units, state.rows)
+    _translate(units, lambda unit, prop, variant: shown.to_uid(prop, variant))
+    for path, sidecar in documents.items():
         found = _SIDECAR.match(path)
         if found and isinstance(sidecar, dict):
             _split_object(units, "prop", (found.group(1),), deepcopy(sidecar))
-    _split_files(units, state.documents, state.files)
+    _split_files(units, documents, state.files)
     for kind, document in (("config", state.config), ("world_setup", state.world_setup)):
         for path, value in _leaves(document or {}, ""):
             units[(kind, "", path)] = deepcopy(value)
@@ -652,8 +756,13 @@ def _built(units: Units) -> Units:
     made |= {(kind, ident) for kind, ident, field in units if field == _IMAGE and (kind, ident, _PRESENT) not in units}
     out: Units = {}
     for (kind, ident, field), value in units.items():
-        if field in NOT_UNITS.get(kind, ()) or _within(made, kind, ident):
+        measured = field != "map3d.plan_width_m" or (units.get((kind, ident, "#plan")) or {}).get("map3d.boundary")
+        if field in NOT_UNITS.get(kind, ()) and measured or _within(made, kind, ident):
             continue
+        if field.endswith(_UNNAMED):
+            value = _built_entries(ID_LISTS[kind][field.removesuffix(_UNNAMED)][0], value)
+            if not value:
+                continue
         if kind == "room_item" and ident in left and field in ("quantity", "anchors"):
             value = left[ident] if field == "quantity" else value[:left[ident]] if isinstance(value, list) else value
         if field.endswith(_ORDER):
@@ -663,6 +772,37 @@ def _built(units: Units) -> Units:
                 continue
         out[(kind, ident, field)] = value
     return out
+
+
+def _built_entries(kind: str, entries: List[Any]) -> List[Any]:
+    """Entries without a usable id, without what play made and marked."""
+    out = []
+    for entry in deepcopy(entries):
+        if not isinstance(entry, dict):
+            out.append(entry)
+            continue
+        if entry.get(ORIGIN_KEY) == PLAY_ORIGIN and ORIGIN_KEY in NOT_UNITS.get(kind, ()):
+            continue
+        count = int(entry.get(UNITS_KEY) or 0) if kind == "room_item" else 0
+        for field in NOT_UNITS.get(kind, ()):
+            entry.pop(field, None)
+        if count > 0:
+            entry["quantity"] = _quantity(entry) - count
+            if entry["quantity"] <= 0:
+                continue
+            if isinstance(entry.get("anchors"), list):
+                entry["anchors"] = entry["anchors"][:entry["quantity"]]
+        if kind == "room":
+            layout = entry.get("layout")
+            for holder, key, child in ((layout, "props", "placement"), (entry, "items", "room_item")):
+                if isinstance(holder, dict) and isinstance(holder.get(key), list):
+                    holder[key] = _built_entries(child, holder[key])
+        out.append(entry)
+    return out
+
+
+def _quantity(entry: Mapping[str, Any]) -> int:
+    return int(entry.get("quantity", 1) or 1)
 
 
 def _within(objects: Set[Object], kind: str, ident: str) -> bool:
@@ -678,8 +818,9 @@ def _within(objects: Set[Object], kind: str, ident: str) -> bool:
 def split(tables: Mapping[str, List[Row]], config: Mapping[str, Any], world_setup: Mapping[str, Any], walk_bounds: Optional[str],
           settings: Mapping[str, str], documents: Mapping[str, Any], files: Mapping[str, Dict[str, Any]]) -> Units:
     """The units of a build state. ``documents`` are the parsed JSON files among ``files``: the prop sidecars and the files
-    :func:`is_shared_document` names (one that is missing is compared as a file), and the sidecars of place models, without
-    which a new hull fingerprint alone is a difference."""
+    :func:`is_shared_document` names (one that is missing, or is no object, is compared as a file); the sidecars of place models,
+    without which a new hull fingerprint alone is a difference; and those of prop models, without which a file that gets another
+    name keeps its old one in them."""
     return _built(_split_all(Joined(dict(tables), dict(config), dict(world_setup), walk_bounds, dict(settings),
                                     dict(documents), dict(files))))
 
@@ -725,7 +866,7 @@ class _Merge:
 
     def _entry(self, child: str, key: str, ident: str) -> Dict[str, Any]:
         record = self.record(child, ident)
-        return record if child in ("npc_slot", "prop_variant") else {key: parts_of(child, ident)[-1], **record}
+        return record if child == "npc_slot" else {key: parts_of(child, ident)[-1], **record}
 
     def _in_order(self, kind: str, ident: str, path: str, child: str) -> List[str]:
         """The entries of a list: in the order the units say; one they do not mention behind its neighbour in the stored
@@ -757,26 +898,115 @@ def _carried(units: Units, before: Units, known: Units) -> Units:
             and (unit[:2] in objects or unit[:2] not in had) and stands(*unit[:2])}
 
 
+def _keep_stored(merged: Units, units: Units, before: Units, known: Units) -> None:
+    """Put back, in place, what the units leave out of the stored values because it is play's. A value that did not change stays
+    as it is stored; one that did keeps the doors into rooms play made, what stands on props play placed, and the background
+    pictures of those rooms, as long as these are still there."""
+    def plays(kind: str, *parts: str) -> bool:
+        unit = (kind, object_id(*parts), _PRESENT)
+        return unit in merged and unit not in known
+
+    for unit, value in units.items():
+        kind, ident, field = unit
+        if unit not in before or unit not in known or field.endswith(_ORDER):       # an order is completed in the list
+            continue
+        stored = before[unit]
+        if same(unit, value, known[unit]):
+            merged[unit] = stored
+        elif (kind, field) == ("room", "#plan"):
+            openings = deepcopy(value.get("layout.openings") or [])
+            mine = stored.get("layout.openings")
+            for opening in mine if isinstance(mine, list) else ():
+                if not isinstance(opening, dict) or not plays("room", parts_of(kind, ident)[0], str(opening.get("to") or "")):
+                    continue
+                if opening.get("type") != "window":
+                    openings.append(deepcopy(opening))
+                    continue
+                closed = {k: v for k, v in opening.items() if k != "to"}
+                if closed in openings:
+                    openings[openings.index(closed)] = deepcopy(opening)
+            if openings:
+                merged[unit] = {**value, "layout.openings": openings}
+        elif (kind, field) == ("placement", "#position"):
+            if not value.get("on") and stored.get("on") and plays(kind, *parts_of(kind, ident)[:2], str(stored["on"])):
+                merged[unit] = {**value, "on": stored["on"]}
+        elif (kind, field) == ("place", "background_images") and isinstance(value, list) and isinstance(stored, list):
+            merged[unit] = [*value, *(i for i in stored if i not in value and plays("gallery_image", ident, str(i)))]
+
+
+def _keep_pieces(merged: Units, units: Units, before: Units, known: Units) -> None:
+    """The pieces of an item play laid into a room stay, whatever happens to the built ones in the same entry. The built
+    pieces and their anchors come first (:func:`_built`)."""
+    def field(source: Units, ident: str, name: str) -> Any:
+        return source.get(("room_item", ident, name))
+
+    for kind, ident, name in before:
+        if kind != "room_item" or name != _PRESENT:
+            continue
+        here = {f: v for (k, i, f), v in before.items() if (k, i) == (kind, ident)} if (kind, ident, _PRESENT) not in units else {}
+        built = _quantity({"quantity": field(known, ident, "quantity")}) if (kind, ident, _PRESENT) in known else 0
+        count = _quantity({"quantity": field(before, ident, "quantity")}) - built
+        anchors = field(before, ident, "anchors")
+        anchors = anchors[built:] if isinstance(anchors, list) else []
+        if count <= 0:
+            continue
+        if here:
+            place, room, item = parts_of(kind, ident)
+            gone = ("item", item, _PRESENT) in known and ("item", item, _PRESENT) not in units
+            if not built or gone or any(unit not in merged for unit in (("place", place, _PRESENT), ("room", object_id(place, room), _PRESENT))):
+                continue        # carried as a whole, or there is nothing left it could lie in
+            merged.update({(kind, ident, f): v for f, v in here.items()})
+            total = count
+        elif built:
+            continue            # the stored entry stands (_keep_stored)
+        else:
+            total = _quantity({"quantity": field(units, ident, "quantity")})
+            incoming = field(units, ident, "anchors")
+            incoming = incoming if isinstance(incoming, list) else []
+            # an anchor belongs to the piece at its position: with one missing before them play's would move up
+            anchors = [*incoming[:total], *anchors] if len(incoming) >= total else incoming
+            total += count
+        merged[(kind, ident, "quantity")] = total
+        merged[(kind, ident, "anchors")] = anchors
+        merged[(kind, ident, UNITS_KEY)] = count
+
+
 def _variant_stems(merge: _Merge, prop: str) -> Dict[str, str]:
-    """uid -> the file stem of a prop's variants. A stored variant keeps its own; two worlds may have given the same stem to
-    different variants, then the one that comes in gets the next free one."""
+    """Object id -> the file stem of a prop's variants. A stored variant keeps its own; two worlds may have given the same stem to
+    different variants, or left files of it behind, then the one that comes in gets the next free one."""
     variants = merge.inside.get(("prop_variant", prop), [])
+    wanted = {ident: str(merge.fields[("prop_variant", ident)].get("stem") or "model") for ident in variants}
+    left: Set[str] = set()
+    for field in merge.fields[("prop", prop)]:
+        if field.startswith(_LOOSE_FILE):
+            found = _VARIANT_FILE.match(_names(field[len(_LOOSE_FILE):])[0].removeprefix(f"props/{prop}/"))
+            left |= {"model" + (found.group(2) or "")} if found else set()
+        elif field.startswith(_LOOSE_CHOICE):
+            left.add(_names(field[len(_LOOSE_CHOICE):])[0])
     out: Dict[str, str] = {}
     for ident in sorted(variants, key=lambda i: ("prop_variant", i, "stem") not in merge.before):
-        stem = merge.before.get(("prop_variant", ident, "stem")) or merge.fields[("prop_variant", ident)].get("stem") or "model"
-        if stem in out.values():
-            stem = next(s for s in ("model", *(f"model-v{n}" for n in range(2, len(variants) + 2))) if s not in out.values())
+        stem = wanted[ident]
+        if stem in out.values() or stem in left and ("prop_variant", ident, "stem") not in merge.before:
+            taken = {*out.values(), *wanted.values(), *left}
+            stem = next(s for s in ("model", *(f"model-v{n}" for n in range(2, len(taken) + 3))) if s not in taken)
         out[ident] = stem
     return out
 
 
-def _join_media(merge: _Merge, stored: Joined) -> Tuple[Dict[str, Any], Dict[str, Dict[str, Any]]]:
-    documents: Dict[str, Any] = {path: {} for path in stored.documents if is_shared_document(path)
-                                 and not _SIDECAR.match(path) and _owner_stands(merge, path)}
+class _Media(NamedTuple):
+    documents: Dict[str, Any]
+    files: Dict[str, Dict[str, Any]]
+    renames: Dict[str, str]
+
+
+def _join_media(merge: _Merge, stored: Joined) -> _Media:
+    documents: Dict[str, Any] = {path: {} for path, document in stored.documents.items() if is_shared_document(path)
+                                 and isinstance(document, dict) and not _SIDECAR.match(path) and _owner_stands(merge, path)}
     files: Dict[str, Dict[str, Any]] = {}
+    renames: Dict[str, str] = {}
 
     def add(path: str, entry: Dict[str, Any]) -> None:
-        files[path] = {k: v for k, v in entry.items() if k != "content"}
+        files[path] = {k: v for k, v in entry.items() if k not in _BESIDE_THE_FILE}
 
     def shared(path: str) -> Dict[str, Any]:
         return documents.setdefault(path, {})
@@ -793,7 +1023,15 @@ def _join_media(merge: _Merge, stored: Joined) -> Tuple[Dict[str, Any], Dict[str
         for ident, stem in stems.items():
             media = merge.fields[("prop_variant", ident)].get(_FILES) or {}
             for name, entry in (media.get("files") or {}).items():
-                add(f"props/{prop}/{_renamed(name, 'model', stem)}", entry)
+                path = f"props/{prop}/{_renamed(name, 'model', stem)}"
+                if entry.get("path", path) != path:
+                    renames[entry["path"]] = path
+                other = {old: stems[one] for old, uid in (entry.get("variants") or {}).items()
+                         if (one := object_id(prop, uid)) in stems and stems[one] != old}
+                if other:
+                    documents[path] = _with_new_names(entry, other)
+                else:
+                    add(path, entry)
             if media.get("selected") is not None:
                 chosen = media["selected"]
                 shared(f"props/{prop}/{_SELECTION}")[stem] = {
@@ -818,13 +1056,25 @@ def _join_media(merge: _Merge, stored: Joined) -> Tuple[Dict[str, Any], Dict[str
                 shared(f"world_gallery/{place}/{_GALLERY_META}").setdefault(section, {})[image] = deepcopy(value)
         for field, value in fields.items():
             if field.startswith(_LOOSE_FILE):
-                add(_names(field[len(_LOOSE_FILE):])[0], value)
+                path = _names(field[len(_LOOSE_FILE):])[0]
+                if "empty" not in value:
+                    add(path, value)
+                elif not documents.get(path):
+                    documents[path] = deepcopy(value["empty"])
             elif field.startswith(_LOOSE_CHOICE):
                 base = f"props/{ident}" if kind == "prop" else f"locations/{ident}/model3d"
                 shared(f"{base}/{_SELECTION}")[_names(field[len(_LOOSE_CHOICE):])[0]] = deepcopy(value)
             elif field.startswith(_LOOSE_SECTION):
                 shared(f"world_gallery/{ident}/{_GALLERY_META}")[_names(field[len(_LOOSE_SECTION):])[0]] = deepcopy(value)
-    return documents, files
+    return _Media(documents, {path: entry for path, entry in files.items() if path not in documents}, renames)
+
+
+def _with_new_names(entry: Dict[str, Any], stems: Mapping[str, str]) -> Dict[str, Any]:
+    """The sidecar of a model with the files of these stems under their new ones. A copy that was up to date stays so."""
+    content = _with_names(entry["content"], lambda name, stem: _renamed(name, stem, stems[stem]) if stem in stems else name)
+    if "source_created" in entry:
+        content["copied_from"]["signature"] = _signature(content["copied_from"]["file"], entry["source_created"])
+    return content
 
 
 def _owner_stands(merge: _Merge, path: str) -> bool:
@@ -832,7 +1082,7 @@ def _owner_stands(merge: _Merge, path: str) -> bool:
     return merge.exists("prop" if folder == "props" else "place", owner)
 
 
-def _join_rows(merge: _Merge, before: _Shown, shown: _Shown, stored: Joined) -> Dict[str, List[Row]]:
+def _join_rows(merge: _Merge, stored: Joined) -> Dict[str, List[Row]]:
     from app.core.world_geometry import polygon_plan_width_m
     from app.models.rules import rule_columns
     from app.models.world import location_columns, room_columns
@@ -842,18 +1092,18 @@ def _join_rows(merge: _Merge, before: _Shown, shown: _Shown, stored: Joined) -> 
         for ident in merge.inside.get((kind, None), []):
             keys = dict(zip(record_of.keys, parts_of(kind, ident)))
             record = merge.record(kind, ident)
-            _translate(kind, record, shown.to_position)
             if kind == "place":
                 fields = merge.fields[(kind, ident)]
                 stamps = {name: fields["#" + name] for name in _STAMPS if "#" + name in fields}
                 record = {**keys, **record, "rooms": record.get("rooms") or []}
-                width = polygon_plan_width_m(_get(record, "map3d.boundary")) if _get(record, "map3d.boundary") is not _MISSING else 0
-                _take(record, "map3d.plan_width_m")
+                boundary = _get(record, "map3d.boundary")
+                width = polygon_plan_width_m(boundary) if isinstance(boundary, list) and boundary else 0
                 if width > 0:
                     _set(record, "map3d.plan_width_m", width)
                 rows.setdefault(table, []).append({**keys, **location_columns(record), **stamps})
                 rows.setdefault("rooms", []).extend(
-                    {"id": room["id"], "location_id": ident, **room_columns(room)} for room in record["rooms"] if room.get("id"))
+                    {"id": room["id"], "location_id": ident, **room_columns(room)}
+                    for room in record["rooms"] if isinstance(room, dict) and room.get("id"))
             elif kind == "rule":
                 rows.setdefault(table, []).append({**keys, **rule_columns({**keys, **record})})
             else:
@@ -872,16 +1122,32 @@ def join(units: Units, stored: Optional[Joined] = None, known: Optional[Units] =
     anchors of an item in a room, and whole objects play made. ``known`` are the units the stored state had for a comparison;
     what is neither in there nor in ``units`` is play's and stays. Without it the marks alone tell that apart.
 
+    A value that is the :func:`same` in ``units`` and ``known`` stays as it is stored, down to a door into a room play made.
+
     A row has every column but the stamps and marks of a new record. A stored object that is not in the result was dropped.
-    ``plan_width_m`` of a place is measured again."""
+    ``plan_width_m`` of a place with a boundary is measured again. A variant whose file stem is taken here gets another one:
+    ``renames`` has its files, and ``documents`` the sidecars that had to follow. ``lost_picks``: see :class:`Joined`."""
     stored = stored or Joined()
     before = _split_all(stored)
-    merged = {**units, **_carried(units, before, _built(before) if known is None else known)}
-    for unit, value in before.items():
-        if unit[0] == "room_item" and unit[2] in ("quantity", "anchors") and unit in merged:
-            merged[unit] = value
+    if known is None:
+        known = _built(before)
+    merged = {**units, **_carried(units, before, known)}
+    _keep_stored(merged, units, before, known)
+    _keep_pieces(merged, units, before, known)
+    documents, files, renames = _join_media(_Merge(merged, before), stored)
+    shown, earlier = _Shown(documents, files), _Shown(_identified(stored.documents), stored.files)
+    lost: List[Tuple[Unit, str]] = []
+
+    def position_of(unit: Unit, prop: Any, variant: Any) -> Any:
+        position = shown.to_position(prop, variant)
+        if position is None and unit in before:
+            position = earlier.to_position(prop, variant)
+        if position is None or shown.to_uid(prop, position) != variant:
+            lost.append((unit, str(variant)))
+        return position
+
+    _translate(merged, position_of)
     merge = _Merge(merged, before)
-    documents, files = _join_media(merge, stored)
     config: Dict[str, Any] = {}
     world_setup: Dict[str, Any] = {}
     settings: Dict[str, str] = {}
@@ -891,90 +1157,5 @@ def join(units: Units, stored: Optional[Joined] = None, known: Optional[Units] =
                 _set(config if kind == "config" else world_setup, field, fields[field])
         elif kind == "settings":
             settings[ident] = fields["value"]
-    rows = _join_rows(merge, _Shown(stored.documents, stored.files), _Shown(documents, files), stored)
-    return Joined(rows, config, world_setup, settings.pop("walk.bounds", None), settings, documents, files)
-
-
-# --- references --------------------------------------------------------------------------------------------------------
-
-#: Name of a field -> the kind of object its text (or each text in its list) is the id of.
-REFERENCE_FIELDS: Dict[str, str] = {
-    "prop_id": "prop", "default_door_prop_id": "prop", "screen": "prop",
-    "location_id": "place", "location": "place", "go_to": "place",
-    "room_id": "room", "room_ids": "room", "rooms": "room", "room": "room", "to": "room", "entry_room": "room",
-    "item_id": "item", "knowledge_item_id": "item", "item": "item",
-    "viaduct_id": "scenery", "terrain": "terrain_type", "bed_kind": "terrain_type", "style": "building_style",
-}
-#: Fields that hold condition expressions.
-_CONDITIONS = ("condition", "actor_condition", "expression", "visible_when", "accessible_when")
-
-
-def _said(name: str, value: Any, around: Mapping[str, Any]) -> Iterator[Tuple[str, str, Mapping[str, Any]]]:
-    """Every text in a value as (name of its field, text, the object it stands in)."""
-    if isinstance(value, str):
-        yield name, value, around
-    elif isinstance(value, dict):
-        for key, inner in value.items():
-            yield from _said(str(key).rsplit(".", 1)[-1], inner, value)
-    elif isinstance(value, list):
-        for inner in value:
-            yield from _said(name, inner, around)
-
-
-def references(units: Units) -> Dict[Object, Set[Object]]:
-    """Object -> the objects that point to it, as far as both are in these units. What merely lies in an object
-    (:func:`parent_of`) does not point to it. A name in a plain text is not looked for."""
-    objects = {(kind, ident) for kind, ident, field in units if field == _PRESENT}
-    rooms: Dict[str, List[str]] = {}
-    items: Dict[str, List[str]] = {}
-    for kind, ident in objects:
-        if kind == "room":
-            rooms.setdefault(parts_of(kind, ident)[1], []).append(ident)
-        elif kind == "item":
-            for name in (ident, str(units.get(("item", ident, "name")) or "")):
-                items.setdefault(name.strip().casefold(), []).append(ident)
-    out: Dict[Object, Set[Object]] = {}
-
-    def point(source: Object, kind: str, ident: str) -> None:
-        if (kind, ident) in objects and (kind, ident) != source:
-            out.setdefault((kind, ident), set()).add(source)
-
-    for (kind, ident, field), value in units.items():
-        source, parts = (kind, ident), parts_of(kind, ident)
-        if (kind, ident) not in objects or field == _PRESENT or field.endswith(_ORDER) or kind in ("config", "world_setup", "settings"):
-            continue
-        place = parts[0] if kind == "place" or _PARENTS.get(kind) in ("place", "room") else ""
-        if kind == "room_item":
-            point(source, "item", parts[2])
-        if field == _FILES or field.startswith(_LOOSE_FILE):
-            continue
-        for name, text, around in _said(_names(field)[-1], value, {field: value}):
-            wanted = REFERENCE_FIELDS.get(name)
-            if wanted == "room":
-                where = str(around.get("location_id") or around.get("location") or place)
-                for target in [object_id(where, text)] if where else rooms.get(text, []) if not text.startswith("__") else []:
-                    point(source, "room", target)
-            elif wanted:
-                point(source, wanted, text)
-            if name == "kind" and kind == "terrain_area" and field == "kind":
-                point(source, "terrain_type", text)
-            elif name == "on" and kind in ("placement", "room_item"):
-                point(source, "placement", object_id(*parts[:2], text))
-            elif name == "background_images" and place:
-                point(source, "gallery_image", object_id(place, text))
-            elif name == "file" and around.get("location_id"):
-                point(source, "gallery_image", object_id(str(around["location_id"]), text))
-            elif name == "model" and (found := _MODEL_URL.match(text)):
-                point(source, "prop", found.group(1))
-                point(source, "prop_variant", object_id(found.group(1), str(around.get("variant"))))
-            elif name == "variant":
-                prop = around.get("prop_id") or units.get((kind, ident, "prop_id"))
-                if prop:
-                    point(source, "prop_variant", object_id(str(prop), text))
-            elif name in _CONDITIONS:
-                from app.core.activity_engine import condition_references
-                for family, token in condition_references(text):
-                    if family in ("item", "room_item"):
-                        for target in items.get(token.casefold(), []):
-                            point(source, "item", target)
-    return out
+    rows = _join_rows(merge, stored)
+    return Joined(rows, config, world_setup, settings.pop("walk.bounds", None), settings, documents, files, renames, tuple(lost))

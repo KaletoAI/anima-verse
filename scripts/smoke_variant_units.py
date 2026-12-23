@@ -31,8 +31,24 @@ g) Two worlds gave the stem model-v2 to different variants: both stay, the one t
    and its chosen model, the stored one keeps its files; taken apart again the units are the same as before.
 h) Dropped objects are gone after join, what play put beside them stays; a dropped place takes everything in it along.
 i) Every build table of world_partition is known, with the columns the schema has.
+j) What play put into a built room. The hall has a door and a window to the cellar and a table p1, both of play; a built vase stands
+   on p1; a slot and a background picture belong to the cellar. The built state (build_state._drop_play) knows none of that.
+   Joined unchanged, everything is as stored. With the hall 5 m wide and the vase at (2, 2) the door, the window's view and the "on"
+   are still there; without the cellar and p1 in the world they are not. Of the item "key" 2 pieces are built and 1 is play's, "note"
+   is play's alone (1 piece): a base that brings 2 notes makes 3, its anchors first; one that drops the key leaves play's 1 piece.
+k) No path is lost: a shared JSON file that is a list, a null, not read or says nothing is there after split and join, for every
+   file of a world, with and without a stored state.
+l) As g, and the incoming variant's mesh is a copy of the first variant's and remembers its file and signature; its low mesh names
+   its full one. After the renaming the sidecars name model-v3, a copy that was up to date still is one, and the units are the same.
+m) A pick whose variant is off, has no mesh or is gone: the stored number stays (B was 1), a new placement gets none, and each is
+   reported. So is a number out of range that means a variant now.
+n) A sidecar without uids: two readers, split and the file written later name its variants the same. A new variant gets another
+   uid than a deleted one with its stem had. A stored uid stays.
+o) Entries without an id lose their marks; a room entry that is a text; plan_width_m without a boundary; an empty key; leftover
+   files (source-v2.png) block a stem; with at most 4 active variants the fifth has no position.
 """
 import copy
+import hashlib
 import json
 import shutil
 import sys
@@ -203,8 +219,10 @@ def main():
 
 def run(tmp):
     tables, documents, files, rest = world(tmp)
+    from app.core import props, world_partition
+    from app.core import variant_references as vr
     from app.core import variant_units as vu
-    from app.core import world_partition
+    derived = props.variant_uid("table", "model", None, set())
 
     def split(tables=None, documents=None, files=None, **more):
         return vu.split(tables or {}, more.get("config", {}), more.get("world_setup", {}), more.get("walk_bounds"),
@@ -216,8 +234,10 @@ def run(tmp):
     def compare(label, got, stamps=()):
         for table in sorted(tables):
             check(f"{label}: table {table}", parsed(got.rows.get(table, []), stamps), parsed(tables[table], stamps))
-        shared = {p: d for p, d in documents.items() if vu.is_shared_document(p)}
+        shared = {p: d for p, d in copy.deepcopy(documents).items() if vu.is_shared_document(p)}
+        shared["props/table/sidecar.json"]["model_variants"][0]["uid"] = derived        # it had none
         check(f"{label}: JSON files", bare(got.documents), bare(shared))
+        check(f"{label}: nothing renamed, no pick lost", (got.renames, got.lost_picks), ({}, ()))
         check(f"{label}: files", got.files, {p: e for p, e in files.items() if p not in shared})
         check(f"{label}: config, setup, keys", {"config": got.config, "world_setup": got.world_setup, "walk_bounds": got.walk_bounds,
                                                  "settings": got.settings}, rest)
@@ -267,7 +287,7 @@ def run(tmp):
         ("room_light", "P/hall/g1", ""): True, ("room_light", "P/hall/g1", "at"): [2, 2],
         ("room_light", "P/hall/g1", "height_m"): 2.5, ("room_light", "P/hall/g1", "color"): "#ffffff"})
     check("count", len(here), 21)
-    check("who points to whom", vu.references(small), {
+    check("who points to whom", vr.references(small), {
         ("room", "P/shed"): {("room", "P/hall")}, ("placement", "P/hall/t1"): {("placement", "P/hall/l1")},
         ("prop", "table"): {("placement", "P/hall/t1")}, ("prop", "lamp"): {("placement", "P/hall/l1")},
         ("prop_variant", f"lamp/{B}"): {("placement", "P/hall/l1")}})
@@ -275,7 +295,7 @@ def run(tmp):
         ("placement", "P/hall/l1"), ("room", "P/hall"), ("place", "P"), ("prop_variant", f"lamp/{B}"), ("place_model", "P/building"),
         ("place_model", "P/hall"), ("gallery_image", "P/1.png"), ("template_override", "chat/a.md"))],
         [("room", "P/hall"), ("place", "P"), None, ("prop", "lamp"), ("place", "P"), ("room", "P/hall"), ("place", "P"), None])
-    refs = vu.references(units)
+    refs = vr.references(units)
     check("references of the large world", {o: refs.get(o) for o in (
         ("item", "key"), ("place", "L1"), ("scenery", "via_1"), ("gallery_image", "L1/1.png"), ("terrain_type", "grass"),
         ("building_style", "brickhouse"), ("room", "L1/shed"))}, {
@@ -406,12 +426,185 @@ def run(tmp):
     empty = vu.join({u: v for u, v in built.items() if u[0] in ("prop", "prop_variant")}, played)
     check("a place takes along what play put into it", (empty.rows["locations"], empty.rows.get("rooms", [])), ([], []))
 
+    repairs(vu, split, state)
+
     print("i) the tables")
     check("every build table is known", sorted(t for t, side in world_partition.TABLES.items() if side == "build"), sorted([*vu.RECORDS, "rooms"]))
     from app.core.db import get_connection
     for table, record in vu.RECORDS.items():
         columns = {r[1]: r[5] for r in get_connection().execute(f"PRAGMA table_info({table})").fetchall()}
         check(f"key and JSON columns of {table}", ({c for c, pk in columns.items() if pk}, set(record.documents) <= set(columns)), (set(record.keys), True))
+
+
+def repairs(vu, split, state):
+    """Sections j to o."""
+    from app.core import build_state, play_origin, props
+
+    def placed(joined, room=0):
+        return json.loads(joined.rows["locations"][0]["meta"])["rooms"][room]
+
+    print("j) what play put into a built room")
+    door = {"edge": 1, "at": 0.5, "width_m": 1.0, "type": "door", "to": "cellar"}
+    window = {"edge": 2, "at": 0.5, "width_m": 1.0, "type": "window", "to": "cellar"}
+    place = {"id": "P", "name": "Place", "entry_room": "cellar", "background_images": ["a.png", "c.png"], "npc_slots": [{"role": "cook", "room": "cellar"}],
+             "rooms": [{"id": "hall", "name": "Hall", "layout": {
+                 "x": 0, "y": 0, "w": 4, "d": 3, "openings": [door, window], "props": [
+                     {"id": "p1", "prop_id": "table", "at": [1, 1], "origin": "play"}, {"id": "v1", "prop_id": "vase", "at": [0, 0], "on": "p1"}]},
+                 "items": [{"item_id": "key", "quantity": 3, "play_quantity": 1, "anchors": [{"at": [1, 0]}, {"at": [2, 0], "on": "p1"}, {"at": [3, 0]}]},
+                           {"item_id": "note", "quantity": 1, "play_quantity": 1, "found_by": ["demo"], "anchors": [{"at": [9, 9]}]}]},
+                       {"id": "cellar", "name": "Cellar", "origin": "play", "layout": {"x": 9, "y": 9, "w": 2, "d": 2}}]}
+    items = [{"id": "key", "name": "Key"}, {"id": "note", "name": "Note"}]
+    shots = {f"world_gallery/P/{n}.png": file(n) for n in "ac"}
+    gallery = {"world_gallery/P/gallery_meta.json": {"rooms": {"c.png": "cellar"}}}
+    rows = {"locations": [row_of(place)], "rooms": [], "items": items, "rules": [], "world_props": []}
+    stored = state(rows, gallery, shots)
+    made = play_origin.PlayMade(frozenset(), frozenset(), frozenset(), frozenset({("P", "p1")}),
+                                {("P", "hall", "key"): 1, ("P", "hall", "note"): 1}, frozenset({("P", "cellar")}))
+    built_rows = copy.deepcopy(rows)
+    build_state._drop_play(built_rows, made, {"P": build_state.RoomsMade(frozenset({"cellar"}), frozenset({"c.png"}))})
+    known = split(built_rows, {}, {"world_gallery/P/a.png": file("a")})
+    same_again = vu.join(known, stored, known)
+    check("unchanged: everything as stored", bare(json.loads(same_again.rows["locations"][0]["meta"])), bare(place))
+    check("... and the picture of the cellar", (same_again.files, bare(same_again.documents)), (shots, gallery))
+    moved = {**known, ("placement", "P/hall/v1", "#position"): {"at": [2, 2]}, ("place", "P", "background_images"): ["b.png"],
+             ("room", "P/hall", "#plan"): {**known["room", "P/hall", "#plan"], "layout.w": 5}}
+    hall = placed(vu.join(moved, stored, known))
+    check("a wider hall keeps the door and the view", (hall["layout"]["w"], hall["layout"]["openings"]), (5, [window, door]))
+    check("a moved vase still stands on p1", hall["layout"]["props"][1], {"id": "v1", "prop_id": "vase", "at": [2, 2], "on": "p1"})
+    check("the cellar's picture stays in the list", json.loads(vu.join(moved, stored, known).rows["locations"][0]["meta"])["background_images"], ["b.png", "c.png"])
+    bare_place = copy.deepcopy(place)
+    del bare_place["rooms"][1], bare_place["rooms"][0]["layout"]["props"][0]
+    hall = placed(vu.join(moved, state({**rows, "locations": [row_of(bare_place)]}), known))
+    check("without cellar and p1 nothing comes back", (hall["layout"]["openings"], hall["layout"]["props"]),
+          ([{k: v for k, v in window.items() if k != "to"}], [{"id": "v1", "prop_id": "vase", "at": [2, 2]}]))
+    note = ("room_item", "P/hall/note")
+    more = {**known, (*note, ""): True, (*note, "quantity"): 2, (*note, "anchors"): [{"at": [5, 5]}, {"at": [6, 6]}]}
+    check("2 built notes beside play's one", placed(vu.join(more, stored, known))["items"][1], {
+        "item_id": "note", "quantity": 3, "anchors": [{"at": [5, 5]}, {"at": [6, 6]}, {"at": [9, 9]}], "play_quantity": 1, "found_by": ["demo"]})
+    fewer = {u: v for u, v in known.items() if u[:2] != ("room_item", "P/hall/key")}
+    check("the built keys go, play's stays", [e for e in placed(vu.join(fewer, stored, known))["items"] if e["item_id"] == "key"],
+          [{"item_id": "key", "quantity": 1, "play_quantity": 1, "anchors": [{"at": [3, 0]}]}])
+
+    print("k) no path is lost")
+    odd = {"props/lamp/sidecar.json": lamp(), "props/lamp/selection.json": ["x"], "props/bad/sidecar.json": [], "world_gallery/P/prompts.json": None,
+           "world_gallery/P/gallery_meta.json": {}, "world_gallery/Q/gallery_meta.json": {"rooms": {"gone.png": "hall"}}, "locations/P/model3d/selection.json": 3}
+    paths = {p: file(p) for p in [*odd, *lamp_files(), "world_gallery/P/a.png", "world_gallery/Q/prompts.json", "props/lamp/model-v9_1.glb", "props/lamp/raw/model_1.glb",
+                                  "locations/P/x/y.bin", "locations/P/model3d/room_attic_1.glb", "ui/a.png", "loose.txt", "items/key", "door_models/s/meta.json"]}
+    for label, base in (("with the stored state", state({"locations": [row_of(small_place())]}, odd, paths)), ("without one", None)):
+        result = vu.join(split({"locations": [row_of(small_place())]}, odd, paths), base)
+        check(label, sorted(set(paths) - set(result.files) - set(result.documents)), [])
+        check(f"{label}: the odd ones are plain files", [p for p, d in odd.items() if not isinstance(d, dict) and p not in result.files], [])
+        check(f"{label}: no path twice", sorted(set(result.files) & set(result.documents)), [])
+    silent = ("place", "P", "#files.world_gallery/P/gallery_meta~1json")
+    check("a file that says nothing is no difference", vu.same(silent, split(None, odd, paths)[silent], None))
+
+    print("l) a new stem inside the sidecars")
+    other = "00000000-0000-4000-8000-00000000000d"
+    base = lamp((A, B))
+    base["model_variants"][1]["uid"] = other
+    # the signature props writes: tier, file name and time of the copied mesh
+    signature = hashlib.md5(f"full:model_1.glb:{STAMP}".encode()).hexdigest()[:12]
+    low = {"source_file": "model-v2_7.glb", "tier": "low", "created_at": STAMP}
+    full = {"source_file": "model_1.glb", "copied_from": {"file": "model_1.glb", "signature": signature}, "created_at": STAMP}
+    theirs = {"props/lamp/sidecar.json": base, "props/lamp/model_1.json": {"created_at": STAMP}, "props/lamp/model-v2_7.json": full, "props/lamp/model-v2_8.json": low}
+    their_files = {p: file("t" + p) for p in [*theirs, "props/lamp/model_1.glb", "props/lamp/model-v2_7.glb", "props/lamp/model-v2_8.glb", "props/lamp/source-v2.png"]}
+    incoming = split(None, theirs, their_files)
+    mine = {"props/lamp/sidecar.json": lamp((A, B)), "props/lamp/model_1.json": {"created_at": STAMP}}
+    mine_state = state(None, mine, {p: file("m" + p) for p in [*mine, "props/lamp/model_1.glb", "props/lamp/model-v2_2.glb"]})
+    both = {**split(None, mine_state.documents, mine_state.files), **{u: v for u, v in incoming.items() if u[1] == f"lamp/{other}"}}
+    joined = vu.join(both, mine_state)
+    check("the low mesh names its full one", joined.documents.get("props/lamp/model-v3_8.json"), {**low, "source_file": "model-v3_7.glb"})
+    check("a sidecar that names only the first variant stays a file", "props/lamp/model-v3_7.json" in joined.files)
+    check("the renames", joined.renames, {f"props/lamp/model-v2_{n}": f"props/lamp/model-v3_{n}" for n in ("7.json", "8.json", "7.glb", "8.glb")}
+          | {"props/lamp/source-v2.png": "props/lamp/source-v3.png"})
+    written = {**theirs, **joined.documents, "props/lamp/model-v3_7.json": full}
+    again = split(None, written, {**joined.files, **{p: file("new" + p) for p in joined.documents}})
+    check("the same units", [u for u in {*both, *again} if u[1].endswith(other) and not vu.same(u, both.get(u), again.get(u))], [])
+    # the FIRST variant's stem moves: the base has it as model-v2, here model-v2 is taken
+    turned = lamp((A, B))
+    turned["model_variants"][0].update(uid=other, stem="model-v2")
+    turned["model_variants"][1].update(uid=other[:-1] + "e", stem="model-v3")
+    old = hashlib.md5(f"full:model-v2_5.glb:{STAMP}".encode()).hexdigest()[:12]
+    copy_of = {"source_file": "model-v2_5.glb", "copied_from": {"file": "model-v2_5.glb", "signature": old}}
+    stale = {"source_file": "model-v2_5.glb", "copied_from": {"file": "model-v2_5.glb", "signature": "0ld"}}
+    docs = {"props/lamp/sidecar.json": turned, "props/lamp/model-v2_5.json": {"created_at": STAMP}, "props/lamp/model-v3_6.json": copy_of, "props/lamp/model-v3_7.json": stale}
+    joined = vu.join({**split(None, mine_state.documents, mine_state.files), **{u: v for u, v in split(None, docs, {
+        p: file(p) for p in [*docs, "props/lamp/model-v2_5.glb", "props/lamp/model-v3_6.glb"]}).items() if u[0] == "prop_variant"}}, mine_state)
+    stems = {v["uid"][-1]: v["stem"] for v in joined.documents["props/lamp/sidecar.json"]["model_variants"]}
+    check("stems", stems, {"a": "model", "b": "model-v2", "d": "model-v4", "e": "model-v3"})
+    new = hashlib.md5(f"full:model-v4_5.glb:{STAMP}".encode()).hexdigest()[:12]
+    check("a copy that was up to date still is", joined.documents.get("props/lamp/model-v3_6.json"), {
+        "source_file": "model-v4_5.glb", "copied_from": {"file": "model-v4_5.glb", "signature": new}})
+    check("a stale one stays stale", (joined.documents.get("props/lamp/model-v3_7.json") or {}).get("copied_from"), {"file": "model-v4_5.glb", "signature": "0ld"})
+
+    print("m) picks that cannot be shown")
+    library = {"props/lamp/sidecar.json": lamp()}
+    stored = state({"locations": [row_of(small_place())]}, library, lamp_files())
+    units = split(stored.rows, stored.documents, stored.files)
+    pick = ("placement", "P/hall/l1", "variant")
+    no_mesh = {**units, ("prop_variant", f"lamp/{B}", "#files"): {"files": {}}}
+    gone = {u: v for u, v in units.items() if u[1] != f"lamp/{B}"}
+    for label, changed in (("off", {**units, ("prop_variant", f"lamp/{B}", "active"): False}), ("without a mesh", no_mesh), ("gone", gone)):
+        result = vu.join(changed, stored)
+        check(f"{label}: the number stays, and is reported", (placed(result)["layout"]["props"][1]["variant"], result.lost_picks), (1, ((pick, B),)))
+        back = split(result.rows, result.documents, result.files)
+        check(f"{label}: nothing else differs", [u for u in {*changed, *back} if not vu.same(u, changed.get(u), back.get(u))], [pick])
+    new = {**gone, ("placement", "P/hall/n1", ""): True, ("placement", "P/hall/n1", "prop_id"): "lamp", ("placement", "P/hall/n1", "variant"): B}
+    result = vu.join(new, stored)
+    check("a new placement gets none", (placed(result)["layout"]["props"][2], (("placement", "P/hall/n1", "variant"), B) in result.lost_picks),
+          ({"id": "n1", "prop_id": "lamp"}, True))
+    check("a number that means a variant now", vu.join({**units, pick: 2}, stored).lost_picks, ((pick, "2"),))
+    check("one that still means none", vu.join({**units, pick: 7}, stored).lost_picks, ())
+
+    print("n) a sidecar without uids")
+    raw = {"name": "Lamp", "model_variants": [{"stem": "model"}, {"stem": "model-v2", "uid": B}, {"stem": "model-v3", "uid": "junk"}]}
+    folder = props._prop_dir("plain", create=True)
+    (folder / "sidecar.json").write_text(json.dumps(raw), encoding="utf-8")
+    uids = [e["uid"] for e in props.read_sidecar("plain", read_only=True)["model_variants"]]
+    check("two readers", [e["uid"] for e in props.read_sidecar("plain", read_only=True)["model_variants"]], uids)
+    named = {f"plain/{u}" for u in uids}
+    check("split", {i for k, i, _ in split(None, {"props/plain/sidecar.json": raw}) if k == "prop_variant"}, named)
+    props.read_sidecar("plain")
+    check("the written file", [e["uid"] for e in json.loads((folder / "sidecar.json").read_text(encoding="utf-8"))["model_variants"]], uids)
+    check("a stored uid stays, no two are the same", (uids[1], len(set(uids))), (B, 3))
+    props.delete_variant("plain", 2)
+    props.add_variant("plain")
+    fresh = props.read_sidecar("plain")["model_variants"][2]
+    check("a new variant on a freed stem", (fresh["stem"], fresh["uid"] in uids), ("model-v3", False))
+    first = props.create_prop(name="Stool")
+    check("a created prop's variant is not derived", props.read_sidecar(first["id"])["model_variants"][0]["uid"]
+          == props.variant_uid(first["id"], "model", None, set()), False)
+    (folder / "sidecar.json").write_text('{"name": "Plain"}', encoding="utf-8")
+    only = props.read_sidecar("plain", read_only=True)["model_variants"][0]["uid"]
+    check("no list at all", {i for k, i, _ in split(None, {"props/plain/sidecar.json": {"name": "Plain"}}) if k == "prop_variant"}, {f"plain/{only}"})
+
+    print("o) the rest")
+    place = small_place()
+    place["rooms"][0]["layout"]["props"] += [{"prop_id": "table", "at": [3, 3], "origin": "play"}, {"prop_id": "table", "at": [2, 2]}]
+    place["rooms"][0]["items"] = [{"quantity": 2, "play_quantity": 1, "found_by": ["demo"]}]
+    place["rooms"] += ["text", {"name": "Nameless", "origin": "play"}, {"name": "Second", "items": [{"item_id": "key", "quantity": 1, "play_quantity": 1}]}]
+    place["map3d"] = {"plan_width_m": 12.5}
+    place[""] = {"": 1, "a": 2}
+    odd_state = state({"locations": [row_of(place)]})
+    units = split(odd_state.rows)
+    check("no marks in entries without an id", [units["room", "P/hall", "layout.props.#unnamed"], units["room", "P/hall", "items.#unnamed"], units["place", "P", "rooms.#unnamed"]],
+          [[{"prop_id": "table", "at": [2, 2]}], [{"quantity": 1}], ["text", {"name": "Second", "items": []}]])
+    check("they are all stored again", bare(json.loads(vu.join(units, odd_state).rows["locations"][0]["meta"])), bare(place))
+    check("a new place too", bare(json.loads(vu.join(units).rows["locations"][0]["meta"])["map3d"]), {"plan_width_m": 12.5})
+    check("an empty key", [units["place", "P", "~3.~3"], units["place", "P", "~3.a"]], [1, 2])
+    check("... in the config", vu.join(split(config={"": 1, "a": {"": []}})).config, {"": 1, "a": {"": []}})
+    left = state(None, {"props/lamp/sidecar.json": lamp((A,))}, {"props/lamp/model_1.glb": file("m"), "props/lamp/source-v2.png": file("left")})
+    joined = vu.join({**split(None, left.documents, left.files), **{u: v for u, v in incoming.items() if u[1] == f"lamp/{other}"}}, left)
+    check("a leftover file blocks a stem", (joined.documents["props/lamp/sidecar.json"]["model_variants"][1]["stem"], joined.files["props/lamp/source-v2.png"]),
+          ("model-v3", file("left")))
+    many = {"name": "Many", "model_variants": [{"stem": "model" + (f"-v{n}" if n > 1 else ""), "uid": A[:-1] + str(n)} for n in range(1, 6)]}
+    meshes = {f"props/lamp/{e['stem']}_1.glb": file(e["stem"]) for e in many["model_variants"]}
+    shown = []
+    for position in (3, 4):
+        place = small_place()
+        place["rooms"][0]["layout"]["props"][1]["variant"] = position
+        shown.append(split({"locations": [row_of(place)]}, {"props/lamp/sidecar.json": many}, meshes)[pick])
+    check("the fifth active variant has no position", shown, [A[:-1] + "4", 4])
 
 
 if __name__ == "__main__":
