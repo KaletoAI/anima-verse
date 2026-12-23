@@ -1802,6 +1802,10 @@ The clothing product holds the whole motion the way `bounce` does: `gain`,
 state layer still apply. Example: `c = .25` multiplies gain, swing limit,
 follow-through and spill by .25 and doubles frequency and damping ratio.
 
+Leather holds: a garment-template piece with a leather fabric (`garment_template.holds_body`; not a jacket or a cape)
+that fully covers the group sets `gain`, `max_deg`, `translate`, `spill`, `gravity`, both sag limits, `flatten`, `stretch`
+and the rest angle to 0, whatever its damping, lift and the active states say: it moves in one piece with the body.
+
 Clothing lift (after the clothing product, before states): for each distinct
 worn piece the slots it fully covers (occupied slots and `covers`) are
 intersected with the keys of the group's `clothing_lift_default`; if none

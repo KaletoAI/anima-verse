@@ -124,7 +124,7 @@ function BodyUnderPieceFields({ draft, onUpdate }: {
         </label>
       </Field>}
       {showsDamping && <Field label={t('Motion damping')}
-        hint={t('How much this piece holds the body under it in 3D motion: 0 stops the motion, 1 leaves it unchanged. Scales bounce, swing limit, follow-through and spill; several pieces multiply.')}>
+        hint={t('How much this piece holds the body under it in 3D motion: 0 stops the motion, 1 leaves it unchanged. Scales bounce, swing limit, follow-through and spill; several pieces multiply. A garment-template piece of leather (no jacket or cape) always holds it completely.')}>
         <MotionDampingInput value={draft.motion_damping}
           onCommit={value => onUpdate('motion_damping', value)} />
       </Field>}

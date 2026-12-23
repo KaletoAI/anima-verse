@@ -40,6 +40,10 @@ Hand derivation (c = clothing product, L = lift):
 [D9] apply_clothing=False: c=1, L=0 -> the package values unchanged.
 [D10] own lift 1 on the bra: gravity 0, sag 0, rest 30.
 [D11] editing the bra's lift (.3) changes motion.rev and gives rest 9.
+[D12] a template top of glossy leather, damping .5, lift .6: gain, max_deg,
+     translate, spill, gravity, sag, flatten, stretch and rest are all 0, with
+     the raised pose too; the same top of medium cloth keeps c=.5 (gain .5), a
+     leather jacket over it holds nothing, and changing the fabric changes rev.
 Items: lift absent is stored absent; out-of-range/bool/NaN/text rejected; a
 partial update without lift keeps it; an explicit null resets to default.
 Registry: clothing_lift_default above 1 or naming a slot outside covered_by
@@ -204,6 +208,25 @@ def main():
             check(True, 'update rejects lift 2')
         else:
             check(False, 'update rejects lift 2')
+
+        from app.core import garment_template
+
+        def made_of(iid, kind, fabric):
+            made = piece(iid, ['top'], motion_damping=.5, lift=.6, mesh_mode='template')
+            garment_template.set_params(made['id'], {'kind': kind, 'fabric': fabric})
+            return made
+        leather, cloth = made_of('leather_top', 'top', 'leather_glossy'), made_of('cloth_top', 'top', 'medium')
+        jacket = made_of('leather_jacket', 'jacket', 'leather_rough')
+        still = ('gain', 'max_deg', 'translate', 'spill', 'gravity', 'sag_max_deg', 'spill_max_deg', 'flatten', 'stretch', 'rest_deg')
+        for states in ([], ['raised']):
+            g = group({'top': leather['id']}, preview_states=states)
+            check(all(g[key] == 0 for key in still), f'[D12] leather holds the body still, states {states}')
+        check(near(group({'top': cloth['id']})['gain'], .5) and near(group({'top': jacket['id']})['gain'], .5),
+              '[D12] cloth and a leather jacket do not')
+        before = motion_payload('sample', {'template': 'human-default', 'equipped_pieces': {'top': cloth['id']}})['rev']
+        garment_template.set_params(cloth['id'], {'kind': 'top', 'fabric': 'leather_rough'})
+        check(motion_payload('sample', {'template': 'human-default', 'equipped_pieces': {'top': cloth['id']}})['rev'] != before,
+              '[D12] another fabric is another rev')
 
         from app.routes.inventory import body_under_piece_route
         info = body_under_piece_route()

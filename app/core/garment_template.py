@@ -2581,6 +2581,12 @@ def sheer_opacity(params: Optional[Dict[str, Any]]) -> Optional[float]:
     return round(min(hi, max(lo, PARAM_SPEC["opacity"][2] if value is None else value)), 3)
 
 
+def holds_body(params: Optional[Dict[str, Any]]) -> bool:
+    """Whether the piece holds the body under it still: leather worn on the body moves in one piece with it, never like
+    cloth. A jacket or a cape hangs over the body and holds nothing."""
+    return bool(params) and params.get("fabric") in LEATHER_SURFACES and params.get("kind") not in ("jacket", "cape")
+
+
 def hides_under(params: Optional[Dict[str, Any]]) -> bool:
     """Whether a template piece hides covered body and lower-layer faces in the T-pose assembly (``body_cover``,
     A133 / A192): False for a sheer piece (A204) and for a cape (draped in ``arms_down`` with an open front and no arm

@@ -673,6 +673,9 @@ def motion_payload(character_name, profile=None, *, apply_clothing=True, apply_s
     adds lift * rest_max_deg to the rest angle before its clamp (not for a piece that
     shapes the chest under it, A228 ``bust_shaping``: its lift is in the rest geometry).
 
+    Leather (``garment_template.holds_body``: a template piece of a leather fabric, no jacket or cape) that fully covers a
+    group holds it in its bind pose, whatever its damping, lift or the states say: the piece moves only as a whole.
+
     State: each active state names a pose per group (``bone_pose`` = {group: pose id}); the pose's values come from
     the group's declaration (``rigs[].poses``): rest angle = the largest, the other fields multiply, ``rigid`` =
     the largest (0 without a pose). A pose id the group does not declare (any more) is ignored.
@@ -722,7 +725,9 @@ def motion_payload(character_name, profile=None, *, apply_clothing=True, apply_s
                            for key in ("motion_damping", "covers", "partially_covers")}
             # Absent = the group's ``clothing_lift_default`` for the slot.
             pieces[iid]["lift"] = op.get("lift")
-            from app.core import bust_shaping
+            from app.core import bust_shaping, garment_template
+            if garment_template.holds_body(garment_template.params_of(item)):
+                pieces[iid]["holds"] = True
             pieces[iid]["shapes"] = bust_shaping.shapes_chest(item) and \
                 bust_shaping.character_shaped(character_name, profile)
             pieces[iid]["occupied_slots"] = sorted(slot for slot, worn in equipment.items() if worn == iid)
@@ -794,9 +799,11 @@ def motion_payload(character_name, profile=None, *, apply_clothing=True, apply_s
         targets = set(coverage.get(group["id"], []))
         lift_defaults = group.get("clothing_lift_default") or {}
         lift = rest_lift = 0.0
+        held_still = False
         for piece in pieces.values():
             f = piece["motion_damping"]
             full = targets.intersection(set(piece["covers"]) | set(piece["occupied_slots"]))
+            held_still = held_still or bool(full and piece.get("holds"))
             partial = targets.intersection(piece["partially_covers"])
             if full:
                 factor *= f
@@ -861,6 +868,11 @@ def motion_payload(character_name, profile=None, *, apply_clothing=True, apply_s
         if worn == COVERED and group.get("drape_collider"):
             # Under cloth the drape shaped the fabric over the bind pose: the invisible part stays exactly there.
             for key in ("gain", "max_deg", "translate", "spill", "gravity", "sag_max_deg", "spill_max_deg"):
+                values[key] = 0.0
+            rest, rest_lift = 0.0, 0.0
+        elif held_still:
+            # Leather keeps the shape it was made in: the body under it neither swings, sags nor flattens in any pose.
+            for key in ("gain", "max_deg", "translate", "spill", "gravity", "sag_max_deg", "spill_max_deg", "flatten", "stretch"):
                 values[key] = 0.0
             rest, rest_lift = 0.0, 0.0
         groups[group["id"]] = {
