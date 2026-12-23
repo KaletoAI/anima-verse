@@ -1,0 +1,2 @@
+function e(e){return e?e<1024?`${e} B`:e<1024*1024?`${(e/1024).toFixed(1)} KB`:e<1024*1024*1024?`${(e/1024/1024).toFixed(1)} MB`:`${(e/1024/1024/1024).toFixed(2)} GB`:``}export{e as t};
+//# sourceMappingURL=formatBytes-nizr_3fz.js.map
