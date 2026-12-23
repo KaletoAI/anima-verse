@@ -163,6 +163,8 @@ That world had no items, rules, quests or permanent characters. Those rules are 
   made from it.
 - A room a character created before such rooms were marked counts as built. A rule or quest that names a room made in play,
   and a picture prop that shows one of its pictures, keep that reference, and it leads nowhere.
+- A room a character created stays play state for good, also after an admin furnished it: what is built in it is in no export,
+  and the page does not list such rooms.
 - A document with an owner and a page source counts as made in play also when an admin created it.
 - Gallery images and prose texts (descriptions, prompts, also the prompt stored inside a PNG file) can still show or name
   a refused character. Only structured fields are checked.
