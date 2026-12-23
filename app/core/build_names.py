@@ -9,22 +9,44 @@ refused one, or a temporary NPC. :func:`release_names` applies that to every bui
   is reported, without a name, because the place may have lost its lock
 * a single reference (the NPC of a slot; owner, tracked character and revealed secret of an item) is emptied
 
-A condition the strict parser rejects counts as naming whoever stays behind when that name is a whole word of it. A name in
-a plain text is not looked for. A name that belongs to no character of this world, a deleted one say, means nobody and stays.
+An argument of a condition, a compared value, and the whole of a condition the strict parser rejects, name whoever stays
+behind when that name is a whole word of it, also between quotes or beside a note. A name in a plain text is not looked for.
+A name that belongs to no character of this world, a deleted one say, means nobody and stays.
 """
 import json
 import re
-from typing import Any, Dict, Iterable, Iterator, List, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Set, Tuple
 
 Row = Dict[str, Any]
+#: Finds in a text the names that must not leave (:func:`name_finder`).
+Finder = Callable[[str], List[str]]
 
 _CHARACTER_ATOMS = ("present", "relationship", "romantic")
 #: ``<profile field> = <value>`` of a condition: the value may be a name.
 _FIELD_VALUE = re.compile(r"[a-z_][a-z0-9_]*\s*!?=\s*(.+?)\s*(?=\s(?:AND|OR)\s|$)", re.IGNORECASE)
 
 
-class RecordUnreadable(RuntimeError):
+class Refusal(RuntimeError):
+    """Why there is no export: an English text for the log, and its template with the values, so that a page can translate it."""
+
+    def __init__(self, template: str, **params: Any):
+        super().__init__(template.format(**params))
+        self.template, self.params = template, params
+
+
+class RecordUnreadable(Refusal):
     """A record of the world is damaged: what it holds, and whom it names, cannot be told."""
+
+
+def name_finder(accepted: Iterable[str], barred: Iterable[str], letter: str = r"\w") -> Finder:
+    """What finds the ``barred`` names in a text as whole words, casefolded. An accepted name that contains one is not taken
+    for it: "Mia Stone" is not "Mia". ``letter`` is what a word goes on with."""
+    stay = {n.strip().casefold() for n in barred} - {""}
+    known = sorted(stay | {n.strip().casefold() for n in accepted} - {""}, key=len, reverse=True)
+    if not stay:
+        return lambda text: []
+    pattern = re.compile(rf"(?<!{letter})(?:{'|'.join(map(re.escape, known))})(?!{letter})")
+    return lambda text: [name for name in pattern.findall(text.casefold()) if name in stay]
 
 
 def details(table: str, row: Row, column: str = "meta") -> Dict[str, Any]:
@@ -43,30 +65,34 @@ def _stored(table: str, row: Row, column: str, empty: str) -> Any:
 
 
 def _unreadable(table: str, row: Row, column: str) -> RecordUnreadable:
-    where = f" of place {row['location_id']!r}" if table == "rooms" else ""
-    name = f" ({row['name']})" if row.get("name") else ""
-    return RecordUnreadable(f"The build state cannot be exported: {column!r} of {table} {row.get('id') or row.get('key')!r}"
-                            f"{name}{where} is not readable. Save this record again or delete it.")
+    record = f"{row.get('id') or row.get('key')!r}" + (f" ({row['name']})" if row.get("name") else "")
+    if table == "rooms":
+        return RecordUnreadable("The build state cannot be exported: {column} of {table} {record} of place {place} is not readable. "
+                                "Save this record again or delete it.",
+                                column=repr(column), table=table, record=record, place=repr(row["location_id"]))
+    return RecordUnreadable("The build state cannot be exported: {column} of {table} {record} is not readable. "
+                            "Save this record again or delete it.", column=repr(column), table=table, record=record)
 
 
-def in_condition(condition: Any, barred: Iterable[str]) -> List[str]:
-    """What a condition expression gives as a character: the arguments of its character atoms and compared field values. One
-    the strict parser rejects is searched for the ``barred`` names (casefolded), because the runtime may still read it."""
+def in_condition(condition: Any, barred: Finder) -> List[str]:
+    """What a condition expression gives as a character: the arguments of its character atoms and compared field values, and
+    the names in them that stay behind. One the strict parser rejects is searched as a whole, because the runtime may still
+    read it."""
     from app.core.activity_engine import condition_references, validate_condition_expression
     text = str(condition or "")
     names = [token for family, token in condition_references(text) if family in _CHARACTER_ATOMS] + _FIELD_VALUE.findall(text)
-    if validate_condition_expression(text):
-        names += [n for n in barred if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text.casefold())]
+    for searched in [text] if validate_condition_expression(text) else list(names):
+        names += barred(searched)
     return names
 
 
-def in_rule(rule: Dict[str, Any], barred: Iterable[str]) -> List[str]:
+def in_rule(rule: Dict[str, Any], barred: Finder) -> List[str]:
     influence = rule.get("influence") if isinstance(rule.get("influence"), dict) else {}
     return [str(v) for v in (rule.get("character"), influence.get("actor"), influence.get("recipient")) if v] \
         + in_condition(rule.get("condition"), barred) + in_condition(rule.get("actor_condition"), barred)
 
 
-def in_quest(node: Any, barred: Iterable[str]) -> Iterator[str]:
+def in_quest(node: Any, barred: Finder) -> Iterator[str]:
     """The pinned characters (``binding.name``) and the condition expressions anywhere in a quest document."""
     if isinstance(node, list):
         for child in node:
@@ -87,16 +113,19 @@ Held = Dict[str, List[str]]
 
 
 def release_names(tables: Dict[str, List[Row]], accepted: Iterable[str],
-                  staying: Iterable[str]) -> Tuple[Held, Held, List[Dict[str, Any]]]:
+                  staying: Iterable[str]) -> Tuple[Held, Held, List[Dict[str, Any]], int]:
     """Apply the rules of this module to the records, in place. Names are compared like in rules.rules_naming, without case.
 
-    Returns ``(held_rules, held_quests, dropped_conditions)``: id -> the accepted characters an exported rule or quest names,
-    and ``{location_id, conditions}`` with the number of conditions each place lost (a room has none of its own)."""
+    Returns ``(held_rules, held_quests, dropped_conditions, dropped_rules)``: id -> the accepted characters an exported rule or
+    quest names, ``{location_id, conditions}`` with the number of conditions each place lost (a room has none of its own), and
+    how many rules were left out."""
+    accepted, staying = list(accepted), list(staying)
     known = {name.strip().casefold(): name for name in accepted}
-    barred = {name.strip().casefold() for name in staying}
+    behind = {name.strip().casefold() for name in staying}
+    barred = name_finder(accepted, staying)
 
     def stays(names: Iterable[Any]) -> bool:
-        return any(str(name or "").strip().casefold() in barred for name in names)
+        return any(str(name or "").strip().casefold() in behind for name in names)
 
     def hold(table: str, names_of: Any) -> Held:
         held: Held = {}
@@ -112,7 +141,9 @@ def release_names(tables: Dict[str, List[Row]], accepted: Iterable[str],
         tables[table] = kept
         return held
 
+    rules = len(tables.get("rules", []))
     held_rules = hold("rules", lambda row: in_rule(details("rules", row), barred))
+    dropped_rules = rules - len(tables["rules"])
     held_quests = hold("quest_templates", lambda row: in_quest([
         _stored("quest_templates", row, k, "null") for k in _QUEST_DOCUMENTS], barred))
     hold("prompt_filters", lambda row: in_condition(row["condition"], barred))
@@ -123,6 +154,7 @@ def release_names(tables: Dict[str, List[Row]], accepted: Iterable[str],
             data["rates"] = [r for r in data["rates"]
                              if not (isinstance(r, dict) and stays(in_condition(r.get("condition"), barred)))]
             row["data"] = json.dumps(data, ensure_ascii=False)
+
     def without_barred(value: Any) -> Tuple[List[Any], int]:
         """The conditions of a place that may leave, and how many may not; a single one may be stored as a text."""
         every = value if isinstance(value, list) else [value]
@@ -155,4 +187,4 @@ def release_names(tables: Dict[str, List[Row]], accepted: Iterable[str],
                    **({"reveals_secret": None} if isinstance(secret, dict) and stays([secret.get("owner")]) else {})}
         if emptied:
             row["meta"] = json.dumps({**meta, **emptied}, ensure_ascii=False)
-    return held_rules, held_quests, dropped
+    return held_rules, held_quests, dropped, dropped_rules

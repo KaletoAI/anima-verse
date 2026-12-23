@@ -64,6 +64,8 @@ UNRESOLVED = {
         "reads every key and asks side_of_kv about each",
     ("entry", "app/core/build_export.py", "_store_blobs"):
         "copies the files of the collected state, which come from the build folders only",
+    ("entry", "app/core/build_state.py", "_read_file"):
+        "reads a file the scan of the build folders found",
 }
 
 #: Not world.db: this module's tables live in task_queue.db.

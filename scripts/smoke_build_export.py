@@ -9,10 +9,10 @@ The world (P = made in play), and by hand from the rules what the export holds:
 
   places     L1 (hall, shed), L2 (yard)                                 -> locations 2, rooms 3
   terrain    1 area; 1 viaduct                                          -> 1, 1
-  rules      r1 names nobody -> exported; r_adult (character), r_meets (condition) name the adult -> exported, in held_rules;
+  rules      (12 besides the event's) r1 names nobody -> exported; r_adult (character), r_meets (condition) name the adult -> exported, in held_rules;
              the minor in: character (other case), condition, influence.actor, influence.recipient, actor_condition, a field
              comparison, in a condition the parser rejects, and beside the adult; the temporary NPC in a condition
-             -> none of these 9; r_event was made by a random event -> not exported                        -> rules 3
+             -> none of these 9, counted in dropped_rules; r_event was made by a random event -> not exported  -> rules 3
   quests     q1 kept, q2 not; q_adult pins the adult -> in held_quests; the minor pinned in dependencies, pinned in a role,
              in an expression; the NPC pinned -> none of these 4                -> quest_templates 2
   names in   a prompt filter with the minor in its condition is left out (1 of 2 stays); a stat rate, two conditions of
@@ -49,6 +49,24 @@ A prop, or a folder of a shared item, that appears between the first look at the
 is then there with its files. An unreadable place or room refuses the export and is named. A lost hashes.json comes back
 with the next call although nothing changed; the call after that touches no file.
 
+Names in files (section g, in the same world): of the prop "frame", variant by variant
+  1  shows a picture of the minor, label = its file name           -> no slot value, no label
+  2  the minor's picture and one of the place, label "both names"  -> the place's picture, label = its file name "1"
+  3  a picture of the place, the label still the minor's old one   -> label "1"
+  4  a picture of the NPC (name percent-encoded), an own label     -> no slot value, the label "Passing" stays
+The prop "portrait" shows a picture of the adult: its sidecar is exported byte for byte, held_props {portrait: [adult]}. A path
+into the minor's folder in a gallery's metadata and in a door's is taken out, the rest of these files stays. The blob of a
+rewritten file is the rewritten text under its own hash, the same one with and without hashes.json, and a call after it writes
+nothing. A sidecar that changes while files are copied: this export holds what was read, the next one the change.
+
+A room made in play (section h): the attic in L1, with a lamp, a placement, a picture 2.png (and 3.png made from it) and a model.
+  Not exported: its row and its copy in the place, 2.png and 3.png with every entry about them, its model and that model's
+  entry in selection.json; the pin, which only lies there and is carried by the minor. In the hall the door to the attic goes, the
+  door to the shed stays, a window that named the attic stays without the name. entry_room is dropped, the NPC slot of the attic
+  loses its room. An admin's save keeps the mark; the rows count as before (rooms 3).
+
+By hand or by itself (section i): with one lamp fewer in the hall the tick says unchanged, the button writes, and then writes nothing.
+
 The engine stamp: an edit in an unrelated function of app/models/world.py leaves it, an edit in a boot migration, in its
 helper or in the schema changes it (sources are read through a replaced reader, no file is touched).
 """
@@ -64,6 +82,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -255,13 +274,15 @@ def check_content(root, export, manifest):
     tables = manifest["tables"]
     check("manifest keys", sorted(manifest), sorted(
         "format world_id number created_at engine signature tables config world_setup walk_bounds settings files characters "
-        "held_items held_rules held_quests dropped_conditions".split()))
+        "held_items held_rules held_quests held_props dropped_conditions dropped_rules".split()))
     check("rows", {t: len(rows) for t, rows in tables.items() if rows},
           {"locations": 2, "rooms": 3, "terrain_areas": 1, "scenery": 1, "rules": 3, "world_props": 1, "items": 6, "quest_templates": 2,
            "prompt_filters": 1, "stat_overrides": 1})
     row = lambda table, value, key="id": next((r for r in tables[table] if r[key] == value), {})  # noqa: E731
     check("the exported rules", sorted(r["id"] for r in tables["rules"]), ["r1", "r_adult", "r_meets"])
     check("held rules", manifest.get("held_rules"), HELD_RULES)
+    check("how many rules were left out for a name", manifest.get("dropped_rules"), 9)
+    check("no prop shows an accepted character", manifest.get("held_props"), {})
     check("the exported quests", sorted(r["id"] for r in tables["quest_templates"]), ["q1", "q_adult"])
     check("held quests", manifest.get("held_quests"), {"q_adult": [ADULT]})
     check("the exported prompt filters", [r["id"] for r in tables["prompt_filters"]], ["f_night"])
@@ -439,13 +460,21 @@ def run(root, build_export, build_state, db):
                     room["prompt_changed"] = True
                 conn.execute(f"UPDATE {table} SET meta=? WHERE rowid=?", (json.dumps(meta), rowid))
         conn.execute("INSERT INTO rules (id, text, meta) VALUES ('evtrule_e2_enter', 'fire', ?)", (json.dumps({"type": "block", "event_id": "e2"}),))
-    check("a stamp, a prompt flag and the rule of a random event are no change", build_export.write_export()["written"], False)
+    check("a stamp, a prompt flag and the rule of a random event are no change", build_export.collect_state().signature,
+          build_export.read_current(root)["signature"])
     from app.core.build_names import release_names
     texts = {"word": f"nonsense {MINOR.upper()} !", "part": f"nonsense {MINOR}ity !", "adult": f"relationship:{ADULT}>50%", "prose": "night"}
     rules = {"rules": [{"id": k, "meta": json.dumps({"condition": c, "message": f"about {MINOR}"})} for k, c in texts.items()]}
     held, _ = release_names(rules, [ADULT], [MINOR])[:2]
     check("a rejected condition is searched for whole barred names, a message is not",
           ([r["id"] for r in rules["rules"]], held), (["part", "adult", "prose"], {}))
+
+    malformed = {"quoted": f'partner = "{MINOR}"', "list": f"present:{MINOR}, {ADULT}", "note": f"present:{MINOR.title()} (home)",
+                 "semicolon": f"night AND present:{MINOR};night", "longer word": f"present:{MINOR}ity", "namesake": f"present:{MINOR} Stone"}
+    rules = {"rules": [{"id": k, "meta": json.dumps({"condition": c})} for k, c in malformed.items()]}
+    held = release_names(rules, [ADULT, f"{MINOR} Stone"], [MINOR])
+    check("a name inside a malformed argument counts, inside a longer name it does not",
+          ([r["id"] for r in rules["rules"]], held[0], held[3]), (["longer word", "namesake"], {"namesake": [f"{MINOR} Stone"]}, 4))
 
     signature = build_export.read_current(root)["signature"]
 
@@ -656,8 +685,166 @@ def run(root, build_export, build_state, db):
     check("after it was accepted", build_export.write_export()["written"], False)
     check("nothing went wrong unseen", [t for t in export_log.texts if "could not" in t], [])
 
-    print("g) The engine stamp and the secret fields")
+    check_names(root, export, build_export, build_state)
+    check_play_room(root, export, build_export, db)
+
+    print("i) By hand or by itself")
+    with db.transaction() as conn:
+        for table, where in (("rooms", "id='hall'"), ("locations", "id='L1'")):
+            meta = json.loads(conn.execute(f"SELECT meta FROM {table} WHERE {where}").fetchone()[0])
+            room = meta if table == "rooms" else next(r for r in meta["rooms"] if r["id"] == "hall")
+            next(e for e in room["items"] if e["item_id"] == "lamp")["quantity"] -= 1
+            conn.execute(f"UPDATE {table} SET meta=? WHERE {where}", (json.dumps(meta),))
+    check("one lamp fewer: the tick, the button, the button again, the tick",
+          [build_export.tick(), build_export.write_export()["written"], build_export.write_export()["written"], build_export.tick()],
+          ["unchanged", True, False, "unchanged"])
+
+    print("j) The engine stamp and the secret fields")
     check_engine()
+
+
+def blob_json(export, manifest, path):
+    return json.loads((export / "blobs" / manifest["files"][path]["sha256"]).read_bytes())
+
+
+def named_in(value, barred, where=""):
+    """Where a structured value is a barred name or an address below that character's folder."""
+    if isinstance(value, dict):
+        return [hit for k, v in value.items() for hit in named_in(k, barred, where) + named_in(v, barred, f"{where}/{k}")]
+    if isinstance(value, list):
+        return [hit for i, v in enumerate(value) for hit in named_in(v, barred, f"{where}/{i}")]
+    text = unquote(value).casefold() if isinstance(value, str) else ""
+    if text[:1] in ("{", "["):      # a document stored as a text
+        try:
+            return named_in(json.loads(value), barred, where)
+        except ValueError:
+            pass
+    return [where] if any(text == name or f"characters/{name}/" in text for name in barred) else []
+
+
+def nothing_barred(export, manifest):
+    """Every structured place of the manifest and of every exported JSON file that names somebody who stays behind."""
+    documents = {"manifest": {k: v for k, v in manifest.items() if k != "characters"}}
+    documents.update({p: blob_json(export, manifest, p) for p, info in manifest["files"].items()
+                      if p.endswith(".json") and (export / "blobs" / info["sha256"]).read_bytes()[:1] in b"{["})
+    return {p: hits for p, d in documents.items() if (hits := named_in(d, (MINOR, NPC)))}
+
+
+def check_names(root, export, build_export, build_state):
+    print("g) Names in files")
+    fresh, build_state._FRESH_NS = build_state._FRESH_NS, -1
+    of = lambda name, file: {"image": f"/characters/{name}/images/{file}.png"}  # noqa: E731
+    wood = {"image": "/world/locations/L1/gallery/1.png"}
+    variant = lambda n, **more: {"stem": f"model-v{n}", "active": True, "width_m": 1.0, "depth_m": 0.1, "height_m": 1.0, **more}  # noqa: E731
+    frame = {"name": "Frame", "model_variants": [
+        variant(1, slot_values={"panel": of(MINOR, f"{MINOR}_1")}, label=f"{MINOR}_1"),
+        variant(2, slot_values={"left": of(MINOR, f"{MINOR}_1"), "right": wood}, label=f"{MINOR}_1, 1"),
+        variant(3, slot_values={"panel": wood}, label=f"{MINOR.title()}_7"),
+        variant(4, slot_values={"panel": of(NPC.replace("-", "%2D"), "x")}, label="Passing")]}
+    portrait = {"name": "Portrait", "model_variants": [variant(1, slot_values={"panel": of(ADULT, f"{ADULT}_1")}, label=f"{ADULT}_1")]}
+    gallery = {"rooms": {"1.png": "hall"}, "image_metas": {"1.png": {"backend": "b", "reference_paths": {
+        "a": f"characters/{MINOR}/images/1.png", "room": "world_gallery/L1/1.png"}}}}
+    texts = {"props/frame/sidecar.json": json.dumps(frame, indent=1), "props/portrait/sidecar.json": json.dumps(portrait, indent=1),
+             "world_gallery/L1/gallery_meta.json": json.dumps(gallery), "world_gallery/L1/prompts.json": json.dumps({"1.png": "a wood"}),
+             "door_models/d1/meta.json": json.dumps({"sig": "d1", "made_from": [f"/characters/{MINOR}/images/1.png", "oak"]})}
+    for path, text in texts.items():
+        put(root, path, text)
+    check("written", build_export.write_export()["written"])
+    manifest = build_export.read_current(root)
+    shown = lambda path: [(v.get("slot_values"), v.get("label")) for v in blob_json(export, manifest, path)["model_variants"]]  # noqa: E731
+    check("the frame", shown("props/frame/sidecar.json"), [(None, None), ({"right": wood}, "1"), ({"panel": wood}, "1"), (None, "Passing")])
+    check("the rest of its variants stays", [v["stem"] for v in blob_json(export, manifest, "props/frame/sidecar.json")["model_variants"]],
+          [f"model-v{n}" for n in (1, 2, 3, 4)])
+    check("the portrait is what the world has", manifest["files"]["props/portrait/sidecar.json"]["sha256"],
+          hashlib.sha256(texts["props/portrait/sidecar.json"].encode()).hexdigest())
+    check("held props", manifest.get("held_props"), {"portrait": [ADULT]})
+    check("a gallery's metadata", blob_json(export, manifest, "world_gallery/L1/gallery_meta.json"),
+          {"rooms": {"1.png": "hall"}, "image_metas": {"1.png": {"backend": "b", "reference_paths": {"room": "world_gallery/L1/1.png"}}}})
+    check("a door's", blob_json(export, manifest, "door_models/d1/meta.json"), {"sig": "d1", "made_from": ["oak"]})
+    check("no structured place names who stays behind", nothing_barred(export, manifest), {})
+    everything = {p: (export / "blobs" / info["sha256"]).read_bytes() for p, info in manifest["files"].items()}
+    check("nor does any text of a file", [p for p, data in everything.items() if MINOR.encode() in data.lower() or NPC.encode() in data], [])
+    check("every blob holds what the manifest says", wrong_blobs(export, manifest), [])
+    folder = file_hashes(export)
+    check("again: nothing written, nothing touched", (build_export.write_export()["written"], file_hashes(export) == folder), (False, True))
+    (export / "hashes.json").unlink()
+    check("the same without the hash cache", build_export.write_export()["written"], False)
+    build_state._FRESH_NS = fresh
+    check("the world keeps its files", {p: (root / p).read_text() for p in texts}, texts)
+
+    copy_file, sidecar = build_export._copy_file, root / "props/frame/sidecar.json"
+
+    def changes(source, target):
+        sidecar.write_text(json.dumps({**frame, "name": "Old frame"}))
+        return copy_file(source, target)
+
+    put(root, "ui/messaging_frame.png", "one more file to copy")
+    build_export._copy_file = changes
+    build_export.write_export()
+    build_export._copy_file = copy_file
+    manifest = build_export.read_current(root)
+    check("changed while files are copied: what was read", (blob_json(export, manifest, "props/frame/sidecar.json")["name"], wrong_blobs(export, manifest)),
+          ("Frame", []))
+    build_export.write_export()
+    manifest = build_export.read_current(root)
+    check("... the next one has it", (blob_json(export, manifest, "props/frame/sidecar.json")["name"], wrong_blobs(export, manifest)), ("Old frame", []))
+    put(root, "door_models/d1/meta.json", f'{{"made_from": "/characters/{MINOR}/images/1.png", ')
+    try:
+        said = str(build_export.write_export())
+    except build_export.RecordUnreadable as e:
+        said = str(e)
+    check("a damaged file that names them refuses the export and is named", "door_models/d1/meta.json" in said)
+    (root / "door_models/d1/meta.json").unlink()
+
+
+def check_play_room(root, export, build_export, db):
+    print("h) A room made in play")
+    from app.models import world
+    attic = world.add_room("L1", "Attic", "zz-attic", sync_world=False, origin="play")["id"]
+    door = lambda to, kind="door": {"edge": "N", "at": 0.5, "width_m": 1.0, "height_m": 2.0, "sill_m": 0, "type": kind, "to": to}  # noqa: E731
+    place = world.get_location_by_id("L1")
+    hall, room = (next(r for r in place["rooms"] if r["id"] == i) for i in ("hall", attic))
+    hall["layout"]["openings"] = [door(attic), door("shed"), door(attic, "window")]
+    room["layout"] = {"x": 0, "y": 4, "w": 4, "d": 4, "props": [{"id": "pl_attic", "prop_id": "chair", "at": [1.0, 1.0]}], "openings": [door("hall")]}
+    room["items"] = [{"item_id": "lamp", "quantity": 1}, {"item_id": "pin", "quantity": 1}]
+    place.update(entry_room=attic, background_images=["1.png", "2.png"], npc_slots=[{**SLOT, "character": "", "room": attic}, {**SLOT, "character": "", "room": "hall"}])
+    room.pop("origin", None)        # an editor sends the room without its mark
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO items (id, name, category, meta, created_at, updated_at) VALUES ('pin', 'zz-pin', 'tool', '{}', ?, ?)", (STAMP,) * 2)
+        conn.execute("INSERT INTO inventory_items (character_name, item_id, acquired_at) VALUES (?, 'pin', ?)", (MINOR, STAMP))
+    assert world.upsert_location(place, sync_world=False)
+    texts = {"world_gallery/L1/2.png": "zz-two", "world_gallery/L1/3.png": "zz-three",
+             "world_gallery/L1/gallery_meta.json": json.dumps({
+                 "rooms": {"1.png": "hall", "2.png": attic, "3.png": attic}, "image_types": {"1.png": "day", "3.png": "night"},
+                 "image_metas": {"1.png": {"backend": "b"}, "2.png": {"backend": "b"}, "3.png": {"source": "2.png"}}}),
+             "world_gallery/L1/prompts.json": json.dumps({"1.png": "a wood", "2.png": "zz-two"}),
+             f"locations/L1/model3d/room_{attic}.glb": "zz-model", f"locations/L1/model3d/room_{attic}_17.json": "{}",
+             "locations/L1/model3d/room_hall.glb": "the hall",
+             "locations/L1/model3d/selection.json": json.dumps({"room_hall": {"full": "room_hall.glb"}, f"room_{attic}": {"full": f"room_{attic}.glb"}})}
+    for path, text in texts.items():
+        put(root, path, text)
+    build_export.write_export()
+    manifest = build_export.read_current(root)
+    tables = manifest["tables"]
+    row = next(r for r in tables["locations"] if r["id"] == "L1")
+    meta = json.loads(row["meta"])
+    check("the rooms", (sorted(r["id"] for r in tables["rooms"]), [r["id"] for r in meta["rooms"]]), (["hall", "shed", "yard"], ["hall", "shed"]))
+    for label, room in (("the hall's row", json.loads(next(r["meta"] for r in tables["rooms"] if r["id"] == "hall"))), ("its copy", meta["rooms"][0])):
+        check(f"{label}: the openings", [(o["type"], o.get("to")) for o in room["layout"]["openings"]], [("door", "shed"), ("window", None)])
+    check("entry room, slots, backgrounds in both copies", (meta.get("entry_room"), [s["room"] for s in meta["npc_slots"]], meta["background_images"],
+                                                            json.loads(row["background_images"])), (None, ["", "hall"], ["1.png"], ["1.png"]))
+    check("the item that lay there and hangs on a refused character", [r["id"] for r in tables["items"] if r["id"] == "pin"], [])
+    check("the files of the place", [p for p in sorted(manifest["files"]) if "/L1/" in p],
+          ["locations/L1/model3d/building.glb", "locations/L1/model3d/room_hall.glb", "locations/L1/model3d/selection.json",
+           "world_gallery/L1/1.png", "world_gallery/L1/gallery_meta.json", "world_gallery/L1/prompts.json"])
+    check("what the gallery says", blob_json(export, manifest, "world_gallery/L1/gallery_meta.json"),
+          {"rooms": {"1.png": "hall"}, "image_types": {"1.png": "day"}, "image_metas": {"1.png": {"backend": "b"}}})
+    check("the prompts", blob_json(export, manifest, "world_gallery/L1/prompts.json"), {"1.png": "a wood"})
+    check("the chosen models", blob_json(export, manifest, "locations/L1/model3d/selection.json"), {"room_hall": {"full": "room_hall.glb"}})
+    everything = json.dumps(manifest).encode() + b"".join((export / "blobs" / i["sha256"]).read_bytes() for i in manifest["files"].values())
+    check("nothing speaks of it", [t for t in (attic, "zz-attic", "pl_attic", "zz-pin", "zz-two", "zz-three", "zz-model", '"origin": "play"') if t.encode() in everything], [])
+    check("every blob holds what the manifest says", wrong_blobs(export, manifest), [])
+    check("no change after it", build_export.write_export()["written"], False)
 
 
 def conn_text(tables):

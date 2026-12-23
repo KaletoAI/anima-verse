@@ -25,9 +25,9 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple
 
-from app.core.build_names import RecordUnreadable
+from app.core.build_names import RecordUnreadable, Refusal
 from app.core.build_state import (CHUNK, EXPORT_DIR, FORMAT, BuildState, ExportUnstable, HashCache, Moved,
                                   collect_round, collect_state, sync_dir, until_stable, write_json)
 from app.core.engine_stamp import engine_stamp
@@ -35,7 +35,7 @@ from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 from app.core.timeutils import utc_now_iso
 
-__all__ = ["EXPORT_DIR", "FORMAT", "KEEP", "BuildState", "ExportBusy", "ExportUnstable", "RecordUnreadable",
+__all__ = ["EXPORT_DIR", "FORMAT", "KEEP", "BuildState", "ExportBusy", "ExportUnstable", "RecordUnreadable", "Refusal",
            "collect_state", "enabled", "engine_stamp", "read_current", "request", "tick", "write_export"]
 
 logger = get_logger("build_export")
@@ -44,7 +44,7 @@ logger = get_logger("build_export")
 KEEP = 3
 
 
-class ExportBusy(RuntimeError):
+class ExportBusy(Refusal):
     """Another export is being written, or a World Dev run is open."""
 
 
@@ -65,6 +65,14 @@ def _copy_file(source: Path, target: Path) -> str:
     return digest.hexdigest()
 
 
+def _write_bytes(data: bytes, target: Path) -> str:
+    with open(target, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    return hashlib.sha256(data).hexdigest()
+
+
 def _has_blob(blobs: Path, info: Mapping[str, Any]) -> bool:
     try:
         return (blobs / info["sha256"]).stat().st_size == info["size"]
@@ -80,7 +88,8 @@ def _store_blobs(root: Path, state: BuildState, hashes: HashCache) -> None:
             continue
         tmp = blobs / f".{uuid.uuid4().hex}.tmp"
         try:
-            if _copy_file(root / path, tmp) != info["sha256"]:
+            data = state.rewritten.get(path)
+            if (_copy_file(root / path, tmp) if data is None else _write_bytes(data, tmp)) != info["sha256"]:
                 hashes.known.pop(path, None)
                 raise Moved(f"{path} changed while it was copied")
             os.replace(tmp, blobs / info["sha256"])
@@ -127,9 +136,33 @@ def _pointer(export: Path) -> Optional[Dict[str, Any]]:
 
 
 def _says_the_same(export: Path, pointer: Optional[Mapping[str, Any]], state: BuildState) -> bool:
-    """Whether the current export holds this state and is whole. Costs one stat per file."""
+    """Whether the current export holds this state and is whole, by signature: what the signature does not cover (the
+    quantity of an item in a room, a stamp) makes no difference. Costs one stat per file."""
     return bool(pointer) and pointer["signature"] == state.signature and all(
         _has_blob(export / "blobs", info) for info in state.files.values())
+
+
+def _content(state: BuildState) -> Dict[str, Any]:
+    """The part of a manifest that says what is built."""
+    return {
+        "format": FORMAT, "engine": engine_stamp(), "signature": state.signature, "tables": state.tables,
+        "config": state.config, "world_setup": state.world_setup, "walk_bounds": state.walk_bounds,
+        "settings": state.settings, "files": state.files, "characters": state.characters, "held_items": state.held_items,
+        "held_rules": state.held_rules, "held_quests": state.held_quests, "held_props": state.held_props,
+        "dropped_conditions": state.dropped_conditions, "dropped_rules": state.dropped_rules,
+    }
+
+
+def _says_it_all(export: Path, pointer: Optional[Mapping[str, Any]], state: BuildState) -> bool:
+    """Whether the current export holds this state to the last field and is whole."""
+    if not _says_the_same(export, pointer, state):
+        return False
+    try:
+        manifest = _manifest(export, int(pointer["number"]))
+    except (OSError, ValueError):
+        return False        # damaged: write it again
+    content = json.loads(json.dumps(_content(state)))
+    return content == {key: manifest.get(key) for key in content}
 
 
 def _publish(root: Path, state: BuildState, hashes: HashCache) -> int:
@@ -139,14 +172,7 @@ def _publish(root: Path, state: BuildState, hashes: HashCache) -> int:
     pointer = _pointer(export)
     present = _export_numbers(export)
     number = max([0, *present]) + 1
-    manifest = {
-        "format": FORMAT, "world_id": _world_id(export), "number": number, "created_at": utc_now_iso(),
-        "engine": engine_stamp(), "signature": state.signature, "tables": state.tables, "config": state.config,
-        "world_setup": state.world_setup, "walk_bounds": state.walk_bounds, "settings": state.settings,
-        "files": state.files, "characters": state.characters, "held_items": state.held_items,
-        "held_rules": state.held_rules, "held_quests": state.held_quests,
-        "dropped_conditions": state.dropped_conditions,
-    }
+    manifest = {**_content(state), "world_id": _world_id(export), "number": number, "created_at": utc_now_iso()}
     work = exports / f".{number}.tmp"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
@@ -169,11 +195,17 @@ def _refuse_open_run() -> None:
 
 
 def write_export() -> Dict[str, Any]:
-    """Write the build state of the active world unless the current export already says the same.
+    """Write the build state of the active world unless the current export already says exactly the same. By hand every
+    difference counts, also one the automatic does not follow (:func:`tick` compares signatures).
 
     Returns ``{number, written, files, bytes, seconds}`` (files and bytes of the whole export). ExportBusy while another
     export is written or a World Dev run is open, ExportUnstable when the world does not hold still, RecordUnreadable for a
     damaged record; all of them leave the current export valid."""
+    return _write(_says_it_all)
+
+
+def _write(holds: Callable[[Path, Optional[Mapping[str, Any]], BuildState], bool]) -> Dict[str, Any]:
+    """:func:`write_export`; ``holds`` tells whether the current export is good enough."""
     if not _writer.acquire(blocking=False):
         raise ExportBusy("A build export is already being written.")
     try:
@@ -186,7 +218,7 @@ def write_export() -> Dict[str, Any]:
         def attempt() -> Tuple[BuildState, bool]:
             state = collect_round(root, hashes)
             pointer = _pointer(export)
-            if _says_the_same(export, pointer, state):
+            if holds(export, pointer, state):
                 return state, False
             _store_blobs(root, state, hashes)
             return state, True
@@ -234,7 +266,7 @@ def _tell_once(cause: str, message: str, trace: Optional[Exception] = None) -> N
 
 
 def enabled() -> bool:
-    """Whether exports follow the build by themselves: the first one was written, and nobody switched it off."""
+    """True once world.json exists and is enabled; does not prove an export exists (the first one may have failed)."""
     path = get_storage_dir() / EXPORT_DIR / "world.json"
     try:
         return json.loads(path.read_text(encoding="utf-8"))["enabled"] is True
@@ -322,7 +354,7 @@ def _follow() -> str:
 
 
 def _write_now() -> str:
-    return "written" if write_export()["written"] else "unchanged"
+    return "written" if _write(_says_the_same)["written"] else "unchanged"
 
 
 # --- reading -----------------------------------------------------------------------------------------------------------

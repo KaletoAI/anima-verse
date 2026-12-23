@@ -5,7 +5,8 @@ world settings, with their files. It lies in one self-contained folder and holds
 passwords. A second world will be able to follow this export later.
 
 Code: `app/core/world_partition.py` (which side everything is on), `app/core/build_state.py` (what goes in),
-`app/core/build_names.py` (characters named in build records), `app/core/build_export.py` (writing, reading and the
+`app/core/build_names.py` (characters named in build records), `app/core/build_files.py` (JSON files that name a character or
+a room that stays behind), `app/core/build_export.py` (writing, reading and the
 automatic), `app/core/variant_age.py` (the age rule), `app/core/play_origin.py` (what play created),
 `app/core/engine_stamp.py` (which code wrote the records). A new boot migration that lives in one of the big shared modules
 has to be registered there in `ENGINE_PARTS`; `scripts/smoke_build_export.py` finds one that is missing.
@@ -31,9 +32,11 @@ entry of the storage folder to a side:
 - a `world_kv` key: `KV_KEYS`, or `KV_PREFIXES` for a family of keys.
 - a file or folder directly below the storage folder: `STORAGE_ENTRIES`.
 
-Code that creates an item, a library prop or a placement **during play** marks it with `origin="play"`
+Code that creates an item, a library prop, a placement or a room **during play** marks it with `origin="play"`
 (`app/core/play_origin.py`), because it lands in the same tables as the build. Pieces of an item that play lays into a room
 are counted instead, in `play_quantity` on the room's entry: an admin's pieces may lie in the same entry.
+`scripts/smoke_play_origin.py` lists every call of a skill or skill package to a writer of build records with the reason why
+the export is right about it, and fails on a new one.
 
 ## The folder
 
@@ -43,7 +46,7 @@ are counted instead, in `play_quantity` on the room's entry: an admin's pieces m
   exports/<number>/manifest.json  the records and the file list of one export
   blobs/<sha256>                every file once, always a copy and never a link
   current.json                  {number, signature}: the valid export, replaced last
-  hashes.json                   a cache, so that an unchanged file is not read again
+  hashes.json                   a cache, so that an unchanged file is not read again (JSON files always are)
 ```
 
 The last three exports stay, with the blobs they need. A reader calls `build_export.read_current(world_dir)` and finds the
@@ -63,7 +66,9 @@ Keys of `manifest.json`:
 | `files` | path below the world folder → `{size, sha256}` |
 | `characters` | `{name, refusal}` of every character except temporary NPCs |
 | `held_items`, `held_rules`, `held_quests` | id → the accepted characters this record belongs to or names |
+| `held_props` | id of a library prop → the accepted characters whose pictures it shows |
 | `dropped_conditions` | `{location_id, conditions}`: how many entry conditions a place or terrain area lost; `location_id` is the id of either |
+| `dropped_rules` | how many rules were left out because they name a refused character or a temporary NPC |
 
 All records come from one read transaction. If a file changes while the export is read or copied, it starts over. After
 three attempts in all it fails, and the previous export stays valid. Writers are never blocked.
@@ -82,14 +87,23 @@ The automatic compares signatures. Two things follow from what the signature cov
 ## What is left out, and why
 
 - **Play state**, users, sessions and `secrets.json`: they belong to this world alone.
-- **What play created**: quest objects, clothing a character made for itself, and rules of random events. A quest template
-  that was generated automatically is left out until an admin keeps it.
+- **What play created**: quest objects, clothing a character made for itself, documents with an owner whose pages a skill
+  package supplies (a diary), and rules of random events. A quest template that was generated automatically is left out until
+  an admin keeps it.
+- **Rooms a character created**, with their placements, item entries, gallery pictures and models. In the rest of the place
+  the doors into such a room go too, a window only forgets it, and the entry room, an NPC slot and the background pictures no
+  longer point to it.
 - **Items that hang on refused characters or temporary NPCs alone**, with their files. An item that also lies in a room
   is exported like any other.
 - **Rules, quests and prompt filters that name a refused character or a temporary NPC** in a structured field. Other
   records only lose the reference: the NPC of a slot; the owner, the tracked character and the revealed secret of an item;
   a stat rate; an entry condition of a place or terrain area. A place that lost a condition may be open in the export
-  although it is locked here; `dropped_conditions` counts them.
+  although it is locked here; `dropped_conditions` counts them, and `dropped_rules` the rules, which may have locked a place too.
+- **Pictures of such a character on a prop.** A picture variant stores the address of the picture it shows
+  (`slot_values`), and its name repeats the file name. The address is taken out of the exported `sidecar.json`; the name is
+  derived from the pictures that remain. The variant stays, with an empty frame: its model never contains the picture. The
+  same goes for an address of a character's media in any other JSON file of the build folders; none of their writers stores
+  one today. The exported file has its own hash and size, the world's own file is not touched.
 - **Files without an exported record**, temporary files, and the untouched originals in `raw/`.
 
 ## The age rule
@@ -107,14 +121,16 @@ all. Accepted characters are listed by name only too; the export holds no profil
   writes at once. This also works in a frozen world.
 - **Not** while a World Dev run is open.
 
-"Write build export" also writes a changed number or position of items in a room; the automatic does not notice such a
-change (see "What counts as a change"). Neither writes anything when the current export already says the same.
+"Write build export" compares the whole content and writes on any difference, also a changed number or position of items in a
+room, or a time stamp; the automatic does not notice such a change (see "What counts as a change"). Neither writes anything
+when the current export already says the same.
 
 A world whose admin never wrote an export has no `build_export/` folder, and nothing is compared.
 
 The page shows the last export (number, time, files, size), the refused characters with the reason, the places that lost
-an entry condition, and items that look like a quest made them although nothing proves it. Ticking such an item and
-"Mark as made in play" leaves it out of the next export; the page cannot take the mark back.
+an entry condition, how many rules were left out, and items that look like a quest made them although nothing proves it.
+Ticking such an item and "Mark as made in play" leaves it out of the next export; the page cannot take the mark back, and
+no other item can be marked. When the state cannot be loaded, the page says so and keeps what it last knew.
 
 ## Measured
 
@@ -134,6 +150,8 @@ replaced or deleted takes up space until no kept export needs it. The first expo
 process that had loaded the whole server code, a check held up another thread for less than 3 ms at a time. How long a
 first export takes when the files are not in the disk cache was not measured.
 
+These times are from before the export read every JSON file on each check; they were not taken again.
+
 That world had no items, rules, quests or permanent characters. Those rules are covered by
 `scripts/smoke_build_export.py` on a made-up world, not by this measurement.
 
@@ -141,6 +159,11 @@ That world had no items, rules, quests or permanent characters. Those rules are 
 
 - When an admin changes only how many pieces of an item lie in a room, or where they lie, no automatic export follows.
   The change is in the next export that is written.
+- A built room whose description a character rewrote in play is exported as it stands, with the new text and the picture
+  made from it.
+- A room a character created before such rooms were marked counts as built. A rule or quest that names a room made in play,
+  and a picture prop that shows one of its pictures, keep that reference, and it leads nowhere.
+- A document with an owner and a page source counts as made in play also when an admin created it.
 - Gallery images and prose texts (descriptions, prompts, also the prompt stored inside a PNG file) can still show or name
   a refused character. Only structured fields are checked.
 - The name of a deleted character stays where a record names it: nothing is left to recognise it by.
@@ -152,4 +175,5 @@ That world had no items, rules, quests or permanent characters. Those rules are 
 ## Checks
 
 `scripts/smoke_world_partition.py`, `scripts/smoke_variant_age.py`, `scripts/smoke_play_origin.py`,
-`scripts/smoke_build_export.py`, `scripts/smoke_build_export_triggers.py`, `scripts/smoke_build_export_routes.py`.
+`scripts/smoke_build_export.py`, `scripts/smoke_build_export_triggers.py`, `scripts/smoke_build_export_routes.py`,
+`scripts/smoke_build_export_page.mjs`.

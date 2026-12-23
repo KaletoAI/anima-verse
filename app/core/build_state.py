@@ -3,14 +3,15 @@
 Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 1 and § 2. What goes in is decided here:
 
 * sides: only what core.world_partition calls build. Something without a side is left out and logged once.
-* made in play: what core.play_origin.collect names is left out, with its files; pieces a quest laid into a room are
-  taken off the entry's quantity.
+* made in play: what core.play_origin.collect names is left out, with its files and what refers to it; pieces a quest laid
+  into a room are taken off the entry's quantity.
 * characters: name and refusal only (core.variant_age). An item that hangs on characters alone (possession, inventory,
   clothing, outfits, or as a part of such an item) waits in ``held_items`` for one of them, and is left out when none
   of them is accepted. An item that also lies in a room is exported like any other.
 * rules, quests and every other record that names a character in a structured field: core.build_names.
 * files belong to a record: the folder of a prop, place or item that is not exported stays behind, and so do temporary
-  files and the untouched originals in raw/.
+  files and the untouched originals in raw/. A JSON file leaves without what it says about someone or something that stays
+  behind: core.build_files.
 
 The records come from one read transaction, and the files must look the same before the records are read and after the
 last file is hashed; otherwise the round starts over. Nothing here writes, takes a write lock or blocks a writer.
@@ -21,13 +22,14 @@ import os
 import sqlite3
 import stat
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Set, Tuple
 
 from app.core import play_origin
 from app.core import world_partition as partition
-from app.core.build_names import details, release_names
+from app.core.build_files import RoomsMade, cleaned
+from app.core.build_names import Refusal, details, name_finder, release_names
 from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
@@ -60,7 +62,7 @@ Row = Dict[str, Any]
 Look = Tuple[int, int, int, int]
 
 
-class ExportUnstable(RuntimeError):
+class ExportUnstable(Refusal):
     """The world kept changing while it was read."""
 
 
@@ -71,7 +73,8 @@ class Moved(Exception):
 @dataclass(frozen=True)
 class BuildState:
     """The build state of the world at one moment. ``files`` is ``{path: {"size", "sha256"}}``; ``walk_bounds`` and the
-    ``settings`` are the texts stored in ``world_kv``."""
+    ``settings`` are the texts stored in ``world_kv``. ``rewritten`` holds the bytes of the files that do not leave as they lie
+    in the world."""
     tables: Dict[str, List[Row]]
     config: Dict[str, Any]
     world_setup: Dict[str, Any]
@@ -82,8 +85,11 @@ class BuildState:
     held_items: Dict[str, List[str]]
     held_rules: Dict[str, List[str]]
     held_quests: Dict[str, List[str]]
+    held_props: Dict[str, List[str]]
     dropped_conditions: List[Dict[str, Any]]
+    dropped_rules: int
     signature: str
+    rewritten: Dict[str, bytes] = field(default_factory=dict)
 
 
 # --- small helpers -----------------------------------------------------------------------------------------------------
@@ -173,9 +179,18 @@ def _read_settings(conn: sqlite3.Connection) -> Dict[str, str]:
 
 
 def _keep_built(room: Dict[str, Any], location_id: str, room_id: str, made: play_origin.PlayMade) -> None:
-    """Take out of a room, in place, what play put into it."""
+    """Take out of a room, in place, what play put into it, and the doors into rooms that play made."""
     gone: Set[str] = set()
     layout = room.get("layout")
+    if isinstance(layout, dict) and isinstance(layout.get("openings"), list):
+        kept = []
+        for opening in layout["openings"]:
+            if isinstance(opening, dict) and (location_id, str(opening.get("to") or "")) in made.rooms:
+                if opening.get("type") != "window":
+                    continue
+                del opening["to"]       # one can still look out
+            kept.append(opening)
+        layout["openings"] = kept
     if isinstance(layout, dict) and isinstance(layout.get("props"), list):
         kept = []
         for placement in layout["props"]:
@@ -210,8 +225,36 @@ def _keep_built(room: Dict[str, Any], location_id: str, room_id: str, made: play
     play_origin.without_marks({"rooms": [room]})
 
 
-def _drop_play(tables: Dict[str, List[Row]], made: play_origin.PlayMade) -> None:
+def _rooms_made(root: Path, made: play_origin.PlayMade) -> Dict[str, RoomsMade]:
+    """Place id -> its rooms made in play and their gallery pictures."""
+    out: Dict[str, RoomsMade] = {}
+    for place in {place for place, _ in made.rooms}:
+        rooms = frozenset(room for p, room in made.rooms if p == place)
+        shown = _read_object(root / "world_gallery" / place / "gallery_meta.json").get("rooms")
+        out[place] = RoomsMade(rooms, frozenset(
+            image for image, room in (shown.items() if isinstance(shown, dict) else ()) if room in rooms))
+    return out
+
+
+def _without_rooms(row: Row, meta: Dict[str, Any], gone: RoomsMade) -> None:
+    """Take rooms made in play out of a place, in place, with everything in it that refers to them."""
+    if isinstance(meta.get("rooms"), list):
+        meta["rooms"] = [r for r in meta["rooms"] if not (isinstance(r, dict) and str(r.get("id") or "") in gone.rooms)]
+    if str(meta.get("entry_room") or "") in gone.rooms:
+        del meta["entry_room"]
+    for slot in meta.get("npc_slots") or []:
+        if isinstance(slot, dict) and str(slot.get("room") or "") in gone.rooms:
+            slot["room"] = ""
+    if isinstance(meta.get("background_images"), list):
+        meta["background_images"] = [i for i in meta["background_images"] if i not in gone.images]
+    shown = _object(f'{{"images": {row.get("background_images") or "[]"}}}')
+    if shown and isinstance(shown["images"], list):
+        row["background_images"] = json.dumps([i for i in shown["images"] if i not in gone.images], ensure_ascii=False)
+
+
+def _drop_play(tables: Dict[str, List[Row]], made: play_origin.PlayMade, rooms_made: Mapping[str, RoomsMade]) -> None:
     """Leave what play made out of the records, in place. A place's row repeats its rooms inside ``meta``."""
+    tables["rooms"] = [row for row in tables["rooms"] if (row["location_id"], row["id"]) not in made.rooms]
     tables["items"] = [row for row in tables["items"] if row["id"] not in made.items]
     # a random event locks its place with rules of its own (rules.add_event_rule)
     tables["rules"] = [row for row in tables["rules"] if not details("rules", row).get("event_id")]
@@ -220,6 +263,8 @@ def _drop_play(tables: Dict[str, List[Row]], made: play_origin.PlayMade) -> None
     for table in ("locations", "rooms"):
         for row in tables[table]:
             meta = details(table, row)
+            if table == "locations" and row["id"] in rooms_made:
+                _without_rooms(row, meta, rooms_made[row["id"]])
             if table == "rooms":
                 _keep_built(meta, row["location_id"], row["id"], made)
             elif isinstance(meta.get("rooms"), list):
@@ -346,7 +391,7 @@ def _record_of(path: str) -> Tuple[str, str]:
 
 
 def _file_choice(seen: Iterable[str], tables: Dict[str, List[Row]], props_made: FrozenSet[str],
-                 left_out: Set[str]) -> Callable[[str], bool]:
+                 rooms_made: Mapping[str, RoomsMade], left_out: Set[str]) -> Callable[[str], bool]:
     """Which files go in: those of an exported record, and folders that belong to none (doors, ui) as a whole."""
     from app.core.props import SIDECAR_NAME
     from app.models.inventory import is_shared_item
@@ -359,13 +404,27 @@ def _file_choice(seen: Iterable[str], tables: Dict[str, List[Row]], props_made: 
 
     def chosen(path: str) -> bool:
         folder, record = _record_of(path)
+        if folder in _PLACE_FOLDERS and record in rooms_made and rooms_made[record].owns(path.split("/")[-1]):
+            return False
         return path not in (_CONFIG, _WORLD_SETUP) and (folder not in records or record in records[folder])
 
     return chosen
 
 
+def _read_file(root: Path, path: str, look: Look) -> bytes:
+    """A small file as it looked; Moved when it does not look like that any more."""
+    try:
+        data = (root / path).read_bytes()
+        if _look(os.lstat(root / path)) == look:
+            return data
+    except FileNotFoundError:
+        pass
+    raise Moved(f"{path} changed while it was read")
+
+
 class HashCache:
-    """The hash cache of ``hashes.json``: a file is read again only when its stat changed."""
+    """The hash cache of ``hashes.json``: a file is read again only when its stat changed. JSON files are not in it: what
+    leaves of one depends on more than its own bytes, so they are read every time."""
     KEYS = ("size", "mtime_ns", "ctime_ns")
 
     def __init__(self, root: Path):
@@ -453,32 +512,53 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
     try:
         tables, settings = _read_rows(conn), _read_settings(conn)
         made = play_origin.collect(conn)
+        rooms_made = _rooms_made(root, made)
         characters, passing = _characters(conn)
-        _drop_play(tables, made)
+        _drop_play(tables, made, rooms_made)
         bound = _bound_items(conn, tables)
     finally:
         conn.rollback()
     adults = {c["name"] for c in characters if not c["refusal"]}
     left_out = {item_id for item_id, names in bound.items() if not names & adults} | made.items
     tables["items"] = [row for row in tables["items"] if row["id"] not in left_out]
-    held_rules, held_quests, dropped = release_names(tables, adults, {c["name"] for c in characters if c["refusal"]} | passing)
-    chosen = _file_choice(before, tables, made.props, left_out)
-    files = {path: {"size": before[path][0], "sha256": hashes.of(path, before[path])}
-             for path in sorted(before) if chosen(path)}
+    staying = {c["name"] for c in characters if c["refusal"]} | passing
+    held_rules, held_quests, dropped, dropped_rules = release_names(tables, adults, staying)
+    chosen = _file_choice(before, tables, made.props, rooms_made, left_out)
+    behind, known = {n.strip().casefold() for n in staying}, {n.strip().casefold(): n for n in adults}
+    mentions = name_finder(adults, staying, letter=r"[^\W_]")      # a file name goes on with an underscore
+    files: Dict[str, Dict[str, Any]] = {}
+    rewritten: Dict[str, bytes] = {}
+    held_props: Dict[str, Set[str]] = {}
+    for path in sorted(before):
+        if not chosen(path):
+            continue
+        if not path.endswith(".json"):
+            files[path] = {"size": before[path][0], "sha256": hashes.of(path, before[path])}
+            continue
+        data = _read_file(root, path, before[path])
+        leaves, shown = cleaned(path, data, lambda name: name.strip().casefold() in behind, mentions, rooms_made)
+        if leaves != data:
+            rewritten[path] = leaves
+        files[path] = {"size": len(leaves), "sha256": hashlib.sha256(leaves).hexdigest()}
+        folder, record = _record_of(path)
+        if folder == "props" and (names := {known[n.casefold()] for n in shown if n.casefold() in known}):
+            held_props.setdefault(record, set()).update(names)
     exported = {row["id"] for row in tables["items"]} | {i for f, i in map(_record_of, files) if f in _ITEM_FOLDERS}
     fields = {
         "tables": tables, "config": _world_config(root), "world_setup": _read_object(root / _WORLD_SETUP),
         "walk_bounds": settings.pop(_WALK_BOUNDS, None), "settings": settings, "files": files, "characters": characters,
         "held_items": {i: sorted(names & adults) for i, names in sorted(bound.items()) if i in exported},
-        "held_rules": held_rules, "held_quests": held_quests, "dropped_conditions": dropped,
+        "held_rules": held_rules, "held_quests": held_quests,
+        "held_props": {i: sorted(names) for i, names in held_props.items()}, "dropped_conditions": dropped,
+        "dropped_rules": dropped_rules,
     }
     after = _scan(root)
     # a folder that appeared meanwhile may belong to a record that was read: choose again, with what both looks saw
-    chosen = _file_choice({**before, **after}, tables, made.props, left_out)
+    chosen = _file_choice({**before, **after}, tables, made.props, rooms_made, left_out)
     compared = lambda look: {p: v for p, v in look.items() if chosen(p) or p in (_CONFIG, _WORLD_SETUP)}  # noqa: E731
     if compared(before) != compared(after):
         raise Moved("files changed while they were read")
-    return BuildState(**fields, signature=_signature(fields))
+    return BuildState(**fields, signature=_signature(fields), rewritten=rewritten)
 
 
 def until_stable(attempt: Callable[[], Any]) -> Any:
@@ -488,7 +568,7 @@ def until_stable(attempt: Callable[[], Any]) -> Any:
         except Moved as e:
             reason = str(e)
             logger.debug("Build export: round %d of %d starts over: %s", number, ROUNDS, reason)
-    raise ExportUnstable(f"The world kept changing while it was read ({reason}). Try again when it has settled.")
+    raise ExportUnstable("The world kept changing while it was read ({reason}). Try again when it has settled.", reason=reason)
 
 
 def collect_state() -> BuildState:
