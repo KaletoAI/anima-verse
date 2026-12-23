@@ -21,8 +21,10 @@ Expected, by hand:
     neckline, no sleeve_fit) of denim with fit absent -> opening_band 0, sleeve_reach = reach (a kind without the field
     is loose) = 0.01; a piece without a template (cotton preset) -> body = sleeve = reach 0.02, band 0. A bra, tights,
     briefs or gloves (any fabric) -> None; a shell piece -> None; an own-mesh metal piece -> None. ``state_key``:
-    "silk.r30.b0.s15.o50.v3" / "rigid.v3" (VERSION 3, mm).
-[R] the world's reach, read live: reach_cm_silk 5 -> 0.05 m and the fit-0 top's key "silk.r50.b0.s25.o50.v3" (a
+    "silk.r30.b0.s15.o50.e0.v4" / "rigid.v4" (VERSION 4, mm; seam in %). The seam: edge_seam 0.6 on a top -> seam
+    0.6 and ".e60" in the key; 3 -> clamped to 1; a piece without a template -> 0; edge_seam is no part of the drape key
+    (``garment_template.keyed_params``, ``MOTION_ONLY``).
+[R] the world's reach, read live: reach_cm_silk 5 -> 0.05 m and the fit-0 top's key "silk.r50.b0.s25.o50.e0.v4" (a
     change re-assembles); opening_band_cm 8 -> 0.08 m, 0 -> 0, 40 -> clamped to 20 cm = 0.2 m;
     100 -> clamped to 15 cm = 0.15 m; 0 -> clamped to 0.2 cm = 0.002 m; "x" -> the default 0.03 m; every fabric of
     ``FABRICS`` has a schema field (``field_default`` answers) with a default inside the clamp.
@@ -49,6 +51,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.core import cloth_fabrics, glb_mesh  # noqa: E402
+from app.core import garment_template as gt  # noqa: E402
 from app.core.model_validate import parse_glb  # noqa: E402
 
 FAILED: list = []
@@ -81,18 +84,24 @@ def main() -> int:
     tight = {"kind": "top", "fabric": "flowing", "fit": 0.0, "sleeve_fit": 0.5}
     top = cloth_fabrics.cloth_of(tight, None)
     check("tight flowing top", top == {"fabric": "silk", "bend": 0.15, "friction": 0.2, "drag": 1.2, "settle": 25.0,
-                                       "reach": 0.03, "body_reach": 0.0, "sleeve_reach": 0.015, "opening_band": 0.05}, top)
+                                       "reach": 0.03, "body_reach": 0.0, "sleeve_reach": 0.015, "opening_band": 0.05,
+                                       "seam": 0.0}, top)
     plain = cloth_fabrics.cloth_of({"kind": "top", "fabric": "flowing"}, None)
     check("fit defaults 0.3", (plain["body_reach"], plain["sleeve_reach"]) == (0.009, 0.009), plain)
     skirt = cloth_fabrics.cloth_of({"kind": "skirt", "fabric": "stiff"}, None)
     check("a skirt has no opening, sleeves count loose", (skirt["opening_band"], skirt["sleeve_reach"]) == (0.0, 0.01), skirt)
+    seamed = cloth_fabrics.cloth_of(dict(tight, edge_seam=0.6), None)
+    check("edge_seam 0.6", seamed["seam"] == 0.6 and ".e60." in cloth_fabrics.state_key(seamed), seamed)
+    check("edge_seam clamped", cloth_fabrics.cloth_of(dict(tight, edge_seam=3), None)["seam"] == 1.0)
+    check("edge_seam is not in the drape key", "edge_seam" not in gt.keyed_params(dict(tight, edge_seam=0.6)))
     own = cloth_fabrics.cloth_of(None, "cotton", mesh_mode="own_mesh")
+    check("no template: no seam", own["seam"] == 0.0, own)
     check("no template: the full reach", (own["body_reach"], own["sleeve_reach"], own["opening_band"]) == (0.02, 0.02, 0.0), own)
     for kind in ("bra", "tights", "briefs", "gloves"):
         check(f"{kind} stays skinned", cloth_fabrics.cloth_of({"kind": kind, "fabric": "flowing"}, None) is None)
     check("shell stays skinned", cloth_fabrics.cloth_of(None, "cotton", mesh_mode="shell") is None)
     check("metal stays skinned", cloth_fabrics.cloth_of(None, "metal", mesh_mode="own_mesh") is None)
-    check("state keys", (cloth_fabrics.state_key(top), cloth_fabrics.state_key(None)) == ("silk.r30.b0.s15.o50.v3", "rigid.v3"),
+    check("state keys", (cloth_fabrics.state_key(top), cloth_fabrics.state_key(None)) == ("silk.r30.b0.s15.o50.e0.v4", "rigid.v4"),
           (cloth_fabrics.state_key(top), cloth_fabrics.state_key(None)))
 
     print("[R] the world's reach")
@@ -103,7 +112,7 @@ def main() -> int:
         check(f"reach_cm_silk {cm!r} -> {want} m", cloth_fabrics.reach_m("silk") == want, cloth_fabrics.reach_m("silk"))
     config._CONFIG["cloth_motion"] = {"reach_cm_silk": 5}
     key = cloth_fabrics.state_key(cloth_fabrics.cloth_of(tight, None))
-    check("a new reach is a new assembly key", key == "silk.r50.b0.s25.o50.v3", key)
+    check("a new reach is a new assembly key", key == "silk.r50.b0.s25.o50.e0.v4", key)
     for cm, want in ((8, 0.08), (0, 0.0), (40, 0.2)):
         config._CONFIG["cloth_motion"] = {"opening_band_cm": cm}
         check(f"opening_band_cm {cm} -> {want} m", cloth_fabrics.opening_band_m() == want, cloth_fabrics.opening_band_m())

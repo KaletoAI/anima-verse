@@ -23,18 +23,23 @@ namespace AnimaNative.Figures;
 /// <param name="SleeveReach">The same on the arms, by the sleeves' fit.</param>
 /// <param name="OpeningBand">Over how much cloth (m, along it) the reach falls from <paramref name="Reach"/> at the
 /// opening's edge to the body's or sleeve's; 0 = the piece has no opening.</param>
+/// <param name="Seam">How stiff the piece's edges are, as if a seam ran along them (0 = the cloth's own bend .. 1 =
+/// fully stiff): a bend whose two particles both lie within <see cref="ClothMotion.SeamBandM"/> of a border bends
+/// with <c>Bend + (1 - Bend) Seam</c>, and such a particle settles <see cref="ClothMotion.SeamSettle"/>^Seam times
+/// as strongly.</param>
 public readonly record struct ClothFabric(string Fabric, float Bend, float Friction, float Drag, float Settle, float Reach,
-                                          float BodyReach, float SleeveReach, float OpeningBand)
+                                          float BodyReach, float SleeveReach, float OpeningBand, float Seam)
 {
     /// <summary>The block of <c>extras.garment.cloth</c>; null when a number is missing or out of range.</summary>
     public static ClothFabric? Of(string fabric, double? bend, double? friction, double? drag, double? settle, double? reach,
-                                  double? bodyReach, double? sleeveReach, double? openingBand)
+                                  double? bodyReach, double? sleeveReach, double? openingBand, double? seam)
     {
         if (bend is not (>= 0 and <= 1) || friction is not (>= 0 and <= 2) || drag is not (>= 0 and <= 50)
             || settle is not (>= 0 and <= 5000) || reach is not (>= 0.001 and <= 0.5) || bodyReach is not (>= 0 and <= 0.5)
-            || sleeveReach is not (>= 0 and <= 0.5) || openingBand is not (>= 0 and <= 0.5)) return null;
+            || sleeveReach is not (>= 0 and <= 0.5) || openingBand is not (>= 0 and <= 0.5) || seam is not (>= 0 and <= 1))
+            return null;
         return new ClothFabric(fabric, (float)bend, (float)friction, (float)drag, (float)settle, (float)reach,
-                               (float)bodyReach, (float)sleeveReach, (float)openingBand);
+                               (float)bodyReach, (float)sleeveReach, (float)openingBand, (float)seam);
     }
 }
 
@@ -320,6 +325,11 @@ public sealed class ClothMotion
     private readonly float[] _reach0, _reach;   // along the bind drape; this frame's (never short of the posed drape)
     // how far each particle may move from its draped place (the fabric's reach by fit and opening, Rooms)
     private readonly float[] _room;
+    // per bend its stiffness (the fabric's, or the seam's along a border, Seams); per particle whether it is seamed
+    private readonly float[] _bk;
+    private readonly bool[] _seamed;
+    // per particle its settle: the fabric's, times SeamSettle^seam where it is seamed
+    private readonly float[] _settle;
     // render vertex → particles (Links per vertex; a welded mesh uses the first only)
     private readonly int[] _link;
     private readonly float[] _linkW;
@@ -427,6 +437,10 @@ public sealed class ClothMotion
         (_anchor, _reach0) = Tethers(p, Held);
         _reach = (float[])_reach0.Clone();
         _room = Rooms(rest, parts, cells ? null : edges, p);
+        (_seamed, _bk) = Seams(cells ? null : edges, p);
+        _settle = new float[p];
+        for (int i = 0; i < p; i++)
+            _settle[i] = Fabric.Settle * (_seamed[i] ? MathF.Pow(SeamSettle, Fabric.Seam) : 1f);
         for (int i = 0; i < p; i++)
             _w[i] = Held[i] ? 0 : 1f / MathF.Max(area[i], 1e-9f);
 
@@ -565,6 +579,37 @@ public sealed class ClothMotion
             if (dist[i] < band) room[i] = Fabric.Reach + (room[i] - Fabric.Reach) * (dist[i] / band);
         return room;
     }
+
+    /// <summary>How far along the cloth from a border a particle is seamed (m).</summary>
+    public const float SeamBandM = 0.015f;
+
+    /// <summary>How much a seam strengthens the pull back to the drape: settle x SeamSettle^seam on its particles (1 =
+    /// the cloth's own, 1000 = the edge held on its drape).</summary>
+    public const float SeamSettle = 1000f;
+
+    /// <summary>
+    /// Per particle whether it lies within <see cref="SeamBandM"/> of a border (along the threads, a welded mesh with
+    /// <see cref="ClothFabric.Seam"/> &gt; 0; every border ring, the hem and the cuffs too), and per bend its stiffness:
+    /// <c>Bend + (1 - Bend) Seam</c> when both its particles are seamed, else the fabric's <c>Bend</c>. A seamed
+    /// particle also settles with <see cref="SeamSettle"/>^seam times the fabric's pull (<see cref="Substep"/>).
+    /// </summary>
+    private (bool[] Seamed, float[] K) Seams(Dictionary<(int, int), (int Opp, int Uses)>? edges, int count)
+    {
+        var seamed = new bool[count];
+        var k = new float[_ba.Length];
+        Array.Fill(k, Fabric.Bend);
+        if (Fabric.Seam <= 0 || edges is null) return (seamed, k);
+        var border = new bool[count];
+        foreach (var ring in BorderRings(edges)) foreach (int i in ring) border[i] = true;
+        var (_, dist) = Along(count, border);
+        for (int i = 0; i < count; i++) seamed[i] = dist[i] < SeamBandM;
+        float stiff = Fabric.Bend + (1 - Fabric.Bend) * Fabric.Seam;
+        for (int e = 0; e < _ba.Length; e++) if (seamed[_ba[e]] && seamed[_bb[e]]) k[e] = stiff;
+        return (seamed, k);
+    }
+
+    /// <summary>Whether particle <paramref name="i"/> is seamed (<see cref="Seams"/>).</summary>
+    public bool SeamedAt(int i) => _seamed[i];
 
     /// <summary>How far particle <paramref name="i"/> may move from its draped place (<see cref="Rooms"/>).</summary>
     public float RoomOf(int i) => _room[i];
@@ -824,9 +869,9 @@ public sealed class ClothMotion
         var x = Position;
         float keep = MathF.Exp(-Fabric.Drag * h);
         // the pull back is a damped spring, taken implicitly (stable for any strength)
-        float k = Fabric.Settle, soft = 1f / (1f + h * h * k);
         for (int i = 0; i < n; i++)
         {
+            float k = _settle[i], soft = 1f / (1f + h * h * k);
             _previous[i] = x[i];
             var goal = Vector3.Lerp(_targetBefore[i], Target[i], t);
             if (_w[i] == 0) { x[i] = goal; continue; }
@@ -895,9 +940,9 @@ public sealed class ClothMotion
     private void Bends()
     {
         var x = Position;
-        float k = Fabric.Bend;
         for (int e = 0; e < _ba.Length; e++)
         {
+            float k = _bk[e];
             int i = _ba[e], j = _bb[e];
             float w = _w[i] + _w[j];
             if (w == 0) continue;

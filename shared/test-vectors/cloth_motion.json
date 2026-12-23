@@ -1280,7 +1280,8 @@
    "reach": 0.5,
    "body_reach": 0.5,
    "sleeve_reach": 0.5,
-   "opening_band": 0
+   "opening_band": 0,
+   "seam": 0
   },
   "SILK_SHORT": {
    "bend": 0.15,
@@ -1290,7 +1291,8 @@
    "reach": 0.001,
    "body_reach": 0.001,
    "sleeve_reach": 0.001,
-   "opening_band": 0
+   "opening_band": 0,
+   "seam": 0
   },
   "GRID": {
    "rest": [
@@ -1802,7 +1804,8 @@
    "reach": 0.03,
    "body_reach": 0.01,
    "sleeve_reach": 0.002,
-   "opening_band": 0.02
+   "opening_band": 0.02,
+   "seam": 0
   },
   "GRID_PAIR": {
    "rest": [
@@ -2799,6 +2802,28 @@
     68,
     69
    ]
+  },
+  "SEAMED": {
+   "bend": 0.15,
+   "friction": 0.2,
+   "drag": 1.2,
+   "settle": 25,
+   "reach": 0.03,
+   "body_reach": 0.01,
+   "sleeve_reach": 0.002,
+   "opening_band": 0.02,
+   "seam": 0.5
+  },
+  "SILK_SEAMED": {
+   "bend": 0.15,
+   "friction": 0.2,
+   "drag": 1.2,
+   "settle": 25,
+   "reach": 0.5,
+   "body_reach": 0.5,
+   "sleeve_reach": 0.5,
+   "opening_band": 0,
+   "seam": 1
   }
  },
  "cases": [
@@ -3801,6 +3826,195 @@
     0.03,
     0.03,
     0.03
+   ],
+   "eps": 1e-06
+  },
+  {
+   "label": "[13] no seam, nothing seamed",
+   "fn": "seamed",
+   "args": [
+    {
+     "$fixture": "GRID"
+    },
+    {
+     "$fixture": "PLANE"
+    },
+    {
+     "$fixture": "FITTED"
+    },
+    "Trunk"
+   ],
+   "expect": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "label": "[14] a seam along every border",
+   "fn": "seamed",
+   "args": [
+    {
+     "$fixture": "GRID"
+    },
+    {
+     "$fixture": "PLANE"
+    },
+    {
+     "$fixture": "SEAMED"
+    },
+    "Trunk"
+   ],
+   "expect": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  {
+   "label": "[15] a seam holds the tilted part",
+   "fn": "run",
+   "args": [
+    {
+     "$fixture": "QUAD"
+    },
+    {
+     "$fixture": "PLANE"
+    },
+    {
+     "$fixture": "SILK_SEAMED"
+    },
+    "LeftArm",
+    [
+     {
+      "mats": [
+       0,
+       -1,
+       0,
+       0,
+       1,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      "shift": [
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "mats": [
+       0,
+       -1,
+       0,
+       0,
+       1,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1,
+       0
+      ],
+      "shift": [
+       0,
+       0,
+       0
+      ]
+     }
+    ]
+   ],
+   "expect": [
+    [
+     -0.100550632797,
+     -0.000550632797,
+     0
+    ],
+    [
+     -0.100550632797,
+     0.099449367203,
+     0
+    ],
+    [
+     -0.000550632797,
+     -0.000550632797,
+     0
+    ],
+    [
+     -0.000550632797,
+     0.099449367203,
+     0
+    ]
    ],
    "eps": 1e-06
   },

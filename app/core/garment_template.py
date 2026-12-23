@@ -528,6 +528,9 @@ SHEER = "sheer"
 #: The parameters that change only the material, never the drape: left out of ``tsig`` (an opacity change
 #: re-assembles on the CPU but never re-drapes).
 MATERIAL_ONLY = ("opacity",)
+#: The parameters that change only how the cloth moves (``cloth_fabrics.cloth_of``), never the drape or the cut: left
+#: out of ``tsig``; a change re-assembles on the CPU (``cloth_fabrics.state_key``).
+MOTION_ONLY = ("edge_seam",)
 #: ``{field: (type, choices | (min, max), default)}`` — the one parameter schema (LLM answer,
 #: the dialog and ``validate_params``).
 PARAM_SPEC: Dict[str, Tuple[str, Any, Any]] = {
@@ -555,6 +558,7 @@ PARAM_SPEC: Dict[str, Tuple[str, Any, Any]] = {
     "placket": ("choice", PLACKETS, "none"),
     "buttons": ("number", (0, 12), 0),
     "fabric": ("choice", tuple(FABRICS), "medium"),
+    "edge_seam": ("number", (0.0, 1.0), 0.0),        # how stiff the edges move, as if seamed: 0 the cloth's own .. 1
     "opacity": ("number", (0.2, 1.0), 0.4),          # A204: sheer only — how much of the cloth's colour covers
     # A223 briefs
     "rise": ("choice", RISES, "mid"),
@@ -611,16 +615,16 @@ PARAM_SPEC: Dict[str, Tuple[str, Any, Any]] = {
 #: defaults so a stale field never changes the drape key).
 KIND_FIELDS: Dict[str, Tuple[str, ...]] = {
     "skirt": ("kind", "fabric", "opacity", "length_m", "flare", "waist_height", "slit", "slit_m", "waistband",
-              "texture", "sleeve_print", "back_job"),
+              "texture", "sleeve_print", "back_job", "edge_seam"),
     "trousers": ("kind", "fabric", "opacity", "rise", "trouser_length", "leg_shape", "seat", "fit", "trouser_waist",
-                 "fly", "hem", "texture", "sleeve_print", "back_job"),
+                 "fly", "hem", "texture", "sleeve_print", "back_job", "edge_seam"),
     "dress": ("kind", "fabric", "opacity", "length_m", "flare", "waist_height", "slit", "slit_m", "shoulders", "sleeves",
               "sleeve_fit", "fit", "neckline", "neck_depth_m", *OFF_SHOULDER_FIELDS, "collar", "placket", "buttons",
-              "texture", "sleeve_print", "back_job"),
+              "texture", "sleeve_print", "back_job", "edge_seam"),
     "top": ("kind", "cups", "fabric", "opacity", "length_m", "shoulders", "fit", "sleeves", "sleeve_fit", "neckline", "neck_depth_m",
-            *OFF_SHOULDER_FIELDS, "collar", "placket", "buttons", "texture", "sleeve_print", "back_job"),
+            *OFF_SHOULDER_FIELDS, "collar", "placket", "buttons", "texture", "sleeve_print", "back_job", "edge_seam"),
     "jacket": ("kind", "fabric", "opacity", "length_m", "fit", "sleeves", "sleeve_fit", "neckline", "neck_depth_m", "front",
-               "collar", "placket", "buttons", "texture", "sleeve_print", "back_job"),
+               "collar", "placket", "buttons", "texture", "sleeve_print", "back_job", "edge_seam"),
     "briefs": ("kind", "fabric", "opacity", "rise", "leg_cut", "back_coverage", "side_width_m", "gusset_m",
                "waistband", "leg_length_m", "fit", "sides", "string_width_m", "string_lift_m", "texture", "sleeve_print",
                "back_job"),
@@ -629,7 +633,7 @@ KIND_FIELDS: Dict[str, Tuple[str, ...]] = {
     "gloves": ("kind", "fabric", "opacity", "fingers", "length", "cuff", "fit", "texture", "sleeve_print", "back_job"),
     "tights": ("kind", "fabric", "opacity", "tights_style", "feet", "waistband", "garters", "texture", "sleeve_print"),
     "cape": ("kind", "fabric", "opacity", "length_m", "cape_sweep", "cape_collar_m", "texture", "sleeve_print",
-             "back_job"),
+             "back_job", "edge_seam"),
 }
 
 #: The fields of a top with cups (``cupped_top``): a bra's cup fields and the top's length (the band's hem) — no bodice,
@@ -2628,7 +2632,8 @@ def keyed_params(params: Dict[str, Any]) -> Dict[str, Any]:
     """The parameters a drape is keyed by (``tsig``): without ``MATERIAL_ONLY`` / ``TEXTURE_ONLY`` and the fields
     that mean nothing for the piece's kind; the leather finishes share one drape fabric. ``garment_template_cut``
     keys the cut by the same set less the drape-only fields."""
-    params = {k: v for k, v in params.items() if k not in MATERIAL_ONLY and k not in TEXTURE_ONLY}
+    params = {k: v for k, v in params.items()
+              if k not in MATERIAL_ONLY and k not in TEXTURE_ONLY and k not in MOTION_ONLY}
     if params.get("cups") != "bra":                     # round 2026-11-25: only a top with cups keys ``cups``
         params.pop("cups", None)
     if params.get("kind") != "trousers":                # A233: the trouser fields key only trousers

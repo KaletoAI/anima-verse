@@ -73,6 +73,15 @@ vertex plus that offset.
     opening, and the copy's ring lies 0.015 < opening_band 0.02 from it, so it joins. The threads do not connect the
     two, so each grid measures from its own border: both get [11]'s 35 rooms. (Without the join the copy would have
     no opening within reach: every room 0.01.)
+[13] / [14] the seam's particles (fn seamed: per particle whether it lies within SEAM_BAND_M = 0.015 of a border along the
+    threads). [13] FITTED has seam 0: nothing is seamed. [14] SEAMED = FITTED with seam 0.5 on GRID: the border ring
+    (d 0) and the next ring (d 0.01 < 0.015) are seamed, the three middle particles (2..4, 2) with d 0.02 are not:
+    32 true, 3 false. A bend whose two particles are both seamed bends with 0.15 + 0.85 x 0.5 = 0.575, every other
+    with the fabric's 0.15 (the bend numbers are not reported; [4]-[9] keep seam 0, so their numbers stand).
+[15] a seam holds the tilted part: case [6] with SILK_SEAMED (SILK with seam 1). All four particles lie on the quad's
+    border, so all are seamed, and each settles with 25 x 1000^1 = 25000; the same five substeps as [6] with
+    soft = 1 / (1 + h^2 25000), h = 1/300: U = -0.000550632797 on x and on y, 0 on z (the constraints still hold:
+    every particle moves alike).
     The SILK and SILK_SHORT fixtures carry body_reach = sleeve_reach = reach and opening_band 0, so [4]-[9] keep their
     numbers.
 [7] ToBind: the matrix rows (0, -2, 0, 1), (2, 0, 0, 2), (0, 0, 2, 3) (turn 90 degrees about z, scale 2, then move

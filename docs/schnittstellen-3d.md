@@ -2316,7 +2316,7 @@ eine andere `body`-Frisur als die des Grundkörpers ist eine eigene Körperform.
   on the skin through its skin weights. Beweis: `scripts/smoke_accessory_mesh.py`, `scripts/smoke_accessory_build.py`.
 - **Cloth motion (`garment.cloth`, `body_under`; 2026-12-23):** a piece whose fabric moves (an `own_mesh` or
   `template` piece that is neither skin-tight nor metal; `app/core/cloth_fabrics.py`) carries on its node
-  `extras.garment.cloth = {fabric, bend, friction, drag, settle, reach, body_reach, sleeve_reach, opening_band}` — the fabric's name and the solver's numbers
+  `extras.garment.cloth = {fabric, bend, friction, drag, settle, reach, body_reach, sleeve_reach, opening_band, seam}` — the fabric's name and the solver's numbers
   (bend stiffness 0..1, Coulomb friction against the skin 0..2, air drag per second 0..50, the settle spring toward
   the drape 0..5000 per s², and `reach` 0.001..0.5 m: how far a free particle may move from its draped place — the
   world setting `cloth_motion.reach_cm_<fabric>` in cm, Game-Admin → Setup; a change re-assembles the figures; this is the
@@ -2324,7 +2324,10 @@ eine andere `body`-Frisur als die des Grundkörpers ist eine eigene Körperform.
   the arms, the reach times the template's `fit` / `sleeve_fit` — 0 = tight, the cloth stays on its drape; a piece
   without a template has the reach everywhere; `opening_band` 0..0.5 m = over how much cloth from the opening's edge
   the room falls from `reach` to those, the world setting `cloth_motion.opening_band_cm`, 0 for a kind without a
-  neckline; the renderer finds the opening as the highest border ring that is not a cuff). A renderer with "Cloth physics" on simulates such a piece against the real skinned body
+  neckline; the renderer finds the opening as the highest border ring that is not a cuff, with every border piece
+  within the band of it; `seam` 0..1 = the template's `edge_seam`: a bend whose two particles both lie within 1.5 cm
+  of any border, along the cloth, bends with `bend + (1 - bend) seam` and such a particle settles `1000^seam` times
+  as strongly — the edges held as if seamed, 0 without a template). A renderer with "Cloth physics" on simulates such a piece against the real skinned body
   (extended position-based dynamics: the skinned drape is the rest shape and the place it belongs to, gravity relative
   to the drape, one-sided contact with friction against the skin, threads that push back with 35 %, bends, tethers to
   the held particles, the reach around the drape place). Threads, bends and tethers take their lengths from the drape

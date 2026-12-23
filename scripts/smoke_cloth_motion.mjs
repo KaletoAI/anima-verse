@@ -5,7 +5,7 @@
  * (the native client runs the same file in `native/tests/ClothMotionVectorTests.cs`). The cases: [1] the part of a bone
  * name, [2]/[3] the build of a quad (particles, threads, bends, held), [4] at rest nothing moves, [5] a walk lags by
  * the integrator's closed form, [6] a tilted part falls by the relative gravity, [7] the way back to bind space,
- * [8] a stretched pose holds its drape, [9] the reach holds the tilted part, [10]-[12] the room by fit and opening.
+ * [8] a stretched pose holds its drape, [9] the reach holds the tilted part, [10]-[12] the room by fit and opening, [13]-[15] the seam.
  *
  * Usage: node scripts/smoke_cloth_motion.mjs   (no server, no world; bundles scene-render with esbuild)
  */
@@ -52,6 +52,7 @@ const DISPATCH = {
     const { cloth } = build(quad, plane, fab, part)
     return { particles: cloth.particles, edges: cloth.edges, bends: cloth.bendCount, held: cloth.heldCount }
   },
+  seamed: (quad, plane, fab, part) => [...build(quad, plane, fab, part).cloth.seamed].map(Boolean),
   rooms: (quad, plane, fab, part) => [...build(quad, plane, fab, part).cloth.room],
   run: (quad, plane, fab, part, frames) => {
     const { cloth, body } = build(quad, plane, fab, part)

@@ -226,7 +226,7 @@ check("[1] defaults, no error", e == [] and p == {"kind": "skirt", "cups": "none
                                                   "shoulders": "strapless", "sleeves": "none", "sleeve_fit": 0.3,
                                                   "fit": 0.3, "neckline": "crew", "neck_depth_m": 0.0,
                                                   "front": "closed", "collar": "none", "placket": "none",
-                                                  "buttons": 0, "fabric": "medium",
+                                                  "buttons": 0, "fabric": "medium", "edge_seam": 0.0,
                                                   "opacity": 0.4,
                                                   # A223: the fitted kinds' fields (at their defaults on a skirt)
                                                   "rise": "mid", "leg_cut": 0.5, "back_coverage": 1.0,

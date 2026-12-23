@@ -29,6 +29,9 @@ loose (1), and a piece without a template has the full reach everywhere. A kind 
 the room falls from the reach to the fit's; the clients find the neckline as the highest border ring
 (``ClothMotion.Rooms``).
 
+``seam`` is the template's ``edge_seam`` (0..1, ``MOTION_ONLY``; 0 for a kind without it or a piece without a
+template): how stiff the cloth is within 1.5 cm of every border, as if a seam ran along it (``ClothMotion.Seams``).
+
 Measured 2026-12-23 on a real drape (a deep-necked blouse, 3433 particles) with the walk clip, a 180° turn and a
 65° bend forward, 60 fps: the neckline swayed 17 / 17 / 16 / 14 / 10 mm while walking (silk / medium / knit /
 stiff / leather), three seconds after the bend the median gap to a piece that never moved was 13 / 15 / 17 / 13 /
@@ -43,7 +46,7 @@ from typing import Any, Dict, Optional
 
 #: Raised when a number or the choice rule changes: the assembly state carries it (``garment_assembly._state``),
 #: so every figure is assembled once more on the CPU.
-VERSION = 3
+VERSION = 4
 
 #: The world settings of the reach (``config_schema`` section ``cloth_motion``) and their clamp in cm.
 REACH_SECTION = "cloth_motion"
@@ -90,7 +93,7 @@ def fabric_of(template_params: Optional[Dict[str, Any]], preset: Optional[str]) 
 def cloth_of(template_params: Optional[Dict[str, Any]], preset: Optional[str], *,
              mesh_mode: str = "") -> Optional[Dict[str, Any]]:
     """The ``extras.garment.cloth`` block of a clothing piece (``{fabric, bend, friction, drag, settle, reach,
-    body_reach, sleeve_reach, opening_band}``), None
+    body_reach, sleeve_reach, opening_band, seam}``), None
     for one that stays skinned: rigid, a shell, or a skin-tight template kind."""
     from app.core.garment_set import SHELL
     if mesh_mode == SHELL or str((template_params or {}).get("kind") or "") in SKIN_TIGHT_KINDS:
@@ -105,7 +108,8 @@ def cloth_of(template_params: Optional[Dict[str, Any]], preset: Optional[str], *
     return {"fabric": fabric, **FABRICS[fabric], "reach": reach,
             "body_reach": round(reach * _fit(template_params, "fit"), 5),
             "sleeve_reach": round(reach * _fit(template_params, "sleeve_fit"), 5),
-            "opening_band": band}
+            "opening_band": band,
+            "seam": _field(template_params, "edge_seam", absent=0.0)}
 
 
 def _setting_m(key: str, limits) -> float:
@@ -134,13 +138,18 @@ def opening_band_m() -> float:
 
 
 def _fit(template_params: Optional[Dict[str, Any]], field: str) -> float:
-    """The template's ``fit`` / ``sleeve_fit`` (0 tight .. 1 loose): its value, else the field's default when the kind
-    has the field, else 1 (no template, or a kind without it)."""
+    """The template's ``fit`` / ``sleeve_fit`` (0 tight .. 1 loose), loose (1) when the kind does not have it."""
+    return _field(template_params, field, absent=1.0)
+
+
+def _field(template_params: Optional[Dict[str, Any]], field: str, *, absent: float) -> float:
+    """A number field of the template, clamped to its range: its value, else the field's default when the kind has
+    the field, else ``absent`` (no template, or a kind without it)."""
     from app.core import garment_template
     params = template_params or {}
     kind = str(params.get("kind") or "")
     if field not in garment_template.KIND_FIELDS.get(kind, ()):
-        return 1.0
+        return absent
     _, (lo, hi), default = garment_template.PARAM_SPEC[field]
     try:
         value = float(params.get(field, default))
@@ -152,10 +161,10 @@ def _fit(template_params: Optional[Dict[str, Any]], field: str) -> float:
 
 
 def state_key(cloth: Optional[Dict[str, Any]]) -> str:
-    """The assembly identity of a piece's cloth: ``<fabric>.r<reach>.b<body>.s<sleeve>.o<band>.v<VERSION>`` (mm; a new
-    reach, fit or band re-assembles), ``rigid.v<VERSION>`` without one."""
+    """The assembly identity of a piece's cloth: ``<fabric>.r<reach>.b<body>.s<sleeve>.o<band>.e<seam %>.v<VERSION>``
+    (mm; a new reach, fit, band or seam re-assembles), ``rigid.v<VERSION>`` without one."""
     if not cloth:
         return f"rigid.v{VERSION}"
     mm = lambda key: f"{cloth[key] * 1000:g}"  # noqa: E731
     return (f"{cloth['fabric']}.r{mm('reach')}.b{mm('body_reach')}.s{mm('sleeve_reach')}.o{mm('opening_band')}"
-            f".v{VERSION}")
+            f".e{cloth['seam'] * 100:g}.v{VERSION}")

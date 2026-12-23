@@ -316,6 +316,9 @@ export interface TemplateParams {
   fabric: string
   /** A204: sheer only — how much of the cloth's colour covers (0.2 … 1). */
   opacity: number
+  /** How stiff the edges move, as if seamed (0 = the cloth's own … 1 = stiff); `garment_template.MOTION_ONLY`: a change
+   *  re-assembles, it never re-drapes. */
+  edge_seam: number
   /** A223 briefs: waistband height (low / mid / high), leg opening (0 boyshort … 1 high-cut), seat (0 string … 1
    *  full), the side panel's height and the waistband. */
   rise?: string
@@ -689,7 +692,7 @@ export const TEMPLATE_FIELD_LABELS: Record<keyof TemplateParams, string> = {
   waist_height: 'Waist height', slit: 'Slit', slit_m: 'Slit height from the hem', sleeves: 'Sleeves', fabric: 'Fabric',
   shoulders: 'Shoulders', sleeve_fit: 'Sleeve fit (0 tight … 1 loose)', fit: 'Body fit (0 tight … 1 loose)',
   neckline: 'Neckline', neck_depth_m: 'Neckline depth (0 = usual)', front: 'Front', collar: 'Collar',
-  opacity: 'Opacity (0.2 sheer … 1 opaque)',
+  opacity: 'Opacity (0.2 sheer … 1 opaque)', edge_seam: 'Edge seam (0 soft … 1 stiff)',
   rise: 'Rise', leg_cut: 'Leg cut (0 boyshort … 1 high-cut … 1.5 high-leg)',
   gusset_m: 'Crotch width', back_coverage: 'Seat coverage (0 string … 1 full)',
   side_width_m: 'Side height', waistband: 'Waistband', leg_length_m: 'Leg length (0 = brief cut)',
@@ -715,6 +718,7 @@ export const TEMPLATE_FIELD_LABELS: Record<keyof TemplateParams, string> = {
 export const TEMPLATE_FIELD_HINTS: Partial<Record<keyof TemplateParams, string>> = {
   cape_sweep: 'How much cloth: a half circle falls close, a full circle in deep folds. A sweep too narrow to clear the hanging arms is widened when the cape is built.',
   cape_collar_m: 'A second, shorter layer over the cape from the top of the shoulders — a feather collar or shoulder mantle, about 0.30 to the elbow. It must end at least 10 cm above the cape\'s hem. Its feathers or fur come from the picture.',
+  edge_seam: 'How stiff the edges are when the cloth moves — the neckline, the hem, the cuffs — as if a seam ran along them (the last 1.5 cm). Changes only the cloth motion: the figure is assembled again on the CPU, no new drape.',
   fabric: 'Fabric = how the cloth falls (the cloth simulation: weight, stiffness, folds). Metal scales or chain: Stiff.',
   cups: 'Bra cups: the top is cut like a bra with a long band — skin-tight, with its own cups, centre piece and straps. Its length sets the band\'s hem, at most down to the waist. For a loose, laced or longer top leave None. Switching back to None restores the top\'s own neckline, shoulders and sleeves.',
 }

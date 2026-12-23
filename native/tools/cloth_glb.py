@@ -16,7 +16,7 @@ import json, math, struct, sys
 
 SIDES = 24
 SILK = {"fabric": "silk", "bend": 0.15, "friction": 0.2, "drag": 1.2, "settle": 25.0, "reach": 0.03,
-        "body_reach": 0.03, "sleeve_reach": 0.03, "opening_band": 0.0}
+        "body_reach": 0.03, "sleeve_reach": 0.03, "opening_band": 0.0, "seam": 0.0}
 joints = [("mixamorig:Hips", None, (0, 1, 0)), ("mixamorig:Spine", 0, (0, 0.3, 0)), ("mixamorig:Neck", 1, (0, 0.3, 0))]
 world = {0: (0, 1, 0), 1: (0, 1.3, 0), 2: (0, 1.6, 0)}
 

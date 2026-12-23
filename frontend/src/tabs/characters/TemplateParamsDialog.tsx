@@ -155,15 +155,17 @@ const ORDER: (keyof TemplateParams)[] = ['kind', 'cups', 'fabric', 'opacity', 'l
   'gusset_m',
   'cup_style', 'cup_coverage', 'push_up', 'underband_m', 'center_gore', 'closure', 'straps', 'fingers', 'length', 'cuff',
   'tights_style', 'feet', 'garters', 'trouser_length', 'leg_shape', 'seat', 'trouser_waist', 'fly', 'hem', 'placket', 'buttons',
-  'texture']
+  'texture', 'edge_seam']
 /** `garment_template.TEXTURE_ONLY`: a save that changes only these re-assembles, it never re-drapes. */
 const TEXTURE_ONLY_FIELDS: (keyof TemplateParams)[] = ['texture', 'sleeve_print', 'back_job', 'placket', 'buttons', 'fly']
+/** `garment_template.MOTION_ONLY`: a save that changes only these re-assembles, it never re-drapes. */
+const MOTION_ONLY_FIELDS: (keyof TemplateParams)[] = ['edge_seam']
 /** `garment_template.neck_piece`: a covered top is cut by the neck-ring rules only with a collar or a placket — a
  *  placket switched on or off there is a new cut (its key gains or loses "neck"), not a re-assembly. */
 const neckCut = (p: TemplateParams | undefined | null): boolean => !!p && p.kind === 'top' && p.shoulders === 'covered'
   && ((p.collar || 'none') !== 'none' || (p.placket || 'none') !== 'none')
 /** Fields shown as a 0…1 number rather than centimetres. */
-const SHARES = new Set<keyof TemplateParams>(['flare', 'fit', 'sleeve_fit', 'opacity', 'leg_cut', 'back_coverage', 'cup_coverage', 'push_up'])
+const SHARES = new Set<keyof TemplateParams>(['flare', 'fit', 'sleeve_fit', 'opacity', 'edge_seam', 'leg_cut', 'back_coverage', 'cup_coverage', 'push_up'])
 
 /** Whether a field is shown for the draft: the kind's fields, minus the ones another field switches off. */
 /** A227: a jacket with a lapel collar: its opening is the lapel's V whatever the neckline says. */
@@ -333,10 +335,13 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
       await apiPut(path, { params: draft, source })
       // the texture source alone never re-drapes (TEXTURE_ONLY): only the figure is assembled again
       const recut = !!data?.params && neckCut(draft) !== neckCut(data.params)
-      const textureOnly = !!data?.params && !recut && (Object.keys(draft) as (keyof TemplateParams)[])
-        .every((k) => TEXTURE_ONLY_FIELDS.includes(k) || draft[k] === data.params?.[k])
+      const changed = (Object.keys(draft) as (keyof TemplateParams)[]).filter((k) => draft[k] !== data?.params?.[k])
+      const motionOnly = !!data?.params && !recut && changed.length > 0 && changed.every((k) => MOTION_ONLY_FIELDS.includes(k))
+      const textureOnly = !!data?.params && !recut
+        && changed.every((k) => TEXTURE_ONLY_FIELDS.includes(k) || MOTION_ONLY_FIELDS.includes(k))
       setSaved(t(recut && draft.texture === 'cut'
         ? 'Saved — the next Build cuts the pattern again and renders the texture from cut again (image jobs)'
+        : motionOnly ? 'Saved — the figure is assembled again with this cloth motion (CPU, 0 hub jobs)'
         : textureOnly ? 'Saved — the figure is assembled again with this texture (CPU, 0 hub jobs)'
           : 'Saved — the next Build drapes it'))
       toast(t('Template parameters saved'), 'success')

@@ -15,10 +15,13 @@
  *  may move from its draped place at the piece's opening (the neckline): real cloth hangs from the shoulders and hardly
  *  stretches, so it swings and slips within this and never balloons off the body; `bodyReach` / `sleeveReach` = the
  *  same away from the opening on the trunk and legs / the arms (the fabric's reach times the fit, 0 = tight);
- *  `openingBand` = over how much cloth (m) the reach falls from `reach` at the opening's edge to those (0 = none). */
+ *  `openingBand` = over how much cloth (m) the reach falls from `reach` at the opening's edge to those (0 = none);
+ *  `seam` = how stiff the edges are, as if a seam ran along them (0 = the cloth's own bend .. 1 = fully stiff): a bend
+ *  whose two particles both lie within `ClothMotion.SEAM_BAND_M` of a border bends with `bend + (1 - bend) seam`,
+ *  and such a particle settles `SEAM_SETTLE ^ seam` times as strongly. */
 export interface ClothFabric {
   fabric: string; bend: number; friction: number; drag: number; settle: number; reach: number
-  bodyReach: number; sleeveReach: number; openingBand: number
+  bodyReach: number; sleeveReach: number; openingBand: number; seam: number
 }
 
 /** The block of `extras.garment.cloth`; null when a number is missing or out of range (the piece stays skinned). */
@@ -28,10 +31,10 @@ export function clothFabricOf(block: unknown): ClothFabric | null {
   const num = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
   if (!num(b.bend, 0, 1) || !num(b.friction, 0, 2) || !num(b.drag, 0, 50) || !num(b.settle, 0, 5000)
     || !num(b.reach, 0.001, 0.5) || !num(b.body_reach, 0, 0.5) || !num(b.sleeve_reach, 0, 0.5)
-    || !num(b.opening_band, 0, 0.5)) return null
+    || !num(b.opening_band, 0, 0.5) || !num(b.seam, 0, 1)) return null
   return { fabric: typeof b.fabric === 'string' ? b.fabric : '', bend: b.bend as number, friction: b.friction as number,
     drag: b.drag as number, settle: b.settle as number, reach: b.reach as number, bodyReach: b.body_reach as number,
-    sleeveReach: b.sleeve_reach as number, openingBand: b.opening_band as number }
+    sleeveReach: b.sleeve_reach as number, openingBand: b.opening_band as number, seam: b.seam as number }
 }
 
 /** Which part of the figure a garment vertex belongs to: cloth of two parts never shares a particle. */
@@ -320,6 +323,11 @@ export class ClothMotion {
   static readonly TURN_CARRY = 0.8
   static readonly LAYER_M = 0.012
   private static readonly HOLD_BAND_M = 0.02
+  /** How far along the cloth from a border a particle is seamed (m). */
+  static readonly SEAM_BAND_M = 0.015
+  /** How much a seam strengthens the pull back to the drape: settle x SEAM_SETTLE^seam on its particles (1 = the
+   *  cloth's own, 1000 = the edge held on its drape). */
+  static readonly SEAM_SETTLE = 1000
   private static readonly BAND_GAP_M = 0.013
   private static readonly BAND_FLAT_M = 0.015
 
@@ -355,6 +363,11 @@ export class ClothMotion {
   private readonly reach: Float64Array
   /** How far each particle may move from its draped place (`rooms`). */
   readonly room: Float64Array
+  /** Per particle whether it is seamed, per bend its stiffness (`seams`). */
+  readonly seamed: Uint8Array
+  private readonly bk: Float64Array
+  /** Per particle its settle: the fabric's, times `SEAM_SETTLE ^ seam` where it is seamed. */
+  private readonly settleOf: Float64Array
   private readonly link: Int32Array
   private readonly linkW: Float64Array
   private readonly links: number
@@ -479,6 +492,12 @@ export class ClothMotion {
     this.reach0 = t.reach
     this.reach = Float64Array.from(t.reach)
     this.room = this.rooms(rest, parts, cells ? null : edges, p)
+    const seams = this.seams(cells ? null : edges, p)
+    this.seamed = seams.seamed
+    this.bk = seams.k
+    this.settleOf = new Float64Array(p)
+    for (let i = 0; i < p; i++)
+      this.settleOf[i] = this.fabric.settle * (this.seamed[i] ? ClothMotion.SEAM_SETTLE ** this.fabric.seam : 1)
     for (let i = 0; i < p; i++) this.w[i] = this.held[i] ? 0 : 1 / Math.max(area[i], 1e-9)
 
     // render vertex → particles
@@ -562,6 +581,26 @@ export class ClothMotion {
         if (d + l < dist[to]) { dist[to] = d + l; from[to] = from[at]; queue.push(dist[to], to) }
     }
     return { from, dist }
+  }
+
+  /**
+   * Per particle whether it lies within `SEAM_BAND_M` of a border (along the threads, a welded mesh with `seam` > 0;
+   * every border ring, the hem and the cuffs too), and per bend its stiffness: `bend + (1 - bend) seam` when both its
+   * particles are seamed, else the fabric's `bend`.
+   */
+  private seams(edges: Map<string, { a: number; b: number; uses: number }> | null, count: number):
+    { seamed: Uint8Array; k: Float64Array } {
+    const f = this.fabric
+    const seamed = new Uint8Array(count)
+    const k = new Float64Array(this.ba.length).fill(f.bend)
+    if (f.seam <= 0 || !edges) return { seamed, k }
+    const border = new Uint8Array(count)
+    for (const ring of borderRings(edges)) for (const i of ring) border[i] = 1
+    const { dist } = this.along(count, border)
+    for (let i = 0; i < count; i++) seamed[i] = dist[i] < ClothMotion.SEAM_BAND_M ? 1 : 0
+    const stiff = f.bend + (1 - f.bend) * f.seam
+    for (let e = 0; e < this.ba.length; e++) if (seamed[this.ba[e]] && seamed[this.bb[e]]) k[e] = stiff
+    return { seamed, k }
   }
 
   /**
@@ -811,8 +850,8 @@ export class ClothMotion {
     const X = this.position, V = this.velocity, P = this.previous, T = this.target, TB = this.targetBefore, G = this.gravity
     const keep = Math.exp(-this.fabric.drag * h)
     // the pull back is a damped spring, taken implicitly (stable for any strength)
-    const k = this.fabric.settle, soft = 1 / (1 + h * h * k)
     for (let i = 0; i < n; i++) {
+      const k = this.settleOf[i], soft = 1 / (1 + h * h * k)
       for (let c = 0; c < 3; c++) {
         const j = 3 * i + c
         P[j] = X[j]
@@ -883,9 +922,9 @@ export class ClothMotion {
   }
 
   private bends(): void {
-    const X = this.position, W = this.w, k = this.fabric.bend
+    const X = this.position, W = this.w
     for (let e = 0; e < this.ba.length; e++) {
-      const i = this.ba[e], j = this.bb[e]
+      const i = this.ba[e], j = this.bb[e], k = this.bk[e]
       const w = W[i] + W[j]
       if (w === 0) continue
       const dx = X[3 * j] - X[3 * i], dy = X[3 * j + 1] - X[3 * i + 1], dz = X[3 * j + 2] - X[3 * i + 2]
