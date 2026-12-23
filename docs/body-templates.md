@@ -183,6 +183,8 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
   (`own_masks`), so no vertex list is stored, and act alike in the preview and in the built body.
 - **Skin** — `app/core/template_fit/skin.py` draws the skin in its own atlas: tone, warmth, eye and eyebrow colour
   (`body_shape.skin`, part of the identity). No picture and no model is involved.
+- **Plain chest** — `plain_chest` replaces the small detail at the two tips of the shape space by the smoothest surface
+  through the skin around it, in the preview and in the built body.
 - **Views and clothing** — the same Blender run renders the four views and writes the unrigged A-pose body, so every
   garment way works on a slider body without a change. Pieces "in the body" (one meshed
   dressed shape, hub jobs) start from the body's own front view instead of the profile image. The body is bald: a hairstyle of mode "in the body" does not
@@ -190,14 +192,23 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
   (`model3d.is_slider_body`).
 - **Own templates** — `app/core/body_presets.py`: named slider and skin values of the installation
   (`<instance>/body_presets.json`), offered for every character in every world. Applying one fills the draft only.
-- **From the picture** — `app/core/body_from_picture.py` turns the stored picture body into slider values: the template fit
+- **From the picture** — the picture button beside the group tabs: `app/core/body_from_picture.py` hands over the sliders of
+  the OPEN group for the stored picture body, all others stay. All sliders are solved together and remembered, whatever group
+  is taken (a group solved alone would make up for the others: far too thin): the template fit
   of its unrigged mesh, then `template_fit/shape_solve.py` (Gauss-Newton on the preview surface; pose solved apart per
-  limb, joint distances matched on their own, gender and age from the profile), the skin tone from the front view. About
-  half a minute on the CPU. The skin counts by its area (head and chest more), the
+  limb, joint distances matched on their own, gender and age stay where the sliders have them), the skin tone from the front view (group
+  "Skin"). A minute or two on the CPU for the first group, the next ones at once. The skin counts by its area (head and chest more), the
   torso may bend, and the height is compared from the ankles up, because a picture's body often stands on its toes. It is an
   approximation: on a real body half of the skin within 3 mm, 95 % within 10 mm, waist and hips 1 to 2 cm off.
-  Hair that is part of the picture's mesh is no skull: the covered part of the head is left out. Fine face details (nose hump, chin bones) hardly come through: the difference is smaller
-  than what the solve can tell apart. It fills the draft only.
+  Hair that is part of the picture's mesh is no skull: the covered part of the head is left out. The face is solved once more on its own (`_face`: every other slider held, the features
+  "African / Asian / European" found from the face alone): its vertices then lie 2 to 3 mm off instead of 3.4 to 4.8. It stays
+  a resemblance, the head itself comes with "Head from". It fills the draft only.
+- **Head from the picture** — "Head from: Sliders | Picture" (`body_shape.head`, `app/core/template_fit/head.py`). The picture
+  body's fit has the same vertices as the slider body, so its head is laid rigidly onto it and blended over the neck, in
+  both poses; the joints stay the slider body's. The texture of the picture body's mesh (with the face from the photo when there is one)
+  is baked into the skin atlas, a head taken at another height grows or shrinks with the body, and the drawn skin of the body takes the colour at the
+  head's neck. The head is one file, `<character>/body_heads/<id>.npz`, and outlives the picture body. The head and face
+  sliders and the skin colours do not count while it is worn. Hair in the picture's mesh comes along.
 - **Temporary NPCs** — world setting `npc.body_source` = `sliders` (default `picture`): `npc_ops.apply_npc` gives a new NPC
   the slider values `app/core/body_from_text.py` reads out of its description (gender, age, body slots, the English
   appearance texts clause by clause). Only its plain body comes from them; the dressed figure is still one meshed shape

@@ -4,7 +4,11 @@ A base body comes from the picture (reference image, four views, mesh, rig) or f
 (``template_fit.shape_body``: local, no hub job). The choice is per character::
 
     body_shape = {source: "picture" | "sliders", template_id, phenotypes: {key: 0..1}, details: {key: -1..1},
-                  skin: {tone, warmth, eyes, brows}}
+                  skin: {tone, warmth, eyes, brows}, head: {id, colour, hair}}
+
+``head`` (left out = the sliders' own head) is the head of the character's picture body, shape and texture
+(``template_fit.head``, made by ``body_from_picture``, file ``<character>/body_heads/<id>.npz``): the sliders of the head and the
+face and the skin colours then count for nothing, the body takes the colour of the head's neck.
 
 No key means the picture. The slider values stay stored while the source is the picture, so switching back finds them
 again. The height is the profile's own ``height``, never a value here.
@@ -34,6 +38,7 @@ import json
 from pathlib import Path
 import re
 import tempfile
+import time
 from typing import Any, Dict, Iterator, Optional
 
 from app.core import body_presets
@@ -45,7 +50,7 @@ logger = get_logger("body_shape")
 PROFILE_KEY = "body_shape"
 PICTURE, SLIDERS = "picture", "sliders"
 #: Part of the identity: raise it when the same values give another body.
-VERSION = 4
+VERSION = 5
 #: What the model's sidecar and the tab name as its maker.
 BACKEND = "Body sliders"
 #: The one step of a slider body in the plans (local, no hub job).
@@ -54,6 +59,7 @@ DEFAULT_HEIGHT_CM = 170
 
 UNDER_AGE = "Bodies from sliders are for adult characters only (the profile age is under 18)"
 NO_AGE = "Bodies from sliders are for adult characters only — set the age in the profile as a number (18 or more) first"
+NO_HEAD = "This head is not stored any more — take it from the picture again"
 NO_VIEWS = "This body comes from the sliders — its views are taken from the finished body. Run the base model step for them"
 
 
@@ -147,6 +153,42 @@ def skin(profile: Dict[str, Any]) -> Dict[str, Any]:
         return skin_mod.clean(None)
 
 
+def head(profile: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """The picture head the body wears: ``{id, colour, hair}`` (``hair`` = the hair in its mesh, as words), None without."""
+    entry = stored(profile).get("head")
+    return dict(entry) if isinstance(entry, dict) and entry.get("id") else None
+
+
+def head_path(character_name: str, head_id: str) -> Path:
+    from app.models.character import get_character_dir
+    if not re.fullmatch(r"[0-9a-f]{12}", str(head_id)):
+        raise ValueError(NO_HEAD)
+    return get_character_dir(character_name) / "body_heads" / f"{head_id}.npz"
+
+
+def _known_head(character_name: str, value: Any) -> Dict[str, str]:
+    """``value`` ({id}) as it is stored, read from the head's own file. ValueError for a head that is not there."""
+    from app.core.template_fit import head as head_mod
+    path = head_path(character_name, value.get("id") if isinstance(value, dict) else "")
+    if not path.is_file():
+        raise ValueError(NO_HEAD)
+    return head_mod.record(str(path))
+
+
+def store_head(character_name: str, blob: bytes, keep: str = "") -> Dict[str, str]:
+    """Write a head file; heads nobody saved within a week go (``keep`` = the saved one)."""
+    name = hashlib.md5(blob).hexdigest()[:12]
+    path = head_path(character_name, name)
+    path.parent.mkdir(exist_ok=True)
+    staged = path.with_name(f".{path.name}.tmp")
+    staged.write_bytes(blob)
+    staged.replace(path)
+    for old in path.parent.glob("*.npz"):
+        if old.stem not in (name, keep) and time.time() - old.stat().st_mtime > 7 * 86400:
+            old.unlink(missing_ok=True)
+    return _known_head(character_name, {"id": name})
+
+
 def template_id(profile: Dict[str, Any]) -> str:
     return str(stored(profile).get("template_id") or shape_body.DEFAULT_TEMPLATE)
 
@@ -154,7 +196,8 @@ def template_id(profile: Dict[str, Any]) -> str:
 def info(profile: Dict[str, Any]) -> Dict[str, Any]:
     """What the tab needs: the choice, the values, the catalogue of sliders, the height and a refusal."""
     return {"source": SLIDERS if uses_sliders(profile) else PICTURE, "saved": "phenotypes" in stored(profile),
-            **values(profile), "start": {**start_values(profile), "skin": skin_mod.clean(None)}, "height_cm": height_cm(profile),
+            **values(profile), "head": head(profile), "height_cm": height_cm(profile),
+            "start": {**start_values(profile), "skin": skin_mod.clean(None), "head": None},
             "height_known": bool((profile or {}).get("height")),
             "refused": refusal(profile), "skin": skin(profile), "skin_catalog": skin_mod.catalog(),
             "own_presets": body_presets.list_presets(),
@@ -162,12 +205,14 @@ def info(profile: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def save(character_name: str, source: str, phenotypes: Any = None, details: Any = None,
-         skin_values: Any = None) -> Dict[str, Any]:
-    """Store the choice and, when given, the values; starts nothing. ``ValueError`` with the reason when refused."""
+         skin_values: Any = None, head_value: Any = False) -> Dict[str, Any]:
+    """Store the choice and, when given, the values (``head_value``: False = as it is, None = the sliders' own); starts
+    nothing. ``ValueError`` with the reason when refused."""
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
     if source not in (PICTURE, SLIDERS):
         raise ValueError(f"Unknown body source: {source!r}")
+    known = _known_head(character_name, head_value) if head_value else None
     with keyed_lock("character_profile", character_name):
         profile = get_character_profile(character_name) or {}
         if source == SLIDERS and refusal(profile):
@@ -180,6 +225,10 @@ def save(character_name: str, source: str, phenotypes: Any = None, details: Any 
             entry.update(start_values(profile))
         if skin_values is not None:
             entry["skin"] = skin_mod.clean(skin_values)
+        if known:
+            entry["head"] = known
+        elif head_value is None:
+            entry.pop("head", None)
         entry.setdefault("template_id", shape_body.DEFAULT_TEMPLATE)
         profile[PROFILE_KEY] = entry
         if not save_character_profile(character_name, profile):
@@ -191,6 +240,8 @@ def identity(profile: Dict[str, Any]) -> str:
     """``"base" + 8 hex`` of the slider body — the form of ``base_body.base_identity``, which hands over to it."""
     payload = {"shape_version": VERSION, "template": template_id(profile), "height_cm": height_cm(profile),
                **values(profile), "skin": skin(profile)}
+    if head(profile):
+        payload["head"] = head(profile)["id"]
     digest = hashlib.md5(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
     return "base" + digest[:8]
 
@@ -228,18 +279,26 @@ def build(character_name: str, signature: str, *, force: bool = False) -> Dict[s
         return {"ok": False, "error": "The body values changed meanwhile — run it again"}
     current, height_m = values(profile), height_cm(profile) / 100.0
     fit = shape_body.shape_body_pooled(height_m, current["phenotypes"], current["details"], template_id(profile))
+    wears, head_file = head(profile), ""
+    if wears:
+        from app.core.template_fit import head as head_mod
+        head_file = str(head_path(character_name, wears["id"]))
+        if not Path(head_file).is_file():
+            return {"ok": False, "error": NO_HEAD}
+        fit = head_mod.apply(fit, head_file)
     crossings = fit.metrics["self_intersections"]["si_tris_rest"]
     if crossings:
         logger.warning("Slider body %s: %d self-intersecting triangles in the T-pose", character_name, crossings)
     template = get_template(fit.template_id)
     skin_now = skin(profile)
-    record = {"version": VERSION, "height_cm": height_cm(profile), **current, "skin": skin_now}
+    record = {"version": VERSION, "height_cm": height_cm(profile), **current, "skin": skin_now,
+              **({"head": wears} if wears else {})}
     metrics = {"template_id": fit.template_id, "template_version": template.version, "topology_id": fit.topology_id,
                "height_m": round(height_m, 4), **{k: fit.metrics[k] for k in (
                    "self_intersections", "volumes_liters", "finger_axis_dev_deg", "timing_s", "compute") if k in fit.metrics}}
     with tempfile.TemporaryDirectory(prefix="av-body-shape-") as tmp:
         glb = Path(tmp) / "body.glb"
-        extras = bake_body(None, fit, glb, skin=skin_now, extras_dir=tmp)["extras"]
+        extras = bake_body(None, fit, glb, skin=skin_now, extras_dir=tmp, head=head_file)["extras"]
         result = model3d.store_slider_body(character_name, signature=signature, blob=glb.read_bytes(), record=record,
                                            metrics=metrics, backend=BACKEND, unrigged=Path(extras["unrigged"]).read_bytes())
         if result.get("ok"):
@@ -276,16 +335,19 @@ def _publish_views(character_name: str, signature: str, pictures: Dict[str, Path
             staged.replace(path)
 
 
-def preview_bytes(profile: Dict[str, Any], phenotypes: Any, details: Any) -> bytes:
+def preview_bytes(profile: Dict[str, Any], phenotypes: Any, details: Any, head_file: str = "") -> bytes:
     """The draft's surface as little-endian float32 xyz (metres, y up, facing +z) for ``face_bytes``' triangles; the
     last three rows are the eyeballs (``ShapePreview.positions``)."""
     if refusal(profile):
         raise ValueError(refusal(profile))
     clean, clean_details = shape_body.clean_values(phenotypes, details)
-    return shape_body.preview(template_id(profile)).positions(clean, clean_details, height_cm(profile) / 100.0) \
-        .astype("<f4").tobytes()
+    seen = shape_body.preview(template_id(profile)).positions(clean, clean_details, height_cm(profile) / 100.0)
+    if head_file:
+        from app.core.template_fit import head as head_mod
+        seen = head_mod.on_preview(seen, head_file, template_id(profile))
+    return seen.astype("<f4").tobytes()
 
 
 def face_bytes(profile: Dict[str, Any]) -> bytes:
     """The preview's triangles as little-endian uint16 vertex numbers."""
-    return shape_body.preview(template_id(profile)).tris.astype("<u2").tobytes()
+    return shape_body.preview(template_id(profile)).faces.astype("<u2").tobytes()

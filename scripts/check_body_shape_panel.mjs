@@ -16,8 +16,10 @@
  * [3] An unchanged draft: "Save for this character" and Discard are disabled; Reset too, because the values are the
  *     start values. One moved slider: all three are enabled.
  *     Every slider has its own button back to the start value, enabled for the moved slider only.
- * [4] The template row offers "Save as template", the own template by its name under "My templates", and "Take from the
- *     picture"; the word "Save" alone stands on no button.
+ * [4] The template row offers "Save as template", the own template by its name under "My templates"; the picture button
+ *     beside the group tabs carries a symbol and names the open group; the word "Save" alone stands on no button.
+ * [5] A draft with a picture's head: "Take the head again" shows, every slider of the head and the skin is disabled, the
+ *     body's are not; another head alone is something to save, and Reset (sliders) is not about it. Without a head nothing of it is disabled.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
@@ -105,8 +107,17 @@ check('[3] the chest size stands along its scale', size.scale.length === 6 && in
   && /min="0" max="1" step="0\.01"[^>]*aria-label="Chest size"[^>]*value="0\.171/.test(chest), chest.slice(chest.indexOf('Chest size'), chest.indexOf('Chest size') + 700))
 const withOwn = render({ ...info, own_presets: [{ id: 'a1', name: 'Demo build', ...draft }] }, draft)
 check('[4] the template row', withOwn.includes('label="My templates"') && withOwn.includes('<option value="a1">Demo build</option>')
-  && button(withOwn, 'Save as template…') === 'on' && button(withOwn, 'Take from the picture') === 'on'
+  && button(withOwn, 'Save as template…') === 'on' && /aria-label="“Body” from the picture"[^>]*>🖼️</.test(withOwn)
   && button(withOwn, 'Save') === 'none', 'see the markup')
+
+const worn = { ...draft, head: { id: 'abc', colour: '#a07664', hair: '' } }
+const ranges = (html) => [...html.matchAll(/<input([^>]*type="range"[^>]*)>/g)].map((m) => /\sdisabled/.test(m[1]))
+const locked = ['head', 'eyes', 'nose', 'mouth', 'skin'].map((g) => ranges(render(info, worn, g)))
+check('[5] the head sliders and the skin are off', locked.every((r) => r.length > 0 && r.every(Boolean)), JSON.stringify(locked))
+check('[5] the body sliders are on', ranges(render(info, worn, 'body')).every((off) => !off) && ranges(pages.head).every((off) => !off))
+check('[5] the head row', button(render(info, worn), 'Take the head again') === 'on' && button(pages.body, 'Take the head again') === 'none'
+  && !/<button[^>]*\sdisabled[^>]*aria-label="“Nose/.test(pages.nose) && /<button[^>]*\sdisabled[^>]*aria-label="“Nose/.test(render(info, worn, 'nose'))
+  && three(render(info, worn)) === 'on,on,off', three(render(info, worn)))
 
 console.log(failures.length ? `\n${failures.length} FAILED: ${failures.join('; ')}` : '\nOK')
 process.exit(failures.length ? 1 : 0)

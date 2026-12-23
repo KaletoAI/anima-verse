@@ -97,11 +97,15 @@ def bake_body(
     timeout_s: int = 600,
     skin: Optional[Mapping[str, Any]] = None,
     extras_dir: Optional[Union[str, Path]] = None,
+    head: str = "",
+    atlas: bool = False,
 ) -> Dict[str, Any]:
     """Bake 4096^2 Albedo + ORM + Tangent-Normal onto template UVs, export Mixamo GLB, and validate.
 
+    ``atlas``: bake a source mesh into the atlas of the slider bodies (``skin.atlas``: room for the eyes) instead.
+
     ``unrigged_glb`` None (a body from sliders): nothing is baked, the body gets the painted ``skin``
-    (``template_fit.skin``), and ``extras_dir`` receives ``unrigged.glb`` (the body in the fit's pose, no rig) and
+    (``template_fit.skin``; with the texture of the ``head`` file, ``template_fit.head``), and ``extras_dir`` receives ``unrigged.glb`` (the body in the fit's pose, no rig) and
     ``view_<front|back|left|right>.png`` of it (RGBA)."""
     if (unrigged_glb is None) != (skin is not None) or (skin is not None) != (extras_dir is not None):
         raise ValueError("bake_body needs either a source mesh or a skin with a folder for its views")
@@ -150,8 +154,15 @@ def bake_body(
         painted: Dict[str, Path] = {}
         if skin is not None:
             from app.core.template_fit import skin as skin_mod
-            painted = {"skin": tmp_root / "skin.png", "atlas": tmp_root / "atlas.npy"}
-            painted["skin"].write_bytes(skin_mod.albedo_png(skin, tpl.id))
+            painted["skin"] = tmp_root / "skin.png"
+            if head:
+                from app.core.template_fit import head as head_mod
+                painted["skin"].write_bytes(head_mod.albedo_png(skin, head))
+            else:
+                painted["skin"].write_bytes(skin_mod.albedo_png(skin, tpl.id))
+        if skin is not None or atlas:
+            from app.core.template_fit import skin as skin_mod
+            painted["atlas"] = tmp_root / "atlas.npy"
             np.save(painted["atlas"], skin_mod.atlas(tpl.id), allow_pickle=False)
 
         run_res = runner.run(

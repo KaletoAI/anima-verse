@@ -8,7 +8,8 @@ Invoked through ``app.blender.runner.run("template_bake", inputs=..., params=...
         fit       saved fit artifact .npz (X_posed, X_rest, J_rest, J_rest_tail)
         skin      albedo .png of a body without a source mesh; then also written: ``unrigged.glb`` (the body as it
                   stands in X_posed, no rig) and ``view_front|back|left|right.png`` of it
-        atlas     .npy (T, 3, 2): the UV of every triangle corner that ``skin`` is painted on
+        atlas     .npy (T, 3, 2): the UV of every triangle corner that ``skin`` is painted on, or that a source is baked
+                  into instead of the template's own UVs
     params:
         target_height_m  character profile height in metres (required)
         resolution       square texture resolution in pixels (default 4096)
@@ -562,7 +563,7 @@ def run(job):
 
     uv_layer = me.uv_layers.new(name="UVMap")
     me.uv_layers.active = uv_layer
-    corners = uv_tpl[fl_tpl] if src_unrigged is not None else np.load(inputs["atlas"], allow_pickle=False)
+    corners = np.load(inputs["atlas"], allow_pickle=False) if inputs.get("atlas") else uv_tpl[fl_tpl]
     if corners.shape != (len(f_tpl), 3, 2):
         raise ValueError("The skin's atlas does not fit the template")
     uv_corners = np.ascontiguousarray(corners.reshape(-1, 2), dtype=np.float32)
@@ -588,8 +589,9 @@ def run(job):
         outputs.update(_render_views(tpl, out_dir, int(params.get("view_px") or 1536), threads))
         time_bake_s = round(time.perf_counter() - t_views, 3)
     else:
-        bake_data, time_bake_s = _bake_from_source(tpl, src_unrigged, uv_tpl, fl_tpl, target_height_m, req_res, threads,
-                                                   out_dir)
+        bake_data, time_bake_s = _bake_from_source(tpl, src_unrigged, corners.reshape(-1, 2),
+                                                   np.arange(3 * len(f_tpl)).reshape(-1, 3), target_height_m, req_res,
+                                                   threads, out_dir)
 
     # Set Template vertices to X_rest and build 52-joint Mixamo TArmature with canonical rest frames
     _common.progress("exporting")

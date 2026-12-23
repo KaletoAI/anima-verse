@@ -39,9 +39,21 @@ export function valueAt(slider: ShapeSlider, position: number): number {
 /** A conversion of the picture body into slider values (`body_from_picture.py`). */
 export interface PictureRun {
   id: string
+  /** A slider group, `skin` or `own_head`. */
+  part: string
   running: boolean
   error: string
-  result: (ShapeValues & { accuracy: { surface_p50_mm: number; surface_p95_mm: number; lengths_max_mm: number } }) | null
+  /** The values of that part alone. */
+  result: { phenotypes?: Record<string, number>; details?: Record<string, number>; skin?: Partial<SkinValues>
+    head?: PictureHead } | null
+}
+
+/** `values` with what a conversion found put in; everything else stays. */
+export function withPicture(values: ShapeValues, found: NonNullable<PictureRun['result']>): ShapeValues {
+  const details = { ...values.details, ...found.details }
+  for (const key of Object.keys(details)) if (details[key] === 0) delete details[key]
+  return { phenotypes: { ...values.phenotypes, ...found.phenotypes }, details, skin: { ...values.skin, ...found.skin },
+    head: found.head ?? values.head }
 }
 
 /** An own template of the installation (`body_presets.py`). */
@@ -50,7 +62,19 @@ export interface OwnPreset extends ShapeValues { id: string; name: string }
 export interface SkinValues { tone: number; warmth: number; eyes: string; brows: string }
 export interface SkinColour { id: string; label: string; colour: string }
 
-export interface ShapeValues { phenotypes: Record<string, number>; details: Record<string, number>; skin: SkinValues }
+/** The head of the picture body (`body_shape.head`): its file, the skin at its neck, the hair in its mesh ("" = bald). */
+export interface PictureHead { id: string; colour: string; hair: string }
+
+export interface ShapeValues {
+  phenotypes: Record<string, number>
+  details: Record<string, number>
+  skin: SkinValues
+  /** null / left out = the sliders' own head. */
+  head?: PictureHead | null
+}
+
+/** The regions a picture's head decides (the skin colour comes from it too). */
+export const HEAD_GROUPS: readonly string[] = ['head', 'eyes', 'nose', 'mouth']
 
 export interface BodyShapeInfo extends ShapeValues {
   source: 'picture' | 'sliders'
@@ -97,7 +121,7 @@ export function withValue(values: ShapeValues, slider: ShapeSlider, value: numbe
 }
 
 export function sameValues(a: ShapeValues, b: ShapeValues, sliders: readonly ShapeSlider[]): boolean {
-  return sameSkin(a.skin, b.skin) && sliders.every((s) => Math.abs(valueOf(a, s) - valueOf(b, s)) < 5e-4)
+  return (a.head?.id ?? '') === (b.head?.id ?? '') && sameSkin(a.skin, b.skin) && sliders.every((s) => Math.abs(valueOf(a, s) - valueOf(b, s)) < 5e-4)
 }
 
 /** The number beside a slider: the age in years (the inverse of `shape_body.age_value`), a detail with its sign,

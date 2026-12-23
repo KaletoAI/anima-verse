@@ -7,6 +7,7 @@
  *   gender and age), Discard and Save. The values are a draft the tab holds (`BodyShapePreview` shows it live). Inside a
  *   region they run from top to bottom under headings, the eye and eyebrow colours under theirs; the last tab holds the
  *   skin tone.
+ * - `HeadRow`: Head from: Sliders | Picture — the picture body's own head, shape and texture, on the slider body.
  * - `TemplateRow`: shipped starting points and own templates, shared by all characters.
  */
 import { useEffect, useRef, useState } from 'react'
@@ -16,13 +17,15 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { SubTabs } from './StepRows'
-import { positionOf, sameValues, shownValue, skinColour, valueAt, valueOf, withValue } from './bodyShapeModel'
-import type { BodyShapeInfo, OwnPreset, PictureRun, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
+import { HEAD_GROUPS, positionOf, sameValues, shownValue, skinColour, valueAt, valueOf, withPicture, withValue } from './bodyShapeModel'
+import type { BodyShapeInfo, OwnPreset, PictureHead, PictureRun, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
 
 /** What a slider body cannot do yet. */
 const LIMITS = 'A hairstyle of the type “In the body” is not shown on a body from sliders — pick HairDeck, HAAR or SAFE-Hair for it.'
 /** The sub-tab beside the body regions. */
 const SKIN_GROUP = 'skin'
+/** The part of a conversion that takes the picture body's head itself. */
+const OWN_HEAD = 'own_head'
 
 export function BodySourceSwitch({ shape, disabled, onSource }: {
   shape: BodyShapeInfo
@@ -64,12 +67,16 @@ export function BodyShapePanel({ character, shape, draft, group, disabled, onGro
   const rows = shape.sliders.filter((s) => s.group === group)
   const sections = [...new Set(rows.map((s) => s.section))]
   const changed = !sameValues(draft, shape, shape.sliders)
+  const picture = usePictureRun(character, (found) => onDraft(withPicture(draft, found)))
+  const groupLabel = group === SKIN_GROUP ? t('Skin') : t(shape.groups.find((g) => g.id === group)?.label ?? '')
+  const fromHead = !!draft.head && (group === SKIN_GROUP || HEAD_GROUPS.includes(group))
+  const off = disabled || fromHead
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || sameValues(draft, shape.start, shape.sliders)}
+        <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || sameValues(draft, { ...shape.start, head: draft.head }, shape.sliders)}
           title={t('All sliders back to the start: gender and age from the profile, everything else average')}
-          onClick={() => onDraft(shape.start)}>{t('Reset')}</button>
+          onClick={() => onDraft({ ...shape.start, head: draft.head })}>{t('Reset')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || !changed}
           onClick={() => onDraft(null)}>{t('Discard')}</button>
         <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={disabled || !changed}
@@ -77,30 +84,42 @@ export function BodyShapePanel({ character, shape, draft, group, disabled, onGro
           onClick={onSave}>{t('Save for this character')}</button>
         <span className="ga-hint">{changed ? t('Not saved yet') : t('Saved — Run all builds the body when it is due')}</span>
       </div>
-      <TemplateRow character={character} shape={shape} draft={draft} disabled={disabled} onDraft={onDraft}>
-        <FromPicture character={character} disabled={disabled} onDraft={onDraft} />
-      </TemplateRow>
-      <SubTabs tabs={[...shape.groups.map((g) => ({ id: g.id, label: t(g.label) })), { id: SKIN_GROUP, label: t('Skin') }]} value={group} onChange={onGroup} />
-      {group === SKIN_GROUP ? <SkinControls shape={shape} skin={draft.skin} disabled={disabled}
+      <TemplateRow character={character} shape={shape} draft={draft} disabled={disabled} onDraft={onDraft} />
+      <HeadRow saved={shape.head ?? null} head={draft.head ?? null} disabled={disabled || !!picture.running}
+        running={picture.running === OWN_HEAD}
+        onHead={(head) => onDraft({ ...draft, head })} onTake={() => picture.start(OWN_HEAD, draft)} />
+      <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+        <SubTabs tabs={[...shape.groups.map((g) => ({ id: g.id, label: t(g.label) })), { id: SKIN_GROUP, label: t('Skin') }]} value={group} onChange={onGroup} />
+        <button type="button" className="ga-btn ga-btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }}
+          disabled={off || !!picture.running} aria-busy={picture.running === group}
+          aria-label={t('“{group}” from the picture').replace('{group}', groupLabel)}
+          title={t('“{group}” from the picture: sets only these sliders to come near the body from the picture, all others stay. The first group takes a minute or two on this server, the next ones come at once; no hub job, nothing is saved.')
+            .replace('{group}', groupLabel)}
+          onClick={() => picture.start(group, draft)}>{picture.running === group ? '⏳' : '🖼️'}</button>
+      </div>
+      {fromHead ? <div className="ga-hint">{group === SKIN_GROUP
+        ? t('The body takes the skin colour of the head from the picture — these sliders count with the head from the sliders.')
+        : t('The head comes from the picture — these sliders count with the head from the sliders.')}</div> : null}
+      {group === SKIN_GROUP ? <SkinControls shape={shape} skin={draft.skin} disabled={off}
         onSkin={(skin) => onDraft({ ...draft, skin })} /> : null}
       {sections.map((section) => (
       <div key={section} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {section ? <div style={{ fontWeight: 600, fontSize: 12, borderBottom: '1px solid var(--border, #30363d)' }}>{t(section)}</div> : null}
       {section === 'Eyes' ? <Swatches label={t('Eye colour')} colours={shape.skin_catalog.eyes} value={draft.skin.eyes}
-        disabled={disabled} onPick={(eyes) => onDraft({ ...draft, skin: { ...draft.skin, eyes } })} /> : null}
+        disabled={off} onPick={(eyes) => onDraft({ ...draft, skin: { ...draft.skin, eyes } })} /> : null}
       {section === 'Forehead and eyebrows' ? <Swatches label={t('Eyebrow colour')} colours={shape.skin_catalog.brows}
-        value={draft.skin.brows} disabled={disabled}
+        value={draft.skin.brows} disabled={off}
         onPick={(brows) => onDraft({ ...draft, skin: { ...draft.skin, brows } })} /> : null}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '8px 14px' }}>
         {rows.filter((s) => s.section === section).map((s) => {
           const value = valueOf(draft, s), first = valueOf(shape.start, s)
           return (
             <div key={s.key} className="ga-model3d-slider" style={{ gap: 0, fontSize: 12, minWidth: 0 }}>
-              <SliderHead label={t(s.label)} shown={shownValue(s, value)} disabled={disabled || value === first}
+              <SliderHead label={t(s.label)} shown={shownValue(s, value)} disabled={off || value === first}
                 onReset={() => onDraft(withValue(draft, s, first))} />
               <input type="range" min={s.scale.length ? 0 : s.min} max={s.scale.length ? 1 : s.max}
                 step={s.key === 'age' ? 0.001 : 0.01} value={positionOf(s, value)}
-                disabled={disabled} aria-label={t(s.label)}
+                disabled={off} aria-label={t(s.label)}
                 onChange={(e) => onDraft(withValue(draft, s, valueAt(s, Number(e.target.value))))} />
               <span className="ga-hint" style={{ display: 'flex', justifyContent: 'space-between', gap: 4, fontSize: 10 }}>
                 <span>{t(s.low)}</span><span>{t(s.high)}</span>
@@ -142,17 +161,17 @@ function Swatches({ label, colours, value, disabled, onPick }: {
   )
 }
 
+/** What a template keeps: everything but the head, which belongs to one character. */
 const values = ({ phenotypes, details, skin }: ShapeValues): ShapeValues => ({ phenotypes, details, skin })
 
 /** The templates: pick one (it fills the draft), save the shown values as an own one, delete an own one. They are
  *  shared by all characters; the character itself changes only with "Save for this character". */
-function TemplateRow({ character, shape, draft, disabled, onDraft, children }: {
+function TemplateRow({ character, shape, draft, disabled, onDraft }: {
   character: string
   shape: BodyShapeInfo
   draft: ShapeValues
   disabled: boolean
   onDraft: (values: ShapeValues) => void
-  children?: ReactNode
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
@@ -187,7 +206,7 @@ function TemplateRow({ character, shape, draft, disabled, onDraft, children }: {
           setDeleting(false)
           const mine = own.find((p) => p.id === e.target.value)
           const shipped = shape.presets.find((p) => p.id === e.target.value)
-          if (mine) onDraft(values(mine))
+          if (mine) onDraft({ ...draft, ...values(mine) })
           else if (shipped) onDraft({ ...draft, phenotypes: { ...draft.phenotypes, ...shipped.phenotypes } })
         }}>
         <option value="" disabled>{t('Preset')}…</option>
@@ -216,7 +235,6 @@ function TemplateRow({ character, shape, draft, disabled, onDraft, children }: {
         <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={() => setDeleting(true)}>
           {t('Delete template')}</button>
       ) : null}
-      {children}
       <ConfirmDialog open={deleting && !!ownPicked} title={t('Delete template')} message={t('“{name}” is removed for every character. Characters built from it keep their body.').replace('{name}', ownPicked?.name ?? '')}
         confirmLabel={t('Delete')} danger onClose={() => setDeleting(false)}
         onConfirm={() => { if (ownPicked) void run(() => apiDelete(`${path}/${encodeURIComponent(ownPicked.id)}`), t('Template deleted')) }} />
@@ -224,24 +242,21 @@ function TemplateRow({ character, shape, draft, disabled, onDraft, children }: {
   )
 }
 
-/** The picture body as slider values (`body_from_picture.py`, about a minute on the server): they land in the draft. A run
- *  that goes when the tab opens is picked up again. */
-function FromPicture({ character, disabled, onDraft }: {
-  character: string
-  disabled: boolean
-  onDraft: (values: ShapeValues) => void
-}) {
+/** A conversion of one part of the picture body (`body_from_picture.py`): the sliders of one group, the skin or the head.
+ *  The result lands in the draft. A run that goes when the tab opens is picked up again. */
+function usePictureRun(character: string, onResult: (found: NonNullable<PictureRun['result']>) => void) {
   const { t } = useI18n()
   const { toast } = useToast()
-  const [running, setRunning] = useState(false)
+  /** The part that runs ('' = none). */
+  const [running, setRunning] = useState('')
   const path = `/characters/${encodeURIComponent(character)}/base-body/shape/from-picture`
-  const latest = useRef({ onDraft, toast, t })
-  useEffect(() => { latest.current = { onDraft, toast, t } })
+  const latest = useRef({ onResult, toast, t })
+  useEffect(() => { latest.current = { onResult, toast, t } })
   useEffect(() => {
     let alive = true
     // a run that ended while this tab was closed still hands over its result, once
     void apiGet<PictureRun>(path).then((run) => {
-      if (alive && (run.running || (run.id && run.id === sessionStorage.getItem(path)))) setRunning(true)
+      if (alive && run.id && run.id === sessionStorage.getItem(path)) setRunning(run.part)
     }, () => undefined)
     return () => { alive = false }
   }, [path])
@@ -253,32 +268,56 @@ function FromPicture({ character, disabled, onDraft }: {
       let run: PictureRun | null = null
       try { run = await apiGet<PictureRun>(path) } catch { /* the next poll asks again */ }
       if (!alive) return
-      if (!run || run.running) { timer = window.setTimeout(() => { void poll() }, 2000); return }
-      const { onDraft: put, toast: say, t: tr } = latest.current
-      setRunning(false)
+      if (!run || run.running) { timer = window.setTimeout(() => { void poll() }, 1500); return }
+      const { onResult: put, toast: say, t: tr } = latest.current
+      setRunning('')
+      const own = run.id === sessionStorage.getItem(path)   // another tab may have started one since
       sessionStorage.removeItem(path)
-      if (run.result) {
-        put(values(run.result))
-        say(tr('Sliders set to come near the picture body: half of the skin within {mm} mm, single places more than {far} mm off. Save to keep them.')
-          .replace('{mm}', String(run.result.accuracy.surface_p50_mm))
-          .replace('{far}', String(run.result.accuracy.surface_p95_mm)), 'success')
-      } else say(tr('Error') + ': ' + (run.error || tr('The run was interrupted')), 'error')
+      if (!own || !run.result) { say(tr('Error') + ': ' + ((own && run.error) || tr('The run was interrupted')), 'error'); return }
+      put(run.result)
+      say(tr('Taken from the picture. Save to keep it.'), 'success')
     }
-    timer = window.setTimeout(() => { void poll() }, 1500)
+    timer = window.setTimeout(() => { void poll() }, 1000)
     return () => { alive = false; window.clearTimeout(timer) }
   }, [running, path])
-  const start = async () => {
+  const start = async (part: string, { gender, age }: Record<string, number>) => {
     try {
-      const run = await apiPost<PictureRun>(path, {})
+      const run = await apiPost<PictureRun>(path, { part, gender, age })
       sessionStorage.setItem(path, run.id)
-      setRunning(true)
+      setRunning(part)
     }
     catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') }
   }
+  return { running, start: (part: string, draft: ShapeValues) => { void start(part, draft.phenotypes) } }
+}
+
+/** Head from: Sliders | Picture. The first pick of "Picture" makes the head from the stored picture body; switching away
+ *  and back finds the same head again. */
+function HeadRow({ saved, head, disabled, running, onHead, onTake }: {
+  saved: PictureHead | null
+  head: PictureHead | null
+  disabled: boolean
+  running: boolean
+  onHead: (head: PictureHead | null) => void
+  onTake: () => void
+}) {
+  const { t } = useI18n()
+  const [last, setLast] = useState<PictureHead | null>(null)
+  const known = head ?? last ?? saved
   return (
-    <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || running} onClick={() => { void start() }}
-      title={t('Sets the sliders and the skin tone to come near the body from the picture. Takes about a minute on this server, no hub job; nothing is saved.')}>
-      {running ? t('Converting…') : t('Take from the picture')}</button>
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+      <span>{t('Head from')}:</span>
+      <button type="button" className={`ga-btn ga-btn-sm${head ? '' : ' ga-btn-primary'}`} aria-pressed={!head} disabled={disabled}
+        onClick={() => { setLast(known); onHead(null) }}>{t('Sliders')}</button>
+      <button type="button" className={`ga-btn ga-btn-sm${head ? ' ga-btn-primary' : ''}`} aria-pressed={!!head} disabled={disabled}
+        title={t('The head of the body from the picture, shape and texture, on this body. The first time takes about a minute on this server, no hub job.')}
+        onClick={() => { if (known) onHead(known); else onTake() }}>{running ? t('Converting…') : t('Picture')}</button>
+      {head ? <button type="button" className="ga-btn ga-btn-sm" disabled={disabled} onClick={onTake}
+        title={t('Takes the head again from the picture body as it is stored now, for example after a new mesh or face')}>
+        {t('Take the head again')}</button> : null}
+      {head ? <span className="ga-hint">{t('The live preview shows its shape; its texture comes with the built body.')}</span> : null}
+      {head?.hair ? <span className="ga-hint">{t('This head has its hair in the mesh. For another hairstyle take the head from a bald picture body.')}</span> : null}
+    </div>
   )
 }
 

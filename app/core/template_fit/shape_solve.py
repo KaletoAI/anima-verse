@@ -11,6 +11,7 @@ approximation by nature: the sliders span far fewer shapes than a mesh has.
   share the skin) are matched on their own.
 - **Gender and age are given**, never solved: they come from the profile, and a flat chest is no reason for another gender.
 - A ridge keeps every value the body does not call for at its start.
+- **The face is solved again on its own** (``_face``): beside a whole body it hardly counts.
 """
 from __future__ import annotations
 
@@ -31,7 +32,14 @@ STEPS, STEP_MAX, DONE = 12, 0.5, 0.01
 HEAD, CHEST = 2.5, 3.0
 #: Across the surface a vertex may slide along it: only this share of a sideways difference counts.
 SLIDE = 0.5
+#: Where a person's features come from shapes the whole body a little, so a body fitted a few millimetres off would decide
+#: it (it gave a European face Asian features): held in the first solve, found from the face alone.
+FEATURES = ("african", "asian", "caucasian")
 FIXED = ("gender", "age")
+#: The second solve, for the face alone: its groups, its ridge, its steps, and the difference (metres) from which a vertex
+#: counts less and less (an ear or a strand that was fitted wrongly pulls at nothing else).
+FACE_GROUPS = ("head", "eyes", "nose", "mouth")
+FACE_RIDGE, FACE_STEPS, FACE_OFF = 0.0002, 5, 0.004
 
 _LENGTHS: Tuple[Tuple[str, str], ...] = (
     ("LeftArm", "LeftForeArm"), ("LeftForeArm", "LeftHand"), ("RightArm", "RightForeArm"), ("RightForeArm", "RightHand"),
@@ -85,7 +93,7 @@ def _shape(preview: sb.ShapePreview, height_m: float, phenotypes: Mapping[str, f
     """(the placed surface, the solved phenotype vector, the raw surface before the own shapes)"""
     ph, lc = preview.params(phenotypes, details, height_m)
     raw = preview.raw(ph, lc).astype(np.float64)
-    return sb.placed(sb.own_shapes(raw, preview.masks, details), height_m), ph, raw
+    return sb.placed(sb.own_shapes(raw, preview.masks, details, preview.plain), height_m), ph, raw
 
 
 #: One unknown of the solve: a slider and its side. A native detail has two shapes, one for each sign, that are not each
@@ -106,7 +114,7 @@ def _columns() -> List[_Column]:
 def _jacobian(preview: sb.ShapePreview, columns: List[_Column], details: Mapping[str, float], ph: np.ndarray,
               raw: np.ndarray, height_m: float) -> np.ndarray:
     """(3V, columns): how the surface moves with every column while the height stays the asked one."""
-    own_base = sb.own_shapes(raw, preview.masks, details)
+    own_base = sb.own_shapes(raw, preview.masks, details, preview.plain)
     weights = preview._weights(ph)
 
     def by_phenotype(index: int) -> np.ndarray:
@@ -125,7 +133,7 @@ def _jacobian(preview: sb.ShapePreview, columns: List[_Column], details: Mapping
         if s.key in sb.OWN_SHAPES:
             value = details.get(s.key, 0.0)
             step = 0.05 if value + 0.05 <= s.max else -0.05
-            moved = sb.own_shapes(raw, preview.masks, {**details, s.key: value + step})
+            moved = sb.own_shapes(raw, preview.masks, {**details, s.key: value + step}, preview.plain)
             out[:, j] = ((moved - own_base) / step).ravel()
             continue
         if s.kind == sb.PHENOTYPE:
@@ -135,7 +143,10 @@ def _jacobian(preview: sb.ShapePreview, columns: List[_Column], details: Mapping
             g = np.asarray((preview.pos if side > 0 else preview.neg)[row].todense(), dtype=np.float64).ravel()
         gain = float(g[3 * top + 2] - g[3 * bottom + 2])
         # the height is held by the height value itself; at its end the whole body is scaled instead
-        out[:, j] = g - (gain / grows) * taller if solvable else g - (gain / height_m) * raw.ravel()
+        move = (g - (gain / grows) * taller if solvable else g - (gain / height_m) * raw.ravel()).reshape(-1, 3)
+        at, of, share = preview.plain
+        move[at] = share @ move[of]
+        out[:, j] = move.ravel()
     return out
 
 
@@ -156,9 +167,10 @@ def _under_hair(head: np.ndarray, x: np.ndarray, eyes: np.ndarray) -> np.ndarray
     return (head > 0.5) & (x[:, 2] - x[eyes, 2].mean() > 0.055 - 0.65 * (x[:, 1] - front))
 
 
-def _laid_on(target: np.ndarray, onto: np.ndarray, segments: np.ndarray, count: np.ndarray) -> np.ndarray:
+def _laid_on(target: np.ndarray, onto: np.ndarray, segments: np.ndarray, count: np.ndarray, everywhere: bool = False
+             ) -> np.ndarray:
     """``target`` in the pose of ``onto``: the best rigid motion of every segment (each vertex counts ``count`` times),
-    blended by its weights."""
+    blended by its weights. ``everywhere``: the motion of the one segment given moves the vertices outside it too."""
     out = np.zeros_like(target)
     for w in segments.T:
         at = w > 0.02
@@ -170,8 +182,55 @@ def _laid_on(target: np.ndarray, onto: np.ndarray, segments: np.ndarray, count: 
         mid_a, mid_b = share @ a, share @ b
         u, _s, vt = np.linalg.svd((b - mid_b).T @ ((a - mid_a) * share[:, None]))
         turn = u @ np.diag([1.0, 1.0, np.sign(np.linalg.det(u @ vt))]) @ vt
+        if everywhere:
+            return (target - mid_a) @ turn.T + mid_b
         out[at] += w[at, None] * ((a - mid_a) @ turn.T + mid_b)
     return out / np.maximum(np.where(segments > 0.02, segments, 0.0).sum(axis=1), 1e-9)[:, None]
+
+
+def _face(preview: sb.ShapePreview, height_m: float, phenotypes: Dict[str, float], details: Dict[str, float],
+          target: np.ndarray, weight: np.ndarray, tris: np.ndarray) -> Tuple[Dict[str, float], Dict[str, float]]:
+    """(phenotypes, details) with the face's own sliders solved again, everything else held. Beside a whole body the face
+    has next to no say: a nose is less skin than the ridge weighs, so it would stay the average one. ``target``: the wanted
+    surface in the preview's pose, ``weight`` per vertex (0 = not compared); every vertex of the face counts, not its area,
+    because they are dense where the features are."""
+    columns = [c for c in _columns() if c[0].group in FACE_GROUPS]
+    at = np.flatnonzero(weight > 0.0)
+    three = (3 * at[:, None] + np.arange(3)).ravel()
+    start = np.array([0.0 if side else s.default for s, side in columns])
+    lo = np.array([0.0 if side else s.min for s, side in columns])
+    hi = np.array([-s.min if side < 0 else s.max for s, side in columns])
+    minus = np.array([side < 0 for _s, side in columns])
+    v = np.array([max(side * details.get(s.key, 0.0), 0.0) if side else phenotypes[s.key] for s, side in columns])
+    phenotypes, details = dict(phenotypes), dict(details)
+    for _ in range(FACE_STEPS):
+        x, ph, raw = _shape(preview, height_m, phenotypes, details)
+        normal, gap = _normals(x, tris)[at], target[at] - x[at]
+        off = np.linalg.norm(gap - np.median(gap, axis=0), axis=1)
+        w = weight[at] / np.sqrt(1.0 + (off / FACE_OFF) ** 2)
+        moves = _jacobian(preview, columns, details, ph, raw, height_m)[three].reshape(len(at), 3, -1)
+        rel = x[at] - x[at].mean(axis=0)
+        rigid = np.stack([np.broadcast_to(a, rel.shape) for a in np.eye(3)] + [8.0 * np.cross(a, rel) for a in np.eye(3)], axis=2)
+        rows = np.concatenate([moves, rigid], axis=2)
+        rows = SLIDE * rows + (1.0 - SLIDE) * normal[:, :, None] * np.einsum("vi,vij->vj", normal, rows)[:, None, :]
+        gap = SLIDE * gap + (1.0 - SLIDE) * normal * np.einsum("ij,ij->i", normal, gap)[:, None]
+        root, n = FACE_RIDGE * np.sqrt(len(at)), len(columns)
+        a = np.vstack([(rows * w[:, None, None]).reshape(3 * len(at), -1), np.hstack([np.eye(n) * root, np.zeros((n, 6))])])
+        b = np.concatenate([(gap * w[:, None]).ravel(), -root * (v - start)])
+        r = np.linalg.cholesky(a.T @ a).T   # as in solve_sliders: the small triangle instead of every row
+        solved = lsq_linear(r, np.linalg.solve(r.T, a.T @ b), bounds=(np.concatenate([lo - v - 1e-9, np.full(6, -1.0)]),
+                                                                      np.concatenate([hi - v + 1e-9, np.full(6, 1.0)])))
+        new = _one_sided(np.clip(v + solved.x[:n], lo, hi), minus)
+        done = np.abs(new - v).max() < 0.01
+        v = new
+        for (s, side), value in zip(columns, v):
+            if side:
+                details[s.key] = (details.get(s.key, 0.0) if side < 0 else 0.0) + side * float(value)
+            else:
+                phenotypes[s.key] = float(value)
+        if done:
+            break
+    return phenotypes, details
 
 
 def _areas(x: np.ndarray, tris: np.ndarray) -> np.ndarray:
@@ -199,8 +258,8 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
     t0 = time.perf_counter()
     tpl = sb._template(template_id)
     preview = sb.preview(template_id)
-    columns = _columns()
-    given = {"gender": float(gender), "age": float(age)}
+    columns = [c for c in _columns() if c[0].key not in FEATURES]
+    given = {"gender": float(gender), "age": float(age), **{k: sb._BY_KEY[k].default for k in FEATURES}}
     # one entry per column; a two-sided slider is plus - minus, both from 0 up
     start = np.array([0.0 if side else s.default for s, side in columns])
     lo = np.array([0.0 if side else s.min for s, side in columns])
@@ -248,6 +307,7 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
         return x - _laid_on(rest, x, surface.segments, bare), lengths(target) - (lengths(rest) - lengths(x))
 
     undo, wanted = posed(surface.rest, first)
+    own = surface.rest, first   # a slider body in both poses, for the face below
     n_v, n_c = len(target), len(columns)
     root = np.sqrt(n_v)
     # Every piece of skin counts by its area: two thirds of the vertices sit in the face, the hands and the feet, and
@@ -321,9 +381,16 @@ def solve_sliders(target_rest: np.ndarray, height_m: float, gender: float, age: 
             if corrected:
                 break
             corrected = True
-            undo, wanted = posed(sb.shape_body(height_m, *named(here["v"]), tpl.id).vertices_rest[surface.match], here["x"])
+            own = sb.shape_body(height_m, *named(here["v"]), tpl.id).vertices_rest[surface.match], here["x"]
+            undo, wanted = posed(*own)
             here = compared(here["v"])
     named_phenotypes, named_details = named(here["v"])
+    head = surface.segments[:, surface.head]   # laid by the skull alone: the neck's own pose would pull at the jaw
+    skull = (head > 0.9)[:, None] * 1.0
+    named_phenotypes, named_details = _face(preview, height_m, named_phenotypes, named_details,
+                          _laid_on(target, here["x"], skull, bare, everywhere=True)
+                          + own[1] - _laid_on(own[0], own[1], skull, bare, everywhere=True),
+                          bare * (head > 0.5), surface.tris)
     phenotypes, details = sb.clean_values({k: round(v, 3) for k, v in named_phenotypes.items()},
                                           {k: round(v, 2) for k, v in named_details.items() if abs(v) >= 0.02})
     x, _ph, _raw = _shape(preview, height_m, phenotypes, details)

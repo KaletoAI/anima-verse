@@ -296,7 +296,7 @@ def body_hair_text(character_name: str, profile: Optional[Dict[str, Any]] = None
     if npc is not None:
         return npc   # on a body from sliders too: its dressed figure is made from the portrait
     if body_shape.uses_sliders(profile):
-        return ""   # a body from sliders is bald: nothing renders hair into it
+        return (body_shape.head(profile) or {}).get("hair", "")   # bald, but for a picture's head with its own hair
     item = worn_hairstyle(character_name, profile)
     return hairstyle_description(item) if item is not None and hairstyle_mode(item) == BODY_MODE else ""
 

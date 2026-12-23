@@ -44,8 +44,9 @@ Expected, by hand from the spec:
     unrigged body; the collector judges both ways, so every file of both bodies survives a collect on either way.
 [11] The own shapes: +1 on tip direction lifts, -1 lowers (>= 5 mm in the mean); buttocks height +-1 = LIFT_M 20 mm at
     most, >= 10 mm in the mean (half of it); spacing 14 mm at most, >= 7 mm in the mean, mirrored left and right; the rounding ones
-    move 10 to 60 mm. Nothing below 0.6 m or above 1.42 m moves on a 1.68 m woman. The built body lifts by the same 20 mm. The round shape
-    keeps at least 80 % of how far the tip stands out of the skin 8 to 16 mm around it. No edge between two triangles bends
+    move 10 to 60 mm. Nothing below 0.6 m or above 1.42 m moves on a 1.68 m woman. The built body lifts by the same 20 mm. The chest
+    is plain: only the skin within 20 mm of the two tips differs from the shape space, and no edge in there bends by more
+    than 20 degrees (the detail of the shape space: 40 and more on a woman). No edge between two triangles bends
     by more than 40 degrees at any end of the own sliders and of the chest spacing (it was 61 to 145).
     The chest size grows evenly: every fifth of the slider's way moves the skin of the chest out by 0.8 to 1.2 of the mean step.
 [12] Own templates: name trimmed and folded, the same name replaces, bad values refused, a broken file is never
@@ -56,19 +57,118 @@ Expected, by hand from the spec:
     comes back with every slider within 0.1 of its start, and a waist of -0.7 comes back below -0.3. On its
     toes (3 cm more under the ankles, same total height) it keeps its head: no head or forehead slider beyond 0.15.
     With 3 cm of hair on the crown (``hair=True``) none goes beyond 0.2.
+    Nose, chin, mouth and eyes set to half of their way and more come back with at least half and at most 1.3 of it.
     A chest size of 1.3 comes back between 1.1 and 1.45, 95 % of the skin within 3 mm. The nearest skin of a flat picture of tone 0.1 / 0.5 / 0.9 is that tone (0.06); a
     blue picture has none.
 [9] Routes: PUT shape 200 (the skin alone keeps the sliders) / 400 (bad age) ; preview = 12 bytes per vertex and for the three eyeball rows; faces = 6 bytes per triangle.
+[14] The head of a "picture body" (here: a dark, male slider body of 1.80 m, its unrigged mesh and its exact fit) on the
+    slider body: head vertices keep their distances to each other (rigid, times body height / 1.80 m), vertices without
+    head or neck weight keep their bits, no triangle crosses another. The texture on the head is the source's (its drawn
+    skin within 12 of 255), the body has the head's colour (within 20: the tone varies over the body), the preview
+    stands within 12 mm of the built head (its cage is not subdivided). Another head = another signature, no head = the
+    old one; an unknown id or a path is refused; a save that does not name the head keeps it.
+[15] The picture button: a conversion hands over exactly the sliders of the asked group (the ones the solve left at their
+    start as that start), never gender or age; fit and solve run once for any number of groups.
 """
 import itertools
 import json
 import os
 import sys
+import time
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+
+def picture_head(name: str, check, refused) -> None:
+    """[14] on the character of [8], whose slider body is built."""
+    import tempfile
+    import numpy as np
+    from app.core import artefact_graph, base_body, body_from_picture, body_shape, garment_hair, model3d
+    from app.core.template_fit import bake, head as head_mod, shape_body as sb, skin as skin_mod
+    from app.models.character import get_character_profile
+    with tempfile.TemporaryDirectory() as tmp:
+        source = sb.shape_body(1.80, {"gender": 0.0, "weight": 0.7}, {"nose-hump-incr": 0.8, "chin-width-incr": 0.8})
+        extras = bake.bake_body(None, source, Path(tmp) / "source.glb", skin={"tone": 0.9, "warmth": 0.2}, extras_dir=tmp)["extras"]
+        wears = body_from_picture._head(name, get_character_profile(name), Path(extras["unrigged"]), source, "short hair")
+    file = body_shape.head_path(name, wears["id"])
+    before = base_body.base_signature(name)
+    body_shape.save(name, "sliders", head_value={"id": wears["id"], "colour": "made up"})
+    profile = get_character_profile(name)
+    check("[14] the head is stored as its file says, another body is due", profile["body_shape"]["head"] == wears
+          and base_body.base_signature(name) != before, str(profile["body_shape"].get("head")))
+    check("[14] the hair in its mesh counts as the body's", garment_hair.body_hair_text(name, profile) == "short hair")
+    check("[14] refused: a head that is not there, a path", all(refused(lambda i=i: body_shape.save(name, "sliders", head_value={"id": i}))
+          for i in ("0" * 12, "../../world")))
+    now, share = body_shape.values(profile), head_mod._share(sb.DEFAULT_TEMPLATE)[0]
+    plain = sb.shape_body(body_shape.height_cm(profile) / 100.0, now["phenotypes"], now["details"])
+    worn = head_mod.apply(plain, str(file))
+    for pose in ("vertices_rest", "vertices_posed"):
+        a, b, c = (getattr(x, pose) for x in (source, plain, worn))
+        top, low = np.flatnonzero(share == 1.0), share == 0.0
+        far = np.roll(top, len(top) // 2)
+        off = np.abs(worn.height_m / 1.80 * np.linalg.norm(a[top] - a[far], axis=1) - np.linalg.norm(c[top] - c[far], axis=1)).max()
+        check(f"[14] {pose}: the source's head, as tall as the body asks, the body below untouched", off < 1e-6
+              and np.array_equal(b[low], c[low]) and low.mean() > 0.4, f"{off} {low.mean():.2f}")
+    check("[14] no self-intersection", worn.metrics["self_intersections"] == {"si_tris_posed": 0, "si_tris_rest": 0},
+          str(worn.metrics["self_intersections"]))
+    height = body_shape.height_cm(profile) / 100.0
+    seen = sb.preview().positions(now["phenotypes"], now["details"], height)
+    moved = np.linalg.norm(head_mod.on_preview(seen, str(file), sb.DEFAULT_TEMPLATE) - seen, axis=1)
+    match = head_mod._preview_match(sb.DEFAULT_TEMPLATE)
+    shown = head_mod._z_up(head_mod.on_preview(seen, str(file), sb.DEFAULT_TEMPLATE)[:-3].astype(np.float64))
+    gap = np.linalg.norm(shown - worn.vertices_posed[match], axis=1)[share[match] == 1.0].max()
+    check("[14] the preview shows the built head", gap < 0.012 and not moved[:-3][share[match] == 0.0].any()
+          and moved[-3:-1].min() > 0 and moved[-1] == 0, f"{1000 * gap:.1f} mm")
+    result = base_body.generate_base_model(name)
+    path = model3d.find_model3d(name, base_body.base_signature(name))
+    check("[14] built", result.get("ok") is True and path is not None
+          and json.loads(path.with_suffix(".json").read_text())["body_shape"]["head"] == wears, str(result))
+    from io import BytesIO
+    from PIL import Image
+    drawn = np.asarray(Image.open(BytesIO(head_mod.albedo_png(body_shape.skin(profile), str(file)))).convert("RGB"))[::-1].astype(float)
+    rows, cols, texel, bodily = head_mod._texels(sb.DEFAULT_TEMPLATE)
+    bodily = bodily.copy()
+    bodily[rows, cols] = False
+    on_head = np.median(drawn[rows, cols][texel > 0.999], axis=0)
+    dark = np.median(skin_mod.albedo({"tone": 0.9, "warmth": 0.2})[::-1][rows, cols][texel > 0.999], axis=0)
+    check("[14] the head brings its texture, the body its colour", np.abs(on_head - dark).max() <= 12
+          and np.abs(np.median(drawn[bodily], axis=0) - on_head).max() <= 20,
+          f"{on_head} {dark} {np.median(drawn[bodily], axis=0)}")
+    artefact_graph.collect(name, explicit=True, reason="smoke")
+    check("[14] the collector leaves the head", file.is_file())
+    body_shape.save(name, "sliders", now["phenotypes"], now["details"])
+    check("[14] a save without a head keeps it", (body_shape.head(get_character_profile(name)) or {}).get("id") == wears["id"])
+    body_shape.save(name, "sliders", head_value=None)
+    check("[14] back to the sliders' head: the old body", base_body.base_signature(name) == before)
+
+
+def one_group(check, refused) -> None:
+    """[15] ``body_from_picture.convert`` with a fit and a solve that only count their calls."""
+    import tempfile
+    from types import SimpleNamespace
+    from app.core import body_from_picture as bfp, refit_pool
+    from app.core.template_fit import shape_body as sb
+    calls, real = [], refit_pool.run
+    solved = {"phenotypes": {"gender": 0.3, "age": 0.8, "weight": 0.7, "cupsize": 0.9}, "details": {"chin-width-incr": 0.4},
+              "accuracy": {}, "steps": 1}
+    profile = {"gender": "female", "age": 30, "height": 170}
+    with tempfile.NamedTemporaryFile(suffix=".glb") as mesh:
+        try:
+            refit_pool.run = lambda job, *a: (calls.append(job.__name__), SimpleNamespace(vertices_rest=None) if job is bfp._fit_job else solved)[1]
+            body, chest, mouth = (bfp.convert("nobody", profile, "none", Path(mesh.name), g, {"gender": 1.0, "age": 0.72}) for g in ("body", "chest", "mouth"))
+        finally:
+            refit_pool.run = real
+            bfp._made.clear()
+    keys = {g: {s.key for s in sb.SLIDERS if s.group == g} for g in ("body", "chest", "mouth")}
+    check("[15] only the open group, every slider of it", set(chest["phenotypes"]) | set(chest["details"]) == keys["chest"]
+          and set(mouth["phenotypes"]) | set(mouth["details"]) == keys["mouth"] and chest["phenotypes"]["cupsize"] == 0.9
+          and mouth["details"]["chin-width-incr"] == 0.4 and mouth["details"]["mouth-trans-up"] == 0.0, str((chest, mouth)))
+    check("[15] gender and age are never taken", set(body["phenotypes"]) == keys["body"] - {"gender", "age"}
+          and body["phenotypes"]["weight"] == 0.7, str(body))
+    check("[15] the second group costs nothing", calls == ["_fit_job", "_solve_job"], str(calls))
 
 
 def main() -> int:
@@ -197,12 +297,16 @@ def main() -> int:
               for x in (preview.positions({"gender": 1.0, "cupsize": c}, {}, 1.68)[:-3].astype(float) for c in size.scale)]
     steps = np.diff(out) / np.diff(out).mean()
     check("[11] the chest size grows evenly and to 1.5", size.max == 1.5 and 0.8 <= steps.min() and steps.max() <= 1.2, str(np.round(steps, 2)))
-    apex = zero[np.argmax(np.where((zero[:, 0] > 0.03) & (zero[:, 1] > 1.1) & (zero[:, 1] < 1.4), zero[:, 2], -1))]
-    round_ = preview.positions(woman, {sb.BREAST_ROUND: 1.0}, 1.68).astype(float)[:-3]
-    far = np.linalg.norm(zero - apex, axis=1)
-    tip, ring = far < 0.002, (far > 0.008) & (far < 0.016) & (zero[:, 2] > 0)
-    stand = [float(x[tip, 2].mean() - x[ring, 2].mean()) for x in (zero, round_)]
-    check("[11] the round shape keeps the tip", stand[1] >= 0.8 * stand[0] > 0, str(stand))
+    drawn, smooth, inner = {}, preview.plain, np.isin(np.arange(len(zero)), preview.plain[0])
+    within = inner[pairs[:, 0]] & inner[pairs[:, 1]]
+    for who, values in (("woman", woman), ("large", {"gender": 1.0, "cupsize": 1.0}), ("man", {"gender": 0.0, "muscle": 0.8})):
+        x = preview.positions(values, {}, 1.75)[:-3].astype(float)
+        preview.plain = (np.empty(0, int), np.empty(0, int), np.empty((0, 0)))
+        before = preview.positions(values, {}, 1.75)[:-3].astype(float)
+        preview.plain = smooth
+        drawn[who] = (np.array_equal(x[~inner], before[~inner]), *(round(float(bend(v)[within].max())) for v in (x, before)))
+    check("[11] the chest is plain", 80 <= inner.sum() <= 140 and drawn["woman"][2] >= 40
+          and all(same and now <= 20 for same, now, _old in drawn.values()), str(drawn))
     old = sb.clean_values({}, {"breast-dist-incr": -0.9}, saved=True)[1]
     check("[11] a saved value beyond a narrowed range counts as its end", old == {"breast-dist-incr": -0.35}
           and refused(lambda: sb.clean_values({}, {"breast-dist-incr": -0.9})), str(old))
@@ -240,6 +344,9 @@ def main() -> int:
     far = {k: v for k, v in {**plain["phenotypes"], **plain["details"]}.items()
            if k not in ("gender", "age") and abs(v - start[k]) > 0.1}
     check("[13] the start body stays the start body", not far, str(far))
+    face = {"nose-scale-depth-incr": 0.6, "chin-width-incr": 0.6, "mouth-scale-horiz-incr": -0.5, "eye-scale-incr": 0.5}
+    seen = shape_solve.solve_sliders(sb.shape_body(1.74, {"gender": 1.0, "age": 0.72, "weight": 0.6}, face).vertices_rest, 1.74, 1.0, 0.72)["details"]
+    check("[13] a face is found again", all(0.5 * abs(v) <= seen.get(k, 0.0) * np.sign(v) <= 1.3 * abs(v) for k, v in face.items()), str(seen))
     large = shape_solve.solve_sliders(sb.shape_body(1.70, {"gender": 1.0, "age": 0.72, "cupsize": 1.3}, {}).vertices_rest, 1.70, 1.0, 0.72)
     check("[13] a chest size above 1 is found again", 1.1 <= large["phenotypes"]["cupsize"] <= 1.45
           and large["accuracy"]["surface_p95_mm"] <= 3.0, str(large["accuracy"]))
@@ -416,6 +523,7 @@ def main() -> int:
         check("[8b] the body of older values goes with its views", not any(f.is_file() for f in slider_files) and all(f.is_file() for f in picture_files))
         body_shape.save(name, "sliders", meta["body_shape"]["phenotypes"], {})
         check("[8] built again", base_body.generate_base_model(name).get("ok") is True)
+        picture_head(name, check, refused)
     else:
         check("[8] stored", False)
     profile = get_character_profile(name)
@@ -433,7 +541,11 @@ def main() -> int:
     check("[8b] the presence check creates no directory", _base_body_present(bare, get_character_profile(bare)) is False
           and sorted(p.name for p in get_character_dir(bare).iterdir()) == before)
 
-    # [9]
+    one_group(check, refused)
+    # [9] (a Build that the new bodies asked for ends first: a save waits for none)
+    until = time.monotonic() + 600
+    while figure_build.running(name) and time.monotonic() < until:
+        time.sleep(0.5)
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from app.core.auth_dependency import require_admin
@@ -451,8 +563,10 @@ def main() -> int:
     check("[9] a bad age is refused", client.put(prefix, json={"source": "sliders", "phenotypes": {"age": 0.2}}).status_code == 400)
     got = client.post(prefix + "/preview", json={"phenotypes": {"weight": 0.4}, "details": {}})
     check("[9] preview bytes", got.status_code == 200 and len(got.content) == 12 * (len(preview.base) // 3 + 3))
+    check("[9] an unknown part of the picture is refused", client.post(prefix + "/from-picture", json={"part": "tail"}).status_code == 400)
     faces = client.get(prefix + "/faces")
-    check("[9] face bytes", faces.status_code == 200 and len(faces.content) == 6 * len(preview.tris))
+    check("[9] face bytes", faces.status_code == 200 and len(faces.content) == 6 * len(preview.faces)
+          and 30 <= len(preview.faces) - len(preview.tris) <= 40)
     check("[9] the tab's payload", "body_shape" in base_body.base_info(name))
 
     from app.core import refit_pool

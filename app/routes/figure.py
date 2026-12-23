@@ -134,10 +134,10 @@ body actions):
 * ``POST /characters/{c}/base-body/shape/presets {name, phenotypes, details, skin}`` — save the values as an own template
   of the installation (``body_presets``; the same name replaces it); ``DELETE …/presets/{id}`` removes one (404 gone).
   Both answer ``{own_presets}``; neither touches the character.
-* ``POST /characters/{c}/base-body/shape/from-picture`` — the picture body as slider values
-  (``body_from_picture.start``): local, about a minute, saves nothing. 202 ``{id, running, error, result}``, ``GET`` on the
-  same path is its state; ``result`` = ``{phenotypes, details, skin, accuracy}``. 400 under 18, 404 without a picture
-  body, 409 while one runs.
+* ``POST /characters/{c}/base-body/shape/from-picture`` ``{part, gender?, age?}`` — one part of the picture body for the draft
+  (``body_from_picture.start``): a slider group, ``skin`` or ``own_head``. Local, up to two minutes for the first one; the character is not changed. 202 ``{id, part, running, error, result}``, ``GET`` on
+  the same path is its state; ``result`` = ``{phenotypes, details, skin?}``, ``{skin}`` or ``{head}``. 400 for an
+  unknown part or under 18, 404 without a picture body, 409 while one runs.
 * ``GET  /characters/{c}/base-body/shape/faces`` — the triangles of that surface: raw little-endian uint16.
 * ``POST /characters/{c}/base-body/mesh-repair`` — the Base body tab's "Repair again" (Ruling A34,
   ``base_mesh_repair.start_repair``): the stored base model's mesh repair with the saved settings, then its
@@ -822,6 +822,14 @@ def run_all_base_body(character_name: str, _: Dict[str, Any] = Depends(require_a
 class BodyShapeValues(BaseModel):
     phenotypes: Dict[str, float] = {}
     details: Dict[str, float] = {}
+    head: str = ""
+
+
+class BodyPartRequest(BaseModel):
+    part: str
+    #: where the draft's sliders stand (absent = the profile's)
+    gender: Optional[float] = None
+    age: Optional[float] = None
 
 
 class BodyShapeRequest(BaseModel):
@@ -829,6 +837,8 @@ class BodyShapeRequest(BaseModel):
     phenotypes: Optional[Dict[str, float]] = None
     details: Optional[Dict[str, float]] = None
     skin: Optional[Dict[str, Any]] = None
+    #: left out = as it is, null = the sliders' own head
+    head: Optional[Dict[str, Any]] = None
 
 
 @router.put("/{character_name}/base-body/shape")
@@ -843,7 +853,8 @@ def save_body_shape(character_name: str, body: BodyShapeRequest,
     if model3d.generation_running(character_name) or figure_build.base_step_in_flight(character_name):
         raise HTTPException(status_code=409, detail=figure_build.RUN_ALL_BUSY)
     try:
-        return body_shape.save(character_name, body.source, body.phenotypes, body.details, body.skin)
+        return body_shape.save(character_name, body.source, body.phenotypes, body.details, body.skin,
+                               body.head if "head" in body.model_fields_set else False)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except RuntimeError as e:
@@ -880,11 +891,11 @@ def delete_body_preset(character_name: str, preset_id: str,
 
 
 @router.post("/{character_name}/base-body/shape/from-picture", status_code=202)
-def start_body_from_picture(character_name: str, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+def start_body_from_picture(character_name: str, body: BodyPartRequest, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import body_from_picture
     _require_character(character_name)
     try:
-        return body_from_picture.start(character_name)
+        return body_from_picture.start(character_name, body.part, body.gender, body.age)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except LookupError as e:
@@ -907,7 +918,11 @@ def preview_body_shape(character_name: str, body: BodyShapeValues,
     from app.models.character import get_character_profile
     _require_character(character_name)
     try:
-        data = body_shape.preview_bytes(get_character_profile(character_name) or {}, body.phenotypes, body.details)
+        head = body_shape.head_path(character_name, body.head) if body.head else None
+        if head is not None and not head.is_file():
+            raise ValueError(body_shape.NO_HEAD)
+        data = body_shape.preview_bytes(get_character_profile(character_name) or {}, body.phenotypes, body.details,
+                                        str(head or ""))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(content=data, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})

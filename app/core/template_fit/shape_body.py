@@ -302,18 +302,73 @@ def own_masks(arrays: Mapping[str, np.ndarray]) -> Dict[str, np.ndarray]:
             "area": area}
 
 
+#: The radius around the tip of the chest that is drawn smooth, on the base shape (metres).
+PLAIN_M = 0.020
+#: A linear smoothing of the surface: vertices ``at`` become ``share @ v[of]``.
+Plain = Tuple[np.ndarray, np.ndarray, np.ndarray]
+
+
+def plain_chest(arrays: Mapping[str, np.ndarray], breast: np.ndarray) -> Plain:
+    """The chest of every slider body is plain, like its skin: the small detail at each tip is replaced by the smoothest
+    surface through the skin around it (cage numbers; ``breast`` = the mask of ``own_masks``). The detail is where the
+    base shape stands out against the skin 10 to 18 mm around."""
+    base = np.asarray(arrays["V_cage_base"], dtype=np.float64).reshape(-1, 3)
+    tris = np.asarray(arrays["body_v_idx"])[np.asarray(arrays["body_tris_local"], dtype=np.int64)]
+    inside = np.zeros(len(base), dtype=bool)
+    for side in (1.0, -1.0):
+        at = np.flatnonzero(breast * side > 0.2)
+        far = np.linalg.norm(base[at][:, None] - base[at][None], axis=2)
+        ring = (far > 0.010) & (far < 0.018)
+        out = np.where(ring.any(axis=1), -base[at, 1] + (ring @ base[at, 1]) / np.maximum(ring.sum(axis=1), 1), 0.0)
+        near = far[int(np.argmax(out))] < 0.015
+        share = np.where(near, np.maximum(out, 0.0), 0.0) ** 2
+        middle = share @ base[at] / share.sum()
+        inside[at[np.linalg.norm(base[at] - middle, axis=1) < PLAIN_M]] = True
+    touched = inside.copy()
+    for _ in range(2):
+        touched[tris[touched[tris].any(axis=1)]] = True
+    local = np.flatnonzero(touched)
+    number = np.full(len(base), -1)
+    number[local] = np.arange(len(local))
+    faces = number[tris[touched[tris].all(axis=1)]]
+    free, held = np.flatnonzero(inside[local]), np.flatnonzero(~inside[local])
+
+    # a membrane first: it spreads the vertices evenly, the detail's own folds would spoil the weights below
+    even = np.zeros((len(local), len(local)))
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        even[faces[:, i], faces[:, j]] = even[faces[:, j], faces[:, i]] = -1.0
+    np.fill_diagonal(even, -even.sum(axis=1))
+    x = base[local].copy()
+    x[free] = np.linalg.solve(even[np.ix_(free, free)], -even[np.ix_(free, held)] @ x[held])
+    # then the surface of least bending: the cotangent Laplacian squared over the area, the slope at the rim goes on
+    lap, area = np.zeros_like(even), np.zeros(len(local))
+    for k in range(3):
+        i, j, o = faces[:, k], faces[:, (k + 1) % 3], faces[:, (k + 2) % 3]
+        a, b = x[i] - x[o], x[j] - x[o]
+        double = np.linalg.norm(np.cross(a, b), axis=1)
+        cot = 0.5 * np.einsum("ij,ij->i", a, b) / np.maximum(double, 1e-12)
+        for p, q, sign in ((i, j, -1.0), (j, i, -1.0), (i, i, 1.0), (j, j, 1.0)):
+            np.add.at(lap, (p, q), sign * cot)
+        np.add.at(area, i, double / 6.0)
+    whole = inside[local] | (lap[:, free] != 0.0).any(axis=1)   # rows whose whole ring is here
+    bend = lap[whole].T @ (lap[whole] / area[whole, None])
+    return local[free], local[held], np.linalg.solve(bend[np.ix_(free, free)], -bend[np.ix_(free, held)])
+
+
 def _smooth(t: np.ndarray) -> np.ndarray:
     t = np.clip(t, 0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
 
 
-def own_shapes(v: np.ndarray, masks: Mapping[str, np.ndarray], details: Mapping[str, float]) -> np.ndarray:
-    """``v`` (the shaped body, z up, facing -y) with the shapes the space lacks. Each side is one mound over the body
+def own_shapes(v: np.ndarray, masks: Mapping[str, np.ndarray], details: Mapping[str, float], plain: Plain) -> np.ndarray:
+    """``v`` (the shaped body, z up, facing -y) with a plain chest and the shapes the space lacks. Each side is one mound over the body
     wall: its centre lies in the wall, ``out`` runs from 0 there to 1 at its tip. Measured on the body itself, so the same
     value fits a small and a large one."""
+    v = np.array(v, dtype=np.float64)
+    at, of, share = plain
+    v[at] = share @ v[of]
     if not any(details.get(k) for k in OWN_SHAPES):
         return v
-    v = np.array(v, dtype=np.float64)
     area = masks["area"]
     for part, front in (("breast", -1.0), ("buttocks", 1.0)):
         turn, up, gap, ball = ((details.get(BREAST_TILT, 0.0), 0.0, 0.0, details.get(BREAST_ROUND, 0.0)) if part == "breast"
@@ -373,13 +428,36 @@ class _SliderBasis(NumpyAnnyBasis):
     def __init__(self, basis: Dict[str, np.ndarray], subdiv: Dict[str, np.ndarray], own: Mapping[str, float]) -> None:
         super().__init__(basis, subdiv)
         self._own, self._masks = dict(own), own_masks(basis)
+        self._plain = plain_chest(basis, self._masks["breast"])
 
     def eval_rest_cage_and_bones(self, ph: np.ndarray, lc_g: np.ndarray):  # noqa: D102 — see the base class
         labels = self.phenotype_labels
         cage, *rest = beyond(ph, labels.index("cupsize"), lambda q: mixed(
             q, labels.index("weight"), labels.index("muscle"),
             lambda p: NumpyAnnyBasis.eval_rest_cage_and_bones(self, p, lc_g)))
-        return (own_shapes(cage, self._masks, self._own), *rest)
+        return (own_shapes(cage, self._masks, self._own, self._plain), *rest)
+
+
+def _between_lips(v: np.ndarray, cage: np.ndarray, subdiv: Mapping[str, np.ndarray]) -> np.ndarray:
+    """Triangles between the upper and the lower edge of the mouth opening, from its left corner to the right one, facing
+    forward. ``v`` (z up) are the preview's vertices, ``cage`` their cage numbers."""
+    row = {int(old): k for k, old in enumerate(subdiv["used_v"])}
+    local = {int(c): k for k, c in enumerate(cage)}
+    loop = np.array([local[row[int(old)]] for old in subdiv["m_rot"]])
+    loop = np.roll(loop, -int(np.argmax(v[loop, 0])))
+    end = int(np.argmin(v[loop, 0]))
+    one, two = list(loop[:end + 1]), [loop[0], *loop[:end - 1:-1]]
+    out, i, k = [], 0, 0
+    while i < len(one) - 1 or k < len(two) - 1:
+        if k == len(two) - 1 or (i < len(one) - 1 and v[one[i + 1], 0] >= v[two[k + 1], 0]):
+            out.append((one[i], one[i + 1], two[k]))
+            i += 1
+        else:
+            out.append((one[i], two[k + 1], two[k]))
+            k += 1
+    tris = np.array([t for t in out if len(set(t)) == 3], dtype=np.int64)
+    a, b, c = (v[tris[:, n]].astype(np.float64) for n in range(3))
+    return tris if np.cross(b - a, c - a)[:, 1].sum() < 0 else tris[:, ::-1]
 
 
 class ShapePreview:
@@ -404,7 +482,15 @@ class ShapePreview:
                                                  z[f"local_{s}_indptr"]), shape=shape)[:, cols].tocsr()
                                   for s in ("pos", "neg"))
             self.tris = np.ascontiguousarray(z["body_tris_local"], dtype=np.uint16)
-            self.masks = {k: m[verts] for k, m in own_masks(z).items()}
+            #: the drawn triangles: the surface and a strip that closes the gap between the lips
+            self.faces = np.vstack([self.tris, _between_lips(z["V_cage_base"][verts], verts, bt.load_companion_arrays(
+                tpl, "subdiv.npz"))]).astype(np.uint16)
+            masks = own_masks(z)
+            self.masks = {k: m[verts] for k, m in masks.items()}
+            at, of, share = plain_chest(z, masks["breast"])
+            local = np.full(len(z["V_cage_base"]), -1)
+            local[verts] = np.arange(len(verts))
+            self.plain: Plain = (local[at], local[of], share)
             self.eyes = {k: np.concatenate([z[f"eye_{s}_{k}"] for s in ("l", "r")], axis=-2).astype(np.float32)
                          for k in ("base", "pheno_deltas", "local_pos", "local_neg")}
 
@@ -442,7 +528,7 @@ class ShapePreview:
         """The preview's vertices (V, 3) float32 in metres, y up, facing +z, soles on y = 0; behind them three rows for
         the eyeballs the surface leaves open: the centre of the left one, of the right one, and (radius, 0, 0)."""
         ph, lc = self.params(phenotypes, details, height_m)
-        body = own_shapes(self.raw(ph, lc), self.masks, details)
+        body = own_shapes(self.raw(ph, lc), self.masks, details, self.plain)
         e, plus, minus = self.eyes, np.maximum(lc, 0.0).astype(np.float32), np.maximum(-lc, 0.0).astype(np.float32)
         eyes = (e["base"] + np.tensordot(self._weights(ph), e["pheno_deltas"], 1) + np.tensordot(plus, e["local_pos"], 1)
                 + np.tensordot(minus, e["local_neg"], 1))

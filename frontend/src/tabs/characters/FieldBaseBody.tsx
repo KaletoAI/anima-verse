@@ -875,7 +875,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
       <div className="ga-split-col">
         {shape && shapeValues && !shape.refused && (tab === 'shape' || !model?.url) ? (
           <BodyShapePreview character={character} values={shapeValues}
-            colour={skinColour(shape.skin_catalog.tones, shapeValues.skin)} focus={shapeGroup}
+            colour={shapeValues.head?.colour ?? skinColour(shape.skin_catalog.tones, shapeValues.skin)} focus={shapeGroup}
             eyeColour={shape.skin_catalog.eyes.find((c) => c.id === shapeValues.skin.eyes)?.colour ?? '#5c3a22'} heightCm={shape.height_cm} />
         ) : model?.url ? (
           <>
@@ -926,7 +926,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
           <BodyShapePanel character={character} shape={shape} draft={shapeValues} group={shapeGroup} disabled={shapeBusy}
             onGroup={setShapeGroup} onDraft={setShapeDraft}
             onSave={() => { void saveShape('sliders', { phenotypes: shapeValues.phenotypes, details: shapeValues.details,
-              skin: shapeValues.skin }) }} />
+              skin: shapeValues.skin, head: shapeValues.head ?? null }) }} />
         ) : null}
         {tab === 'views' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

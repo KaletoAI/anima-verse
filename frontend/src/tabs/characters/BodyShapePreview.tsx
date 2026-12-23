@@ -191,7 +191,7 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
   }, [eyeColour, eyeRadius, ready])
 
   // The poll hands in a new object with the same values every few seconds: ask only for other values.
-  const wish = JSON.stringify({ phenotypes: values.phenotypes, details: values.details })
+  const wish = JSON.stringify({ phenotypes: values.phenotypes, details: values.details, head: values.head?.id ?? '' })
   const wanted = useRef<string | null>(null)
   const asking = useRef(false)
   useEffect(() => {
