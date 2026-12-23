@@ -39,8 +39,8 @@ from app.core.build_names import name_finder
 from app.core.build_state import HashCache, read_without_characters, until_stable
 from app.core.variant import WORK_DIR
 from app.core.variant_references import references
-from app.core.variant_units import (_FILES, _IMAGE, _LOOSE_FILE, _ORDER, _PRESENT, _UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, Object,
-                                    Unit, Units, _showing, is_shared_document, join, parent_of, parts_of, same, split)
+from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, Object,
+                                    Unit, Units, showing, is_shared_document, join, parent_of, parts_of, same, split)
 
 BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE = "both changed", "deleted in base", "same id", "file exists", "in use"
 
@@ -92,11 +92,11 @@ class Plan:
     def counts(self) -> Dict[str, int]:
         """Objects, the outermost ones; ``conflicts`` are single decisions."""
         def outermost(units: Iterable[Unit]) -> int:
-            there = {unit[:2] for unit in units if unit[2] == _PRESENT}
+            there = {unit[:2] for unit in units if unit[2] == PRESENT}
             return sum(parent_of(*one) not in there for one in there)
 
         touched = [*self.set, *self.drop]
-        whole = {unit[:2] for unit in touched if unit[2] == _PRESENT}
+        whole = {unit[:2] for unit in touched if unit[2] == PRESENT}
         return {"new": outermost(self.set), "changed": len({unit[:2] for unit in touched} - whole), "deleted": outermost(self.drop),
                 "conflicts": len(self.conflicts), "own": len({unit[:2] for unit in self.own}), "only_here": len(self.added),
                 "hidden": len(self.hidden)}
@@ -209,7 +209,7 @@ class _Comparison:
                 break
         for root, reason in kept.items():
             if reason:
-                self._conflict((*root, _PRESENT), reason)
+                self._conflict((*root, PRESENT), reason)
         return Plan(self.set, self.drop, self.base, self.own, self.added, self.hidden, self.conflicts, self.stale)
 
     def _with_all_in_it(self, one: Object) -> Iterator[Object]:
@@ -218,7 +218,7 @@ class _Comparison:
             yield from self._with_all_in_it(child)
 
     def _there(self, one: Object) -> Tuple[bool, bool, bool]:
-        unit = (*one, _PRESENT)
+        unit = (*one, PRESENT)
         return unit in self.b, unit in self.n, unit in self.v
 
     def _conflict(self, unit: Unit, reason: str) -> None:
@@ -277,7 +277,7 @@ class _Comparison:
                     if child[0] == "room_item":
                         self._object(child)
         else:
-            self._conflict((*one, _PRESENT), FILE_EXISTS if one[0] in _FILE_KINDS else SAME_ID)
+            self._conflict((*one, PRESENT), FILE_EXISTS if one[0] in _FILE_KINDS else SAME_ID)
 
     def _cache(self, one: Object, there: Tuple[bool, bool, bool]) -> None:
         in_base, in_new, in_variant = there
@@ -299,7 +299,7 @@ class _Comparison:
                 self._take(one)
         elif in_base:
             if in_variant and self._deviates(one):
-                self._conflict((*one, _PRESENT), DELETED)
+                self._conflict((*one, PRESENT), DELETED)
                 return
             if in_variant and not self._moved(one):
                 self.drop.update(unit for unit in self.units[one] if unit in self.v)
@@ -326,12 +326,12 @@ class _Comparison:
         shown = [unit for unit in (_prop_of(units[0]), (*units[0][:2], "variant")) if unit in units] if units else []
         swapped = len(shown) == 2 and not all(same(shown[0], self.v.get(shown[0]), side.get(shown[0])) for side in (self.b, self.n))
         for unit in units:
-            if not (own_model and unit[2] == _FILES or swapped and unit in shown):
+            if not (own_model and unit[2] == FILES or swapped and unit in shown):
                 self._field(unit)
         if swapped:         # a variant belongs to its prop
             self._decide(shown)
         if own_model:
-            self._own_model((*units[0][:2], _FILES), any(unit in self.set or unit in self.drop for unit in described))
+            self._own_model((*units[0][:2], FILES), any(unit in self.set or unit in self.drop for unit in described))
 
     def _order(self, unit: Unit) -> None:
         """An order is compared on the ids all three have. New ones make a difference too: it says where they go."""
@@ -350,7 +350,7 @@ class _Comparison:
             self._conflict(unit, BOTH_CHANGED)
 
     def _field(self, unit: Unit) -> None:
-        if unit[2].endswith(_ORDER):
+        if unit[2].endswith(ORDER):
             self._order(unit)
             return
         self._decide([unit])
@@ -376,7 +376,7 @@ class _Comparison:
             self.base.update({unit: self.n.get(unit) for unit in differ(self.n, self.b)})
         else:
             unit = differ(self.v, self.n)[0]
-            is_file = unit[2] in (_FILES, _IMAGE) or unit[2].startswith(_LOOSE_FILE)
+            is_file = unit[2] in (FILES, IMAGE) or unit[2].startswith(LOOSE_FILE)
             self._conflict(unit, FILE_EXISTS if is_file and self.b.get(unit) is None else BOTH_CHANGED)
 
     def _own_model(self, files: Unit, description_taken: bool) -> None:
@@ -461,17 +461,17 @@ class _Comparison:
 
     def _picks(self, kept: Dict[Object, str]) -> bool:
         """Take back what would leave a pick without its variant; whether there was something."""
-        if not any(unit[0] in _PICKING or unit[2].endswith(_UNNAMED) for unit in (*self.set, *self.drop)):
+        if not any(unit[0] in _PICKING or unit[2].endswith(UNNAMED) for unit in (*self.set, *self.drop)):
             return False
         target = {unit: value for unit, value in {**self.v, **self.set}.items() if unit not in self.drop
-                  and (unit[0] in _PICKING or unit[2].endswith(_UNNAMED))}
+                  and (unit[0] in _PICKING or unit[2].endswith(UNNAMED))}
         changed = False
         for unit, said in join(target).lost_picks:
             if unit in self.told:
                 continue
             self.told.add(unit)
             brought = ({unit, _prop_of(unit)} if unit[2] == "variant" else {unit}) & self.set.keys()
-            if (*unit[:2], _PRESENT) in self.set:       # a new object comes without the pick
+            if (*unit[:2], PRESENT) in self.set:       # a new object comes without the pick
                 self.base.pop(unit, None)
                 self._conflict(unit, BOTH_CHANGED)
             elif brought:
@@ -511,6 +511,6 @@ def _props_shown(units: Units, unit: Unit, variant: str) -> Iterator[str]:
     kind, ident, field = unit
     if field == "variant":
         yield str(units.get(_prop_of(unit)))
-    for prop, entry in _showing(kind, field, units[unit]):
+    for prop, entry in showing(kind, field, units[unit]):
         if str(entry.get("variant")) == variant:
             yield str(prop)

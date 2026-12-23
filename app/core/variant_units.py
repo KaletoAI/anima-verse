@@ -179,16 +179,16 @@ NOT_UNITS: Dict[str, Tuple[str, ...]] = {
     "room_item": (UNITS_KEY, "found_by"),
 }
 
-_PRESENT, _ORDER, _UNNAMED = "", ".#order", ".#unnamed"
-_FILES, _IMAGE = "#files", "#image"
+PRESENT, ORDER, UNNAMED = "", ".#order", ".#unnamed"
+FILES, IMAGE = "#files", "#image"
 #: Fields of a prop or place for a file, a chosen model or a gallery section that none of its parts claims.
-_LOOSE_FILE, _LOOSE_CHOICE, _LOOSE_SECTION = "#files.", "#selected.", "#gallery."
+LOOSE_FILE, _LOOSE_CHOICE, _LOOSE_SECTION = "#files.", "#selected.", "#gallery."
 
-_PARENTS = {**{child: parent for parent, lists in ID_LISTS.items() for child, _ in lists.values()},
+PARENTS = {**{child: parent for parent, lists in ID_LISTS.items() for child, _ in lists.values()},
             "gallery_image": "place", "place_model": "place"}
 _TABLE_OF = {record.kind: table for table, record in RECORDS.items()}
 #: Kinds whose object id has more than one part.
-_COMPOSITE = {*_PARENTS, *(record.kind for record in RECORDS.values() if len(record.keys) > 1)}
+_COMPOSITE = {*PARENTS, *(record.kind for record in RECORDS.values() if len(record.keys) > 1)}
 _BUILDING = "building"
 #: What the entry of a file in a unit says beyond size and hash.
 _BESIDE_THE_FILE = ("path", "content", "variants", "source_created")
@@ -212,7 +212,7 @@ def parts_of(kind: str, ident: str) -> Tuple[str, ...]:
 
 def parent_of(kind: str, ident: str) -> Optional[Object]:
     """The object this one lies in, None for one that stands alone. The model of a room lies in the room."""
-    parent = _PARENTS.get(kind)
+    parent = PARENTS.get(kind)
     if parent is None:
         return None
     parts = parts_of(kind, ident)
@@ -225,12 +225,12 @@ def _key(name: Any) -> str:
     return str(name).replace("~", "~0").replace(".", "~1").replace("#", "~2") or "~3"
 
 
-def _names(path: str) -> List[str]:
+def path_names(path: str) -> List[str]:
     return ["" if p == "~3" else p.replace("~2", "#").replace("~1", ".").replace("~0", "~") for p in path.split(".")]
 
 
 def _get(record: Any, path: str) -> Any:
-    for name in _names(path):
+    for name in path_names(path):
         if not isinstance(record, dict) or name not in record:
             return _MISSING
         record = record[name]
@@ -240,7 +240,7 @@ def _get(record: Any, path: str) -> Any:
 def _take(record: Dict[str, Any], path: str) -> Any:
     """Remove and return the value at a path; a parent that is empty without it goes too."""
     first, _, rest = path.partition(".")
-    name = _names(first)[0]
+    name = path_names(first)[0]
     if name not in record:
         return _MISSING
     if not rest:
@@ -253,7 +253,7 @@ def _take(record: Dict[str, Any], path: str) -> Any:
 
 
 def _set(record: Dict[str, Any], path: str, value: Any) -> None:
-    *parents, last = _names(path)
+    *parents, last = path_names(path)
     for name in parents:
         if not isinstance(record.get(name), dict):
             record[name] = {}
@@ -313,15 +313,15 @@ def same(unit: Unit, a: Any, b: Any) -> bool:
     kind, _, field = unit
     if field in NOT_COMPARED.get(kind, ()):
         return True
-    if field.endswith(_ORDER):
+    if field.endswith(ORDER):
         one, two = a or [], b or []
         return [i for i in one if i in two] == [i for i in two if i in one]
-    if field == _FILES:
+    if field == FILES:
         return _same_files(a, b)
-    if field.startswith(_LOOSE_FILE):
+    if field.startswith(LOOSE_FILE):
         a, b = (None if side is None or "empty" in side else side for side in (a, b))     # a document that says nothing
         return field.endswith(tuple(_key(suffix) for suffix in FOLLOWS_GLB)) or _same_file(a, b)
-    if field == _IMAGE:
+    if field == IMAGE:
         a, b = a or {}, b or {}
         return _same_file(a.get("file"), b.get("file")) and all((a.get(k) or None) == (b.get(k) or None) for k in ("prompt", "meta"))
     return _plain(kind, field, a) == _plain(kind, field, b)
@@ -334,7 +334,7 @@ _VARIANT_FILE = re.compile(r"^(model|source)(-v\d+)?(?=[._])(.+)$")
 #: A text that is such a file name as a whole.
 _VARIANT_NAME = re.compile(r"^(model|source)(-v\d+)?(?=[._])[\w.-]*\.\w+$")
 _MESH = re.compile(r"^props/([^/]+)/(model(?:-v\d+)?)(?:_\d+)?\.glb$")
-_MODEL_URL = re.compile(r"^/assets/props/([^/?#]+)/model$")
+MODEL_URL = re.compile(r"^/assets/props/([^/?#]+)/model$")
 _NO_MODEL = "__none__"
 
 
@@ -404,11 +404,11 @@ def _entries(value: Any) -> List[Dict[str, Any]]:
     return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
 
 
-def _showing(kind: str, field: str, value: Any) -> Iterator[Tuple[Any, Dict[str, Any]]]:
+def showing(kind: str, field: str, value: Any) -> Iterator[Tuple[Any, Dict[str, Any]]]:
     """``(prop id, entry)`` of everything INSIDE a unit's value that shows a prop by the position of its variant."""
-    if (kind, field) in (("world_prop", "building.signs"), ("place", "map3d.facade_signs" + _UNNAMED), ("room", "layout.props" + _UNNAMED)):
+    if (kind, field) in (("world_prop", "building.signs"), ("place", "map3d.facade_signs" + UNNAMED), ("room", "layout.props" + UNNAMED)):
         yield from ((entry.get("prop_id"), entry) for entry in _entries(value))
-    elif (kind, field) == ("place", "rooms" + _UNNAMED):
+    elif (kind, field) == ("place", "rooms" + UNNAMED):
         for room in _entries(value):
             layout = room.get("layout")
             yield from ((entry.get("prop_id"), entry) for entry in _entries(layout.get("props") if isinstance(layout, dict) else None))
@@ -417,7 +417,7 @@ def _showing(kind: str, field: str, value: Any) -> Iterator[Tuple[Any, Dict[str,
             stroke = value.get("meta.stroke")
             value = stroke.get("along") if isinstance(stroke, dict) else None
         for entry in _entries(value):
-            found = _MODEL_URL.match(str(entry.get("model") or ""))
+            found = MODEL_URL.match(str(entry.get("model") or ""))
             if found:
                 yield found.group(1), entry
 
@@ -431,9 +431,9 @@ def _translate(units: Units, change: Callable[[Unit, Any, Any], Any]) -> None:
                 units[unit] = change(unit, units.get((kind, ident, "prop_id")), value)
                 if units[unit] is None and kind != "world_prop":        # there it is a column
                     del units[unit]
-        elif any(entry.get("variant") is not None for _, entry in _showing(kind, field, value)):
+        elif any(entry.get("variant") is not None for _, entry in showing(kind, field, value)):
             units[unit] = deepcopy(value)
-            for prop, entry in _showing(kind, field, units[unit]):
+            for prop, entry in showing(kind, field, units[unit]):
                 if entry.get("variant") is not None:
                     entry["variant"] = change(unit, prop, entry["variant"])
                     if entry["variant"] is None:
@@ -455,7 +455,7 @@ def _own_id(kind: str, key: str, entry: Any) -> str:
 def _split_object(units: Units, kind: str, parts: Tuple[str, ...], record: Dict[str, Any]) -> None:
     """Write the units of a record and of what lies in it; uses the record up."""
     ident = object_id(*parts)
-    units[(kind, ident, _PRESENT)] = True
+    units[(kind, ident, PRESENT)] = True
     for path, (child, key) in ID_LISTS.get(kind, {}).items():
         listed = _get(record, path)
         if not isinstance(listed, list) or not listed:
@@ -472,9 +472,9 @@ def _split_object(units: Units, kind: str, parts: Tuple[str, ...], record: Dict[
             # the spelling of a role is not in the id
             _split_object(units, child, (*parts, own), {k: v for k, v in entry.items() if k != key or child == "npc_slot"})
         if len(order) > 1 and child != "room_item":
-            units[(kind, ident, path + _ORDER)] = order
+            units[(kind, ident, path + ORDER)] = order
         if unnamed:
-            units[(kind, ident, path + _UNNAMED)] = unnamed
+            units[(kind, ident, path + UNNAMED)] = unnamed
     for name, members in GROUPS.get(kind, {}).items():
         found = {path: value for path in members if (value := _take(record, path)) is not _MISSING}
         if found:
@@ -621,14 +621,14 @@ def _model_owner(name: str, rooms: Iterable[str]) -> str:
 
 def _add_file(units: Units, kind: str, ident: str, name: str, entry: Any, *, present: bool = True) -> None:
     if present:
-        units.setdefault((kind, ident, _PRESENT), True)
-    units.setdefault((kind, ident, _FILES), {"files": {}})["files"][name] = entry
+        units.setdefault((kind, ident, PRESENT), True)
+    units.setdefault((kind, ident, FILES), {"files": {}})["files"][name] = entry
 
 
 def _split_files(units: Units, documents: Mapping[str, Any], files: Mapping[str, Dict[str, Any]]) -> None:
     rooms: Dict[str, List[str]] = {}
     for kind, ident, field in list(units):
-        if kind == "room" and field == _PRESENT:
+        if kind == "room" and field == PRESENT:
             place, room = parts_of(kind, ident)
             rooms.setdefault(place, []).append(room)
     stems = {(parts[0], stem): parts[1] for (kind, ident, field), stem in units.items()
@@ -645,11 +645,11 @@ def _split_files(units: Units, documents: Mapping[str, Any], files: Mapping[str,
         elif not name:
             _add_file(units, "file", path, path, entry)
         elif shared:        # unread, or not the object it should be: a file like any other
-            units[("prop" if folder == "props" else "place", owner, _LOOSE_FILE + _key(path))] = entry
+            units[("prop" if folder == "props" else "place", owner, LOOSE_FILE + _key(path))] = entry
         elif folder == "world_gallery":
             ident = object_id(owner, name)
-            units[("gallery_image", ident, _PRESENT)] = True
-            units[("gallery_image", ident, _IMAGE)] = {"file": entry}
+            units[("gallery_image", ident, PRESENT)] = True
+            units[("gallery_image", ident, IMAGE)] = {"file": entry}
         elif folder == "door_models":
             _add_file(units, "door_model", owner, path, entry)
         elif folder in ("items", "footwear", "jewellery"):
@@ -661,14 +661,14 @@ def _split_files(units: Units, documents: Mapping[str, Any], files: Mapping[str,
                 _add_file(units, "prop_variant", object_id(owner, uid), found.group(1) + found.group(3),
                           _variant_entry(path, owner, files, documents, stems))
             else:
-                units[("prop", owner, _LOOSE_FILE + _key(path))] = entry
+                units[("prop", owner, LOOSE_FILE + _key(path))] = entry
         elif folder == "locations":
             model = name.removeprefix("model3d/")
             subject = _model_owner(model, rooms.get(owner, ())) if model != name and "/" not in model else ""
             if subject:
                 _add_file(units, "place_model", object_id(owner, subject), path, entry)
             else:
-                units[("place", owner, _LOOSE_FILE + _key(path))] = entry
+                units[("place", owner, LOOSE_FILE + _key(path))] = entry
         else:
             _add_file(units, "file", path, path, entry)
     for path, document in documents.items():
@@ -679,9 +679,9 @@ def _split_files(units: Units, documents: Mapping[str, Any], files: Mapping[str,
         for unit, value in said.items():
             merge = unit in units and isinstance(value, dict)
             units[unit] = {**units[unit], **{k: v for k, v in value.items() if k != "files"}} if merge else value
-        if path in files and all(kind == "gallery_image" and (kind, ident, _PRESENT) not in units for kind, ident, _ in said):
+        if path in files and all(kind == "gallery_image" and (kind, ident, PRESENT) not in units for kind, ident, _ in said):
             folder, owner = path.split("/")[:2]
-            units[("prop" if folder == "props" else "place", owner, _LOOSE_FILE + _key(path))] = {**files[path], "empty": document}
+            units[("prop" if folder == "props" else "place", owner, LOOSE_FILE + _key(path))] = {**files[path], "empty": document}
 
 
 def _split_shared(units: Units, path: str, document: Dict[str, Any], stems: Mapping[Tuple[str, str], str]) -> None:
@@ -693,21 +693,21 @@ def _split_shared(units: Units, path: str, document: Dict[str, Any], stems: Mapp
             if folder == "props" and (owner, stem) in stems:
                 neutral = {tier: _renamed(file, stem, "model") for tier, file in chosen.items()} if isinstance(chosen, dict) else chosen
                 key = ("prop_variant", object_id(owner, stems[owner, stem]))
-                units.setdefault((*key, _FILES), {"files": {}})["selected"] = neutral
+                units.setdefault((*key, FILES), {"files": {}})["selected"] = neutral
             elif folder == "locations" and subject:
                 key = ("place_model", object_id(owner, subject))
-                units.setdefault((*key, _PRESENT), True)
-                units.setdefault((*key, _FILES), {"files": {}})["selected"] = deepcopy(chosen)
+                units.setdefault((*key, PRESENT), True)
+                units.setdefault((*key, FILES), {"files": {}})["selected"] = deepcopy(chosen)
             else:
                 units[("prop" if folder == "props" else "place", owner, _LOOSE_CHOICE + _key(stem))] = deepcopy(chosen)
     elif name == _PROMPTS:
         for image, prompt in document.items():
-            units.setdefault(("gallery_image", object_id(owner, image), _IMAGE), {})["prompt"] = prompt
+            units.setdefault(("gallery_image", object_id(owner, image), IMAGE), {})["prompt"] = prompt
     elif name == _GALLERY_META:
         for section, content in document.items():
             if isinstance(content, dict):
                 for image, value in content.items():
-                    unit = units.setdefault(("gallery_image", object_id(owner, image), _IMAGE), {})
+                    unit = units.setdefault(("gallery_image", object_id(owner, image), IMAGE), {})
                     unit.setdefault("meta", {})[section] = deepcopy(value)
             else:
                 units[("place", owner, _LOOSE_SECTION + _key(section))] = deepcopy(content)
@@ -753,20 +753,20 @@ def _built(units: Units) -> Units:
     left = {ident: int(units.get(("room_item", ident, "quantity"), 1) or 1) - count for ident, count in pieces.items() if count > 0}
     made |= {("room_item", ident) for ident, quantity in left.items() if quantity <= 0}
     # an entry about a picture that is not there says nothing
-    made |= {(kind, ident) for kind, ident, field in units if field == _IMAGE and (kind, ident, _PRESENT) not in units}
+    made |= {(kind, ident) for kind, ident, field in units if field == IMAGE and (kind, ident, PRESENT) not in units}
     out: Units = {}
     for (kind, ident, field), value in units.items():
         measured = field != "map3d.plan_width_m" or (units.get((kind, ident, "#plan")) or {}).get("map3d.boundary")
         if field in NOT_UNITS.get(kind, ()) and measured or _within(made, kind, ident):
             continue
-        if field.endswith(_UNNAMED):
-            value = _built_entries(ID_LISTS[kind][field.removesuffix(_UNNAMED)][0], value)
+        if field.endswith(UNNAMED):
+            value = _built_entries(ID_LISTS[kind][field.removesuffix(UNNAMED)][0], value)
             if not value:
                 continue
         if kind == "room_item" and ident in left and field in ("quantity", "anchors"):
             value = left[ident] if field == "quantity" else value[:left[ident]] if isinstance(value, list) else value
-        if field.endswith(_ORDER):
-            child = ID_LISTS[kind][field.removesuffix(_ORDER)][0]
+        if field.endswith(ORDER):
+            child = ID_LISTS[kind][field.removesuffix(ORDER)][0]
             value = [i for i in value if (child, object_id(*parts_of(kind, ident), i)) not in made]
             if len(value) < 2:
                 continue
@@ -838,11 +838,11 @@ class _Merge:
             self.fields.setdefault((kind, ident), {})[field] = value
         for kind, ident in self.fields:
             if self.exists(kind, ident):
-                above = object_id(*parts_of(kind, ident)[:-1]) if kind in _PARENTS else None
+                above = object_id(*parts_of(kind, ident)[:-1]) if kind in PARENTS else None
                 self.inside.setdefault((kind, above), []).append(ident)
 
     def exists(self, kind: str, ident: str) -> bool:
-        return _PRESENT in self.fields.get((kind, ident), {})
+        return PRESENT in self.fields.get((kind, ident), {})
 
     def all(self, kind: str) -> List[str]:
         return [ident for k, ident in self.fields if k == kind]
@@ -859,7 +859,7 @@ class _Merge:
                 _set(out, field, fields[field])
         for path, (child, key) in ID_LISTS.get(kind, {}).items():
             entries = [self._entry(child, key, one) for one in self._in_order(kind, ident, path, child)]
-            entries += deepcopy(fields.get(path + _UNNAMED) or [])
+            entries += deepcopy(fields.get(path + UNNAMED) or [])
             if entries:
                 _set(out, path, entries)
         return out
@@ -872,8 +872,8 @@ class _Merge:
         """The entries of a list: in the order the units say; one they do not mention behind its neighbour in the stored
         list, a new one at the end."""
         own = {parts_of(child, one)[-1]: one for one in self.inside.get((child, ident), ())}
-        said = self.fields[(kind, ident)].get(path + _ORDER)
-        stored = self.before.get((kind, ident, path + _ORDER)) or []
+        said = self.fields[(kind, ident)].get(path + ORDER)
+        stored = self.before.get((kind, ident, path + ORDER)) or []
         out = [i for i in said or stored if i in own]
         for position, name in enumerate(stored):
             if name in own and name not in out:
@@ -887,8 +887,8 @@ def _carried(units: Units, before: Units, known: Units) -> Units:
     still there. A unit the variant had (``known``) and has no more was dropped and is not carried."""
     objects = {(kind, ident) for kind, ident, _ in units}
     had = {(kind, ident) for kind, ident, _ in known}
-    standing = {(kind, ident) for kind, ident, field in units if field == _PRESENT}
-    standing |= {(kind, ident) for kind, ident, field in before if field == _PRESENT and (kind, ident) not in had}
+    standing = {(kind, ident) for kind, ident, field in units if field == PRESENT}
+    standing |= {(kind, ident) for kind, ident, field in before if field == PRESENT and (kind, ident) not in had}
 
     def stands(kind: str, ident: str) -> bool:
         above = parent_of(kind, ident)
@@ -903,12 +903,12 @@ def _keep_stored(merged: Units, units: Units, before: Units, known: Units) -> No
     as it is stored; one that did keeps the doors into rooms play made, what stands on props play placed, and the background
     pictures of those rooms, as long as these are still there."""
     def plays(kind: str, *parts: str) -> bool:
-        unit = (kind, object_id(*parts), _PRESENT)
+        unit = (kind, object_id(*parts), PRESENT)
         return unit in merged and unit not in known
 
     for unit, value in units.items():
         kind, ident, field = unit
-        if unit not in before or unit not in known or field.endswith(_ORDER):       # an order is completed in the list
+        if unit not in before or unit not in known or field.endswith(ORDER):       # an order is completed in the list
             continue
         stored = before[unit]
         if same(unit, value, known[unit]):
@@ -941,10 +941,10 @@ def _keep_pieces(merged: Units, units: Units, before: Units, known: Units) -> No
         return source.get(("room_item", ident, name))
 
     for kind, ident, name in before:
-        if kind != "room_item" or name != _PRESENT:
+        if kind != "room_item" or name != PRESENT:
             continue
-        here = {f: v for (k, i, f), v in before.items() if (k, i) == (kind, ident)} if (kind, ident, _PRESENT) not in units else {}
-        built = _quantity({"quantity": field(known, ident, "quantity")}) if (kind, ident, _PRESENT) in known else 0
+        here = {f: v for (k, i, f), v in before.items() if (k, i) == (kind, ident)} if (kind, ident, PRESENT) not in units else {}
+        built = _quantity({"quantity": field(known, ident, "quantity")}) if (kind, ident, PRESENT) in known else 0
         count = _quantity({"quantity": field(before, ident, "quantity")}) - built
         anchors = field(before, ident, "anchors")
         anchors = anchors[built:] if isinstance(anchors, list) else []
@@ -952,8 +952,8 @@ def _keep_pieces(merged: Units, units: Units, before: Units, known: Units) -> No
             continue
         if here:
             place, room, item = parts_of(kind, ident)
-            gone = ("item", item, _PRESENT) in known and ("item", item, _PRESENT) not in units
-            if not built or gone or any(unit not in merged for unit in (("place", place, _PRESENT), ("room", object_id(place, room), _PRESENT))):
+            gone = ("item", item, PRESENT) in known and ("item", item, PRESENT) not in units
+            if not built or gone or any(unit not in merged for unit in (("place", place, PRESENT), ("room", object_id(place, room), PRESENT))):
                 continue        # carried as a whole, or there is nothing left it could lie in
             merged.update({(kind, ident, f): v for f, v in here.items()})
             total = count
@@ -978,11 +978,11 @@ def _variant_stems(merge: _Merge, prop: str) -> Dict[str, str]:
     wanted = {ident: str(merge.fields[("prop_variant", ident)].get("stem") or "model") for ident in variants}
     left: Set[str] = set()
     for field in merge.fields[("prop", prop)]:
-        if field.startswith(_LOOSE_FILE):
-            found = _VARIANT_FILE.match(_names(field[len(_LOOSE_FILE):])[0].removeprefix(f"props/{prop}/"))
+        if field.startswith(LOOSE_FILE):
+            found = _VARIANT_FILE.match(path_names(field[len(LOOSE_FILE):])[0].removeprefix(f"props/{prop}/"))
             left |= {"model" + (found.group(2) or "")} if found else set()
         elif field.startswith(_LOOSE_CHOICE):
-            left.add(_names(field[len(_LOOSE_CHOICE):])[0])
+            left.add(path_names(field[len(_LOOSE_CHOICE):])[0])
     out: Dict[str, str] = {}
     for ident in sorted(variants, key=lambda i: ("prop_variant", i, "stem") not in merge.before):
         stem = wanted[ident]
@@ -1021,7 +1021,7 @@ def _join_media(merge: _Merge, stored: Joined) -> _Media:
                     entry["stem"] = stems[ident]
             documents[f"props/{prop}/sidecar.json"] = sidecar
         for ident, stem in stems.items():
-            media = merge.fields[("prop_variant", ident)].get(_FILES) or {}
+            media = merge.fields[("prop_variant", ident)].get(FILES) or {}
             for name, entry in (media.get("files") or {}).items():
                 path = f"props/{prop}/{_renamed(name, 'model', stem)}"
                 if entry.get("path", path) != path:
@@ -1039,33 +1039,33 @@ def _join_media(merge: _Merge, stored: Joined) -> _Media:
     for (kind, ident), fields in merge.fields.items():
         if kind == "prop_variant":
             continue
-        media = fields.get(_FILES) or {}
+        media = fields.get(FILES) or {}
         for path, entry in (media.get("files") or {}).items():
             add(path, entry)
         if kind == "place_model" and media.get("selected") is not None:
             place, subject = parts_of(kind, ident)
             stem = subject if subject == _BUILDING else f"room_{subject}"
             shared(f"locations/{place}/model3d/{_SELECTION}")[stem] = deepcopy(media["selected"])
-        if _IMAGE in fields:
+        if IMAGE in fields:
             place, image = parts_of(kind, ident)
-            if "file" in fields[_IMAGE]:
-                add(f"world_gallery/{place}/{image}", fields[_IMAGE]["file"])
-            if "prompt" in fields[_IMAGE]:
-                shared(f"world_gallery/{place}/{_PROMPTS}")[image] = fields[_IMAGE]["prompt"]
-            for section, value in (fields[_IMAGE].get("meta") or {}).items():
+            if "file" in fields[IMAGE]:
+                add(f"world_gallery/{place}/{image}", fields[IMAGE]["file"])
+            if "prompt" in fields[IMAGE]:
+                shared(f"world_gallery/{place}/{_PROMPTS}")[image] = fields[IMAGE]["prompt"]
+            for section, value in (fields[IMAGE].get("meta") or {}).items():
                 shared(f"world_gallery/{place}/{_GALLERY_META}").setdefault(section, {})[image] = deepcopy(value)
         for field, value in fields.items():
-            if field.startswith(_LOOSE_FILE):
-                path = _names(field[len(_LOOSE_FILE):])[0]
+            if field.startswith(LOOSE_FILE):
+                path = path_names(field[len(LOOSE_FILE):])[0]
                 if "empty" not in value:
                     add(path, value)
                 elif not documents.get(path):
                     documents[path] = deepcopy(value["empty"])
             elif field.startswith(_LOOSE_CHOICE):
                 base = f"props/{ident}" if kind == "prop" else f"locations/{ident}/model3d"
-                shared(f"{base}/{_SELECTION}")[_names(field[len(_LOOSE_CHOICE):])[0]] = deepcopy(value)
+                shared(f"{base}/{_SELECTION}")[path_names(field[len(_LOOSE_CHOICE):])[0]] = deepcopy(value)
             elif field.startswith(_LOOSE_SECTION):
-                shared(f"world_gallery/{ident}/{_GALLERY_META}")[_names(field[len(_LOOSE_SECTION):])[0]] = deepcopy(value)
+                shared(f"world_gallery/{ident}/{_GALLERY_META}")[path_names(field[len(_LOOSE_SECTION):])[0]] = deepcopy(value)
     return _Media(documents, {path: entry for path, entry in files.items() if path not in documents}, renames)
 
 

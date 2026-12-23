@@ -4,7 +4,7 @@ Pure, like :mod:`app.core.variant_units`.
 """
 from typing import Any, Dict, Iterator, List, Mapping, Set, Tuple
 
-from app.core.variant_units import (_FILES, _LOOSE_FILE, _MODEL_URL, _ORDER, _PARENTS, _PRESENT, Object, Units, _names,
+from app.core.variant_units import (FILES, LOOSE_FILE, MODEL_URL, ORDER, PARENTS, PRESENT, Object, Units, path_names,
                                     object_id, parts_of)
 
 #: Name of a field -> the kind of object its text (or each text in its list) is the id of.
@@ -34,7 +34,7 @@ def _said(name: str, value: Any, around: Mapping[str, Any]) -> Iterator[Tuple[st
 def references(units: Units) -> Dict[Object, Set[Object]]:
     """Object -> the objects that point to it, as far as both are in these units. What merely lies in an object
     (variant_units.parent_of) does not point to it. A name in a plain text is not looked for."""
-    objects = {(kind, ident) for kind, ident, field in units if field == _PRESENT}
+    objects = {(kind, ident) for kind, ident, field in units if field == PRESENT}
     rooms: Dict[str, List[str]] = {}
     items: Dict[str, List[str]] = {}
     for kind, ident in objects:
@@ -51,14 +51,14 @@ def references(units: Units) -> Dict[Object, Set[Object]]:
 
     for (kind, ident, field), value in units.items():
         source, parts = (kind, ident), parts_of(kind, ident)
-        if (kind, ident) not in objects or field == _PRESENT or field.endswith(_ORDER) or kind in ("config", "world_setup", "settings"):
+        if (kind, ident) not in objects or field == PRESENT or field.endswith(ORDER) or kind in ("config", "world_setup", "settings"):
             continue
-        place = parts[0] if kind == "place" or _PARENTS.get(kind) in ("place", "room") else ""
+        place = parts[0] if kind == "place" or PARENTS.get(kind) in ("place", "room") else ""
         if kind == "room_item":
             point(source, "item", parts[2])
-        if field == _FILES or field.startswith(_LOOSE_FILE):
+        if field == FILES or field.startswith(LOOSE_FILE):
             continue
-        for name, text, around in _said(_names(field)[-1], value, {field: value}):
+        for name, text, around in _said(path_names(field)[-1], value, {field: value}):
             wanted = REFERENCE_FIELDS.get(name)
             if wanted == "room":
                 where = str(around.get("location_id") or around.get("location") or place)
@@ -74,7 +74,7 @@ def references(units: Units) -> Dict[Object, Set[Object]]:
                 point(source, "gallery_image", object_id(place, text))
             elif name == "file" and around.get("location_id"):
                 point(source, "gallery_image", object_id(str(around["location_id"]), text))
-            elif name == "model" and (found := _MODEL_URL.match(text)):
+            elif name == "model" and (found := MODEL_URL.match(text)):
                 point(source, "prop", found.group(1))
                 point(source, "prop_variant", object_id(found.group(1), str(around.get("variant"))))
             elif name == "variant":

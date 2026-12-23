@@ -49,6 +49,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from app.core import variant_plan as vp  # noqa: E402
+from app.core import variant_units as vu  # noqa: E402
+
+BOTH, GONE, SAME_ID = vp.BOTH_CHANGED, vp.DELETED, vp.SAME_ID
 FAILURES = []
 A, B, C, T = ("00000000-0000-4000-8000-00000000000" + n for n in "abcd")
 SCREEN_B = ("prop_variant", f"lamp/{B}")
@@ -92,95 +96,106 @@ def small_world():
     }
 
 
-def main():
-    tmp = Path(tempfile.mkdtemp(prefix="variant-plan-"))
-    try:
-        run(tmp)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    print(f"\n{len(FAILURES)} failure(s)" if FAILURES else "\nall checks passed")
-    return 1 if FAILURES else 0
+def units(change=None):
+    world = small_world()
+    if change:
+        change(world)
+    places = [p for p in [world["place"], *world["more"]] if p]
+    documents = {**world["documents"], **{f"props/{i}/sidecar.json": s for i, s in {"lamp": world["lamp"], **world["props"]}.items() if s}}
+    rows = {"locations": [{"id": p["id"], "meta": json.dumps(p)} for p in places], "world_props": world["world_props"], "items": world["items"],
+            "terrain_types": world["terrain_types"], "rules": [{**r, "meta": json.dumps(r["meta"])} for r in world["rules"]]}
+    return vu.split(rows, world["config"], {}, None, {}, documents, {**world["files"], **{p: file(p) for p in documents}})
 
 
-def run(tmp):
-    from app.core import variant_plan as vp
-    from app.core import variant_units as vu
+def same_everywhere(one, two):
+    return [u for u in {**one, **two} if not vu.same(u, one.get(u), two.get(u))]
 
-    def units(change=None):
-        world = small_world()
-        if change:
-            change(world)
-        places = [p for p in [world["place"], *world["more"]] if p]
-        documents = {**world["documents"], **{f"props/{i}/sidecar.json": s for i, s in {"lamp": world["lamp"], **world["props"]}.items() if s}}
-        rows = {"locations": [{"id": p["id"], "meta": json.dumps(p)} for p in places], "world_props": world["world_props"], "items": world["items"],
-                "terrain_types": world["terrain_types"], "rules": [{**r, "meta": json.dumps(r["meta"])} for r in world["rules"]]}
-        return vu.split(rows, world["config"], {}, None, {}, documents, {**world["files"], **{p: file(p) for p in documents}})
 
-    def same_everywhere(one, two):
-        return [u for u in {**one, **two} if not vu.same(u, one.get(u), two.get(u))]
+def carried_out(plan, base, variant):
+    joined = vu.join(plan.target(variant))
+    after = vu.split(joined.rows, joined.config, joined.world_setup, joined.walk_bounds, joined.settings, joined.documents,
+                     {**joined.files, **{p: file(p) for p in joined.documents}})
+    return {u: v for u, v in {**base, **plan.base}.items() if v is not None}, after
 
-    def carried_out(plan, base, variant):
-        joined = vu.join(plan.target(variant))
-        after = vu.split(joined.rows, joined.config, joined.world_setup, joined.walk_bounds, joined.settings, joined.documents,
-                         {**joined.files, **{p: file(p) for p in joined.documents}})
-        return {u: v for u, v in {**base, **plan.base}.items() if v is not None}, after
 
-    def plan_of(label, base=None, new=None, variant=None, in_use=(), waiting=(), again=()):
-        """The plan of the small world, changed by these functions; and what has to hold for every plan. ``again``: conflicts that
-        are only seen once."""
-        b, n, v = (one if isinstance(one, dict) else units(one) for one in (base, new, variant))
-        before = copy.deepcopy((b, n, v))
-        plan = vp.make_plan(b, n, v, set(in_use), set(waiting))
-        check(f"{label}: the states are untouched", (b, n, v) == before)
-        b2, v2 = carried_out(plan, b, v)
-        second = vp.make_plan(b2, n, v2, set(in_use), set(waiting))
-        names = [c[:3] + (c.reason,) for c in plan.conflicts if c[:3] not in again]
-        check(f"{label}: settled", (second.set, second.drop, second.base, [c[:3] + (c.reason,) for c in second.conflicts]), ({}, set(), {}, names))
-        lost = [u for u, value in v.items() if not vu.same(u, value, b.get(u)) and not vu.same(u, value, n.get(u))
-                and u[0] != "room_item" and not vu.same(u, value, v2.get(u))]
-        check(f"{label}: nothing of the variant is lost", lost, [])
-        return plan
+def plan_of(label, base=None, new=None, variant=None, in_use=(), waiting=()):
+    """The plan of the small world, changed by these functions; and what has to hold for every plan."""
+    b, n, v = (one if isinstance(one, dict) else units(one) for one in (base, new, variant))
+    before = copy.deepcopy((b, n, v))
+    plan = vp.make_plan(b, n, v, set(in_use), set(waiting))
+    check(f"{label}: the states are untouched", (b, n, v) == before)
+    b2, v2 = carried_out(plan, b, v)
+    second = vp.make_plan(b2, n, v2, set(in_use), set(waiting))
+    names = [c[:3] + (c.reason,) for c in plan.conflicts]
+    check(f"{label}: settled", (second.set, second.drop, second.base, [c[:3] + (c.reason,) for c in second.conflicts]), ({}, set(), {}, names))
+    lost = [u for u, value in v.items() if not vu.same(u, value, b.get(u)) and not vu.same(u, value, n.get(u))
+            and u[0] != "room_item" and not vu.same(u, value, v2.get(u))]
+    check(f"{label}: nothing of the variant is lost", lost, [])
+    return plan
 
-    def says(label, plan, **want):
-        """Every part of a plan; one that is not named has to be empty. ``base`` is compared when it is named."""
-        got = {"set": plan.set, "drop": plan.drop, "own": plan.own, "added": plan.added, "hidden": plan.hidden,
-               "conflicts": [c[:3] + (c.reason,) for c in plan.conflicts], "stale": plan.stale_media}
-        if "base" in want:
-            got["base"] = plan.base
-        check(label, {k: v for k, v in got.items() if v or k in want}, want)
 
-    def objects(some):
-        return sorted({u[:2] for u in some})
+def says(label, plan, **want):
+    """Every part of a plan; one that is not named has to be empty. ``base`` is compared when it is named."""
+    got = {"set": plan.set, "drop": plan.drop, "own": plan.own, "added": plan.added, "hidden": plan.hidden,
+           "conflicts": [c[:3] + (c.reason,) for c in plan.conflicts], "stale": plan.stale_media}
+    if "base" in want:
+        got["base"] = plan.base
+    check(label, {k: v for k, v in got.items() if v or k in want}, want)
 
-    def rename(name):
-        return lambda w: w["place"].update(name=name)
 
-    def every(*changes):
-        def change(world):
-            for one in changes:
-                one(world)
-        return change
+def objects(some):
+    return sorted({u[:2] for u in some})
 
-    def room(world, name):
-        return next(r for r in world["place"]["rooms"] if r["id"] == name)
 
-    def without_room(name):
-        return lambda w: w["place"].update(rooms=[r for r in w["place"]["rooms"] if r["id"] != name])
+def rename(name):
+    return lambda w: w["place"].update(name=name)
 
-    def no_place(world):
-        world["place"] = None
-        world["files"].pop("world_gallery/P/1.png", None)
 
-    def no_rule(world):
-        world["rules"] = []
+def every(*changes):
+    def change(world):
+        for one in changes:
+            one(world)
+    return change
 
-    def put(where, **placement):
-        return lambda w: room(w, where)["layout"].setdefault("props", []).append(placement)
 
-    name = ("place", "P", "name")
-    both, gone, same_id = vp.BOTH_CHANGED, vp.DELETED, vp.SAME_ID
+def room(world, name):
+    return next(r for r in world["place"]["rooms"] if r["id"] == name)
 
+
+def without_room(name):
+    return lambda w: w["place"].update(rooms=[r for r in w["place"]["rooms"] if r["id"] != name])
+
+
+def no_place(world):
+    world["place"] = None
+    world["files"].pop("world_gallery/P/1.png", None)
+
+
+def no_rule(world):
+    world["rules"] = []
+
+
+def put(where, **placement):
+    return lambda w: room(w, where)["layout"].setdefault("props", []).append(placement)
+
+
+ATTIC = {"id": "attic", "name": "Attic", "layout": {"x": 0, "y": 4, "props": [{"id": "t9", "prop_id": "table", "at": [0, 0]}]}}
+
+
+def with_attic(world):
+    world["place"]["rooms"].append(copy.deepcopy(ATTIC))
+
+
+def no_key(world):
+    world["items"] = []
+    room(world, "hall")["items"] = []
+
+
+# --- the sections of the docstring -------------------------------------------------------------------------------------
+
+def the_table():
     print("a) the table")
+    name = ("place", "P", "name")
     says("nothing changed", plan_of("BBB"), base={})
     check("... is empty", vp.make_plan(units(), units(), units(), set()).empty)
     says("V = B", plan_of("BNB", new=rename("N")), set={name: "N"}, base={name: "N"})
@@ -189,20 +204,17 @@ def run(tmp):
     says("V = N", equal, base={name: "N"})
     check("... B has to be written", equal.empty, False)
     clash = plan_of("BNV", new=rename("N"), variant=rename("V"))
-    says("all different", clash, conflicts=[(*name, both)], base={})
-    check("... with its values", clash.conflicts[0], vp.Conflict(*name, "Place", "N", "V", both))
+    says("all different", clash, conflicts=[(*name, BOTH)], base={})
+    check("... with its values", clash.conflicts[0], vp.Conflict(*name, "Place", "N", "V", BOTH))
     check("... and nothing to write", clash.empty)
     says("a field goes", plan_of("field gone", base=rename("N"), variant=rename("N"), new=lambda w: w["place"].pop("name")), drop={name}, base={name: None})
     says("a field comes", plan_of("field new", new=lambda w: w["place"].update(terrain="grass")), set={("place", "P", "terrain"): "grass"})
     config = ("config", "", "memory.days")
     says("a setting", plan_of("config", new=lambda w: w["config"].update(memory={"days": 3})), set={config: 3}, base={config: 3})
 
+
+def objects_come_and_hide():
     print("b) objects")
-    attic = {"id": "attic", "name": "Attic", "layout": {"x": 0, "y": 4, "props": [{"id": "t9", "prop_id": "table", "at": [0, 0]}]}}
-
-    def with_attic(world):
-        world["place"]["rooms"].append(copy.deepcopy(attic))
-
     more = plan_of("new room", new=with_attic)
     in_attic = {u: v for u, v in units(with_attic).items() if u[1] in ("P/attic", "P/attic/t9")}
     order = {("place", "P", "rooms.#order"): ["hall", "shed", "attic"]}
@@ -218,13 +230,15 @@ def run(tmp):
     check("... B forgets it", (objects(forgotten.base), set(forgotten.base.values())), ([("room", "P/shed")], {None}))
     says("a whole hidden place is one", plan_of("hidden place", variant=every(no_place, no_rule)), hidden=[("place", "P"), ("rule", "r1")])
 
+
+def same_ids():
     print("c) the same id")
     yard = {"id": "Y", "name": "Yard", "rooms": [{"id": "gate", "name": "Gate"}]}
 
     def with_yard(gate):
         return lambda w: w["more"].append({**yard, "rooms": [{"id": "gate", "name": gate}]})
 
-    says("both added it", plan_of("same id", new=with_yard("Gate"), variant=with_yard("Arch")), conflicts=[("place", "Y", "", same_id)], base={})
+    says("both added it", plan_of("same id", new=with_yard("Gate"), variant=with_yard("Arch")), conflicts=[("place", "Y", "", SAME_ID)], base={})
     alike = plan_of("same id, equal", new=with_yard("Gate"), variant=with_yard("Gate"))
     says("both added the same", alike)
     check("... B follows", objects(alike.base), [("place", "Y"), ("room", "Y/gate")])
@@ -238,16 +252,15 @@ def run(tmp):
         {note: file(note, 2)})), conflicts=[("prop", "lamp", "#files.props/lamp/note~1txt", vp.FILE_EXISTS)])
     says("a new picture", plan_of("new picture", new=picture(1)), set={("gallery_image", "P/2.png", ""): True, ("gallery_image", "P/2.png", "#image"): {"file": file("2.png", 1)}})
 
+
+def deletions():
     print("d) deleted in the base")
     without_place = every(no_place, no_rule)
     away = plan_of("place deleted", new=without_place)
     all_of_it = {u for u in units() if u[:2] == ("rule", "r1") or u[0] not in ("item", "prop", "prop_variant", "world_prop")}
     says("untouched: all of it goes", away, drop=all_of_it, base=dict.fromkeys(all_of_it))
     check("... two objects", away.counts()["deleted"], 2)
-    kept = [("place", "P", "", gone)]
-
-    def dropped(plan):
-        return objects(plan.drop)
+    kept = [("place", "P", "", GONE)]
 
     own_lamp = put("hall", id="mine", prop_id="lamp", at=[3, 2])
     for label, change, extra in (
@@ -256,18 +269,18 @@ def run(tmp):
             ("a moved table", lambda w: room(w, "hall")["layout"]["props"][0].update(at=[3, 3]), {})):
         says(f"{label} keeps the place", plan_of(label, new=without_place, variant=change), conflicts=kept, drop={u for u in all_of_it if u[0] == "rule"}, **extra)
     says("a room with an own placement stays", plan_of("own in hall", new=without_room("hall"), variant=own_lamp), added=[("placement", "P/hall/mine")],
-         conflicts=[("room", "P/hall", "", gone)])
+         conflicts=[("room", "P/hall", "", GONE)])
     says("a room something was hidden in goes", plan_of("hidden in hall", new=without_room("hall"), variant=lambda w: room(w, "hall")["layout"]["props"].pop()),
          drop={u for u in units() if u[1].startswith("P/hall")} - {u for u in units() if u[1] == "P/hall/l1"}
          - {("room", "P/hall", "layout.props.#order")})
 
     door = {"edge": 0, "at": 0.5, "type": "door", "to": "shed"}
     says("an own door keeps the room behind it", plan_of("own door", new=without_room("shed"), variant=lambda w: room(w, "hall")["layout"].update(openings=[door])),
-         own=[("room", "P/hall", "#plan")], conflicts=[("room", "P/shed", "", gone)])
+         own=[("room", "P/hall", "#plan")], conflicts=[("room", "P/shed", "", GONE)])
     bare_hall = lambda w: room(w, "hall")["layout"].update(props=[])  # noqa: E731
     says("an own vase keeps the table under it", plan_of(
         "own vase", new=bare_hall, variant=put("hall", id="vase", prop_id="lamp", at=[0, 0], on="t1")), added=[("placement", "P/hall/vase")],
-        conflicts=[("placement", "P/hall/t1", "", gone)],
+        conflicts=[("placement", "P/hall/t1", "", GONE)],
         drop={u for u in units() if u[1] == "P/hall/l1"})
     own_rule = lambda w: w["rules"].append({"id": "mine", "meta": {"text": "No dogs", "target": {"location_id": "P"}}})  # noqa: E731
     says("an own rule keeps its place", plan_of("own rule", new=without_place, variant=own_rule), added=[("rule", "mine")], conflicts=kept,
@@ -283,19 +296,18 @@ def run(tmp):
 
     says("a table that stands elsewhere here keeps its prop", plan_of(
         "own table", new=no_table, variant=lambda w: w["world_props"].append({"id": "mine", "prop_id": "table", "x": 0.0, "z": 0.0})),
-        added=[("world_prop", "mine")], conflicts=[("prop", "table", "", gone)], set={("placement", "P/hall/l1", "#position"): {"at": [0, 0]}},
+        added=[("world_prop", "mine")], conflicts=[("prop", "table", "", GONE)], set={("placement", "P/hall/l1", "#position"): {"at": [0, 0]}},
         drop={u for u in units() if u[1] == "P/hall/t1"})
-
-    def no_key(world):
-        world["items"] = []
-        room(world, "hall")["items"] = []
 
     key_here = {u for u in units() if u[0] == "room_item"}
     key_itself = {u for u in units() if u[0] == "item"}
     says("an item nobody has goes", plan_of("item deleted", new=no_key), drop=key_here | key_itself)
     says("one in use stays", plan_of("item in use", new=no_key, in_use=["key"]), drop=key_here, conflicts=[("item", "key", "", vp.IN_USE)])
 
+
+def items_in_rooms():
     print("e) items in rooms")
+    key_here = {u for u in units() if u[0] == "room_item"}
 
     def lay(where, item, quantity=1, **more):
         def change(world):
@@ -313,7 +325,7 @@ def run(tmp):
         says(f"{label}: stays", plan)
         check("... and B forgets it", (set(plan.base), set(plan.base.values())), (key_here, {None}))
     says("with an own note: a conflict", plan_of("own note", new=no_entry, variant=lay("hall", "key", 2, anchors=spot, note="shiny")),
-         conflicts=[("room_item", "P/hall/key", "", gone)])
+         conflicts=[("room_item", "P/hall/key", "", GONE)])
     says("picked up", plan_of("picked up", variant=no_entry), base={})
     says("picked up, changed in the base", plan_of("picked up, more", variant=no_entry, new=lay("hall", "key", 5, note="old")), base={})
     says("laid down in the shed", plan_of("laid down", variant=lay("shed", "key", 1)), base={})
@@ -321,9 +333,11 @@ def run(tmp):
     says("more of them in the base", plan_of("quantity", new=lay("hall", "key", 9, anchors=[])), base={})
     # carried out by hand: the sync moves the piece into another room, which join does not know
     rid = vp.make_plan(units(), units(every(without_room("shed"), no_key)), units(lay("shed", "key", 1)), set())
-    check("a player's piece keeps no room", [c[:3] + (c.reason,) for c in rid.conflicts], [("item", "key", "", gone)])
+    check("a player's piece keeps no room", [c[:3] + (c.reason,) for c in rid.conflicts], [("item", "key", "", GONE)])
     check("... the shed goes with it", ("room", "P/shed", "") in rid.drop and ("room_item", "P/shed/key", "") in rid.drop)
 
+
+def own_frames():
     print("f) own frames")
 
     def screen(**changes):
@@ -343,9 +357,11 @@ def run(tmp):
     says("own frames and nothing new", plan_of("own frames alone", variant=every(own_frames, model(7))), own=[frames, mesh], base={})
     says("an own name takes the model", plan_of("own name", new=model(2), variant=lambda w: w["lamp"]["model_variants"][1].update(name="mine")),
          set={mesh: units(model(2))[mesh]}, own=[(*SCREEN_B, "name")])
-    says("an own model alone: a conflict", plan_of("own model", new=model(2), variant=model(7)), conflicts=[(*mesh, both)])
+    says("an own model alone: a conflict", plan_of("own model", new=model(2), variant=model(7)), conflicts=[(*mesh, BOTH)])
     says("the same frames by now", plan_of("same frames", new=every(own_frames, model(2)), variant=own_frames), set={mesh: units(model(2))[mesh]})
 
+
+def picks():
     print("g) picks")
 
     def shows(position):
@@ -359,21 +375,21 @@ def run(tmp):
          own=[pick], conflicts=[(*pick, vp.IN_USE)], base={})
     says("... and shows it itself no more", plan_of("own pick, base too", new=switched(1), variant=shows(1), base=None), own=[pick], conflicts=[(*pick, vp.IN_USE)])
     says("V switched off what the base shows now", plan_of("base pick", new=shows(2), variant=switched(2)), own=[("prop_variant", f"lamp/{C}", "active")],
-         conflicts=[(*pick, both)], base={})
+         conflicts=[(*pick, BOTH)], base={})
     second = {"id": "w2", "prop_id": "lamp", "x": 1.0, "z": 1.0, "variant": 2}
     newcomer = plan_of("new, cannot show it", new=lambda w: w["world_props"].append(dict(second)), variant=switched(2))
     check("a new one comes without", ([c[:3] + (c.reason,) for c in newcomer.conflicts], ("world_prop", "w2", "") in newcomer.set,
-                                      ("world_prop", "w2", "variant") in newcomer.base), ([("world_prop", "w2", "variant", both)], True, False))
+                                      ("world_prop", "w2", "variant") in newcomer.base), ([("world_prop", "w2", "variant", BOTH)], True, False))
     prop = ("world_prop", "w1", "prop_id")
 
     def table_there(world):
         world["world_props"][0].update(prop_id="table", variant=0)
 
     says("another prop with its variant", plan_of("prop swapped", new=table_there), set={prop: "table", pick: T}, base={prop: "table", pick: T})
-    says("... where V shows another variant: one conflict", plan_of("prop swapped, own pick", new=table_there, variant=shows(1)), conflicts=[(*prop, both)], base={})
+    says("... where V shows another variant: one conflict", plan_of("prop swapped, own pick", new=table_there, variant=shows(1)), conflicts=[(*prop, BOTH)], base={})
     says("... whose model V does not have: neither", plan_of(
         "prop swapped, no model", new=table_there, variant=lambda w: w["props"]["table"]["model_variants"][0].update(seasons=["Winter"])),
-        own=[("prop_variant", f"table/{T}", "seasons")], conflicts=[(*pick, both)], base={})
+        own=[("prop_variant", f"table/{T}", "seasons")], conflicts=[(*pick, BOTH)], base={})
 
     def table_instead(world):
         """The table stands where the lamp was, and there is no lamp any more."""
@@ -385,7 +401,7 @@ def run(tmp):
     kept_lamp = plan_of("prop swapped, the old one deleted", new=table_instead,
                         variant=lambda w: w["props"]["table"]["model_variants"][0].update(seasons=["Winter"]))
     says("what stays because of that keeps its prop", kept_lamp, own=[("prop_variant", f"table/{T}", "seasons")],
-         conflicts=[(*pick, both), ("prop", "lamp", "", gone)], drop={u for u in units() if u[1] == "P/hall/l1"})
+         conflicts=[(*pick, BOTH), ("prop", "lamp", "", GONE)], drop={u for u in units() if u[1] == "P/hall/l1"})
     says("another order moves no pick", plan_of("order", new=lambda w: (w["lamp"]["model_variants"].reverse(), shows(2)(w), room(w, "hall")["layout"]["props"][1].update(variant=2)),
                                                 variant=shows(1)), own=[pick], set={("prop", "lamp", "model_variants.#order"): [C, B, A]})
 
@@ -393,8 +409,10 @@ def run(tmp):
         world["lamp"]["model_variants"].pop(1)
         world["files"].pop("props/lamp/model-v2_1.glb")
 
-    says("a deleted variant that V shows", plan_of("pick deleted", new=no_second, variant=shows(1)), own=[pick], conflicts=[(*SCREEN_B, "", gone)])
+    says("a deleted variant that V shows", plan_of("pick deleted", new=no_second, variant=shows(1)), own=[pick], conflicts=[(*SCREEN_B, "", GONE)])
 
+
+def orders():
     print("h) orders")
 
     def between(world):
@@ -405,14 +423,18 @@ def run(tmp):
     plan_of("order of rooms", new=between, variant=with_attic)
     check("the new room is where the base has it", after["place", "P", "rooms.#order"], ["hall", "middle", "shed", "attic"])
 
+
+def held_things(tmp):
     print("i) held")
     rule = ("rule", "r1")
     says("a held rule does not go", plan_of("held rule", new=no_rule, waiting=[rule]), base={})
     says("... nor an own one of it", plan_of("held rule, own", new=no_rule, waiting=[rule], variant=lambda w: w["rules"][0]["meta"].update(text="Open")),
          own=[(*rule, "text")])
     says("without the word it would go", plan_of("deleted rule", new=no_rule), drop={u for u in units() if u[0] == "rule"})
-    held_world(tmp / "held", vp, vu)
+    held_world(tmp / "held")
 
+
+def caches():
     print("j) a cache")
     door_file = "door_models/0123456789abcdef/model.glb"
     with_door = lambda w: w["files"].update({door_file: file(door_file)})  # noqa: E731
@@ -424,9 +446,13 @@ def run(tmp):
     says("both have it", plan_of("door in both", new=with_door, variant=with_door))
     says("an own one is not named", plan_of("own door model", variant=with_door), base={})
 
-    print("k) a real world")
-    real_world(tmp / "world", vp, vu, same_everywhere)
 
+def real_export(tmp):
+    print("k) a real world")
+    real_world(tmp / "world")
+
+
+def numbers():
     print("l) the numbers")
 
     def base_side(world):
@@ -457,7 +483,7 @@ def on_disk(root, files):
     return out
 
 
-def held_world(folder, vp, vu):
+def held_world(folder):
     """An export by hand, whose rule r2 and item coat wait for Ann, and whose prop shows a picture of her."""
     def slot(address):
         return {"picture": {"image_url": address}}
@@ -500,7 +526,7 @@ def held_world(folder, vp, vu):
         check("a missing blob is told", True)
 
 
-def real_world(root, vp, vu, same_everywhere):
+def real_world(root):
     from app.core import paths
     root.mkdir()
     paths.init(root)
@@ -554,6 +580,27 @@ def real_world(root, vp, vu, same_everywhere):
     later = time.time_ns() + 5_000_000_000
     os.utime(root / "world_gallery/P/1.png", ns=(later, later))
     check("a file that looks different is read again", vp.current(get_connection(), root)[image], here[image])
+
+
+def main():
+    tmp = Path(tempfile.mkdtemp(prefix="variant-plan-"))
+    try:
+        the_table()
+        objects_come_and_hide()
+        same_ids()
+        deletions()
+        items_in_rooms()
+        own_frames()
+        picks()
+        orders()
+        held_things(tmp)
+        caches()
+        real_export(tmp)
+        numbers()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"\n{len(FAILURES)} failure(s)" if FAILURES else "\nall checks passed")
+    return 1 if FAILURES else 0
 
 
 if __name__ == "__main__":
