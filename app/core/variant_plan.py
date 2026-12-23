@@ -1,0 +1,516 @@
+"""What a sync would change: the base at the last sync (B), the base now (N) and the variant now (V), compared unit by unit.
+
+Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4. Units and what counts as equal: core.variant_units.
+
+    V = B            N is taken
+    V ≠ B, N = B     the deviation stays (``own``)
+    V = N ≠ B        equal by now, B follows
+    all different    a conflict, V stays
+
+Objects: one only in N is taken, one only in V is ``added``, one in B that V no longer has is ``hidden`` and stays so whatever the base
+changes in it. Where the comparison is of an object, only the outermost one is named: a place, not each of its rooms.
+
+A conflict never advances B, so every later comparison finds it again; nothing has to remember it.
+
+* The base deleted something. It goes with everything in it, unless it holds content of the variant (an addition or a deviation), or
+  something that stays points to it and the base does not: then all of it stays, as one conflict. So does an item in use.
+* Both sides added the same id: a conflict of the whole object, unless they are equal.
+* Items in rooms: players pick them up and lay them down, so neither an entry only here nor a missing one says anything. One the base
+  took away goes if it lies as it was laid (number and places); else it is the variant's from now on.
+* A prop variant whose screen, sign, … deviates keeps its own model: the base's new files are not for it. As long as it still shows
+  the base's model, or when a changed description was taken over, it is in ``stale_media``.
+* What an object shows is a prop AND its variant: where the prop changed, both are one decision. A pick of a variant (a placement shows
+  the second lamp) that could not be shown afterwards is a conflict. One the plan would bring
+  is not taken; when it is one of the variant, the whole prop waits.
+* A cache (variant_units.CACHES) is taken when it is new, and missed by nobody.
+
+:func:`make_plan` is pure; :func:`wanted` reads an export, :func:`current` the active world.
+"""
+import hashlib
+import json
+import re
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+from typing import AbstractSet, Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Set, Tuple
+
+from app.core.build_files import cleaned
+from app.core.build_names import name_finder
+from app.core.build_state import HashCache, read_without_characters, until_stable
+from app.core.variant import WORK_DIR
+from app.core.variant_references import references
+from app.core.variant_units import (_FILES, _IMAGE, _LOOSE_FILE, _ORDER, _PRESENT, _UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, Object,
+                                    Unit, Units, _showing, is_shared_document, join, parent_of, parts_of, same, split)
+
+BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE = "both changed", "deleted in base", "same id", "file exists", "in use"
+
+#: What the model of a prop variant is made from. A sign's own groups belong to it.
+_MODEL_KEYS = ("screen", "hologram", "effect", "sign", "house", "building", "motion")
+#: Kinds that are a file or a set of files and nothing else.
+_FILE_KINDS = ("gallery_image", "place_model", "ui_file", "file")
+#: Kinds that show a prop variant by its position, or have the variants.
+_PICKING = ("prop", "prop_variant", "placement", "facade_sign", "world_prop", "terrain_area")
+#: The sidecars of models that split() wants to read beside the shared documents.
+_MODEL_SIDECAR = re.compile(r"^(?:props/[^/]+/model[^/]*|locations/[^/]+/model3d/[^/]+)\.json$")
+#: How an object is held back in an export, and its kind.
+_HELD = {"held_items": "item", "held_rules": "rule", "held_quests": "quest"}
+
+
+class Conflict(NamedTuple):
+    """``field`` is "" when it is about the whole object; then the three values say whether it is there (True or None)."""
+    kind: str
+    object_id: str
+    field: str
+    base: Any
+    new: Any
+    variant: Any
+    reason: str
+
+
+@dataclass(frozen=True)
+class Plan:
+    """``set`` and ``drop`` turn V into the wanted state (:meth:`target`). ``base`` is what B says afterwards, None for a unit that is no
+    more. A dropped place or room takes the items players laid there along: they are in ``drop`` as well."""
+    set: Units
+    drop: Set[Unit]
+    base: Dict[Unit, Any]
+    own: List[Unit]
+    added: List[Object]
+    hidden: List[Object]
+    conflicts: List[Conflict]
+    stale_media: List[Object]
+
+    @property
+    def empty(self) -> bool:
+        """Whether there is nothing to write. There may be conflicts."""
+        return not (self.set or self.drop or self.base)
+
+    def target(self, variant: Units) -> Units:
+        """The whole state the variant should have, as variant_units.join wants it."""
+        return {**{unit: value for unit, value in variant.items() if unit not in self.drop}, **self.set}
+
+    def counts(self) -> Dict[str, int]:
+        """Objects, the outermost ones; ``conflicts`` are single decisions."""
+        def outermost(units: Iterable[Unit]) -> int:
+            there = {unit[:2] for unit in units if unit[2] == _PRESENT}
+            return sum(parent_of(*one) not in there for one in there)
+
+        touched = [*self.set, *self.drop]
+        whole = {unit[:2] for unit in touched if unit[2] == _PRESENT}
+        return {"new": outermost(self.set), "changed": len({unit[:2] for unit in touched} - whole), "deleted": outermost(self.drop),
+                "conflicts": len(self.conflicts), "own": len({unit[:2] for unit in self.own}), "only_here": len(self.added),
+                "hidden": len(self.hidden)}
+
+
+# --- the states --------------------------------------------------------------------------------------------------------
+
+def _is_document(path: str) -> bool:
+    return is_shared_document(path) or bool(_MODEL_SIDECAR.match(path)) and not path.endswith(FOLLOWS_GLB)
+
+
+def _parsed(data: bytes) -> Optional[Dict[str, Any]]:
+    """The JSON object in a file; without one the file is compared as a file."""
+    try:
+        value = json.loads(data)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def held(manifest: Mapping[str, Any]) -> Set[Object]:
+    """What waits in this export until a character is released."""
+    return {(kind, ident) for key, kind in _HELD.items() for ident in manifest[key]}
+
+
+def wanted(manifest: Mapping[str, Any], blobs: Path) -> Units:
+    """N: what an export says, without what is :func:`held` and without the pictures of characters in the slots of its props.
+    FileNotFoundError when a blob was swept meanwhile: there is a newer export. ValueError for a damaged one."""
+    documents: Dict[str, Any] = {}
+    for path, info in manifest["files"].items():
+        if not _is_document(path):
+            continue
+        data = (blobs / info["sha256"]).read_bytes()
+        if hashlib.sha256(data).hexdigest() != info["sha256"]:
+            raise ValueError(f"build export: the blob of {path} is damaged")
+        folder, record = path.split("/")[:2]
+        names = manifest["held_props"].get(record) if folder == "props" else None
+        if names and is_shared_document(path):
+            waiting = {name.strip().casefold() for name in names}
+            data, _ = cleaned(path, data, lambda name: name.strip().casefold() in waiting,  # noqa: B023 — called right here
+                              name_finder((), names, letter=r"[^\W_]"), {})
+        document = _parsed(data)
+        if document is not None:
+            documents[path] = document
+    units = split(manifest["tables"], manifest["config"], manifest["world_setup"], manifest["walk_bounds"], manifest["settings"],
+                  documents, manifest["files"])
+    waits = held(manifest)
+    return {unit: value for unit, value in units.items() if unit[:2] not in waits}
+
+
+def current(conn: sqlite3.Connection, root: Path) -> Units:
+    """V: what is built in the active world now. Remembers the hashes of its files in ``.variant/hashes.json``. ExportUnstable when the
+    world does not hold still."""
+    hashes = HashCache(root, root / WORK_DIR / "hashes.json")
+    built, config, setup, files = until_stable(lambda: read_without_characters(conn, root, hashes))
+    if hashes.learned:
+        hashes.path.parent.mkdir(exist_ok=True)
+        hashes.save(file.path for file in files)
+    documents = {file.path: document for file in files
+                 if file.leaves is not None and _is_document(file.path) and (document := _parsed(file.leaves)) is not None}
+    settings = dict(built.settings)
+    return split(built.tables, config, setup, settings.pop("walk.bounds", None), settings, documents,
+                 {file.path: file.info for file in files})
+
+
+# --- the comparison ----------------------------------------------------------------------------------------------------
+
+def make_plan(base: Units, new: Units, variant: Units, in_use: AbstractSet[str],
+              waiting: AbstractSet[Object] = frozenset()) -> Plan:
+    """``in_use``: the items in inventories, clothing and outfits of the variant. ``waiting``: what the base has but holds back
+    (:func:`held`); it is not missing in N, so what the variant has of it stays as it is."""
+    if waiting:
+        new = {**new, **{unit: value for unit, value in base.items() if unit[:2] in waiting}}
+    return _Comparison(base, new, variant, in_use).plan()
+
+
+class _Comparison:
+    def __init__(self, base: Units, new: Units, variant: Units, in_use: AbstractSet[str]):
+        self.b, self.n, self.v, self.in_use = base, new, variant, in_use
+        self.set: Units = {}
+        self.drop: Set[Unit] = set()
+        self.base: Dict[Unit, Any] = {}
+        self.own: List[Unit] = []
+        self.added: List[Object] = []
+        self.hidden: List[Object] = []
+        self.conflicts: List[Conflict] = []
+        self.stale: List[Object] = []
+        self.gone: List[Object] = []        # the base deleted it, the variant has it
+        self.told: Set[Unit] = set()        # lost picks that were dealt with
+        self.units: Dict[Object, List[Unit]] = {}
+        for unit in {**base, **new, **variant}:
+            self.units.setdefault(unit[:2], []).append(unit)
+        self.inside: Dict[Object, List[Object]] = {}
+        self.outermost: List[Object] = []
+        for one in self.units:
+            above = parent_of(*one)
+            if above in self.units:
+                self.inside.setdefault(above, []).append(one)
+            else:
+                self.outermost.append(one)
+
+    def plan(self) -> Plan:
+        for one in self.outermost:
+            self._object(one)
+        kept = self._with_content()
+        while True:
+            self._keep_what_is_pointed_to(kept)
+            self._delete_the_others(kept)
+            if not self._picks(kept):       # what they take back may point to something that was to go
+                break
+        for root, reason in kept.items():
+            if reason:
+                self._conflict((*root, _PRESENT), reason)
+        return Plan(self.set, self.drop, self.base, self.own, self.added, self.hidden, self.conflicts, self.stale)
+
+    def _with_all_in_it(self, one: Object) -> Iterator[Object]:
+        yield one
+        for child in self.inside.get(one, ()):
+            yield from self._with_all_in_it(child)
+
+    def _there(self, one: Object) -> Tuple[bool, bool, bool]:
+        unit = (*one, _PRESENT)
+        return unit in self.b, unit in self.n, unit in self.v
+
+    def _conflict(self, unit: Unit, reason: str) -> None:
+        self.conflicts.append(Conflict(*unit, self.b.get(unit), self.n.get(unit), self.v.get(unit), reason))
+
+    # --- objects ---
+
+    def _object(self, one: Object) -> None:
+        kind = one[0]
+        there = in_base, in_new, in_variant = self._there(one)
+        if kind in CACHES:
+            self._cache(one, there)
+        elif kind == "room_item":
+            self._room_item(one, there)
+        elif in_base and in_variant and not in_new:
+            self.gone.append(one)
+        elif in_new and in_variant and not in_base:
+            self._both_new(one)
+        elif in_base and not in_variant:
+            if in_new:
+                self.hidden.append(one)
+            self._follow(one)
+        elif in_variant and not in_base:
+            self.added.append(one)      # its files may be known without it: an item of the shared library
+            self._fields([unit for unit in self.units[one] if unit in self.b or unit in self.n])
+        else:
+            if in_new and not in_base:
+                self._take(one)
+            else:
+                self._fields(self.units[one])
+            for child in self.inside.get(one, ()):
+                self._object(child)
+
+    def _take(self, one: Object) -> None:
+        for unit in self.units[one]:
+            if unit in self.v:
+                self._field(unit)
+            elif unit in self.n:
+                self.set[unit] = self.base[unit] = self.n[unit]
+
+    def _follow(self, one: Object) -> None:
+        """B becomes N for an object and all in it; V stays as it is."""
+        for part in self._with_all_in_it(one):
+            in_base, in_new, _ = self._there(part)
+            for unit in self.units[part]:
+                b, n = self.b.get(unit), self.n.get(unit)
+                if not same(unit, b, n) if in_base and in_new else b != n:
+                    self.base[unit] = n
+
+    def _both_new(self, one: Object) -> None:
+        parts = [part for part in self._with_all_in_it(one) if part[0] != "room_item"]
+        if all(same(unit, self.n.get(unit), self.v.get(unit)) for part in parts for unit in self.units[part]):
+            for part in parts:
+                self.base.update({unit: self.n[unit] for unit in self.units[part] if unit in self.n})
+                for child in self.inside.get(part, ()):
+                    if child[0] == "room_item":
+                        self._object(child)
+        else:
+            self._conflict((*one, _PRESENT), FILE_EXISTS if one[0] in _FILE_KINDS else SAME_ID)
+
+    def _cache(self, one: Object, there: Tuple[bool, bool, bool]) -> None:
+        in_base, in_new, in_variant = there
+        if in_new and not in_base:
+            if in_variant:
+                self._follow(one)
+            else:
+                self._take(one)
+        elif in_base and not in_new:
+            self._follow(one)
+
+    def _room_item(self, one: Object, there: Tuple[bool, bool, bool]) -> None:
+        in_base, in_new, in_variant = there
+        if in_new and in_variant:
+            if in_base:
+                self._fields(self.units[one])
+        elif in_new:
+            if not in_base:
+                self._take(one)
+        elif in_base:
+            if in_variant and self._deviates(one):
+                self._conflict((*one, _PRESENT), DELETED)
+                return
+            if in_variant and not self._moved(one):
+                self.drop.update(unit for unit in self.units[one] if unit in self.v)
+            self._follow(one)
+
+    def _moved(self, one: Object) -> bool:
+        """Whether players took from an entry of a room, or laid something to it."""
+        def number(units: Units) -> int:
+            return int(units.get((*one, "quantity")) or 1)
+
+        laid = self.b.get((*one, "anchors"))
+        return number(self.b) != number(self.v) or bool(laid) and laid != self.v.get((*one, "anchors"))
+
+    def _deviates(self, one: Object) -> bool:
+        return any(not same(unit, self.v.get(unit), self.b.get(unit)) for unit in self.units[one])
+
+    # --- fields ---
+
+    def _fields(self, units: List[Unit]) -> None:
+        described = [unit for unit in units if unit[0] == "prop_variant"
+                     and (unit[2].split(".")[0] in _MODEL_KEYS or unit[2] in GROUPS["prop_variant"])]
+        own_model = any(not same(unit, self.v.get(unit), self.b.get(unit)) and not same(unit, self.v.get(unit), self.n.get(unit))
+                        for unit in described)
+        shown = [unit for unit in (_prop_of(units[0]), (*units[0][:2], "variant")) if unit in units] if units else []
+        swapped = len(shown) == 2 and not all(same(shown[0], self.v.get(shown[0]), side.get(shown[0])) for side in (self.b, self.n))
+        for unit in units:
+            if not (own_model and unit[2] == _FILES or swapped and unit in shown):
+                self._field(unit)
+        if swapped:         # a variant belongs to its prop
+            self._decide(shown)
+        if own_model:
+            self._own_model((*units[0][:2], _FILES), any(unit in self.set or unit in self.drop for unit in described))
+
+    def _order(self, unit: Unit) -> None:
+        """An order is compared on the ids all three have. New ones make a difference too: it says where they go."""
+        b, n, v = self.b.get(unit) or [], self.n.get(unit) or [], self.v.get(unit) or []
+        known = {*b} & {*n} & {*v}
+        old, now, here = ([one for one in ids if one in known] for ids in (b, n, v))
+        named = not {*n} <= {*b}
+        if here in (old, now):
+            if named or now != old:
+                self.base[unit] = n
+            if n != v and (named or now != here):
+                self.set[unit] = n
+        elif now == old:
+            self.own.append(unit)
+        else:
+            self._conflict(unit, BOTH_CHANGED)
+
+    def _field(self, unit: Unit) -> None:
+        if unit[2].endswith(_ORDER):
+            self._order(unit)
+            return
+        self._decide([unit])
+
+    def _decide(self, units: List[Unit]) -> None:
+        """The table of the module docstring, for units that only go together."""
+        def alike(one: Units, two: Units) -> bool:
+            return all(same(unit, one.get(unit), two.get(unit)) for unit in units)
+
+        def differ(one: Units, two: Units) -> List[Unit]:
+            return [unit for unit in units if not same(unit, one.get(unit), two.get(unit))]
+
+        if alike(self.v, self.b):
+            for unit in differ(self.n, self.b):
+                if unit in self.n:
+                    self.set[unit] = self.n[unit]
+                else:
+                    self.drop |= {unit} & self.v.keys()
+                self.base[unit] = self.n.get(unit)
+        elif alike(self.n, self.b):
+            self.own += differ(self.v, self.b)
+        elif alike(self.v, self.n):
+            self.base.update({unit: self.n.get(unit) for unit in differ(self.n, self.b)})
+        else:
+            unit = differ(self.v, self.n)[0]
+            is_file = unit[2] in (_FILES, _IMAGE) or unit[2].startswith(_LOOSE_FILE)
+            self._conflict(unit, FILE_EXISTS if is_file and self.b.get(unit) is None else BOTH_CHANGED)
+
+    def _own_model(self, files: Unit, description_taken: bool) -> None:
+        b, n, v = self.b.get(files), self.n.get(files), self.v.get(files)
+        base_model = same(files, v, b)
+        if base_model and v is None and n is None:
+            return
+        if not base_model:
+            if same(files, n, b):
+                self.own.append(files)
+            else:
+                self.base[files] = n
+        if base_model or description_taken:
+            self.stale.append(files[:2])
+
+    # --- what the base deleted ---
+
+    def _with_content(self) -> Dict[Object, str]:
+        """What stays for its own sake, and why."""
+        kept: Dict[Object, str] = {}
+        for root in self.gone:
+            if self._holds_content(root):
+                kept[root] = DELETED
+            elif root[0] == "item" and root[1] in self.in_use:
+                kept[root] = IN_USE
+        return kept
+
+    def _delete_the_others(self, kept: Mapping[Object, str]) -> None:
+        for root in self.gone:
+            if root not in kept:
+                for part in self._with_all_in_it(root):
+                    self.drop.update(unit for unit in self.units[part] if unit in self.v and unit not in self.n)
+                self._follow(root)
+                continue
+            for part in self._with_all_in_it(root):         # an earlier round may have let it go
+                self.drop.difference_update(self.units[part])
+                for unit in self.units[part]:
+                    self.base.pop(unit, None)
+
+    def _holds_content(self, root: Object) -> bool:
+        """Whether there is an addition or a deviation in it; names the additions."""
+        found = False
+        for part in self._with_all_in_it(root):
+            in_base, _, in_variant = self._there(part)
+            if not in_variant or part[0] in CACHES or part[0] == "room_item" and not in_base:
+                continue
+            if not in_base:
+                found = True
+                if self._there(parent_of(*part))[0]:
+                    self.added.append(part)
+            elif self._deviates(part):
+                found = True
+        return found
+
+    def _keep_what_is_pointed_to(self, kept: Dict[Object, str]) -> None:
+        """Whoever stays keeps what it points to, unless the base points there too: then it is the base that left it hanging."""
+        if len(kept) == len(self.gone):
+            return
+        root_of = {part: root for root in self.gone for part in self._with_all_in_it(root)}
+        going = {unit: self.v[unit] for part in root_of for unit in self.units[part] if unit in self.v}
+        after = references({**{u: v for u, v in self.v.items() if u not in self.drop}, **going, **self.set})
+        said = references({**self.n, **going})
+
+        def stays(source: Object) -> bool:
+            if root_of.get(source) is None or root_of[source] in kept:
+                return True
+            # what players laid down is moved when the room goes
+            return source[0] == "room_item" and (not self._there(source)[0] or self._moved(source))
+
+        found = True
+        while found:
+            found = False
+            for part, root in root_of.items():
+                if root not in kept and any(
+                        root_of.get(source) != root and stays(source)
+                        and not (self._there(source)[1] and source in said.get(part, ()))
+                        for source in after.get(part, ())):
+                    kept[root] = DELETED
+                    found = True
+
+    # --- which prop variant something shows ---
+
+    def _picks(self, kept: Dict[Object, str]) -> bool:
+        """Take back what would leave a pick without its variant; whether there was something."""
+        if not any(unit[0] in _PICKING or unit[2].endswith(_UNNAMED) for unit in (*self.set, *self.drop)):
+            return False
+        target = {unit: value for unit, value in {**self.v, **self.set}.items() if unit not in self.drop
+                  and (unit[0] in _PICKING or unit[2].endswith(_UNNAMED))}
+        changed = False
+        for unit, said in join(target).lost_picks:
+            if unit in self.told:
+                continue
+            self.told.add(unit)
+            brought = ({unit, _prop_of(unit)} if unit[2] == "variant" else {unit}) & self.set.keys()
+            if (*unit[:2], _PRESENT) in self.set:       # a new object comes without the pick
+                self.base.pop(unit, None)
+                self._conflict(unit, BOTH_CHANGED)
+            elif brought:
+                for one in brought:
+                    del self.set[one]
+                    self.base.pop(one, None)
+                self._conflict(unit, BOTH_CHANGED)
+                changed = True
+            elif self._hold_back(set(_props_shown(target, unit, said)), kept):
+                changed = True
+                if not any(conflict[:3] == unit for conflict in self.conflicts):
+                    self._conflict(unit, IN_USE)
+        return changed
+
+    def _hold_back(self, props: Set[str], kept: Dict[Object, str]) -> bool:
+        """Take back every change of these props; False when there is none. The pick is the conflict, not what it keeps."""
+        def waits(one: Tuple[str, ...]) -> bool:
+            return one[0] in ("prop", "prop_variant") and parts_of(*one[:2])[0] in props
+
+        if not any(map(waits, (*self.set, *self.drop))):
+            return False
+        self.set = {unit: value for unit, value in self.set.items() if not waits(unit)}
+        self.base = {unit: value for unit, value in self.base.items() if not waits(unit)}
+        self.drop = {unit for unit in self.drop if not waits(unit)}
+        for root in filter(waits, self.gone):
+            kept.setdefault(root, "")
+        return True
+
+
+def _prop_of(unit: Unit) -> Unit:
+    """The unit that says which prop an object shows."""
+    return (*unit[:2], "prop_id")
+
+
+def _props_shown(units: Units, unit: Unit, variant: str) -> Iterator[str]:
+    """The props of which a unit shows this variant."""
+    kind, ident, field = unit
+    if field == "variant":
+        yield str(units.get(_prop_of(unit)))
+    for prop, entry in _showing(kind, field, units[unit]):
+        if str(entry.get("variant")) == variant:
+            yield str(prop)

@@ -24,7 +24,7 @@ import stat
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import AbstractSet, Any, Callable, Dict, FrozenSet, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from app.core import play_origin
 from app.core import world_partition as partition
@@ -439,8 +439,8 @@ class HashCache:
     leaves of one depends on more than its own bytes, so they are read every time."""
     KEYS = ("size", "mtime_ns", "ctime_ns")
 
-    def __init__(self, root: Path):
-        self.root, self.path = root, root / EXPORT_DIR / "hashes.json"
+    def __init__(self, root: Path, path: Optional[Path] = None):
+        self.root, self.path = root, path or root / EXPORT_DIR / "hashes.json"
         try:
             known = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -469,7 +469,84 @@ class HashCache:
         write_json(self.path, {p: self.known[p] for p in files if p in self.known})
 
 
+class ReadFile(NamedTuple):
+    """A file of the build state. ``leaves`` are the bytes of a JSON file as they may leave, None for any other file;
+    ``rewritten``: they are not the bytes that lie in the world; ``shown``: the characters whose media it points to."""
+    path: str
+    info: Dict[str, Any]
+    leaves: Optional[bytes] = None
+    rewritten: bool = False
+    shown: AbstractSet[str] = frozenset()
+
+
+def read_files(root: Path, seen: Mapping[str, Look], chosen: Callable[[str], bool], hashes: HashCache,
+               stays: Callable[[str], bool], mentions: Callable[[str], List[str]],
+               rooms_made: Mapping[str, RoomsMade]) -> Iterator[ReadFile]:
+    """The chosen ones of the files :func:`_scan` saw, in path order; ``stays`` and ``mentions`` as in build_files.cleaned."""
+    for path in sorted(seen):
+        if not chosen(path):
+            continue
+        if not path.endswith(".json"):
+            yield ReadFile(path, {"size": seen[path][0], "sha256": hashes.of(path, seen[path])})
+            continue
+        data = _read_file(root, path, seen[path])
+        leaves, shown = cleaned(path, data, stays, mentions, rooms_made)
+        yield ReadFile(path, {"size": len(leaves), "sha256": hashlib.sha256(leaves).hexdigest()}, leaves, leaves != data, shown)
+
+
+def _held_still(root: Path, before: Mapping[str, Look], choice: Callable[[Iterable[str]], Callable[[str], bool]]) -> None:
+    """Moved when a file of the build state does not look like ``before`` any more."""
+    after = _scan(root)
+    # a folder that appeared meanwhile may belong to a record that was read: choose again, with what both looks saw
+    chosen = choice({**before, **after})
+    compared = lambda look: {p: v for p, v in look.items() if chosen(p) or p in (_CONFIG, _WORLD_SETUP)}  # noqa: E731
+    if compared(before) != compared(after):
+        raise Moved("files changed while they were read")
+
+
 # --- the state ---------------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Built:
+    """The records of a world without what play made. Nothing is decided about characters yet."""
+    tables: Dict[str, List[Row]]
+    settings: Dict[str, str]
+    made: play_origin.PlayMade
+    rooms_made: Dict[str, RoomsMade]
+
+
+def read_built(conn: sqlite3.Connection, root: Path) -> Built:
+    """What ``conn`` sees; the caller holds the transaction that makes it one moment."""
+    tables, settings = _read_rows(conn), _read_settings(conn)
+    made = play_origin.collect(conn)
+    rooms_made = _rooms_made(root, made)
+    _drop_play(tables, made, rooms_made)
+    return Built(tables, settings, made, rooms_made)
+
+
+def read_without_characters(conn: sqlite3.Connection, root: Path,
+                            hashes: HashCache) -> Tuple[Built, Dict[str, Any], Dict[str, Any], List[ReadFile]]:
+    """One round over a world whose characters do not matter, as a variant looks at itself: the records, the world config, the
+    world setup, the files. Inside the caller's transaction, else in a read snapshot of its own. Raises Moved like
+    :func:`collect_round`."""
+    before = _scan(root)
+    snapshot = not conn.in_transaction
+    if snapshot:
+        conn.execute("BEGIN")
+    try:
+        built = read_built(conn, root)
+    finally:
+        if snapshot:
+            conn.rollback()
+
+    def choice(seen: Iterable[str]) -> Callable[[str], bool]:
+        return _file_choice(seen, built.tables, built.made.props, built.rooms_made, set(built.made.items))
+
+    files = list(read_files(root, before, choice(before), hashes, lambda name: False, lambda text: [], built.rooms_made))
+    config, setup = _world_config(root), _read_object(root / _WORLD_SETUP)
+    _held_still(root, before, choice)
+    return built, config, setup, files
+
 
 def _without_secrets(value: Any) -> Any:
     from app.core.config import SENSITIVE_FIELDS
@@ -522,11 +599,9 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
         raise RuntimeError("a build export cannot be read inside a write transaction")
     conn.execute("BEGIN")       # deferred: a read snapshot, writers go on
     try:
-        tables, settings, markers = _read_rows(conn), _read_settings(conn), _read_markers(conn)
-        made = play_origin.collect(conn)
-        rooms_made = _rooms_made(root, made)
+        built, markers = read_built(conn, root), _read_markers(conn)
+        tables, settings, made, rooms_made = built.tables, built.settings, built.made, built.rooms_made
         characters, passing = _characters(conn)
-        _drop_play(tables, made, rooms_made)
         bound = _bound_items(conn, tables)
     finally:
         conn.rollback()
@@ -535,25 +610,21 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
     tables["items"] = [row for row in tables["items"] if row["id"] not in left_out]
     staying = {c["name"] for c in characters if c["refusal"]} | passing
     held_rules, held_quests, dropped, dropped_rules = release_names(tables, adults, staying)
-    chosen = _file_choice(before, tables, made.props, rooms_made, left_out)
+
+    def choice(seen: Iterable[str]) -> Callable[[str], bool]:
+        return _file_choice(seen, tables, made.props, rooms_made, left_out)
+
     behind, known = {n.strip().casefold() for n in staying}, {n.strip().casefold(): n for n in adults}
     mentions = name_finder(adults, staying, letter=r"[^\W_]")      # a file name goes on with an underscore
     files: Dict[str, Dict[str, Any]] = {}
     rewritten: Dict[str, bytes] = {}
     held_props: Dict[str, Set[str]] = {}
-    for path in sorted(before):
-        if not chosen(path):
-            continue
-        if not path.endswith(".json"):
-            files[path] = {"size": before[path][0], "sha256": hashes.of(path, before[path])}
-            continue
-        data = _read_file(root, path, before[path])
-        leaves, shown = cleaned(path, data, lambda name: name.strip().casefold() in behind, mentions, rooms_made)
-        if leaves != data:
-            rewritten[path] = leaves
-        files[path] = {"size": len(leaves), "sha256": hashlib.sha256(leaves).hexdigest()}
-        folder, record = _record_of(path)
-        if folder == "props" and (names := {known[n.casefold()] for n in shown if n.casefold() in known}):
+    for file in read_files(root, before, choice(before), hashes, lambda name: name.strip().casefold() in behind, mentions, rooms_made):
+        files[file.path] = file.info
+        if file.rewritten:
+            rewritten[file.path] = file.leaves
+        folder, record = _record_of(file.path)
+        if folder == "props" and (names := {known[n.casefold()] for n in file.shown if n.casefold() in known}):
             held_props.setdefault(record, set()).update(names)
     exported = {row["id"] for row in tables["items"]} | {i for f, i in map(_record_of, files) if f in _ITEM_FOLDERS}
     fields = {
@@ -564,12 +635,7 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
         "held_props": {i: sorted(names) for i, names in held_props.items()}, "dropped_conditions": dropped,
         "dropped_rules": dropped_rules,
     }
-    after = _scan(root)
-    # a folder that appeared meanwhile may belong to a record that was read: choose again, with what both looks saw
-    chosen = _file_choice({**before, **after}, tables, made.props, rooms_made, left_out)
-    compared = lambda look: {p: v for p, v in look.items() if chosen(p) or p in (_CONFIG, _WORLD_SETUP)}  # noqa: E731
-    if compared(before) != compared(after):
-        raise Moved("files changed while they were read")
+    _held_still(root, before, choice)
     return BuildState(**fields, markers=markers, signature=_signature(fields), rewritten=rewritten)
 
 
