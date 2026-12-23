@@ -20,6 +20,9 @@ everything after "dropped". Who stood in a place that went is put where they bel
 A recover() that dies in the middle is finished by the next one. One that meets a broken disk raises, and the world stays "committed".
 It needs neither config nor models, and an ordinary world, one without a database and one from before the tables are "nothing", untouched.
 What an undo leaves when it breaks off after its commit is finished the same way.
+A staged file that is gone at recovery is an error of its own (StagedMissing), again each time, after all the others are in place: the sync stays
+"committed", is nowhere called done or kept, and no other one starts. With the file back in place it is finished.
+Every folder that a sync makes is flushed in the folder above it, up to the world: else a power cut takes the folder with what was renamed into it.
 """
 import json
 import os
@@ -70,7 +73,12 @@ def dies(root, where, action="sync", frozen=""):
     if where == "first rename":
         variant_apply.os.replace = rename
     if where == "last rename":
-        variant_apply.sync_dir = lambda folder: os._exit(DEAD) if (root / ".variant/undo").is_dir() and "/.variant/staging" not in str(folder) else None
+        place_files = variant_apply.place_files
+
+        def dies_at_the_first_flush(*args):
+            variant_apply.sync_dir = lambda folder: os._exit(DEAD)
+            return place_files(*args)
+        variant_apply.place_files = dies_at_the_first_flush
     getattr(variant_sync, action)()
     return "survived"
 
@@ -93,9 +101,35 @@ def recover(root, how=""):
     try:
         said = variant_apply.recover(root)
     except OSError as e:
-        said = f"OSError {e.strerror}"
+        said = f"{type(e).__name__} {e.strerror or e}"
     loaded = sorted(m for m in sys.modules if m == "app.core.config" or m == "app.core.db" or m.startswith("app.models"))
     return [said, loaded]
+
+
+def flushed(root):
+    """The folders a sync made and did not flush in the one above."""
+    from app.core import variant_apply, variant_sync
+    sync_dir, seen, made, mkdir = variant_apply.sync_dir, set(), set(), os.mkdir
+
+    def noted(folder):
+        seen.add(Path(folder))
+        sync_dir(folder)
+
+    def making(path, *args, **kwargs):
+        mkdir(path, *args, **kwargs)
+        made.add(Path(path))
+    variant_apply.sync_dir, os.mkdir = noted, making
+    variant_sync.sync()
+    os.mkdir = mkdir
+    return [len(made), sorted(str(folder.relative_to(root)) for folder in made if folder.is_relative_to(root) and folder.parent not in seen)]
+
+
+def refused(root):
+    from app.core import variant_sync
+    try:
+        return str(variant_sync.sync())
+    except variant_sync.SyncBusy as e:
+        return "busy: " + str(e)
 
 
 def boot(root):
@@ -184,6 +218,24 @@ def main():
         check("recover dies in the middle", run(root, "recover", "die", dead=True), DEAD)
         after("the third recover", root, "finished", {k: v for k, v in new.items() if k != "standing"}, "done")
 
+        root = worlds.copy_world(ready, "lost")
+        check("died after the commit, and a new file is lost", run(root, "dies", "commit", dead=True), DEAD)
+        lost = "world_gallery/P/2.png"
+        content = next((root / ".variant/staging").rglob("2.png"))
+        content.rename(folder / "found.png")
+        for time in ("first", "second"):
+            check(f"lost: the {time} recover", run(root, "recover"), [f"StagedMissing 1 new files are lost: {lost}", []])
+        conn = sqlite3.connect(root / "world.db")
+        rows = (conn.execute("SELECT status FROM variant_syncs ORDER BY id DESC LIMIT 1").fetchall(), conn.execute("SELECT path FROM variant_files WHERE state='staged'").fetchall(),
+                conn.execute("SELECT path FROM variant_files WHERE state='kept'").fetchall())
+        conn.close()
+        check("lost: not done, not kept, and only this one is missing", rows, ([("committed",)], [(lost,)], []))
+        check("lost: no other sync starts", run(root, "refused"), f"busy: The files of the last sync are not all in place yet: 1 new files are lost: {lost}")
+        shutil.copy(folder / "found.png", root / lost)
+        after("lost, and found again", root, "finished", {k: v for k, v in new.items() if k != "standing"}, "done")
+        made, open_ones = run(worlds.copy_world(ready, "flushing"), "flushed")
+        check("every new folder is flushed in the one above", (made > 5, open_ones), (True, []))
+
         root = worlds.copy_world(whole, "undoing")
         check("an undo dies at its first rename", run(root, "dies", "first rename", "undo", dead=True), DEAD)
         after("undo", root, "finished", {k: v for k, v in old.items() if k != "standing"}, "done")
@@ -209,7 +261,7 @@ if __name__ == "__main__":
             from app.core import paths
             paths.init(world_root)
             worlds.open_world(world_root)
-        answer = {**worlds.ROLES, "dies": dies, "recover": recover, "settle": settle, "boot": boot}[name](world_root, *sys.argv[4:])
+        answer = {**worlds.ROLES, "dies": dies, "recover": recover, "settle": settle, "boot": boot, "flushed": flushed, "refused": refused}[name](world_root, *sys.argv[4:])
         print("=> " + json.dumps(answer, default=str), flush=True)
         os._exit(0)
     sys.exit(main())

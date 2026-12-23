@@ -1,0 +1,105 @@
+"""Which paths a sync may write to, move or delete.
+
+Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4. The paths of a sync come from a file of another world and, after a crash, from
+the database. Two questions, asked again wherever a file is written, moved or removed (core.variant_apply):
+
+* :func:`checked`: does the text name a file below a build folder, and nothing else?
+* :func:`way_is_open`: are the folders above it real ones? A link could lead anywhere, so nothing goes through one.
+
+Light on purpose: recover() imports this before a server reads its config.
+"""
+import os
+import re
+import shutil
+import stat
+from pathlib import Path
+from typing import Any, Iterable, List, Mapping, Set
+
+from app.core import world_partition as partition
+from app.core.log import get_logger
+
+logger = get_logger("variant_paths")
+
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+#: The files directly in the storage folder. A sync patches them (variant_apply.patched); an export never lists them as files.
+_SINGLE = ("config.json", "world_setup.json")
+
+
+def is_name(value: Any) -> bool:
+    """Whether this can be the name of one folder or file."""
+    return isinstance(value, str) and value not in ("", ".", "..") and not any(sign in value for sign in "/\\\0")
+
+
+def is_safe(path: Any) -> bool:
+    """Whether this is a file below a build folder, or one of the two files beside them."""
+    if not isinstance(path, str):
+        return False
+    first, *rest = path.split("/")
+    return all(map(is_name, (first, *rest))) and partition.side_of_entry(first) == partition.BUILD and bool(rest) != (first in _SINGLE)
+
+
+def checked(path: Any) -> str:
+    if not is_safe(path):
+        raise ValueError(f"{path!r} is no path of a build file")
+    return path
+
+
+def check_manifest(manifest: Mapping[str, Any]) -> None:
+    """ValueError when an export names anything that must not become a path here. All of it is refused, not the one entry."""
+    for path, info in manifest["files"].items():
+        if checked(path) in _SINGLE:
+            raise ValueError(f"{path!r} is no file of an export")
+        if not isinstance(info["sha256"], str) or not _SHA256.fullmatch(info["sha256"]):
+            raise ValueError(f"the hash of {path!r} is none: {info['sha256']!r}")
+        if type(info["size"]) is not int or info["size"] < 0:
+            raise ValueError(f"the size of {path!r} is none: {info['size']!r}")
+    ids = [(table, row[key]) for table, key in (("locations", "id"), ("rooms", "location_id"), ("items", "id"))
+           for row in manifest["tables"].get(table) or ()]
+    ids += [("world_props", row["prop_id"]) for row in manifest["tables"].get("world_props") or () if row.get("prop_id")]
+    ids += [(key, ident) for key in ("held_items", "held_props") for ident in manifest[key]]
+    for where, ident in ids:
+        if not is_name(ident):
+            raise ValueError(f"{ident!r} in {where} is no id")
+
+
+def way_is_open(root: Path, path: str) -> bool:
+    """Whether every folder between ``root`` and this file is a real folder, or not there yet."""
+    folder = root
+    for name in path.split("/")[:-1]:
+        folder = folder / name
+        try:
+            if not stat.S_ISDIR(os.lstat(folder).st_mode):
+                return False
+        except FileNotFoundError:
+            return True
+    return True
+
+
+def make_way(root: Path, path: str) -> Path:
+    """The file, with the folders above it made. OSError when a link is in the way."""
+    if not way_is_open(root, path):
+        raise OSError(f"{root / path}: a folder above it is a link or no folder")
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def remove_tree(root: Path, folder: str) -> None:
+    """Remove a folder with all in it, but never through a link."""
+    if way_is_open(root, folder + "/x"):
+        shutil.rmtree(root / folder, ignore_errors=True)
+    else:
+        logger.warning("%s stays: a folder above it is a link", root / folder)
+
+
+def up_to(root: Path, folders: Iterable[Path]) -> List[Path]:
+    """These folders and all above them up to ``root``, the inner ones first: what has to be flushed so that a new folder is still
+    there after a power cut."""
+    out: Set[Path] = set()
+    for folder in folders:
+        while folder not in out:
+            out.add(folder)
+            if folder == root:
+                break
+            folder = folder.parent
+    return sorted((f for f in out if f.is_dir()), key=lambda f: -len(f.parts))

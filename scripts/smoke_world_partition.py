@@ -76,6 +76,10 @@ UNRESOLVED = {
         "reads config.json or world_setup.json",
     ("entry", "app/core/variant_refresh.py", "_thumbnails"):
         "names the files a sync put into place, touches none",
+    ("entry", "app/core/variant_paths.py", "way_is_open"):
+        "asks whether the folders above a file are real ones; is_safe() has asked side_of_entry about the path",
+    ("entry", "app/core/variant_paths.py", "remove_tree"):
+        "removes folders below .variant, which its callers name",
 }
 
 #: Not world.db: this module's tables live in task_queue.db.

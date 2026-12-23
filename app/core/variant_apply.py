@@ -14,13 +14,15 @@ That is why it does not touch the freeze flag, which stops the game clock as wel
 OWES the world this state, and variant_sync.settle_freeze() pays.
 
 A file is replaced or removed only while it is what the plan saw. Otherwise it stays (``kept``) and the base state of what it belongs to
-is set back, so that the next comparison sees the difference again.
+is set back, so that the next comparison sees the difference again. The same goes for a path that leads out of the build folders, by its text
+or through a link (core.variant_paths). A new file that is lost before it got into place is no such case: the sync is never done then.
 """
 import hashlib
 import json
 import os
 import shutil
 import sqlite3
+import stat
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple
 
@@ -28,6 +30,7 @@ from app.core.build_state import CHUNK, Moved, HashCache, sync_dir, write_json
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
 from app.core.variant import WORK_DIR
+from app.core.variant_paths import checked, is_safe, make_way, remove_tree, up_to, way_is_open
 from app.core.variant_units import PARENTS, RECORDS, Unit, Units, parts_of
 
 logger = get_logger("variant_apply")
@@ -51,6 +54,10 @@ class FileOp(NamedTuple):
     sha256: str
     before: str
     document: Any = None
+
+
+class StagedMissing(OSError):
+    """New files of a committed sync are gone: neither in the staging folder nor in the world."""
 
 
 class Swept(Exception):
@@ -196,22 +203,24 @@ class Staging:
     """The folder with the new files of one sync. ``find(sha256)`` names a file with these bytes, or None."""
 
     def __init__(self, root: Path, sync_id: int, find: Callable[[str], Optional[Path]]):
-        self.root, self.folder, self.find = root, root / WORK_DIR / STAGING / str(sync_id), find
+        self.root, self.find = root, find
+        self.place = f"{WORK_DIR}/{STAGING}/{sync_id}"
+        self.folder = root / self.place
         self.ready: Dict[str, Tuple[FileOp, str]] = {}      # path -> what was asked for, and the hash of what lies there
 
     def stage(self, ops: List[FileOp]) -> Dict[str, str]:
-        """Bring the folder to exactly these files; path -> hash. What is there already is not copied again."""
-        self.folder.mkdir(parents=True, exist_ok=True)
-        wanted = {op.path: op for op in ops if op.sha256 or op.document is not None}
+        """Bring the folder to exactly these files; path -> hash. What is there already is not copied again. ValueError for a path that
+        is none of a build file."""
+        wanted = {checked(op.path): op for op in ops if op.sha256 or op.document is not None}
+        make_way(self.root, f"{self.place}/x")
         for path in [p for p, (op, _) in self.ready.items() if p not in wanted or wanted[p][:2] != op[:2] or wanted[p].document != op.document]:
             (self.folder / path).unlink()
             del self.ready[path]
-        folders: Set[Path] = set()
+        folders: Set[Path] = {self.folder}
         for path, op in wanted.items():
             if path in self.ready:
                 continue
-            target = self.folder / path
-            target.parent.mkdir(parents=True, exist_ok=True)
+            target = make_way(self.root, f"{self.place}/{path}")
             folders.add(target.parent)
             if op.document is not None:
                 write_json(target, op.document)
@@ -227,7 +236,7 @@ class Staging:
             shutil.copystat(source, target)
             self.ready[path] = (op, op.sha256)
         self._match_sources({op.path for op in ops if op.path not in wanted})
-        for folder in folders:
+        for folder in up_to(self.root, folders):
             sync_dir(folder)
         return {path: sha for path, (_, sha) in self.ready.items()}
 
@@ -264,7 +273,7 @@ class Staging:
                     self.ready[path] = (self.ready[path][0], sha_of(file))
 
     def drop(self) -> None:
-        shutil.rmtree(self.folder, ignore_errors=True)
+        remove_tree(self.root, self.place)
 
 
 # --- the journal -------------------------------------------------------------------------------------------------------
@@ -319,50 +328,58 @@ def _belongs(path: str, kind: str, ident: str) -> bool:
 
 def place_files(conn: sqlite3.Connection, root: Path, sync_id: int) -> List[str]:
     """Rename the staged files of a committed sync into place; the paths that stay as they are, because they are not what the plan
-    saw. Carries on where an earlier call stopped. The caller holds no transaction. An OSError leaves the rest for the next call."""
-    staging, undo = (root / WORK_DIR / name / str(sync_id) for name in (STAGING, UNDO))
+    saw or do not lie in a build folder. Carries on where an earlier call stopped. The caller holds no transaction. An OSError leaves the
+    rest for the next call; StagedMissing comes after everything else is in place."""
+    staging, undo = (f"{WORK_DIR}/{name}/{sync_id}" for name in (STAGING, UNDO))
     hashes = HashCache(root, root / WORK_DIR / "hashes.json")
 
     def lies(path: str) -> str:
-        """The hash of what lies in the world, "" for nothing."""
+        """The hash of what lies in the world, "" for nothing; no hash for a link or a folder."""
         try:
             info = os.lstat(root / path)
+            if not stat.S_ISREG(info.st_mode):
+                return "no file"
             return hashes.of(path, (info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino))
         except (FileNotFoundError, NotADirectoryError, Moved):
             return ""
 
-    def move(source: Path, target: Path) -> None:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(source, target)
-        folders.update((source.parent, target.parent))
+    def move(source: str, target: str) -> None:
+        there = make_way(root, target)
+        os.replace(root / source, there)
+        folders.update(((root / source).parent, there.parent))
 
     folders: Set[Path] = set()
     done: List[str] = []
     kept: List[str] = []
+    missing: List[str] = []
     removed: List[Path] = []
     rows = conn.execute("SELECT path, sha256, before_sha256 FROM variant_files WHERE sync_id=? AND state='staged' ORDER BY rowid",
                         (sync_id,)).fetchall()
     for path, sha256, before in rows:
-        now, saved = lies(path), (undo / path).is_file()
+        if not is_safe(path) or not all(way_is_open(root, way) for way in (path, f"{staging}/{path}", f"{undo}/{path}")):
+            kept.append(path)
+            continue
+        now, saved = lies(path), (root / undo / path).is_file()
         if now == sha256:                   # there already; or gone, as it should be
             done.append(path)
             if not sha256:
                 removed.append(root / path)
             continue
-        expected = now == before or not now and saved       # its old file was moved, then the crash came
-        if not expected or sha256 and not (staging / path).is_file():
+        if now != before and (now or not saved):            # nothing there is fine when its old file was moved and then the crash came
             kept.append(path)
             continue
+        if sha256 and ((root / staging / path).is_symlink() or not (root / staging / path).is_file()):
+            missing.append(path)
+            continue
         if now:
-            move(root / path, undo / path)
+            move(path, f"{undo}/{path}")
         if sha256:
-            move(staging / path, root / path)
+            move(f"{staging}/{path}", path)
         else:
             removed.append(root / path)
         done.append(path)
-    for folder in folders:
-        if folder.is_dir():
-            sync_dir(folder)
+    for folder in up_to(root, folders):
+        sync_dir(folder)
     for path in removed:
         _remove_empty(path.parent, root)
     conn.execute("BEGIN IMMEDIATE")
@@ -378,9 +395,16 @@ def place_files(conn: sqlite3.Connection, root: Path, sync_id: int) -> List[str]
         conn.rollback()
         raise
     if kept:
-        logger.warning("Sync %s: %d files changed meanwhile and stay as they are: %s", sync_id, len(kept), ", ".join(kept[:5]))
-    shutil.rmtree(staging, ignore_errors=True)
-    return kept
+        logger.warning("Sync %s: %d files changed meanwhile or lie behind a link, and stay as they are: %s", sync_id, len(kept), ", ".join(kept[:5]))
+    if missing:
+        raise StagedMissing(f"{len(missing)} new files are lost: {', '.join(missing[:5])}")
+    remove_tree(root, staging)
+    return kept_files(conn, sync_id)
+
+
+def kept_files(conn: sqlite3.Connection, sync_id: int) -> List[str]:
+    """What stayed as it was, over all calls of :func:`place_files`."""
+    return [path for path, in conn.execute("SELECT path FROM variant_files WHERE sync_id=? AND state='kept' ORDER BY rowid", (sync_id,)).fetchall()]
 
 
 def _remove_empty(folder: Path, root: Path) -> None:
@@ -416,7 +440,7 @@ def set_done(conn: sqlite3.Connection, sync_id: int) -> None:
 
 def recover(root: Path) -> str:
     """Before the server reads the world: "dropped" when a sync broke off before it counted, "finished" when its files were put into place
-    now, else "nothing". Raises OSError when they cannot be; the sync stays committed then."""
+    now, else "nothing". Raises OSError when they cannot be (StagedMissing: never again by itself); the sync stays committed then."""
     if not (root / WORK_DIR).is_dir() or not (root / DB_NAME).is_file():
         return "nothing"
     conn = sqlite3.connect(root / DB_NAME, timeout=30)
@@ -429,7 +453,7 @@ def recover(root: Path) -> str:
             set_done(conn, open_sync)
             return "finished"
         dropped = drop_staged(conn, root, "the server stopped")
-        shutil.rmtree(root / WORK_DIR / STAGING, ignore_errors=True)
+        remove_tree(root, f"{WORK_DIR}/{STAGING}")
         return "dropped" if dropped else "nothing"
     finally:
         conn.close()
@@ -439,9 +463,8 @@ def recover(root: Path) -> str:
 
 def backup(root: Path, sync_id: int) -> Path:
     """A copy of the database as it was before the sync; the last ones stay."""
-    folder = root / WORK_DIR / BACKUPS
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"world-{sync_id:06d}.db"
+    target = make_way(root, f"{WORK_DIR}/{BACKUPS}/world-{sync_id:06d}.db")
+    folder = target.parent
     partial = target.with_name(target.name + ".partial")
     partial.unlink(missing_ok=True)
     source, copy = sqlite3.connect(root / DB_NAME, timeout=30), sqlite3.connect(partial)
@@ -454,6 +477,8 @@ def backup(root: Path, sync_id: int) -> Path:
         copy.close()
         source.close()
     os.replace(partial, target)
+    for above in up_to(root, [folder]):
+        sync_dir(above)
     for old in sorted(folder.glob("world-*.db"))[:-KEEP_BACKUPS]:
         old.unlink()
     return target

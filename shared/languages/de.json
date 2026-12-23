@@ -8844,7 +8844,6 @@
     "The build export of the base cannot be read: {error}": "Der Bau-Export der Basis ist nicht lesbar: {error}",
     "The build export of the base is not complete.": "Der Bau-Export der Basis ist nicht vollständig.",
     "Another sync is running.": "Es läuft schon ein Abgleich.",
-    "A World Dev run is open. Accept or discard it first.": "Ein World-Dev-Lauf ist offen. Erst übernehmen oder verwerfen.",
     "The world is being written to. Try again in a moment.": "In die Welt wird gerade geschrieben. Gleich noch einmal versuchen.",
     "The world kept changing. Try again in a moment.": "Die Welt hat sich ständig geändert. Gleich noch einmal versuchen.",
     "The files of the last sync are not all in place yet: {error}": "Die Dateien des letzten Abgleichs liegen noch nicht alle an ihrem Platz: {error}",

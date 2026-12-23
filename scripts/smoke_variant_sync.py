@@ -33,10 +33,13 @@ j) A file that changes between the plan and the rename stays, is reported, and i
 k) A rename that fails: committed, reported, a second sync finishes it first.
 m) What an admin writes after the first look and what a player lays down after the second is in the plan that counts: three looks.
 l) A place whose door leads to a room that is hidden here still composes.
+n) What a refusal says has one line in de.json, not two: json.load() would take the last one and hide the other.
+What an export may not contain: smoke_variant_paths.py. Writers at the same moment and what fails after the commit: smoke_variant_races.py.
 """
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -432,14 +435,15 @@ ROLES = {f.__name__: f for f in (make_base, change_base, write_export, fill, pla
 
 # --- outside -----------------------------------------------------------------------------------------------------------
 
-def run(root, role, *args):
-    done = subprocess.run([sys.executable, __file__, "--in", str(root), role, *args], cwd=ROOT, capture_output=True, text=True, timeout=600,
+def run(root, role, *args, script=__file__, noisy=False):
+    """``noisy``: errors in the log are what this role is about."""
+    done = subprocess.run([sys.executable, script, "--in", str(root), role, *args], cwd=ROOT, capture_output=True, text=True, timeout=600,
                           env={**{k: v for k, v in os.environ.items() if k not in ("STORAGE_DIR", "INSTANCE_DIR")}, "PYTHONPATH": str(ROOT)})
     lines = [line for line in done.stdout.splitlines() if line.startswith("=> ")]
     if done.returncode or not lines:
         raise SystemExit(f"{role} in {root.name} failed ({done.returncode})\n{done.stdout[-3000:]}\n{done.stderr[-6000:]}")
     for line in done.stdout.splitlines() + done.stderr.splitlines():
-        if " ERROR " in line and role != "broken_rename":
+        if " ERROR " in line and role != "broken_rename" and not noisy:
             check(f"{role}: no error in the log", line, "")
     return json.loads(lines[-1][3:])
 
@@ -649,6 +653,12 @@ def main():
         said, state = run(moving, "busy"), run(moving, "world_state")
         check("m) the name is a conflict, the coin lies there, everything else came", (said["looks"], said["conflicts"], state["places"]["P"], state["lying"][f"P/{HALL}"][coin],
               state["world_props"]), (3, ["P", f"P/{HALL}"], "Meanwhile", [1, 0], ["w1"]))
+
+        print("n) translations")
+        texts = {text for name in ("variant_sync.py", "variant_apply.py") for text in re.findall(r'raise \w+\("([^"]+)"', (ROOT / "app/core" / name).read_text())}
+        lines = (ROOT / "shared/languages/de.json").read_text().splitlines()
+        counts = {text: sum(line.strip().startswith(json.dumps(text, ensure_ascii=False) + ":") for line in lines) for text in texts}
+        check("n) one line each", {text: n for text, n in counts.items() if n > 1}, {})
 
         print("l) a door to a hidden room")
         house = folder / "house"

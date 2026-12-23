@@ -23,9 +23,7 @@ config._LOCK → stat_rules → transaction. While the gate is held none of the 
 """
 import hashlib
 import json
-import math
 import os
-import shutil
 import sqlite3
 import threading
 import time
@@ -34,20 +32,21 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from app.core import build_export, variant, variant_apply as apply, variant_refresh
-from app.core.build_names import Refusal, details
+from app.core.build_names import Refusal
 from app.core.build_state import HashCache, holders, read_rows, read_settings
 from app.core.db import get_connection, transaction
 from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
-from app.core.play_origin import UNITS_KEY, add_units, take_units
 from app.core.timeutils import utc_now_iso
 from app.core.variant_apply import CONFIG, WORLD_SETUP, FileOp, Journal, Staging, Swept
+from app.core.variant_paths import check_manifest, is_safe, remove_tree, way_is_open
 from app.core.variant_plan import Plan, Wanted, World, make_plan, read_world, wanted
 from app.core.variant_references import references
-from app.core.variant_units import (CACHES, FILES, IMAGE, LOOSE_FILE, PRESENT, Joined, Object, Unit, Units, join, object_id, parent_of,
-                                    parts_of, same, split)
-from app.core.write_gate import GateBusy, exclusive
+from app.core.variant_things import PERSON, PIECES, Rooms, bring_back, move_things, of_play, pieces, stored_pieces
+from app.core.variant_units import (CACHES, FILES, IMAGE, LOOSE_FILE, PRESENT, Joined, Object, Unit, Units, join, parent_of, parts_of,
+                                    same, split)
+from app.core.write_gate import GateBusy, exclusive, writing
 
 logger = get_logger("variant_sync")
 
@@ -56,8 +55,6 @@ ROUNDS = 3
 #: How long it waits for the writers inside, and then for each lock.
 WAIT_S = 15.0
 AUTOMATIC = "variant.automatic"
-#: A record of the journal: pieces of an item that lay in a room which went.
-_PIECES = "play.item"
 #: An item's text in pictures of who wears it. Whoever changes it makes those stale.
 _IN_PICTURES = ("prompt_fragment", "partially_covers", "jewellery")
 _FILE_FIELDS = (FILES, IMAGE, LOOSE_FILE, "#selected.", "#gallery.")
@@ -190,15 +187,22 @@ def admin_freezes(frozen: bool) -> None:
             conn.execute("UPDATE variant_syncs SET was_frozen=? WHERE was_frozen IS NOT NULL", (int(frozen),))
 
 
-def settle_freeze() -> None:
-    """Give the world the freeze state a sync owes it: at the end of one, and at boot after a crash. Not for the one at work."""
+def _owed() -> List[Tuple[int, int]]:
+    return [tuple(row) for row in get_connection().execute(
+        "SELECT id, was_frozen FROM variant_syncs WHERE was_frozen IS NOT NULL AND id IS NOT ? ORDER BY id", (_active,)).fetchall()]
+
+
+def settle_freeze() -> bool:
+    """Give the world the freeze state a sync owes it, and say whether there was one: at the end of a sync, at boot after a crash, and in
+    every tick, because paying may fail. Not for the one at work. Nothing owed is one small read, without a lock."""
+    if not _owed():
+        return False
     from app.core import world_dev_runs
     from app.models.world import is_world_frozen, set_world_frozen
     with _freeze_lock:
-        rows = get_connection().execute("SELECT id, was_frozen FROM variant_syncs WHERE was_frozen IS NOT NULL AND id IS NOT ? "
-                                        "ORDER BY id", (_active,)).fetchall()
+        rows = _owed()
         if not rows:
-            return
+            return False
         owed = bool(rows[0][1])         # a later one found the world as an earlier one had frozen it
         run = world_dev_runs.open_run()
         if run is not None:             # started meanwhile, and froze the world itself: it gives this state back
@@ -209,6 +213,7 @@ def settle_freeze() -> None:
                 raise RuntimeError("the freeze state could not be written")
         with transaction() as conn:
             conn.executemany("UPDATE variant_syncs SET was_frozen=NULL WHERE id=?", [(row[0],) for row in rows])
+    return True
 
 
 def _begin(action: str, number: int, live: bool) -> int:
@@ -231,7 +236,7 @@ def _pay() -> None:
     _active = None
     try:
         settle_freeze()
-    except Exception as e:  # noqa: BLE001 — still owed: the next sync or boot tries again
+    except Exception as e:  # noqa: BLE001 — still owed: the next tick, sync or boot tries again
         logger.error("The freeze state from before the sync could not be restored: %s", e)
 
 
@@ -258,11 +263,12 @@ def _read_export() -> _Export:
             if theirs != mine:
                 raise EngineDiffers("The export of the base was written by other code: {base}, this world runs {variant}. Bring both to the same "
                                     "version and write a new build export.", base=_stamp(theirs), variant=_stamp(mine))
+            check_manifest(manifest)
             blobs = link.base / build_export.EXPORT_DIR / "blobs"
             return _Export(int(manifest["number"]), wanted(manifest, blobs), blobs)
         except FileNotFoundError:
             continue        # swept: there is a newer one
-        except (OSError, ValueError, KeyError, TypeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:      # anything may stand in a file of another world
             raise BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e)) from e
     raise BaseUnreachable("The build export of the base is not complete.")
 
@@ -272,149 +278,6 @@ def _stamp(engine: Mapping[str, Any]) -> str:
 
 
 # --- what is written ---------------------------------------------------------------------------------------------------
-
-class _Rooms:
-    """The rooms of joined rows, to change what lies in them. A place repeats its rooms in its ``meta``."""
-
-    def __init__(self, rows: Dict[str, List[Dict[str, Any]]]):
-        self.rows = rows
-        self.places = {row["id"]: row for row in rows.get("locations") or ()}
-        self.read: Dict[str, Dict[str, Any]] = {}
-        self.changed: Set[str] = set()
-
-    def place(self, ident: str) -> Dict[str, Any]:
-        if ident not in self.read:
-            self.read[ident] = json.loads(self.places[ident]["meta"])
-        return self.read[ident]
-
-    def of(self, place: str) -> List[Dict[str, Any]]:
-        return [room for room in self.place(place).get("rooms") or () if isinstance(room, dict)] if place in self.places else []
-
-    def get(self, place: str, room: str) -> Optional[Dict[str, Any]]:
-        return next((one for one in self.of(place) if one.get("id") == room), None)
-
-    def for_things_from(self, place: str, before: Mapping[str, Any]) -> Optional[Tuple[str, str]]:
-        """Where things from a room that goes are laid: on the ground of its place, else of the nearest one that has a room."""
-        from app.models.world import GROUND_ROOM_ID
-
-        def away(ident: str) -> float:
-            there = self.place(ident)
-            try:
-                return math.dist(*((float(p["pos_x"]), float(p["pos_z"])) for p in (before, there)))
-            except (KeyError, TypeError, ValueError):
-                return math.inf     # not on the map
-
-        for ident in [place] if self.of(place) else sorted((i for i in self.places if self.of(i)), key=away):
-            rooms = [str(room.get("id")) for room in self.of(ident)]
-            return ident, GROUND_ROOM_ID if GROUND_ROOM_ID in rooms else rooms[0]
-        return None
-
-    def lay(self, place: str, room: str, entry: Dict[str, Any]) -> int:
-        """Add these pieces; how many of the item lay there before."""
-        self.changed.add(place)
-        there = self.get(place, room)
-        items = there.setdefault("items", [])
-        known = next((e for e in items if isinstance(e, dict) and e.get("item_id") == entry["item_id"]), None)
-        if known is None:
-            items.append(entry)
-            return 0
-        before = _pieces(known)
-        anchors = known.get("anchors") or []
-        if entry.get("anchors") and len(anchors) >= before:     # an anchor belongs to the piece at its position
-            known["anchors"] = [*anchors[:before], *entry["anchors"]]
-        known["quantity"] = before + _pieces(entry)
-        add_units(known, int(entry.get(UNITS_KEY) or 0))
-        return before
-
-    def take(self, place: str, room: str, item: str, count: int, there: int) -> int:
-        """Take back up to ``count`` pieces of what lies there beyond ``there``; how many it were."""
-        items = (self.get(place, room) or {}).get("items") or []
-        entry = next((e for e in items if isinstance(e, dict) and e.get("item_id") == item), None)
-        count = min(count, max(0, _pieces(entry) - there)) if entry else 0
-        if count:
-            self.changed.add(place)
-            take_units(entry, count)
-            entry["quantity"] = _pieces(entry) - count
-            if entry["quantity"] <= 0:
-                items.remove(entry)
-                if not items:
-                    del self.get(place, room)["items"]
-            elif isinstance(entry.get("anchors"), list):
-                entry["anchors"] = entry["anchors"][:entry["quantity"]]
-        return count
-
-    def save(self) -> None:
-        from app.models.world import location_columns, room_columns
-        for place in self.changed:
-            self.places[place].update(location_columns(self.place(place)))
-            rooms = {room.get("id"): room for room in self.of(place)}
-            for row in self.rows["rooms"]:
-                if row["location_id"] == place:
-                    row.update(room_columns(rooms[row["id"]]))
-
-
-def _pieces(entry: Mapping[str, Any]) -> int:
-    return int(entry.get("quantity", 1) or 1)
-
-
-def _move_things(world: World, base: Units, new: Joined, rooms: _Rooms) -> List[Tuple[Unit, Any, Any, Any]]:
-    """What players laid into rooms that go, laid down elsewhere: everything beyond what the base put there. For the journal."""
-    stay = {(row["location_id"], row["id"]) for row in new.rows.get("rooms") or ()}
-    items = [{row["id"] for row in rows.get("items") or ()} for rows in (world.stored.rows, new.rows)]
-    places = {row["id"]: row for row in world.stored.rows["locations"]}
-    moved: Dict[Unit, Tuple[Unit, Any, Any, Any]] = {}
-    for row in world.stored.rows["rooms"]:
-        place, room = row["location_id"], row["id"]
-        if (place, room) in stay:
-            continue
-        for entry in details("rooms", row).get("items") or ():
-            item = str(entry.get("item_id") or "") if isinstance(entry, dict) else ""
-            if not item or item in items[0] - items[1]:
-                continue
-            one = object_id(place, room, item)
-            built = int(base.get(("room_item", one, "quantity")) or 1) if ("room_item", one, PRESENT) in base else 0
-            laid = _pieces(entry) - built
-            unit = (_PIECES, one, "")
-            if laid <= 0 or unit in moved:
-                continue
-            anchors = entry.get("anchors") if isinstance(entry.get("anchors"), list) else []
-            things = {k: v for k, v in entry.items() if k not in ("anchors", UNITS_KEY)} | {"quantity": laid}
-            if marked := min(laid, int(entry.get(UNITS_KEY) or 0)):
-                things[UNITS_KEY] = marked
-            target = rooms.for_things_from(place, places.get(place, {}))
-            if target is None:
-                logger.warning("Sync: %d of item %s lay in a place that goes, and no room is left for them", laid, item)
-            after = {"place": target[0], "room": target[1], "there": rooms.lay(*target, dict(things))} if target else None
-            moved[unit] = (unit, {**things, **({"anchors": anchors[built:]} if anchors[built:] else {})}, after, None)
-    return list(moved.values())
-
-
-def _stored_pieces(world: World, ident: str) -> int:
-    place, room, item = parts_of("room_item", ident)
-    row = next(row for row in world.stored.rows["rooms"] if (row["location_id"], row["id"]) == (place, room))
-    return next(_pieces(e) for e in details("rooms", row)["items"] if isinstance(e, dict) and e.get("item_id") == item)
-
-
-def _bring_back(journal: Journal, rooms: _Rooms) -> None:
-    """The other way round, as far as the things still lie where they were laid."""
-    for unit in reversed(journal.units):        # last laid, first taken: "there" counts what the earlier ones brought
-        if unit[0] != _PIECES:
-            continue
-        place, room, item = parts_of("room_item", unit[1])
-        things, after = journal.before[unit], journal.after.get(unit)
-        if rooms.get(place, room) is None:
-            continue
-        count = _pieces(things)
-        if after:
-            count = rooms.take(after["place"], after["room"], item, count, after["there"])
-        if count:
-            back = {**things, "quantity": count}
-            if UNITS_KEY in back:
-                back[UNITS_KEY] = min(count, back[UNITS_KEY])
-            if "anchors" in back:
-                back["anchors"] = back["anchors"][:count]
-            rooms.lay(place, room, back)
-
 
 def _patched_file(root: Path, world: World, path: str, old: Any, new: Any) -> List[FileOp]:
     """config.json and world_setup.json: only what changed, everything else in them stays."""
@@ -443,6 +306,9 @@ def _left_behind(root: Path, plan: Plan, new: Joined, ops: List[FileOp], hashes:
     known = {op.path for op in ops}
     out = []
     for folder in folders:
+        if not is_safe(f"{folder}/x") or not way_is_open(root, f"{folder}/x"):
+            logger.warning("Sync: %s stays, it is no folder of its own", folder)
+            continue
         for current, _, names in os.walk(root / folder):
             for name in names:
                 file = Path(current) / name
@@ -459,11 +325,11 @@ def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, 
     """``base`` is what the plan compared with, ``known_base`` what is stored as B, ``after`` what that says afterwards."""
     units, target = world.units, plan.target(world.units)
     old, new = (join(state, world.stored, known=units) for state in (units, target))
-    rooms = _Rooms(new.rows)
+    rooms = Rooms(new.rows)
     if undo:
-        _bring_back(undo, rooms)
-    journal = _move_things(world, base, new, rooms)
-    things = {unit[1]: _pieces(before) for unit, before, *_ in journal}
+        bring_back(undo, rooms)
+    journal = move_things(world, base, new, rooms)
+    things = {unit[1]: pieces(before) for unit, before, *_ in journal}
     rooms.save()
     ops = apply.file_changes(old, new, world.on_disk)
     ops += _patched_file(root, world, CONFIG, old.config, new.config) + _patched_file(root, world, WORLD_SETUP, old.world_setup, new.world_setup)
@@ -473,7 +339,7 @@ def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, 
     for unit in {*plan.set, *plan.drop, *after}:        # as it is stored: a pick may have got lost, an order completed
         value, before = (target if unit[2].startswith(_FILE_FIELDS) else said).get(unit), units.get(unit)
         if unit[0] == "room_item" and unit[1] in things:        # the units count them as well; they come back once
-            left = _stored_pieces(world, unit[1]) - things[unit[1]]
+            left = stored_pieces(world, unit[1]) - things[unit[1]]
             if left <= 0:
                 continue
             if unit[2] == "quantity":
@@ -500,6 +366,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
         return None
     sync_id = _begin(action, number, live)
     committed = nothing = False
+    settling: Optional[_Settling] = None
     staging = Staging(root, sync_id, lambda sha: find(sha) or _on_disk(root, world, sha))
     try:
         if live:
@@ -524,24 +391,28 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
                     except _Changed:
                         continue
                     committed = True
+                    settling = _to_settle((unit, before, after) for unit, before, after, _ in (*work.journal, *people))
                     result = _finish_files(conn, root, sync_id, work.touched, [op.path for op in work.ops], live)
                 break
             else:
                 raise SyncBusy("The world kept changing. Try again in a moment.")
-        if live:        # without the gate: this takes the profile locks of characters, and who holds one may wait at the gate
-            _settle_people(work, people)
     except _Nothing:
         nothing = True
         return None
     except BaseException as e:
+        committed = committed or _counts(root, sync_id)
         if not committed:
             _fail(conn, sync_id, e)
         raise
     finally:
-        if not committed:
-            staging.drop()
-        if live:
-            _pay()
+        try:
+            if not committed:
+                staging.drop()
+            if live and settling:       # without the gate: this takes the profile locks of characters, and who holds one may wait at the gate
+                _settle_people(settling)
+        finally:
+            if live:
+                _pay()
         if nothing:
             with transaction() as own:
                 own.execute("DELETE FROM variant_syncs WHERE id=? AND was_frozen IS NULL", (sync_id,))
@@ -569,6 +440,20 @@ def _on_disk(root: Path, world: World, sha256: str) -> Optional[Path]:
     return next((root / path for path, sha in world.on_disk.items() if sha == sha256), None)
 
 
+def _counts(root: Path, sync_id: int) -> bool:
+    """Whether the database says this sync is committed; also when it cannot be asked, for then nothing may be thrown away."""
+    try:
+        own = sqlite3.connect(root / apply.DB_NAME, timeout=30)     # the one of this thread may be in the middle of a transaction
+        try:
+            row = own.execute("SELECT status FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()
+            return row is not None and row[0] != "staging"
+        finally:
+            own.close()
+    except sqlite3.Error as e:
+        logger.error("Sync %d broke off, and whether it counts could not be read: %s", sync_id, e)
+        return True
+
+
 def _fail(conn: sqlite3.Connection, sync_id: int, error: BaseException) -> None:
     try:
         with transaction() as own:
@@ -578,8 +463,9 @@ def _fail(conn: sqlite3.Connection, sync_id: int, error: BaseException) -> None:
         logger.error("Sync %d failed, and that could not be written: %s", sync_id, e)
 
 
-def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable[[sqlite3.Connection], None]) -> Tuple[List[str], float]:
-    """The one transaction. Who stood in a place that goes, and how long the database was held."""
+def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable[[sqlite3.Connection], None]
+            ) -> Tuple[List[Tuple[Unit, Any, Any, Any]], float]:
+    """The one transaction. Who stood in a place that goes, as records of the journal, and how long the database was held."""
     conn, stored = get_connection(), work.world.stored
     items = {ident for kind, ident, field in work.plan.drop if (kind, field) == ("item", PRESENT)}
     conn.execute("PRAGMA synchronous=FULL")     # the renames must not outlive the rows
@@ -595,20 +481,23 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             apply.write_settings(conn, _settings(work.old), _settings(work.new))
             apply.write_base(conn, work.base)
             action = conn.execute("SELECT action FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()[0]
-            apply.write_journal(conn, sync_id, work.journal if action != "create" else (), work.ops, staged)
+            apply.write_journal(conn, sync_id, (*work.journal, *people) if action != "create" else (), work.ops, staged)
             counts = {**work.plan.counts(), "stale_media": work.stale_media}
             conn.execute("UPDATE variant_syncs SET status='committed', counts=? WHERE id=?", (json.dumps(counts), sync_id))
             also(conn)
         return people, time.monotonic() - begun
     finally:
-        conn.execute("PRAGMA synchronous=NORMAL")
+        try:
+            conn.execute("PRAGMA synchronous=NORMAL")
+        except sqlite3.Error as e:      # slower from now on, and no reason to call a committed sync a failed one
+            logger.warning("The database stays at synchronous=FULL: %s", e)
 
 
 def _settings(state: Joined) -> Dict[str, str]:
     return state.settings if state.walk_bounds is None else {**state.settings, "walk.bounds": state.walk_bounds}
 
 
-def _leave(conn: sqlite3.Connection, work: _Work) -> List[str]:
+def _leave(conn: sqlite3.Connection, work: _Work) -> List[Tuple[Unit, Any, Any, Any]]:
     """Nobody stands in what goes. Where those of a whole place belong is found out later; until then they stand nowhere, which a boot
     after a crash repairs (belonging.place_unplaced_characters)."""
     from app.models.world import evict_rooms_to_ground
@@ -621,42 +510,54 @@ def _leave(conn: sqlite3.Connection, work: _Work) -> List[str]:
         evict_rooms_to_ground(place, gone)
     people = []
     for place in places:
-        people += [name for name, in conn.execute("SELECT character_name FROM character_state WHERE current_location=?", (place,)).fetchall()]
+        people += [((PERSON, name, ""), place, None, None) for name, in conn.execute("SELECT character_name FROM character_state WHERE current_location=?", (place,)).fetchall()]
         conn.execute("UPDATE character_state SET current_location='', current_room='', pos_x=NULL, pos_z=NULL, pos_yaw=NULL, pos_session=NULL, "
                      "pos_seq=NULL WHERE current_location=?", (place,))
     return people
 
 
 def _finish_files(conn: sqlite3.Connection, root: Path, sync_id: int, units: Iterable[Unit], paths: List[str], live: bool) -> Dict[str, Any]:
-    """Rename, drop the caches, done. A rename that fails leaves the sync committed: the next one, :func:`finish` or a boot goes on."""
-    error = ""
+    """Rename, drop the caches, done. What fails leaves the sync committed: the next one, :func:`finish` or
+    a boot goes on. The rows are written, so the caches go in any case."""
     kept: List[str] = []
     try:
-        kept = apply.place_files(conn, root, sync_id)
-    except OSError as e:
-        error = str(e)
-        logger.error("Sync %d: the files are not all in place yet: %s", sync_id, e)
-    if live:
-        variant_refresh.after(units, paths)
-    if error:
-        with transaction() as own:
-            own.execute("UPDATE variant_syncs SET error=? WHERE id=?", (error, sync_id))
-    else:
+        try:
+            kept = apply.place_files(conn, root, sync_id)
+        finally:
+            if live:
+                variant_refresh.after(units, paths)
         apply.set_done(conn, sync_id)
+    except Exception as e:  # noqa: BLE001 — the sync counts, whatever it is: saying it failed would be wrong
+        error = str(e) or type(e).__name__
+        logger.error("Sync %d: the files are not all in place yet: %s", sync_id, error, exc_info=not isinstance(e, (OSError, sqlite3.Error)))
+        try:
+            kept = apply.kept_files(conn, sync_id)
+            with transaction() as own:
+                own.execute("UPDATE variant_syncs SET error=? WHERE id=?", (error, sync_id))
+        except sqlite3.Error as again:
+            logger.error("Sync %d: and that could not be written: %s", sync_id, again)
+        return {"kept_files": kept, "unfinished": error}
+    try:
         _forget_older(conn, root)
-    return {"kept_files": kept, "unfinished": error}
+    except (OSError, sqlite3.Error) as e:       # the next sync does it
+        logger.warning("Sync %d is done, but what the older ones left could not be removed: %s", sync_id, e)
+    return {"kept_files": kept, "unfinished": ""}
 
 
 def _forget_older(conn: sqlite3.Connection, root: Path) -> None:
-    """Only the newest sync can be undone: the values and files of the others go. That they touched something stays known."""
-    newest = _undoable(conn)
+    """Only the newest sync can be undone: the values and files of the others go. That they touched something stays known. What an undo
+    replaced or moved away stays until the next sync, although nothing brings it back by itself: some of it is in no export."""
     with transaction() as own:
         own.execute("UPDATE variant_undo SET before=NULL, after=NULL, base_before=NULL WHERE sync_id IS NOT ? "
-                    "AND (before IS NOT NULL OR after IS NOT NULL OR base_before IS NOT NULL)", (newest,))
-    folder = root / variant.WORK_DIR / apply.UNDO
-    for old in folder.iterdir() if folder.is_dir() else ():
+                    "AND (before IS NOT NULL OR after IS NOT NULL OR base_before IS NOT NULL)", (_undoable(conn),))
+    newest = conn.execute("SELECT MAX(id) FROM variant_syncs WHERE status IN ('committed', 'done')").fetchone()[0]
+    folder = f"{variant.WORK_DIR}/{apply.UNDO}"
+    if not way_is_open(root, f"{folder}/x"):
+        logger.warning("%s stays: it is no folder of its own", folder)
+        return
+    for old in (root / folder).iterdir() if (root / folder).is_dir() else ():
         if old.name != str(newest):
-            shutil.rmtree(old, ignore_errors=True)
+            remove_tree(root, f"{folder}/{old.name}")
 
 
 def _undoable(conn: sqlite3.Connection) -> Optional[int]:
@@ -664,27 +565,45 @@ def _undoable(conn: sqlite3.Connection) -> Optional[int]:
     return row[0] if row and tuple(row[1:]) == ("sync", "done") else None
 
 
-def _settle_people(work: _Work, people: List[str]) -> None:
-    """What deleting a place by hand does to who knew it or stood there; and spots for things that lie elsewhere now. The sync is
-    done: whatever fails here is logged."""
+class _Settling(NamedTuple):
+    """What is left to do for people and their things once the rows are written."""
+    gone: Set[str]              # places
+    people: List[str]           # who stood in one of them
+    touched: Set[str]           # places something changed in
+    items: Set[str]             # what lies elsewhere now
+
+
+def _to_settle(records: Iterable[Tuple[Unit, Any, Any]]) -> _Settling:
+    """From the records of a journal: (unit, before, after)."""
+    records = list(records)
+    gone = {unit[1] for unit, before, after in records if (unit[0], unit[2]) == ("place", PRESENT) and before is not None and after is None}
+    return _Settling(gone, [unit[1] for unit, *_ in records if unit[0] == PERSON],
+                     variant_refresh.places_in(unit for unit, before, after in records if before != after) - gone,
+                     {parts_of("room_item", unit[1])[-1] for unit, *_ in records if unit[0] == PIECES})
+
+
+def _settle_people(settling: _Settling) -> None:
+    """What deleting a place by hand does to who knew it or stood there; and spots for things that lie elsewhere now. The gate is open
+    again, so all of it looks at the world as it is by now. The sync is done: whatever fails here is logged."""
     from app.core.belonging import place_where_they_belong
     from app.core.item_placement import backfill_anchors, repair_anchors
-    from app.models.world import get_location_by_id, purge_location_references, upsert_location
-    try:
-        places = {ident for ident, in work.gone("locations")}
-        if places:
-            purge_location_references(places)
-        for name in people:
-            place_where_they_belong(name)
-        for ident in variant_refresh.places_in(work.touched) - places:
+    from app.models.world import get_location_by_id, purge_location_references, upsert_location, world_write_lock
+
+    def anchors(ident: str) -> None:
+        with writing(), world_write_lock:       # an admin may save or delete this place at any moment: read and write as one
             there = get_location_by_id(ident)
             if there and repair_anchors(there):         # a table with something on it may be gone
                 upsert_location(there, sync_world=False)
-        for unit, *_ in work.journal:
-            if unit[0] == _PIECES:
-                backfill_anchors(parts_of("room_item", unit[1])[-1])
-    except Exception as e:  # noqa: BLE001
-        logger.error("After the sync: people and things could not all be settled: %s", e, exc_info=True)
+
+    steps: List[Tuple[Callable[[Any], Any], Any]] = [(place_where_they_belong, name) for name in settling.people]
+    if gone := {ident for ident in settling.gone if get_location_by_id(ident) is None}:
+        steps.insert(0, (purge_location_references, gone))
+    steps += [(anchors, ident) for ident in sorted(settling.touched)] + [(backfill_anchors, item) for item in sorted(settling.items)]
+    for step, about in steps:
+        try:
+            step(about)
+        except Exception as e:  # noqa: BLE001
+            logger.error("After the sync: %s could not be settled: %s", about, e, exc_info=True)
 
 
 def finish() -> bool:
@@ -698,10 +617,14 @@ def _finish() -> bool:
     sync_id = apply.unfinished(conn)
     if sync_id is None:
         return False
-    units = [unit for unit in apply.read_journal(conn, sync_id).units if unit[0] != _PIECES]
-    paths = [path for path, in conn.execute("SELECT path FROM variant_files WHERE sync_id=?", (sync_id,)).fetchall()]
-    with _alone(), _records({path.split("/")[1] for path in paths if path.startswith("props/")}):
-        error = _finish_files(conn, root, sync_id, units, paths, live=True)["unfinished"]
+    journal = apply.read_journal(conn, sync_id)
+    units = [unit for unit in journal.units if not of_play(unit)]
+    paths = [path for path, in conn.execute("SELECT path FROM variant_files WHERE sync_id=?", (sync_id,)).fetchall() if is_safe(path)]
+    try:
+        with _alone(), _records({path.split("/")[1] for path in paths if path.startswith("props/")}):
+            error = _finish_files(conn, root, sync_id, units, paths, live=True)["unfinished"]
+    finally:        # whoever committed it may not have come to this
+        _settle_people(_to_settle((unit, journal.before.get(unit), journal.after.get(unit)) for unit in journal.units))
     if error:
         raise OSError(error)
     return True
@@ -715,7 +638,7 @@ def _clear_the_way() -> None:
     except OSError as e:
         raise SyncBusy("The files of the last sync are not all in place yet: {error}", error=str(e)) from e
     if apply.drop_staged(get_connection(), get_storage_dir(), "broken off"):
-        shutil.rmtree(get_storage_dir() / variant.WORK_DIR / apply.STAGING, ignore_errors=True)
+        remove_tree(get_storage_dir(), f"{variant.WORK_DIR}/{apply.STAGING}")
     settle_freeze()
 
 
@@ -786,6 +709,8 @@ def undo() -> Dict[str, Any]:
             raise NothingToUndo("There is no sync that could be undone.")
         journal, hashes = apply.read_journal(conn, sync_id), _hashes()
         files = conn.execute("SELECT path, sha256, before_sha256 FROM variant_files WHERE sync_id=? AND state='done'", (sync_id,)).fetchall()
+        strange = [row[0] for row in files if not is_safe(row[0])]
+        files = [tuple(row) for row in files if is_safe(row[0])]
         folder = root / variant.WORK_DIR / apply.UNDO / str(sync_id)
         saved = {before: folder / path for path, _, before in files if before}
         link = variant.link()
@@ -796,7 +721,7 @@ def undo() -> Dict[str, Any]:
             plan, base = _undo_plan(journal, world)
             target = plan.target(world.units)
             known = apply.read_base(get_connection())
-            back = [unit for unit in journal.units if unit[0] != _PIECES]
+            back = [unit for unit in journal.units if not of_play(unit)]
             kept = {unit for unit in back if unit[0] not in CACHES and not same(unit, target.get(unit), journal.before.get(unit))}
             answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": _named(kept, world.units, target)}
             work = _work(root, world, plan, base, known, {unit: journal.base_before.get(unit) for unit in back if unit not in kept},
@@ -821,6 +746,9 @@ def undo() -> Dict[str, Any]:
         except (Swept, ValueError) as e:
             raise BaseUnreachable("The files from before the sync are not there any more: {error}", error=str(e)) from e
         _note_number(0)
+        if strange:
+            logger.warning("Undo of sync %d: %d paths lead out of the build folders and are left alone: %s", sync_id, len(strange), ", ".join(map(repr, strange[:5])))
+            result["kept_files"] = [*result["kept_files"], *strange]
         return result
 
 
@@ -828,7 +756,7 @@ def _undo_plan(journal: Journal, world: World) -> Tuple[Plan, Units]:
     """B' = the world as the sync left it, N' = as it was before, V = now; what the sync did not touch is the same on all sides."""
     base, new = dict(world.units), dict(world.units)
     for unit in journal.units:
-        if unit[0] == _PIECES:
+        if of_play(unit):
             continue
         for side, said in ((base, journal.after), (new, journal.before)):
             if unit in said:
