@@ -1296,8 +1296,9 @@ The upsampler rewrites the prompt; a P-H3 backend without that entry still runs,
 A piece's drape key (`tsig`), cut key (`cut_sig`) and cut-texture key (`csig`) change only when the piece itself, the
 body it sits on or a piece that really overlaps its body region (`inner_pieces`, `regions_overlap`) changes. Every
 version in them is scoped to what it changes. A drape that is due ONLY for a new version stays on the figure until the next
-Build (`outdated_drape`, read by `garment_assembly._wanted`: same body, parameters, layers, pictures and shaping) — the piece
-still counts as due, also when its new drape was refused. Any other change leaves it off as before. Check:
+Build (`worn_meanwhile`, read by `figure._delivered` and `garment_assembly._wanted`: same body, keyed parameters, worn
+pieces under it, pictures and shaping) — the piece still counts as due, also when its new drape was refused, and the Figure
+tab lists it. A remade piece under it does not take it off either. Any other change leaves it off as before. Check:
 `scripts/smoke_outdated_drape.py`.
 
 - `TEMPLATE_VERSIONS` / `FITTED_VERSIONS` per built kind (`template_version`, `fitted_version`); the feature versions

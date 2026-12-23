@@ -2497,7 +2497,7 @@ def _worn_rows(character_name: str, wanted, delivered, failed: Dict[str, Dict[st
             # A224 review: a piece with no 3D form (``WornSets.unformed``) is left off BOTH figures — "Left out"
             # with its reason, never "Ready" although wanted and delivered agree
             state = "left_out"
-        elif want == have:
+        elif want == have and item_id not in delivered.due_drapes():
             state = "ready"
         elif running:
             state = "building"

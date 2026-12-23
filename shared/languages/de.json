@@ -6380,6 +6380,7 @@
     "Drape (CPU)": "Drapieren (CPU)",
     "Needs its template parameters — open Edit parameters (1 LLM call to suggest them)": "Braucht seine Vorlagen-Parameter — Parameter bearbeiten öffnen (1 LLM-Aufruf für einen Vorschlag)",
     "Not draped yet — Build drapes it": "Noch nicht drapiert — der Build drapiert es",
+    "Shown with its previous drape — Build drapes it again": "Mit dem bisherigen Drape gezeigt — der Build drapiert es neu",
     "The fit was made as {shape}": "Die Anpassung wurde als „{shape}“ gemacht",
     "sides coloured from the views within 2 cm": "Seiten aus den Ansichten gefärbt (innerhalb 2 cm)",
     "Made from the body's surface over the piece's region — local on the CPU, 0 hub jobs": "Aus der Körperoberfläche über dem Bereich des Teils gebaut — lokal auf der CPU, 0 Hub-Jobs",

@@ -972,6 +972,8 @@ PIN_BY_KIND = {"skirt": "waist", "trousers": "waist", "top": "shoulders", "jacke
 # --- reasons (Ruling A119: a piece not ready is left off, with its reason) -----------------------
 NEEDS_PARAMS = "Needs its template parameters — open Edit parameters (1 LLM call to suggest them)"
 NOT_DRAPED = "Not draped yet — Build drapes it"
+#: ``Figure.notes`` of a piece worn with its previous drape until the next Build (``worn_meanwhile``).
+OUTDATED = "Shown with its previous drape — Build drapes it again"
 KIND_NOT_BUILT = "Template kind '{kind}' is not built yet (every kind in the dialog is) — choose another mode"
 DRAPE_FAILED = "Drape failed: {error} — Retry in the Figure tab"
 NO_BASE = "No plain body model yet — build the plain body first"
@@ -3261,12 +3263,14 @@ def cut_stand_in(character_name: str, item_id: str, *, base_sha: str, params: Di
 
 def outdated_drape(character_name: str, item_id: str, *, base_sha: str, params: Dict[str, Any], lower: List[str],
                    now: Optional[str], lift: float = 0.0) -> Optional[Dict[str, Any]]:
-    """While a drape is due only because the way drapes are made changed (a version in ``tsig``, its own or that of a
-    layer under it), the newest accepted drape of the piece stays on the figure until the next Build: same body, same
-    parameters, same worn pieces under it, same pictures (a piece textured from the cut: any, as in ``cut_stand_in``),
-    same chest shaping (``lift``). Without it a new version undressed every figure until somebody built it. The piece
-    still counts as due (``drape_state`` keeps "missing" / "failed"). ``now`` = the current ``tsig``: a drape under it is
-    due for a reason of its own (its cut, "Drape for real"). ``{tsig, path, record}`` or None."""
+    """While a drape is due because the way drapes are made changed (a version in ``tsig``), or because a piece under it
+    was made again, the newest accepted drape of the piece stays on the figure until the next Build: same body, same
+    keyed parameters (``keyed_params``: a material change is no reason to take a piece off), same worn pieces under it
+    (their ids — a remade under-layer may show through until the Build), same pictures (a piece textured from the cut:
+    any, as in ``cut_stand_in``), same chest shaping (``lift``). Without it a new version undressed every figure until
+    somebody built it. The piece still counts as due (``drape_state`` keeps "missing" / "failed"). ``now`` = the current
+    ``tsig``: a drape under it is due for a reason of its own (its cut, "Drape for real"). ``{tsig, path, record}`` or
+    None."""
     from app.core.garment_store import read_record
     if now is None:
         return None
@@ -3280,12 +3284,35 @@ def outdated_drape(character_name: str, item_id: str, *, base_sha: str, params: 
                 or (tex is not None and rec.get("texture_sha") != tex)
                 or sorted(rec.get("lower") or []) != sorted(lower or [])
                 or round(float((rec.get("shaping") or {}).get("lift") or 0.0), 4) != round(lift, 4)
-                or validate_params(rec.get("params") or {})[0] != params or not glb.is_file()):
+                or keyed_params(validate_params(rec.get("params") or {})[0]) != keyed_params(params)
+                or not glb.is_file()):
             continue
         stamp = str(rec.get("created_at") or "")
         if best is None or stamp > best[0]:
             best = (stamp, {"tsig": rec.get("tsig"), "path": glb, "record": rec})
     return best[1] if best else None
+
+
+def worn_meanwhile(character_name: str, item_id: str, *, base_sha: str, lower: List[str],
+                   now: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The earlier drape a piece whose current one is not ready is worn with until the next Build: the one of another
+    chest shaping (``bust_shaping.previous_drape``), else ``outdated_drape``. Both the delivered figure
+    (``figure._delivered``) and the assembly ask here, so they agree on what is worn. Once per read scope.
+    ``{tsig, path, record}`` or None (left off)."""
+    from app.core import bust_shaping, read_scope
+    from app.models.inventory import get_item
+    item = get_item(item_id)
+    params = params_of(item)
+    if not params:
+        return None
+
+    def find() -> Optional[Dict[str, Any]]:
+        return (bust_shaping.previous_drape(character_name, item_id, item, base_sha=base_sha, params=params, lower=lower)
+                or outdated_drape(character_name, item_id, base_sha=base_sha, params=params, lower=lower, now=now,
+                                  lift=bust_shaping.key_lift(character_name, item_id, item, lower)))
+
+    return read_scope.memo("template_worn_meanwhile",
+                           (character_name, item_id, base_sha, tuple(sorted(lower or [])), now), find)
 
 
 def stamp_texture_sha(character_name: str, item_id: str) -> bool:

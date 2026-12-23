@@ -4,7 +4,7 @@
 Usage:
     ./.venv/bin/python scripts/smoke_outdated_drape.py   (no server, no Blender; a temp storage dir)
 
-One top "TT" on the body "base", nothing under it, one picture. Derived by hand from the rule (same body, parameters,
+One top "TT" on the body "base", nothing under it, one picture. Derived by hand from the rule (same body, keyed parameters,
 layers, pictures, shaping; only the version part of the key may differ):
 
 [1] Its drape under today's key: ``_wanted`` grafts that one.
@@ -17,6 +17,9 @@ layers, pictures, shaping; only the version part of the key may differ):
     ``bust_shaping.previous_drape``: ``outdated_drape`` leaves it alone.)
 [6] Textured from the cut the picture may differ (as in ``cut_stand_in``).
 [7] The new drape is there: that one.
+[8] Opacity, sleeve print and buttons are not in the key: changed since the drape, the version still leaves it on.
+[9] The delivered figure (what the plain body wears without a built outfit model) wears it too and lists it as due;
+    without any drape it is left off as before.
 """
 from __future__ import annotations
 
@@ -120,5 +123,53 @@ clear()
 store("a" * 12, "2026-12-03T00:00:00")
 store(new)
 check("[7] the new drape", (state()["state"], wanted()), ("ready", ([new], [])))
+
+# [8] another picture-only / material-only parameter keeps the key, so it must keep the old drape too
+clear()
+gt.PINCH_VERSION -= 1
+PAR = ITEM["outfit_piece"]["template"]["params"]
+for field, value in (("opacity", 0.5), ("sleeve_print", next(v for v in gt.PARAM_SPEC["sleeve_print"][1] if v != gt.params_of(ITEM)["sleeve_print"])), ("buttons", 3)):
+    clear()
+    before = dict(PAR)
+    key_before = state()["tsig"]
+    store(key_before)
+    PAR[field] = value
+    changed = gt.params_of(ITEM).get(field)
+    check(f"[8] {field}: same key", (state()["tsig"], state()["state"]), (key_before, "ready"))
+    gt.PINCH_VERSION += 1
+    check(f"[8] {field} ({changed!r}): stays after a version", wanted(), ([key_before], []))
+    gt.PINCH_VERSION -= 1
+    PAR.clear()
+    PAR.update(before)
+
+# [9] the delivered figure (what the plain body wears while no outfit model is built) agrees with the assembly
+from app.core import figure  # noqa: E402
+
+clear()
+store(state()["tsig"])
+SETS = figure.WornSets(in_body=(), off_pipeline=(), hair_in_body=False, hair_item="", pieces={"top": "TT"}, own={"TT": "clothing"}, template=("TT",))
+WANT = figure.Figure(signature="s", bsig="sig", shape="sig", texture="", in_body=(), own=("TT",), template=("TT",),
+                     pieces={"top": "TT"})
+figure._wanted = lambda *a, **k: (WANT, SETS, "")
+figure.texture_key = lambda *a, **k: ""
+base_body.base_model_sha256 = lambda *a, **k: "base"
+
+
+def fig():
+    return figure._delivered("c", profile={}, items=[])[1]
+
+
+def rows(f):
+    return [(r["wanted"], r["delivered"], r["note"]) for r in figure._pending("c", WANT, f, {}) if r["key"] == "TT"]
+
+
+check("[9] ready: worn, nothing due", (fig().own, fig().due_drapes(), rows(fig())), (("TT",), (), []))
+gt.PINCH_VERSION += 1
+check("[9] new version: worn, not left off", (fig().own, fig().left_out), (("TT",), {}))
+check("[9] and listed as due", rows(fig()), [("template", figure.OUTDATED_DRAPE, gt.OUTDATED)])
+clear()
+check("[9] no drape at all: left off", (fig().own, fig().left_out, rows(fig())),
+      ((), {"TT": gt.NOT_DRAPED}, [("template", figure.LEFT_OUT, gt.NOT_DRAPED)]))
+
 print("FAIL" if FAILS else "PASS", len(FAILS), "failed")
 sys.exit(1 if FAILS else 0)

@@ -710,14 +710,15 @@ def previous_drape(character_name: str, item_id: str, item: Optional[Dict[str, A
     figure in between. Only a drape whose shaping differs from the set's now (its lift, or none) stands in — any
     other change of the key leaves the piece off as before. ``{tsig, path, record}`` or None."""
     from app.core.garment_store import read_record
-    from app.core.garment_template import drape_metas, validate_params
+    from app.core.garment_template import drape_metas, keyed_params, validate_params
     lift_now = key_lift(character_name, item_id, item, lower)
     best = None
     for meta in drape_metas(character_name, item_id):
         rec = read_record(meta)
         glb = meta.with_suffix(".glb")
         if (rec.get("accepted") is not True or not glb.is_file() or rec.get("base_model_sha256") != base_sha
-                or validate_params(rec.get("params") or {})[0] != params or sorted(rec.get("lower") or []) != sorted(lower or [])
+                or keyed_params(validate_params(rec.get("params") or {})[0]) != keyed_params(params)
+                or sorted(rec.get("lower") or []) != sorted(lower or [])
                 or round(float((rec.get("shaping") or {}).get("lift") or 0.0), 4) == lift_now):
             continue
         stamp = str(rec.get("created_at") or "")

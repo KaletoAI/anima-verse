@@ -428,6 +428,8 @@ BASE_OUTDATED = "Base body outdated — Build to refresh"
 BASE_MISSING = "No base body yet — the Build creates it"
 #: The wanted / delivered words of a piece in ``pending_changes``.
 LEFT_OUT = "left_out"
+#: ``delivered`` of a template piece worn with an earlier drape (``garment_template.worn_meanwhile``): due, not left off.
+OUTDATED_DRAPE = "outdated"
 #: Why a wanted own-mesh piece is not on the figure delivered (Ruling A23 c, T15-F1): its fit on the wanted body
 #: shape was refused — a cached failure keyed by the fit's inputs and the shape (``garment_store.body_failure``).
 FIT_REFUSED = "Fit refused — {reason}"
@@ -523,6 +525,10 @@ class Figure:
                    hair_style=str(data.get("hair_style") or ""), template=ids("template"),
                    accessory=ids("accessory"), off_pipeline=ids("off_pipeline"),
                    free_text=bool(data.get("free_text")))
+
+    def due_drapes(self) -> Tuple[str, ...]:
+        """The template pieces worn with an earlier drape until the next Build (their ``notes`` say why)."""
+        return tuple(i for i in self.template if i in self.notes)
 
     def state_of(self, item_id: str) -> str:
         """Where a worn piece is in this figure: ``in_body`` / ``own_mesh`` /
@@ -747,13 +753,18 @@ def _delivered(character_name: str, *, profile: Dict[str, Any], pieces: Optional
     for item_id, kind in sorted(sets.own.items()):
         if item_id in sets.template:
             # Ruling A138: a template is draped on the plain body (CPU); until its drape of the current key is
-            # stored it is left off with the reason (no parameters, not draped yet, the drape failed).
+            # stored it is worn with an earlier one that still holds (``worn_meanwhile``), else left off with the
+            # reason (no parameters, not draped yet, the drape failed).
             from app.core import garment_template
-            drape = garment_template.drape_state(character_name, item_id, base_sha=base_sha,
-                                                 lower=garment_template.lower_layers(sets.own, item_id))
-            if drape["state"] == "ready":
+            under = garment_template.lower_layers(sets.own, item_id)
+            drape = garment_template.drape_state(character_name, item_id, base_sha=base_sha, lower=under)
+            ready = drape["state"] == "ready"
+            if ready or garment_template.worn_meanwhile(character_name, item_id, base_sha=base_sha, lower=under,
+                                                        now=drape.get("tsig")):
                 own.append(item_id)
                 draped.append(item_id)
+                if not ready:   # still due: ``_pending`` lists it with this note
+                    notes[item_id] = garment_template.OUTDATED if drape["state"] == "missing" else drape["reason"]
             else:
                 left_out[item_id] = drape["reason"]
             continue
@@ -896,7 +907,8 @@ def pending_changes(character_name: str, *, profile: Optional[Dict[str, Any]] = 
     ``[{key, name, wanted, delivered}]`` — one per worn piece whose delivered
     state differs from what its mode calls for (a piece left off until it is
     ready, Ruling A119, with ``note`` = its ``left_out`` reason; a piece
-    shown with its previous accessory build counts as delivered), then ``body`` when the plain body is missing or was
+    shown with its previous accessory build counts as delivered; a template
+    piece worn with an earlier drape is listed, ``OUTDATED_DRAPE``), then ``body`` when the plain body is missing or was
     rendered with older prompts (``base_body.OLDER_PROMPTS``) or its front
     from another reference (``base_body.front_reference_state``, Ruling A74b;
     its ``note`` = ``BASE_MISSING`` / ``BASE_OUTDATED``, ruling 8a amended by decision E1; the front's entry also carries ``front``, the
@@ -951,6 +963,9 @@ def _pending(character_name: str, wanted: "Figure", delivered: "Figure",
             if item_id in delivered.left_out:   # Ruling A119: why the piece is left off
                 change["note"] = delivered.left_out[item_id]
             out.append(change)
+        elif item_id in delivered.due_drapes():
+            out.append({"key": item_id, "name": str((get_item(item_id) or {}).get("name") or item_id),
+                        "wanted": want, "delivered": OUTDATED_DRAPE, "note": delivered.notes[item_id]})
     if wanted.free_text != delivered.free_text:
         # Ruling A13b: the free-text wardrobe's one row — its outfit text is the shape's only "piece".
         from app.core import garment_set
