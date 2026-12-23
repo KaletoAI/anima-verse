@@ -4,7 +4,7 @@ A base body comes from the picture (reference image, four views, mesh, rig) or f
 (``template_fit.shape_body``: local, no hub job). The choice is per character::
 
     body_shape = {source: "picture" | "sliders", template_id, phenotypes: {key: 0..1}, details: {key: -1..1},
-                  skin: {tone, warmth, eyes, brows, face?}, head: {id, colour, hair, texture_only?}}
+                  skin: {tone, warmth, eyes, brows, face?}, head: {id, colour, hair, texture_only? | shape_only?}}
 
 ``head`` (left out = the sliders' own head) is the head of the character's picture body, shape and texture
 (``template_fit.head``, made by ``body_from_picture``, file ``<character>/body_heads/<id>.npz``): the sliders of the head and the
@@ -163,7 +163,7 @@ def skin(profile: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def head(profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The picture head the body wears: ``{id, colour, hair, texture_only?}`` (``hair`` = the hair in its mesh, as words),
+    """The picture head the body wears: ``{id, colour, hair, texture_only? | shape_only?}`` (``hair`` = the hair in its mesh, as words),
     None without."""
     entry = stored(profile).get("head")
     return dict(entry) if isinstance(entry, dict) and entry.get("id") else None
@@ -177,14 +177,16 @@ def head_path(character_name: str, head_id: str) -> Path:
 
 
 def _known_head(character_name: str, value: Any) -> Dict[str, Any]:
-    """``value`` ({id, texture_only?}) as it is stored, read from the head's own file. ValueError for a head that is not
+    """``value`` ({id, texture_only? | shape_only?}) as it is stored, read from the head's own file. ValueError for a head that is not
     there. A texture alone brings no hair along."""
     from app.core.template_fit import head as head_mod
     path = head_path(character_name, value.get("id") if isinstance(value, dict) else "")
     if not path.is_file():
         raise ValueError(NO_HEAD)
     known = head_mod.record(str(path))
-    return {**known, "hair": "", "texture_only": True} if value.get("texture_only") is True else known
+    if value.get("texture_only") is True:
+        return {**known, "hair": "", "texture_only": True}
+    return {**known, "shape_only": True} if value.get("shape_only") is True else known
 
 
 def store_head(character_name: str, blob: bytes, keep: str = "", texture_only: bool = False) -> Dict[str, Any]:
@@ -254,7 +256,7 @@ def identity(profile: Dict[str, Any]) -> str:
                **values(profile), "skin": skin(profile)}
     wears = head(profile)
     if wears:
-        payload["head_texture" if wears.get("texture_only") else "head"] = wears["id"]
+        payload["head_texture" if wears.get("texture_only") else "head_shape" if wears.get("shape_only") else "head"] = wears["id"]
     digest = hashlib.md5(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
     return "base" + digest[:8]
 
@@ -313,7 +315,8 @@ def build(character_name: str, signature: str, *, force: bool = False) -> Dict[s
     with tempfile.TemporaryDirectory(prefix="av-body-shape-") as tmp:
         glb = Path(tmp) / "body.glb"
         extras = bake_body(None, fit, glb, skin=skin_now, extras_dir=tmp, head=head_file,
-                           painted_eyes=bool((wears or {}).get("texture_only")))["extras"]
+                           painted_eyes=bool((wears or {}).get("texture_only")),
+                           painted_face=bool((wears or {}).get("shape_only")))["extras"]
         result = model3d.store_slider_body(character_name, signature=signature, blob=glb.read_bytes(), record=record,
                                            metrics=metrics, backend=BACKEND, unrigged=Path(extras["unrigged"]).read_bytes())
         if result.get("ok"):
@@ -383,7 +386,7 @@ def _textured_mesh(template: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def textured_preview_bytes(character_name: str, profile: Dict[str, Any], phenotypes: Any, details: Any,
                            wears: Optional[Dict[str, Any]] = None) -> bytes:
-    """``preview_bytes`` for the vertices of ``textured_mesh_bytes``, with the picture head ``wears`` ({id, texture_only?})
+    """``preview_bytes`` for the vertices of ``textured_mesh_bytes``, with the picture head ``wears`` ({id, texture_only? | shape_only?})
     if any; no eyeball rows: the eyes are in the texture."""
     from app.core.template_fit import head as head_mod
     if refusal(profile):
@@ -406,15 +409,18 @@ def texture_bytes(character_name: str, profile: Dict[str, Any], phenotypes: Any,
     if not wears or wears.get("texture_only"):
         clean, clean_details = shape_body.clean_values(phenotypes, details)
         eyes = skin_mod.eye_stretch(shape_body.preview(template).surface(clean, clean_details, height_cm(profile) / 100.0), template)
-    return _texture(tuple(sorted(skin_mod.clean(skin_values).items())), template, file, eyes)
+    return _texture(tuple(sorted(skin_mod.clean(skin_values).items())), template, file, eyes, bool((wears or {}).get("shape_only")))
 
 
 @functools.lru_cache(maxsize=4)
-def _texture(skin_items: Tuple[Tuple[str, Any], ...], template: str, file: str, eyes: Any) -> bytes:
+def _texture(skin_items: Tuple[Tuple[str, Any], ...], template: str, file: str, eyes: Any, painted: bool) -> bytes:
     from PIL import Image
     from app.core.template_fit import head as head_mod
     out = io.BytesIO()
-    atlas = head_mod.albedo(dict(skin_items), file, eyes) if file else skin_mod.albedo(dict(skin_items), template, eyes=eyes)
+    if painted:
+        atlas = head_mod.painted_albedo(dict(skin_items), file)
+    else:
+        atlas = head_mod.albedo(dict(skin_items), file, eyes) if file else skin_mod.albedo(dict(skin_items), template, eyes=eyes)
     Image.fromarray(atlas).save(out, format="JPEG", quality=92)
     return out.getvalue()
 

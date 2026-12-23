@@ -172,6 +172,38 @@ def albedo(skin: Any, path: str, painted_eyes: Any = None) -> np.ndarray:
     return np.rint(body[near[0], near[1]][::-1]).astype(np.uint8)
 
 
+#: The picture's eye on a head that wears only its shape, from the middle of the reference shape's opening: half width and
+#: half height (m) up to which it is all the picture's, the share of that at which it has run out, how much higher it lies.
+EYE_ZONE, EYE_FADE, EYE_UP = (0.0145, 0.0095), 1.55, 0.002
+
+
+def painted_albedo(skin: Any, path: str) -> np.ndarray:
+    """The atlas of a body that wears only the SHAPE of the head: painted like one from the sliders, but for the picture's own
+    eyes — a picture's mesh has them drawn on a nearly closed lid, where a painted eye would look half asleep."""
+    from PIL import Image
+    head = load(path)
+    values = skin_mod.clean(skin)
+    body = skin_mod.albedo(values, head["template_id"])[::-1].astype(np.float32)
+    with Image.open(io.BytesIO(head["texture"].tobytes())) as image:
+        texture = np.asarray(image.convert("RGB"), dtype=np.float32)
+    ring, reached = skin_mod.eye_rings(head["template_id"], EYE_ZONE, EYE_UP), texture.max(axis=2) > 0
+    # the lids in the skin tone chosen here, the eyeball as it is in the picture
+    tint = np.asarray(skin_mod.tone_colour(values["tone"], values["warmth"])) * 255.0 / np.maximum(head["neck"], 1.0)
+    lids = skin_mod._step(ring, 0.55, 0.95)[..., None]
+    eyes = np.clip(texture * (1.0 + lids * (tint - 1.0)), 0.0, 255.0)
+    share = (1.0 - skin_mod._step(ring, 1.0, EYE_FADE)) * reached
+    body += share[..., None] * (eyes - body)
+    return np.rint(body[::-1]).astype(np.uint8)
+
+
+def painted_png(skin: Any, path: str) -> bytes:
+    """``painted_albedo`` as a PNG."""
+    from PIL import Image
+    out = io.BytesIO()
+    Image.fromarray(painted_albedo(skin, path)).save(out, format="PNG", compress_level=4)
+    return out.getvalue()
+
+
 def on_surface(surface: np.ndarray, path: str, template_id: str) -> np.ndarray:
     """``ShapePreview.surface`` with the head of ``path``."""
     head = load(path)

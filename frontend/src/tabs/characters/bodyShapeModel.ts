@@ -52,8 +52,9 @@ export interface PictureRun {
 export function withPicture(values: ShapeValues, found: NonNullable<PictureRun['result']>): ShapeValues {
   const details = { ...values.details, ...found.details }
   for (const key of Object.keys(details)) if (details[key] === 0) delete details[key]
-  return { phenotypes: { ...values.phenotypes, ...found.phenotypes }, details, skin: { ...values.skin, ...found.skin, ...(found.head ? { face: undefined } : {}) },
-    head: found.head ?? values.head }
+  /** "Take the head again" keeps the face the head wears. */
+  const head = found.head && !found.head.texture_only && values.head?.shape_only ? { ...found.head, shape_only: true } : found.head
+  return { phenotypes: { ...values.phenotypes, ...found.phenotypes }, details, skin: { ...values.skin, ...found.skin, ...(head && !head.shape_only ? { face: undefined } : {}) }, head: head ?? values.head }
 }
 
 /** An own template of the installation (`body_presets.py`). */
@@ -78,11 +79,18 @@ export interface PictureHead {
   hair: string
   /** Only its texture is worn: the sliders shape the head, the eyes stay the painted ones. */
   texture_only?: boolean
+  /** Only its shape is worn: the face is painted or a ready-made one, in the skin tone of the sliders; the eyes stay the picture's. */
+  shape_only?: boolean
 }
 
 /** Whether the picture gives the SHAPE of the head too, so that the face sliders count for nothing. */
 export function pictureShape(values: ShapeValues): boolean {
   return !!values.head && !values.head.texture_only
+}
+
+/** Whether the picture gives the TEXTURE of the head, and with it the skin colour of the body. */
+export function pictureTexture(values: ShapeValues): boolean {
+  return !!values.head && !values.head.shape_only
 }
 
 export interface ShapeValues {
@@ -142,7 +150,8 @@ export function withValue(values: ShapeValues, slider: ShapeSlider, value: numbe
 }
 
 export function sameValues(a: ShapeValues, b: ShapeValues, sliders: readonly ShapeSlider[]): boolean {
-  return (a.head?.id ?? '') === (b.head?.id ?? '') && !!a.head?.texture_only === !!b.head?.texture_only && sameSkin(a.skin, b.skin) && sliders.every((s) => Math.abs(valueOf(a, s) - valueOf(b, s)) < 5e-4)
+  return (a.head?.id ?? '') === (b.head?.id ?? '') && !!a.head?.texture_only === !!b.head?.texture_only
+    && !!a.head?.shape_only === !!b.head?.shape_only && sameSkin(a.skin, b.skin) && sliders.every((s) => Math.abs(valueOf(a, s) - valueOf(b, s)) < 5e-4)
 }
 
 /** The number beside a slider: the age in years (the inverse of `shape_body.age_value`), a detail with its sign,

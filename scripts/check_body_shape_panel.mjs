@@ -127,6 +127,13 @@ const withFaces = { ...info, skin_catalog: { ...info.skin_catalog, faces } }
 const ready = render(withFaces, { ...draft, skin: { ...draft.skin, face: 'young_asian_male' } }, 'skin')
 check('[5] a ready-made face: its list shows, the skin tone stays on, it is something to save', ready.includes('Asian, young')
   && ranges(ready).every((off) => !off) && button(ready, 'Save for this character') === 'on')
+const both = render(withFaces, worn), shapeOnly = { ...worn, head: { ...worn.head, shape_only: true } }
+check('[5] the head from the picture: every face texture can be picked', ['Painted', 'Ready-made', 'From the picture'].every((b) => button(both, b) === 'on'))
+const pressed = (html) => [...html.matchAll(/<button[^>]*aria-pressed="true"[^>]*>([^<]*)</g)].map((m) => m[1]).slice(0, 2).join()
+check('[5] which is worn', pressed(both) === 'Picture,From the picture' && pressed(render(withFaces, shapeOnly)) === 'Picture,Painted'
+  && pressed(render(withFaces, { ...shapeOnly, skin: { ...draft.skin, face: faces[0].id } })) === 'Picture,Ready-made', pressed(render(withFaces, shapeOnly)))
+check('[5] the shape alone: the skin tone counts, the face sliders do not', ranges(render(withFaces, shapeOnly, 'skin')).every((off) => !off)
+  && ranges(render(withFaces, shapeOnly, 'nose')).every(Boolean) && button(render(withFaces, shapeOnly), 'Save for this character') === 'on')
 check('[5] the head row', button(render(info, worn), 'Take the head again') === 'on' && button(pages.body, 'Take the head again') === 'none'
   && !/<button[^>]*\sdisabled[^>]*aria-label="“Nose/.test(pages.nose) && /<button[^>]*\sdisabled[^>]*aria-label="“Nose/.test(render(info, worn, 'nose'))
   && three(render(info, worn)) === 'on,on,off', three(render(info, worn)))

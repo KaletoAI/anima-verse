@@ -205,6 +205,29 @@ def picture_head(name: str, check, refused) -> None:
     built = model3d.find_model3d(name, base_body.base_signature(name))
     check("[14] built with the texture alone", result.get("ok") is True and built is not None
           and json.loads(built.with_suffix(".json").read_text())["body_shape"]["head"].get("texture_only") is True, str(result))
+    body_shape.save(name, "sliders", head_value={"id": wears["id"], "shape_only": True})
+    profile = get_character_profile(name)
+    shape = body_shape.head(profile)
+    third = base_body.base_signature(name)
+    check("[14] the shape alone: a body of its own, its hair stays", shape == {**wears, "shape_only": True}
+          and third not in (whole, before), str(shape))
+    args = (now["phenotypes"], now["details"])
+    ready = next(iter(skin_mod.faces(tpl.id)))
+    looks = [body_shape.texture_bytes(name, profile, *args, s, w) for s, w in (
+        ({}, shape), ({"face": ready}, shape), ({}, {"id": wears["id"]}), ({"tone": 0.9}, shape))]
+    check("[14] painted, ready-made, the picture's and a dark tone are four looks", len(set(looks)) == 4)
+    check("[14] the shape alone has the picture's surface", body_shape.textured_preview_bytes(name, profile, *args, shape)
+          == body_shape.textured_preview_bytes(name, profile, *args, {"id": wears["id"]})
+          != body_shape.textured_preview_bytes(name, profile, *args))
+    mixed, picture, drawn = (f[::-1].astype(int) for f in (
+        head_mod.painted_albedo(own, str(file)), head_mod.albedo(own, str(file)), skin_mod.albedo(own)))
+    ball = face & (away < 0.002) & (tri >= 0)      # inside the part of the eye that takes no tint (0.55 of the zone)
+    check("[14] the shape alone: the eyes are the picture's, the cheeks painted", np.array_equal(mixed[ball], picture[ball])
+          and np.array_equal(mixed[cheek], drawn[cheek]) and np.abs(mixed[cheek] - picture[cheek]).max() > 20)
+    result = base_body.generate_base_model(name)
+    built = model3d.find_model3d(name, third)
+    check("[14] built with the shape alone", result.get("ok") is True and built is not None
+          and json.loads(built.with_suffix(".json").read_text())["body_shape"]["head"].get("shape_only") is True, str(result))
     body_shape.save(name, "sliders", head_value={"id": wears["id"]})
     body_shape.save(name, "sliders", now["phenotypes"], now["details"])
     check("[14] a save without a head keeps it", (body_shape.head(get_character_profile(name)) or {}).get("id") == wears["id"])

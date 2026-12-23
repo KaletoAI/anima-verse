@@ -172,7 +172,7 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
   }, [height, path])
 
   /** The picture head of the draft as the server takes it, '' without one. */
-  const head = values.head ? JSON.stringify({ id: values.head.id, texture_only: !!values.head.texture_only }) : ''
+  const head = values.head ? JSON.stringify({ id: values.head.id, texture_only: !!values.head.texture_only, shape_only: !!values.head.shape_only }) : ''
   // The painted eyes are fitted to the openings of the head from the sliders, and the size of the head moves those too: every slider asks for a texture, the server
   // paints a new one only when the openings changed.
   const painted = head || values.skin.face ? JSON.stringify({ skin: values.skin, head: head ? JSON.parse(head) : null, ...(!head || values.head?.texture_only ? {

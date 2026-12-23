@@ -233,6 +233,9 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
   (`scripts/export_face_skins.py`; run it again when the atlas or the template changes). The face is tinted to the two skin
   sliders, eyes and eyebrows stay painted, the body stays plain. A new temporary NPC on sliders gets one by gender, age and
   origin (`skin.face_for`, `body_from_text.describe`). `face` is only stored when one is worn, so older bodies keep their signature.
+- **Shape from the picture, face painted or ready-made** — `head.shape_only`: the head file gives only the shape and the
+  eyes, everything else is painted as on a head from the sliders and the skin sliders count (`head.painted_albedo`). A picture's
+  mesh has its eyes drawn on a nearly closed lid; an eye painted into that opening looks half asleep. An identity of its own (`head_shape`). So every face texture can be worn on both head shapes.
 - **Painted eyes** are painted through the way the body stretches each eye's opening (`skin.eye_stretch`), so irises and
   pupils are round however wide the sliders open the eyes. A body built before 2026-12-23 keeps its eyes until it is built again.
 - **Preview with a picture's texture** — the full template surface (`body_shape.textured_mesh_bytes` once,

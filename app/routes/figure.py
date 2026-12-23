@@ -130,7 +130,7 @@ body actions):
   presets, height, ``refused``). 400 for an unknown slider, a value out of range (an age below the adult range included)
   or a character under 18; 409 while a Build, a base render or a 3D run of the character goes.
 * ``POST /characters/{c}/base-body/shape/preview {phenotypes, details}`` — the draft's surface, nothing saved: raw
-  little-endian float32 xyz per vertex (metres, y up). 400 as above. With ``textured`` (and ``head`` ``{id, texture_only?}``
+  little-endian float32 xyz per vertex (metres, y up). 400 as above. With ``textured`` (and ``head`` ``{id, texture_only? | shape_only?}``
   for a picture's head or its texture alone) the vertices of ``GET …/shape/textured-mesh`` (triangles and atlas places, once per template), to
   be drawn with ``POST …/shape/texture {phenotypes, details, skin, head}`` (the bytes of a JPEG).
 * ``POST /characters/{c}/base-body/shape/presets {name, phenotypes, details, skin}`` — save the values as an own template
@@ -824,7 +824,7 @@ def run_all_base_body(character_name: str, _: Dict[str, Any] = Depends(require_a
 class BodyShapeValues(BaseModel):
     phenotypes: Dict[str, float] = {}
     details: Dict[str, float] = {}
-    #: the answer is the textured mesh's vertices, with the picture head {id, texture_only?} if any
+    #: the answer is the textured mesh's vertices, with the picture head {id, texture_only? | shape_only?} if any
     textured: bool = False
     head: Optional[Dict[str, Any]] = None
 

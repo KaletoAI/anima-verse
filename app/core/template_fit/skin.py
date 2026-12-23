@@ -474,6 +474,21 @@ def eye_share(template_id: str, eyes: Any = PLAIN_EYES) -> np.ndarray:
     return share[tx["fill"]]
 
 
+def eye_rings(template_id: str, half: Tuple[float, float], up: float) -> np.ndarray:
+    """(SIZE, SIZE), row 0 at the bottom: how far every texel of the face lies from the middle of the nearer eye's opening
+    (``up`` metres above it), in ellipses of the half axes ``half`` (1 = on it); 99 everywhere else."""
+    tpl = bt.get_template(template_id)
+    if tpl is None:
+        raise ValueError(f"Unknown body template: {template_id!r}")
+    tx = _texels(tpl.id, tpl.version, SIZE)
+    p, ring = tx["p"], np.full(len(tx["p"]), 99.0, dtype=np.float32)
+    face = p[:, 1] < -0.08
+    for rim in tx["rims"]:
+        mid = 0.5 * (rim.min(axis=0) + rim.max(axis=0))
+        ring[face] = np.minimum(ring[face], np.hypot((p[face, 0] - mid[0]) / half[0], (p[face, 2] - mid[1] - up) / half[1]))
+    return ring[tx["fill"]]
+
+
 def albedo(skin: Any = None, template_id: str = "hm08_anny_frozen", size: int = SIZE, eyes: Any = PLAIN_EYES,
            base: Any = None) -> np.ndarray:
     """The albedo texture (size, size, 3) uint8 sRGB, row 0 at the TOP of the image (v = 1); ``eyes`` = the body's

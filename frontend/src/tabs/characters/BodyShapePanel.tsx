@@ -17,7 +17,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { SubTabs } from './StepRows'
-import { HEAD_GROUPS, pictureShape, positionOf, sameValues, shownValue, skinColour, valueAt, valueOf, withPicture, withValue } from './bodyShapeModel'
+import { HEAD_GROUPS, pictureShape, pictureTexture, positionOf, sameValues, shownValue, skinColour, valueAt, valueOf, withPicture, withValue } from './bodyShapeModel'
 import type { BodyShapeInfo, OwnPreset, PictureHead, PictureRun, ReadyFace, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
 
 /** What a slider body cannot do yet. */
@@ -74,10 +74,11 @@ export function BodyShapePanel({ character, shape, draft, group, disabled, onGro
   const picture = usePictureRun(character, (found) => onDraft(withPicture(draft, found)))
   const groupLabel = group === SKIN_GROUP ? t('Skin') : t(shape.groups.find((g) => g.id === group)?.label ?? '')
   const shaped = pictureShape(draft)
-  const fromHead = shaped && (group === SKIN_GROUP || HEAD_GROUPS.includes(group))
+  const textured = pictureTexture(draft)
+  const fromHead = shaped && (group === SKIN_GROUP ? textured : HEAD_GROUPS.includes(group))
   const off = disabled || fromHead
   /** The skin tone and the eyebrows come with the picture's texture. */
-  const paintOff = disabled || !!draft.head
+  const paintOff = disabled || textured
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -106,7 +107,7 @@ export function BodyShapePanel({ character, shape, draft, group, disabled, onGro
             .replace('{group}', groupLabel)}
           onClick={() => picture.start(group, draft)}>{picture.running === group ? '⏳' : '🖼️'}</button>
       </div>
-      {!shaped && draft.head && (group === SKIN_GROUP || group === 'eyes') ? <div className="ga-hint">
+      {!shaped && textured && (group === SKIN_GROUP || group === 'eyes') ? <div className="ga-hint">
         {t('The skin colour and the eyebrows come with the face texture from the picture; the eye colour stays yours.')}</div> : null}
       {fromHead ? <div className="ga-hint">{group === SKIN_GROUP
         ? t('The body takes the skin colour of the head from the picture — these sliders count with the head from the sliders.')
@@ -318,7 +319,7 @@ function HeadRow({ saved, head, faces, face, female, disabled, running, onHead, 
   /** The ready-made face of the draft, '' = none. */
   face: string
   female: boolean
-  /** The picture's head or texture and the ready-made face go together: at most one is worn. */
+  /** The head's texture is the picture's, a ready-made one or the painted one: a face is only given without the picture's. */
   onHead: (head: PictureHead | null, face?: string) => void
   onTake: (part: string) => void
 }) {
@@ -326,14 +327,19 @@ function HeadRow({ saved, head, faces, face, female, disabled, running, onHead, 
   const [last, setLast] = useState<PictureHead | null>(null)
   const known = head ?? last ?? saved
   const shaped = !!head && !head.texture_only
+  const textured = !!head && !head.shape_only
   const choose = (next: PictureHead | null, nextFace?: string) => { setLast(known); onHead(next, nextFace) }
   const kind = (f: ReadyFace) => `${t(FACE_ORIGINS[f.origin] ?? f.origin)}, ${t(FACE_AGES[f.age] ?? f.age)}${f.variant > 1 ? ` ${f.variant}` : ''}`
-  const take = (texture_only: boolean) => {
-    if (known) choose({ id: known.id, colour: known.colour, hair: known.hair, ...(texture_only ? { texture_only } : {}) })
-    else onTake(texture_only ? OWN_TEXTURE : OWN_HEAD)
+  const worn = (known: PictureHead, only: Pick<PictureHead, 'texture_only' | 'shape_only'> = {}): PictureHead =>
+    ({ id: known.id, colour: known.colour, hair: known.hair, ...only })
+  const take = (only: 'texture_only' | null) => {
+    if (known) choose(worn(known, only ? { [only]: true } : {}))
+    else onTake(only ? OWN_TEXTURE : OWN_HEAD)
   }
-  const choice = (label: string, on: boolean, title: string, onClick: () => void, off = false) => (
-    <button type="button" className={`ga-btn ga-btn-sm${on ? ' ga-btn-primary' : ''}`} aria-pressed={on} disabled={disabled || off}
+  /** A painted or ready-made face: on the picture's head as well as on the sliders'. */
+  const wear = (nextFace?: string) => choose(shaped && head ? worn(head, { shape_only: true }) : null, nextFace)
+  const choice = (label: string, on: boolean, title: string, onClick: () => void) => (
+    <button type="button" className={`ga-btn ga-btn-sm${on ? ' ga-btn-primary' : ''}`} aria-pressed={on} disabled={disabled}
       title={title || undefined} onClick={() => { if (!on) onClick() }}>{label}</button>
   )
   const row = { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } as const
@@ -341,10 +347,10 @@ function HeadRow({ saved, head, faces, face, female, disabled, running, onHead, 
     <>
       <div style={row}>
         <span>{t('Head from')}:</span>
-        {choice(t('Sliders'), !shaped, '', () => choose(null))}
+        {choice(t('Sliders'), !shaped, '', () => choose(null, face || undefined))}
         {choice(running === OWN_HEAD ? t('Converting…') : t('Picture'), shaped,
           t('The head of the body from the picture, shape and texture, on this body. The first time takes about a minute on this server, no hub job.'),
-          () => take(false))}
+          () => take(null))}
         {head ? <button type="button" className="ga-btn ga-btn-sm" disabled={disabled} onClick={() => onTake(shaped ? OWN_HEAD : OWN_TEXTURE)}
           title={t('Takes the head again from the picture body as it is stored now, for example after a new mesh or face')}>
           {t('Take the head again')}</button> : null}
@@ -352,13 +358,12 @@ function HeadRow({ saved, head, faces, face, female, disabled, running, onHead, 
       </div>
       <div style={row}>
         <span>{t('Face texture')}:</span>
-        {choice(t('Painted'), !head && !face, shaped ? t('The head from the picture always wears its own texture') : '', () => choose(null), shaped)}
-        {faces.length ? choice(t('Ready-made'), !head && !!face, shaped ? t('The head from the picture always wears its own texture')
-          : t('A face with lips, wrinkles and skin detail in the skin tone chosen here; eyes and eyebrows stay painted.'),
-          () => choose(null, (faces.find((f) => f.gender === (female ? 'female' : 'male') && f.origin === 'caucasian') ?? faces[0]).id), shaped) : null}
-        {!head && face ? (
+        {choice(t('Painted'), !textured && !face, '', () => wear())}
+        {faces.length ? choice(t('Ready-made'), !textured && !!face, t('A face with lips, wrinkles and skin detail in the skin tone chosen here; eyes and eyebrows stay painted.'),
+          () => wear((faces.find((f) => f.gender === (female ? 'female' : 'male') && f.origin === 'caucasian') ?? faces[0]).id)) : null}
+        {!textured && face ? (
           <select className="ga-input" style={{ width: 'auto' }} value={face} disabled={disabled} aria-label={t('Ready-made face')}
-            onChange={(e) => onHead(null, e.target.value)}>
+            onChange={(e) => onHead(head, e.target.value)}>
             {['female', 'male'].map((gender) => (
               <optgroup key={gender} label={gender === 'female' ? t('Women') : t('Men')}>
                 {faces.filter((f) => f.gender === gender).map((f) => <option key={f.id} value={f.id}>{kind(f)}</option>)}
@@ -366,9 +371,9 @@ function HeadRow({ saved, head, faces, face, female, disabled, running, onHead, 
             ))}
           </select>
         ) : null}
-        {choice(running === OWN_TEXTURE ? t('Converting…') : t('From the picture'), !!head,
-          t('The face of the picture body on the head from the sliders; the eyes stay painted in the eye colour chosen here. The first time takes about a minute on this server, no hub job.'),
-          () => take(true))}
+        {choice(running === OWN_TEXTURE ? t('Converting…') : t('From the picture'), textured,
+          shaped ? '' : t('The face of the picture body on the head from the sliders; the eyes stay painted in the eye colour chosen here. The first time takes about a minute on this server, no hub job.'),
+          () => take(shaped ? null : 'texture_only'))}
       </div>
     </>
   )
