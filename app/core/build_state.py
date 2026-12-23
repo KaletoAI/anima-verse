@@ -82,6 +82,7 @@ class BuildState:
     held_items: Dict[str, List[str]]
     held_rules: Dict[str, List[str]]
     held_quests: Dict[str, List[str]]
+    dropped_conditions: List[Dict[str, Any]]
     signature: str
 
 
@@ -212,6 +213,8 @@ def _keep_built(room: Dict[str, Any], location_id: str, room_id: str, made: play
 def _drop_play(tables: Dict[str, List[Row]], made: play_origin.PlayMade) -> None:
     """Leave what play made out of the records, in place. A place's row repeats its rooms inside ``meta``."""
     tables["items"] = [row for row in tables["items"] if row["id"] not in made.items]
+    # a random event locks its place with rules of its own (rules.add_event_rule)
+    tables["rules"] = [row for row in tables["rules"] if not details("rules", row).get("event_id")]
     tables["world_props"] = [row for row in tables["world_props"]
                              if row["id"] not in made.world_props and row["prop_id"] not in made.props]
     for table in ("locations", "rooms"):
@@ -455,7 +458,7 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
     adults = {c["name"] for c in characters if not c["refusal"]}
     left_out = {item_id for item_id, names in bound.items() if not names & adults} | made.items
     tables["items"] = [row for row in tables["items"] if row["id"] not in left_out]
-    held_rules, held_quests = release_names(tables, adults, {c["name"] for c in characters if c["refusal"]} | passing)
+    held_rules, held_quests, dropped = release_names(tables, adults, {c["name"] for c in characters if c["refusal"]} | passing)
     chosen = _file_choice(before, tables, made.props, left_out)
     files = {path: {"size": before[path][0], "sha256": hashes.of(path, before[path])}
              for path in sorted(before) if chosen(path)}
@@ -464,7 +467,7 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
         "tables": tables, "config": _world_config(root), "world_setup": _read_object(root / _WORLD_SETUP),
         "walk_bounds": settings.pop(_WALK_BOUNDS, None), "settings": settings, "files": files, "characters": characters,
         "held_items": {i: sorted(names & adults) for i, names in sorted(bound.items()) if i in exported},
-        "held_rules": held_rules, "held_quests": held_quests,
+        "held_rules": held_rules, "held_quests": held_quests, "dropped_conditions": dropped,
     }
     after = _scan(root)
     # a folder that appeared meanwhile may belong to a record that was read: choose again, with what both looks saw

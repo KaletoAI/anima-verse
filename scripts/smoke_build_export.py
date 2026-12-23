@@ -11,11 +11,12 @@ The world (P = made in play), and by hand from the rules what the export holds:
   terrain    1 area; 1 viaduct                                          -> 1, 1
   rules      r1 names nobody -> exported; r_adult (character), r_meets (condition) name the adult -> exported, in held_rules;
              the minor in: character (other case), condition, influence.actor, influence.recipient, actor_condition, a field
-             comparison, and beside the adult; the temporary NPC in a condition -> none of these 8           -> rules 3
+             comparison, in a condition the parser rejects, and beside the adult; the temporary NPC in a condition
+             -> none of these 9; r_event was made by a random event -> not exported                        -> rules 3
   quests     q1 kept, q2 not; q_adult pins the adult -> in held_quests; the minor pinned in dependencies, pinned in a role,
              in an expression; the NPC pinned -> none of these 4                -> quest_templates 2
-  names in   a prompt filter with the minor in its condition is left out (1 of 2 stays); a stat rate, an entry condition of
-  other      L1 and the NPC of a slot (L1, terrain area) are taken off their record; the lamp loses its owner, its tracked
+  names in   a prompt filter with the minor in its condition is left out (1 of 2 stays); a stat rate, two conditions of
+  other      L1 (counted in dropped_conditions, without a name) and the NPC of a slot (L1, terrain area) are taken off their record; the lamp loses its owner, its tracked
   records    character and its secret, all of refused characters; the key keeps "the miller"
   library    chair; questbox (P)                                        -> only files of chair
   world      wp_admin chair; wp_play chair (P); wp_box questbox         -> world_props 1
@@ -81,6 +82,8 @@ RULES = {
     "r_recipient": {"type": "influence", "influence": {"actor": "", "recipient": MINOR, "stat": "calm"}},
     "r_pair": {"type": "influence", "influence": {"actor": "", "recipient": "", "stat": "calm"}, "actor_condition": f"romantic:{MINOR}>5"},
     "r_field": {"type": "block", "condition": f"partner != {MINOR} AND day"},
+    "r_rejected": {"type": "block", "condition": f"relationship:{MINOR.title()}>50%"},
+    "r_event": {"type": "block", "event_id": "e1", "message": "zz-named"},
     "r_both": {"type": "block", "character": ADULT, "condition": f"present:{MINOR}"},
 }
 HELD_RULES = {"r_adult": [ADULT], "r_meets": [ADULT]}
@@ -196,10 +199,11 @@ def seed(root):
     # the hall's lamps, after the item exists
     loc = world.get_location_by_id("L1")
     loc["rooms"][0]["items"].append(lamp)
-    loc.update(npc_slots=[SLOT], accessible_when=["day", f"NOT present:{MINOR}"])
+    loc.update(npc_slots=[SLOT], accessible_when=["day", f"NOT present:{MINOR}"], visible_when=[f"relationship:{MINOR}>50%"])
     with transaction() as conn:
         conn.execute("UPDATE rooms SET meta=? WHERE id='hall'", (json.dumps(loc["rooms"][0]),))
-        conn.execute("UPDATE locations SET meta=?, accessible_when=? WHERE id='L1'", (json.dumps(loc), json.dumps(loc["accessible_when"])))
+        conn.execute("UPDATE locations SET meta=?, accessible_when=?, visible_when=? WHERE id='L1'",
+                     (json.dumps(loc), json.dumps(loc["accessible_when"]), json.dumps(loc["visible_when"])))
 
     for path in EXPECTED_FILES:
         if path != "props/chair/sidecar.json":
@@ -251,7 +255,7 @@ def check_content(root, export, manifest):
     tables = manifest["tables"]
     check("manifest keys", sorted(manifest), sorted(
         "format world_id number created_at engine signature tables config world_setup walk_bounds settings files characters "
-        "held_items held_rules held_quests".split()))
+        "held_items held_rules held_quests dropped_conditions".split()))
     check("rows", {t: len(rows) for t, rows in tables.items() if rows},
           {"locations": 2, "rooms": 3, "terrain_areas": 1, "scenery": 1, "rules": 3, "world_props": 1, "items": 6, "quest_templates": 2,
            "prompt_filters": 1, "stat_overrides": 1})
@@ -263,8 +267,9 @@ def check_content(root, export, manifest):
     check("the exported prompt filters", [r["id"] for r in tables["prompt_filters"]], ["f_night"])
     check("the rates of a stat", [r["condition"] for r in json.loads(row("stat_overrides", "calm", "key")["data"])["rates"]], ["night"])
     place = json.loads(row("locations", "L1")["meta"])
-    check("the entry conditions of a place, in both copies", (json.loads(row("locations", "L1")["accessible_when"]), place["accessible_when"]),
-          (["day"], ["day"]))
+    check("the conditions of a place, in both copies",
+          [[json.loads(row("locations", "L1")[key]), place[key]] for key in ("accessible_when", "visible_when")], [[["day"]] * 2, [[]] * 2])
+    check("which place lost how many", manifest.get("dropped_conditions"), [{"location_id": "L1", "conditions": 2}])
     check("the slots of a place and of an area", (place["npc_slots"], json.loads(row("terrain_areas", "t1")["meta"])["npc_slots"]),
           ([{**SLOT, "character": ""}],) * 2)
     lamp = json.loads(row("items", "lamp")["meta"])
@@ -433,7 +438,14 @@ def run(root, build_export, build_state, db):
                 for room in meta.get("rooms", []):
                     room["prompt_changed"] = True
                 conn.execute(f"UPDATE {table} SET meta=? WHERE rowid=?", (json.dumps(meta), rowid))
-    check("a stamp and a prompt flag are no change", build_export.write_export()["written"], False)
+        conn.execute("INSERT INTO rules (id, text, meta) VALUES ('evtrule_e2_enter', 'fire', ?)", (json.dumps({"type": "block", "event_id": "e2"}),))
+    check("a stamp, a prompt flag and the rule of a random event are no change", build_export.write_export()["written"], False)
+    from app.core.build_names import release_names
+    texts = {"word": f"nonsense {MINOR.upper()} !", "part": f"nonsense {MINOR}ity !", "adult": f"relationship:{ADULT}>50%", "prose": "night"}
+    rules = {"rules": [{"id": k, "meta": json.dumps({"condition": c, "message": f"about {MINOR}"})} for k, c in texts.items()]}
+    held, _ = release_names(rules, [ADULT], [MINOR])[:2]
+    check("a rejected condition is searched for whole barred names, a message is not",
+          ([r["id"] for r in rules["rules"]], held), (["part", "adult", "prose"], {}))
 
     signature = build_export.read_current(root)["signature"]
 

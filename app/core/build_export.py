@@ -135,6 +135,7 @@ def _publish(root: Path, state: BuildState, hashes: HashCache) -> int:
         "world_setup": state.world_setup, "walk_bounds": state.walk_bounds, "settings": state.settings,
         "files": state.files, "characters": state.characters, "held_items": state.held_items,
         "held_rules": state.held_rules, "held_quests": state.held_quests,
+        "dropped_conditions": state.dropped_conditions,
     }
     work = exports / f".{number}.tmp"
     shutil.rmtree(work, ignore_errors=True)
