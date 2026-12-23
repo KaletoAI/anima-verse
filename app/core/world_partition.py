@@ -47,8 +47,8 @@ TABLES: Dict[str, str] = assign({
         "world_props", "world_lights", "scenery", "building_styles_world",
         "rules", "prompt_filters", "llm_template_overrides",
         "items", "activities", "pose_catalog_world", "clip_transitions_world",
+        "stat_overrides",       # this world's changes to the shared stat rules
         "quest_templates",      # only some rows, see ROW_FILTERS
-        "image_metadata",       # only some rows, see ROW_FILTERS
     ),
     CHARACTER: ("characters", "outfits_sets"),
     PLAY: (
@@ -70,10 +70,8 @@ TABLES: Dict[str, str] = assign({
         "hub_ops", "room_furnish", "improvements", "improvement_steps", "world_dev_runs", "world_dev_journal",
         "world_dev_turns", "world_dev_media", "world_dev_media_baseline", "pose_candidates", "transition_misses",
         "llm_call_stats", "decision_stats", "model_capabilities",
-        # this world's changes to the shared stat rules
-        "stat_overrides",
-        # legacy tables without reader or writer
-        "status_modifiers", "assignments", "character_pose_variants",
+        # legacy tables nothing writes any more (image data lies in files: world_gallery/<id>/*.json, image sidecars)
+        "status_modifiers", "assignments", "character_pose_variants", "image_metadata",
         # Tables of packages kept in the private packs repo, which carry no world_tables of their own.
         "intimate_requests", "intimate_sessions", "intimate_session_participants", "intimate_pair_starts",
         "secret_diary_entries", "secret_diary_digest", "secret_diary_images", "secret_diary_image_jobs",
@@ -85,8 +83,6 @@ TABLES: Dict[str, str] = assign({
 ROW_FILTERS: Dict[str, str] = {
     # an automatically generated template is kept=0 until an admin keeps it
     "quest_templates": "kept=1",
-    # the images of places; the other directories hold characters' images
-    "image_metadata": "directory='world_gallery'",
 }
 
 _STAMPS = frozenset({"created_at", "updated_at"})
@@ -107,15 +103,15 @@ IGNORED_FIELDS: Dict[str, frozenset] = {
     "items": _STAMPS,
     "pose_catalog_world": frozenset({"updated_at"}),
     "clip_transitions_world": frozenset({"updated_at"}),
+    "stat_overrides": frozenset({"updated_at"}),
     "quest_templates": _STAMPS,
-    "image_metadata": frozenset({"created_at"}),
 }
 
 
 # --- world_kv ----------------------------------------------------------------------------------------------------------
 
 KV_KEYS: Dict[str, str] = assign({
-    BUILD: ("walk.bounds",),
+    BUILD: ("walk.bounds", "news.title", "news.style"),
     PLAY: (
         # clocks, freeze and sleep
         "game_time.anchor_real", "game_time.anchor_game", "game_time.factor", "game_time.anchors_frozen",
@@ -124,7 +120,7 @@ KV_KEYS: Dict[str, str] = assign({
         # the world-wide atmosphere of old worlds, moved into the seasons and deleted at boot
         "world.temperature", "world.weather",
         # settings of this server's own services
-        "news.title", "news.style", "improvements_enabled", "improvements_idle_minutes", "pose.embedding_input_prefix",
+        "improvements_enabled", "improvements_idle_minutes", "pose.embedding_input_prefix",
         # done-markers of one-time migrations that carry no common prefix
         "accessory_parts_v1", "derived_piece_back_texts", "discovery_scale", "dropped_model_pipeline_key",
         "dropped_removed_fit_globs", "hull_wall_kinds_cleanup_v1", "prefilled_open_below",
@@ -153,6 +149,7 @@ STORAGE_ENTRIES: Dict[str, str] = assign({
     BUILD: (
         "props", "door_models", "locations", "world_gallery", "items",
         "footwear", "jewellery",            # <store>/<item id>/…: the prepared mesh of an ITEM, not of who wears it
+        "ui",                               # the messaging frame an admin made for this world
         "config.json", "world_setup.json",
     ),
     CHARACTER: ("characters", "agents"),    # agents: the folder's name in old worlds
@@ -161,7 +158,7 @@ STORAGE_ENTRIES: Dict[str, str] = assign({
         "world.db", "world.db-wal", "world.db-shm", "world.db.restore-tmp",
         "task_queue.db", "task_queue.db-wal", "task_queue.db-shm",
         "secrets.json", ".config-history",
-        "chat_uploads", "events", "instagram", "stories", "storyteller.json", "ui",
+        "chat_uploads", "events", "instagram", "stories", "storyteller.json",
         "hub_ops", ".world_dev_media", ".last_consolidation", "suitability_cases.json",
         "migration_backup", "world_gallery_backup",
         # files of old worlds that a migration or a fallback reader still names

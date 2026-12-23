@@ -6,18 +6,19 @@ Usage:  ./.venv/bin/python scripts/smoke_world_partition.py
 No server and no real world is touched; the world is a temp folder. The private packs repo is read when it lies beside
 this one, also from a git worktree, which lacks the symlinks to it.
 
-EXPECTED VALUES, by hand from docs/superpowers/plans/2026-12-23-world-variants-stage1.md Task 1
+EXPECTED VALUES, by hand from docs/superpowers/plans/2026-12-23-world-variants-stage1.md Task 1 and the rulings on it
+(what an admin authors for the world is build: stat_overrides, news.*, ui; image_metadata has no writer, so it is play)
 
   Build tables (18): locations rooms terrain_types terrain_areas height_areas world_props world_lights scenery
     building_styles_world rules prompt_filters llm_template_overrides items activities pose_catalog_world
-    clip_transitions_world quest_templates image_metadata
-  Partly build: quest_templates kept=1, image_metadata directory='world_gallery'
-  Build keys (1): walk.bounds
-  Build folders (9): props door_models locations world_gallery items footwear jewellery config.json world_setup.json
+    clip_transitions_world stat_overrides quest_templates
+  Partly build: quest_templates kept=1
+  Build keys (3): walk.bounds news.title news.style
+  Build folders (10): props door_models locations world_gallery items footwear jewellery ui config.json world_setup.json
   Derived: world_heightfield world_height_tile_stats, folder .cache
-  Play: status_modifiers room_furnish; transformation: definitions = character, active and cooldown = play
+  Play: status_modifiers room_furnish image_metadata, stories storyteller.json; transformation: definitions = character, active and cooldown = play
 
-  Row filter, on 2 templates (kept 1 and 0) and 2 images (world_gallery and images): 1 of 2 rows each.
+  Row filter, on 2 templates (kept 1 and 0): 1 of 2 rows.
 
 WHAT IS CHECKED
 
@@ -399,16 +400,17 @@ def main() -> int:
         print("The partition says what the plan says")
         tables = ("locations rooms terrain_types terrain_areas height_areas world_props world_lights scenery "
                   "building_styles_world rules prompt_filters llm_template_overrides items activities pose_catalog_world "
-                  "clip_transitions_world quest_templates image_metadata").split()
+                  "clip_transitions_world stat_overrides quest_templates").split()
         check("18 build tables, places before their rooms", wp.build_tables(), tables)
-        check("1 build key", [k for k, s in {**wp.KV_KEYS, **wp.KV_PREFIXES}.items() if s == wp.BUILD], ["walk.bounds"])
-        check("9 build folders", sorted(e for e, s in wp.STORAGE_ENTRIES.items() if s == wp.BUILD),
-              sorted("props door_models locations world_gallery items footwear jewellery config.json world_setup.json".split()))
+        check("3 build keys", [k for k, s in {**wp.KV_KEYS, **wp.KV_PREFIXES}.items() if s == wp.BUILD],
+              ["walk.bounds", "news.title", "news.style"])
+        check("10 build folders", sorted(e for e, s in wp.STORAGE_ENTRIES.items() if s == wp.BUILD),
+              sorted("props door_models locations world_gallery items footwear jewellery ui config.json world_setup.json".split()))
         check("sides named in the plan",
-              [wp.side_of_table(t) for t in ("world_heightfield", "world_height_tile_stats", "status_modifiers", "room_furnish",
+              [wp.side_of_table(t) for t in ("world_heightfield", "world_height_tile_stats", "status_modifiers", "room_furnish", "image_metadata",
                                              "transformation_definitions", "transformation_active", "transformation_cooldown")]
-              + [wp.side_of_entry(".cache"), wp.side_of_entry("secrets.json")],
-              ["derived", "derived", "play", "play", "character", "play", "play", "derived", "play"])
+              + [wp.side_of_entry(e) for e in (".cache", "secrets.json", "stories", "storyteller.json")],
+              ["derived", "derived", "play", "play", "play", "character", "play", "play", "derived", "play", "play", "play"])
         check("exact key, prefixed key, bare prefix text", [wp.side_of_kv(k) for k in ("walk.bounds", "day_cursor:Demo", "walk")],
               ["build", "play", None])
 
@@ -437,11 +439,9 @@ def main() -> int:
                      if c not in wp.IGNORED_FIELDS.get(t, ())), [])
         for name, kept in (("t1", 1), ("t2", 0)):
             conn.execute("INSERT INTO quest_templates (id, kept, created_at, updated_at) VALUES (?, ?, '', '')", (name, kept))
-        for name, folder in (("a.png", "world_gallery"), ("b.png", "images")):
-            conn.execute("INSERT INTO image_metadata (filename, directory, created_at) VALUES (?, ?, '')", (name, folder))
-        check("row filters: the kept template, the gallery image",
+        check("row filter: the kept template only",
               {t: [r[0] for r in conn.execute(f"SELECT * FROM {t} WHERE {where}")] for t, where in wp.ROW_FILTERS.items()},
-              {"quest_templates": ["t1"], "image_metadata": ["a.png"]})
+              {"quest_templates": ["t1"]})
 
         print("b) world_kv keys, c) storage folders")
         keys, entries = scan.kv_keys(), scan.storage_entries()
