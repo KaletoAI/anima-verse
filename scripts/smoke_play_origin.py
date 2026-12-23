@@ -36,6 +36,14 @@ EXPECTED VALUES, by hand from docs/superpowers/specs/2026-12-23-world-variants-d
  (G) Counting pieces, lamp entry (quantity, play's), play's pieces leave first:
        start (5, 3) · pick-up refused by full hands (5, 3) · one picked up (4, 2) · dropped again (5, 2): moved, not created ·
        admin sets quantity 4 -> (4, 1) · two removed (2, 0) -> no entry in collect().room_items.
+ (H) Lamps in the shed whose entry has no count, beside the row of a run:
+       a run from before the marks added 3 to an admin's 2: 3 are play's while its row is live or its removal is still
+       owed (revert_pending), none once the row says pending, reverted or gone ·
+       a new temporary run laid 3 and was cancelled, then an admin lays 2: none are play's ·
+       a new run is open, all its 3 were picked up, then an admin lays 2: none are play's.
+     Other rows of a run from before the marks, all "gone": an item and a prop that exist under that id again came from an
+     admin's import -> not play's; a world and a room placement still standing were moved by an admin (the clean-up leaves
+     those alone) -> still play's.
 """
 import contextlib
 import copy
@@ -92,7 +100,9 @@ def open_world(tree, storage):
     timeutils.set_game_factor(0)
     timeutils.set_game_time(GameTime.parse("Y0001-D010T12:00:00"))
     timeutils.motion_time = lambda: 1000.0
-    from app.core import item_images, item_mesh
+    from app.core import embedding, item_images, item_mesh
+    embedding._embed_internal = lambda text: None  # a model still loading in its thread aborts the interpreter at exit
+    embedding._embed_internal_many = lambda texts: [None] * len(texts)
     item_mesh.ensure_world_assets = lambda item_id: None
     item_images.generate_item_image_sync = lambda *a, **kw: None
 
@@ -417,6 +427,50 @@ def run_play():
     check("quantity set to 4", lamp(), (4, 1))
     inventory.remove_item_from_room("L1", "hall", "item_lamp", 2)
     check("two removed", (lamp(), ("L1", "hall", "item_lamp") in collect().room_items), ((2, 0), False))
+
+    print("(H) entries without a count beside the row of a run")
+    key = ("L1", "shed", "item_lamp")
+    shed_lamps = lambda: (sum(e["quantity"] for e in inventory.get_room_items("L1", "shed")  # noqa: E731
+                              if e["item_id"] == "item_lamp"), collect().room_items.get(key, 0))
+    lay = lambda n: inventory.add_item_to_room("L1", "shed", "item_lamp", n)  # noqa: E731
+    before = quest_engine.start_run(template("From before", [effect("n", "create_item", name="Nail")])["id"], bindings)
+    ref = {"location_id": "L1", "room_id": "shed", "item_id": "item_lamp", "quantity": 3}
+    row = quests.add_object(before["id"], effect_key="lamps", position="setup", kind="room_item", ref=ref)
+    lay(5)
+    for status, pieces in (("live", 3), ("revert_pending", 3), ("pending", 0), ("reverted", 0), ("gone", 0)):
+        quests.set_object_status(row, status)
+        check(f"old row, {status}", shed_lamps(), (5, pieces))
+    inventory.remove_item_from_room("L1", "shed", "item_lamp", 5)
+
+    setup = [{"key": "lamps", "type": "place_item", "params": {"item": "lamp", "room": "shed", "quantity": 3}}]
+    cancelled = quest_engine.start_run(template("Cancelled", setup)["id"], bindings)
+    quest_effects.pass_once()
+    check("new run", shed_lamps(), (3, 3))
+    quest_engine.cancel_run(cancelled["id"])
+    quest_effects.pass_once()
+    lay(2)
+    check("cancelled, then an admin's two", ([o["status"] for o in quests.list_objects(cancelled["id"])], shed_lamps()),
+          (["reverted"], (2, 0)))
+    inventory.remove_item_from_room("L1", "shed", "item_lamp", 2)
+
+    still_open = quest_engine.start_run(template("Open", setup)["id"], bindings)
+    quest_effects.pass_once()
+    check("all picked up", (inventory.pick_up_item("demo", "L1", "shed", "item_lamp", 3)["success"], shed_lamps()),
+          (True, (0, 0)))
+    lay(2)
+    check("open, then an admin's two", ([o["status"] for o in quests.list_objects(still_open["id"])], shed_lamps()),
+          (["live"], (2, 0)))
+
+    world_props.save_world_prop({"id": "wp_old", "prop_id": "chair", "x": 95.0, "z": -60.0, "yaw_deg": 0.0, "offset_y": 0.0})
+    world.append_room_props("L1", "shed", [{"id": "pl_old", "prop_id": "chair", "at": [1.0, 1.0]}])
+    for kind, ref in (("item", {"item_id": "item_lamp"}), ("prop", {"prop_id": "chair"}),
+                      ("world_prop", {"placement_id": "wp_old", "written": {}}),
+                      ("room_prop", {"location_id": "L1", "room_id": "hall", "place_id": "pl_old", "prop_id": "chair"})):
+        quests.add_object(before["id"], effect_key=kind, position="setup", kind=kind, ref=ref, status="gone")
+    now = collect()
+    check("gone rows: item, prop, world placement, room placement",
+          ("item_lamp" in now.items, "chair" in now.props, "wp_old" in now.world_props, "pl_old" in now.room_props),
+          (False, False, True, True))
 
 
 if __name__ == "__main__":

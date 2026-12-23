@@ -59,7 +59,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.core import quest_catalog, quest_objects
 from app.core.log import get_logger
-from app.core.play_origin import PLAY_ORIGIN
+from app.core.play_origin import COUNTED_KEY, PLAY_ORIGIN
 
 logger = get_logger("quest_effects")
 
@@ -1227,6 +1227,7 @@ def _apply_place_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
             "item_id": item_id,
             "quantity": quantity,
             "before": before,
+            COUNTED_KEY: True,
         },
         label,
     )
@@ -1245,7 +1246,8 @@ def _apply_place_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
     return [
         CreatedObject(
             "room_item",
-            {"location_id": location_id, "room_id": room_id, "item_id": item_id, "quantity": quantity},
+            {"location_id": location_id, "room_id": room_id, "item_id": item_id, "quantity": quantity,
+             COUNTED_KEY: True},
             label,
         )
     ]

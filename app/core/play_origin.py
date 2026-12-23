@@ -30,6 +30,8 @@ PLAY_ORIGIN = "play"
 ORIGIN_KEY = "origin"
 #: How many pieces of a room's item entry play created. Stays at 0 once they are gone.
 UNITS_KEY = "play_quantity"
+#: In the object row of a quest's ``place_item``: its pieces are counted on the room's entry.
+COUNTED_KEY = "counted"
 #: The id prefix of an item a quest effect minted.
 QUEST_ITEM_PREFIX = "item_q"
 
@@ -131,11 +133,25 @@ def item_origin(meta_text: Optional[str]) -> str:
     return PLAY_ORIGIN if _document(meta_text).get(ORIGIN_KEY) == PLAY_ORIGIN else ""
 
 
+#: The statuses of a quest run's object row that count, per kind. An item or a library prop whose row is finished was
+#: deleted; one that has the id again came in with an admin's pack. A placement counts whatever its row says: its id is
+#: random, no builder's new placement gets it again, and the clean-up reports one an admin has moved as "gone" and leaves it standing. Pieces in
+#: a room have no id at all, so only a row that says they were laid down and not yet taken back speaks for them.
+_STATUSES = {
+    "item": ("pending", "live", "revert_pending"),
+    "prop": ("pending", "live", "revert_pending"),
+    "world_prop": ("pending", "live", "revert_pending", "reverted", "gone"),
+    "room_prop": ("pending", "live", "revert_pending", "reverted", "gone"),
+    "room_item": ("live", "revert_pending"),
+}
+
+
 def _quest_objects(conn) -> Dict[str, List[Dict[str, Any]]]:
-    """The refs of everything the stored quest runs created, per object kind."""
+    """The refs of what the stored quest runs created, per object kind (:data:`_STATUSES`)."""
     out: Dict[str, List[Dict[str, Any]]] = {}
-    for kind, ref in conn.execute("SELECT kind, ref FROM quest_run_objects").fetchall():
-        out.setdefault(str(kind), []).append(_document(ref))
+    for kind, ref, status in conn.execute("SELECT kind, ref, status FROM quest_run_objects").fetchall():
+        if status in _STATUSES.get(kind, ()):
+            out.setdefault(kind, []).append(_document(ref))
     return out
 
 
@@ -162,9 +178,11 @@ def collect(conn) -> PlayMade:
     world_props = {str(r[0]) for r in conn.execute(
         "SELECT id FROM world_props WHERE origin=?", (PLAY_ORIGIN,)).fetchall()}
 
-    # Pieces laid down by a run that knew no count yet: entry -> pieces.
+    # Pieces laid down by a run that knew no count yet: entry -> pieces. Where they are counted, the entry says it all.
     uncounted: Dict[Tuple[str, str, str], int] = {}
     for ref in objects.get("room_item", []):
+        if ref.get(COUNTED_KEY):
+            continue
         key = (str(ref.get("location_id") or ""), str(ref.get("room_id") or ""), str(ref.get("item_id") or ""))
         uncounted[key] = uncounted.get(key, 0) + _quantity(ref)
     room_props: Set[str] = set()
