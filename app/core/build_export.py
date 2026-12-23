@@ -126,6 +126,12 @@ def _pointer(export: Path) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _says_the_same(export: Path, pointer: Optional[Mapping[str, Any]], state: BuildState) -> bool:
+    """Whether the current export holds this state and is whole. Costs one stat per file."""
+    return bool(pointer) and pointer["signature"] == state.signature and all(
+        _has_blob(export / "blobs", info) for info in state.files.values())
+
+
 def _publish(root: Path, state: BuildState, hashes: HashCache) -> int:
     export = root / EXPORT_DIR
     exports = export / "exports"
@@ -180,8 +186,7 @@ def write_export() -> Dict[str, Any]:
         def attempt() -> Tuple[BuildState, bool]:
             state = collect_round(root, hashes)
             pointer = _pointer(export)
-            if pointer and pointer["signature"] == state.signature and all(
-                    _has_blob(export / "blobs", info) for info in state.files.values()):
+            if _says_the_same(export, pointer, state):
                 return state, False
             _store_blobs(root, state, hashes)
             return state, True
@@ -210,7 +215,7 @@ def write_export() -> Dict[str, Any]:
 class _Watch:
     """What the ticks remember between two exports. Losing it costs one more tick, never a change."""
     root: Path
-    number: Optional[int]           # of the export it is compared with
+    number: int                     # of the export it is compared with
     hashes: HashCache               # so that a changed file is read once, not on every tick until it is exported
     settling: Optional[str] = None  # the signature the last tick saw, when it differs from the export
 
@@ -221,7 +226,7 @@ _requested = threading.Event()
 _told: Set[str] = set()
 
 
-def _tell_once(cause: str, message: str, trace: bool = False) -> None:
+def _tell_once(cause: str, message: str, trace: Optional[Exception] = None) -> None:
     """Log what stands in the way; again only after a tick got through."""
     if cause not in _told:
         _told.add(cause)
@@ -249,9 +254,10 @@ def request() -> None:
 def tick() -> str:
     """Let the export follow the build; once a minute from periodic_jobs. Says what it did:
 
-    "off" (:func:`enabled`; a request is dropped), "run open", "unchanged", "settling" (differs, but not yet twice the same)
-    or "written"; and when something stood in the way, told once and tried again by the next tick with the request kept:
-    "busy" (another export is being written), "unstable", "unreadable" (a damaged record), "failed" (anything else)."""
+    "off" (not :func:`enabled`, or no export was ever finished; a request is dropped), "run open", "unchanged", "settling"
+    (differs, but not yet twice the same) or "written"; and when something stood in the way, tried again by the next tick
+    with the request kept: "busy" (another export is being written), and told once "unstable", "unreadable" (a damaged
+    record), "failed" (anything else)."""
     if not _ticking.acquire(blocking=False):
         return "busy"
     try:
@@ -261,7 +267,8 @@ def tick() -> str:
         try:
             said = _follow()
         except ExportBusy as e:
-            said, error = "busy", e
+            logger.debug("Build export: the next tick tries again: %s", e)
+            return "busy"
         except ExportUnstable as e:
             said, error = "unstable", e
         except RecordUnreadable as e:
@@ -269,13 +276,13 @@ def tick() -> str:
         except Exception as e:  # noqa: BLE001 — a full disk must not be a stack trace a minute
             said, error = "failed", e
         else:
-            if said != "run open":
+            if said not in ("off", "run open"):
                 _told.clear()
             return said
         # the file or the round it happened in changes with every attempt, what stands in the way does not
         cause = said if said == "unstable" else f"{said}: {error.errno if isinstance(error, OSError) else error}"
         _tell_once(cause, f"Build export: not written, tried again every minute ({said}): {error}",
-                   trace=said == "failed")
+                   error if said == "failed" else None)
         return said
     finally:
         _ticking.release()
@@ -284,6 +291,12 @@ def tick() -> str:
 def _follow() -> str:
     global _watch
     from app.core import world_dev_runs
+    root = get_storage_dir()
+    export = root / EXPORT_DIR
+    pointer = _pointer(export)
+    if pointer is None:         # world.json is written before the first export is finished, and that one may have failed
+        _requested.clear()
+        return "off"
     if world_dev_runs.open_run():
         return "run open"
     if _requested.is_set():
@@ -293,19 +306,17 @@ def _follow() -> str:
         except BaseException:
             _requested.set()
             raise
-    root = get_storage_dir()
-    pointer = _pointer(root / EXPORT_DIR) or {}
-    if _watch is None or (_watch.root, _watch.number) != (root, pointer.get("number")):
-        _watch = _Watch(root, pointer.get("number"), HashCache(root))
+    if _watch is None or (_watch.root, _watch.number) != (root, pointer["number"]):
+        _watch = _Watch(root, pointer["number"], HashCache(root))
     watch = _watch
     # Always the whole comparison: besides world.db and the build files it depends on the shared item library, the
     # templates and the soul files, which no change counter covers.
-    signature = until_stable(lambda: collect_round(root, watch.hashes)).signature
-    if signature == pointer.get("signature"):
+    state = until_stable(lambda: collect_round(root, watch.hashes))
+    if _says_the_same(export, pointer, state):
         watch.settling = None
         return "unchanged"
-    if signature != watch.settling:
-        watch.settling = signature
+    if state.signature != watch.settling:
+        watch.settling = state.signature
         return "settling"
     return _write_now()
 

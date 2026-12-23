@@ -8,6 +8,7 @@ Runs on a world in a temp folder, without a server and without an LLM. Spec: doc
 later. None while a run is open; nothing starts before the first export. By hand from these rules, n = number of the current export:
 
   a  no export        5 ticks -> 5 x off; request, tick -> off; no build_export/; a later first export is not followed by a second
+                      a first export that fails after world.json was written: request, 3 ticks -> off, still no current.json
   b  first export     n 1; tick -> unchanged, no file read again, no file of the export touched
   c  an edit          settling, written, unchanged                                                                   n 2
      no unchanged file is read again by the comparing tick (0 for an edit of a record)
@@ -19,14 +20,15 @@ later. None while a run is open; nothing starts before the first export. By hand
                       an accept without a change: unchanged, n 8. A request() that raises: the run is accepted all the same.
   g  frozen world     settling, written through the periodic loop, whose clock is replaced: the job takes 0.5 s and ends after
                       the pass; it runs on each pass, at 0, 60, 120, 180 s (stamped at its end: on every second one, 0, 120, …) (n 9)
-  h  obstacles        3 ticks each, one message each, the request stays: another writer -> busy, a world that never holds still ->
-                      unstable, a damaged room -> unreadable, a full disk -> failed; then one tick -> written (n 10).
+  h  obstacles        3 ticks each, the request stays: another writer -> busy, no message; one message each: a world that never holds still ->
+                      unstable, a damaged room -> unreadable, a full disk -> failed (with its stack trace); then one tick -> written (n 10).
                       After that success the same obstacle is told again. A request made during a write is not lost (n 11, 12).
   i  a restart        after settling: settling, written (n 13); a lost request: settling, written (n 14)
   j  no lock needed   a tick ends while another thread holds world_write_lock and a write transaction
   k  switched off     enabled false -> off, a damaged world.json -> off, told once; a request made meanwhile is dropped;
                       on again: the edit made meanwhile is found: settling, written (n 15)
   l  damaged profile  a character is refused, no obstacle: settling, written, unchanged (n 16), told once and without a stack trace
+  m  a lost blob      the build is the same, the export is not whole: settling, written, unchanged (n 17), the blob is back
 """
 import asyncio
 import builtins
@@ -58,12 +60,13 @@ class Messages(logging.Handler):
 
     def __init__(self, name):
         super().__init__(logging.WARNING)
-        self.logger, self.texts = logging.getLogger(name), []
+        self.logger, self.texts, self.traces = logging.getLogger(name), [], []
         self.logger.addHandler(self)
         self.logger.propagate = False
 
     def emit(self, record):
         self.texts.append(record.getMessage())
+        self.traces.append(bool(record.exc_info and record.exc_info[2]))
 
     def take(self):
         texts, self.texts = self.texts, []
@@ -145,6 +148,24 @@ def run(root):
     check("a request", ticks(1), ["off"])
     check("nothing was created", export.exists(), False)
 
+    write_json = build_export.write_json
+
+    def no_manifest(path, value):
+        if path.name == "manifest.json":
+            raise OSError(28, "No space left on device")
+        write_json(path, value)
+
+    build_export.write_json = no_manifest
+    try:
+        build_export.write_export()
+        failed = False
+    except OSError:
+        failed = True
+    build_export.write_json = write_json
+    build_export.request()
+    check("a first export that failed", (failed, (export / "world.json").exists(), ticks(3), (export / "current.json").exists()),
+          (True, True, ["off"] * 3, False))
+
     print("b) The first export")
     build_export.write_export()
     before = {p: p.stat().st_mtime_ns for p in export.rglob("*")}
@@ -216,7 +237,7 @@ def run(root):
     edit("h")
     build_export.request()
     with build_export._writer:
-        check("another writer", (ticks(3), len(log.take())), (["busy"] * 3, 1))
+        check("another writer", (ticks(3), log.take()), (["busy"] * 3, []))
     (root / "world_setup.json").write_text("{half", encoding="utf-8")
     check("a world that never holds still", (ticks(3), len(log.take())), (["unstable"] * 3, 1))
     (root / "world_setup.json").unlink()
@@ -230,12 +251,14 @@ def run(root):
         raise OSError(28, "No space left on device", f"{os.urandom(4).hex()}.tmp")
 
     build_export._store_blobs = full
-    check("a full disk", (ticks(3), len(log.take())), (["failed"] * 3, 1))
+    log.traces.clear()
+    check("a full disk", (ticks(3), len(log.take()), log.traces), (["failed"] * 3, 1, [True]))
     build_export._store_blobs = store
     check("the request survived", (ticks(1), number()), (["written"], 10))
     build_export.request()
-    with build_export._writer:
-        check("told again after a success", (ticks(2), len(log.take())), (["busy"] * 2, 1))
+    (root / "world_setup.json").write_text("{half", encoding="utf-8")
+    check("told again after a success", (ticks(2), len(log.take())), (["unstable"] * 2, 1))
+    (root / "world_setup.json").unlink()
 
     def asked_again(*args):
         build_export.request()
@@ -284,6 +307,11 @@ def run(root):
     check("written once", (ticks(3), number()), (["settling", "written", "unchanged"], 16))
     check("refused", build_export.read_current(root)["characters"], [{"name": "demo", "refusal": "profile not readable"}])
     check("told once", (len(age_log.take()), character_log.take()), (1, []))
+
+    print("m) A lost blob")
+    blob = export / "blobs" / build_export.read_current(root)["files"]["world_gallery/L1/1.png"]["sha256"]
+    blob.unlink()
+    check("written again", (ticks(3), number(), blob.exists()), (["settling", "written", "unchanged"], 17, True))
 
 
 def loop_passes(jobs, build_export, passes):
