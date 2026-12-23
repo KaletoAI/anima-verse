@@ -15,7 +15,7 @@ above it, `hang_row`, instead of standing on the circle of its girth; a dress's 
 over `SKIRT_BLEND_M` under the waist; 12 — the fit scale 2, below; 13 — a deep V that comes within `NECK_BLEND_M` of the
 hem cuts its centre columns down to the hem row instead of leaving them uncut; 14 — the armhole is evened out, below)
 (10 is the bump that introduced the pattern UV; every drape of an
-older version is out of date and is re-draped by the next Build).
+older version is out of date and is re-draped by the next Build; the figure wears the old one until then).
 
 **Fit scale 2 (2026-12-15).** The `fit` / `sleeve_fit` of a top, dress or jacket runs from on the skin to loose:
 bodice girth = body girth × (1 + `BODICE_EASE` 0.115 × fit) + `FIT_ROOM_M` (0.005 + 0.015 × fit) (+ `JACKET_EASE` for a
@@ -1295,7 +1295,10 @@ The upsampler rewrites the prompt; a P-H3 backend without that entry still runs,
 
 A piece's drape key (`tsig`), cut key (`cut_sig`) and cut-texture key (`csig`) change only when the piece itself, the
 body it sits on or a piece that really overlaps its body region (`inner_pieces`, `regions_overlap`) changes. Every
-version in them is scoped to what it changes:
+version in them is scoped to what it changes. A drape that is due ONLY for a new version stays on the figure until the next
+Build (`outdated_drape`, read by `garment_assembly._wanted`: same body, parameters, layers, pictures and shaping) — the piece
+still counts as due, also when its new drape was refused. Any other change leaves it off as before. Check:
+`scripts/smoke_outdated_drape.py`.
 
 - `TEMPLATE_VERSIONS` / `FITTED_VERSIONS` per built kind (`template_version`, `fitted_version`); the feature versions
   (`PANEL_VERSION`, `LEG_VERSION`, `STRAP_VERSION`, `CORSET_VERSION`, `CORSET_STRAPS_VERSION`, `NECK_VERSION`,

@@ -367,9 +367,14 @@ def _wanted(character_name: str, profile: Optional[Dict[str, Any]] = None, *,
                 # A228 (review M5): a shaping change not draped yet serves the previous drape meanwhile
                 from app.core import bust_shaping
                 params = garment_template.params_of(item)
+                under = garment_template.lower_layers(clothing, item_id)
                 previous = bust_shaping.previous_drape(
-                    character_name, item_id, item, base_sha=base[1], params=params,
-                    lower=garment_template.lower_layers(clothing, item_id)) if params else None
+                    character_name, item_id, item, base_sha=base[1], params=params, lower=under) if params else None
+                if previous is None and params:
+                    # a drape due only for a new version stays on the figure until the next Build
+                    previous = garment_template.outdated_drape(
+                        character_name, item_id, base_sha=base[1], params=params, lower=under, now=drape["tsig"],
+                        lift=bust_shaping.key_lift(character_name, item_id, item, under))
                 if previous is not None:
                     drape = {**previous, "state": "ready"}
             if drape["state"] == "ready":

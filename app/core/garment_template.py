@@ -3259,6 +3259,35 @@ def cut_stand_in(character_name: str, item_id: str, *, base_sha: str, params: Di
     return best[1] if best else None
 
 
+def outdated_drape(character_name: str, item_id: str, *, base_sha: str, params: Dict[str, Any], lower: List[str],
+                   now: Optional[str], lift: float = 0.0) -> Optional[Dict[str, Any]]:
+    """While a drape is due only because the way drapes are made changed (a version in ``tsig``, its own or that of a
+    layer under it), the newest accepted drape of the piece stays on the figure until the next Build: same body, same
+    parameters, same worn pieces under it, same pictures (a piece textured from the cut: any, as in ``cut_stand_in``),
+    same chest shaping (``lift``). Without it a new version undressed every figure until somebody built it. The piece
+    still counts as due (``drape_state`` keeps "missing" / "failed"). ``now`` = the current ``tsig``: a drape under it is
+    due for a reason of its own (its cut, "Drape for real"). ``{tsig, path, record}`` or None."""
+    from app.core.garment_store import read_record
+    if now is None:
+        return None
+    tex = None if params.get("texture") == "cut" else texture_sha_of(texture_sources(character_name, item_id) or {})
+    best = None
+    for meta in drape_metas(character_name, item_id):
+        rec = read_record(meta)
+        glb = meta.with_suffix(".glb")
+        if (rec.get("accepted") is not True or rec.get("item_id") != item_id or rec.get("tsig") == now
+                or rec.get("base_model_sha256") != base_sha or (rec.get("transfer") or {}).get("declined")
+                or (tex is not None and rec.get("texture_sha") != tex)
+                or sorted(rec.get("lower") or []) != sorted(lower or [])
+                or round(float((rec.get("shaping") or {}).get("lift") or 0.0), 4) != round(lift, 4)
+                or validate_params(rec.get("params") or {})[0] != params or not glb.is_file()):
+            continue
+        stamp = str(rec.get("created_at") or "")
+        if best is None or stamp > best[0]:
+            best = (stamp, {"tsig": rec.get("tsig"), "path": glb, "record": rec})
+    return best[1] if best else None
+
+
 def stamp_texture_sha(character_name: str, item_id: str) -> bool:
     """Write ``texture_sha`` into the piece's CURRENT ready drape record when it has none (a drape from before the
     cut-texture rework) — called by ``garment_template_views`` right BEFORE a piece-only view changes (made, used,

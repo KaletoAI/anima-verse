@@ -694,6 +694,14 @@ def shape_collision(collision: Optional[Dict[str, Any]], rec: Dict[str, Any]) ->
     return out
 
 
+def key_lift(character_name: str, item_id: str, item: Optional[Dict[str, Any]], lower) -> float:
+    """The lift the drape key of ``item_id`` carries now (``key_tokens``): the worn set's, 0 for a piece it does not reach."""
+    if not key_tokens(item_id, item, lower, character_name=character_name):
+        return 0.0
+    return round(set_lift(list(lower or []) + [item_id], {item_id: item} if item else None,
+                          character_name=character_name), 4)
+
+
 def previous_drape(character_name: str, item_id: str, item: Optional[Dict[str, Any]], *, base_sha: str,
                    params: Dict[str, Any], lower) -> Optional[Dict[str, Any]]:
     """Review M5: while the drape of a changed SHAPING key is not built yet, the newest accepted drape of the piece
@@ -703,9 +711,7 @@ def previous_drape(character_name: str, item_id: str, item: Optional[Dict[str, A
     other change of the key leaves the piece off as before. ``{tsig, path, record}`` or None."""
     from app.core.garment_store import read_record
     from app.core.garment_template import drape_metas, validate_params
-    lift_now = round(set_lift(list(lower or []) + [item_id], {item_id: item} if item else None,
-                              character_name=character_name), 4) \
-        if key_tokens(item_id, item, lower, character_name=character_name) else 0.0
+    lift_now = key_lift(character_name, item_id, item, lower)
     best = None
     for meta in drape_metas(character_name, item_id):
         rec = read_record(meta)
