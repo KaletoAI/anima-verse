@@ -2747,7 +2747,11 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
                     target = Q - hang * f2 + r_ring * dirv
                     off = target - Q
                     dist = float(np.linalg.norm(off))
-                    need = _ray_in(stree, Q, off / max(dist, 1e-9)) + SLEEVE_CLEAR_M
+                    # 2026-12-23 (Kira's blouse, sleeve_fit 0): a ring tighter than the arm is laid ``clear`` off it —
+                    # the drape's own collision room, as the torso — not SLEEVE_CLEAR_M: Blender's cloth takes its rest
+                    # lengths from the built mesh, and 12 mm all round made every tight sleeve 2 pi x 1.2 cm = 7.5 cm
+                    # wider than its pattern, hanging 2-4 cm under the arm
+                    need = _ray_in(stree, Q, off / max(dist, 1e-9)) + clear
                     if dist < need:
                         target = Q + off / max(dist, 1e-9) * need
                     moved = L_m[i] + (Q - Q0)

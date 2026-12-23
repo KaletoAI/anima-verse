@@ -200,6 +200,9 @@ def cut_sig(params: Dict[str, Any], *, base_sha: str, lower: List[str]) -> str:
     if gt.straight_cup_top(params) and gt.CUP_TIP_VERSION:
         # straight cup top clearance and balconette cup seam (``CUP_TIP_VERSION``)
         payload["cup_tip"] = gt.CUP_TIP_VERSION
+    if gt.has_sleeves(params) and gt.SLEEVE_CLEAR_VERSION:
+        # 2026-12-23: tight sleeve rings built closer to the arm (``garment_template.SLEEVE_CLEAR_VERSION``)
+        payload["sleeve_clear"] = gt.SLEEVE_CLEAR_VERSION
     return hashlib.md5(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()[:12]
 
 

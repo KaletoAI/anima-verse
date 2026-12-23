@@ -185,6 +185,8 @@ Expected numbers, derived by hand from ``app/core/garment_template.py``:
             2026-12-15: an off-shoulder top's cut key adds ``"off_edge": OFF_EDGE_VERSION`` (1).
             2026-11-25: a top with straps is a corset shell (``corset_top``), its key adds ``panels``, ``corset``,
             ``corset_rules`` and ``corset_straps``.
+     [18.4] ``SLEEVE_CLEAR_VERSION`` is 1 (2026-12-23): a top, jacket and dress WITH sleeves get a new drape key and
+            a new cut key against the same piece at version 0; a sleeveless top, a strapped dress and a skirt keep both.
 """
 import json
 import math
@@ -781,10 +783,12 @@ else:
         _vc16, gt.VIEW_CLEAN_VERSION = gt.VIEW_CLEAN_VERSION, 0
         # 2026-12-22: so is the cloth between arm and torso (``PINCH_VERSION``)
         _pv16, gt.PINCH_VERSION = gt.PINCH_VERSION, 0
+        # 2026-12-23: so is the closer sleeve ring (``SLEEVE_CLEAR_VERSION``)
+        _sc16, gt.SLEEVE_CLEAR_VERSION = gt.SLEEVE_CLEAR_VERSION, 0
         _fit16 = gt.validate_params(_raw16)[0]
         check("[16] a top's tsig is the base commit's (at the top's own version)",
               gt.tsig(_fit16, **_kw16) == _gb16.tsig(_gb16.validate_params(_raw16)[0], **_kw16))
-        gt.VIEW_CLEAN_VERSION, gt.PINCH_VERSION = _vc16, _pv16
+        gt.VIEW_CLEAN_VERSION, gt.PINCH_VERSION, gt.SLEEVE_CLEAR_VERSION = _vc16, _pv16, _sc16
     finally:
         shutil.rmtree(_d16, ignore_errors=True)
 # [17] step 3b: skirts and strapless tops
@@ -916,8 +920,10 @@ check("[18.3] NECK_VERSION is 1", getattr(gt, "NECK_VERSION", None) == 1)
 
 
 def _cut18(p):
+    # 2026-12-23: a piece with sleeves carries ``sleeve_clear`` ([18.4])
     return {"params": gtc.cut_params(p), "version": gt.template_version(p), "uv_pattern": gtc.uv_pattern_key(p),
-            "base": "b" * 64, "lower": ["x"]}
+            "base": "b" * 64, "lower": ["x"],
+            **({"sleeve_clear": gt.SLEEVE_CLEAR_VERSION} if gt.has_sleeves(p) else {})}
 
 
 import hashlib as _h18  # noqa: E402
@@ -943,6 +949,27 @@ for _sh18 in ("off_shoulder", "straps"):
           gtc.cut_sig(_o18, base_sha="b" * 64, lower=["x"]) == _md18({**_cut18(_o18), **_x18})
           and gtc.cut_sig(dict(_o18, placket="buttons"), base_sha="b" * 64, lower=["x"])
           == _md18({**_cut18(dict(_o18, placket="buttons")), **_x18}))
+# [18.4] 2026-12-23: tight sleeve rings built closer to the arm — the drape and cut key of a piece WITH sleeves only
+check("[18.4] SLEEVE_CLEAR_VERSION is 1", getattr(gt, "SLEEVE_CLEAR_VERSION", None) == 1)
+_kw184 = {"base_sha": "b" * 64, "texture_sha": "t", "lower": ["x"]}
+_s184 = {k: gt.validate_params(r)[0] for k, r in (("top", {"kind": "top", "sleeves": "long"}),
+                                                    ("jacket", {"kind": "jacket", "sleeves": "elbow"}),
+                                                    ("dress", {"kind": "dress", "shoulders": "covered", "sleeves": "short"}))}
+_n184 = {k: gt.validate_params(r)[0] for k, r in (("top", {"kind": "top", "sleeves": "none"}),
+                                                    ("dress", {"kind": "dress", "shoulders": "straps"}),
+                                                    ("skirt", {"kind": "skirt"}))}
+_before184 = {}
+_v184, gt.SLEEVE_CLEAR_VERSION = gt.SLEEVE_CLEAR_VERSION, 0
+for _k, _p in list(_s184.items()) + [("n_" + k, p) for k, p in _n184.items()]:
+    _before184[_k] = (gt.tsig(_p, **_kw184), gtc.cut_sig(_p, base_sha="b" * 64, lower=["x"]))
+gt.SLEEVE_CLEAR_VERSION = _v184
+for _k, _p in _s184.items():
+    _now = (gt.tsig(_p, **_kw184), gtc.cut_sig(_p, base_sha="b" * 64, lower=["x"]))
+    check(f"[18.4] a {_k} with sleeves: drape key and cut key are due again", _now[0] != _before184[_k][0]
+          and _now[1] != _before184[_k][1], _now)
+for _k, _p in _n184.items():
+    check(f"[18.4] a {_k} without sleeves keeps both keys",
+          (gt.tsig(_p, **_kw184), gtc.cut_sig(_p, base_sha="b" * 64, lower=["x"])) == _before184["n_" + _k])
 
 print("\n" + ("all checks passed" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
 sys.exit(1 if FAILS else 0)

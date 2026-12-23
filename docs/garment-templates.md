@@ -50,6 +50,13 @@ It goes the same way, as an open run from the outer corner of the front strap's 
 (`strap_edge`); the feet and the straps stay where they were built. A strapped TOP is a corset's shell and is not touched. Where the collider closes a
 hollow under the arm, the edge lies on the collider and can still stand up to 4 cm off the skin.
 
+**A tight sleeve keeps its girth (`SLEEVE_CLEAR_VERSION` 1, 2026-12-23).** A sleeve ring planned tighter than the arm is
+built the drape's own collision room off it (`clear` = drape thickness + 4 mm, as the torso), no longer a fixed 12 mm
+(`SLEEVE_CLEAR_M`, which still sets how a wider ring hangs from the arm's top). Blender's cloth takes its rest lengths from the
+built mesh — a rest shape key (`ClothSettings.rest_shape_key`) has no effect in Blender 5.3 — so 12 mm all round made every
+tight sleeve 2 pi x 1.2 cm = 7.5 cm wider than its pattern (Kira's blouse at sleeve fit 0: 31 cm at an upper arm of 23.3 cm);
+now 27.7 cm, the closest the collision allows. Part of the drape and the cut key of a piece with sleeves (`has_sleeves`).
+
 **Cloth between a lowered arm and the torso (`PINCH_VERSION` 1, 2026-12-22).** With the arms down there can be no room for the
 cloth between arm and torso: the arm of one body lies up to 26 mm inside the ribs, and under a jacket the blouse fills the
 gap on every body. The corrective drape pushed that cloth out of one side into the other and it stayed crumpled, while the
@@ -1338,7 +1345,8 @@ tab lists it. A remade piece under it does not take it off either. Any other cha
 
 - `TEMPLATE_VERSIONS` / `FITTED_VERSIONS` per built kind (`template_version`, `fitted_version`); the feature versions
   (`PANEL_VERSION`, `LEG_VERSION`, `STRIDE_VERSION`, `STRAP_VERSION`, `CORSET_VERSION`, `CORSET_STRAPS_VERSION`,
-  `NECK_VERSION`, `BRA_EDGE_VERSION`, `CUP_TIP_VERSION`, `SLEEVELESS_VERSION`, `PINCH_VERSION`) only in the keys of the pieces
+  `NECK_VERSION`, `BRA_EDGE_VERSION`, `CUP_TIP_VERSION`, `SLEEVELESS_VERSION`, `PINCH_VERSION`,
+  `SLEEVE_CLEAR_VERSION`) only in the keys of the pieces
   their predicate names.
 - Kind-specific schema fields (`CAPE_FIELDS` = `("cape_sweep",)`, like `TROUSER_FIELDS` and `OFF_SHOULDER_FIELDS`) are
   popped in `keyed_params` for every piece outside their kind, so adding a new kind's field to `PARAM_SPEC` leaves every

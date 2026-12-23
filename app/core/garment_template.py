@@ -151,6 +151,12 @@ CORSET_VERSION = 9
 #: 98 cm wide). Part of the drape AND the cut key of a skirt and a dress (``leg_piece``); a piece whose rows gain less
 #: than 2 cm keeps its mesh and its islands byte for byte (its atlas stays valid: ``csig`` reads the islands).
 LEG_VERSION = 1
+#: 2026-12-23 (Kira's blouse, sleeve_fit 0): a sleeve ring tighter than the arm is built the drape's own collision room
+#: off it (``clear``, as the torso), no longer ``SLEEVE_CLEAR_M`` = 12 mm — Blender's cloth takes its rest lengths from
+#: the built mesh, so every tight sleeve was 2 pi x 1.2 cm = 7.5 cm wider than its pattern and hung under the arm. Part of
+#: the drape AND the cut key of a piece with sleeves (``has_sleeves``: the rings move, so do the sleeve islands); 0 = the
+#: keys before it.
+SLEEVE_CLEAR_VERSION = 1
 #: Stage "geometry" (2026-11-22): a strapped dress or top that is not a corset (``strap_piece``) has its straps drawn
 #: straight, its top edge onto the band and its armhole scooped (``garment_template_build`` ``straight_straps``; Lirien's dress had saw-tooth
 #: straps and a stepped top edge). Part of the drape and the cut key of such a piece only.
@@ -2695,6 +2701,9 @@ def tsig(params: Dict[str, Any], *, base_sha: str, texture_sha: str, lower: List
     if sleeveless_piece(params):
         # 2026-12-22: the lowered armhole of a piece without sleeves (``SLEEVELESS_VERSION``)
         payload["sleeveless"] = SLEEVELESS_VERSION
+    if has_sleeves(params) and SLEEVE_CLEAR_VERSION:
+        # 2026-12-23: tight sleeve rings built the drape's collision room off the arm (``SLEEVE_CLEAR_VERSION``)
+        payload["sleeve_clear"] = SLEEVE_CLEAR_VERSION
     if has_bodice(params) and PINCH_VERSION:
         # 2026-12-22: the cloth between a lowered arm and the torso (``PINCH_VERSION``; 0 = the keys before it)
         payload["pinch"] = PINCH_VERSION
