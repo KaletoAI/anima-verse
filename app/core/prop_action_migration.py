@@ -6,7 +6,7 @@ Access is derived independently for every selected slot at runtime.
 import copy
 import json
 import sqlite3
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, uuid5
 
 
 def _catalog_snapshot() -> dict:
@@ -82,7 +82,7 @@ def normalize_import(document: dict, *, catalogs: dict | None = None) -> dict:
     """
     from app.core.prop_field_migration import move_fields_to_variants, _rename_sidecar_place_groups
     from app.core.prop_actions import validate_document, derive_bindings
-    from app.core.props import PropDocumentInvalid, _VARIANT_STEM_RE
+    from app.core.props import PropDocumentInvalid, _VARIANT_STEM_RE, variant_uid
     from app.core.pose_catalog import activity_catalog, get_groups
     from app.core.world_ops import _place_ref
     if not isinstance(document, dict):
@@ -128,9 +128,10 @@ def normalize_import(document: dict, *, catalogs: dict | None = None) -> dict:
     _rename_sidecar_place_groups(result)
     # Preserve supplied identities until validation.
     # Missing identities are legacy; malformed/duplicate supplied identities fail.
+    taken = {variant['uid'] for variant in variants if isinstance(variant.get('uid'), str)}
     for variant in variants:
         if 'uid' not in variant:
-            variant['uid'] = str(uuid4())
+            variant['uid'] = variant_uid(str(result.get('id') or ''), variant['stem'], None, taken)
     if 'actions' not in result:
         result['actions'] = []
         catalog = activity_catalog(catalog=None if catalogs is None else catalogs['poses'])

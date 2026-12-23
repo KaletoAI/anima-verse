@@ -200,7 +200,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from functools import wraps
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 
 _author_lock = threading.RLock()
@@ -807,7 +807,7 @@ def read_sidecar(prop_id: str, *, read_only: bool = False) -> Dict[str, Any]:
         try:
             meta = json.loads(sp.read_text(encoding="utf-8"))
             if isinstance(meta, dict):
-                entries = _variant_list(meta)
+                entries = _variant_list(meta, prop_id)
                 if meta.get(VARIANTS_KEY) != entries:
                     meta[VARIANTS_KEY] = entries
                     if not read_only:
@@ -823,7 +823,7 @@ def _write_sidecar(prop_id: str, meta: Dict[str, Any]) -> None:
     d = _prop_dir(prop_id, create=True)
     if not d:
         raise ValueError("bad prop id")
-    meta[VARIANTS_KEY] = _variant_list(meta)
+    meta[VARIANTS_KEY] = _variant_list(meta, prop_id)
     (d / SIDECAR_NAME).write_text(
         json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     # A prop's markers are part of the seat inventory of every room it
@@ -850,9 +850,35 @@ def variant_max() -> int:
     return max(1, min(v, VARIANT_MAX_CAP))
 
 
-def _variant_list(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
+#: Namespace of the uids :func:`variant_uid` derives. Never change it.
+_DERIVED_UID = UUID("5d0f3f0c-6f0b-4c55-9a5e-3f1d1a0c7e21")
+
+
+def variant_uid(prop_id: str, stem: str, stored: Any, taken: Set[str]) -> str:
+    """The uid of a variant record: the stored one, and for a record without a
+    usable one (or with one that is ``taken``) a uid that follows from the
+    prop's id and the stem, so that every reader and every copy of this world
+    names the variant the same. Notes it in ``taken``. Without a prop id the
+    uid is random. A variant that is CREATED gets a random one from its
+    creator (:func:`_new_variant_entry`): its stem may have been another
+    variant's."""
+    try:
+        uid = str(UUID(stored))
+    except (ValueError, TypeError, AttributeError):
+        uid = ""
+    if not uid or uid in taken:
+        uid = str(uuid5(_DERIVED_UID, f"{prop_id}/{stem}")) if prop_id else ""
+        if not uid or uid in taken:
+            uid = str(uuid4())
+    taken.add(uid)
+    return uid
+
+
+def _variant_list(meta: Dict[str, Any], prop_id: str = "") -> List[Dict[str, Any]]:
     """The prop's ordered variant records, sanitized:
-    ``[{"stem": str, "active": bool}, …]``.
+    ``[{"stem": str, "active": bool}, …]``. ``prop_id`` belongs to a record
+    as it lies in the file (:func:`variant_uid`); one that went through
+    :func:`read_sidecar` has its uids.
 
     A record without the key — every prop that predates the feature — has
     exactly ONE variant on the historic ``model`` stem. Entries with an
@@ -882,7 +908,7 @@ def _variant_list(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
     raw = meta.get(VARIANTS_KEY) if isinstance(meta, dict) else None
     out: List[Dict[str, Any]] = []
     seen: set = set()
-    seen_uids = set()
+    seen_uids: Set[str] = set()
     if isinstance(raw, list):
         for entry in raw[:VARIANT_MAX_CAP]:
             if not isinstance(entry, dict):
@@ -893,14 +919,7 @@ def _variant_list(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
             seen.add(stem)
             rec: Dict[str, Any] = {"stem": stem,
                                    "active": bool(entry.get("active", True))}
-            try:
-                uid = str(UUID(entry.get("uid", "")))
-                if uid in seen_uids:
-                    raise ValueError("duplicate UID")
-            except (ValueError, TypeError, AttributeError):
-                uid = str(uuid4())
-            seen_uids.add(uid)
-            rec["uid"] = uid
+            rec["uid"] = variant_uid(prop_id, stem, entry.get("uid"), seen_uids)
             img = entry.get("image")
             if isinstance(img, dict):
                 rec["image"] = {k: str(img.get(k) or "") for k in IMAGE_META_KEYS}
@@ -971,7 +990,11 @@ def _variant_list(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
                 if faces:
                     rec[key] = faces
             out.append(rec)
-    return out or [_new_variant_entry(MODEL_STEM)]
+    if not out:
+        out = [_new_variant_entry(MODEL_STEM)]
+        if prop_id:
+            out[0]["uid"] = variant_uid(prop_id, MODEL_STEM, None, set())
+    return out
 
 
 def _new_variant_entry(stem: str) -> Dict[str, Any]:
@@ -3421,7 +3444,7 @@ def create_prop(*, name: str, category: str = "", width_m: Any = None,
     base = max(dims.values()) if dims else DEFAULT_DIM_M
     for key in DIM_KEYS:
         dims.setdefault(key, base)
-    variant: Dict[str, Any] = {"stem": MODEL_STEM, "active": True,
+    variant: Dict[str, Any] = {"stem": MODEL_STEM, "uid": str(uuid4()), "active": True,
                                **dims, DIMS_ESTIMATED_KEY: True}
     subject = _coerce_description(description)
     if subject:
