@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from app.core import build_export, play_origin, world_dev_runs
 from app.core.auth_dependency import require_admin
+from app.core.build_state import EXPORT_DIR
 from app.core.db import get_connection
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
@@ -41,7 +42,7 @@ def _current() -> Dict[str, Any]:
     """The current export in short; its manifest is read once per export."""
     global _read
     root = get_storage_dir()
-    pointer = root / build_export.EXPORT_DIR / "current.json"      # replaced last: only with it an export exists
+    pointer = root / EXPORT_DIR / "current.json"      # replaced last: only with it an export exists
     try:
         key = (pointer, pointer.stat().st_mtime_ns)
     except FileNotFoundError:
