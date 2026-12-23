@@ -34,6 +34,33 @@ all the same, because the version is held per kind. A sleeved piece's islands ch
 stored answers fit the new template (`near_answers`) decides between a new posting on the CPU and new image jobs.
 Check: `scripts/smoke_armhole_relax.py`.
 
+**The armhole without sleeves (`SLEEVELESS_VERSION` 1, 2026-12-22).** The bottom row of an armhole lies just under the T-posed
+arm, where the skin already runs out along the arm: with a sleeve that cloth is the armpit, without one it was a free edge
+up to 8 cm outward of the arm joint and stood off as a wing; its loop also kept the square corners of the construction.
+`garment_template_build.lower_sleeveless` lowers the edge of a covered top, dress or jacket without sleeves
+(`sleeveless_piece`) down the side of the chest until it stands at most `SLEEVELESS_OUT_M` (1 cm) outward of the joint (at
+most `SLEEVELESS_DROP_MAX_M`, 10 cm; on a short piece at most half the cloth under the arm, and only as far as its rows still
+fit under the edge 1 cm apart, so there a part of the wing stays), spreads the rows under it and evens the armhole out. A
+side that lost more than a fifth of its construction ids is left as built (`armhole_drop_m` = null in the drape's numbers).
+It runs on the built mesh AFTER the pattern UVs, so islands, `cut_sig` and a texture from the cut keep their bytes and no image job is due; the price is
+that the pattern is drawn together under the arm by what the edge was lowered. Only the drape key carries the version.
+A dress with straps ends under the arm in the band's top edge instead of an armhole. That edge is scooped by `ARMHOLE_DROP_M`
+(3 cm) only, wherever the arm is, and its cut follows the grid in steps, whose corners folded over in the drape: a frayed wing.
+It goes the same way, as an open run from the outer corner of the front strap's foot to that of the back strap's
+(`strap_edge`); the feet and the straps stay where they were built. A strapped TOP is a corset's shell and is not touched. Where the collider closes a
+hollow under the arm, the edge lies on the collider and can still stand up to 4 cm off the skin.
+
+**Cloth between a lowered arm and the torso (`PINCH_VERSION` 1, 2026-12-22).** With the arms down there can be no room for the
+cloth between arm and torso: the arm of one body lies up to 26 mm inside the ribs, and under a jacket the blouse fills the
+gap on every body. The corrective drape pushed that cloth out of one side into the other and it stayed crumpled, while the
+plain skinned cloth was smooth there. Every arm pose of a bodice piece now finds the cloth BETWEEN the two (`pinched`, against
+the skinned rest collider: the opposite part faces it, its own part is behind it, and the two stand less than the drape's
+thickness + `PINCH_ROOM_M`, 15 mm, apart, or it has less than that to each), holds it in its skinned place during the
+corrective drape (`drape(hold=)`) and fades the corrective in over `PINCH_FADE_M` (6 cm) of cloth beside it (`pinch_fade`).
+Cloth that hangs free of its own part (a coat's skirt) is not held by a hand that reaches into it. The rest drape, islands
+and `cut_sig` do not change; the version is in the drape key of every bodice piece (`has_bodice`). Check for both:
+`scripts/smoke_arm_hollow.py`.
+
 **Cleaned views (2026-12-15).** Before the projection bake, `prepare_view` cleans the drape's two views (`clean_view`).
 Holes inside the silhouette up to `HOLE_MAX_SHARE` of the piece (a clasp the matte cut out) are filled from the same
 shape shifted by its own size. Rim pixels within `HALO_SHARE` of the edge that are brighter than the fabric further
@@ -1272,7 +1299,7 @@ version in them is scoped to what it changes:
 
 - `TEMPLATE_VERSIONS` / `FITTED_VERSIONS` per built kind (`template_version`, `fitted_version`); the feature versions
   (`PANEL_VERSION`, `LEG_VERSION`, `STRAP_VERSION`, `CORSET_VERSION`, `CORSET_STRAPS_VERSION`, `NECK_VERSION`,
-  `BRA_EDGE_VERSION`, `CUP_TIP_VERSION`) only in the keys of the pieces their predicate names.
+  `BRA_EDGE_VERSION`, `CUP_TIP_VERSION`, `SLEEVELESS_VERSION`, `PINCH_VERSION`) only in the keys of the pieces their predicate names.
 - Kind-specific schema fields (`CAPE_FIELDS` = `("cape_sweep",)`, like `TROUSER_FIELDS` and `OFF_SHOULDER_FIELDS`) are
   popped in `keyed_params` for every piece outside their kind, so adding a new kind's field to `PARAM_SPEC` leaves every
   existing `tsig` and `cut_sig` byte-for-byte unchanged.

@@ -37,6 +37,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).parent))
 from _common import main  # noqa: E402
@@ -1713,6 +1714,13 @@ ARM_LAYER_GAP_M = 0.08
 RELAX_PASSES = 8
 #: Edges either side of the armhole loop that are evened out together with it.
 ARMHOLE_RELAX_RINGS = 3
+#: A piece without sleeves: under the arm its armhole's edge stands at most this far outward of the arm joint
+#: (``sleeveless_drop``).
+SLEEVELESS_OUT_M = 0.01
+#: ... for which the edge is lowered by at most this much along the cloth.
+SLEEVELESS_DROP_MAX_M = 0.10
+#: ... and evened out over this many 1-2-1 passes (never less than a column needs).
+SLEEVELESS_DROP_PASSES = 6
 #: A179: a yoke line leaves the ring at most this far (radians) off the direction of its shoulder-line point.
 YOKE_SKEW_RAD = 0.6
 #: A179: from a rim that stands above the surface the yoke comes down outward at this slope until it lies on it.
@@ -2019,6 +2027,165 @@ def even_armhole(verts, faces, loop, held, lay, passes=RELAX_PASSES):
         for i, p in new.items():
             verts[i] = tuple(float(x) for x in lay(p))
     return mov
+
+
+def sleeveless_drop(out, arc, limit, most=SLEEVELESS_DROP_MAX_M, passes=SLEEVELESS_DROP_PASSES):
+    """How far (metres along the cloth) the armhole's bottom edge of a piece without sleeves is lowered, per column of its
+    window: to where the column first stands at most ``limit`` outward, at most ``most`` — the first and the last column
+    (the armhole's sides) not at all — evened out into one curve that never falls short of what a column needs. A short
+    piece gives less: at most half its column, and never so much that its rows no longer fit under the edge
+    NECK_MIN_STEP_M apart. ``out[c][i]`` / ``arc[c][i]`` = the outward coordinate and the arc length from the edge of the
+    i-th row under it."""
+    need = np.zeros(len(out))
+    room = np.array([max(0.0, min(most, s[-1] / 2, s[-1] - NECK_MIN_STEP_M * (len(s) - 1))) for s in arc])
+    for c in range(1, len(out) - 1):
+        o, s = np.asarray(out[c], float), np.asarray(arc[c], float)
+        j = next((i for i, v in enumerate(o) if v <= limit), None)
+        if j is None:
+            need[c] = room[c]
+        elif j:
+            need[c] = min(room[c], s[j - 1] + (s[j] - s[j - 1]) * (o[j - 1] - limit) / max(1e-9, o[j - 1] - o[j]))
+    d = need.copy()
+    for _ in range(passes):
+        d[1:-1] = np.maximum((d[:-2] + 2 * d[1:-1] + d[2:]) / 4, need[1:-1])
+    return np.minimum(d, room)
+
+
+def strap_edge(faces, on_strap, start):
+    """The free top edge of a strapped piece under one arm: the open border from ``start`` (an id on it under the arm)
+    both ways up to the first id ``on_strap`` — the outer corners of the front and the back strap's foot, both
+    included. None when the border forks or never meets a strap."""
+    sides = {}
+    for f in faces:
+        for i, j in zip(f, f[1:] + f[:1]):
+            e = (min(int(i), int(j)), max(int(i), int(j)))
+            sides[e] = sides.get(e, 0) + 1
+    nb = {}
+    for (i, j), n in sides.items():
+        if n == 1:
+            nb.setdefault(i, []).append(j)
+            nb.setdefault(j, []).append(i)
+    if start in on_strap or len(nb.get(start, ())) != 2:
+        return None
+    ways = []
+    for first in nb[start]:
+        way = [start, first]
+        while way[-1] not in on_strap:
+            on = [j for j in nb[way[-1]] if j != way[-2]]
+            if len(on) != 1 or on[0] == start:
+                return None
+            way.append(on[0])
+        ways.append(way[1:])
+    return ways[0][::-1] + [start] + ways[1]
+
+
+def sleeveless_armhole(verts, faces, loop, columns, limit, sign, held, lay, passes=RELAX_PASSES, closed=True):
+    """The armhole of a piece WITHOUT sleeves. Its bottom row lies just under the T-posed arm, where the skin already runs
+    out along the arm: with a sleeve that cloth is the armpit, without one it stood off as a wing up to 8 cm past the
+    arm joint, and the loop kept the square corners the construction gives it (a sleeve's loop is evened out by
+    ``even_armhole``). Here the edge is lowered down the side of the chest (``sleeveless_drop``; ``columns`` = the
+    construction ids of every window column from the edge down) and evened out along itself (each vertex half-way to the
+    mean of its two neighbours, laid outside the collider, ``passes`` times); then the rows under it are spread over
+    their column (the last row stays) and both, with the cloth beside them, are evened out (``even_armhole``).
+    ``loop`` = the armhole loop in order. A strapped piece has no loop: with ``closed`` False ``loop`` is its free edge
+    from one strap's foot to the other's (``strap_edge``), whose two ends stay; the corners of its steps (ids that head no
+    column) are first put between their neighbours on it. In place on ``verts``; returns the largest drop (metres)."""
+    P = [np.array([verts[i] for i in ids], float) for ids in columns]
+    arc = [np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))] for p in P]
+    feet = {} if closed else {i: verts[i] for i in (loop[0], loop[-1])}
+    drop = sleeveless_drop([p[:, 0] * sign for p in P], arc, limit)
+    for ids, p, s, d in zip(columns, P, arc, drop):
+        verts[ids[0]] = tuple(float(x) for x in lay([np.interp(d, s, p[:, k]) for k in range(3)]))
+    for i, p in feet.items():       # a foot merged with its neighbour on the edge heads that column too
+        verts[i] = p
+    if not closed:
+        heads = {ids[0] for ids in columns} | {loop[0], loop[-1]}
+        at = [k for k, i in enumerate(loop) if i in heads]
+        L = np.array([verts[loop[k]] for k in at])
+        for k, i in enumerate(loop):
+            if i not in heads:
+                verts[i] = tuple(float(x) for x in lay([np.interp(k, at, L[:, j]) for j in range(3)]))
+    for _ in range(passes):
+        L = np.array([verts[i] for i in loop])
+        new = 0.5 * L + 0.25 * (np.roll(L, 1, axis=0) + np.roll(L, -1, axis=0))
+        for i, q in list(zip(loop, new))[0 if closed else 1:None if closed else -1]:
+            verts[i] = tuple(float(x) for x in lay(q))
+    # the rows under the edge, from where it stands now down to where every column's stand NECK_MIN_STEP_M apart (at the
+    # latest the last one)
+    at_edge, m = [], 1
+    for ids, p, s in zip(columns, P, arc):
+        dense = np.linspace(0.0, s[-1], 4 * len(s) + 1)
+        on = np.c_[[np.interp(dense, s, p[:, k]) for k in range(3)]].T
+        at_edge.append(dense[int(np.argmin(np.linalg.norm(on - np.array(verts[ids[0]]), axis=1)))])
+        m = max(m, next((k for k in range(1, len(ids)) if s[k] - at_edge[-1] >= NECK_MIN_STEP_M * k), len(ids) - 1))
+    m = min(m, min(len(ids) for ids in columns) - 1)
+    for ids, p, s, d in zip(columns, P, arc, at_edge):
+        for i, at in zip(ids[1:m], d + (s[m] - d) * np.arange(1, m) / m):
+            verts[i] = tuple(float(x) for x in lay([np.interp(at, s, p[:, k]) for k in range(3)]))
+    even_armhole(verts, faces, set(loop) | {i for ids in columns for i in ids[1:m]}, held, lay, passes)
+    return float(drop.max())
+
+
+#: ``lower_sleeveless`` leaves a side alone when more than this share of its construction ids is gone from the mesh.
+SLEEVELESS_LOST_MAX = 0.2
+
+
+def cloth_keys(cids, co, built):
+    """One key per mesh vertex, for its construction id: the id itself for the vertex nearest to where the id was built
+    (and for those on the same point: the two sides of a slit), ``-1 - index`` for every other vertex carrying it — a face
+    split while a short edge collapsed leaves a second vertex with the same id elsewhere."""
+    first = {}
+    for v, i in enumerate(cids):
+        d = float(np.linalg.norm(co[v] - built[i])) if 0 <= i < len(built) else math.inf
+        if d < first.get(i, (math.inf,))[0]:
+            first[i] = (d, v)
+    return [int(i) if i in first and np.linalg.norm(co[v] - co[first[i][1]]) < 1e-6 else -1 - v
+            for v, i in enumerate(cids)]
+
+
+def sleeveless_runs(side, have, built):
+    """A side of the plan on the mesh that was built: ``(loop, columns)`` with every id the mesh lost (a collapsed short
+    edge) replaced by the nearest one it ``have``, each id once — or None when the side cannot be worked on: more than
+    SLEEVELESS_LOST_MAX of its ids are gone, or a column has fewer than three rows left."""
+    ids = {i for c in side["columns"] for i in c} | set(side["loop"])
+    if sum(i not in have for i in ids) > SLEEVELESS_LOST_MAX * len(ids):
+        return None
+    kept = np.array(sorted(have))
+
+    def run_of(run):
+        return list(dict.fromkeys(i if i in have else int(kept[np.argmin(np.linalg.norm(built[kept] - built[i], axis=1))])
+                                  for i in run))
+    loop, columns = run_of(side["loop"]), [run_of(c) for c in side["columns"]]
+    return (loop, columns) if min(len(c) for c in columns) >= 3 else None
+
+
+def lower_sleeveless(obj, cids, plan, ctree, clear):
+    """``sleeveless_armhole`` on the built mesh, AFTER its pattern UVs: only vertices move, so the islands — and with
+    them the cut and a texture from it — keep their bytes; the pattern is drawn a little together under the arm instead.
+    ``cids`` = every vertex's construction id, ``plan`` = ``build_bodice``'s ``info["sleeveless"]``. Returns
+    ``{side: drop in metres}``, None for a side left as it was built (``sleeveless_runs``)."""
+    mw = obj.matrix_world
+    co = np.array([mw @ v.co for v in obj.data.vertices], float)
+    keys = cloth_keys(cids, co, plan["built"])
+    verts = {k: tuple(float(x) for x in p) for k, p in zip(keys, co)}
+    have = {k for k in verts if k >= 0}
+
+    def lay(p):
+        v = Vector(p)
+        loc, out = gd.signed_out(ctree, v, 0.12)
+        return loc + out * clear if loc is not None and (v - loc).dot(out) < clear else v
+    faces = [tuple(keys[i] for i in p.vertices) for p in obj.data.polygons]
+    drops = {}
+    for s in plan["sides"]:
+        runs = sleeveless_runs(s, have, plan["built"])
+        drops[s["side"]] = None if runs is None else round(
+            sleeveless_armhole(verts, faces, *runs, s["limit"], s["sign"], plan["held"], lay,
+                               closed=s.get("closed", True)), 4)
+    mwi = mw.inverted()
+    for v, key in zip(obj.data.vertices, keys):
+        v.co = mwi @ Vector(verts[key])
+    obj.data.update()
+    return drops
 
 
 def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=None, waist_y=None, row_c=None,
@@ -2643,6 +2810,24 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
                         loc, out = gd.signed_out(ctree, v, 0.12)
                         if loc is not None and (v - loc).dot(out) < clear:
                             verts[i] = tuple(loc + out * clear)
+    sleeveless = None
+    if armhole and not sleeves and not bod.get("off_shoulder"):
+        # what ``lower_sleeveless`` needs after the pattern UVs, as construction ids. The last row a column may re-space:
+        # the hem's row, on a dress its waist seam (a construction row)
+        last_r = waist_row if waist_row is not None else rows - 1
+        sleeveless = {"held": sorted({int(i) for i in cid[K:].ravel()}), "built": None, "sides": []}
+        for side, sc_ in side_c.items():
+            c0, c1 = sc_ - wcols, sc_ + wcols
+            if last_r - r_band < 3 or c0 not in armhole:
+                continue
+            sign = 1.0 if side == "l" else -1.0
+            loop = [int(tid[0, c]) for c in range(c0, c1 + 1)] + [int(tid[r, c1]) for r in range(1, r_band + 1)]
+            loop += [int(tid[r_band, c]) for c in range(c1 - 1, c0 - 1, -1)]
+            loop += [int(tid[r, c0]) for r in range(r_band - 1, 0, -1)]
+            sleeveless["sides"].append({
+                "side": side, "loop": loop, "sign": sign,
+                "limit": sign * (planes[0] if side == "l" else planes[1]) + SLEEVELESS_OUT_M,
+                "columns": [[int(tid[r, c]) for r in range(r_band, last_r + 1)] for c in range(c0, c1 + 1)]})
     if sleeve_rows and ctree is not None:
         held = {int(i) for i in cid[K:].ravel()}
         if bod.get("off_shoulder"):
@@ -2758,6 +2943,33 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
                 if max(pa[2], pb[2]) > band_y - ARMHOLE_DROP_M - BAND_SNAP_M and float(np.linalg.norm(pa - pb)) < STRAP_MERGE_M:
                     mid = tuple(float(c) for c in (pa + pb) / 2)
                     verts[a_] = verts[b_] = mid
+            if ctree is not None:
+                # what ``lower_sleeveless`` needs after the pattern UVs: the free edge under each arm, from strap to strap
+                # (several ids stand on one point here: a foot is held under every id it has)
+                feet = {verts[i] for i in on_strap}
+                sleeveless = {"held": sorted(int(i) for i in on_strap | on_band if verts[i] in feet), "built": None,
+                              "sides": []}
+                last_r = waist_row if waist_row is not None else rows - 1
+                at = {int(tid[r, c]): (r, c) for r in range(rows) for c in range(nc)}
+                for side, sc_ in side_c.items():
+                    start = next((int(i) for i in tid[:, sc_] if int(i) in border and int(i) in on_band), None)
+                    edge_ids = strap_edge(faces, on_strap, start) if start is not None else None
+                    if edge_ids is None or any(i not in at for i in edge_ids):
+                        continue
+                    if at[edge_ids[0]][1] > at[edge_ids[-1]][1]:
+                        edge_ids = edge_ids[::-1]
+                    heads = {}
+                    for i in edge_ids:
+                        r, c = at[i]
+                        heads[c] = min(r, heads.get(c, r))
+                    if last_r - max(heads.values()) < 3:
+                        continue
+                    sign = 1.0 if side == "l" else -1.0
+                    sleeveless["sides"].append({
+                        "side": side, "loop": edge_ids, "sign": sign, "closed": False,
+                        "limit": sign * (planes[0] if side == "l" else planes[1]) + SLEEVELESS_OUT_M,
+                        "columns": [[int(tid[r, c]) for r in range(r0, last_r + 1)
+                                     if r == r0 or int(tid[r, c]) not in edge_ids] for c, r0 in sorted(heads.items())]})
     used = {i for f in faces for i in f}
     cap_ids = sorted(cap_set & used)
     loops = {int(i) for rows_ids in sleeve_rows.values() for i in rows_ids[0]}
@@ -2789,7 +3001,10 @@ def build_bodice(spec, btree, ftree, centre, arm, ctree=None, clear=0.008, kind=
             "cut_s": [round(x, 3) for x in cut_s], "sleeve_rings": {k: len(v) - 1 for k, v in sleeve_rows.items()}, "cap_rings": K,
             "collar_rings": nring - K, "columns": nc, "window_cols": wcols, "r_band": r_band, "arm_under_z": None if arm_under is None else round(arm_under, 4), "section_rows": sections, "neck_ring": ring_info,
             "face_part": face_part, "seam_edges": seam_edges, "band_strip": band_strip, "uv_caps": uv_caps,
-            "collar_rows": collar_rows, "marks": marks, "waist_row": waist_row}
+            "collar_rows": collar_rows, "marks": marks, "waist_row": waist_row,
+            "sleeveless": sleeveless}
+    if sleeveless:
+        sleeveless["built"] = np.array(verts, float)
     return verts, faces, info
 
 
@@ -3053,6 +3268,14 @@ SHAPE_MAX_MOVE_P90_MM = 100.0
 #: shins or the head); a corrective drape collides at SHAPE_COLLISION_QUALITY.
 CROP_M = 0.12
 SHAPE_COLLISION_QUALITY = 4
+#: 2026-12-22: arms down, a jacket over a blouse. Between an arm and the torso there is no room for the cloth (Jost's arm
+#: lies up to 26 mm INSIDE his ribs; on the others the lower layer fills the gap), so the solver pushed it out of one
+#: side into the other and it stayed crumpled. Cloth with less than the drape's thickness + PINCH_ROOM_M
+#: between the two (``pinched``; each looked for within PINCH_REACH_M) keeps its skinned place in an arm pose, and the
+#: corrective fades in over PINCH_FADE_M of cloth beside it.
+PINCH_ROOM_M = 0.015
+PINCH_REACH_M = 0.06
+PINCH_FADE_M = 0.06
 
 
 def to_gltf(v):
@@ -3323,9 +3546,76 @@ def supports(arm, body, pose):
     return out
 
 
+def arm_side(names, W):
+    """Which arm a skinned vertex goes with: 1 left, -1 right, 0 neither (more than half its weight on that arm's bones
+    from the shoulder joint down; ``…Shoulder`` is the torso's)."""
+    out = np.zeros(len(W), int)
+    for side, name in ((1, "Left"), (-1, "Right")):
+        own = [j for j, n in enumerate(names) if n.replace(gd.P, "").startswith((name + "Arm", name + "ForeArm", name + "Hand"))]
+        out[W[:, own].sum(axis=1) > 0.5] = side
+    return out
+
+
+def wall_parts(faces, side):
+    """The faces of the skinned collider per part (0 torso, 1 left arm, -1 right arm; ``side`` = ``arm_side`` of its vertices);
+    a face across two parts belongs to none. The same in every pose."""
+    out = {0: [], 1: [], -1: []}
+    for f in faces:
+        s = side[f[0]]
+        if all(side[i] == s for i in f):
+            out[int(s)].append(f)
+    return out
+
+
+def pinched(co, normals, side, wall_co, parts, room, reach=PINCH_REACH_M):
+    """The cloth vertices with no room between an arm and the torso: a torso vertex (``side`` 0) between the torso and an
+    arm of the wall (the skinned collider in the same pose, ``parts`` = its ``wall_parts``), an arm vertex between that arm
+    and the torso. Pinched = the nearest point of the OTHER part faces the vertex (against its normal: beside the crease,
+    on top of the shoulder, both look the same way), its OWN part is there behind it, and there is no room between
+    the two: they stand less than ``room`` apart (the sum of the vertex's signed distances to both, negative where the arm
+    lies inside the torso), or the vertex has less than ``room`` to each of them — the gap holds two layers, the torso's and
+    the sleeve's. Cloth that hangs free of its own part (a coat's skirt, a wide cuff) is not pinched by a hand that
+    touches it: it can give way. Each part is looked for within ``reach``. Boolean mask."""
+    out = np.zeros(len(co), bool)
+    trees = {k: BVHTree.FromPolygons([tuple(map(float, p)) for p in wall_co], f) for k, f in parts.items() if f}
+    for own, other in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        if own not in trees or other not in trees:
+            continue
+        for i in np.where(side == own)[0]:
+            p = Vector(co[i])
+            loc, nrm, _f, _d = trees[other].find_nearest(p, reach)
+            if loc is None or nrm.dot(Vector(normals[i])) >= 0.0:
+                continue
+            back, bnrm, _f, _d = trees[own].find_nearest(p, reach)
+            if back is None:
+                continue
+            ahead, behind = (p - loc).dot(nrm), (p - back).dot(bnrm)
+            if ahead + behind < room or max(ahead, behind) < room:
+                out[i] = True
+    return out
+
+
+def pinch_fade(co, edges, hold, width=PINCH_FADE_M):
+    """How much of the corrective each vertex takes: 0 on ``hold``, 1 from ``width`` metres of cloth away from it (along
+    the ``edges``), smooth in between; 1 everywhere without a held vertex."""
+    e = np.asarray(edges, int)
+    length = np.linalg.norm(co[e[:, 0]] - co[e[:, 1]], axis=1)
+    d = np.where(hold, 0.0, width)
+    for _ in range(len(co)):        # a shortest path has fewer edges than there are vertices
+        old = d.copy()
+        np.fmin.at(d, e[:, 0], old[e[:, 1]] + length)
+        np.fmin.at(d, e[:, 1], old[e[:, 0]] + length)
+        if not (d < old).any():
+            break
+    t = d / width
+    return t * t * (3.0 - 2.0 * t)
+
+
 def pose_shape(arm, body, obj, pose, pin, names, W, rest_world, fab, thickness, lower=(), frames=SHAPE_FRAMES,
-               collider=None):
-    """The corrective of one pose, as world-space deltas at the bind pose (n x 3) + its numbers."""
+               collider=None, wall=None):
+    """The corrective of one pose, as world-space deltas at the bind pose (n x 3) + its numbers. ``wall`` =
+    ``(the skinned rest collider, its wall_parts, arm_side of the cloth)``: the cloth without room between an arm and the
+    torso keeps its skinned place (``pinched``)."""
     gd.set_pose(arm, pose)
     for lo in lower:
         apply_shapes(lo, arm)
@@ -3339,21 +3629,29 @@ def pose_shape(arm, body, obj, pose, pin, names, W, rest_world, fab, thickness, 
     me.from_pydata(skinned.tolist(), [], [tuple(p.vertices) for p in obj.data.polygons])
     tmp = bpy.data.objects.new("pose_" + pose, me)
     bpy.context.scene.collection.objects.link(tmp)
+    hold = np.zeros(len(skinned), bool)
+    if wall is not None:
+        wall_ob, parts, side = wall
+        wco, _wn, _wf = gd.world_coords(wall_ob)
+        _c, normals, _f = gd.world_coords(tmp, evaluated=False)
+        hold = pinched(skinned, normals, side, wco, parts, thickness + PINCH_ROOM_M)
     held = supports(arm, body, pose)
-    cpu, wall, drift = gd.drape(tmp, body, pin, frames, quality=int(fab["quality"]),
+    cpu, wall_s, drift = gd.drape(tmp, body, pin, frames, quality=int(fab["quality"]),
                                 bending=max(float(fab["bending"]), SHAPE_MIN_BENDING),
                                 shrink=float(fab.get("shrink", 0.0)), self_collision=False, thickness=thickness,
                                 extra=lower, crop_m=CROP_M, collision_quality=SHAPE_COLLISION_QUALITY,
-                                prebuilt=collider,
+                                prebuilt=collider, hold=np.where(hold)[0],
                                 mass=float(fab.get("cloth_mass", 0.3)), air_damping=float(fab.get("air_damping", 5.0)),
                                 **gd.spring_kwargs(fab))
     draped = np.array([tmp.matrix_world @ v.co for v in tmp.data.vertices])
+    if hold.any():
+        draped = skinned + (draped - skinned) * pinch_fade(rest_world, gd.edges_of(obj), hold)[:, None]
     for o in [tmp, *held]:
         bpy.data.objects.remove(o)
     back = np.einsum("nij,nj->ni", np.linalg.inv(Mv), np.c_[draped, np.ones(len(draped))])[:, :3]
     delta = back - rest_world
     moved = np.linalg.norm(draped - skinned, axis=1)
-    return delta, {"cpu_s": cpu, "wall_s": wall, "pin_drift_mm": drift, "skin_err_mm": round(skin_err, 3),
+    return delta, {"cpu_s": cpu, "wall_s": wall_s, "pinched": int(hold.sum()), "pin_drift_mm": drift, "skin_err_mm": round(skin_err, 3),
                    "moved_p90_mm": round(float(np.percentile(moved, 90) * 1000), 1),
                    "moved_max_mm": round(float(moved.max() * 1000), 1)}
 
@@ -4476,6 +4774,8 @@ def run(a):
             hem_b = float(min(v.co.z for v in obj.data.vertices))
             slit_edges = split_slit(obj, None, prm.get("slit") or {}, hem_b, centre,
                                     centre_of=centre_at(row_c, spec["row_y"]) if row_c else None)
+        sleeveless = binfo.pop("sleeveless")
+        cids = [d.value for d in obj.data.attributes["uv_cid"].data] if sleeveless else None
         uv_info = pattern_uv_of(obj, arm, centre, pattern, out / "islands.json", kind=bodice_kind)
         uv_info["parts_built"] = parts_built
         uv_info["parts_kept"] = parts_kept
@@ -4489,6 +4789,9 @@ def run(a):
                               "lower_layers": len(lower), "verts": len(obj.data.vertices),
                               "script_wall_s": round(time.time() - t_all, 2),
                               "script_cpu_s": round(time.process_time() - c_all, 2)}), files
+        if sleeveless:
+            binfo["armhole_drop_m"] = lower_sleeveless(obj, cids, sleeveless, ctree,
+                                                       thickness + gd.BUILD_CLEAR_EXTRA_M)
     elif spec.get("cape"):
         cape_pose = str(spec["cape"].get("design_pose") or "arms_down")
         gd.set_pose(arm, cape_pose)
@@ -4669,8 +4972,9 @@ def run(a):
     thickness = float(prm.get("thickness", 0.004))
     gd.progress(stage="drape", frame=0, frames=int(prm.get("frames", 50)))
     # A179: the skinned collider of the arm shapes is this piece's rest collider, kept as a mesh copy (``drape``
-    # crops and removes the object it is given)
-    rest_me = col.data.copy() if col is not None and not lower else None
+    # crops and removes the object it is given). A bodice needs it over a lower layer too: the pose drapes collide with
+    # a fresh remesh there, but ``pinched`` reads the skinned one as the wall (body and lower layers in one)
+    rest_me = col.data.copy() if col is not None else None
     if prm.get("dump_drape_only") and "shell" not in binfo:
         npz_path = out / "drape_input.npz"
         dump_info = gd.prepare_drape_archive(
@@ -4765,7 +5069,7 @@ def run(a):
     rest_world = np.array([obj.matrix_world @ v.co for v in obj.data.vertices])
     groups = [dict(g) for g in (prm.get("shape_groups") or [])]
     deltas, shape_info = {}, {}
-    collider = None
+    collider = pinch_wall = None
     t_shape = time.time()
     xs, zs = rest_world[:, 0], rest_world[:, 2]
     ncx = (bod["joints"].get("neck") or [centre[0]])[0] if bod else centre[0]
@@ -4780,12 +5084,16 @@ def run(a):
                 # the arm poses collide with the skinned rest collider; a leg pose bends the hips far, where the
                 # skinned surface folds into itself (sit poke 0.64 % with it, 0 with a fresh remesh: A144)
                 arm_pose = g["name"] != "legs"
-                if arm_pose and collider is None and not lower:
+                if arm_pose and collider is None and (not lower or bod):
                     collider = gd.skinned_collider(body, arm, rest=rest_me)
+                    if bod:
+                        _wc, _wn, wall_faces = gd.world_coords(collider)
+                        pinch_wall = (collider, wall_parts(wall_faces, arm_side(*weight_matrix(collider))), arm_side(names, W))
                 gd.progress(stage="shapes", pose=pose, index=shape_todo.index(pose) + 1 if pose in shape_todo else None,
                             count=len(shape_todo), frame=0, frames=None)
                 d, info = pose_shape(arm, body, obj, pose, pin, names, W, rest_world, fab, thickness, lower=lower,
-                                     frames=frames, collider=collider if arm_pose else None)
+                                     frames=frames, collider=collider if arm_pose else None,
+                                     wall=pinch_wall if arm_pose else None)
                 deltas.setdefault("_raw", {})[pose] = d
                 shape_info[pose] = info
             d = deltas["_raw"][pose]

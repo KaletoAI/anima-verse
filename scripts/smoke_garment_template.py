@@ -745,10 +745,12 @@ else:
         _gb16.TEMPLATE_VERSION = gt.TEMPLATE_VERSIONS["top"]
         # 2026-12-15: the view cleaning (``VIEW_CLEAN_VERSION``) is held at 0 for this comparison
         _vc16, gt.VIEW_CLEAN_VERSION = gt.VIEW_CLEAN_VERSION, 0
+        # 2026-12-22: so is the cloth between arm and torso (``PINCH_VERSION``)
+        _pv16, gt.PINCH_VERSION = gt.PINCH_VERSION, 0
         _fit16 = gt.validate_params(_raw16)[0]
         check("[16] a top's tsig is the base commit's (at the top's own version)",
               gt.tsig(_fit16, **_kw16) == _gb16.tsig(_gb16.validate_params(_raw16)[0], **_kw16))
-        gt.VIEW_CLEAN_VERSION = _vc16
+        gt.VIEW_CLEAN_VERSION, gt.PINCH_VERSION = _vc16, _pv16
     finally:
         shutil.rmtree(_d16, ignore_errors=True)
 # [17] step 3b: skirts and strapless tops
@@ -786,8 +788,8 @@ _ct17 = gt.validate_params({"kind": "top", "shoulders": "straps", "neckline": "s
 _jk17 = gt.validate_params({"kind": "jacket"})[0]
 _pd17 = {"params": gt.keyed_params(_dr17), "version": gt.template_version(_dr17), "base": "a" * 64, "texture": "t1",
          "lower": ["a", "b"]}
-check("[17.5] strapped crew dress: tsig = payload + panels + legs + straps",
-      gt.tsig(_dr17, **_kw16) == gt._md5({**_pd17, "panels": 1, "legs": 1, "straps": 1, "view_clean": 2}))
+check("[17.5] strapped crew dress: tsig = payload + panels + legs + straps + sleeveless + pinch",
+      gt.tsig(_dr17, **_kw16) == gt._md5({**_pd17, "panels": 1, "legs": 1, "straps": 1, "sleeveless": 1, "pinch": 1, "view_clean": 2}))
 check("[17.5] corset top with straps, jacket: no legs / straps key",
       not gt.strap_piece(_ct17) and not gt.leg_piece(_ct17) and not gt.strap_piece(_jk17) and not gt.leg_piece(_jk17))
 _bd17 = gt.build_args(_dr17, gt.panel_spec(_dr17, MU), item_id="x")

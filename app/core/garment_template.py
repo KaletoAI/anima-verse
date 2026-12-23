@@ -184,6 +184,14 @@ CUP_TIP_VERSION = 1
 #: widest point and falls straight to the hem (``garment_template_fitted.knee_bridge``), after the pattern UVs. Part of
 #: the DRAPE key of such a piece only; its cut and islands keep their bytes, so its cut atlas stays valid.
 KNEE_VERSION = 1
+#: 2026-12-22: the armhole of a piece without sleeves (``sleeveless_piece``; a strapped dress: its top edge under the arm) is lowered down the side of the chest and
+#: evened out (``garment_template_build.lower_sleeveless``), after the pattern UVs — it stood off as a wing under the
+#: arm. Part of the DRAPE key of such a piece only; its cut and islands keep their bytes, so its cut atlas stays valid.
+SLEEVELESS_VERSION = 1
+#: 2026-12-22: in an arm pose the cloth of a bodice (``has_bodice``) that an arm and the torso leave no room keeps its
+#: skinned place (``garment_template_build.pinched``) — the corrective drape crumpled it. Only the pose shapes change:
+#: part of the DRAPE key of these pieces only, their cut and islands keep their bytes.
+PINCH_VERSION = 1
 #: The LLM task (``llm_tasks.TASK_TYPES``; unrouted → ``image_recognition``) and its template.
 TASK = "garment_template_params"
 #: Completion cap for the JSON answer.
@@ -828,6 +836,14 @@ def corset_top(params: Dict[str, Any]) -> bool:
 
 def has_sleeves(params: Dict[str, Any]) -> bool:
     return has_bodice(params) and params["shoulders"] in ("covered", "off_shoulder") and params["sleeves"] != "none"
+
+
+def sleeveless_piece(params: Dict[str, Any]) -> bool:
+    """A top, dress or jacket with covered shoulders and no sleeves, or a dress with straps: the cloth under its arms ends in
+    an open edge (``SLEEVELESS_VERSION``). A strapped TOP is a corset's shell (``corset_top``), no bodice."""
+    return (has_bodice(params)
+            and params.get("shoulders") in (None, "covered", "straps")      # a jacket's key has no shoulders
+            and params.get("sleeves") == "none")
 
 
 def layer_ease(params: Dict[str, Any], over_sleeves: bool) -> float:
@@ -2645,6 +2661,12 @@ def tsig(params: Dict[str, Any], *, base_sha: str, texture_sha: str, lower: List
     if knee_piece(params):
         # round 2026-11-25: the knee bridge of a widened trouser leg (``KNEE_VERSION``)
         payload["knee"] = KNEE_VERSION
+    if sleeveless_piece(params):
+        # 2026-12-22: the lowered armhole of a piece without sleeves (``SLEEVELESS_VERSION``)
+        payload["sleeveless"] = SLEEVELESS_VERSION
+    if has_bodice(params) and PINCH_VERSION:
+        # 2026-12-22: the cloth between a lowered arm and the torso (``PINCH_VERSION``; 0 = the keys before it)
+        payload["pinch"] = PINCH_VERSION
     if off_shoulder(params):
         payload["off_edge"] = OFF_EDGE_VERSION
     if projected and VIEW_CLEAN_VERSION:

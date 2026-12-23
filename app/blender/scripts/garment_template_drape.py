@@ -1394,10 +1394,11 @@ SELF_SKIP_GROUP = "self_skip"
 
 def drape(obj, body, pin_idx, frames, *, quality, bending, shrink, self_collision, thickness, extra=(),
           collider_faces=80000, collision_quality=4, crop_m=None, prebuilt=None, collider=None, mass=0.3,
-          air_damping=5.0, tension=15.0, compression=15.0, shear=5.0, structural_damping=None):
+          air_damping=5.0, tension=15.0, compression=15.0, shear=5.0, structural_damping=None, hold=()):
     """Collider = decimated rest copy of the body (+ the ``extra`` lower garment layers). Returns CPU seconds and
     pin drift (mm). ``crop_m`` (Ruling A144): collider faces farther than this outside the cloth's box are dropped
-    after the remesh (a jacket never reaches the shins; the collision tests scale with the faces)."""
+    after the remesh (a jacket never reaches the shins; the collision tests scale with the faces). ``hold`` = vertices
+    that stay exactly where they are, also inside the collider (pinned, never pushed out)."""
     sc = bpy.context.scene
     dg = bpy.context.evaluated_depsgraph_get()
     # the collider must be wound OUTWARD everywhere: Blender's cloth collision is
@@ -1441,7 +1442,8 @@ def drape(obj, body, pin_idx, frames, *, quality, bending, shrink, self_collisio
     col.collision.cloth_friction = 5.0
     body.hide_render = body.hide_viewport = False
     vg = obj.vertex_groups.get("pin") or obj.vertex_groups.new(name="pin")
-    vg.add([int(i) for i in pin_idx], 1.0, "REPLACE")
+    held = {int(i) for i in hold}
+    vg.add([int(i) for i in pin_idx] + sorted(held), 1.0, "REPLACE")
     cl = obj.modifiers.new("cloth", "CLOTH")
     s = cl.settings
     s.quality = quality
@@ -1474,6 +1476,8 @@ def drape(obj, body, pin_idx, frames, *, quality, bending, shrink, self_collisio
     pushed = 0
     pin_set = set(int(i) for i in pin_idx)
     for v in obj.data.vertices:
+        if v.index in held:
+            continue
         w = obj.matrix_world @ v.co
         loc, out = signed_out(ctree, w, 0.05)
         if loc is None:
