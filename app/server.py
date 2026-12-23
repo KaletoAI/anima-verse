@@ -101,6 +101,9 @@ _migrate_config_file(_paths.get_config_path(), _paths.get_instance_config_path()
 from app.core.db import init_schema as _init_db_schema
 _init_db_schema()
 
+# Loaded now, so that its engine stamp describes the code this process runs.
+import app.core.build_state  # noqa: E402,F401
+
 # A prop light's single `at` became its `points` list (2026-12-16). FIRST of the
 # prop migrations and on the raw files: the store's normalizing read must not
 # see an unmigrated light before this has moved the authored point.

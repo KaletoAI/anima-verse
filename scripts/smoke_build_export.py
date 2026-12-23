@@ -32,8 +32,12 @@ The world (P = made in play), and by hand from the rules what the export holds:
   config     the world part of config.json without "password"; the server's part (providers) and an unknown root are out.
 
 Then: an unchanged world writes nothing (no file of the export folder changes); a new stamp or prompt flag alone is no
-change; one changed sidecar adds exactly 1 blob; 5 exports leave the last 3 (3, 4, 5) and only their blobs; the world
+change; the lamp's quantity and anchors in the hall alone are no change, though the state holds them (2 of 3, 1 anchor), an
+entry more or less is one; one changed sidecar adds exactly 1 blob; 5 exports leave the last 3 (3, 4, 5) and only their blobs; the world
 itself is byte-identical after all that. A world that never exported has no build_export/ after collect_state().
+
+The engine stamp: an edit in an unrelated function of app/models/world.py leaves it, an edit in a boot migration, in its
+helper or in the schema changes it (sources are read through a replaced reader, no file is touched).
 """
 import ast
 import hashlib
@@ -229,6 +233,22 @@ def check_content(root, export, manifest):
     check("the refused character: one name and one refusal", everything["exports/1/manifest.json"].count(MINOR.encode()), 1)
 
 
+#: What the migrations use of their modules without it deciding what they write: general readers and writers with their
+#: paths, locks and caches; flags and timers; the building of media; shipped defaults, which are no stored records.
+NOT_IN_FINGERPRINT = set("""
+    logger LIBRARIES library_root _write_json_atomic reload_clip_caches
+    _LOCK _CONFIG_PATH _resolve_instance_path _persist _compose _note_seasons_on_disk
+    _DEFAULT_MARKETPLACE_CATALOGS _default_mesh_backend_entries _DEFAULT_PROVIDERS _DEFAULT_IMAGE_USE_CASES
+    get_connection get_db_path height_cm _SCALE_FRAME_FLAG _owner_id find_building_model _list_files
+    required_rig save_uploaded_model find_model3d FLAG _views_on_plain_first _view_files remake_view _remove
+    START_DELAY_S WORLD_FLAG SHARED_KEY _write _warn_once derive reload_catalogs legacy_overlay_path WORLD_TABLE
+    _dir _meta_lock SurfaceLibraryCorrupt _write_kind_meta _read_kind_meta _read_blends _files_by_kind
+    get_template clear_template_cache _bump_terrain_generation
+    world_write_lock _load_world_data list_locations upsert_locations delete_location_row purge_location_references
+    get_world_setting set_world_setting _load_gallery_meta _save_gallery_meta get_gallery_dir _remove_location_media
+""".split())
+
+
 def check_engine():
     from app.core import build_state, config_schema
     from app.core.config import SENSITIVE_FIELDS
@@ -237,11 +257,40 @@ def check_engine():
         for node in ast.walk(ast.parse((ROOT / source).read_text(encoding="utf-8"))):
             if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("app.") \
                     and any(re.search(r"migrat|_once$", a.name) for a in node.names):
-                named.add(node.module.replace(".", "/") + ".py")
-    listed = set(build_state.ENGINE_SOURCES)
-    globbed = {p.relative_to(ROOT).as_posix() for p in (ROOT / "app/core").glob("*migrat*.py")}
-    check(f"every module whose migration runs at boot is in the fingerprint ({len(named)})", sorted(named - listed - globbed), [])
-    check("every listed source exists", sorted(s for s in listed if not (ROOT / s).is_file()), [])
+                named |= {(node.module.replace(".", "/") + ".py", a.name) for a in node.names if re.search(r"migrat|_once$", a.name)}
+    source = lambda name: (ROOT / name).read_text(encoding="utf-8")  # noqa: E731
+    parts = {(module, name) for module, names in build_state.ENGINE_PARTS.items() for name in names}
+    whole = set(build_state.ENGINE_FILES) | {p.relative_to(ROOT).as_posix() for p in (ROOT / "app/core").glob("*migrat*.py")}
+    check(f"every migration that runs at boot is in the fingerprint ({len(named)})", sorted(n for n in named - parts if n[0] not in whole), [])
+    stored = {module: build_state.source_parts(source(module)) for module in build_state.ENGINE_PARTS}
+    check("every listed name exists", sorted(p for p in parts if p[1] not in stored[p[0]]), [])
+    used = {(module, node.id) for module, name in parts & {(m, n) for m in stored for n in stored[m]}
+            for node in ast.walk(ast.parse(stored[module][name])) if isinstance(node, ast.Name) and node.id in stored[module]}
+    check("every helper or constant a listed part uses is listed or left out on purpose",
+          sorted(n for n in used - parts if n[1] not in NOT_IN_FINGERPRINT), [])
+    check("nothing is left out that nobody uses", sorted(NOT_IN_FINGERPRINT - {n for _, n in used - parts}), [])
+
+    def changed(module, name):
+        """Whether one more statement in this function changes the fingerprint."""
+        def read(path):
+            text = source(path)
+            if path != module:
+                return text
+            old = stored[module][name]
+            assert text.count(old) == 1, name
+            return text.replace(old, old + "\n    return None")
+        return build_state.engine_fingerprint(read) != build_state.engine_stamp()["fingerprint"]
+
+    module = "app/models/world.py"
+    check("an unrelated function of a big module leaves it", changed(module, "get_room_name"), False)
+    check("a migration, its helper and one in config.py change it",
+          [changed(module, "migrate_ground_rooms_once"), changed(module, "ground_room_action"), changed("app/core/config.py", "_migrate_garment_routing")],
+          [True, True, True])
+    schema = "app/core/world_db_schema.py"
+    check("any change of the schema changes it",
+          build_state.engine_fingerprint(lambda p: source(p) + ("# x" if p == schema else "")) != build_state.engine_stamp()["fingerprint"])
+    imported = [n for n in ast.parse(source("app/server.py")).body if isinstance(n, ast.Import) and n.names[0].name == "app.core.build_state"]
+    check("the server takes the stamp at boot", len(imported), 1)
     from app.core.world_db_schema import SCHEMA_VERSION
     check("engine stamp", (build_state.engine_stamp()["schema_version"], len(build_state.engine_stamp()["fingerprint"])), (SCHEMA_VERSION, 64))
     secret_names = set()
@@ -318,6 +367,28 @@ def run(root, build_export, build_state, db):
                     room["prompt_changed"] = True
                 conn.execute(f"UPDATE {table} SET meta=? WHERE rowid=?", (json.dumps(meta), rowid))
     check("a stamp and a prompt flag are no change", build_export.write_export()["written"], False)
+
+    signature = build_export.read_current(root)["signature"]
+
+    def hall_items(change):
+        """The signature and the hall's items after ``change`` of the entries, in both places that store them."""
+        with db.transaction() as conn:
+            for table, where in (("rooms", "id='hall'"), ("locations", "id='L1'")):
+                meta = json.loads(conn.execute(f"SELECT meta FROM {table} WHERE {where}").fetchone()[0])
+                room = meta if table == "rooms" else next(r for r in meta["rooms"] if r["id"] == "hall")
+                room["items"] = change(room["items"])
+                conn.execute(f"UPDATE {table} SET meta=? WHERE {where}", (json.dumps(meta),))
+        state = build_export.collect_state()
+        room = json.loads(next(r["meta"] for r in state.tables["rooms"] if r["id"] == "hall"))
+        return state.signature == signature, [(e["item_id"], e["quantity"], len(e.get("anchors", []))) for e in room["items"]]
+
+    with db.transaction() as conn:
+        stored = json.loads(conn.execute("SELECT meta FROM rooms WHERE id='hall'").fetchone()[0])["items"]
+    check("a lamp fewer, lying elsewhere: in the state, but no change", hall_items(lambda entries: [
+        {**e, "quantity": 2, "anchors": [{"at": [5.0, 3.0]}]} if e["item_id"] == "lamp" else e for e in entries]), (True, [("lamp", 1, 1)]))
+    check("an entry more is a change", hall_items(lambda _: [*stored, {"item_id": "key", "quantity": 1}]), (False, [("lamp", 2, 2), ("key", 1, 0)]))
+    check("an entry gone is a change", hall_items(lambda _: [e for e in stored if e["item_id"] != "lamp"]), (False, []))
+    check("as before", hall_items(lambda _: list(stored)), (True, [("lamp", 2, 2)]))
 
     print("c) Changes")
     known = blobs(export)

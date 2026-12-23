@@ -14,6 +14,7 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 1 and § 2. 
 The records come from one read transaction, and the files must look the same before the records are read and after the
 last file is hashed; otherwise the round starts over. Nothing here writes, takes a write lock or blocks a writer.
 """
+import ast
 import hashlib
 import json
 import os
@@ -21,7 +22,6 @@ import sqlite3
 import stat
 import time
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Set, Tuple
 
@@ -29,6 +29,7 @@ from app.core import play_origin
 from app.core import world_partition as partition
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
+from app.core.world_db_schema import SCHEMA_VERSION
 
 logger = get_logger("build_state")
 
@@ -50,16 +51,65 @@ _PLACE_FOLDERS = ("locations", "world_gallery")
 _FRESH_NS = 2_000_000_000
 CHUNK = 1 << 20
 
-#: Sources beside app/core/*migrat*.py that decide what a stored record looks like: the schema and the modules whose
-#: migrations app/server.py and boot_migrations.py run.
-ENGINE_SOURCES = (
-    "app/core/animation_clips.py", "app/core/boot_migrations.py", "app/core/config.py", "app/core/db.py",
-    "app/core/extension_rig.py", "app/core/height.py", "app/core/interaction_engine.py", "app/core/item_placement.py",
-    "app/core/location_model3d.py", "app/core/model3d.py", "app/core/model_fit_remake.py", "app/core/npc_hair.py",
-    "app/core/piece_back_text.py", "app/core/pose_catalog.py", "app/core/surface_textures.py",
-    "app/core/world_db_schema.py", "app/core/world_partition.py", "app/models/character_template.py",
-    "app/models/perception_store.py", "app/models/terrain.py", "app/models/world.py",
-)
+#: What decides how a stored record looks (:func:`engine_fingerprint`). These files count as a whole, beside
+#: app/core/*migrat*.py:
+ENGINE_FILES = ("app/core/boot_migrations.py", "app/core/world_db_schema.py", "app/core/world_partition.py")
+#: Of the big shared modules only the migrations app/server.py and boot_migrations.py run count, with the helpers and
+#: constants that decide WHAT they write. Left out: general readers,
+#: writers, locks and caches of the module, and shipped defaults (scripts/smoke_build_export.py keeps that list).
+ENGINE_PARTS: Dict[str, Tuple[str, ...]] = {
+    "app/core/animation_clips.py": (
+        "migrate_contact_target_words", "RENAMED_CONTACT_TARGETS", "migrate_bend_limits_total", "_bend_limits_total",
+        "migrate_partner_shift_roles", "migrate_partner_turn_roles", "add_role_turns", "read_role_turn", "wrap_yaw",
+        "CLIP_ROLES"),
+    "app/core/config.py": (
+        "migrate_file", "_apply_file_migrations", "_migrate_backend_categories", "_migrate_base_body_routing",
+        "_migrate_footwear_routing", "_migrate_garment_routing", "_migrate_image_routing", "_migrate_item_mesh_routing",
+        "_migrate_jewellery_routing", "_migrate_lora_library_out", "_migrate_lora_triggers", "_migrate_mesh_rig_split",
+        "_migrate_outfit_side_routing", "_migrate_reference_routing", "_migrate_removed_fit_occasions",
+        "_migrate_removed_hair_methods", "_migrate_tpose_view_routing", "_migrate_tts_extra_aliases",
+        "_seed_default_marketplace_catalogs", "_seed_default_mesh_backends", "_seed_default_providers",
+        "_seed_default_use_cases", "_strip_dead_config_fields", "_strip_dead_use_cases",
+        "_strip_legacy_imagegen_prompt_fields", "_seed_routing_copies", "_BASE_BODY_ROUTING_SEEDS", "_FOOTWEAR_ROUTING_SEEDS",
+        "_GARMENT_ROUTING_SEEDS", "_IMAGE_ROUTING_SEED", "_IMAGE_ROUTING_LEGACY_FIELDS", "_IMAGE_ROUTING_MESH_FIELD",
+        "_ITEM_MESH_ROUTING_SEEDS", "_JEWELLERY_ROUTING_SEEDS", "_OUTFIT_SIDE_ROUTING_SEEDS", "_REFERENCE_ROUTING_SEEDS",
+        "_legacy_route_spec", "_dotted_value", "_pop_dotted", "_mesh_routing_occasions", "_quadruped_chain_hints",
+        "REMOVED_FIT_OCCASIONS", "REMOVED_PAINTED_OCCASIONS", "REMOVED_HAIR_OCCASIONS", "REMOVED_HAIR_METHODS",
+        "LEGACY_HAIR_METHOD_KEY", "HAIRSTYLE_DEFAULT_MODE_KEY", "DEAD_TOPLEVEL_FIELDS", "DEAD_CONFIG_FIELDS", "DEAD_USE_CASES",
+        "DEAD_TOPLEVEL_ONLY_FIELDS", "_PROMPT_STYLE_FAMILIES"),
+    "app/core/db.py": ("init_schema", "_strip_arc_var", "_parses", "_ARC_VAR", "_ARC_COMMENT_LINE", "_ARC_IF_BLOCK",
+                       "_JINJA_COMMENT"),
+    "app/core/extension_rig.py": ("migrate_extension_rig_models_once",),
+    "app/core/height.py": ("migrate_height_to_profile_once", "migrate_profile_height", "_WORD_TO_CM", "_WORD_TO_CM_NEUTRAL"),
+    "app/core/interaction_engine.py": ("migrate_members_once",),
+    "app/core/item_placement.py": ("migrate_legacy_anchors", "entry_anchors", "Anchor"),
+    "app/core/location_model3d.py": ("migrate_scale_frame_once", "_MEASURED_KEYS", "_explicit_plan_width", "_legacy_plan_width"),
+    "app/core/model3d.py": ("migrate_legacy_model_store_once", "_MIGRATABLE_EXTS"),
+    "app/core/model_fit_remake.py": ("start_once", "remake_once", "remake_character"),
+    "app/core/npc_hair.py": ("migrate_npc_hair", "HAIR_FIELD", "extract_hair", "_hair_clauses", "_CLAUSE_SPLIT",
+                             "_NOT_HEAD", "_PART_SPLIT", "_names_hair", "hair_text", "_NOT_SCALP", "_HEAD_HAIR", "_BALD",
+                             "_HEAD_ONLY_TEXT", "_NONE"),
+    "app/core/piece_back_text.py": ("start_migration", "_migrate_in_background", "migrate_once", "_run_scope", "_candidates",
+                                    "normalise", "back_field", "FIELD"),
+    "app/core/pose_catalog.py": ("migrate_catalog_overlay_once", "migrate_participants_once", "AXES"),
+    "app/core/surface_textures.py": ("migrate_world_dirs_once", "_handover_dir", "migrate_kind_meta_once", "SURFACE_SUBJECTS",
+                                     "safe_kind", "_KIND_RE", "unslug"),
+    "app/models/character_template.py": ("migrate_prune_stale_stats_once", "migrate_stale_templates_once",
+                                         "normalize_character_template", "resolve_template_name"),
+    "app/models/perception_store.py": ("migrate_storyteller_speaker_once",),
+    "app/models/terrain.py": ("migrate_scatter_yaw_mode_once", "_migrate_scatter_yaw_meta", "_RETIRED_YAW_MODES"),
+    "app/models/world.py": (
+        "migrate_location_ids", "_generate_location_id", "_migrate_filesystem_and_backgrounds", "_migrate_references_to_ids",
+        "_migrate_character_refs", "migrate_building_image_type_once", "rewrite_building_types", "migrate_map_images_once",
+        "_MAP_ICON_KEYS", "_MAP_ICON_TYPES", "migrate_transit_places_once", "_migrate_transit_places_locked", "_TRANSIT_KEYS",
+        "migrate_ground_rooms_once", "ground_room_action", "ground_room_target", "GROUND_ROOM_ID", "migrate_floor_rooms_once",
+        "evict_rooms_to_ground", "_drop_gallery_prompt", "corridor_door_rooms",
+        "count_corridor_doors", "ensure_floor_rooms", "floor_levels", "floor_room_id",
+        "floor_room_level", "is_floor_room", "FLOOR_ROOM_PREFIX", "migrate_room_exits_once", "project_exit_to_opening",
+        "EXIT_DOOR_HEIGHT_M", "EXIT_DOOR_WIDTH_M", "migrate_clear_entry_rooms_once", "_migrate_room_image_prompts"),
+}
+#: Play moves these fields of an item lying in a room: they are exported, but a change of them alone is no change.
+_ITEM_PLAY_FIELDS = ("quantity", "anchors")
 
 Row = Dict[str, Any]
 #: size, mtime_ns, ctime_ns, inode
@@ -91,16 +141,39 @@ class BuildState:
 
 # --- the engine --------------------------------------------------------------------------------------------------------
 
-@lru_cache(maxsize=1)
-def engine_stamp() -> Dict[str, Any]:
-    """Which code wrote the records. Two worlds exchange them only when this is equal: a migration leaves no mark."""
-    from app.core.world_db_schema import SCHEMA_VERSION
-    root = Path(__file__).resolve().parents[2]
-    sources = set(ENGINE_SOURCES) | {p.relative_to(root).as_posix() for p in (root / "app/core").glob("*migrat*.py")}
-    digest = hashlib.sha256()
-    for name in sorted(sources):
-        digest.update(f"{name}\0{hashlib.sha256((root / name).read_bytes()).hexdigest()}\n".encode())
-    return {"schema_version": SCHEMA_VERSION, "fingerprint": digest.hexdigest()}
+_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _source(name: str) -> str:
+    return (_ROOT / name).read_text(encoding="utf-8")
+
+
+def source_parts(text: str) -> Dict[str, str]:
+    """Name -> source of every function, class and constant at the top level of a module, decorators included."""
+    lines = text.splitlines()
+    out: Dict[str, str] = {}
+    for node in ast.parse(text).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names, start = [node.name], min([node.lineno, *(d.lineno for d in node.decorator_list)])
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names, start = [t.id for t in targets if isinstance(t, ast.Name)], node.lineno
+        else:
+            continue
+        for name in names:
+            out[name] = "\n".join(lines[start - 1:node.end_lineno])
+    return out
+
+
+def engine_fingerprint(read: Callable[[str], str] = _source) -> str:
+    """SHA-256 over the schema, the partition and every boot migration; ``read`` delivers a source file by its path."""
+    whole = set(ENGINE_FILES) | {p.relative_to(_ROOT).as_posix() for p in (_ROOT / "app/core").glob("*migrat*.py")}
+    sources = {name: read(name) for name in whole}
+    for module, names in ENGINE_PARTS.items():
+        parts = source_parts(read(module))
+        # a name that is gone counts as empty; scripts/smoke_build_export.py reports it
+        sources.update({f"{module}:{name}": parts.get(name, "") for name in names})
+    return hashlib.sha256(_dump(sources).encode()).hexdigest()
 
 
 # --- small helpers -----------------------------------------------------------------------------------------------------
@@ -157,6 +230,16 @@ def write_json(path: Path, value: Any) -> None:
         os.fsync(f.fileno())
     os.replace(tmp, path)
     sync_dir(path.parent)
+
+
+#: Taken when the module is loaded, which app/server.py does at boot: it describes the code that runs, not files somebody
+#: changes under a running server.
+_ENGINE = {"schema_version": SCHEMA_VERSION, "fingerprint": engine_fingerprint()}
+
+
+def engine_stamp() -> Dict[str, Any]:
+    """Which code wrote the records. Two worlds exchange them only when this is equal: a migration leaves no mark."""
+    return dict(_ENGINE)
 
 
 # --- the records -------------------------------------------------------------------------------------------------------
@@ -425,15 +508,25 @@ def _world_config(root: Path) -> Dict[str, Any]:
 
 
 def _comparable(table: str, row: Row) -> Row:
-    """The row without the fields that change without the build changing (partition.IGNORED_FIELDS)."""
+    """The row without what changes without the build changing: partition.IGNORED_FIELDS, and how many pieces of an item
+    lie where in a room (an entry that comes or goes does count)."""
     ignored = partition.IGNORED_FIELDS.get(table, frozenset())
     out = {k: v for k, v in row.items() if k not in ignored}
     meta = _object(row.get("meta")) if ignored and "meta" in row else None
     if meta is not None:
         out["meta"] = {k: v for k, v in meta.items() if k not in ignored}
-        if table == "locations" and isinstance(meta.get("rooms"), list):
-            out["meta"]["rooms"] = [{k: v for k, v in room.items() if k not in partition.IGNORED_FIELDS["rooms"]}
-                                    if isinstance(room, dict) else room for room in meta["rooms"]]
+        if table == "rooms":
+            out["meta"] = _comparable_room(meta)
+        elif table == "locations" and isinstance(meta.get("rooms"), list):
+            out["meta"]["rooms"] = [_comparable_room(r) if isinstance(r, dict) else r for r in meta["rooms"]]
+    return out
+
+
+def _comparable_room(room: Dict[str, Any]) -> Dict[str, Any]:
+    out = {k: v for k, v in room.items() if k not in partition.IGNORED_FIELDS["rooms"]}
+    if isinstance(out.get("items"), list):
+        out["items"] = [{k: v for k, v in e.items() if k not in _ITEM_PLAY_FIELDS} if isinstance(e, dict) else e
+                        for e in out["items"]]
     return out
 
 
