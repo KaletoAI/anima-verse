@@ -39,7 +39,7 @@ export function valueAt(slider: ShapeSlider, position: number): number {
 /** A conversion of the picture body into slider values (`body_from_picture.py`). */
 export interface PictureRun {
   id: string
-  /** A slider group, `skin` or `own_head`. */
+  /** A slider group, `skin`, `own_head` or `own_texture`. */
   part: string
   running: boolean
   error: string
@@ -63,7 +63,18 @@ export interface SkinValues { tone: number; warmth: number; eyes: string; brows:
 export interface SkinColour { id: string; label: string; colour: string }
 
 /** The head of the picture body (`body_shape.head`): its file, the skin at its neck, the hair in its mesh ("" = bald). */
-export interface PictureHead { id: string; colour: string; hair: string }
+export interface PictureHead {
+  id: string
+  colour: string
+  hair: string
+  /** Only its texture is worn: the sliders shape the head, the eyes stay the painted ones. */
+  texture_only?: boolean
+}
+
+/** Whether the picture gives the SHAPE of the head too, so that the face sliders count for nothing. */
+export function pictureShape(values: ShapeValues): boolean {
+  return !!values.head && !values.head.texture_only
+}
 
 export interface ShapeValues {
   phenotypes: Record<string, number>
@@ -121,7 +132,7 @@ export function withValue(values: ShapeValues, slider: ShapeSlider, value: numbe
 }
 
 export function sameValues(a: ShapeValues, b: ShapeValues, sliders: readonly ShapeSlider[]): boolean {
-  return (a.head?.id ?? '') === (b.head?.id ?? '') && sameSkin(a.skin, b.skin) && sliders.every((s) => Math.abs(valueOf(a, s) - valueOf(b, s)) < 5e-4)
+  return (a.head?.id ?? '') === (b.head?.id ?? '') && !!a.head?.texture_only === !!b.head?.texture_only && sameSkin(a.skin, b.skin) && sliders.every((s) => Math.abs(valueOf(a, s) - valueOf(b, s)) < 5e-4)
 }
 
 /** The number beside a slider: the age in years (the inverse of `shape_body.age_value`), a detail with its sign,

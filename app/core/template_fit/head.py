@@ -5,6 +5,9 @@ body's head, and across the neck the one surface runs over into the other (``_sh
 height grows or shrinks with the body. The texture of the picture's mesh is baked into the slider body's atlas (``skin.atlas``), and the body's painted skin takes
 the colour the head has at the neck, so no edge shows.
 
+Its texture can be worn alone, on the head the sliders shape: the template puts every feature at its own place there too.
+The eyes then stay the painted ones (``skin.eye_share``), as the opening of a picture's eye never matches a slider eye's.
+
 A head is one file (``make``): the fitted surface in both poses, the texture and the colour at the neck. It stands on its
 own — the picture body may be replaced or deleted afterwards.
 """
@@ -138,64 +141,41 @@ def apply(fit: FitResult, path: str) -> FitResult:
     return dataclasses.replace(fit, vertices_rest=rest, vertices_posed=posed, metrics=metrics)
 
 
-def albedo_png(skin: Any, path: str) -> bytes:
-    """The painted body with the head's texture, in the colour the head has at the neck (PNG, the slider atlas)."""
+def albedo_png(skin: Any, path: str, painted_eyes: Any = None) -> bytes:
+    """``albedo`` as a PNG."""
+    from PIL import Image
+    out = io.BytesIO()
+    Image.fromarray(albedo(skin, path, painted_eyes)).save(out, format="PNG", compress_level=4)
+    return out.getvalue()
+
+
+def albedo(skin: Any, path: str, painted_eyes: Any = None) -> np.ndarray:
+    """The painted body with the head's texture, in the colour the head has at the neck ((H, W, 3) uint8, the slider atlas,
+    row 0 at the top); ``painted_eyes``: with the eyes of ``skin``, painted for that ``skin.eye_stretch``."""
     from PIL import Image
     from scipy.ndimage import distance_transform_edt
     head = load(path)
     size = skin_mod.SIZE
     rows, cols, share, covered = _texels(head["template_id"])
-    body = skin_mod.albedo(skin, head["template_id"], size)[::-1].astype(np.float32)
+    body = skin_mod.albedo(skin, head["template_id"], size, painted_eyes or skin_mod.PLAIN_EYES)[::-1].astype(np.float32)
+    painted = body[rows, cols]
     seam = (share > 0.2) & (share < 0.8)
     body = np.clip(body * (head["neck"] / np.median(body[rows, cols][seam], axis=0)), 0.0, 255.0)
     with Image.open(io.BytesIO(head["texture"].tobytes())) as image:
         texture = np.asarray(image.convert("RGB"), dtype=np.float32)
     body[rows, cols] += share[:, None] * (texture[rows, cols] - body[rows, cols])
+    if painted_eyes:
+        body[rows, cols] += skin_mod.eye_share(head["template_id"], painted_eyes)[rows, cols][:, None] * (painted - body[rows, cols])
     near = distance_transform_edt(~covered, return_distances=False, return_indices=True)
-    out = io.BytesIO()
-    Image.fromarray(np.rint(body[near[0], near[1]][::-1]).astype(np.uint8)).save(out, format="PNG", compress_level=4)
-    return out.getvalue()
+    return np.rint(body[near[0], near[1]][::-1]).astype(np.uint8)
 
 
-@functools.lru_cache(maxsize=2)
-def _preview_match(template_id: str) -> np.ndarray:
-    """The template vertex that stands for every vertex of the live preview: the one the subdivision takes most of it."""
-    import scipy.sparse as sp
-    template = shape_body._template(template_id)
-    subdiv, basis = (bt.load_companion_arrays(template, n) for n in ("subdiv.npz", "shape_basis.npz"))
-    share = sp.csr_matrix((subdiv["S_data"], subdiv["S_indices"], subdiv["S_indptr"]), shape=tuple(subdiv["S_shape"])).tocsc()
-    out = np.empty(len(basis["body_v_idx"]), dtype=np.int64)
-    for i, v in enumerate(basis["body_v_idx"]):
-        at = slice(share.indptr[v], share.indptr[v + 1])
-        out[i] = share.indices[at][np.argmax(share.data[at])]
-    return out
-
-
-def _z_up(x: np.ndarray) -> np.ndarray:
-    return x[:, [0, 2, 1]] * [1.0, -1.0, 1.0]
-
-
-def on_preview(positions: np.ndarray, path: str, template_id: str) -> np.ndarray:
-    """``ShapePreview.positions`` with the head of ``path``; the eyeballs move with the skin around them."""
+def on_surface(surface: np.ndarray, path: str, template_id: str) -> np.ndarray:
+    """``ShapePreview.surface`` with the head of ``path``."""
     head = load(path)
     if head["template_id"] != template_id:
         raise ValueError("The head was made for another body template")
-    match = _preview_match(head["template_id"])
-    body, eyes = _z_up(positions[:-3].astype(np.float64)), _z_up(positions[-3:-1].astype(np.float64))
-    merged = _merged(head["posed"][match], body, tuple(w[match] for w in _share(head["template_id"])),
-                     float(np.ptp(body[:, 2])) / float(head["height_m"]))
-    radius = float(positions[-1, 0])
-    for k in range(2):
-        away = np.linalg.norm(body - eyes[k], axis=1)
-        around = away < 1.3 * away.min() + 0.004
-        eyes[k] += (merged[around] - body[around]).mean(axis=0)
-        # the lids of a fitted head lie flatter than the ball: it goes back until it stays behind them
-        for _ in range(16):
-            if (np.linalg.norm(merged[around] - eyes[k], axis=1) < radius).mean() < 0.03:
-                break
-            eyes[k, 1] += 0.0005
-    out = np.vstack([merged, eyes])[:, [0, 2, 1]] * [1.0, 1.0, -1.0]
-    return np.ascontiguousarray(np.vstack([out, positions[-1:]]), dtype=np.float32)
+    return _merged(head["posed"], surface, _share(template_id), float(np.ptp(surface[:, 2])) / float(head["height_m"]))
 
 
 def record(path: str) -> Dict[str, str]:

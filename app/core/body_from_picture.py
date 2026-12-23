@@ -27,7 +27,7 @@ NO_BODY = "There is no body from the picture yet — switch to Picture and build
 RUNNING = "The picture body is being converted already"
 TRACK_TYPE = "cpu_refit"
 #: The parts beside the slider groups.
-SKIN, OWN_HEAD = "skin", "own_head"
+SKIN, OWN_HEAD, OWN_TEXTURE = "skin", "own_head", "own_texture"
 #: The groups that shape the face: "Head" and the picture's own head bring all of them, the finer ones only their own.
 WHOLE_HEAD = ("head", "eyes", "nose", "mouth")
 NO_SKIN = "The front view of the picture body shows no skin to read"
@@ -62,11 +62,11 @@ def state(character_name: str) -> Dict[str, Any]:
 
 def start(character_name: str, part: str, gender: Optional[float] = None, age: Optional[float] = None) -> Dict[str, Any]:
     """Start a conversion in the background. ``part``: a slider group (``shape_body.GROUPS``), ``SKIN`` = the skin tone,
-    ``OWN_HEAD`` = the picture body's head itself. ``gender`` / ``age``: where the draft's sliders stand (None = the profile's);
+    ``OWN_HEAD`` = the picture body's head itself, ``OWN_TEXTURE`` = its texture alone (no slider moves). ``gender`` / ``age``: where the draft's sliders stand (None = the profile's);
     the others are solved around them. ValueError for an unknown part, a value out of range or a character that may not have a slider
     body, LookupError without a picture body, RuntimeError while one runs."""
     from app.models.character import get_character_profile
-    if part not in (SKIN, OWN_HEAD, *(g for g, _label in shape_body.GROUPS)):
+    if part not in (SKIN, OWN_HEAD, OWN_TEXTURE, *(g for g, _label in shape_body.GROUPS)):
         raise ValueError(f"Unknown part: {part!r}")
     profile = get_character_profile(character_name) or {}
     if body_shape.refusal(profile):
@@ -128,6 +128,8 @@ def convert(character_name: str, profile: Dict[str, Any], signature: str, mesh: 
     height_m, template_id = body_shape.height_cm(profile) / 100.0, body_shape.template_id(profile)
     key: Tuple[Any, ...] = (str(mesh), mesh.stat().st_mtime_ns, mesh.stat().st_size, height_m, template_id)
     fit = _kept(key, lambda: refit_pool.run(_fit_job, str(mesh), height_m, template_id, _templates()))
+    if part == OWN_TEXTURE:
+        return {"head": _head(character_name, profile, mesh, fit, hair, texture_only=True)}
     # All sliders are always found together and only the group's own are handed over: a group solved alone would also make
     # up for what the others miss (measured: weight 0.19 instead of 0.57, limb lengths 19 mm off instead of 4).
     solved = _kept((*key, begin["gender"], begin["age"], bool(hair)), lambda: refit_pool.run(
@@ -168,7 +170,8 @@ def _kept(key: Tuple[Any, ...], make: Callable[[], Any]) -> Any:
     return made
 
 
-def _head(character_name: str, profile: Dict[str, Any], mesh: Path, fit: Any, hair: str) -> Dict[str, str]:
+def _head(character_name: str, profile: Dict[str, Any], mesh: Path, fit: Any, hair: str,
+          texture_only: bool = False) -> Dict[str, Any]:
     """The picture body's head as a stored file (``template_fit.head``): its texture is baked onto the template first."""
     import tempfile
 
@@ -179,7 +182,8 @@ def _head(character_name: str, profile: Dict[str, Any], mesh: Path, fit: Any, ha
         baked = Path(tmp) / "baked.glb"
         bake_body(mesh, fit, baked, atlas=True)
         blob = refit_pool.run(head_mod.make_job, fit, str(baked), hair, _templates())
-    return body_shape.store_head(character_name, blob, keep=(body_shape.head(profile) or {}).get("id", ""))
+    return body_shape.store_head(character_name, blob, keep=(body_shape.head(profile) or {}).get("id", ""),
+                                 texture_only=texture_only)
 
 
 def _in_worker(instance_templates: str) -> None:

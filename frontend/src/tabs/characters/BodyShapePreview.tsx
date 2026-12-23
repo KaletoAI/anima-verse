@@ -1,14 +1,16 @@
 /**
  * BodyShapePreview — the live body of the "Body shape" sliders: the surface the server computes for the draft
  * (`POST …/base-body/shape/preview`, raw float32 positions; the triangles once per mount) on a floor grid with 0.5 m
- * squares. The last three rows of the positions are the eyeballs: two centres and (radius, 0, 0). Picking a body region
+ * squares. The last three rows of the positions are the eyeballs: two centres and (radius, 0, 0). A draft with a picture's
+ * head or its texture is drawn as the built body looks instead: the template's full mesh (`…/shape/textured-mesh`) with the
+ * painted atlas (`…/shape/texture`), its eyes part of the texture. Picking a body region
  * moves the camera onto it, from the side it looks from. Nothing is saved and nothing is built.
  *
  * One request at a time: values that arrive while one runs replace each other and the last one is asked next, so a
  * dragged slider never queues requests. A picture is drawn only when something changed (no animation loop cost).
  */
 import { useEffect, useRef, useState } from 'react'
-import type { BufferGeometry, Mesh, MeshStandardMaterial } from 'three'
+import type { BufferGeometry, Mesh, MeshStandardMaterial, Texture } from 'three'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiBytes } from '../../lib/api'
 import { attachModelTurn, configureViewControls, isUpright, poseMatrix } from '../../lib/modelTurn'
@@ -40,6 +42,10 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
   const mountRef = useRef<HTMLDivElement>(null)
   const geometryRef = useRef<BufferGeometry | null>(null)
   const materialRef = useRef<MeshStandardMaterial | null>(null)
+  const bodyRef = useRef<Mesh | null>(null)
+  /** The template's full mesh, loaded with the first picture head. */
+  const texturedRef = useRef<BufferGeometry | null>(null)
+  const textureRef = useRef<Texture | null>(null)
   const eyesRef = useRef<Mesh[]>([])
   const lookRef = useRef<(middle: number, tall: number) => void>(() => {})
   const turnRef = useRef<ModelTurnControl | null>(null)
@@ -48,6 +54,9 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
   const [ready, setReady] = useState(false)
   const [turned, setTurned] = useState(false)
   const [error, setError] = useState('')
+  /** Whether a picture's texture has arrived; until then the plain surface with its eyes stays. */
+  const [textured, setTextured] = useState(false)
+  const [textureError, setTextureError] = useState('')
   const path = `/characters/${encodeURIComponent(character)}/base-body/shape`
 
   useEffect(() => {
@@ -128,13 +137,15 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
           dirty = false
           body.matrix.fromArray(poseMatrix(turn.pose, [0, 0.9, 0]))
           body.matrixWorldNeedsUpdate = true
-          body.visible = !!geometry.getAttribute('position')
+          body.visible = !!body.geometry.getAttribute('position')
           renderer.render(scene, camera)
         }
         frame = requestAnimationFrame(tick)
         disposers.push(() => cancelAnimationFrame(frame))
         geometryRef.current = geometry
         materialRef.current = material
+        bodyRef.current = body
+        disposers.push(() => { texturedRef.current?.dispose(); textureRef.current?.dispose() })
         eyesRef.current = eyes
         lookRef.current = look
         turnRef.current = turn
@@ -148,19 +159,59 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
       disposed = true
       geometryRef.current = null
       materialRef.current = null
+      bodyRef.current = null
       eyesRef.current = []
       lookRef.current = () => {}
       turnRef.current = null
       setReady(false)
       for (const dispose of disposers.reverse()) dispose()
+      texturedRef.current = null
+      textureRef.current = null
+      setTextured(false)
     }
   }, [height, path])
 
+  /** The picture head of the draft as the server takes it, '' without one. */
+  const head = values.head ? JSON.stringify({ id: values.head.id, texture_only: !!values.head.texture_only }) : ''
+  // The painted eyes are fitted to the openings of the head from the sliders, so those sliders ask for a new texture too.
+  const painted = head ? JSON.stringify({ skin: values.skin, head: JSON.parse(head), ...(values.head?.texture_only ? {
+    phenotypes: values.phenotypes, details: Object.fromEntries(Object.entries(values.details).filter(([key]) => key.startsWith('eye'))),
+  } : {}) }) : ''
   useEffect(() => {
     if (!ready) return
-    materialRef.current?.color.set(colour)
-    redrawRef.current()
-  }, [colour, ready])
+    if (!materialRef.current?.map) { materialRef.current?.color.set(colour); redrawRef.current() }
+    if (!painted) return
+    let alive = true
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const [{ SRGBColorSpace, Texture: Picture }, bytes] = await Promise.all([
+            import('three'), apiBytes(`${path}/texture`, JSON.parse(painted))])
+          const image = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }), { imageOrientation: 'flipY' })
+          const material = materialRef.current
+          if (!alive || !material) return
+          const texture = new Picture(image)
+          texture.flipY = false
+          texture.colorSpace = SRGBColorSpace
+          texture.needsUpdate = true
+          textureRef.current?.dispose()
+          textureRef.current = texture
+          // only on the mesh that has its places; the first one is put on when that mesh is drawn
+          if (bodyRef.current && bodyRef.current.geometry === texturedRef.current) {
+            material.map = texture
+            material.color.set('#ffffff')
+            material.needsUpdate = true
+          }
+          setTextured(true)
+          setTextureError('')
+          redrawRef.current()
+        } catch (e) {
+          if (alive) setTextureError((e as Error).message)
+        }
+      })()
+    }, 150)
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [colour, painted, path, ready])
 
   const tall = heightCm / 100
   useEffect(() => {
@@ -191,8 +242,10 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
   }, [eyeColour, eyeRadius, ready])
 
   // The poll hands in a new object with the same values every few seconds: ask only for other values.
-  const wish = JSON.stringify({ phenotypes: values.phenotypes, details: values.details, head: values.head?.id ?? '' })
+  const wish = JSON.stringify({ phenotypes: values.phenotypes, details: values.details, head: head && textured ? JSON.parse(head) : null })
   const wanted = useRef<string | null>(null)
+  const colourRef = useRef(colour)
+  useEffect(() => { colourRef.current = colour }, [colour])
   const asking = useRef(false)
   useEffect(() => {
     if (!ready) return
@@ -205,9 +258,27 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
         const next = wanted.current
         wanted.current = null
         try {
-          const data = new Float32Array(await apiBytes(`${path}/preview`, JSON.parse(next)))
-          const geometry = geometryRef.current
-          if (!geometry) break
+          const asked = JSON.parse(next) as { head: unknown }
+          if (asked.head && !texturedRef.current) texturedRef.current = await texturedMesh(`${path}/textured-mesh`)
+          const data = new Float32Array(await apiBytes(`${path}/preview`, asked))
+          const geometry = asked.head ? texturedRef.current : geometryRef.current
+          const body = bodyRef.current, material = materialRef.current
+          if (!geometry || !body || !material) break
+          body.geometry = geometry
+          const map = asked.head ? textureRef.current : null
+          if (material.map !== map) {
+            material.map = map
+            material.color.set(map ? '#ffffff' : colourRef.current)
+            material.needsUpdate = true
+          }
+          if (asked.head) {
+            geometry.setAttribute('position', new BufferAttribute(data, 3))
+            eyesRef.current.forEach((eye) => { eye.visible = false })
+            smoothNormals(geometry)
+            setError('')
+            redrawRef.current()
+            continue
+          }
           const end = data.length - 9
           geometry.setAttribute('position', new BufferAttribute(data.slice(0, end), 3))
           eyesRef.current.forEach((eye, i) => {
@@ -234,10 +305,42 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
         <div className="ga-hint" style={{ position: 'absolute', left: 8, top: 6, fontSize: 11, pointerEvents: 'none' }}>
           {t('Live preview of the sliders')} · {heightCm} cm · {t('Floor squares: 0.5 m')}
         </div>
-        {error ? <div className="ga-hint" role="alert" style={{ position: 'absolute', left: 8, bottom: 6,
-          color: 'var(--danger, #f85149)' }}>{error}</div> : null}
+        {painted && !textured && !textureError ? <div className="ga-hint" role="status" style={{ position: 'absolute', left: 8, top: 24, fontSize: 11 }}>
+          {t('Loading the face texture…')}</div> : null}
+        {error || (painted && textureError) ? <div className="ga-hint" role="alert" style={{ position: 'absolute', left: 8, bottom: 6,
+          color: 'var(--danger, #f85149)' }}>{error || textureError}</div> : null}
       </div>
       <ModelTurnHint subject="figure" turned={turned} onReset={() => turnRef.current?.reset()} />
     </div>
   )
+}
+
+/** The template's full mesh with its places in the atlas (`body_shape.textured_mesh_bytes`), without positions yet. */
+async function texturedMesh(url: string): Promise<BufferGeometry> {
+  const [{ BufferAttribute, BufferGeometry: Geometry }, bytes] = await Promise.all([import('three'), apiBytes(url)])
+  const [vertices, triangles] = new Uint32Array(bytes, 0, 2)
+  const from = 8 + 6 * triangles
+  const geometry = new Geometry()
+  geometry.setIndex(new BufferAttribute(new Uint16Array(bytes.slice(8, from)), 1))
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(bytes.slice(from, from + 8 * vertices)), 2))
+  return geometry
+}
+
+/** Vertex normals that run on across the seams of the atlas, where one point of the body is two vertices. */
+function smoothNormals(geometry: BufferGeometry): void {
+  geometry.computeVertexNormals()
+  const at = geometry.getAttribute('position').array, normal = geometry.getAttribute('normal')
+  const sums = new Map<string, [number, number, number]>()
+  const keys: string[] = []
+  for (let i = 0; i < normal.count; i++) {
+    const key = `${at[3 * i]},${at[3 * i + 1]},${at[3 * i + 2]}`
+    keys.push(key)
+    const sum = sums.get(key)
+    if (sum) { sum[0] += normal.getX(i); sum[1] += normal.getY(i); sum[2] += normal.getZ(i) }
+    else sums.set(key, [normal.getX(i), normal.getY(i), normal.getZ(i)])
+  }
+  keys.forEach((key, i) => {
+    const [x, y, z] = sums.get(key)!, long = Math.hypot(x, y, z) || 1
+    normal.setXYZ(i, x / long, y / long, z / long)
+  })
 }

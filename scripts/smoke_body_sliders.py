@@ -64,8 +64,12 @@ Expected, by hand from the spec:
 [14] The head of a "picture body" (here: a dark, male slider body of 1.80 m, its unrigged mesh and its exact fit) on the
     slider body: head vertices keep their distances to each other (rigid, times body height / 1.80 m), vertices without
     head or neck weight keep their bits, no triangle crosses another. The texture on the head is the source's (its drawn
-    skin within 12 of 255), the body has the head's colour (within 20: the tone varies over the body), the preview
-    stands within 12 mm of the built head (its cage is not subdivided). Another head = another signature, no head = the
+    skin within 12 of 255), the body has the head's colour (within 20: the tone varies over the body), the textured
+    preview is the built surface (95 % of its vertices to 0.1 mm; the build moves only folds apart, and by less than 12 mm).
+    The texture alone (``texture_only``): the sliders' own surface, the eye (up to 4 mm
+    round the middle of an eye's opening) has the painted colours to the bit, 30 mm away it is the picture's; a third signature.
+    A pupil (a circle in its own right) is as wide as tall within 12 % on a body whose eyes stand wide open, where the paint for
+    the reference shape is over 1.3 times taller than wide. Another head = another signature, no head = the
     old one; an unknown id or a path is refused; a save that does not name the head keeps it.
 [15] The picture button: a conversion hands over exactly the sliders of the asked group (the ones the solve left at their
     start as that start), never gender or age; fit and solve run once for any number of groups.
@@ -115,13 +119,18 @@ def picture_head(name: str, check, refused) -> None:
     check("[14] no self-intersection", worn.metrics["self_intersections"] == {"si_tris_posed": 0, "si_tris_rest": 0},
           str(worn.metrics["self_intersections"]))
     height = body_shape.height_cm(profile) / 100.0
-    seen = sb.preview().positions(now["phenotypes"], now["details"], height)
-    moved = np.linalg.norm(head_mod.on_preview(seen, str(file), sb.DEFAULT_TEMPLATE) - seen, axis=1)
-    match = head_mod._preview_match(sb.DEFAULT_TEMPLATE)
-    shown = head_mod._z_up(head_mod.on_preview(seen, str(file), sb.DEFAULT_TEMPLATE)[:-3].astype(np.float64))
-    gap = np.linalg.norm(shown - worn.vertices_posed[match], axis=1)[share[match] == 1.0].max()
-    check("[14] the preview shows the built head", gap < 0.012 and not moved[:-3][share[match] == 0.0].any()
-          and moved[-3:-1].min() > 0 and moved[-1] == 0, f"{1000 * gap:.1f} mm")
+    # The textured preview is the built surface itself, vertex for vertex (the build only untangles a few folds).
+    drawn_of, drawn_faces, places = body_shape._textured_mesh(sb.DEFAULT_TEMPLATE)
+    for wish, built in ((wears, worn), ({**wears, "texture_only": True}, plain)):
+        seen = np.frombuffer(body_shape.textured_preview_bytes(name, profile, now["phenotypes"], now["details"], wish), "<f4")
+        seen = seen.reshape(-1, 3)[:, [0, 2, 1]] * [1, -1, 1]
+        gap = np.linalg.norm(seen - built.vertices_posed[drawn_of], axis=1)
+        check(f"[14] the preview is the built surface (texture only: {'texture_only' in wish})",
+              np.percentile(gap, 95) < 1e-4 and gap.max() < 0.012, f"{1000 * np.percentile(gap, 95):.3f} / {1000 * gap.max():.1f} mm")
+    blob = body_shape.textured_mesh_bytes(profile)
+    count = np.frombuffer(blob[:8], "<u4")
+    check("[14] its mesh: header, uint16 triangles, float32 places", len(blob) == 8 + 6 * count[1] + 8 * count[0]
+          and count[1] == len(drawn_faces) and np.array_equal(places[drawn_faces], skin_mod.atlas()), str(count))
     result = base_body.generate_base_model(name)
     path = model3d.find_model3d(name, base_body.base_signature(name))
     check("[14] built", result.get("ok") is True and path is not None
@@ -139,6 +148,42 @@ def picture_head(name: str, check, refused) -> None:
           f"{on_head} {dark} {np.median(drawn[bodily], axis=0)}")
     artefact_graph.collect(name, explicit=True, reason="smoke")
     check("[14] the collector leaves the head", file.is_file())
+    whole = base_body.base_signature(name)
+    body_shape.save(name, "sliders", head_value={"id": wears["id"], "texture_only": True})
+    alone = body_shape.head(get_character_profile(name))
+    check("[14] the texture alone: a third body, no hair with it", alone == {**wears, "hair": "", "texture_only": True}
+          and base_body.base_signature(name) not in (whole, before), str(alone))
+    own = {"tone": 0.2, "eyes": "blue"}
+    mixed, picture, drawn = (f(own)[::-1].astype(int) for f in (
+        lambda s: head_mod.albedo(s, str(file), skin_mod.PLAIN_EYES), lambda s: head_mod.albedo(s, str(file)), skin_mod.albedo))
+    from app.core import body_templates as bt
+    tpl = bt.get_template(sb.DEFAULT_TEMPLATE)
+    tx = skin_mod._texels(tpl.id, tpl.version, skin_mod.SIZE)
+    at = tx["p"][tx["fill"]]
+    middle = 0.5 * (tx["rims"].min(axis=1) + tx["rims"].max(axis=1))
+    away = np.min([np.hypot(at[..., 0] - x, at[..., 2] - z) for x, z in middle], axis=0)
+    face = (at[..., 1] < -0.085)
+    iris, cheek = face & (away < 0.004), face & (away > 0.030)
+    check("[14] the eyes stay painted, the skin round them is the picture's", iris.sum() > 1000
+          and np.array_equal(mixed[iris], drawn[iris]) and np.array_equal(mixed[cheek], picture[cheek])
+          and np.abs(mixed[iris] - picture[iris]).max() > 20, f"{iris.sum()} {cheek.sum()}")
+    wide = sb.shape_body(1.70, {}, {"eye-height2-incr": 1.0, "eye-height1-incr": 1.0, "eye-height3-incr": 1.0}).vertices_posed
+    stretch = skin_mod.eye_stretch(wide, tpl.id)
+    tri, bary = skin_mod._raster(skin_mod.atlas(), skin_mod.SIZE)
+    corners = wide[np.asarray(bt.load_arrays(tpl)["F"])[tri]]
+    spot = corners[..., 0, :] + bary[..., :1] * (corners[..., 1, :] - corners[..., 0, :]) + bary[..., 1:] * (corners[..., 2, :] - corners[..., 0, :])
+    ratios = []
+    for eyes in (skin_mod.PLAIN_EYES, stretch):
+        # the pupil: nearly black, 4 mm or less round the middle of the opening on the reference shape
+        dark = (skin_mod.albedo({"eyes": "blue"}, eyes=eyes)[::-1].max(axis=2) < 14) & face & (away < 0.004) & (tri >= 0) & (at[..., 0] > 0)
+        ratios.append(np.ptp(spot[dark][:, 2]) / np.ptp(spot[dark][:, 0]))
+    check("[14] a pupil is round on wide open eyes", ratios[0] > 1.3 and abs(ratios[1] - 1.0) < 0.12, f"{ratios} {stretch}")
+    check("[14] the reference shape stretches nothing", skin_mod.eye_stretch(np.asarray(bt.load_arrays(tpl)["V0"]), tpl.id) == skin_mod.PLAIN_EYES)
+    result = base_body.generate_base_model(name)
+    built = model3d.find_model3d(name, base_body.base_signature(name))
+    check("[14] built with the texture alone", result.get("ok") is True and built is not None
+          and json.loads(built.with_suffix(".json").read_text())["body_shape"]["head"].get("texture_only") is True, str(result))
+    body_shape.save(name, "sliders", head_value={"id": wears["id"]})
     body_shape.save(name, "sliders", now["phenotypes"], now["details"])
     check("[14] a save without a head keeps it", (body_shape.head(get_character_profile(name)) or {}).get("id") == wears["id"])
     body_shape.save(name, "sliders", head_value=None)
@@ -157,9 +202,12 @@ def one_group(check, refused) -> None:
     profile = {"gender": "female", "age": 30, "height": 170}
     with tempfile.NamedTemporaryFile(suffix=".glb") as mesh:
         try:
-            refit_pool.run = lambda job, *a: (calls.append(job.__name__), SimpleNamespace(vertices_rest=None) if job is bfp._fit_job else solved)[1]
+            # a build of an earlier section may still run in the background: its jobs go their own way
+            refit_pool.run = lambda job, *a, **k: real(job, *a, **k) if job not in (bfp._fit_job, bfp._solve_job) else (
+                calls.append(job.__name__), SimpleNamespace(vertices_rest=None) if job is bfp._fit_job else solved)[1]
             body, chest, mouth = (bfp.convert("nobody", profile, "none", Path(mesh.name), g, {"gender": 1.0, "age": 0.72}) for g in ("body", "chest", "mouth"))
-            bfp._head = lambda *a: {"id": "0" * 12}
+            bfp._head = lambda *a, **k: {"id": "0" * 12}
+            texture = bfp.convert("nobody", profile, "none", Path(mesh.name), bfp.OWN_TEXTURE, {"gender": 1.0, "age": 0.72})
             whole, own = (bfp.convert("nobody", profile, "none", Path(mesh.name), g, {"gender": 1.0, "age": 0.72}) for g in ("head", bfp.OWN_HEAD))
         finally:
             refit_pool.run, bfp._head = real, real_head
@@ -172,6 +220,7 @@ def one_group(check, refused) -> None:
     check("[15] Head brings the whole face, eyes to chin", set(whole["phenotypes"]) | set(whole["details"]) == face
           and whole["details"]["chin-width-incr"] == 0.4 and "head" not in whole, str(whole))
     check("[15] the picture's own head brings the face sliders too", own == {**whole, "head": {"id": "0" * 12}}, str(own))
+    check("[15] its texture alone moves no slider", texture == {"head": {"id": "0" * 12}}, str(texture))
     check("[15] gender and age are never taken", set(body["phenotypes"]) == keys["body"] - {"gender", "age"}
           and body["phenotypes"]["weight"] == 0.7, str(body))
     check("[15] the second group costs nothing", calls == ["_fit_job", "_solve_job"], str(calls))
@@ -568,7 +617,7 @@ def main() -> int:
           and toned.json()["details"] == {"chin-width-incr": 0.3}, toned.text[:200])
     check("[9] a bad age is refused", client.put(prefix, json={"source": "sliders", "phenotypes": {"age": 0.2}}).status_code == 400)
     got = client.post(prefix + "/preview", json={"phenotypes": {"weight": 0.4}, "details": {}})
-    check("[9] preview bytes", got.status_code == 200 and len(got.content) == 12 * (len(preview.base) // 3 + 3))
+    check("[9] preview bytes", got.status_code == 200 and len(got.content) == 12 * (preview.shown + 3))
     check("[9] an unknown part of the picture is refused", client.post(prefix + "/from-picture", json={"part": "tail"}).status_code == 400)
     faces = client.get(prefix + "/faces")
     check("[9] face bytes", faces.status_code == 200 and len(faces.content) == 6 * len(preview.faces)

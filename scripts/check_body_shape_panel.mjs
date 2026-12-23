@@ -19,7 +19,8 @@
  * [4] The template row offers "Save as template", the own template by its name under "My templates"; the picture button
  *     beside the group tabs carries a symbol and names the open group; the word "Save" alone stands on no button.
  * [5] A draft with a picture's head: "Take the head again" shows, every slider of the head and the skin is disabled, the
- *     body's are not; another head alone is something to save, and Reset (sliders) is not about it. Without a head nothing of it is disabled.
+ *     body's are not; another head alone is something to save, and Reset (sliders) is not about it. With its texture alone
+ *     the face sliders stay on and only the skin tone is off. Without a head nothing of it is disabled.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
@@ -115,6 +116,12 @@ const ranges = (html) => [...html.matchAll(/<input([^>]*type="range"[^>]*)>/g)].
 const locked = ['head', 'eyes', 'nose', 'mouth', 'skin'].map((g) => ranges(render(info, worn, g)))
 check('[5] the head sliders and the skin are off', locked.every((r) => r.length > 0 && r.every(Boolean)), JSON.stringify(locked))
 check('[5] the body sliders are on', ranges(render(info, worn, 'body')).every((off) => !off) && ranges(pages.head).every((off) => !off))
+const skinOnly = { ...draft, head: { ...worn.head, texture_only: true } }
+const free = ['head', 'eyes', 'nose', 'mouth'].map((g) => ranges(render(info, skinOnly, g)))
+check('[5] the texture alone: the face sliders stay on, the skin tone is off', free.every((r) => r.length > 0 && r.every((off) => !off))
+  && ranges(render(info, skinOnly, 'skin')).every(Boolean), JSON.stringify(free))
+check('[5] the texture alone against the whole head: something to save', button(render(info, skinOnly), 'Take the head again') === 'on'
+  && render(info, skinOnly).includes('Face texture') && render(info, worn).includes('Face texture'))
 check('[5] the head row', button(render(info, worn), 'Take the head again') === 'on' && button(pages.body, 'Take the head again') === 'none'
   && !/<button[^>]*\sdisabled[^>]*aria-label="“Nose/.test(pages.nose) && /<button[^>]*\sdisabled[^>]*aria-label="“Nose/.test(render(info, worn, 'nose'))
   && three(render(info, worn)) === 'on,on,off', three(render(info, worn)))

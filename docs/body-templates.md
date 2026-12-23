@@ -224,6 +224,15 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
   is baked into the skin atlas, a head taken at another height grows or shrinks with the body, and the drawn skin of the body takes the colour at the
   head's neck. The head is one file, `<character>/body_heads/<id>.npz`, and outlives the picture body. The head and face
   sliders and the skin colours do not count while it is worn. Hair in the picture's mesh comes along.
+- **Face texture from the picture** — "Face texture: Painted | From the picture" (`head.texture_only`, conversion part
+  `own_texture`): only the texture of that head file lies on the head the sliders shape, as every feature has the same place in
+  the atlas. The eyes stay the painted ones (`skin.eye_share`), in the draft's eye colour; skin tone and eyebrows are the
+  picture's. It is an identity of its own (`head_texture`).
+- **Painted eyes** are painted through the way the body stretches each eye's opening (`skin.eye_stretch`), so irises and
+  pupils are round however wide the sliders open the eyes. A body built before 2026-12-23 keeps its eyes until it is built again.
+- **Preview with a picture's texture** — the full template surface (`body_shape.textured_mesh_bytes` once,
+  `textured_preview_bytes` per draft) with the atlas the build would paint (`texture_bytes`); the first texture takes about ten
+  seconds after a server start, later ones two. Without a picture's head the preview stays the light surface with eyeballs.
 - **Temporary NPCs** — world setting `npc.body_source` = `sliders` (default `picture`): `npc_ops.apply_npc` gives a new NPC
   the slider values `app/core/body_from_text.py` reads out of its description (gender, age, body slots, the English
   appearance texts clause by clause). Only its plain body comes from them; the dressed figure is still one meshed shape
@@ -231,5 +240,5 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
   is bald. Check: `scripts/smoke_npc_slider_body.py`.
 
 Routes: `PUT /characters/{c}/base-body/shape`, `POST` / `DELETE …/shape/presets`, `POST …/shape/preview` (raw float32 positions), `GET …/shape/faces`
-(raw uint16). `POST` / `GET …/shape/from-picture`. Checks: `scripts/smoke_body_sliders.py`,
+(raw uint16), `GET …/shape/textured-mesh`, `POST …/shape/texture`. `POST` / `GET …/shape/from-picture`. Checks: `scripts/smoke_body_sliders.py`,
 `scripts/check_body_shape_panel.mjs`.

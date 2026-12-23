@@ -465,6 +465,7 @@ class ShapePreview:
     fast enough to follow a slider. The body stands in the shape space's own rest pose, arms held off the sides."""
 
     def __init__(self, tpl: bt.BodyTemplate) -> None:
+        self.template = tpl
         with np.load(tpl.dir / "shape_basis.npz", allow_pickle=False) as z:
             self.phenotypes = [str(x) for x in z["phenotype_labels"]]
             self.details = [str(x) for x in z["local_group_labels"]]
@@ -472,6 +473,11 @@ class ShapePreview:
                                             "interp_var_cols", "interp_param_idx", "race_param_idx", "race_var_cols",
                                             "pheno_mask", "pheno_projection")}
             verts = np.asarray(z["body_v_idx"], dtype=np.int64)
+            #: how many vertices the light surface has; behind them stand the few that only ``surface`` needs (what
+            #: closes the eyes and the mouth)
+            self.shown = len(verts)
+            verts = np.concatenate([verts, np.setdiff1d(np.arange(len(z["V_cage_base"])), verts)])
+            self.order = np.argsort(verts)
             cols = (3 * verts[:, None] + np.arange(3)[None, :]).ravel()
             self.base = np.asarray(z["V_cage_base"], dtype=np.float32)[verts].ravel()
             deltas = z["pheno_deltas"]
@@ -524,11 +530,23 @@ class ShapePreview:
                 hi = ph[i]
         return ph, lc
 
+    def surface(self, phenotypes: Mapping[str, float], details: Mapping[str, float], height_m: float) -> np.ndarray:
+        """Every vertex of the template (V, 3), z up, soles on z = 0, eyes and mouth closed: the surface the built body
+        has in this pose, for the triangles and the atlas of the template."""
+        ph, lc = self.params(phenotypes, details, height_m)
+        body = own_shapes(self.raw(ph, lc), self.masks, details, self.plain)
+        return placed(self.fine @ body[self.order], height_m)
+
+    @functools.cached_property
+    def fine(self) -> sp.csr_matrix:
+        s = bt.load_companion_arrays(self.template, "subdiv.npz")
+        return sp.csr_matrix((s["S_data"], s["S_indices"], s["S_indptr"]), shape=tuple(int(n) for n in s["S_shape"]))
+
     def positions(self, phenotypes: Mapping[str, float], details: Mapping[str, float], height_m: float) -> np.ndarray:
         """The preview's vertices (V, 3) float32 in metres, y up, facing +z, soles on y = 0; behind them three rows for
         the eyeballs the surface leaves open: the centre of the left one, of the right one, and (radius, 0, 0)."""
         ph, lc = self.params(phenotypes, details, height_m)
-        body = own_shapes(self.raw(ph, lc), self.masks, details, self.plain)
+        body = own_shapes(self.raw(ph, lc), self.masks, details, self.plain)[:self.shown]
         e, plus, minus = self.eyes, np.maximum(lc, 0.0).astype(np.float32), np.maximum(-lc, 0.0).astype(np.float32)
         eyes = (e["base"] + np.tensordot(self._weights(ph), e["pheno_deltas"], 1) + np.tensordot(plus, e["local_pos"], 1)
                 + np.tensordot(minus, e["local_neg"], 1))

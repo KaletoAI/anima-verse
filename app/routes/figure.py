@@ -130,12 +130,14 @@ body actions):
   presets, height, ``refused``). 400 for an unknown slider, a value out of range (an age below the adult range included)
   or a character under 18; 409 while a Build, a base render or a 3D run of the character goes.
 * ``POST /characters/{c}/base-body/shape/preview {phenotypes, details}`` — the draft's surface, nothing saved: raw
-  little-endian float32 xyz per vertex (metres, y up). 400 as above.
+  little-endian float32 xyz per vertex (metres, y up). 400 as above. With ``head`` ``{id, texture_only?}`` (a picture's head
+  or its texture alone) the vertices of ``GET …/shape/textured-mesh`` (triangles and atlas places, once per template), to
+  be drawn with ``POST …/shape/texture {phenotypes, details, skin, head}`` (the bytes of a JPEG).
 * ``POST /characters/{c}/base-body/shape/presets {name, phenotypes, details, skin}`` — save the values as an own template
   of the installation (``body_presets``; the same name replaces it); ``DELETE …/presets/{id}`` removes one (404 gone).
   Both answer ``{own_presets}``; neither touches the character.
 * ``POST /characters/{c}/base-body/shape/from-picture`` ``{part, gender?, age?}`` — one part of the picture body for the draft
-  (``body_from_picture.start``): a slider group, ``skin`` or ``own_head``. Local, up to two minutes for the first one; the character is not changed. 202 ``{id, part, running, error, result}``, ``GET`` on
+  (``body_from_picture.start``): a slider group, ``skin``, ``own_head`` or ``own_texture``. Local, up to two minutes for the first one; the character is not changed. 202 ``{id, part, running, error, result}``, ``GET`` on
   the same path is its state; ``result`` = ``{phenotypes, details, skin?}``, ``{skin}`` or ``{head}``. 400 for an
   unknown part or under 18, 404 without a picture body, 409 while one runs.
 * ``GET  /characters/{c}/base-body/shape/faces`` — the triangles of that surface: raw little-endian uint16.
@@ -822,7 +824,16 @@ def run_all_base_body(character_name: str, _: Dict[str, Any] = Depends(require_a
 class BodyShapeValues(BaseModel):
     phenotypes: Dict[str, float] = {}
     details: Dict[str, float] = {}
-    head: str = ""
+    #: a picture head {id, texture_only?}: the answer is then the textured mesh's vertices
+    head: Optional[Dict[str, Any]] = None
+
+
+class BodyTextureRequest(BaseModel):
+    #: the draft's sliders: painted eyes are fitted to them
+    phenotypes: Dict[str, float] = {}
+    details: Dict[str, float] = {}
+    skin: Optional[Dict[str, Any]] = None
+    head: Dict[str, Any]
 
 
 class BodyPartRequest(BaseModel):
@@ -918,14 +929,35 @@ def preview_body_shape(character_name: str, body: BodyShapeValues,
     from app.models.character import get_character_profile
     _require_character(character_name)
     try:
-        head = body_shape.head_path(character_name, body.head) if body.head else None
-        if head is not None and not head.is_file():
-            raise ValueError(body_shape.NO_HEAD)
-        data = body_shape.preview_bytes(get_character_profile(character_name) or {}, body.phenotypes, body.details,
-                                        str(head or ""))
+        profile = get_character_profile(character_name) or {}
+        data = (body_shape.textured_preview_bytes(character_name, profile, body.phenotypes, body.details, body.head)
+                if body.head else body_shape.preview_bytes(profile, body.phenotypes, body.details))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(content=data, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{character_name}/base-body/shape/texture")
+def body_shape_texture(character_name: str, body: BodyTextureRequest,
+                       _: Dict[str, Any] = Depends(require_admin)) -> Response:
+    from app.core import body_shape
+    from app.models.character import get_character_profile
+    _require_character(character_name)
+    try:
+        data = body_shape.texture_bytes(character_name, get_character_profile(character_name) or {}, body.phenotypes,
+                                        body.details, body.skin, body.head)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(content=data, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{character_name}/base-body/shape/textured-mesh")
+def body_shape_textured_mesh(character_name: str, _: Dict[str, Any] = Depends(require_admin)) -> Response:
+    from app.core import body_shape
+    from app.models.character import get_character_profile
+    _require_character(character_name)
+    return Response(content=body_shape.textured_mesh_bytes(get_character_profile(character_name) or {}),
+                    media_type="application/octet-stream", headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/{character_name}/base-body/shape/faces")

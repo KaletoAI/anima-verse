@@ -281,7 +281,38 @@ def _mix(rgb: np.ndarray, colour: Any, weight: np.ndarray) -> None:
     rgb += (np.asarray(colour, dtype=np.float32) - rgb) * weight[:, None].astype(np.float32)
 
 
-def _paint(tx: Dict[str, np.ndarray], skin: Mapping[str, Any]) -> np.ndarray:
+#: The eyes of the reference shape itself (``eye_stretch``).
+PLAIN_EYES = ((1.0, 0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 1.0))
+
+
+def eye_stretch(surface: np.ndarray, template_id: str) -> Tuple[Tuple[float, ...], ...]:
+    """How the body ``surface`` (V, 3), z up, stretches each eye's opening of the reference shape, seen from the front and
+    beside its height: one 2 x 2 matrix (x, z) per eye. The eyes are painted through it, so that an iris is round on the body."""
+    tpl = bt.get_template(template_id)
+    if tpl is None:
+        raise ValueError(f"Unknown body template: {template_id!r}")
+    plain, inside = np.asarray(bt.load_arrays(tpl)["V0"], dtype=np.float64), _openings(tpl.id, tpl.version)
+    size = np.ptp(plain[:, 2]) / np.ptp(surface[:, 2])
+    out = []
+    for at in inside:
+        a, b = (np.asarray(v, dtype=np.float64)[at][:, [0, 2]] for v in (plain, surface))
+        m = np.linalg.lstsq(a - a.mean(axis=0), size * (b - b.mean(axis=0)), rcond=None)[0].T
+        out.append(tuple(round(float(c), 2) for c in m.ravel()) if np.linalg.det(m) > 0.1 else PLAIN_EYES[0])
+    return tuple(out)
+
+
+@functools.lru_cache(maxsize=2)
+def _openings(template_id: str, version: str) -> Tuple[np.ndarray, np.ndarray]:
+    subdiv = bt.load_companion_arrays(bt.get_template(template_id), "subdiv.npz")
+    return tuple(np.flatnonzero(_cap(subdiv, key) > 0.5) for key in ("er_rot", "el_rot"))   # type: ignore[return-value]
+
+
+def _on_body(flat: np.ndarray, rim: np.ndarray, stretch: Any) -> np.ndarray:
+    """Places (x, z) near the opening ``rim`` as they lie on the body (``eye_stretch``), from the middle of the opening."""
+    return (flat - 0.5 * (rim.min(axis=0) + rim.max(axis=0))) @ np.asarray(stretch, dtype=np.float64).reshape(2, 2).T
+
+
+def _paint(tx: Dict[str, np.ndarray], skin: Mapping[str, Any], eyes: Any = PLAIN_EYES) -> np.ndarray:
     """The covered texels' colours, sRGB 0..1."""
     p, n = tx["p"], tx["n"]
     x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
@@ -322,12 +353,12 @@ def _paint(tx: Dict[str, np.ndarray], skin: Mapping[str, Any]) -> np.ndarray:
         rgb[fingers] = part
     head = np.flatnonzero(z > bones["mixamorig:Head"][2] - 0.10)
     face = rgb[head]
-    _paint_face(face, {"p": p[head], "mouth": tx["mouth"][head], "rims": tx["rims"]}, base, skin)
+    _paint_face(face, {"p": p[head], "mouth": tx["mouth"][head], "rims": tx["rims"]}, base, skin, eyes)
     rgb[head] = face
     return np.clip(rgb, 0.0, 1.0)
 
 
-def _paint_face(rgb: np.ndarray, tx: Dict[str, np.ndarray], base: np.ndarray, skin: Mapping[str, Any]) -> None:
+def _paint_face(rgb: np.ndarray, tx: Dict[str, np.ndarray], base: np.ndarray, skin: Mapping[str, Any], eyes: Any) -> None:
     p = tx["p"]
     x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
     front = _step(y, -0.085, -0.105)
@@ -346,13 +377,12 @@ def _paint_face(rgb: np.ndarray, tx: Dict[str, np.ndarray], base: np.ndarray, sk
     hair = 0.78 + 0.35 * _noise(p * np.array([1.0, 0.4, 1.0]) + 0.35 * p[:, [2, 1, 0]], 0.0011, 5)
     brow = _step(np.abs(z - arch) / half, 1.1, 0.2) * _step(half, 0.0004, 0.0015) * front
     _mix(rgb, np.asarray(BROWS[skin["brows"]]) / 255.0, np.clip(brow * hair, 0.0, 1.0) * 0.8)
-    for rim in tx["rims"]:
-        lo, hi = rim.min(axis=0), rim.max(axis=0)
-        mid = 0.5 * (lo + hi)
+    for rim, stretch in zip(tx["rims"], eyes):
+        mid = 0.5 * (rim.min(axis=0) + rim.max(axis=0))
         near = np.flatnonzero((np.abs(p[:, 0] - mid[0]) < 0.022) & (np.abs(z - mid[1]) < 0.016) & (y < -0.09))
-        part, flat = rgb[near], p[near][:, [0, 2]].astype(np.float64)
-        depth = _depth(flat, rim)
-        dx, dz = flat[:, 0] - mid[0], flat[:, 1] - mid[1]
+        part, flat = rgb[near], _on_body(p[near][:, [0, 2]].astype(np.float64), rim, stretch)
+        depth = _depth(flat, _on_body(rim, rim, stretch))
+        dx, dz = flat.T
         above = _step(dz, -0.001, 0.002)
         lash = np.asarray(BROWS[skin["brows"]]) / 255.0 * 0.45
         # The lids: darker towards the opening, a lash line on its rim, heavier above.
@@ -373,19 +403,41 @@ def _paint_face(rgb: np.ndarray, tx: Dict[str, np.ndarray], base: np.ndarray, sk
         rgb[near] = part
 
 
-def albedo(skin: Any = None, template_id: str = "hm08_anny_frozen", size: int = SIZE) -> np.ndarray:
-    """The albedo texture (size, size, 3) uint8 sRGB, row 0 at the TOP of the image (v = 1)."""
+#: Where a painted eye runs over into the skin of a picture, metres outside its opening (the lashes end at 1.5 mm).
+EYE_KEEP = (0.0018, 0.0045)
+
+
+@functools.lru_cache(maxsize=2)
+def eye_share(template_id: str, eyes: Any = PLAIN_EYES) -> np.ndarray:
+    """How much every texel belongs to a painted eye with its lashes (SIZE, SIZE), row 0 at the bottom: 1 inside, 0 on the skin
+    round it."""
+    tpl = bt.get_template(template_id)
+    if tpl is None:
+        raise ValueError(f"Unknown body template: {template_id!r}")
+    tx = _texels(tpl.id, tpl.version, SIZE)
+    p = tx["p"]
+    share = np.zeros(len(p), dtype=np.float32)
+    near = np.flatnonzero((p[:, 1] < -0.08) & (np.abs(p[:, 2] - tx["rims"][:, :, 1].mean()) < 0.03))
+    for rim, stretch in zip(tx["rims"], eyes):
+        depth = _depth(_on_body(p[near][:, [0, 2]].astype(np.float64), rim, stretch), _on_body(rim, rim, stretch))
+        share[near] = np.maximum(share[near], _step(depth, -EYE_KEEP[1], -EYE_KEEP[0]))
+    return share[tx["fill"]]
+
+
+def albedo(skin: Any = None, template_id: str = "hm08_anny_frozen", size: int = SIZE, eyes: Any = PLAIN_EYES) -> np.ndarray:
+    """The albedo texture (size, size, 3) uint8 sRGB, row 0 at the TOP of the image (v = 1); ``eyes`` = the body's
+    ``eye_stretch``."""
     values = clean(skin)
     tpl = bt.get_template(template_id)
     if tpl is None:
         raise ValueError(f"Unknown body template: {template_id!r}")
     tx = _texels(tpl.id, tpl.version, int(size))
-    rgb = np.rint(_paint(tx, values) * 255.0).astype(np.uint8)
+    rgb = np.rint(_paint(tx, values, eyes) * 255.0).astype(np.uint8)
     return rgb[tx["fill"]][::-1]
 
 
-def albedo_png(skin: Any = None, template_id: str = "hm08_anny_frozen", size: int = SIZE) -> bytes:
+def albedo_png(skin: Any = None, template_id: str = "hm08_anny_frozen", size: int = SIZE, eyes: Any = PLAIN_EYES) -> bytes:
     from PIL import Image
     out = io.BytesIO()
-    Image.fromarray(albedo(skin, template_id, size)).save(out, format="PNG", compress_level=4)
+    Image.fromarray(albedo(skin, template_id, size, eyes)).save(out, format="PNG", compress_level=4)
     return out.getvalue()

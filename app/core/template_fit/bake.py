@@ -98,6 +98,7 @@ def bake_body(
     skin: Optional[Mapping[str, Any]] = None,
     extras_dir: Optional[Union[str, Path]] = None,
     head: str = "",
+    painted_eyes: bool = False,
     atlas: bool = False,
 ) -> Dict[str, Any]:
     """Bake 4096^2 Albedo + ORM + Tangent-Normal onto template UVs, export Mixamo GLB, and validate.
@@ -105,7 +106,7 @@ def bake_body(
     ``atlas``: bake a source mesh into the atlas of the slider bodies (``skin.atlas``: room for the eyes) instead.
 
     ``unrigged_glb`` None (a body from sliders): nothing is baked, the body gets the painted ``skin``
-    (``template_fit.skin``; with the texture of the ``head`` file, ``template_fit.head``), and ``extras_dir`` receives ``unrigged.glb`` (the body in the fit's pose, no rig) and
+    (``template_fit.skin``; with the texture of the ``head`` file, ``template_fit.head``, ``painted_eyes`` = but for the eyes), and ``extras_dir`` receives ``unrigged.glb`` (the body in the fit's pose, no rig) and
     ``view_<front|back|left|right>.png`` of it (RGBA)."""
     if (unrigged_glb is None) != (skin is not None) or (skin is not None) != (extras_dir is not None):
         raise ValueError("bake_body needs either a source mesh or a skin with a folder for its views")
@@ -155,11 +156,12 @@ def bake_body(
         if skin is not None:
             from app.core.template_fit import skin as skin_mod
             painted["skin"] = tmp_root / "skin.png"
+            eyes = skin_mod.eye_stretch(fit.vertices_posed, tpl.id) if isinstance(fit, FitResult) else skin_mod.PLAIN_EYES
             if head:
                 from app.core.template_fit import head as head_mod
-                painted["skin"].write_bytes(head_mod.albedo_png(skin, head))
+                painted["skin"].write_bytes(head_mod.albedo_png(skin, head, eyes if painted_eyes else None))
             else:
-                painted["skin"].write_bytes(skin_mod.albedo_png(skin, tpl.id))
+                painted["skin"].write_bytes(skin_mod.albedo_png(skin, tpl.id, eyes=eyes))
         if skin is not None or atlas:
             from app.core.template_fit import skin as skin_mod
             painted["atlas"] = tmp_root / "atlas.npy"
