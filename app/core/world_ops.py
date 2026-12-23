@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import time
+import uuid
 from fastapi import HTTPException
 from pathlib import Path
 from typing import (Any, Callable, Dict, List, NamedTuple, Optional, Tuple,
@@ -41,9 +42,17 @@ from app.models.world import (
     set_gallery_image_room, get_gallery_image_rooms, remove_gallery_image_room,
     set_gallery_image_type, get_gallery_image_types, remove_gallery_image_type,
     set_gallery_image_meta, get_gallery_image_metas,
-    get_room_by_id,
+    get_room_by_id, prompts_of,
     toggle_background_image,
     clear_room_prompt_changed, clear_location_prompt_changed)
+
+
+_LOCATION_GONE = "The location was removed while the image was rendered"
+
+
+def _new_image_name() -> str:
+    """Time and a random part: writers that waited at the write gate together store in the same second."""
+    return f"{int(time.time())}_{uuid.uuid4().hex[:6]}.png"
 
 
 # === Rooms of a location, as the avatar sees them ===
@@ -3697,20 +3706,22 @@ async def generate_location_background(location_name: str,
         raise HTTPException(status_code=500, detail=str(_err))
 
     # Save into the gallery + reference as background
-    import time
     loc_id = location.get("id", location_name)
-    gallery_dir = get_gallery_dir(loc_id)
-    gallery_dir.mkdir(parents=True, exist_ok=True)
-    image_name = f"{int(time.time())}.png"
-    image_path = gallery_dir / image_name
-    image_path.write_bytes(images[0])
+    async with write_gate.writing_async():
+        if not resolve_location(loc_id):
+            raise HTTPException(status_code=404, detail=_LOCATION_GONE)
+        gallery_dir = get_gallery_dir(loc_id)
+        gallery_dir.mkdir(parents=True, exist_ok=True)
+        image_name = _new_image_name()
+        image_path = gallery_dir / image_name
+        image_path.write_bytes(images[0])
 
-    # Automatically mark as background
-    toggle_background_image(loc_id, image_name)
-    set_gallery_image_meta(loc_id, image_name, {
-        "backend": backend.name, "backend_type": backend.api_type,
-        "model": getattr(backend, "model", "") or "", "loras": [],
-        **route_meta(route)})
+        # Automatically mark as background
+        toggle_background_image(loc_id, image_name)
+        set_gallery_image_meta(loc_id, image_name, {
+            "backend": backend.name, "backend_type": backend.api_type,
+            "model": getattr(backend, "model", "") or "", "loras": [],
+            **route_meta(route)})
 
     logger.info("Image generated + marked as background: %s (%s) -> gallery/%s/%s",
                 location['name'], loc_id, loc_id, image_name)
@@ -3994,6 +4005,12 @@ async def generate_gallery_image_core(location_name: str, data: Dict[str, Any]) 
         location = resolve_location(location_name)
         if not location:
             raise HTTPException(status_code=404, detail=f"Location '{location_name}' not found")
+        # What the render starts from; compared again when its result is stored.
+        _location_prompts = prompts_of(location)
+        _room_prompts = prompts_of(get_room_by_id(location, room_id)) if room_id else {}
+        _replace_src = (data.get("reference_image") or "").strip() if data.get("replace_source") else ""
+        _replaced = (write_gate.fingerprint(get_gallery_dir(location.get("id", location_name)) / _replace_src)
+                     if _replace_src and "/" not in _replace_src and ".." not in _replace_src else "")
 
         # Prompt source: custom_prompt > room+type > room > prompt type > location description.
         # Subject only — framing/style come from the use case.
@@ -4263,16 +4280,19 @@ async def generate_gallery_image_core(location_name: str, data: Dict[str, Any]) 
 
             loc_id = location.get("id", location_name)
             async with write_gate.writing_async():
+                now = resolve_location(loc_id)
+                if not now:
+                    _tq.track_finish(_track_id, error=_LOCATION_GONE)
+                    raise HTTPException(status_code=404, detail=_LOCATION_GONE)
                 gallery_dir = get_gallery_dir(loc_id)
                 gallery_dir.mkdir(parents=True, exist_ok=True)
                 # Replace ("new image" checkbox off): overwrite the source image
                 # in place — keeps the file name and thus the room/type/map assignment
-                # and the background flag. Otherwise a new image with a timestamp.
-                _replace_src = (data.get("reference_image") or "").strip() if data.get("replace_source") else ""
+                # and the background flag. Otherwise a new image with a timestamp;
+                # also when the source is no longer the image that was replaced.
                 _is_replace = bool(
-                    _replace_src and "/" not in _replace_src and ".." not in _replace_src
-                    and (gallery_dir / _replace_src).exists())
-                image_name = _replace_src if _is_replace else f"{int(time.time())}.png"
+                    _replaced and write_gate.fingerprint(gallery_dir / _replace_src) == _replaced)
+                image_name = _replace_src if _is_replace else _new_image_name()
                 image_path = gallery_dir / image_name
                 image_path.write_bytes(images[0])
 
@@ -4290,12 +4310,12 @@ async def generate_gallery_image_core(location_name: str, data: Dict[str, Any]) 
                 if room_id:
                     set_gallery_image_room(loc_id, image_name, room_id)
                     # Remove the prompt_changed flag — the image was created from the prompt
-                    from app.models.world import clear_room_prompt_changed
-                    clear_room_prompt_changed(loc_id, room_id)
+                    if prompts_of(get_room_by_id(now, room_id)) == _room_prompts:
+                        clear_room_prompt_changed(loc_id, room_id)
                 elif not custom_prompt:
                     # Location-level prompt was used — remove the flag there
-                    from app.models.world import clear_location_prompt_changed
-                    clear_location_prompt_changed(loc_id)
+                    if prompts_of(now) == _location_prompts:
+                        clear_location_prompt_changed(loc_id)
 
                 # Save generation metadata (service + model + LoRAs)
                 _model_used = (getattr(backend, 'last_used_checkpoint', '')
@@ -4538,42 +4558,46 @@ async def generate_time_variant_core(location_name: str, image_name: str,
         images, backend = out["images"], out["backend"]
         full_prompt, params = out["full_prompt"], out["params"]
 
-        gallery_dir.mkdir(parents=True, exist_ok=True)
-        new_image_name = f"{int(time.time())}.png"
-        new_image_path = gallery_dir / new_image_name
-        new_image_path.write_bytes(images[0])
+        async with write_gate.writing_async():
+            if not resolve_location(loc_id):
+                _tq.track_finish(_track_id, error=_LOCATION_GONE)
+                raise HTTPException(status_code=404, detail=_LOCATION_GONE)
+            gallery_dir.mkdir(parents=True, exist_ok=True)
+            new_image_name = _new_image_name()
+            new_image_path = gallery_dir / new_image_name
+            new_image_path.write_bytes(images[0])
 
-        # Save the prompt
-        save_gallery_prompt(loc_id, new_image_name, full_prompt)
+            # Save the prompt
+            save_gallery_prompt(loc_id, new_image_name, full_prompt)
 
-        # Mark as background
-        toggle_background_image(loc_id, new_image_name)
+            # Mark as background
+            toggle_background_image(loc_id, new_image_name)
 
-        # Set the type (day/night)
-        set_gallery_image_type(loc_id, new_image_name, target_type)
+            # Set the type (day/night)
+            set_gallery_image_type(loc_id, new_image_name, target_type)
 
-        # Take over the room assignment from the source image
-        image_rooms = get_gallery_image_rooms(loc_id)
-        source_room = image_rooms.get(image_name, "")
-        if source_room:
-            set_gallery_image_room(loc_id, new_image_name, source_room)
+            # Take over the room assignment from the source image
+            image_rooms = get_gallery_image_rooms(loc_id)
+            source_room = image_rooms.get(image_name, "")
+            if source_room:
+                set_gallery_image_room(loc_id, new_image_name, source_room)
 
-        # Save the meta
-        _model_used = (getattr(backend, 'last_used_checkpoint', '')
-                       or getattr(backend, 'model', '')
-                       or getattr(backend, 'checkpoint', '') or '')
-        _loras_used = [str(l.get("name")).strip()
-                       for l in (params.get("lora_inputs") or params.get("loras") or [])
-                       if isinstance(l, dict) and (l.get("name") or "").strip()
-                       and l.get("name") != "None"]
-        set_gallery_image_meta(loc_id, new_image_name, {
-            "backend": backend.name,
-            "backend_type": backend.api_type,
-            "model": _model_used,
-            "loras": _loras_used,
-            "source": image_name,
-            **route_meta(route),
-        })
+            # Save the meta
+            _model_used = (getattr(backend, 'last_used_checkpoint', '')
+                           or getattr(backend, 'model', '')
+                           or getattr(backend, 'checkpoint', '') or '')
+            _loras_used = [str(l.get("name")).strip()
+                           for l in (params.get("lora_inputs") or params.get("loras") or [])
+                           if isinstance(l, dict) and (l.get("name") or "").strip()
+                           and l.get("name") != "None"]
+            set_gallery_image_meta(loc_id, new_image_name, {
+                "backend": backend.name,
+                "backend_type": backend.api_type,
+                "model": _model_used,
+                "loras": _loras_used,
+                "source": image_name,
+                **route_meta(route),
+            })
 
         _tq.track_finish(_track_id)
         _gen_duration = time.time() - _gen_start

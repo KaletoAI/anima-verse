@@ -33,7 +33,7 @@ import httpx
 from fastapi import (APIRouter, Depends, File, Form, HTTPException, Query,
                      Request, Response, UploadFile)
 
-from app.core import config
+from app.core import config, write_gate
 from app.core.auth_dependency import require_admin
 from app.core.log import get_logger
 from app.core.marketplace_publish import (BulkJobRunning, build_upload, get_job,
@@ -621,8 +621,9 @@ async def install_pack(request: Request) -> Dict[str, Any]:
     try:
         pack, tmp = await _download_catalog_pack(catalog, pack_id, pack)
         _verify_checksum(tmp, (pack.get("checksum_sha256") or ""))
-        result = _install_downloaded(pack_type, tmp, overwrite=overwrite,
-                                     mode=mode, intro=intro)
+        async with write_gate.writing_async():
+            result = _install_downloaded(pack_type, tmp, overwrite=overwrite,
+                                         mode=mode, intro=intro)
     except FileExistsError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
@@ -683,8 +684,9 @@ async def install_pack_url(request: Request) -> Dict[str, Any]:
     try:
         tmp = await _download(url, headers)
         _verify_checksum(tmp, sha)
-        result = _install_downloaded(pack_type, tmp, overwrite=overwrite,
-                                     mode=mode, intro=intro)
+        async with write_gate.writing_async():
+            result = _install_downloaded(pack_type, tmp, overwrite=overwrite,
+                                         mode=mode, intro=intro)
     except FileExistsError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:

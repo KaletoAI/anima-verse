@@ -22,9 +22,13 @@ G) HTTP, through the middleware order of the server (CORS outside, the gate inne
    - a running POST is a holder: exclusive(0.3) raises GateBusy; the handler's own writing() in the thread pool
      goes on although the sync waits;
    - a streaming answer lets go when it starts: exclusive(0.5) succeeds while the stream is still open;
-   - a handler that raises lets go.
+   - a handler that raises lets go;
+   - a route of SLOW_ROUTES waits at the entry for a holder of 0.6 s, but is not inside while it runs: exclusive(0.3)
+     succeeds meanwhile, and the handler's own writing() waits for that holder;
+   - a route of NO_BUILD_ROUTES answers while the gate is held.
    In app.server the gate is the innermost middleware (the last of app.user_middleware).
-H) Prefixes, by hand: a prefix covers itself and what lies below it, not a longer word.
+H) Prefixes, by hand: a prefix covers itself and what lies below it, not a longer word. A listed route is recognised by
+   its path: {x} is one segment, {rel:path} may be several; every listed route is below a gated prefix.
 I) AST: each publisher's final write is inside writing() / writing_async() or in a function decorated with it, and
    no render, mesh job or Blender run is. props._author_write takes the gate before the prop's mutex.
 J) A real publisher: ModelGallery.select in a variant waits for the holder.
@@ -58,7 +62,8 @@ paths.init(ORDINARY)
 
 from app.core import write_gate  # noqa: E402
 from app.core.write_gate import GateBusy, exclusive, try_writing, writing  # noqa: E402
-from app.core.write_gate_middleware import GATED_PREFIXES, WriteGateMiddleware, is_gated  # noqa: E402
+from app.core.write_gate_middleware import (GATED_PREFIXES, NO_BUILD_ROUTES, SLOW_ROUTES, WriteGateMiddleware, is_gated,  # noqa: E402
+                                            is_slow)
 
 FAILED = []
 
@@ -257,8 +262,17 @@ def application():
     async def broken(request):
         raise ValueError("broken")
 
+    def renders(request):
+        STARTED.set()
+        SYNCED.wait(5)
+        with writing():
+            WROTE["at"] = time.monotonic()
+        return JSONResponse({"wrote": True})
+
     app = Starlette(routes=[Route("/world/x", answer, methods=["GET", "POST"]), Route("/world/slow", slow, methods=["POST"]),
                             Route("/world/stream", stream, methods=["POST"]), Route("/world/broken", broken, methods=["POST"]),
+                            Route("/world/props/mount-classify", renders, methods=["POST"]),
+                            Route("/world/compose-preview", answer, methods=["POST"]),
                             Route("/admin/variant/sync", answer, methods=["POST"])])
     app.add_middleware(WriteGateMiddleware)
     app.add_middleware(CORSMiddleware, allow_origins=["http://client.test"], allow_credentials=True,
@@ -266,7 +280,8 @@ def application():
     return app
 
 
-STARTED = threading.Event()
+STARTED, SYNCED = threading.Event(), threading.Event()
+WROTE = {}
 
 
 def client(app):
@@ -313,6 +328,24 @@ async def http_waits() -> None:
 
         answer = await http.post("/world/broken")
         check("a handler that raised let go", answer.status_code == 500 and await asyncio.to_thread(try_exclusive, 0.3))
+
+        STARTED.clear()
+        holder = Holder(0.6)
+        post = asyncio.create_task(http.post("/world/props/mount-classify"))
+        preview = await http.post("/world/compose-preview")
+        check("a preview answers while the gate is held", preview.status_code == 200 and not holder.left_at)
+        await asyncio.sleep(0.2)
+        check("a slow request waits at the entry", not STARTED.is_set())
+        await asyncio.to_thread(STARTED.wait, 5)
+        try:
+            holder = await asyncio.to_thread(Holder, 0.5)
+        except AssertionError:
+            holder = None
+        SYNCED.set()
+        answer = await post
+        check("it is not inside while it runs", holder is not None)
+        check("its write waits for the sync", holder is not None and holder.left_at and WROTE["at"] >= holder.left_at
+              and answer.json() == {"wrote": True}, WROTE)
 
 
 async def http_running_and_streaming() -> None:
@@ -367,6 +400,20 @@ def section_prefixes() -> None:
             ("POST", "/admin/variant/sync", False), ("POST", "/admin/variant", False), ("POST", "/play/say", False),
             ("POST", "/characters/create", False), ("POST", "/chat/x", False)):
         check(f"{method} {path}: {'gated' if gated else 'free'}", is_gated(method, path) is gated)
+    for method, path, gated, slow in (
+            ("POST", "/world/locations/l1/background", True, True), ("PUT", "/world/locations/l1/background", True, False),
+            ("POST", "/world/locations/l1/gallery/a.png/time-variant", True, True),
+            ("POST", "/world/locations/l1/gallery/a.png/room", True, False),
+            ("DELETE", "/world/props/p1/variants/0", True, True), ("DELETE", "/world/props/p1", True, False),
+            ("DELETE", "/world/props/p1/variants/0/source", True, False),
+            ("POST", "/world/locations/l1/hull/propose", False, False), ("POST", "/world/locations/l1/hull", True, False),
+            ("POST", "/assets/animation-clips/free/female/walk.fbx/orient", False, False),
+            ("POST", "/quests/import/suggest", False, False), ("POST", "/quests/import", True, True)):
+        check(f"{method} {path}: {'slow' if slow else 'gated' if gated else 'free'}",
+              (is_gated(method, path), is_slow(method, path)) == (gated, slow))
+    listed = [*SLOW_ROUTES, *NO_BUILD_ROUTES]
+    outside = [path for _, path in listed if not any(path.startswith(prefix + "/") for prefix in GATED_PREFIXES)]
+    check("each listed route is below a gated prefix", not outside, outside)
 
 
 # --- the publishers ----------------------------------------------------------------------------------------------------
@@ -415,9 +462,17 @@ PUBLISHERS = {
     "app/core/model_surface.py": {"bake_surface_result": ("replace",)},
     "app/core/model_water.py": {"detect_water": ("_write",)},
     "app/blender/refine.py": {"apply_script": ("copy2", "replace")},
-    "app/core/world_ops.py": {"generate_gallery_image_core": (
-        "write_bytes", "save_gallery_prompt", "toggle_background_image", "set_gallery_image_room", "set_gallery_image_meta",
-        "set_gallery_image_type")},
+    "app/core/world_ops.py": {
+        "generate_gallery_image_core": (
+            "write_bytes", "save_gallery_prompt", "toggle_background_image", "set_gallery_image_room",
+            "set_gallery_image_meta", "set_gallery_image_type"),
+        "generate_location_background": ("write_bytes", "toggle_background_image", "set_gallery_image_meta"),
+        "generate_time_variant_core": (
+            "write_bytes", "save_gallery_prompt", "toggle_background_image", "set_gallery_image_type",
+            "set_gallery_image_room", "set_gallery_image_meta"),
+    },
+    "app/routes/content_packs.py": {"install_pack": ("_install_downloaded",), "install_pack_url": ("_install_downloaded",)},
+    "app/core/quest_packs.py": {"import_pack": ("create_template", "_import_story", "_install_props", "update_template")},
     "app/core/room_furnish.py": {"accept": ("_create_built_props", "append_room_props", "_apply_surfaces")},
     "app/core/quest_effects.py": {"pass_once": (
         "_step_setup", "_step_payout", "_step_cleanup_row", "_untag_permanent_props", "_drop_generated_templates")},
@@ -436,7 +491,8 @@ PUBLISHERS = {
         "_execute_inner": ("update_room_description", "add_room")},
 }
 #: What takes minutes; a sync would wait for it.
-SLOW = {"generate_mesh", "generate_mesh_variant", "run_routed", "build_static_lod", "decimate_to", "_reduce_to_target",
+SLOW = {"generate_mesh", "generate_mesh_variant", "run_routed", "build_static_lod", "decimate_to", "_reduce_to_target", "_download",
+        "_download_catalog_pack",
         "shrink_texture", "run_on_backend_channel", "fetch_mesh_job", "postprocess_outfit_image", "llm_call"}
 GATES = {"writing", "writing_async", "try_writing"}
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)

@@ -8,6 +8,8 @@ alone (:func:`exclusive`).
   ``transaction()``, and before a prop's author mutex. The sync takes those locks while it holds the gate; whoever waited
   here with one of them in hand would never be let in.
 * **Only the final write.** Never around a render, a Blender run or an LLM call: the sync would wait for it.
+* **What was read before may be gone.** The sync replaces rows and files while a writer waits. A result made from something
+  read before the gate is written only if that something is still the same inside (:func:`fingerprint`); otherwise it is dropped.
 * **Waiting writers.** From the moment a sync asks, new writers wait. Those inside go on, may enter again, and pass that on
   to what they start with a copy of their context (``asyncio.to_thread``, a route's worker thread). A plain
   ``threading.Thread`` gets no copy and waits like anybody else.
@@ -17,10 +19,12 @@ alone (:func:`exclusive`).
 * **An ordinary world** has no gate: :func:`writing` asks ``variant.is_variant()``, a dictionary lookup, and that is all.
 """
 import asyncio
+import hashlib
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 from typing import AsyncIterator, Iterator, Optional
 
 from app.core import variant
@@ -48,6 +52,15 @@ _writers = 0
 _sync: Optional[Lease] = None
 #: The stay this context belongs to. Never reset: a lease everybody has left counts as none.
 _current: ContextVar[Optional[Lease]] = ContextVar("write_gate_lease", default=None)
+
+
+def fingerprint(path: Path) -> str:
+    """The content of a file as a hash, "" without one. Taken before the work and again inside the gate."""
+    try:
+        with open(path, "rb") as file:
+            return hashlib.file_digest(file, "sha256").hexdigest()
+    except OSError:
+        return ""
 
 
 def applies() -> bool:

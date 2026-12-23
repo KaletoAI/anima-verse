@@ -4,9 +4,14 @@ The innermost middleware: a request that is refused anyway (401, 403) never wait
 request inside counts as a writer until it is answered, so its handler and its worker threads write without waiting. A
 streaming answer lets go when it starts; what it writes afterwards waits on its own.
 
+A request that renders, asks an LLM, runs Blender or loads from another server must not be inside meanwhile: the sync would
+wait for it. Such a route is in SLOW_ROUTES or NO_BUILD_ROUTES; scripts/smoke_write_gate_routes.py finds one that is not.
+
 GET routes are not gated. The door and window models that composing a scene queues are covered by their publisher
 (``door_models._publish``), like every other write in the background.
 """
+import re
+
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -22,11 +27,80 @@ GATED_PREFIXES = (
     "/admin/stat-rules", "/admin/image-postprocess",
     "/api/content", "/world-dev", "/play/drop", "/play/pickup", "/play/room-item",
 )
+_LOCATION = "/world/locations/{location_id}"
+_GALLERY = "/world/locations/{location_name}"
+_PROP = "/world/props/{prop_id}"
+_VARIANT = _PROP + "/variants/{index}"
+
+#: These wait at the entry like the others (or are answered 409), but are not inside while they run: each write of theirs
+#: goes through writing() / writing_async(). Route -> what it waits for.
+SLOW_ROUTES = {
+    ("POST", _LOCATION + "/model3d/lod"): "Blender",
+    ("POST", _LOCATION + "/rooms/{room_id}/model3d/lod"): "Blender",
+    ("POST", _LOCATION + "/rooms/{room_id}/model3d/water/detect"): "Blender",
+    ("POST", _GALLERY + "/background"): "a render",
+    ("POST", _GALLERY + "/gallery"): "a render",
+    ("POST", _GALLERY + "/gallery/{image_name}/time-variant"): "a render",
+    ("POST", "/world/props/mount-classify"): "an LLM",
+    ("POST", _PROP + "/surface"): "Blender",
+    ("POST", _PROP + "/rotation"): "Blender",
+    ("POST", _PROP + "/areas"): "Blender",
+    ("DELETE", _PROP + "/areas/{area_id}"): "Blender",
+    ("DELETE", _VARIANT): "Blender",
+    ("POST", _VARIANT + "/upload"): "Blender",
+    ("POST", _VARIANT + "/models/select"): "Blender",
+    ("POST", _VARIANT + "/models/lod"): "Blender",
+    ("DELETE", _VARIANT + "/models"): "Blender",
+    ("POST", _VARIANT + "/water/detect"): "Blender",
+    ("POST", "/api/content/install"): "a download",
+    ("POST", "/api/content/install_url"): "a download",
+    ("POST", "/quests/import"): "a download",
+}
+#: These write no build data and are not gated. Route -> what they do instead.
+NO_BUILD_ROUTES = {
+    ("POST", _LOCATION + "/building-assistant/propose"): "a proposal of an LLM",
+    ("POST", _LOCATION + "/hull/propose"): "a proposal of an LLM",
+    ("POST", "/world/rooms/{room_id}/description-sync"): "a proposal of an LLM",
+    ("POST", "/world/imagegen-enhance-prompt"): "a proposal of an LLM",
+    ("POST", "/world/compose-preview"): "a preview",
+    ("POST", "/inventory/items/suggest-back-text"): "a proposal of an LLM",
+    ("POST", "/api/content/character-intro-suggest"): "a proposal of an LLM",
+    ("POST", "/api/content/publish"): "an upload to a catalog",
+    ("POST", "/quests/import/preview"): "a preview",
+    ("POST", "/quests/import/suggest"): "a proposal of an LLM",
+    ("POST", "/admin/settings/decision/test"): "a call to a decision model",
+    # The clip library belongs to the installation, not to the world.
+    ("POST", "/assets/animation-clips/{library}/{rel:path}/orient"): "a clip",
+    ("POST", "/assets/clip-catalog/{take_id}/import"): "a clip",
+    ("POST", "/assets/clips-inbox/preview"): "a preview",
+    ("POST", "/assets/clips-inbox/import"): "a clip",
+    ("POST", "/assets/clips-inbox/import-alt"): "a clip",
+}
 _WRITES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
+def _patterns(routes: dict) -> list:
+    """(method, regex) of each route; the middleware runs before the routing and knows only the path."""
+    parts = {"path": ".+", "": "[^/]+"}
+    return [(method, re.compile("".join(
+        parts[piece.partition(":")[2].rstrip("}")] if piece.startswith("{") else re.escape(piece)
+        for piece in re.split(r"(\{[^}]*\})", path)))) for method, path in routes]
+
+
+_SLOW, _NO_BUILD = _patterns(SLOW_ROUTES), _patterns(NO_BUILD_ROUTES)
+
+
+def _is_one_of(patterns: list, method: str, path: str) -> bool:
+    return any(method == wanted and pattern.fullmatch(path) for wanted, pattern in patterns)
+
+
 def is_gated(method: str, path: str) -> bool:
-    return method in _WRITES and any(path == prefix or path.startswith(prefix + "/") for prefix in GATED_PREFIXES)
+    return (method in _WRITES and any(path == prefix or path.startswith(prefix + "/") for prefix in GATED_PREFIXES)
+            and not _is_one_of(_NO_BUILD, method, path))
+
+
+def is_slow(method: str, path: str) -> bool:
+    return _is_one_of(_SLOW, method, path)
 
 
 def _is_stream(start: Message) -> bool:
@@ -46,6 +120,10 @@ class WriteGateMiddleware:
         except write_gate.GateBusy:
             answer = JSONResponse({"detail": "The world is being synchronised. Try again."}, status_code=409)
             await answer(scope, receive, send)
+            return
+        if is_slow(scope["method"], scope["path"]):
+            write_gate.leave(lease)
+            await self.app(scope, receive, send)
             return
         inside = True
 

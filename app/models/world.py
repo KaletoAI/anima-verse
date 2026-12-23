@@ -1249,6 +1249,13 @@ def append_rooms_props(location_id: str,
     return written
 
 
+def prompts_of(place: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The texts of a location or room an image of it is made from. Compared before and after a render: the
+    ``prompt_changed`` flag of a text edited in between must stay."""
+    return {key: value for key, value in (place or {}).items()
+            if key == "description" or key.startswith("image_prompt")}
+
+
 def clear_room_prompt_changed(location_id: str, room_id: str) -> bool:
     """Remove the prompt_changed flag from a room. Returns True on success."""
     with world_write_lock:

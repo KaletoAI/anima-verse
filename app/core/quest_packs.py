@@ -35,6 +35,7 @@ import zipfile
 import zlib
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core import write_gate
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
 
@@ -422,6 +423,7 @@ def _binding_of_kind(kind: str, binding: Dict[str, str]) -> Dict[str, str]:
     return {k: binding[k] for k in keys if k in binding}
 
 
+@write_gate.writing()
 def import_pack(content: bytes, bindings: Any = None) -> Dict[str, Any]:
     """Import a quest or story pack with the admin's ``bindings`` (role key / cast name -> binding).
 
