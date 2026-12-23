@@ -97,6 +97,55 @@ def z_yaw_rotation_from_xy(u_from_xy: np.ndarray, u_to_xy: np.ndarray, max_deg: 
     return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
 
 
+#: A heel this far up (the sole's angle, degrees) is a foot on tiptoe; under it the sole counts as flat.
+TIPTOE_MIN_DEG = 4.0
+#: The sole of the flat template foot: height above the floor, and where along the foot (0 = toe tip, 1 = heel) the heel,
+#: the ball and the toe pads touch it.
+SOLE_BAND = 0.010
+SOLE_HEEL, SOLE_BALL, SOLE_TOES = (0.78, 1.0), (0.26, 0.42), (0.0, 0.12)
+
+
+def tiptoe_pitch(v_s: np.ndarray, x_posed: np.ndarray, foot_m: np.ndarray) -> Tuple[float, float]:
+    """``(foot, toes)`` — how far (radians) the heel stands up over the ball and the ball over the toe pads in
+    ``x_posed``, against the flat template ``v_s`` (z up, toes towards -Y); ``(0, 0)`` for a flat foot.
+
+    A mesh made from a picture on tiptoe (or in heels) has its feet stretched: the T-pose stands on flat soles, or the
+    figure walks on tiptoe and no shoe fits its foot."""
+    foot = np.where(foot_m)[0]
+    if len(foot) < 50:
+        return 0.0, 0.0
+    z, y = v_s[foot, 2], v_s[foot, 1]
+    along = (y - y.min()) / max(float(np.ptp(y)), 1e-9)
+    sole = z < z.min() + SOLE_BAND
+
+    def rise(front: Tuple[float, float], back: Tuple[float, float]) -> float:
+        a, b = (foot[sole & (along >= lo) & (along <= hi)] for lo, hi in (front, back))
+        if len(a) < 3 or len(b) < 3:
+            return 0.0
+        out = []
+        for pts in (x_posed, v_s):
+            d = pts[b].mean(axis=0) - pts[a].mean(axis=0)
+            out.append(math.atan2(float(d[2]), float(np.hypot(d[0], d[1]))))
+        return out[0] - out[1]
+
+    pitch = rise(SOLE_BALL, SOLE_HEEL)
+    if pitch < math.radians(TIPTOE_MIN_DEG):
+        return 0.0, 0.0
+    return pitch, rise(SOLE_TOES, SOLE_BALL)
+
+
+def pitch_rotation(forward_xy: np.ndarray, pitch: float) -> np.ndarray:
+    """Rotation about the foot's level side axis that lifts what lies behind (``forward_xy`` points at the toes)."""
+    f = np.asarray(forward_xy, dtype=np.float64)
+    n = float(np.linalg.norm(f))
+    if n < 1e-9 or pitch == 0.0:
+        return np.eye(3, dtype=np.float64)
+    # Rodrigues about (-f_y, f_x, 0): k x (-f) = +z, so a positive angle lifts the heel and lowers the toes
+    k = np.array([-f[1] / n, f[0] / n, 0.0], dtype=np.float64)
+    kx = np.array([[0.0, -k[2], k[1]], [k[2], 0.0, -k[0]], [-k[1], k[0], 0.0]], dtype=np.float64)
+    return np.eye(3) + math.sin(pitch) * kx + (1.0 - math.cos(pitch)) * (kx @ kx)
+
+
 def region_of(name: str) -> str:
     n = name.replace("mixamorig:", "")
     if n in ("Head", "HeadTop_End", "Neck", "Jaw"):
@@ -582,7 +631,8 @@ def unpose_to_rest(
                 )
                 r_unpose[j3] = dr_p3 @ r_unpose[j3]
 
-    # 5. Feet & ToeBase: pure world-Z yaw unposing so soles stay flat on z = 0
+    # 5. Feet & ToeBase: world-Z yaw unposing so soles stay flat on z = 0; a foot on tiptoe is set down as well
+    tiptoe: Dict[str, float] = {}
     for side in ("Left", "Right"):
         i_foot = b2i[f"mixamorig:{side}Foot"]
         i_toe = b2i[f"mixamorig:{side}ToeBase"]
@@ -591,8 +641,13 @@ def unpose_to_rest(
             (j_posed[i_toe] - j_posed[i_foot])[:2],
             max_deg=25.0,
         )
-        r_unpose[i_foot] = rz_foot
-        r_unpose[i_toe] = rz_foot
+        foot_side = np.isin(w52.argmax(axis=1), [i_foot, i_toe])
+        pitch, toes = tiptoe_pitch(v_s, x_posed, foot_side)
+        ahead = (j_posed[i_toe] - j_posed[i_foot])[:2]
+        r_unpose[i_foot] = pitch_rotation(ahead, pitch) @ rz_foot
+        r_unpose[i_toe] = pitch_rotation(ahead, toes) @ rz_foot
+        if pitch:
+            tiptoe[side.lower()] = round(math.degrees(pitch), 1)
 
     # 6. Damped-SVD polar inverse LBS around weighted joint pivots
     j_unp = np.zeros_like(j_posed)
@@ -642,6 +697,11 @@ def unpose_to_rest(
     lo_r, hi_r = x_rest.min(axis=0), x_rest.max(axis=0)
     rest_shift = np.array([-0.5 * (lo_r[0] + hi_r[0]), -0.5 * (lo_r[1] + hi_r[1]), -lo_r[2]], dtype=np.float64)
     x_rest = np.ascontiguousarray(x_rest + rest_shift[None, :], dtype=np.float64)
+    if tiptoe:
+        # Set down from tiptoe the body lost height; the T-pose stands at the target's height exactly.
+        grow = float(np.ptp(x_posed[:, 2])) / max(float(np.ptp(x_rest[:, 2])), 1e-9)
+        x_rest *= grow
+        rest_shift = rest_shift * grow
     time_unpose_s = round(time.perf_counter() - t_unpose0, 3)
 
     # ---- Step C: Fixed Linear 52-Joint Regressor on X_rest ----
@@ -677,6 +737,7 @@ def unpose_to_rest(
     return {
         "x_rest": x_rest, "j_posed": j_posed, "j_rest": j_rest, "j_rest_tail": j_rest_tail, "r_unpose": r_unpose,
         "rest_shift": rest_shift, "n_sing": n_sing, "time_unpose_s": time_unpose_s, "time_reg_s": time_reg_s,
+        "tiptoe_deg": tiptoe,
     }
 
 
@@ -994,6 +1055,7 @@ def run_arap_and_unpose(
         "outside_gt_8mm_total_verts": int(outside_gt_8mm.sum()),
         "outside_gt_8mm_max_mm": round(outside_max_mm, 2),
         "flips_rest_tpose_pct": round(flips_rest_pct, 4),
+        "tiptoe_deg": rest["tiptoe_deg"],
         "flips_head_rest_count": flips_head_rest_count,
         "singular_unpose_verts": n_sing,
         "prepare": target.meta,

@@ -197,7 +197,8 @@ def _gate(character_name: str, bsig: str, variant: str, path: Path, size: Tuple[
         snapshot = base_body._snapshot_base_model(character_name, bsig)
     except Exception as e:  # noqa: BLE001 — no base model yet: the shell fit checks the pose again
         return {"ok": True, "reasons": [], "pose_check": f"skipped: {e}"}
-    check = garment_shell.arms_up_check(snapshot["rigged"], snapshot["unrigged"], alpha)
+    from app.core.template_fit.partner import with_partner
+    check = garment_shell.arms_up_check(snapshot["rigged"], with_partner(snapshot), alpha)
     reasons = [] if check["ok"] else [
         f"the arms do not match the raised pose (silhouette IoU {check['iou_posed']} posed vs {check['iou_rest']} at "
         f"rest; needs ≥ {garment_shell.ARMS_UP_IOU_MIN} and at least {garment_shell.ARMS_UP_IOU_MARGIN} better than "

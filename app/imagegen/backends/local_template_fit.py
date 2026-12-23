@@ -30,6 +30,9 @@ from app.imagegen.base import (
     ImageBackend,
 )
 from app.imagegen.backends._gateway_job import stage_cancel
+from app.core.log import get_logger
+
+logger = get_logger("local_template_fit")
 
 
 #: Gates against a derailed fit. A live figure with a broken left wrist and a dented thigh had fit->target p95
@@ -289,6 +292,7 @@ class LocalTemplateFitBackend(ImageBackend):
         from app.blender import runner
         from app.core import body_templates as bt
         from app.core import refit_pool
+        from app.core.template_fit import partner
         from app.core.template_fit.api import fit_body_pooled, save_fit_artifact
         from app.core.template_fit.bake import TemplateBakeError, bake_body
 
@@ -339,6 +343,11 @@ class LocalTemplateFitBackend(ImageBackend):
             if should_cancel():
                 raise GenerationCancelled("template fit cancelled before the bake")
             self._check_fit_quality(fit_res)
+            try:
+                # The pose of the source on the template's vertices: clothing is fitted on that pair.
+                partner.remember(source_path.read_bytes(), fit_res)
+            except Exception as exc:  # noqa: BLE001 — it is fitted again when a piece needs it
+                logger.warning("template fit: the fitted pose was not kept: %s", exc)
 
             fit_npz = save_fit_artifact(fit_res, tmp_dir / "fit.npz")
             artifact_dst = params.get("fit_artifact_path") or options.get("fit_artifact_path")

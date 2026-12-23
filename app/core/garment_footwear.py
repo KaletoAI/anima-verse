@@ -129,7 +129,8 @@ def set_width_cap(character_name: str, item_id: str, cap: Optional[float]) -> bo
 #: (only the values that differ from ``AUTO``).
 ALLOWANCE_KEY = "footwear_allowance"
 #: The default of both allowances. Width Auto = +0 (at the default cap the fit already widens a shoe without a shaft
-#: to the foot); Length Auto = +0, and when the fit at +0 is refused by an enclosure gate of the cut
+#: to the foot), and when the shoe is refused only because it is too narrow for the foot (``AUTO_WIDTH_GATES``: a boot
+#: keeps its own width up to ``footwear_fit.WIDTH_CAP``) the smallest width step the gates accept; Length Auto = +0, and when the fit at +0 is refused by an enclosure gate of the cut
 #: (``AUTO_LENGTH_GATES``) the smallest length step the gates accept (``fit_compute``; 1–3 s per step on the CPU, the
 #: same result every time).
 AUTO = "auto"
@@ -142,6 +143,8 @@ LONG_ONLY_GATES: Tuple[str, ...] = ("toe_front",)
 #: ``footwear_cut.SKIN_SEEN_MAX_MM2`` — mostly a heel through the counter) and the shoe's inside seen through its own
 #: wall (fit version 24, ``footwear_cut.INSIDE_SEEN_MAX_MM2`` — another length is another shape of the stretched shoe).
 AUTO_LENGTH_GATES: Tuple[str, ...] = ("visible_poke", "skin_seen_mm2", "inside_seen_mm2")
+#: The refusal Auto answers with width: the forefoot slimmed too much to go into the shoe (2026-12-23).
+AUTO_WIDTH_GATES: Tuple[str, ...] = ("slim_needed",)
 
 
 def _only(reasons: List[str], names: Tuple[str, ...]) -> bool:
@@ -806,13 +809,14 @@ def fit_compute(prepared: bytes, insole: Dict[str, Any], rigged: bytes, cap: Opt
         att["heel_reasons"], att["long_only"] = heel_reasons, long_only
         return att
 
-    # Ruling A82: the allowances — Width Auto is +0; Length Auto is +0, and when that is refused by an enclosure gate
+    # Ruling A82: the allowances — Width Auto is +0 (and steps up below when only the width refuses); Length Auto is +0, and when that is refused by an enclosure gate
     # of the cut (in either attempt), the smallest length step the gates accept. When none does, the refusal that is
     # kept — and that "Accept anyway" takes — is the shoe that is whole and only too long (``long_only``, the
     # smallest step that has one) before the refusal at +0: a toe box attempt that put the heel through the counter
     # never replaces a first attempt that was refused for its length alone (2026-11-26, the Sneekers on Rosi).
     settings = allowance or {}
-    width = 0 if settings.get("width", AUTO) == AUTO else int(settings["width"])
+    auto_width = settings.get("width", AUTO) == AUTO
+    width = 0 if auto_width else int(settings["width"])
     auto_length = settings.get("length", AUTO) == AUTO
     length = 0 if auto_length else int(settings["length"])
     att = attempt({"width": width, "length": length})
@@ -827,11 +831,22 @@ def fit_compute(prepared: bytes, insole: Dict[str, Any], rigged: bytes, cap: Opt
                 att = longer
                 break
             long_only = long_only or longer["long_only"]
+    # Width Auto: whole at some length, only too narrow for the foot -> the smallest width step that is accepted
+    tried_width: List[int] = [width]
+    if auto_width and not att["ok"] and "replaced" in att and _only(att.get("reasons") or [], AUTO_WIDTH_GATES):
+        for step in (s for s in footwear_fit.ALLOWANCE_STEPS if s > 0):
+            tried_width.append(step)
+            wider = attempt({"width": step, "length": length})
+            if wider["ok"]:
+                att = wider
+                break
     if not att["ok"] and long_only is not None:
         att = long_only
-    auto_rec = {"width": "auto" if settings.get("width", AUTO) == AUTO else width,
-                "length": "auto" if auto_length else length, "tried_length": tried}
-    if len(tried) > 1:
+    auto_rec = {"width": "auto" if auto_width else width, "length": "auto" if auto_length else length,
+                "tried_length": tried}
+    if len(tried_width) > 1:
+        auto_rec["tried_width"] = tried_width
+    if len(tried) > 1 or len(tried_width) > 1:
         scale = att["result"].record.setdefault("scale", {})
         scale["allowance"] = {**(scale.get("allowance") or {"width_pct": float(width), "length_pct": 0.0,
                                                            "heel_room_m": 0.0, "size": 1.0}), "auto": auto_rec}

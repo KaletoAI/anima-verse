@@ -101,9 +101,11 @@ boot is refused BOOT_REFUSED: its topline stands 73.5 - 30 = 43.5 mm above the a
      shaft part is yf > 0.110236 (rows 0.11 / 0.12 / 0.13 at 0.112596 / 0.122832 / 0.133068), its middle
      (0.133068 + 0.110236) / 2 = 0.121652 -> rows 0.12 and 0.13, follow_ring "upper_half", ring_vertices > 0,
      Leg 1.0 -> follow 0, gate ok and gating. ``flat_boot(shaft=0.105)``: topline 0.107478 -> collar +17.24 mm
-     -> split, yet its top row lies UNDER the band's top 0.110236 -> no shaft part vertex -> follow_ring None,
-     leg_follow_deg None, ring_vertices 0, gates.shaft_leg_follow_deg {value None, ok None, gating True} and the
-     fit is still accepted (FOLLOW_OPTIONAL: no measure is not a refusal). FOOTWEAR_FIT_VERSION 7,
+     -> split, yet its top row lies UNDER the ankle band's top 0.110236: the split is lowered (SPLIT_COLLAR_CLEAR_M,
+     2026-12-23) to 0.107478 - 0.02 - 0.01 = 0.077478, the band ends at 0.097478 and the collar row is Leg 1.0
+     (Foot + ToeBase 0; at the ankle's split it read 1 - s(0.931) = 0.0139, so the rim turned with the foot). The
+     collar_above_ankle_mm stays the ankle's. Ring: the shaft part's upper half (>= (0.107478 + 0.097478) / 2 =
+     0.102478: the collar row), follow 0, accepted. The 0.13 boot (0.133068 - 0.03 = 0.103068 > 0.090236) keeps its split. FOOTWEAR_FIT_VERSION 7,
      FOLLOW_RING_MIN 3.
 (On 7b04e9f5 / 8efc6616 — fit version 6 — Body A's shaft carries Foot 0.3 above the band and its ring follows the
 Leg turn by 14 deg, not 20: [B7] fails on both numbers; the 0.13 boot's record has no ``follow_ring`` and its
@@ -384,7 +386,7 @@ def main() -> int:
     check(sha["follow_ring"] == "top" and sha["ring_vertices"] > 0 and near(sha["leg_follow_deg"], 0.0, 1e-6)
           and ga["ok"] is True and ga["gating"] is True,
           f"[B7] body A follow {sha['leg_follow_deg']} deg over {sha['ring_vertices']} top-ring vertices (version 6: 5.97)")
-    # [B7] Body B: a low collar -> the shaft's upper half; a collar inside the band -> no measure
+    # [B7] Body B: a low collar -> the shaft's upper half; a collar inside the ankle's band -> a lower split
     Pl, Fl = fx.flat_boot(shaft=0.13)
     low = ff.fit_pair(footwear_insole.analyse_arrays(Pl, Fl), fx.shoe_garment(Pl, Fl), body, joints)
     ls = low.record["sides"]["left"]
@@ -401,10 +403,16 @@ def main() -> int:
     gn = none_.record["gates"]["shaft_leg_follow_deg"]
     check(none_.ok and ns["split"]["is_boot"] is True and near(ns["split"]["collar_above_ankle_mm"], 17.24, 0.1),
           f"[B7] 0.105 boot: ok {none_.ok} {none_.reasons}, collar {ns['split']['collar_above_ankle_mm']} mm -> split")
-    check(ns["shaft"]["follow_ring"] is None and ns["shaft"]["leg_follow_deg"] is None and ns["shaft"]["ring_vertices"] == 0
-          and gn["value"] is None and gn["ok"] is None and gn["gating"] is True
-          and none_.record["shaft"]["leg_follow_deg"] is None,
-          f"[B7] 0.105 boot: no ring -> follow None, ok None ({ns['shaft']['follow_ring']}, {gn})")
+    check(near(ls["split"]["y_m"], 0.090236, 1e-5) and near(ns["split"]["y_m"], 0.077478, 1e-5),
+          f"[B7] the split under a low collar: 0.13 boot {ls['split']['y_m']}, 0.105 boot {ns['split']['y_m']}")
+    rim = none_.parts["left"]["shaft"]
+    top = rim.positions[:, 1] >= rim.positions[:, 1].max() - 1e-4
+    foot_cols = [i for i, n_ in enumerate(rim.joint_names) if n_ in ("LeftFoot", "LeftToeBase")]
+    rim_foot = sum(np.where(rim.joints[top] == i, rim.weights[top], 0.0).sum(axis=1) for i in foot_cols)
+    check(top.any() and float(np.max(rim_foot)) <= 1e-9, f"[B7] 0.105 boot: the collar rides the leg ({np.max(rim_foot)})")
+    check(ns["shaft"]["follow_ring"] == "upper_half" and near(ns["shaft"]["leg_follow_deg"], 0.0, 1e-6)
+          and gn["ok"] is True and gn["gating"] is True,
+          f"[B7] 0.105 boot: ring over the collar row ({ns['shaft']['follow_ring']}, {gn})")
 
     # [B8] the knee clip
     knee = float(joints["leftleg"][1, 3])

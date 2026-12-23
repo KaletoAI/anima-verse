@@ -4,7 +4,8 @@
  * the foot's length, all of it heel room; Width = that share of the shoe's ball width). Dragging previews the shoe
  * live in the viewer (`footwearAllowanceModel.ts`, the fit's rule); Save stores the settings only (POST
  * …/garments/{item}/footwear/allowance) — the fit becomes due and Re-fit / Run all / the Figure tab's Build applies it
- * on the CPU, 0 hub jobs. Auto: Width +0 (the fit widens the shoe to the foot already), Length +0 or, when the fit
+ * on the CPU, 0 hub jobs. Auto: Width +0 (the fit widens the shoe to the foot already) or, when only the width refuses the shoe, the smallest
+ * accepted step, Length +0 or, when the fit
  * at +0 is refused because the foot pokes out, the smallest step the checks accept — what Auto took on the shown fit
  * is named. Server: `garment_footwear.allowance_view`. While the shoe itself is refused at a source step (`blocked`:
  * no fit exists yet) the box names that step and its refusal above the sliders — the step can be accepted anyway in
@@ -32,7 +33,7 @@ const BOX: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, p
 const ROW: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 }
 
 const HINTS: Record<AllowanceName, string> = {
-  width: 'Makes the shoe wider across the foot by this share of its width at the ball. Auto adds nothing: the fit already widens a shoe to the foot.',
+  width: 'Makes the shoe wider across the foot by this share of its width at the ball. Auto adds nothing (the fit already widens a shoe to the foot) unless the shoe stays too narrow for the foot: then it takes the smallest step the checks accept.',
   length: 'Makes the shoe one size longer: all of it is room behind the heel, the toes keep their place. Auto takes the smallest step the checks accept when the foot pokes out of the shoe.',
 }
 /** A174: below 0 the shoe is tighter; the fit's checks still refuse a shoe the foot pokes out of. */
@@ -92,9 +93,9 @@ export function FootwearAllowance({ character, itemId, view, draft, onDraft, man
     s === 'auto' ? t('Auto') : stepText(view, name, s)
   const autoTook = (name: AllowanceName): string => {
     const a = view.applied
-    if (name === 'width') return t('Auto adds nothing — the fit already widens the shoe to the foot')
+    if (name === 'width' && !a?.width_pct) return t('Auto adds nothing — the fit already widens the shoe to the foot')
     if (!a) return t('Auto: decided at the next fit')
-    return t('Auto took {step} on the shown shoe').replace('{step}', stepText(view, name, a.length_pct))
+    return t('Auto took {step} on the shown shoe').replace('{step}', stepText(view, name, name === 'width' ? a.width_pct : a.length_pct))
   }
   const save = async () => {
     if (!changed) return

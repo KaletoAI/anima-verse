@@ -586,6 +586,12 @@ CLOSED_GATES: Dict[str, Tuple[str, Any]] = {
 #: ``collar_above_ankle_mm``), the shaft's clearance from the shin (§ 6.4: the hair clearance).
 SPLIT_BAND_M = 0.02
 SPLIT_MARGIN_M = 0.01
+#: A low boot's collar can stand inside the split's band: the opening there still turns with the foot while the leg's
+#: cut edge rides the leg, so a flexed ankle lifts the leg out of the rim (gate ``collar_flex_poke``; the ankle boots
+#: of 2026-12-23: collar 18 mm over the ankle, 41 % of the edge out, 10 % with 5 mm here). The split is lowered until
+#: the band ends this far under the collar — the collar plane leans with the leg, so its low side needs the room too.
+#: A collar that stands higher moves nothing.
+SPLIT_COLLAR_CLEAR_M = 0.01
 SHAFT_CLEAR_M = 0.006
 #: The top ring the anti-double-bend check reads: shaft vertices this far above the split (§ 6.3); below this
 #: many vertices the ring is empty and the measure falls back to the shaft's upper half, then to ``None``.
@@ -1966,6 +1972,8 @@ def _fit(insole: Dict[str, Any], shoe: glb_mesh.GarmentMesh, body: glb_mesh.Body
         yf = Q[:, 1] * k
         is_boot = topline_m is not None and topline_m > y_split + SPLIT_MARGIN_M
         collar_above = None if topline_m is None else (topline_m - y_split) * 1000.0
+        if is_boot and collar_raw is not None:
+            y_split = min(y_split, float(collar_raw) * k - SPLIT_BAND_M - SPLIT_COLLAR_CLEAR_M)
         s_band = _smoothstep((yf - (y_split - SPLIT_BAND_M)) / (2.0 * SPLIT_BAND_M)) if is_boot else np.zeros(n_v)
         in_band = (s_band > 0.0) & (s_band < 1.0)
         moving = s_band > 0.0                     # band + shaft: clothing-weighted, pushed off the shin

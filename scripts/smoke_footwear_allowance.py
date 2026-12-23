@@ -40,6 +40,9 @@ Expected, derived by hand from the ruling:
     tried [0, 2, 4], accepted at length_pct 4.0, ``scale.allowance.auto`` = {width auto, length auto, tried_length
     [0, 2, 4]}. Length fixed at 2: no search — tried [2], refused. Refusal by "toe_conform_m ..." (no enclosure
     gate): no search, refused. Every length refused: all nine steps tried, the +0 refusal stands.
+[4b] Width Auto (2026-12-23), the same patch refusing every width below 6 by "slim_needed ...": tried widths
+    [0, 2, 4, 6] at length 0, accepted at width_pct 6.0, ``scale.allowance.auto.tried_width`` [0, 2, 4, 6]. Width fixed
+    at 2: no search. "slim_needed" together with another refusal: no search. Every width refused: the +0 refusal stands.
 [5] The preview rule (TypeScript), frame F 0.25 / A 0.005:
     - shown 0/0 -> W 10 / L 10: r = 0.28 / 0.255 = 1.0980392, dx = 0.25 x (0 - 10) / 100 = -0.025, wz = 1.1;
       the point (0.1, 0.01, 0.02) of the cut frame -> (1.0980392 x 0.1 - 0.025, 0.010980392, 0.022)
@@ -332,6 +335,40 @@ def main() -> int:
             # Auto tries 0 and then only the POSITIVE steps (A174, 5d3a9070e: "Auto only ever adds heel room").
             check("none accepted: all steps, +0 stands", (out.get("ok"), sorted(set(seen)), out.get("reasons")),
                   (False, [0, 2, 4, 6, 8, 10, 12, 15, 20], [refuse["reason"]]))
+            print("[4b] Width Auto")
+            widths = []
+            slim = {"below": 6, "reasons": ["slim_needed 0.25 > 0.18 (share of the ball width ...)"]}
+
+            def wide_pair(*a, **k):
+                widths.append(int((k.get("allowance") or {}).get("width", 0)))
+                return real_pair(*a, **k)
+
+            def wide_att(result, prims, joints_, insole=None):
+                out = real_attempt(result, prims, joints_, insole)
+                if out.get("ok") and widths[-1] < slim["below"]:
+                    return {**out, "ok": False, "reasons": list(slim["reasons"]),
+                            "gates": {"ok": False, "reasons": list(slim["reasons"])}, "marks": None}
+                return out
+            ff.fit_pair, gf._fit_attempt = wide_pair, wide_att
+
+            def compute_wide(settings):
+                widths.clear()
+                return compute(settings)
+            out = compute_wide(None)
+            al = (out.get("record") or {}).get("scale", {}).get("allowance") or {}
+            check("auto: tried and applied", (out.get("ok"), sorted(set(widths)), al.get("width_pct"), al.get("length_pct"),
+                                              (al.get("auto") or {}).get("tried_width")),
+                  (True, [0, 2, 4, 6], 6.0, 0.0, [0, 2, 4, 6]))
+            out = compute_wide({"width": 2, "length": "auto"})
+            check("fixed 2: no search", (out.get("ok"), sorted(set(widths))), (False, [2]))
+            slim["reasons"] = slim["reasons"] + ["toe_conform_m 0.02 > 0.008 (toes ...)"]
+            out = compute_wide(None)
+            check("another refusal too: no search", (out.get("ok"), sorted(set(widths))), (False, [0]))
+            slim.update(below=99, reasons=slim["reasons"][:1])
+            out = compute_wide(None)
+            check("none accepted: +0 stands", (out.get("ok"), sorted(set(widths)), out.get("reasons"),
+                                               out["gates"]["reasons"]),
+                  (False, [0, 2, 4, 6, 8, 10, 12, 15, 20], slim["reasons"], slim["reasons"]))
         finally:
             ff.fit_pair, gf._fit_attempt = real_pair, real_attempt
 

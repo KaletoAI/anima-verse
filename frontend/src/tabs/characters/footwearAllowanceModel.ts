@@ -52,7 +52,7 @@ export interface FootwearAllowanceView {
   auto: 'auto'
   /** What the shown fit applied (Auto's pick included), null without a shown fit. */
   applied: { width_pct: number; length_pct: number; auto?: { width: AllowanceSetting; length: AllowanceSetting;
-    tried_length: number[] } | null } | null
+    tried_length: number[]; tried_width?: number[] } | null } | null
   foot_len_m: number | null
   ball_width_mm: number | null
   frame: ShoeFrame | null

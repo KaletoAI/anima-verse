@@ -1572,7 +1572,8 @@ def _fit_locked(character_name: str, item_id: str, kind: str, fsig: str, bsig: s
     from app.core import garment_fit_settings, refit_pool
     # Ruling A47: the piece's fit settings (sleeves per side, the width allowance) — recorded with the fit.
     fit_settings = garment_fit_settings.fit_settings(profile, item_id)
-    result = refit_pool.run(garment_fit.fit_clothing, prepared_bytes, snapshot["unrigged"], snapshot["rigged"],
+    from app.core.template_fit.partner import with_partner
+    result = refit_pool.run(garment_fit.fit_clothing, prepared_bytes, with_partner(snapshot), snapshot["rigged"],
                             masks={"body": bald_mask, "garment": ghost_mask,
                                    "opening": garment_source.opening_masks(character_name, item_id, fsig)},
                             slots=slots,
@@ -1666,12 +1667,13 @@ def _fit_shell(character_name: str, item_id: str, kind: str, fsig: str, bsig: st
         if (not _accepted(_image(character_name, item_id, fsig, "ghost", view))
                 and not skipped_view(character_name, item_id, fsig, "ghost", view)):
             raise base_body.MissingInput(f"The ghost {view} image is missing — run the ghost step first")
+    from app.core.template_fit.partner import with_partner
     if body_snapshot is None:
         snapshot = base_body._snapshot_base_model(character_name, bsig)
-        rigged, unrigged = snapshot["rigged"], snapshot["unrigged"]
+        rigged, unrigged = snapshot["rigged"], with_partner(snapshot)
         body_sha = hashlib.sha256(rigged).hexdigest()
     else:
-        rigged, unrigged, body_sha = body_snapshot["rigged"], body_snapshot["unrigged"], body_snapshot["sha"]
+        rigged, unrigged, body_sha = body_snapshot["rigged"], with_partner(body_snapshot), body_snapshot["sha"]
     base_sha = body_sha if not body else base_body_sha(character_name, bsig)
     fit_settings = garment_fit_settings.fit_settings(profile, item_id)
     ghosts = {v: _sha(_image(character_name, item_id, fsig, "ghost", v)) for v in views_used}
@@ -2250,7 +2252,8 @@ def fit_on_body(character_name: str, item_id: str, *, body_id: str, base_fit: Tu
             limb_source = None
         from app.core import garment_fit_settings, refit_pool
         fit_settings = garment_fit_settings.fit_settings(profile, item_id)
-        result = refit_pool.run(garment_fit.fit_clothing, prepared_bytes, body["unrigged"], body["rigged"],
+        from app.core.template_fit.partner import with_partner
+        result = refit_pool.run(garment_fit.fit_clothing, prepared_bytes, with_partner(body), body["rigged"],
                                 masks={"body": body_mask, "garment": ghost_mask,
                                        "opening": garment_source.opening_masks(character_name, item_id, fsig)},
                                 slots=slots,

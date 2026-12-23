@@ -158,6 +158,19 @@ bake_info = bake_body(Path("character_unrigged.glb"), fit_npz, Path("character_r
 - **Model sidecar metadata:** `last_result_meta` (persisted by `app/core/model3d.py` under `rig_metrics` as well as top-level `template_id`, `template_version`, and `topology_id` in `<signature>.json`) records `template_id`, `template_version`, `topology_id`, `height_m`, `tgt_to_fit_p95_mm`, `fit_to_tgt_p95_mm`, `face_p95_mm`, `volumes_liters`, `timing_s` (`fit_body_total_s`, `bake_s`, `total_s`), `self_intersections`, `flips_rest_tpose_pct`, and `finger_axis_dev_deg`. Because the baked GLB is already grounded at `z = 0` at exact `height_m` with canonical `R0_world` rest frames and frozen `W52` skinning weights, `model3d._auto_normalize` skips MIA-specific posture/weight/finger passes when `topology_id` is present.
 - **Verification:** `scripts/smoke_template_fit_backend.py`.
 
+### Feet on tiptoe
+
+A mesh made from a picture on tiptoe or in heels keeps its feet stretched. The T-pose stands on flat soles, so step 5 of
+`unpose_to_rest` measures how far the heel stands up over the ball (`tiptoe_pitch`) and sets foot and toes down from 4° on; the body
+is then scaled back to its height. The angles are in the fit metrics as `tiptoe_deg`.
+
+### Clothing on a fitted body
+
+Clothing is fitted on the pair "body as the mesher delivered it" and "body in the T-pose", whose vertices are paired through a
+shared UV atlas. The fitted body carries the template's atlas, so its source does not match it. `template_fit/partner.py` therefore
+returns the fitted body's own mesh in the source's pose and frame, and every reader of the pair goes through `with_partner`.
+The pose is kept in `<world>/.cache/template_pose` and fitted once more when it is missing. Check: `scripts/smoke_template_partner.py`.
+
 ## 6. Bodies from sliders
 
 The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profile["body_shape"]`,

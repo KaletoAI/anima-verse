@@ -509,11 +509,12 @@ def _compute(character_name: str, item_id: str, inputs: Dict[str, Any]) -> Dict[
     """Place the mesh, test its faces against the body field, write the JSON and the two overlays."""
     from app.core import base_body, garment_fit, garment_source
     from app.core.glb_mesh import body_arrays, static_arrays
+    from app.core.template_fit.partner import with_partner
     from app.core.timeutils import utc_now_iso
     started = time.monotonic()
     _count("computes")
     snapshot = base_body._snapshot_base_model(character_name, inputs["bsig"])
-    body_u, body_r = body_arrays(snapshot["unrigged"]), body_arrays(snapshot["rigged"])
+    body_u, body_r = body_arrays(with_partner(snapshot)), body_arrays(snapshot["rigged"])
     height_u = float(np.ptp(body_u.positions[:, 1]))
     height_r = float(np.ptp(body_r.positions[:, 1]))
     k = height_r / height_u if height_u > 0 else float("nan")
