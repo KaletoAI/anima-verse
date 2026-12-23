@@ -139,18 +139,15 @@ On 2026-12-23, on a copy of a world of about 16 places (69 rooms) and 160 placed
 
 | Step | Seconds | CPU seconds | New blobs |
 |---|---|---|---|
-| First export: 1,240 files, 763 MB, 1,231 different ones | 3.0 | 2.2 | 1,231 |
-| Export with nothing changed | 0.06 | 0.06 | 0 |
-| Automatic check, nothing changed, first one after a start | 0.12 | 0.13 | 0 |
-| Automatic check, nothing changed, every later one | 0.05–0.08 | 0.05–0.08 | 0 |
+| First export: 1,240 files, 763 MB, 1,231 different ones | 1.6–3.0 | 1.2–2.2 | 1,231 |
+| "Write build export" with nothing changed | 0.3 | 0.3 | 0 |
+| Automatic check with nothing changed | 0.06 | 0.06 | 0 |
 | Automatic export after one edited place text | 0.12 | 0.12 | 0 |
 
 The first export needs about as much disk space again as the exported files. Three exports are kept, so a file that was
 replaced or deleted takes up space until no kept export needs it. The first export added about 20 MB of memory at its peak. In a
 process that had loaded the whole server code, a check held up another thread for less than 3 ms at a time. How long a
 first export takes when the files are not in the disk cache was not measured.
-
-These times are from before the export read every JSON file on each check; they were not taken again.
 
 That world had no items, rules, quests or permanent characters. Those rules are covered by
 `scripts/smoke_build_export.py` on a made-up world, not by this measurement.

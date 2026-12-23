@@ -24,7 +24,7 @@ ENGINE_PARTS: Dict[str, Tuple[str, ...]] = {
         "migrate_partner_shift_roles", "migrate_partner_turn_roles", "add_role_turns", "read_role_turn", "wrap_yaw",
         "CLIP_ROLES"),
     "app/core/config.py": (
-        "migrate_file", "_apply_file_migrations", "_migrate_backend_categories", "_migrate_base_body_routing",
+        "migrate_file", "_apply_file_migrations", "_migrate_backdrop_sections", "_migrate_backend_categories", "_migrate_base_body_routing",
         "_migrate_footwear_routing", "_migrate_garment_routing", "_migrate_image_routing", "_migrate_item_mesh_routing",
         "_migrate_jewellery_routing", "_migrate_lora_library_out", "_migrate_lora_triggers", "_migrate_mesh_rig_split",
         "_migrate_outfit_side_routing", "_migrate_reference_routing", "_migrate_removed_fit_occasions",
