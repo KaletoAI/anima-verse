@@ -26,13 +26,20 @@ EXPECTED VALUES, by hand from docs/superpowers/specs/2026-12-23-world-variants-d
      are in none of the sets.
      A temporary item of another run is gone when that run is cancelled, and so from collect().
  (C) The outfit skill makes one piece: marked, also after its inventory entry is gone. A piece from before the marks is found
-     by its inventory entry "outfit_creation". A part made for a play-made host is play-made, one for an admin's host is not.
+     by its inventory entry "outfit_creation". A document with an owner whose pages a package supplies (a diary) is play-made;
+     one that has only the one or the other is not. A part made for a play-made host is play-made, one for an admin's host is not.
  (D) An item "item_q_0123456789ab" without a mark is a suspect; mark_items of it, twice, and of an unknown id returns 1 (each id
-     once); afterwards 0, and it is no suspect but in collect(). The quest's own token never was a suspect.
+     once); afterwards 0, and it is no suspect but in collect(). The quest's own token never was a suspect. The admin's lamp is
+     none either: marking it changes nothing and returns 0.
  (E) With marks, neither "origin" nor "play_quantity" is a key of any payload or answer, and no pack holds it. An imported pack is
      authored: the new place adds nothing to collect(), although its placements keep the ids of the quest's.
- (F) An admin's edit keeps the mark: item, prop, world placement (single and batch), the place saved from a payload without
+ (F) An admin's edit keeps the mark: item, prop, room, world placement (single and batch), the place saved from a payload without
      marks, a placement moved to the other room by World Dev; a world placement World Dev deletes comes back with its mark.
+ (I) The room skill: a room it creates is play's, a room it describes anew is not (nor does describing the first one change that).
+ (J) Every call in app/skills and plugins to a function that writes a build record is in TOOL_WRITES with the reason why its
+     result needs no further mark. A writer is a function that names a build table in an INSERT, UPDATE, REPLACE or DELETE, or writes
+     a prop sidecar or gallery metadata, and every function of the same modules that calls one. Counter-proof: a made-up skill that
+     calls world.add_room and props.create_prop is reported with both. A call through a function of another module is not seen.
  (G) Counting pieces, lamp entry (quantity, play's), play's pieces leave first:
        start (5, 3) · pick-up refused by full hands (5, 3) · one picked up (4, 2) · dropped again (5, 2): moved, not created ·
        admin sets quantity 4 -> (4, 1) · two removed (2, 0) -> no entry in collect().room_items.
@@ -45,11 +52,13 @@ EXPECTED VALUES, by hand from docs/superpowers/specs/2026-12-23-world-variants-d
      admin's import -> not play's; a world and a room placement still standing were moved by an admin (the clean-up leaves
      those alone) -> still play's.
 """
+import ast
 import contextlib
 import copy
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -60,6 +69,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BASE_COMMIT = "a2c018552"
 KEYS = ("origin", "play_quantity")
+#: (file, function it calls) -> why the build export is right about the result.
+TOOL_WRITES = {
+    ("app/skills/outfit_creation_skill.py", "add_item"): "marked with origin=play",
+    ("app/skills/describe_room_skill.py", "add_room"): "marked with origin=play",
+    ("app/skills/describe_room_skill.py", "update_room_description"):
+        "a built room keeps its new text: docs/world-variants.md, Known limits",
+    **{("app/skills/describe_room_skill.py", name): "the picture of the room above: left out with a play-made room, else exported with it"
+       for name in ("save_gallery_prompt", "toggle_background_image", "set_gallery_image_room", "set_gallery_image_meta",
+                    "clear_room_prompt_changed")},
+    **{("plugins/secret_diary/diary_item.py", name): "a document with an owner and a page source is play-made (play_origin.collect)"
+       for name in ("add_item", "update_item", "add_item_to_room")},
+}
 FAILURES = []
 
 
@@ -184,7 +205,7 @@ def child_main(mode, tree, storage):
     if mode == "--dump":
         from app.core import play_origin
         made = play_origin.collect(conn)
-        out["made"] = [len(made.items), len(made.props), len(made.world_props), len(made.room_props), len(made.room_items)]
+        out["made"] = [len(made.items), len(made.props), len(made.world_props), len(made.room_props), len(made.room_items), len(made.rooms)]
         out["origins"] = [r[0] for r in conn.execute("SELECT origin FROM world_props").fetchall()]
     Path(storage, "out.json").write_text(json.dumps(out), encoding="utf-8")
 
@@ -204,7 +225,7 @@ def part_a(work):
     after = child("--dump", ROOT, storage)
     check("schema", (before["version"], after["version"]), ("16", "17"))
     check("the old placement has no mark", after["origins"], [""])
-    check("collect() is empty", after["made"], [0, 0, 0, 0, 0])
+    check("collect() is empty", after["made"], [0] * 6)
     for name, text in before["payloads"].items():
         now = after["payloads"][name]
         at = next((i for i, (a, b) in enumerate(zip(text, now)) if a != b), min(len(text), len(now)))
@@ -243,6 +264,76 @@ def zip_marks(data):
     return sorted(found)
 
 
+def build_writers():
+    """``(module, function)`` of everything that writes a build record, found in the source."""
+    from app.core import world_partition
+    writes = re.compile(r'(?:INSERT(?: OR \w+)? INTO|UPDATE|DELETE FROM|REPLACE INTO) "?(?:' + "|".join(world_partition.build_tables()) + r')\b')
+    calls = {}
+    found = {("app.core.props", "_write_sidecar"), ("app.models.world", "_save_gallery_meta"), ("app.models.world", "save_gallery_prompt")}
+    for path in [*(ROOT / "app/models").rglob("*.py"), *(ROOT / "app/core").rglob("*.py")]:
+        name = path.relative_to(ROOT).with_suffix("").as_posix().replace("/", ".")
+        if "migrat" in name or name == "app.core.db":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        imports = imported(tree)
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                doc = ast.get_docstring(node, clean=False)
+                texts = " ".join(c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str) and c.value != doc)
+                if writes.search(re.sub(r"\s+", " ", texts)):
+                    found.add((name, node.name))
+                calls[name, node.name] = {target(c, imports, name) for c in ast.walk(node) if isinstance(c, ast.Call)}
+    modules = {module for module, _ in found}
+    # reading a prop may repair its sidecar: that is no write of whoever reads
+    reads = {("app.core.props", "read_sidecar"), ("app.core.props", "_prop_record")}
+    calls = {k: v for k, v in calls.items() if k[0] in modules and "migrat" not in k[1] and k not in reads}
+    while more := {k for k, v in calls.items() if k not in found and v & found}:
+        found |= more
+    return found
+
+
+def imported(tree):
+    """Name in this file -> (module, name) or (module, None)."""
+    out = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            out.update({a.asname or a.name: (node.module, a.name) for a in node.names})
+        elif isinstance(node, ast.Import):
+            out.update({a.asname: (a.name, None) for a in node.names if a.asname})
+    return out
+
+
+def target(call, imports, module=""):
+    """What a call calls, as (module, function); a dotted path without an import stands for itself."""
+    func = call.func
+    if isinstance(func, ast.Name):
+        return imports.get(func.id) or (module, func.id)
+    if isinstance(func, ast.Attribute):
+        owner = ast.unparse(func.value)
+        source, name = imports.get(owner, (owner, None))
+        return (f"{source}.{name}" if name else source, func.attr)
+    return "", ""
+
+
+def part_j():
+    print("(J) what character tools write")
+    writers = build_writers()
+    calls_of = lambda text: {name for tree in [ast.parse(text)] for c in ast.walk(tree) if isinstance(c, ast.Call)  # noqa: E731
+                             for module, name in [target(c, imported(tree))] if (module, name) in writers}
+    files = [Path(folder) / f for base in ("app/skills", "plugins") for folder, _, names in os.walk(ROOT / base, followlinks=True)
+             for f in names if f.endswith(".py")]
+    found = {(p.relative_to(ROOT).as_posix(), name) for p in files for name in calls_of(p.read_text(encoding="utf-8"))}
+    check("no call without a stated reason", sorted(found - set(TOOL_WRITES)), [])
+    present = {p.relative_to(ROOT).as_posix() for p in files}       # a private package need not be here
+    check("no reason without a call", sorted(k for k in set(TOOL_WRITES) - found if k[0] in present), [])
+    made_up = "from app.core import props\nfrom app.models.world import add_room as new\ndef f():\n    new('L', 'x')\n    props.create_prop(name='y')\n    props.get_prop('y')"
+    check("a skill nobody thought about is found", sorted(calls_of(made_up)), ["add_room", "create_prop"])
+    unmarked = [where for where in (("app/skills/outfit_creation_skill.py", "add_item"), ("app/skills/describe_room_skill.py", "add_room"))
+                for c in ast.walk(ast.parse((ROOT / where[0]).read_text(encoding="utf-8")))
+                if isinstance(c, ast.Call) and target(c, {})[1] == where[1] and "PLAY_ORIGIN" not in [ast.unparse(k.value) for k in c.keywords if k.arg == "origin"]]
+    check("where the reason is a mark, the call passes it", unmarked, [])
+
+
 def main():
     work = Path(tempfile.mkdtemp(prefix="play-origin-"))
     try:
@@ -251,6 +342,7 @@ def main():
         storage.mkdir()
         open_world(ROOT, storage)
         run_play()
+        part_j()
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print(f"FAIL smoke_play_origin: {FAILURES}" if FAILURES else "PASS smoke_play_origin")
@@ -354,11 +446,31 @@ def run_play():
         f"Belt {n}", category="outfit_piece", outfit_piece=belt, origin=origin)["id"], "buckle")
         for n, origin in enumerate(("play", ""))]
     check("a part follows its host", [p in collect().items for p in parts], [True, False])
+    papers = [inventory.add_item(name, category="document", owner=owner, pages_source=source)["id"]
+              for name, owner, source in (("Diary", "demo", "a_package"), ("Letter", "demo", ""), ("Atlas", "", "a_package"))]
+    check("a document with an owner and supplied pages is play's", [p in collect().items for p in papers], [True, False, False])
+
+    print("(I) the room skill")
+    from app.skills import describe_room_skill
+    skill = describe_room_skill.DescribeRoomSkill({"enabled": True})
+    skill._get_allowed_location_ids = lambda name: ["L1"]
+    skill._trigger_room_image = lambda *a: None
+    describe = lambda name, text: skill.execute(json.dumps(  # noqa: E731
+        {"agent_name": "demo", "location_id": "L1", "room": name, "description": text}))
+    describe("Attic", "Dust and old beams.")
+    attic = next((r["id"] for r in world.get_location_by_id("L1")["rooms"] if r.get("name") == "Attic"), "")
+    check("a new room is play's", (bool(attic), set(collect().rooms)), (True, {("L1", attic)}))
+    describe("Attic", "Dust, beams and a window.")
+    describe("Hall", "A long table stands here.")
+    check("describing one changes nothing about that", set(collect().rooms), {("L1", attic)})
+    check("both texts are there", [world.get_room_by_id(world.get_location_by_id("L1"), r)["description"] for r in (attic, "hall")],
+          ["Dust, beams and a window.", "A long table stands here."])
 
     print("(D) suspects")
     old_item = inventory.add_item("Old token", item_id="item_q_0123456789ab")["id"]
     check("suspects", play_origin.suspects(conn), [{"id": old_item, "name": "Old token"}])
     check("not in collect()", old_item in collect().items, False)
+    check("mark_items of an ordinary item", (play_origin.mark_items(["item_lamp"]), "item_lamp" in collect().items), (0, False))
     check("mark_items", play_origin.mark_items([old_item, old_item, "item_nowhere"]), 1)
     check("mark_items again", play_origin.mark_items([old_item]), 0)
     check("no suspect any more", (play_origin.suspects(conn), old_item in collect().items), ([], True))

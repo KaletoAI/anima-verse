@@ -1,6 +1,7 @@
 """What play itself created, told apart from what somebody built.
 
-A quest effect creates items, library props and placements, and a character's outfit skill creates clothing. All of it
+A quest effect creates items, library props and placements, a character's outfit skill creates clothing, and its room
+skill rooms. All of it
 lies in the same tables and folders as the build state, often for good (a permanent quest object outlives its run), but
 it is play state and never belongs into a build export (docs/superpowers/specs/2026-12-23-world-variants-design.md § 1).
 The code that creates such a thing marks it at once; :func:`collect` is the one reader of the marks.
@@ -11,9 +12,13 @@ Where the mark lies:
 * library prop    ``origin`` in the prop's sidecar — ``props.create_prop(origin=…)``
 * world prop      column ``world_props.origin`` — ``world_props.save_world_prop(origin=…)``
 * room placement  ``origin`` on the entry of ``layout.props`` — ``world.append_room_props(origin=…)``
+* room            ``origin`` in the room itself — ``world.add_room(origin=…)``
 * item in a room  ``play_quantity`` on the entry of ``rooms[].items`` — ``inventory.add_item_to_room(play_quantity=…)``.
   A count and not a flag: one entry holds every piece of an item in that room, and a quest may add its piece to one an
   admin laid there. A piece somebody picks up and drops again was moved, not created, and is not counted.
+
+A document that has an owner and takes its pages from a package (``items.meta.pages_source``: a diary) needs no mark: what is
+in it happened here, and packages create such items on their own.
 
 The mark belongs to this world only. The readers of items and world props do not hand it out; a location and a prop
 sidecar carry it inside the server, and :func:`without_marks` takes it off a location before it leaves (client payloads,
@@ -40,12 +45,14 @@ QUEST_ITEM_PREFIX = "item_q"
 class PlayMade:
     """Ids of everything play created. ``world_props`` holds PLACEMENT ids, ``room_props`` pairs ``(location id, placement
     id)``, because a place imported from a pack keeps the placement ids of the original. ``room_items`` says how many
-    pieces of the entry ``(location id, room id, item id)`` are play's — the item itself may well be an admin's."""
+    pieces of the entry ``(location id, room id, item id)`` are play's — the item itself may well be an admin's. ``rooms`` are
+    pairs ``(location id, room id)``; what lies in such a room is not listed on its own."""
     items: FrozenSet[str]
     props: FrozenSet[str]
     world_props: FrozenSet[str]
     room_props: FrozenSet[Tuple[str, str]]
     room_items: Mapping[Tuple[str, str, str], int] = field(default_factory=dict)
+    rooms: FrozenSet[Tuple[str, str]] = frozenset()
 
 
 # --- the marks inside a location dict ----------------------------------------------------------------------------------
@@ -74,6 +81,7 @@ def _quantity(entry: Dict[str, Any]) -> int:
 def without_marks(location: Any) -> Any:
     """``location`` with every mark removed, IN PLACE — for a dict the caller owns and is about to hand out."""
     for room in _rooms(location):
+        room.pop(ORIGIN_KEY, None)
         for placement in _placements(room):
             placement.pop(ORIGIN_KEY, None)
         for entry in _item_entries(room):
@@ -98,15 +106,19 @@ def take_units(entry: Dict[str, Any], removed: int) -> int:
 
 
 def carry_marks(stored: Any, location: Any) -> None:
-    """Put the marks of the ``stored`` location onto the version that replaces it, in place. A placement is recognised by
-    its id in whatever room it now stands, an item entry by its room; one that says something itself keeps it."""
+    """Put the marks of the ``stored`` location onto the version that replaces it, in place. A room is recognised by its id,
+    a placement by its id in whatever room it now stands, an item entry by its room; one that says something itself keeps
+    it."""
+    rooms = {str(room.get("id")) for room in _rooms(stored) if room.get(ORIGIN_KEY) == PLAY_ORIGIN and room.get("id")}
     placed = {str(p.get("id")) for room in _rooms(stored) for p in _placements(room)
               if p.get(ORIGIN_KEY) == PLAY_ORIGIN and p.get("id")}
     lying = {(str(room.get("id")), str(e.get("item_id"))): e for room in _rooms(stored)
              for e in _item_entries(room) if UNITS_KEY in e}
-    if not placed and not lying:
+    if not rooms and not placed and not lying:
         return
     for room in _rooms(location):
+        if str(room.get("id")) in rooms:
+            room[ORIGIN_KEY] = PLAY_ORIGIN
         for placement in _placements(room):
             if str(placement.get("id")) in placed:
                 placement[ORIGIN_KEY] = PLAY_ORIGIN
@@ -136,8 +148,9 @@ def item_origin(meta_text: Optional[str]) -> str:
 
 #: The statuses of a quest run's object row that count, per kind. An item or a library prop whose row is finished was
 #: deleted; one that has the id again came in with an admin's pack. A placement counts whatever its row says: its id is
-#: random, no builder's new placement gets it again, and the clean-up reports one an admin has moved as "gone" and leaves it standing. Pieces in
-#: a room have no id at all, so only a row that says they were laid down and not yet taken back speaks for them.
+#: random, no builder's new placement gets it again, and the clean-up reports one an admin has moved as "gone" and leaves
+#: it standing. Pieces in a room have no id at all, so only a row that says they were laid down and not yet taken back
+#: speaks for them.
 _STATUSES = {
     "item": ("pending", "live", "revert_pending"),
     "prop": ("pending", "live", "revert_pending"),
@@ -154,6 +167,14 @@ def _quest_objects(conn) -> Dict[str, List[Dict[str, Any]]]:
         if status in _STATUSES.get(kind, ()):
             out.setdefault(kind, []).append(_document(ref))
     return out
+
+
+def _filled_by_play(meta_text: Optional[str]) -> bool:
+    """Whether an item is somebody's document whose pages a package supplies."""
+    if not meta_text or '"pages_source"' not in meta_text:
+        return False
+    meta = _document(meta_text)
+    return bool(meta.get("owner") and meta.get("pages_source"))
 
 
 def _outfit_items(conn) -> Set[str]:
@@ -173,7 +194,7 @@ def collect(conn) -> PlayMade:
         return {str(ref[key]) for ref in objects.get(kind, []) if ref.get(key)}
 
     items = {str(item_id) for item_id, meta in conn.execute("SELECT id, meta FROM items").fetchall()
-             if item_origin(meta)}
+             if item_origin(meta) or _filled_by_play(meta)}
     library = {pid for pid in prop_store._all_prop_ids()
                if prop_store.read_sidecar(pid, read_only=True).get(ORIGIN_KEY) == PLAY_ORIGIN}
     world_props = {str(r[0]) for r in conn.execute(
@@ -189,8 +210,11 @@ def collect(conn) -> PlayMade:
     room_props = {(str(ref.get("location_id") or ""), str(ref["place_id"]))
                   for ref in objects.get("room_prop", []) if ref.get("place_id")}
     room_items: Dict[Tuple[str, str, str], int] = {}
+    rooms: Set[Tuple[str, str]] = set()
     for location_id, room_id, meta in conn.execute("SELECT location_id, id, meta FROM rooms").fetchall():
         room = _document(meta)
+        if room.get(ORIGIN_KEY) == PLAY_ORIGIN:
+            rooms.add((str(location_id), str(room_id)))
         room_props |= {(str(location_id), str(p.get("id"))) for p in _placements(room)
                        if p.get(ORIGIN_KEY) == PLAY_ORIGIN and p.get("id")}
         for entry in _item_entries(room):
@@ -203,7 +227,8 @@ def collect(conn) -> PlayMade:
         props=frozenset(library | ids("prop", "prop_id")),
         world_props=frozenset(world_props | ids("world_prop", "placement_id")),
         room_props=frozenset(room_props),
-        room_items=room_items)
+        room_items=room_items,
+        rooms=frozenset(rooms))
 
 
 def suspects(conn) -> List[Dict[str, Any]]:
@@ -217,11 +242,13 @@ def suspects(conn) -> List[Dict[str, Any]]:
 
 
 def mark_items(ids: List[str]) -> int:
-    """Mark these items of the active world as made in play; unknown ids are left out. Returns how many got the mark."""
-    from app.core.db import transaction
+    """Mark these items of the active world as made in play, as far as they are :func:`suspects`; every other id is left
+    out. Returns how many got the mark."""
+    from app.core.db import get_connection, transaction
+    suspected = {item["id"] for item in suspects(get_connection())}
     marked = 0
     with transaction() as conn:
-        for item_id in dict.fromkeys(ids or []):
+        for item_id in dict.fromkeys(i for i in ids or [] if i in suspected):
             row = conn.execute("SELECT meta FROM items WHERE id=?", (item_id,)).fetchone()
             if row is None or item_origin(row[0]):
                 continue

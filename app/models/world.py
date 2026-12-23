@@ -1009,8 +1009,11 @@ def _validate_room_description(text: str) -> str:
 
 def add_room(location_id: str, room_name: str, description: str = "",
              image_prompt_day: str = "", image_prompt_night: str = "",
-             *, sync_world: bool) -> Optional[Dict[str, Any]]:
+             *, sync_world: bool, origin: str = "") -> Optional[Dict[str, Any]]:
     """Adds a new room to a location. Returns the room, or None on error.
+
+    ``origin="play"`` when a character creates it during play: it then stays
+    out of a build export (``core.play_origin``).
 
     A corridor room counts with its DISPLAY name: unnamed, it answers with the
     translated default of its storey, and a second room carrying that word
@@ -1045,6 +1048,8 @@ def add_room(location_id: str, room_name: str, description: str = "",
                 }
                 if image_prompt_day or image_prompt_night:
                     new_room["prompt_changed"] = True
+                if origin:
+                    new_room[ORIGIN_KEY] = origin
                 rooms.append(new_room)
                 if not upsert_location(loc, sync_world=sync_world):
                     return None

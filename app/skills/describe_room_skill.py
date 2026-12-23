@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 from .base import BaseSkill, ToolSpec
 
 from app.core.log import get_logger
+from app.core.play_origin import PLAY_ORIGIN
 from app.core.tool_formats import format_example
 
 logger = get_logger("describe_room")
@@ -247,7 +248,7 @@ class DescribeRoomSkill(BaseSkill):
                 )
 
             new_room = add_room(location_id, room_name, new_description,
-                                image_prompt_day=new_image_prompt or "", sync_world=False)
+                                image_prompt_day=new_image_prompt or "", sync_world=False, origin=PLAY_ORIGIN)
             if not new_room:
                 return f"Fehler: Raum '{room_name}' konnte nicht angelegt werden."
 
