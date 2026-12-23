@@ -519,7 +519,19 @@ def _drop_primitives(gltf: dict, emptied: set) -> None:
         del gltf["animations"]
 
 
-def rewrite_body_primitives(glb: bytes, replaced: Dict[int, Prim]) -> bytes:
+#: The mesh of the body faces the clothing hides (``rewrite_body_primitives`` ``under``): no node uses it, so no
+#: renderer draws it; the native client's cloth motion shows it while a piece moves off the skin (contract
+#: ``docs/schnittstellen-3d.md`` § A3a "body_under"). Named so, and marked ``extras.body_under``.
+BODY_UNDER = "body_under"
+
+
+def is_body_under(mesh: dict) -> bool:
+    """Whether a glTF mesh is the hidden body under the clothing (``BODY_UNDER``)."""
+    return bool((mesh.get("extras") or {}).get(BODY_UNDER))
+
+
+def rewrite_body_primitives(glb: bytes, replaced: Dict[int, Prim], *,
+                            under: Optional[Dict[int, np.ndarray]] = None) -> bytes:
     """``glb`` with the body primitives ``replaced[i]`` (``i`` = the index in ``body_primitive_arrays`` order)
     rewritten from their ``Prim`` arrays. A primitive not in ``replaced`` keeps its accessors, and their bytes stay
     identical (only offsets move); the accessors used only by replaced primitives are dropped together with the
@@ -531,7 +543,15 @@ def rewrite_body_primitives(glb: bytes, replaced: Dict[int, Prim]) -> bytes:
     mesh — glTF has no empty index accessor (``count`` >= 1), and ``accessor_array`` refuses one. A mesh left with
     no primitive at all is removed too: every node using it keeps its place, name, TRS and children (the joints
     stay where the skin needs them) but loses ``mesh`` / ``skin`` / ``weights``, and an animation channel driving
-    that node's morph ``weights`` goes with it. ValueError when no body face would remain."""
+    that node's morph ``weights`` goes with it. ValueError when no body face would remain.
+
+    ``under`` (``{i: faces}``, ``i`` a key of ``replaced``): faces of that primitive to keep OUT of the drawn body —
+    they become the primitives of one extra mesh ``BODY_UNDER`` that no node uses, sharing the replaced primitive's
+    new vertex accessors and material (no morph targets). A primitive left without drawn faces keeps its vertices
+    for that mesh."""
+    under = {int(k): np.asarray(v, np.int64).reshape(-1, 3) for k, v in (under or {}).items() if len(v)}
+    if set(under) - set(replaced):
+        raise ValueError("Hidden faces need their primitive among the replaced ones")
     parsed = _parse(glb, "Body")
     source = parsed["gltf"]
     binary = parsed["bin"]
@@ -594,6 +614,7 @@ def rewrite_body_primitives(glb: bytes, replaced: Dict[int, Prim]) -> bytes:
                             minmax=has_minmax, normalized=normalized)
 
     emptied: set = set()                   # (mesh, primitive) of the replaced primitives left without faces
+    hidden_prims: List[dict] = []          # the primitives of the BODY_UNDER mesh
     for order, prim in replaced.items():
         mi, pi = located[order]
         target_prim = gltf["meshes"][mi]["primitives"][pi]
@@ -611,7 +632,8 @@ def rewrite_body_primitives(glb: bytes, replaced: Dict[int, Prim]) -> bytes:
             raise ValueError("A replaced primitive has no vertices or faces out of range")
         if not len(F):
             emptied.add((mi, pi))
-            continue
+            if order not in under:
+                continue
         wanted = {"POSITION"} | set(prim.attributes)
         if len(prim.joints) == n and "JOINTS_0" in old_attrs:
             wanted |= {"JOINTS_0", "WEIGHTS_0"}
@@ -631,6 +653,19 @@ def rewrite_body_primitives(glb: bytes, replaced: Dict[int, Prim]) -> bytes:
                 raise ValueError(f"{name} has {len(array)} rows for {n} vertices")
             new_attrs[name] = encode_attr(name, array, source["accessors"][old_attrs[name]])
         target_prim["attributes"] = new_attrs
+        if order in under:
+            hidden = under[order]
+            if hidden.min() < 0 or hidden.max() >= n:
+                raise ValueError("A hidden face is out of range")
+            component = _int_component(hidden, None, indices=True)
+            entry = {"attributes": dict(new_attrs), "mode": 4,
+                     "indices": add_accessor(_encode(hidden.reshape(-1, 1), component, False), component, "SCALAR",
+                                             _ELEMENT_ARRAY_BUFFER, minmax=False, normalized=False)}
+            if "material" in target_prim:
+                entry["material"] = target_prim["material"]
+            hidden_prims.append(entry)
+        if not len(F):
+            continue
         if len(prim.targets) != len(old_targets):
             raise ValueError(f"Replaced primitive {order} must keep its {len(old_targets)} morph targets")
         new_targets = []
@@ -650,6 +685,9 @@ def rewrite_body_primitives(glb: bytes, replaced: Dict[int, Prim]) -> bytes:
         if len(emptied) == len(prims):
             raise ValueError("The rewrite leaves the body without a face")
         _drop_primitives(gltf, emptied)
+    if hidden_prims:
+        gltf["meshes"] = [m for m in gltf["meshes"] if not is_body_under(m)]
+        gltf["meshes"].append({"name": BODY_UNDER, "primitives": hidden_prims, "extras": {BODY_UNDER: True}})
 
     used_accessors = {container[key] for container, key in _walk_accessor_refs(gltf)}
     drop_accessors = {i for i in freed if i not in used_accessors}

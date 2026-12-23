@@ -306,3 +306,7 @@ export type { PairLeg, PairHeightRoleFrame, PairHeightRole, PairHeightRelationFr
 export { pairHeightRigOf, applyPairHeight, pairHeightPoser } from './pairHeightPose'
 export type { PairHeightRig } from './pairHeightPose'
 export { attachedPartIndex, partBoneNames, PART_WEIGHT_SHARE } from './attachedPart'
+export { ClothBody, ClothMotion, ClothPart, ClothSkin, clothFabricOf, clothPartOf, clothUnskin } from './clothMotion'
+export type { ClothFabric, ClothPartId } from './clothMotion'
+export { bindClothMotion, bodyUnderLoaderPlugin, bodyUnderOf } from './clothBinding'
+export type { ClothBinding } from './clothBinding'

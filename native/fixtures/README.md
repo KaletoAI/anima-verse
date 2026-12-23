@@ -2702,3 +2702,21 @@ B6d runs before any physics frame after `ReplaceGround`, so `loc-free`'s map is 
 house B 10 × 10 m, 4 storeys, tiers full / low / far, one wall texture (4 × 4 px) in both. `worldmap.json` places A at x 0,
 12, 24 and B at x 35; `terrain.json` holds their blocker boxes and an L-shaped barrier (16 × 12 m less an 8 × 4 m notch).
 The numbers of the check follow from these sizes and are derived in `Check/BlockCheck.cs`.
+
+## Cloth motion (`cloth/tube.glb`, `--check cloth`)
+
+`cloth/tube.glb` is written by `tools/cloth_glb.py`: three joints Hips `(0, 1, 0)`, Spine `(0, 1.3, 0)`, Neck
+`(0, 1.6, 0)`; a body cylinder of radius 0.15 m from y 0.9 to 1.7 (24 sides, 408 vertices) whose faces between y 1.05 and
+1.5 are hidden under the garment and served as the undrawn mesh `body_under` (336 drawn / 432 hidden faces, the same
+accessors); a garment tube of radius 0.165 m from y 1.0 to 1.5 (264 vertices), node `garment_clothing_tube` with
+`extras.garment.cloth` = silk (`bend 0.15, friction 0.2, drag 1.2, settle 25`, `app/core/cloth_fabrics.py`).
+`Check/ClothCheck.cs` K1–K9 (solved synchronously) follow from these sizes:
+- the garment hangs 1.5 cm off the skin, inside the solver's gap range, so at rest relative gravity is zero and nothing
+  moves (K4 ≤ 1 mm, the uploaded buffer equals the solver's output to 1e-6);
+- no shoulder, neck or arm carries the tube, so its upper edge (within 2 cm of the top per 15° slice) is held: the top
+  ring stays on the skin while the hem trails behind a walk (K5: hem mean x more than 3 mm behind, the radius never
+  below 0.149 m), and settles back within 3 mm median 3 s after the stop (K6);
+- a 3 m jump exceeds `JumpM` 1.5 m and restarts the cloth on the skin (K7); a frozen world steps nothing (K8); the low
+  tier and a camera past `NearM` 12 m swap the template back and hide `body_under` (K9).
+K10 is information only: `ANIMA_CLOTH_FIGURE=<a served figure GLB>` runs that figure asynchronously at 60 fps and prints
+the main-thread, solve and late-frame numbers. The solver itself is pinned by `shared/test-vectors/cloth_motion.json`.

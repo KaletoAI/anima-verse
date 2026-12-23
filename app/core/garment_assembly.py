@@ -616,6 +616,23 @@ def _template_params(garment: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return garment_template.params_of(item) or (garment.get("record") or {}).get("params")
 
 
+def _cloth(garment: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The cloth motion block of a grafted piece (``cloth_fabrics.cloth_of``): clothing only — never footwear, hair,
+    an accessory or a whole boot worn as clothing (``garment_shaft.leg_cut_of``); None for one that stays skinned."""
+    from app.core.garment_set import CLOTHING
+    if garment["kind"] != CLOTHING or garment.get("accessory"):
+        return None
+    from app.core import cloth_fabrics, garment_shaft, piece_material
+    if garment_shaft.leg_cut_of(garment.get("record")):
+        return None
+    item = garment.get("item")
+    if item is None:
+        from app.models.inventory import get_item
+        item = get_item(garment["item_id"])
+    return cloth_fabrics.cloth_of(_template_params(garment), piece_material.resolve(item)[1],
+                                  mesh_mode=garment_set_mode(item or {}))
+
+
 def _fabric_key(garment: Dict[str, Any]) -> str:
     """A204 / A214: the template fabric's material identity (sheer opacity, leather finish), "" for the plain ones."""
     from app.core import garment_template
@@ -780,6 +797,9 @@ def _state(wanted: List[Dict[str, Any]], tier: str, *,
         if g["kind"] == CLOTHING:
             # the body faces this piece covers are dropped from the delivered body (``body_cover``, Ruling A133)
             entry["cover"] = body_cover.VERSION
+            # how its cloth moves in the client (``cloth_fabrics``): a new fabric or rule re-assembles on the CPU
+            from app.core import cloth_fabrics
+            entry["cloth"] = cloth_fabrics.state_key(_cloth(g))
             if g.get("template") and shod and _under_shoe(g):
                 # A200: a draped piece under the shoe is taken into it (``_into_shoe``) since INTO_SHOE_VERSION 1
                 entry["into_shoe"] = INTO_SHOE_VERSION
@@ -933,11 +953,15 @@ def _cut_body(blob: bytes, garment: Dict[str, Any], tier: str) -> bytes:
     return glb_mesh.rewrite_body_primitives(blob, replaced)
 
 
-def _hide_covered_body(blob: bytes, clothing: List[Dict[str, Any]], tier: str) -> Tuple[bytes, Dict[str, Any]]:
+def _hide_covered_body(blob: bytes, clothing: List[Dict[str, Any]], tier: str, *,
+                       keep_under: bool = False) -> Tuple[bytes, Dict[str, Any]]:
     """``blob`` without the body faces the own-mesh ``clothing`` pieces fully cover (``body_cover.hide_under``,
     Ruling A133: no skin pokes through a piece in a bent pose; a band at every opening stays) and the stats for the
     sidecar's ``body_cover`` ({} without clothing). Only the assembly's copy loses faces — the bare file stays
-    whole, so another worn set re-assembles from it. Footwear has its own cut, hair hides nothing."""
+    whole, so another worn set re-assembles from it. Footwear has its own cut, hair hides nothing.
+
+    ``keep_under`` (the full tier with a piece whose cloth moves): the hidden faces go into the undrawn mesh
+    ``glb_mesh.BODY_UNDER``, which the client shows while the cloth moves off the skin (stats ``under_faces``)."""
     if not clothing:
         return blob, {}
     import time
@@ -947,13 +971,31 @@ def _hide_covered_body(blob: bytes, clothing: List[Dict[str, Any]], tier: str) -
     for garment in clothing:
         mesh = glb_mesh.garment_arrays(_source(garment, tier).read_bytes())
         pieces.append((mesh.positions, mesh.indices))
-    replaced, stats = body_cover.hide_under(glb_mesh.body_primitive_arrays(blob), pieces)
+    prims = glb_mesh.body_primitive_arrays(blob)
+    replaced, stats = body_cover.hide_under(prims, pieces)
     if replaced:
-        blob = glb_mesh.rewrite_body_primitives(blob, replaced)
+        under = _hidden_faces(prims, replaced) if keep_under else None
+        if under:
+            stats["under_faces"] = int(sum(len(f) for f in under.values()))
+        blob = glb_mesh.rewrite_body_primitives(blob, replaced, under=under)
     stats["seconds"] = round(time.perf_counter() - started, 3)
     logger.info("Garment assembly: %d of %d %s body faces hidden under %d clothing piece(s) in %.2f s",
                 stats["hidden_faces"], stats["faces"], tier, len(pieces), stats["seconds"])
     return blob, stats
+
+
+def _hidden_faces(prims: List[Any], replaced: Dict[int, Any]) -> Dict[int, Any]:
+    """Per replaced body primitive the faces it lost (``hide_under`` keeps the rest in order): ``{i: (k, 3)}``."""
+    import numpy as np
+    out: Dict[int, Any] = {}
+    for i, prim in replaced.items():
+        before = np.ascontiguousarray(np.asarray(prims[i].faces, np.int64).reshape(-1, 3))
+        after = np.ascontiguousarray(np.asarray(prim.faces, np.int64).reshape(-1, 3))
+        row = np.dtype((np.void, before.dtype.itemsize * 3))
+        gone = ~np.isin(before.view(row).ravel(), after.view(row).ravel())
+        if gone.any():
+            out[i] = before[gone]
+    return out
 
 
 def _shape_under_templates(character_name: str, data: bytes, clothing: List[Dict[str, Any]],
@@ -1290,7 +1332,8 @@ def _build(character_name: str, directory: Path, bare: Path,
     # A182: a whole boot's leg goes first, then what the clothing still covers
     blob, leg_cut = _cut_whole_boot_legs(blob, [g for g in grafted if g["kind"] == CLOTHING], tier)
     # A204: a sheer piece hides no body face (the legs show through a chiffon skirt); neither does an arms_down cape
-    blob, cover = _hide_covered_body(blob, [g for g in grafted if g["kind"] == CLOTHING and _hides_under(g)], tier)
+    blob, cover = _hide_covered_body(blob, [g for g in grafted if g["kind"] == CLOTHING and _hides_under(g)], tier,
+                                     keep_under=tier == FULL and any(_cloth(g) for g in grafted))
     under = _uppers(grafted)
     scalp_tints: Dict[str, Any] = {}
     for garment in grafted:
@@ -1355,6 +1398,10 @@ def _build(character_name: str, directory: Path, bare: Path,
                 _attach_strands(character_name, garment, source, mesh)
         if garment.get("over") and not garment["over"]["pending"]:
             extras["over"] = garment["over"]["items"]
+        cloth = _cloth(garment)
+        if cloth:
+            # how the piece's cloth moves in the client (``cloth_fabrics``, contract § A3a)
+            extras["cloth"] = cloth
         shapes = (garment.get("record") or {}).get("pose_shapes") if garment.get("template") else None
         if shapes and mesh.targets:
             # Ruling A141: the drape's pose shapes and their driver; the renderers blend the morph targets by the

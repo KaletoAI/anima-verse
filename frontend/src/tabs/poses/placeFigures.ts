@@ -5,7 +5,7 @@
  * `smoke_place_preview_partners.mjs`; the native port is `native/Figures/Figure.cs` + `native/Figures/FigureManager.cs`.
  *
  *  - `mountPlaceFigure`: the template cloned under root → pivot → instance, the pivot scaled to the figure height with
- *    the feet on y 0 (`anchorFigureBind`), and the shared `FigureRuntime` on the root;
+ *    the feet on y 0 (`anchorFigureBind`), and the shared `FigureRuntime` on the root (cloth motion while `clothMotion`);
  *  - `placeInteraction`: the running pair interaction a pair/group place stands for (members = the figures on the same
  *    marker) — a partner's channel engages only within it, as in the game;
  *  - `placePhaseB`: phase B over every figure (`runFigureFrame`), then, when asked, the cross-person readout
@@ -24,7 +24,7 @@ export interface PlaceFigure { root: Object3D; pivot: Object3D; inst: Object3D; 
 /** One figure for a place: `skclone` = SkeletonUtils.clone (passed in so three's addons stay lazily loaded). */
 export function mountPlaceFigure(THREE: Three, skclone: (o: Object3D) => Object3D, template: Object3D,
   opts: { collision: CollisionPayload | null | undefined; motion: () => SecondaryMotionPayload | undefined;
-    figureHeight?: number }): PlaceFigure {
+    figureHeight?: number; clothMotion?: () => boolean }): PlaceFigure {
   const height = opts.figureHeight ?? FIGURE_HEIGHT_M
   const inst = skclone(template)
   inst.traverse((o) => { o.frustumCulled = false })
@@ -37,7 +37,7 @@ export function mountPlaceFigure(THREE: Three, skclone: (o: Object3D) => Object3
   const size = new THREE.Box3().setFromObject(inst).getSize(new THREE.Vector3())
   const runtime = createFigureRuntime(THREE, {
     root, template, motion: opts.motion, collision: opts.collision ?? null,
-    tier: 'full', bindRadius: Math.max(height, Math.hypot(size.x / 2, size.y, size.z / 2)),
+    tier: 'full', clothMotion: opts.clothMotion ?? (() => true), bindRadius: Math.max(height, Math.hypot(size.x / 2, size.y, size.z / 2)),
   })
   return { root, pivot, inst, runtime }
 }

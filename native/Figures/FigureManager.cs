@@ -153,12 +153,10 @@ public partial class FigureManager : Node3D
     public FigureStats Stats { get; } = new();
     public IReadOnlyDictionary<string, Figure> Figures => _figures;
 
-    /// <summary>Toggle real-time NeDO cloth physics on every live figure (driven by <c>GraphicsPrefs.ClothPhysics</c>).</summary>
+    /// <summary>The graphics option "Cloth physics" on every figure (<c>GraphicsPrefs.ClothPhysics</c>).</summary>
     public void SetClothPhysics(bool on)
     {
-        ClothSimModifier.EnabledGlobal = on;
-        foreach (var fig in _figures.Values)
-            fig.ClothSim?.SetEnabled(on);
+        ClothMotionModifier.EnabledGlobal = on;
     }
     /// <summary>Task 42: perfstats.ts counters.</summary>
     public TravelCounters SyncCounters => new(Stats.Arrive, Stats.PlaceSnaps);
@@ -203,6 +201,8 @@ public partial class FigureManager : Node3D
         public IReadOnlyDictionary<Animation, long> AnimKeys => Lazy?.AnimKeys ?? (IReadOnlyDictionary<Animation, long>)EmptyKeys;
         /// <summary>The set chain the library was fitted along (for <see cref="ProbeClipMemory"/>).</summary>
         public IReadOnlyList<string> Sets { get; init; } = Array.Empty<string>();
+        /// <summary>The hidden body under the clothing (<see cref="GlbLoader.BodyUnder"/>); null without one.</summary>
+        public ArrayMesh? BodyUnder { get; set; }
         /// <summary>The primitives of the GLB that carry strand attributes (<see cref="StrandGlb.Read"/>; empty for FBX).</summary>
         public IReadOnlyList<StrandGlbPrimitive> Strands { get; set; } = Array.Empty<StrandGlbPrimitive>();
         /// <summary>The primitives of the GLB that carry the garment push weight <c>_COLLIDE</c> (read only with <c>--garment-push</c>).</summary>
@@ -1072,6 +1072,8 @@ public partial class FigureManager : Node3D
         Tick(delta);
         // npcs.ts tickStrandHair, every frame after the figures' update.
         TickStrandHair(CameraPosition?.Invoke());
+        // the cloth motion simulates the figures nearest to this camera (the skeleton update follows this process)
+        ClothMotionModifier.Camera = CameraPosition?.Invoke();
         _placeClock += delta;
         if (_placeClock >= PlaceTickS)
         {
@@ -1342,6 +1344,7 @@ public partial class FigureManager : Node3D
         Node3D root;
         IReadOnlyList<StrandGlbPrimitive> strands = Array.Empty<StrandGlbPrimitive>();
         IReadOnlyList<StrandGlbPrimitive> collide = Array.Empty<StrandGlbPrimitive>();
+        ArrayMesh? bodyUnder = null;
         if (IsFbx(info.Format, url))
         {
             using ((_source as AnimaApi)?.Measurements.Time("character GLB", "parse"))
@@ -1382,6 +1385,7 @@ public partial class FigureManager : Node3D
             using ((_source as AnimaApi)?.Measurements.Time("character GLB", "generate"))
             using (Ui.HitchLog.Time("figure generate"))
                 root = GlbLoader.Generate(doc, state, url);
+            bodyUnder = GlbLoader.BodyUnder(state);
         }
         double importMs = importWatch.Elapsed.TotalMilliseconds;
         await NextFrame();   // the build's main-thread parts each in a frame of their own (Task 35b)
@@ -1430,7 +1434,7 @@ public partial class FigureManager : Node3D
             if (own.Count == 0)
             {
                 _log($"model {url}: {info.Format}/{info.Rig}, no takes, raw height {raw:0.###} m — procedural gait");
-                return new ModelTemplate { Root = root, RawHeight = raw, Url = url, Corrected = -1, BindBox = bind, Strands = strands, Collide = collide };
+                return new ModelTemplate { Root = root, RawHeight = raw, Url = url, Corrected = -1, BindBox = bind, Strands = strands, Collide = collide, BodyUnder = bodyUnder };
             }
             var ownLib = new AnimationLibrary();
             var actionKinds = new List<string>();
@@ -1440,7 +1444,7 @@ public partial class FigureManager : Node3D
                 if (ownLib.AddAnimation(kind, byKind[clip]) == Error.Ok) actionKinds.Add(kind);
             _log($"model {url}: {info.Format}/{info.Rig}, raw height {raw:0.###} m, {own.Count} takes → {actionKinds.Count} actions "
                  + $"[{string.Join(", ", actionKinds.Select(k => ownLib.GetAnimation(k).LoopMode == Animation.LoopModeEnum.None ? k + " (once)" : k))}]");
-            return new ModelTemplate { Root = root, RawHeight = raw, Url = url, Corrected = -1, Library = ownLib, Kinds = actionKinds, BindBox = bind, Strands = strands, Collide = collide };
+            return new ModelTemplate { Root = root, RawHeight = raw, Url = url, Corrected = -1, Library = ownLib, Kinds = actionKinds, BindBox = bind, Strands = strands, Collide = collide, BodyUnder = bodyUnder };
         }
 
         await Clips.WaitClipsAsync();
@@ -1494,7 +1498,7 @@ public partial class FigureManager : Node3D
         {
             Root = root, RawHeight = raw, Url = url, BindBox = bind, Library = lib, Kinds = kinds, ClipSets = lazy.ClipSets,
             BoundTracks = lazy.PlannedTracks, Unbound = missing.Count, Corrected = fixes?.Count ?? -1, Keys = lazy.PlannedKeys,
-            FitMs = fitMs, Sets = sets.ToArray(), LibraryFits = lazy.PlannedClips > 0, Lazy = lazy, Strands = strands, Collide = collide,
+            FitMs = fitMs, Sets = sets.ToArray(), LibraryFits = lazy.PlannedClips > 0, Lazy = lazy, Strands = strands, Collide = collide, BodyUnder = bodyUnder,
         };
     }
 
@@ -2049,6 +2053,7 @@ public partial class FigureManager : Node3D
             ? AnimaNative.Orders.AvoidanceClamp.RadiusOf(info.Rig, (fb.Max.X - fb.Min.X) * scale, (fb.Max.Z - fb.Min.Z) * scale)
             : AnimaNative.Orders.AvoidanceClamp.HumanRadiusM;
         fig.CollidePrimitives = t.Collide;
+        fig.BodyUnder = t.BodyUnder;
         fig.SetBody(body, true, ClipLibrary.Find<Skeleton3D>(inst), player, t.Library is null ? null : t.Kinds, bind,
                     box, t.RawHeight * scale, fitClip: fitClip, refreshClipKinds: () => t.Kinds);
         // figures.ts makeFigure: the strand record of a full-tier model (hairStrands: tier === 'full' only).

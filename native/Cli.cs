@@ -350,11 +350,11 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
 
     private static bool IsSection(string v)
         => v is "graphics" or "grounddetail" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "signs" or "motion" or "blocks" or "weather" or "fog" or "zones" or "backdrop" or "terrain" or "stream" or "water"
-             or "scatter" or "veil" or "matrix" or "figures" or "shadow" or "placement" or "walk" or "bridges" or "pairs" or "clips" or "secondary" or "channels" or "channels-real" or "animals" or "travel" or "residency" or "embody" or "propactions" or "items" or "minimap" or "audio" or "resume" or "photo" or "nav" or "navcompare" or "orders";
+             or "scatter" or "veil" or "matrix" or "figures" or "shadow" or "placement" or "walk" or "bridges" or "pairs" or "clips" or "secondary" or "cloth" or "channels" or "channels-real" or "animals" or "travel" or "residency" or "embody" or "propactions" or "items" or "minimap" or "audio" or "resume" or "photo" or "nav" or "navcompare" or "orders";
 
     private static string CheckSection(string v) => IsSection(v)
         ? v : throw new ArgumentException("--check= knows only 'graphics', 'grounddetail', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'signs', 'motion', 'blocks', 'weather', 'fog', 'zones', 'backdrop', "
-                                          + $"'terrain', 'stream', 'water', 'scatter', 'veil', 'matrix', 'figures', 'shadow', 'placement', 'walk', 'bridges', 'pairs', 'clips', 'secondary', 'channels', 'channels-real', 'animals', 'travel', 'residency', 'propactions', 'items', 'embody', 'minimap', 'photo', 'nav', 'navcompare', 'orders' and 'audio', got '{v}'");
+                                          + $"'terrain', 'stream', 'water', 'scatter', 'veil', 'matrix', 'figures', 'shadow', 'placement', 'walk', 'bridges', 'pairs', 'clips', 'secondary', 'cloth', 'channels', 'channels-real', 'animals', 'travel', 'residency', 'propactions', 'items', 'embody', 'minimap', 'photo', 'nav', 'navcompare', 'orders' and 'audio', got '{v}'");
 
     public static Viewport.Msaa ParseMsaa(string v) => v switch
     {

@@ -14,6 +14,8 @@
  *    (hair chains dropped while the strands run, `withoutHairGroups`);
  *  - the GPU garment push (`createGarmentCollision`, per-figure material clones);
  *  - the pose shapes of draped template garments (`bindPoseShapes`, Ruling A141), set in `poseStep`;
+ *  - the cloth motion of the pieces with `extras.garment.cloth` (`bindClothMotion`, full tier only), stepped at the
+ *    end of phase B on the final pose (the native client's `ClothMotionModifier`);
  *  - the per-strand hair (`createStrandHair` on the record `loadStrandRecord`
  *    hands in; `prepareStrandHair` / `setStrandHair`);
  *  - the partner binding: own capsules (`bindCollision`) and channels
@@ -44,6 +46,8 @@ import type { SecondaryMotion, SecondaryMotionPayload } from './secondaryMotion'
 import { createGarmentCollision } from './garmentCollision'
 import type { GarmentCollision } from './garmentCollision'
 import { bindPoseShapes } from './poseShapes'
+import { bindClothMotion } from './clothBinding'
+import type { ClothBinding } from './clothBinding'
 import { bindMouthOpen, mouthOpenFor, mouthPassHeight } from './mouthOpen'
 import type { MouthOpen } from './mouthOpen'
 import { MOUTH_CHANNEL_ID } from './contactTarget'
@@ -81,6 +85,9 @@ export interface FigureRuntimeOptions {
   bindRadius: number
   /** The model the instance came from has been retired (a swap is in progress): bind nothing new. */
   retired?: () => boolean
+  /** Whether the cloth pieces move as cloth now (read every phase B; default OFF — a caller opts in, as the game's
+   *  "Cloth physics" does). Only the full tier simulates. */
+  clothMotion?: () => boolean
 }
 
 /** One of this figure's channels as the last opening pass left it: `radius` = the largest occupying segment's
@@ -163,6 +170,11 @@ export class FigureRuntime {
   private mouthManual = 0
   private strandPartners = false
   private gpuPartners = false
+  private readonly clothWanted: () => boolean
+  /** The cloth binding of the instance `clothOn` (undefined = not bound yet, null = it has no cloth piece). */
+  private cloth: ClothBinding | null | undefined
+  private clothOn: Object3D | null = null
+  private clothShown = false
 
   constructor(three: Three, opts: FigureRuntimeOptions) {
     this.three = three
@@ -186,6 +198,7 @@ export class FigureRuntime {
     this.garmentCollision = inst ? createGarmentCollision(three, inst, opts.collision) : null
     this.poseShapes = inst ? bindPoseShapes(three, inst) : null
     this.secondaryFar = opts.tier === 'low'
+    this.clothWanted = opts.clothMotion ?? (() => false)
   }
 
   /** The instance shown now (the root's first child). */
@@ -196,6 +209,7 @@ export class FigureRuntime {
   /** Explicit placement reset: the motion starts from the current pose. */
   reset(): void {
     this.secondary.reset()
+    this.cloth?.reset()
     this.secondaryPlaced = false
     this.secondaryTime = performance.now()
   }
@@ -250,7 +264,38 @@ export class FigureRuntime {
     }
     this.secondary.update(pending.realDelta, { frozen: pending.frozen, far: pending.far, partners, interaction })
     this.applyRootAngle()
+    this.stepCloth(pending.realDelta, pending.frozen, pending.far)
     return true
+  }
+
+  /** The cloth pieces on this frame's final pose (after the secondary motion and the root angle), full tier only.
+   *  A simulated piece leaves the GPU garment push (the cloth keeps itself off the skin). */
+  private stepCloth(dt: number, frozen: boolean, far: boolean): void {
+    const inst = this.instance
+    if (this.clothOn !== inst) {
+      this.dropCloth()
+      this.clothOn = inst
+      this.cloth = undefined
+    }
+    const on = this.tier === 'full' && !far && this.clothWanted()
+    if (this.cloth === undefined) {
+      if (!on || !inst || this.retired()) return
+      this.cloth = bindClothMotion(this.three, inst, { root: this.root })
+    }
+    if (!this.cloth) return
+    this.root.updateMatrixWorld(true)
+    this.cloth.update(dt, { on, frozen })
+    if (this.cloth.simulating !== this.clothShown) {
+      this.clothShown = this.cloth.simulating
+      for (const m of this.cloth.meshes) this.garmentCollision?.excludeMesh(m, this.clothShown)
+    }
+  }
+
+  private dropCloth(): void {
+    if (this.cloth && this.clothShown) for (const m of this.cloth.meshes) this.garmentCollision?.excludeMesh(m, false)
+    this.cloth?.dispose()
+    this.cloth = undefined
+    this.clothShown = false
   }
 
   /** Ruling A158: the attached part's direct root angle of the clip this figure plays (null / 0 = none). Applied at
@@ -643,6 +688,8 @@ export class FigureRuntime {
     this.partnerBoundOn = null
     this.partnerChannels = null
     this.secondary.dispose()
+    // The cloth copies first: the pieces wear the template's geometry again.
+    this.dropCloth()
     // The strand handle first: it puts the template's geometry back and frees its clone; then the materials.
     this.strand?.dispose()
     this.strand = null

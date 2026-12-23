@@ -2298,6 +2298,27 @@ eine andere `body`-Frisur als die des Grundkörpers ist eine eigene Körperform.
   `baseColorFactor` (linear), no texture. Built on the CPU (`accessory_build`, 0 hub jobs), stored per character
   under `jewellery/<item>_<asig>.npz`; a metal change re-assembles only. It hides nothing (no cut of the body) and gets NO collision capsules (`garmentCapsules` returns `[]` for `kind` `accessory`) — it rides
   on the skin through its skin weights. Beweis: `scripts/smoke_accessory_mesh.py`, `scripts/smoke_accessory_build.py`.
+- **Cloth motion (`garment.cloth`, `body_under`; 2026-12-23):** a piece whose fabric moves (an `own_mesh` or
+  `template` piece that is neither skin-tight nor metal; `app/core/cloth_fabrics.py`) carries on its node
+  `extras.garment.cloth = {fabric, bend, friction, drag, settle}` — the fabric's name and the solver's numbers (bend
+  stiffness 0..1, Coulomb friction against the skin 0..2, air drag per second 0..50, the settle spring toward the
+  drape 0..5000 per s²). A renderer with "Cloth physics" on simulates such a piece against the real skinned body
+  (extended position-based dynamics: the skinned drape is the rest shape and the place it belongs to, gravity relative
+  to the drape, one-sided contact with friction against the skin, threads that push back with 35 %, bends, tethers to
+  the held particles); a block with a number out of range is ignored and the piece stays skinned. So the cloth has a
+  body to lie on where the clothing hides it, the FULL tier of an assembly with such a piece keeps the hidden body faces
+  as one extra mesh **`body_under`** (`extras.body_under = true`) that no node uses: the same vertex accessors as the
+  drawn body, only the hidden faces. A renderer draws it only while the cloth moves; without cloth motion it stays
+  undrawn and the figure looks as before. The far tier carries neither. The one rule is `ClothMotion` —
+  `native/Core/Figures/ClothMotion.cs` (client: `native/Figures/ClothMotionModifier.cs`, solved on a worker thread
+  one frame behind, at most 4 figures within 12 m, never on the far tier) and its port
+  `packages/scene-render/src/clothMotion.ts` (Game-Admin: `bindClothMotion` in `FigureRuntime` phase B and the
+  character viewer, toggle "Cloth motion"; `bodyUnderLoaderPlugin` in `createGLTFLoader` registers `body_under`).
+  The simulated vertices go back into BIND space, so material, skin and shader patches stay; a simulated piece leaves
+  the GPU garment push. Proof: `shared/test-vectors/cloth_motion.json` (derivation
+  `native/tests/Derivations/cloth_motion.md`; run by `native/tests/ClothMotionVectorTests.cs` and
+  `node scripts/smoke_cloth_motion.mjs`), `--check cloth` (`native/Check/ClothCheck.cs` on
+  `native/fixtures/cloth/tube.glb`), `scripts/smoke_cloth_fabrics.py`.
 - **Lieferung:** der Server baut die Auslieferung als abgeleitete Datei
   (`model3d/assembled/{sig}.glb` = nacktes Outfit-Modell + gepfropfte
   Garments); das gespeicherte `{sig}.glb` bleibt immer nackt. Ändert sich die

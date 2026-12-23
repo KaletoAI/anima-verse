@@ -122,6 +122,13 @@ The figures of the browser, every number on the E5 vectors (`figure_clips`, `ret
 - **hair and extension sway** (secondary motion with the exact skin normals, Task 33), **hair chains** that follow
   today's skin and keep their tips out of the head and body (see "Hair chains" below); **animals** with their own FBX
   takes, else the procedural gait (Task 34);
+- **cloth motion** (graphics option "Cloth physics"): a piece whose node carries `extras.garment.cloth` moves as cloth
+  against the real skinned body and the hidden body under it (`body_under`) — `Core/Figures/ClothMotion.cs`, run by
+  `Figures/ClothMotionModifier.cs` on a worker thread one frame behind (the main thread pays ~1 ms per figure for the
+  matrices and the upload; a solve that is not done skips that frame's step instead of waiting), at most 4 figures
+  within 12 m of the camera, never on the low tier. Contract `docs/schnittstellen-3d.md` § A3a "Cloth motion"; check
+  `--check cloth` (`fixtures/README.md` "Cloth motion"); vectors `shared/test-vectors/cloth_motion.json`. It replaced
+  the NeDO cloth modifier, which matched garment node names that the assembly never writes and so never ran;
 - **measured** (Task 35, see "Clip memory and figure cost"): clip memory per template, fit time per model, the frame
   cost of the figures (`--bench-matrix=no-figures`) and the figure keys of every bench result;
 - **clips fitted on first play** (Task 35b, see "Lazy clip fit"): the boot's `figures` stage ~9 s instead of ~44 s on

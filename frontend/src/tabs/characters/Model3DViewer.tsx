@@ -27,8 +27,8 @@ import { FIGURE_HEIGHT_M, anchorFigureBind, applySlotMaterials,
   PROBE_COLOR, CAPSULE_REGION_COLORS, CHANNEL_GROW, bindChannels, bindMouthOpen, mouthOpenFor, mouthPassHeight, MOUTH_CHANNEL_ID, channelCoords, channelWireframe, guideRod, inZone,
   placeChannelWireframe, stepEngagement, bindChannelOpening, OPENING_MARGIN_M, OPENING_FALLOFF_M,
   OPENING_BAND_M, OPENING_SLACK_M, bindPoseShapes, prepareSheerPieces, prepareGlossyPieces, createDaylightRig,
-  createModelEnvironment, prepareFigureTextures } from '@anima/scene-render'
-import type { PoseShapes, SecondaryMotion, SecondaryMotionPayload, RestPose, ClipHeightOffsetsCm,
+  createModelEnvironment, prepareFigureTextures, bindClothMotion } from '@anima/scene-render'
+import type { ClothBinding, PoseShapes, SecondaryMotion, SecondaryMotionPayload, RestPose, ClipHeightOffsetsCm,
   CollisionOverlay, CollisionPayload, FootPose, GarmentCollision, HairStrandRecord, StrandHair, CapsuleNow,
   PartnerSnapshot, ProbeSourceCapsule, ChannelNow, Engagement, ChannelOpeningBinding,
   OpeningSegment } from '@anima/scene-render'
@@ -633,6 +633,11 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
   const [secondaryOn, setSecondaryOn] = useState(true)
   const secondaryOnRef = useRef(secondaryOn)
   secondaryOnRef.current = secondaryOn
+  // The cloth motion of the pieces the server marked (`extras.garment.cloth`), as the game's "Cloth physics" shows it.
+  const [clothOn, setClothOn] = useState(true)
+  const clothOnRef = useRef(clothOn)
+  clothOnRef.current = clothOn
+  const [hasCloth, setHasCloth] = useState(false)
   const motionRef = useRef(motion)
   motionRef.current = motion
   // The extension-group overlay (Rulings A45/A56): read per frame like the motion, so the toggle never reloads the
@@ -1011,6 +1016,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
     let disposed = false
     let cleanup: (() => void) | undefined
     setLoading(true)
+    setHasCloth(false)
     setError('')
     setMeshStats(null)
     setHasLeaf(false)
@@ -1310,6 +1316,10 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
         let secondary: SecondaryMotion | null = null
         // Ruling A141: a draped template garment's pose shapes, blended by the leg directions (the client's runtime).
         let poseShapes: PoseShapes | null | undefined
+        // The cloth pieces' motion, bound on the first frame (undefined = not yet, null = no cloth piece).
+        let cloth: ClothBinding | null | undefined
+        // Whether the cloth pieces are out of the GPU garment push (they keep themselves off the skin while they move).
+        let clothPushOut = false
         let secondaryRev = motionRef.current?.rev
         let secondaryEnabled = secondaryOnRef.current
         let mixer: InstanceType<typeof THREE.AnimationMixer> | null = null
@@ -3427,6 +3437,18 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
           const probeHair = probePartners.length ? hairCapsulesOf(probePartners) : null
           secondary?.update(realDelta, { partners: probePartners })
           object.updateMatrixWorld(true)
+          // The cloth on the final pose, after the secondary motion (the client's ClothMotionModifier order).
+          if (cloth === undefined) {
+            cloth = bindClothMotion(THREE, object)
+            const bound = cloth
+            if (bound) disposers.push(() => bound.dispose())
+            setHasCloth(!!bound)
+          }
+          cloth?.update(Math.min(realDelta, 0.1), { on: clothOnRef.current })
+          if (cloth && cloth.simulating !== clothPushOut) {
+            clothPushOut = cloth.simulating
+            for (const m of cloth.meshes) garmentCollision?.excludeMesh(m, clothPushOut)
+          }
           if (strand?.enabled && probeHair) {
             strand.setPartners(probeHair)
             strandProbe = true
@@ -3478,6 +3500,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
             garmentShown = garmentPushRef.current
             garmentCollision = createGarmentCollision(THREE, object, garmentShown)
             if (strand?.enabled) garmentCollision?.excludeMesh(strand.mesh, true)
+            if (cloth && clothPushOut) for (const m of cloth.meshes) garmentCollision?.excludeMesh(m, true)
             alphaShown = undefined
             gpuProbe = false
           }
@@ -3655,7 +3678,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
       {/* THE VIEW CONTROLS — one column at the top right, so no button has to
           know how many of its neighbours happen to be shown. */}
       {!loading && !error && (viewControl || motion || onFrontalChange || keepCamera
-        || (leafBbox && hasLeaf) || collision?.capsules?.length) ? (
+        || (leafBbox && hasLeaf) || collision?.capsules?.length || hasCloth) ? (
         <div className="ga-viewer-toggles" style={{
           position: 'absolute', right: 6, top: 6, display: 'flex',
           flexDirection: 'column', alignItems: 'flex-end', gap: 4,
@@ -3665,6 +3688,13 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
             <button type="button" className="ga-btn ga-btn-sm"
               aria-pressed={secondaryOn} onClick={() => setSecondaryOn(on => !on)}>
               {t('Secondary motion')}
+            </button>
+          ) : null}
+          {hasCloth ? (
+            <button type="button" className="ga-btn ga-btn-sm"
+              aria-pressed={clothOn} onClick={() => setClothOn(on => !on)}
+              title={t('The pieces whose fabric moves (silk, cotton, leather …) swing with the figure, as the game shows them with "Cloth physics" on')}>
+              {t('Cloth motion')}
             </button>
           ) : null}
           {hasExtensionBones ? (

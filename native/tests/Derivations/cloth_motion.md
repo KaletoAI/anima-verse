@@ -1,0 +1,52 @@
+# cloth_motion
+
+- Origin: none — native-first derivation (the cloth motion of worn pieces, `native/Core/Figures/ClothMotion.cs`;
+  contract `docs/schnittstellen-3d.md` § A3a `garment.cloth`)
+- Executed by: `native/tests/ClothMotionVectorTests.cs` (`ClothParts.Of`, `ClothMotion` build, `Step`, `ToBind`) and
+  `scripts/smoke_cloth_motion.mjs` (the Game-Admin preview's port `clothMotion.ts`)
+- Vectors: `shared/test-vectors/cloth_motion.json`
+
+## Derivation
+
+```text
+THE QUAD (fixture QUAD): four vertices (0, 0.1, 0), (0.1, 0.1, 0), (0, 0, 0), (0.1, 0, 0), normals (0, 0, 1),
+faces [0, 2, 1, 1, 2, 3], one bind (0) with weight 1. THE BODY (fixture PLANE): the points (0.01 i, 0.01 j, -0.05),
+i, j = 0..10, normals (0, 0, 1), bind 0; ClothBody.Build with reach 0.12.
+
+[1] ClothParts.Of: "mixamorig:Neck" and "Head" -> Neck (1); "mixamorig:LeftForeArm", "LeftHand" -> LeftArm (2);
+    "mixamorig:RightArm" -> RightArm (3); "mixamorig:LeftUpLeg", "LeftToeBase" -> LeftLeg (4); "RightFoot" ->
+    RightLeg (5); "mixamorig:Hips", "Spine2", "LeftShoulder" -> Trunk (0) (a shoulder is no arm: "Shoulder" holds
+    neither "Arm" nor "Hand").
+
+[2] build, the quad as LeftArm: no vertex shares a place and no face lies opposite another (one layer), so 4
+    particles; the threads are the 5 distinct edges (four sides and the diagonal 1-2); one bend joins the corners
+    across the diagonal (0, 3). An arm carries the piece and the quad has no closed border ring of 8, so nothing is
+    held: 0.
+[3] build, the quad as Trunk: no shoulder, neck or arm carries it, so its upper edge is held: the centre is
+    (0.05, 0, 0); vertices 0 and 2 lie at angle atan2(0, -0.05) = pi -> slice floor(2 pi / (pi / 12)) = 24, vertices 1
+    and 3 at angle 0 -> slice 12; per slice the top y is 0.1, and y > 0.1 - 0.02 holds vertices 0 and 1: 2 held.
+
+THE STEP (silk: bend 0.15, friction 0.2, drag 1.2, settle k = 25), identity bind matrix, dt = 1/60:
+steps = round(dt * 60 * 5) = 5, h = dt / 5 = 1/300, keep = exp(-1.2 h) = 0.99600798934, soft = 1 / (1 + h^2 k) =
+0.99972229936. Per substep j (t = j / 5) every free particle: v' = v keep + g_rel h; x <- (x + v' h + goal_j h^2 k)
+soft; then the threads, the bend, the tethers and the contacts; v <- (x_new - x_old) / h. The first Step after the
+build (or a Reset) puts every particle on its target and returns. When every particle of the quad is free (LeftArm)
+and they all move alike, no thread, bend or tether changes length and the body plane stays 0.05 m behind the
+cloth (it moves with the frame), so each particle follows the same 1-D recurrence and the output is the skinned
+vertex plus that offset.
+
+[4] at rest: 10 more frames with the identity matrix and no shift: g_rel = (up - (0, 1, 0)) g = 0, goal = x, so x
+    stays: every output vertex equals its bind position (offset 0).
+[5] a walk, shift s = (0.025, 0, 0) per frame for two frames after the first: X = x - rest along x starts at -s after
+    the frame shift, goal_j = rest - s (1 - j / 5):
+      frame 2: X = -0.024951630799, frame 3 (X -= s again, v carried): X = -0.049697933485;
+    y and z offsets 0.
+[6] the part tilted: the bind matrix turns 90 degrees about z (rows (0, -1, 0, 0), (1, 0, 0, 0), (0, 0, 1, 0)), so the
+    part's up is its matrix's second column (-1, 0, 0) and g_rel = (-1, -1, 0) * 9.81; goal = target is fixed. One
+    frame after the first: U_j per axis with a = -9.81: v' = v keep + a h; U <- (U + v' h) soft:
+      U = -0.001624219236 on x and on y, 0 on z.
+[7] ToBind: the matrix rows (0, -2, 0, 1), (2, 0, 0, 2), (0, 0, 2, 3) (turn 90 degrees about z, scale 2, then move
+    (1, 2, 3)) sends the bind point (0.3, 0.5, 0.7) to (1 - 1.0, 2 + 0.6, 3 + 1.4) = (0, 2.6, 4.4); ToBind of the
+    output (0, 2.6, 4.4) gives back (0.3, 0.5, 0.7), and of the normal (0, 1, 0) the unit (1, 0, 0) (M^-1 (0, 1, 0) =
+    (0.5, 0, 0)).
+```

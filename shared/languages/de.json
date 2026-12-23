@@ -5528,6 +5528,8 @@
     "Distance": "Fernmodell",
     "Rebuild extension bones": "Zusatz-Bones neu bauen",
     "Secondary motion": "Nachschwingen",
+    "Cloth motion": "Stoffbewegung",
+    "The pieces whose fabric moves (silk, cotton, leather …) swing with the figure, as the game shows them with \"Cloth physics\" on": "Die Stücke, deren Stoff sich bewegt (Seide, Baumwolle, Leder …), schwingen mit der Figur – so, wie das Spiel sie mit eingeschalteter „Stoffphysik“ zeigt",
     "Show the surface each extension group moves as a grid, faint where it moves less — drag the figure to tilt it and watch it hang": "Zeigt als Gitter die Fläche, die jede Zusatz-Gruppe bewegt, blass wo sie weniger bewegt — die Figur ziehen, um sie zu kippen, und zusehen, wie sie hängt",
     "Grid colour per extension group": "Gitterfarbe je Zusatz-Gruppe",
     "Live": "Live",

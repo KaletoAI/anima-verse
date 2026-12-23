@@ -396,13 +396,15 @@ def _primitive_basecolor(parsed: dict, primitive: dict):
 
 
 def _body_primitives(parsed: dict) -> list:
-    """Exclude procedural part nodes and material-marked patch primitives."""
+    """Exclude procedural part nodes, material-marked patch primitives and the hidden body under the clothing
+    (``glb_mesh.BODY_UNDER``, a mesh no node uses)."""
+    from app.core.glb_mesh import is_body_under
     gltf = parsed['gltf']
     excluded = {node['mesh'] for node in gltf.get('nodes', [])
                 if 'mesh' in node and 'attached_part' in (node.get('extras') or {})}
     materials = gltf.get('materials', [])
     return [primitive for i, mesh in enumerate(gltf.get('meshes', []))
-            if i not in excluded for primitive in mesh.get('primitives', [])
+            if i not in excluded and not is_body_under(mesh) for primitive in mesh.get('primitives', [])
             if 'material' not in primitive
             or 'attached_part' not in (materials[primitive['material']].get('extras') or {})]
 

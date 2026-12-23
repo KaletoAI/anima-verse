@@ -186,7 +186,7 @@ public partial class Main : Node3D
         var msaa = _options!.Msaa ?? CliOptions.MsaaOfSamples(GraphicsPrefs.MsaaSamplesOf(prefs.AntiAliasing));
         if (GetViewport().Msaa3D != msaa) GetViewport().Msaa3D = msaa;
         if (_stage is not null) _stage.Shadows = prefs.Shadows;
-        Figures.ClothSimModifier.EnabledGlobal = prefs.ClothPhysics;
+        Figures.ClothMotionModifier.EnabledGlobal = prefs.ClothPhysics;
         ApplyLightBudget();
         if (_weather is not null) _weather.Level = Sky.RainLevel.Of(prefs.RainLevel);
         _figures?.SetClothPhysics(prefs.ClothPhysics);

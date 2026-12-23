@@ -504,6 +504,9 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
    *  the PATCH; `note` says how it went. The frame loop reads `measureRef`. */
   const [measure, setMeasure] = useState<{ phase: 'armed' | 'measuring' | 'saving' | 'done' | 'error'; note: string } | null>(null)
   const measureRef = useRef<'armed' | 'measuring' | null>(null)
+  // True while Auto-align samples the cast: the cloth pieces stay skinned then (they move no bone the solve reads, and
+  // each sample would pay a cloth step); the next drawn frame starts them from the drape again.
+  const alignSamplingRef = useRef(false)
   const onMeasuredRef = useRef<(profile: ChannelProfile) => void>(() => {})
   /** The clip the measurement was started on: a profile measured on another one is never stored. */
   const measureClip = useRef('')
@@ -998,7 +1001,8 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
           // "Real heights": the figure at its profile height (the game's model), else every figure at 1.70 m.
           const heightM = realOn ? heightOf.get(a.character) ?? FIGURE_HEIGHT_M : FIGURE_HEIGHT_M
           const { root, inst, runtime } = mountPlaceFigure(THREE, (o) => skclone(o) as Object3D, model.template,
-            { collision: answer?.model?.collision ?? null, motion: () => answer?.motion, ...(realOn ? { figureHeight: heightM } : {}) })
+            { collision: answer?.model?.collision ?? null, motion: () => answer?.motion, ...(realOn ? { figureHeight: heightM } : {}),
+              clothMotion: () => !alignSamplingRef.current })
           stage.add(root)
           root.updateMatrixWorld(true)
           const hips = hipsOf(inst)
@@ -1645,7 +1649,8 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             poseHeight(f)
             f.runtime.poseStep({ realDelta: step })
           }
-          return placePhaseB(entries, frameState, inspect, { isolated, afterSecondary })
+          alignSamplingRef.current = true
+          try { return placePhaseB(entries, frameState, inspect, { isolated, afterSecondary }) } finally { alignSamplingRef.current = false }
         }
         const hipsStage = (f: Fig): [number, number, number] => {
           if (!f.hips) return [f.root.position.x, f.root.position.y, f.root.position.z]

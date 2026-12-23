@@ -125,11 +125,6 @@ class PackagingTests(unittest.TestCase):
             vectors = native.parent / "shared/test-vectors"
             vectors.mkdir(parents=True)
             (vectors / "channel_frame.json").write_text("{}")
-            # The NeDO cloth weights package.sh bundles beside them (stand-ins).
-            cloth = native.parent / "shared/models/cloth"
-            cloth.mkdir(parents=True)
-            for name in ["nedo_2026-12-08.bin", "LICENSE"]:
-                (cloth / name).write_text("stand-in")
             build = native / "build.sh"
             build.write_text("""#!/usr/bin/env bash
 set -eu

@@ -99,6 +99,18 @@ public static class GlbLoader
     }
 
     /// <summary>
+    /// The hidden body under the clothing (docs/schnittstellen-3d.md § A3a <c>body_under</c>): a mesh of the GLB that no
+    /// node uses, so the scene never draws it; the cloth motion shows it while a piece moves off the skin. Null without one.
+    /// </summary>
+    public static ArrayMesh? BodyUnder(GltfState state)
+    {
+        foreach (var gm in state.GetMeshes())
+            if (gm.Mesh is { } mesh && (gm.OriginalName == "body_under" || mesh.ResourceName == "body_under"))
+                return mesh.GetMesh();
+        return null;
+    }
+
+    /// <summary>
     /// Counts from the parsed glTF state (ImporterMesh surfaces — CPU data, so
     /// this also works under <c>--headless</c> where the renderer is a dummy).
     /// </summary>
