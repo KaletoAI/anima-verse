@@ -8,6 +8,7 @@ Code: `app/core/world_partition.py` (which side everything is on), `app/core/bui
 `app/core/build_names.py` (characters named in build records), `app/core/build_files.py` (JSON files that name a character or
 a room that stays behind), `app/core/build_export.py` (writing, reading and the
 automatic), `app/core/variant_age.py` (the age rule), `app/core/play_origin.py` (what play created),
+`app/core/variant.py` (whether this world is a variant),
 `app/core/engine_stamp.py` (which code wrote the records). A new boot migration that lives in one of the big shared modules
 has to be registered there in `ENGINE_PARTS`; `scripts/smoke_build_export.py` finds one that is missing.
 
@@ -31,6 +32,10 @@ entry of the storage folder to a side:
 - a table of a skill package: the manifest key `world_tables` ([`docs/plugins.md`](plugins.md)).
 - a `world_kv` key: `KV_KEYS`, or `KV_PREFIXES` for a family of keys.
 - a file or folder directly below the storage folder: `STORAGE_ENTRIES`.
+- the done-marker of a new one-time migration: `KV_KEYS` or a prefix, as above, and `BUILD_MARKERS` too when the migration
+  writes build data. A database made from an export has no markers of its own, so without this one the migration would run
+  again on data that is current. A migration that changes characters or play only is listed with its reason in
+  `scripts/smoke_variant_identity.py`, which reports a marker that is on neither list.
 
 Code that creates an item, a library prop, a placement or a room **during play** marks it with `origin="play"`
 (`app/core/play_origin.py`), because it lands in the same tables as the build. Pieces of an item that play lays into a room
@@ -51,7 +56,8 @@ the export is right about it, and fails on a new one.
 
 The last three exports stay, with the blobs they need. A reader calls `build_export.read_current(world_dir)` and finds the
 bytes of a file under its `sha256`. The call returns `None` when the world has no export, and raises `ValueError` for a
-format it does not know. An export that is interrupted leaves the previous one valid.
+format it does not know, also for an older one: then the world has to write a new export. The automatic does that by
+itself. An export that is interrupted leaves the previous one valid.
 
 Keys of `manifest.json`:
 
@@ -68,6 +74,7 @@ Keys of `manifest.json`:
 | `held_items`, `held_rules`, `held_quests` | id → the accepted characters this record belongs to or names |
 | `held_props` | id of a library prop → the accepted characters whose pictures it shows |
 | `dropped_conditions` | `{location_id, conditions}`: how many entry conditions a place or terrain area lost; `location_id` is the id of either |
+| `markers` | `{world_kv, schema_meta}`: the done-markers of the one-time migrations these records have behind them (`BUILD_MARKERS`) |
 | `dropped_rules` | how many rules were left out because they name a refused character or a temporary NPC |
 
 All records come from one read transaction. If a file changes while the export is read or copied, it starts over. After
@@ -80,7 +87,7 @@ The automatic compares signatures. Two things follow from what the signature cov
 - **Some changes are not noticed.** The number and the position of the pieces of an item lying in a room (`quantity`,
   `anchors`) are in the export but not in the signature, because play moves them too. The same holds for the fields in
   `IGNORED_FIELDS`: time stamps, and the "prompt was edited" flag of a place or room. An item that is added to a room or
-  removed from it does count.
+  removed from it does count. The done-markers (`markers`) are not in the signature either.
 - **An export can come without a change of the build.** The signature includes `engine`, so a server update that touches
   the schema, the side table or a boot migration leads to a new export.
 
@@ -120,6 +127,7 @@ all. Accepted characters are listed by name only too; the export holds no profil
   differs and looks the same one minute later, a new export is written. After an accepted World Dev run the next check
   writes at once. This also works in a frozen world.
 - **Not** while a World Dev run is open.
+- **Never in a variant.** A world with a `variant.json` follows the export of its base and writes none.
 
 "Write build export" compares the whole content and writes on any difference, also a changed number or position of items in a
 room, or a time stamp; the automatic does not notice such a change (see "What counts as a change"). Neither writes anything
@@ -175,4 +183,4 @@ That world had no items, rules, quests or permanent characters. Those rules are 
 
 `scripts/smoke_world_partition.py`, `scripts/smoke_variant_age.py`, `scripts/smoke_play_origin.py`,
 `scripts/smoke_build_export.py`, `scripts/smoke_build_export_triggers.py`, `scripts/smoke_build_export_routes.py`,
-`scripts/smoke_build_export_page.mjs`.
+`scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`.

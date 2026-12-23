@@ -34,6 +34,7 @@ from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 from app.core.timeutils import utc_now_iso
+from app.core.variant import is_variant
 
 __all__ = ["EXPORT_DIR", "FORMAT", "KEEP", "BuildState", "ExportBusy", "ExportUnstable", "RecordUnreadable", "Refusal",
            "collect_state", "enabled", "engine_stamp", "read_current", "request", "tick", "write_export"]
@@ -137,7 +138,7 @@ def _pointer(export: Path) -> Optional[Dict[str, Any]]:
 
 def _says_the_same(export: Path, pointer: Optional[Mapping[str, Any]], state: BuildState) -> bool:
     """Whether the current export holds this state and is whole, by signature: what the signature does not cover (the
-    quantity of an item in a room, a stamp) makes no difference. Costs one stat per file."""
+    quantity of an item in a room, a stamp, a done-marker) makes no difference. Costs one stat per file."""
     return bool(pointer) and pointer["signature"] == state.signature and all(
         _has_blob(export / "blobs", info) for info in state.files.values())
 
@@ -149,7 +150,7 @@ def _content(state: BuildState) -> Dict[str, Any]:
         "config": state.config, "world_setup": state.world_setup, "walk_bounds": state.walk_bounds,
         "settings": state.settings, "files": state.files, "characters": state.characters, "held_items": state.held_items,
         "held_rules": state.held_rules, "held_quests": state.held_quests, "held_props": state.held_props,
-        "dropped_conditions": state.dropped_conditions, "dropped_rules": state.dropped_rules,
+        "dropped_conditions": state.dropped_conditions, "dropped_rules": state.dropped_rules, "markers": state.markers,
     }
 
 
@@ -194,18 +195,24 @@ def _refuse_open_run() -> None:
         raise ExportBusy("A World Dev run is open. Accept or discard it first.")
 
 
+def _refuse_variant() -> None:
+    if is_variant():
+        raise Refusal("This world is a variant. It follows the build export of its base and writes none itself.")
+
+
 def write_export() -> Dict[str, Any]:
     """Write the build state of the active world unless the current export already says exactly the same. By hand every
     difference counts, also one the automatic does not follow (:func:`tick` compares signatures).
 
     Returns ``{number, written, files, bytes, seconds}`` (files and bytes of the whole export). ExportBusy while another
     export is written or a World Dev run is open, ExportUnstable when the world does not hold still, RecordUnreadable for a
-    damaged record; all of them leave the current export valid."""
+    damaged record, a plain Refusal in a variant; all of them leave the current export valid."""
     return _write(_says_it_all)
 
 
 def _write(holds: Callable[[Path, Optional[Mapping[str, Any]], BuildState], bool]) -> Dict[str, Any]:
     """:func:`write_export`; ``holds`` tells whether the current export is good enough."""
+    _refuse_variant()
     if not _writer.acquire(blocking=False):
         raise ExportBusy("A build export is already being written.")
     try:
@@ -266,7 +273,10 @@ def _tell_once(cause: str, message: str, trace: Optional[Exception] = None) -> N
 
 
 def enabled() -> bool:
-    """True once world.json exists and is enabled; does not prove an export exists (the first one may have failed)."""
+    """True once world.json exists and is enabled; does not prove an export exists (the first one may have failed). Never in
+    a variant, not even when its folder was copied from a world that writes exports."""
+    if is_variant():
+        return False
     path = get_storage_dir() / EXPORT_DIR / "world.json"
     try:
         return json.loads(path.read_text(encoding="utf-8"))["enabled"] is True
@@ -374,6 +384,6 @@ def read_current(world_dir: Path) -> Optional[Dict[str, Any]]:
             pointer = newer
             continue
         if manifest.get("format") != FORMAT:
-            raise ValueError(f"build export format {manifest.get('format')!r} is not {FORMAT}")
+            raise ValueError(f"build export format {manifest.get('format')!r} is not {FORMAT}: write a new build export")
         return manifest
     return None

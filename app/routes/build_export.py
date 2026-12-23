@@ -70,7 +70,8 @@ def get_build_export(lang: str = "en") -> Dict[str, Any]:
 
 
 #: Why there is no export -> the status of the answer.
-_REFUSALS = {build_export.ExportBusy: 409, build_export.RecordUnreadable: 422, build_export.ExportUnstable: 503}
+_REFUSALS = {build_export.Refusal: 409, build_export.ExportBusy: 409, build_export.RecordUnreadable: 422,
+             build_export.ExportUnstable: 503}
 
 
 @router.post("")

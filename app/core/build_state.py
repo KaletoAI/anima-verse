@@ -36,7 +36,7 @@ from app.core.paths import get_storage_dir
 
 logger = get_logger("build_state")
 
-FORMAT = 1
+FORMAT = 2
 EXPORT_DIR = "build_export"
 #: How often an export starts over because the world changed under it.
 ROUNDS = 3
@@ -73,8 +73,9 @@ class Moved(Exception):
 @dataclass(frozen=True)
 class BuildState:
     """The build state of the world at one moment. ``files`` is ``{path: {"size", "sha256"}}``; ``walk_bounds`` and the
-    ``settings`` are the texts stored in ``world_kv``. ``rewritten`` holds the bytes of the files that do not leave as they lie
-    in the world."""
+    ``settings`` are the texts stored in ``world_kv``; ``markers`` says which one-time migrations these records have behind them
+    (partition.BUILD_MARKERS) and is not in the signature. ``rewritten`` holds the bytes of the files that do not leave as
+    they lie in the world."""
     tables: Dict[str, List[Row]]
     config: Dict[str, Any]
     world_setup: Dict[str, Any]
@@ -88,6 +89,7 @@ class BuildState:
     held_props: Dict[str, List[str]]
     dropped_conditions: List[Dict[str, Any]]
     dropped_rules: int
+    markers: Dict[str, Dict[str, str]]
     signature: str
     rewritten: Dict[str, bytes] = field(default_factory=dict)
 
@@ -176,6 +178,11 @@ def _read_settings(conn: sqlite3.Connection) -> Dict[str, str]:
         elif side == partition.BUILD:
             out[key] = value
     return out
+
+
+def _read_markers(conn: sqlite3.Connection) -> Dict[str, Dict[str, str]]:
+    return {table: {key: value for key, value in conn.execute(f"SELECT key, value FROM {table} ORDER BY key").fetchall()
+                    if key in keys} for table, keys in partition.BUILD_MARKERS.items()}
 
 
 def _keep_built(room: Dict[str, Any], location_id: str, room_id: str, made: play_origin.PlayMade) -> None:
@@ -510,7 +517,7 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
         raise RuntimeError("a build export cannot be read inside a write transaction")
     conn.execute("BEGIN")       # deferred: a read snapshot, writers go on
     try:
-        tables, settings = _read_rows(conn), _read_settings(conn)
+        tables, settings, markers = _read_rows(conn), _read_settings(conn), _read_markers(conn)
         made = play_origin.collect(conn)
         rooms_made = _rooms_made(root, made)
         characters, passing = _characters(conn)
@@ -558,7 +565,7 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
     compared = lambda look: {p: v for p, v in look.items() if chosen(p) or p in (_CONFIG, _WORLD_SETUP)}  # noqa: E731
     if compared(before) != compared(after):
         raise Moved("files changed while they were read")
-    return BuildState(**fields, signature=_signature(fields), rewritten=rewritten)
+    return BuildState(**fields, markers=markers, signature=_signature(fields), rewritten=rewritten)
 
 
 def until_stable(attempt: Callable[[], Any]) -> Any:

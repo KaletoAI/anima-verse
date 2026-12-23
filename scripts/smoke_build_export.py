@@ -274,7 +274,7 @@ def check_content(root, export, manifest):
     tables = manifest["tables"]
     check("manifest keys", sorted(manifest), sorted(
         "format world_id number created_at engine signature tables config world_setup walk_bounds settings files characters "
-        "held_items held_rules held_quests held_props dropped_conditions dropped_rules".split()))
+        "held_items held_rules held_quests held_props dropped_conditions dropped_rules markers".split()))
     check("rows", {t: len(rows) for t, rows in tables.items() if rows},
           {"locations": 2, "rooms": 3, "terrain_areas": 1, "scenery": 1, "rules": 3, "world_props": 1, "items": 6, "quest_templates": 2,
            "prompt_filters": 1, "stat_overrides": 1})

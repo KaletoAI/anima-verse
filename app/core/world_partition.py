@@ -9,7 +9,7 @@ The sides:
 * ``build`` — what someone built: places, terrain, props, items, rules, world settings. Exported.
 * ``character`` — who a character is: profile, wardrobe sets, media. Never exported as build state; it has its own rules.
 * ``play`` — what stays in the world it happened in: chats, state, inventories, users, queues, logs, backups, and the
-  done-markers of one-time migrations (they describe this database, not the build).
+  done-markers of one-time migrations (they describe this database, not the build; :data:`BUILD_MARKERS` travel beside it).
 * ``derived`` — recomputed or rendered again from the rest: grids and caches.
 
 Something new without a side is an error, not a default: the ``side_of_*`` functions answer ``None``, a reader leaves it
@@ -141,6 +141,30 @@ KV_PREFIXES: Dict[str, str] = assign({
     ),
 })
 
+#: Done-markers of the one-time migrations that write build data, per table. An export carries them, because a database made
+#: from it has none: the migrations would run again on data that is current, clear every entry room or delete a hairstyle
+#: nobody owns. A migration that changes characters or play only is not listed; scripts/smoke_variant_identity.py holds the
+#: reasons and reports a new marker. None of these values names a character.
+BUILD_MARKERS: Dict[str, Tuple[str, ...]] = {
+    "world_kv": (
+        # places, their rooms and props
+        "migration.ground_room_v1", "migration.floor_rooms_v1", "migration.room_exit_doors_v1",
+        "migration.clear_entry_room_v1", "migration.places_v1", "migration.place_groups_v1", "discovery_scale",
+        "world.migration.scale_frame_v2", "hull_wall_kinds_cleanup_v1", "world.migration.prop_fields_to_variants_v1",
+        # terrain, and the drops of state prompts
+        "migrated_terrain_surface_v1", "migrated_terrain_movement_v1", "migrated_area_relief_v1",
+        "migration:skill_drop_blocks_removed",
+        # items; the two hair migrations delete and make hairstyles
+        "migrated_worn_piece_modes", "redefaulted_unworn_piece_modes", "migrated_shell_mode", "migrated_painted_mode",
+        "migrated_trouser_params", "accessory_parts_v1", "prefilled_open_below", "derived_piece_back_texts",
+        "migrated_hair_from_body", "migrated_hairstyle_items",
+    ),
+    "schema_meta": (
+        "rooms_composite_pk_v1", "map_icons_removed_v1", "story_arcs_dropped_v1",
+        "expression_sets_v1",       # its value lists keys of the shared expression catalog
+    ),
+}
+
 
 # --- the storage folder ------------------------------------------------------------------------------------------------
 
@@ -158,6 +182,7 @@ STORAGE_ENTRIES: Dict[str, str] = assign({
         "world.db", "world.db-wal", "world.db-shm", "world.db.restore-tmp",
         "task_queue.db", "task_queue.db-wal", "task_queue.db-shm",
         "secrets.json", ".config-history",
+        "variant.json", ".variant",         # which base this world follows, and the work folder of its sync (core.variant)
         "chat_uploads", "events", "instagram", "stories", "storyteller.json",
         "hub_ops", ".world_dev_media", ".last_consolidation", "suitability_cases.json",
         "source",       # build scripts shipped beside the bundled demo world; nothing in the app reads them
