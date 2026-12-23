@@ -440,10 +440,12 @@ def set_done(conn: sqlite3.Connection, sync_id: int) -> None:
 
 def recover(root: Path) -> str:
     """Before the server reads the world: "dropped" when a sync broke off before it counted, "finished" when its files were put into place
-    now, else "nothing". Raises OSError when they cannot be (StagedMissing: never again by itself); the sync stays committed then."""
+    now, else "nothing". Raises OSError when they cannot be (StagedMissing: never again by itself); the sync stays committed then. A
+    sqlite3.Error is logged with the number of the sync and ends the start: that database cannot be trusted."""
     if not (root / WORK_DIR).is_dir() or not (root / DB_NAME).is_file():
         return "nothing"
     conn = sqlite3.connect(root / DB_NAME, timeout=30)
+    open_sync: Optional[int] = None
     try:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='variant_syncs'").fetchone():
             return "nothing"
@@ -455,6 +457,9 @@ def recover(root: Path) -> str:
         dropped = drop_staged(conn, root, "the server stopped")
         remove_tree(root, f"{WORK_DIR}/{STAGING}")
         return "dropped" if dropped else "nothing"
+    except sqlite3.Error as e:
+        logger.error("%s broke off and could not be recovered, the database refuses: %s", "The last sync" if open_sync is None else f"Sync {open_sync}", e)
+        raise
     finally:
         conn.close()
 

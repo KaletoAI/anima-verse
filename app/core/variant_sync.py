@@ -13,11 +13,12 @@ into the world in core.variant_apply, which caches go in core.variant_refresh. H
 * **The freeze** is owed from before it begins (``variant_syncs.was_frozen``) until it is paid (:func:`settle_freeze`). An admin who
   freezes or thaws the world meanwhile changes what is owed (:func:`admin_freezes`).
 * **People and their things.** Who stands in a room that goes is put on the ground, who stands in a place that goes where they belong.
-  What players laid there goes along: to the ground, or into the nearest place that stays. Undo brings it back.
+  What players laid there goes along: to the ground, or into the nearest place that stays. Undo brings it back. The commit owes this too
+  (``variant_syncs.unsettled``), until all of it is done: at the end of the sync, else at the next boot or sync (:func:`_settle_owed`).
 * **Undo** is a sync as well: its base is the world after the last sync, its new state the world before it. So a unit somebody changed
   since stays, and is named.
 * **A new world** (:func:`fill`) goes the same way with nothing on both other sides, in a process without a server: no freeze, no gate.
-* **The migrations of a boot** change what is stored without anybody having decided anything: :func:`before_migrations`, :func:`after_migrations`.
+* **The migrations of a boot** change what is stored without anybody having decided anything: core.variant_boot.
 
 Locks, in this order: gate → world_write_lock → rules.layer_lock → item_write_lock → the author mutex of every prop touched, sorted →
 config._LOCK → stat_rules → transaction. While the gate is held none of the locks of the media builders is taken (core.write_gate).
@@ -42,10 +43,10 @@ from app.core.paths import get_storage_dir
 from app.core.timeutils import utc_now_iso
 from app.core.variant_apply import CONFIG, WORLD_SETUP, FileOp, Journal, Staging, Swept
 from app.core.variant_paths import check_manifest, is_safe, remove_tree, way_is_open
-from app.core.variant_plan import Plan, Wanted, World, current, make_plan, read_world, wanted
+from app.core.variant_plan import Plan, Wanted, World, make_plan, read_world, wanted
 from app.core.variant_references import references
 from app.core.variant_things import PERSON, PIECES, Rooms, bring_back, move_things, of_play, pieces, stored_pieces
-from app.core.variant_units import (CACHES, FILES, IMAGE, LOOSE_FILE, NOT_COMPARED, PRESENT, Joined, Object, Unit, Units, join, parent_of,
+from app.core.variant_units import (CACHES, FILES, IMAGE, LOOSE_FILE, PRESENT, Joined, Object, Unit, Units, join, parent_of,
                                     parts_of, same, split)
 from app.core.write_gate import GateBusy, exclusive, writing
 
@@ -374,7 +375,6 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
         return None
     sync_id = _begin(action, number, live)
     committed = nothing = False
-    settling: Optional[_Settling] = None
     staging = Staging(root, sync_id, lambda sha: find(sha) or _on_disk(root, world, sha))
     try:
         if live:
@@ -395,11 +395,10 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
                 staged = staging.stage(work.ops)
                 with _records(work.props) if live else nullcontext():
                     try:
-                        people, held = _commit(sync_id, work, staged, also)
+                        held = _commit(sync_id, work, staged, also)
                     except _Changed:
                         continue
                     committed = True
-                    settling = _to_settle((unit, before, after) for unit, before, after, _ in (*work.journal, *people))
                     result = _finish_files(conn, root, sync_id, work.touched, [op.path for op in work.ops], live)
                 break
             else:
@@ -416,8 +415,8 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
         try:
             if not committed:
                 staging.drop()
-            if live and settling:       # without the gate: this takes the profile locks of characters, and who holds one may wait at the gate
-                _settle_people(settling)
+            if live and committed:      # without the gate: this takes the profile locks of characters, and who holds one may wait at the gate
+                _settle_owed()
         finally:
             if live:
                 _pay()
@@ -471,9 +470,8 @@ def _fail(conn: sqlite3.Connection, sync_id: int, error: BaseException) -> None:
         logger.error("Sync %d failed, and that could not be written: %s", sync_id, e)
 
 
-def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable[[sqlite3.Connection], None]
-            ) -> Tuple[List[Tuple[Unit, Any, Any, Any]], float]:
-    """The one transaction. Who stood in a place that goes, as records of the journal, and how long the database was held."""
+def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable[[sqlite3.Connection], None]) -> float:
+    """The one transaction; how long the database was held."""
     conn, stored = get_connection(), work.world.stored
     items = {ident for kind, ident, field in work.plan.drop if (kind, field) == ("item", PRESENT)}
     conn.execute("PRAGMA synchronous=FULL")     # the renames must not outlive the rows
@@ -491,9 +489,9 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             action = conn.execute("SELECT action FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()[0]
             apply.write_journal(conn, sync_id, (*work.journal, *people) if action != "create" else (), work.ops, staged)
             counts = {**work.plan.counts(), "stale_media": work.stale_media}
-            conn.execute("UPDATE variant_syncs SET status='committed', counts=? WHERE id=?", (json.dumps(counts), sync_id))
+            conn.execute("UPDATE variant_syncs SET status='committed', counts=?, unsettled=? WHERE id=?", (json.dumps(counts), int(action != "create"), sync_id))
             also(conn)
-        return people, time.monotonic() - begun
+        return time.monotonic() - begun
     finally:
         try:
             conn.execute("PRAGMA synchronous=NORMAL")
@@ -556,8 +554,7 @@ def _forget_older(conn: sqlite3.Connection, root: Path) -> None:
     """Only the newest sync can be undone: the values and files of the others go. That they touched something stays known. What an undo
     replaced or moved away stays until the next sync, although nothing brings it back by itself: some of it is in no export."""
     with transaction() as own:
-        own.execute("UPDATE variant_undo SET before=NULL, after=NULL, base_before=NULL WHERE sync_id IS NOT ? "
-                    "AND (before IS NOT NULL OR after IS NOT NULL OR base_before IS NOT NULL)", (_undoable(conn),))
+        _forget_values(own)
     newest = conn.execute("SELECT MAX(id) FROM variant_syncs WHERE status IN ('committed', 'done')").fetchone()[0]
     folder = f"{variant.WORK_DIR}/{apply.UNDO}"
     if not way_is_open(root, f"{folder}/x"):
@@ -566,6 +563,13 @@ def _forget_older(conn: sqlite3.Connection, root: Path) -> None:
     for old in (root / folder).iterdir() if (root / folder).is_dir() else ():
         if old.name != str(newest):
             remove_tree(root, f"{folder}/{old.name}")
+
+
+def _forget_values(own: sqlite3.Connection) -> None:
+    """Of every sync that can neither be undone nor has people and things to settle, which needs them."""
+    own.execute("UPDATE variant_undo SET before=NULL, after=NULL, base_before=NULL WHERE sync_id IS NOT ? "
+                "AND sync_id NOT IN (SELECT id FROM variant_syncs WHERE unsettled) "
+                "AND (before IS NOT NULL OR after IS NOT NULL OR base_before IS NOT NULL)", (_undoable(own),))
 
 
 def _undoable(conn: sqlite3.Connection) -> Optional[int]:
@@ -590,9 +594,10 @@ def _to_settle(records: Iterable[Tuple[Unit, Any, Any]]) -> _Settling:
                      {parts_of("room_item", unit[1])[-1] for unit, *_ in records if unit[0] == PIECES})
 
 
-def _settle_people(settling: _Settling) -> None:
+def _settle_people(settling: _Settling) -> bool:
     """What deleting a place by hand does to who knew it or stood there; and spots for things that lie elsewhere now. The gate is open
-    again, so all of it looks at the world as it is by now. The sync is done: whatever fails here is logged."""
+    again, so all of it looks at the world as it is by now, and may be done twice: only who stands nowhere is moved, only a place that is
+    not there is forgotten. The sync is done: whatever fails here is logged, and False."""
     from app.core.belonging import place_where_they_belong
     from app.core.item_placement import backfill_anchors, repair_anchors
     from app.models.world import get_location_by_id, purge_location_references, upsert_location, world_write_lock
@@ -607,11 +612,31 @@ def _settle_people(settling: _Settling) -> None:
     if gone := {ident for ident in settling.gone if get_location_by_id(ident) is None}:
         steps.insert(0, (purge_location_references, gone))
     steps += [(anchors, ident) for ident in sorted(settling.touched)] + [(backfill_anchors, item) for item in sorted(settling.items)]
+    done = True
     for step, about in steps:
         try:
             step(about)
         except Exception as e:  # noqa: BLE001
+            done = False
             logger.error("After the sync: %s could not be settled: %s", about, e, exc_info=True)
+    return done
+
+
+def _settle_owed() -> List[int]:
+    """Settle, from their journals, all committed syncs that owe it; which ones have it behind them now. What fails stays owed."""
+    out: List[int] = []
+    try:
+        conn = get_connection()
+        for sync_id, in conn.execute("SELECT id FROM variant_syncs WHERE unsettled ORDER BY id").fetchall():
+            journal = apply.read_journal(conn, sync_id)
+            if _settle_people(_to_settle((unit, journal.before.get(unit), journal.after.get(unit)) for unit in journal.units)):
+                with transaction() as own:
+                    own.execute("UPDATE variant_syncs SET unsettled=0 WHERE id=?", (sync_id,))
+                    _forget_values(own)
+                out.append(sync_id)
+    except sqlite3.Error as e:
+        logger.error("After the sync: who and what stood in its way could not be settled, the next sync or boot tries again: %s", e)
+    return out
 
 
 def finish() -> bool:
@@ -631,24 +656,23 @@ def _finish() -> bool:
         with _alone(), _records({path.split("/")[1] for path in paths if path.startswith("props/")}):
             error = _finish_files(conn, root, sync_id, units, paths, live=True)["unfinished"]
     finally:        # whoever committed it may not have come to this
-        _settle_by_journal(conn, sync_id)
+        _settle_owed()
     if error:
         raise OSError(error)
     return True
 
 
-def _settle_by_journal(conn: sqlite3.Connection, sync_id: int) -> None:
-    journal = apply.read_journal(conn, sync_id)
-    _settle_people(_to_settle((unit, journal.before.get(unit), journal.after.get(unit)) for unit in journal.units))
-
-
 def settle_recovered() -> None:
-    """After a boot whose variant_apply.recover() finished a sync, once the services are up: whoever committed it did not come to this."""
-    conn = get_connection()
-    row = conn.execute("SELECT MAX(id) FROM variant_syncs WHERE status='done'").fetchone()
-    if row[0] is not None:
-        _settle_by_journal(conn, row[0])
-        logger.info("Variant: who and what stood in the way of the recovered sync %d has a place again", row[0])
+    """At boot, once the services are up: a sync that variant_apply.recover() finished, or whose server stopped too early, did not come to
+    this. Nothing owed is one small read. When a sync runs already, that one does it."""
+    if not get_connection().execute("SELECT 1 FROM variant_syncs WHERE unsettled").fetchone():
+        return
+    try:
+        with _one_at_a_time():
+            for sync_id in _settle_owed():
+                logger.info("Variant: who and what stood in the way of the recovered sync %d has a place again", sync_id)
+    except SyncBusy:
+        pass
 
 
 def _clear_the_way() -> None:
@@ -658,74 +682,10 @@ def _clear_the_way() -> None:
         _finish()
     except OSError as e:
         raise SyncBusy("The files of the last sync are not all in place yet: {error}", error=str(e)) from e
+    _settle_owed()
     if apply.drop_staged(get_connection(), get_storage_dir(), "broken off"):
         remove_tree(get_storage_dir(), f"{variant.WORK_DIR}/{apply.STAGING}")
     settle_freeze()
-
-
-# --- the migrations of a boot -------------------------------------------------------------------------------------------
-
-class _Unmigrated(NamedTuple):
-    base: Units
-    units: Units
-
-
-_unmigrated: Optional[_Unmigrated] = None
-
-
-def before_migrations() -> None:
-    """Remember what the variant says before the migrations of this boot change it. Its tables may not have what this code adds to them.
-    Does nothing in an ordinary world, and never stops the boot."""
-    global _unmigrated
-    _unmigrated = None
-    if not variant.is_variant():
-        return
-    try:
-        conn = get_connection()
-        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='variant_base'").fetchone():
-            _unmigrated = _Unmigrated(apply.read_base(conn), current(conn, get_storage_dir()))
-    except Exception as e:  # noqa: BLE001 — then what they change counts as changed here: too many deviations, never too few
-        logger.error("What the migrations change could not be prepared, it will count as changed in this variant: %s", e, exc_info=True)
-
-
-def after_migrations() -> None:
-    """What the migrations changed since :func:`before_migrations` is no deviation: the base has had the same ones, or will."""
-    global _unmigrated
-    seen, _unmigrated = _unmigrated, None
-    if seen is None:
-        return
-    try:
-        followed = _migrated(seen.base, seen.units, current(get_connection(), get_storage_dir()))
-        if followed:
-            with transaction() as conn:
-                apply.write_base(conn, followed)
-            logger.info("Variant: the base state follows the migrations of this boot in %d fields", len(followed))
-    except Exception as e:  # noqa: BLE001
-        logger.error("What the migrations changed counts as changed in this variant: %s", e, exc_info=True)
-
-
-def _migrated(base: Units, before: Units, after: Units) -> Dict[Unit, Any]:
-    """What B says after the migrations, None = forget: the new value of every unit that was as in B, also when it was in neither.
-
-    Not in an object that deviates, nor in what it lies in or what lies in it: a migration may have carried the deviation into another
-    field, and B would call that the base's value, which the next sync then replaces. There B stays, and that sync finds what the base
-    made of it: the same, or a conflict."""
-    def outermost(one: Object) -> Object:
-        while (above := parent_of(*one)) is not None:
-            one = above
-        return one
-
-    known = {one for one in {unit[:2] for unit in base} if ((*one, PRESENT) in base) == ((*one, PRESENT) in before)}      # not the hidden ones
-    touched = [unit for unit in {**base, **before, **after} if unit[:2] in known]
-    own = {outermost(unit[:2]) for unit in touched if not same(unit, before.get(unit), base.get(unit))}
-
-    def as_in_base(unit: Unit) -> bool:
-        if unit[2] in NOT_COMPARED.get(unit[0], ()):        # always "the same", but a sync asks for the value the base had
-            return before.get(unit) == base.get(unit)
-        return outermost(unit[:2]) not in own
-
-    return {unit: after.get(unit) for unit in touched if before.get(unit) != after.get(unit) and base.get(unit) != after.get(unit)
-            and as_in_base(unit)}
 
 
 # --- what the page and the ticker call ---------------------------------------------------------------------------------

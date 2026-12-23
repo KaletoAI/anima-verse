@@ -84,7 +84,7 @@ _paths.init_instance()
 # age rule. A sync the last process broke off is thrown away or finished before anything reads the world, its config.json included. When its
 # files cannot be put into place, the sync stays open and the world starts all the same.
 from app.core import variant as _variant
-_recovered = "nothing"
+_variant.refuse_unfinished()
 if _variant.link():
     from app.core.variant_apply import recover as _recover_sync
     try:
@@ -110,7 +110,7 @@ _check_instance_ready(_paths.get_config_path(), _paths.get_instance_config_path(
 # running on an empty layer that the next save would write over the file.
 _load_config(_paths.get_config_path(), _paths.get_instance_config_path(), strict=True)
 if _variant.is_variant():       # migrate_file is the first migration
-    from app.core.variant_sync import before_migrations as _before_migrations
+    from app.core.variant_boot import before_migrations as _before_migrations
     _before_migrations()
 _migrate_config_file(_paths.get_config_path(), _paths.get_instance_config_path())
 
@@ -884,7 +884,7 @@ async def lifespan(app: FastAPI):
 
     # The last migration that writes build records is through: what they changed is no deviation of a variant.
     if _variant.is_variant():
-        from app.core.variant_sync import after_migrations
+        from app.core.variant_boot import after_migrations
         after_migrations()
 
     # Re-make (same plan, Task 11g fix round 2, Ruling C2): the dressed
@@ -1147,9 +1147,9 @@ async def lifespan(app: FastAPI):
 
     _game_alive_task = _aio.create_task(_game_alive_heartbeat())
 
-    # The sync that recover() finished above: who stood in a deleted place goes home, what lies in a changed room gets its spot. In the
-    # background like place-unplaced: it composes scenes.
-    if _recovered == "finished":
+    # A sync that recover() finished above, or whose server stopped too early: who stood in a deleted place goes home, what lies in a changed
+    # room gets its spot. In the background like place-unplaced: it composes scenes.
+    if _variant.is_variant():
         def _settle_recovered():
             try:
                 from app.core.variant_sync import settle_recovered

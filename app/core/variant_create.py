@@ -20,18 +20,24 @@ from app.core import paths, variant, variant_sync
 from app.core.build_names import Refusal
 from app.core.build_state import sync_dir, write_json
 from app.core.db import get_connection, init_schema
+from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
 from app.core.world_partition import BUILD, side_of_entry
+
+logger = get_logger("variant_create")
 
 REPO = Path(__file__).resolve().parents[2]
 #: What a server looks for in its working folder. ``logs`` is its own.
 _SHARED_FOLDERS = ("static", "models", "voices")
+#: Ends the name of the folder beside the world for what is the server's own.
+_RUN = "-run"
 
 NOTES = (
     "The copy of the instance folder contains the API keys and passwords of this installation. Two servers cannot share one instance.",
     "The first start creates the user admin and logs the password once (BOOTSTRAP ADMIN).",
     "A browser keeps one login per host name, whatever the port: two worlds under one name log each other out. A second host name or a "
     "second browser profile helps.",
+    "While a variant is being created its folder is called <target>.creating. Nobody may start a server on that folder; one that is tried refuses to start.",
 )
 
 
@@ -49,8 +55,13 @@ def check(base: Union[str, Path], target: Union[str, Path], name: str, port: int
         raise Refusal("The world at {path} is a variant itself. A variant needs a base that is none.", path=str(base))
     if target == base or base in target.parents or target in base.parents:
         raise Refusal("The base and the variant cannot lie in each other.")
+    if target.name.endswith(variant.CREATING):
+        raise Refusal("The name of a world cannot end with {ending}.", ending=variant.CREATING)
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise Refusal("{path} is there already and is not empty.", path=str(target))
+    run = target.with_name(target.name + _RUN)
+    if os.path.lexists(run):        # the copy of the instance would end up inside the one that is there
+        raise Refusal("{path} is there already. The server of the new world needs this folder: move it away, or choose another target.", path=str(run))
     return base, target, variant_sync.read_export(base)
 
 
@@ -59,8 +70,13 @@ def create(base: Union[str, Path], target: Union[str, Path], name: str, port: in
     leaves nothing behind."""
     begun = time.monotonic()
     base, target, export = check(base, target, name, port)
-    work = target.with_name(target.name + ".creating")
-    work.parent.mkdir(parents=True, exist_ok=True)
+    work = target.with_name(target.name + variant.CREATING)
+    above = [folder for folder in work.parents if not folder.exists()]      # from the inside out
+    try:
+        work.parent.mkdir(parents=True, exist_ok=True)
+    except BaseException:
+        _remove_empty(above)
+        raise
     try:
         work.mkdir()
     except FileExistsError:
@@ -72,11 +88,24 @@ def create(base: Union[str, Path], target: Union[str, Path], name: str, port: in
         os.rename(work, target)     # onto an empty folder as well, and onto nothing else
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
+        _remove_empty(above)
         raise
-    sync_dir(target.parent)
+    try:
+        sync_dir(target.parent)
+    except OSError as e:        # the world is there: only a power cut in the next seconds could still take its name away
+        logger.warning("%s is created, but its folder could not be flushed to the disk: %s", target, e)
     paths.init(target)
     return {"path": str(target), "files": len(files), "bytes": sum(files), "seconds": round(time.monotonic() - begun, 3),
             "commands": start_commands(target, port), "notes": list(NOTES)}
+
+
+def _remove_empty(folders: List[Path]) -> None:
+    """The folders this creation made above its own, unless somebody has put something there."""
+    for folder in folders:
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
 
 
 def _build(root: Path, base: Path, base_id: str, name: str) -> None:
@@ -96,7 +125,7 @@ def _build(root: Path, base: Path, base_id: str, name: str) -> None:
 def start_commands(target: Path, port: int) -> List[str]:
     """What an admin types, once, and the last one for every start. One folder beside the world takes what is the server's own.
     ``--app-dir`` stands before the application: start.sh takes any process with "uvicorn app.server:app" for the server it may stop."""
-    run = target.with_name(target.name + "-run")
+    run = target.with_name(target.name + _RUN)
     instance = Path(os.environ.get("INSTANCE_DIR", "").strip() or REPO / "instance").resolve()
 
     def line(*words: Any) -> str:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Smoke: a variant is created from a build export, starts for real, and the migrations of a boot make no deviations
-(app/core/variant_create.py, scripts/create_variant.py, variant_sync.before_migrations / after_migrations, the boot in app/server.py).
+(app/core/variant_create.py, scripts/create_variant.py, app/core/variant_boot.py, the boot in app/server.py).
 
 Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_create.py
 
@@ -22,15 +22,20 @@ b) The printed commands start a server that answers /health; it makes one admin 
 c) The folder of the base is gone: the server starts. variant.json is damaged: it does not, and says which file.
 d) Point 10. A sync died while it staged: the server starts with the old state. It died after the commit: with the new one, and who stood in the
    deleted quarry is at home. A staged file is lost: it starts, the sync stays open. Each time the world is not frozen.
+   The server that finished it stops before it settled anything: the keys lie on a table that is gone, and the next start puts them on the floor. The
+   database refuses: the start ends, and the log names sync 2.
 e) A migration renames a field in 5 items: "old" -> "new", value v1 to v5; in the variant item 5 says "mine". Right after it items 1 to 4 are as in the
    base, item 5 is not (2 fields: the old one is gone, the new one is there). The base migrates too and exports: 1 conflict (item 5: base "v5",
    variant "mine"), nothing to take over. Then the base sets item 1 to "later" and item 5 to "later": item 1 follows, item 5 still says "mine".
+   Another one writes into P how many rooms it has. In the base there are 2 (ground, hall). A variant that added one says 3, one that hides the hall says
+   1, and both are deviations: when the base has migrated too they are conflicts, and a sync leaves them. A variant with neither says 2 and has none.
 f) What else B must not forget: a player took 1 of 2 keys and a migration gives the entry its places: B still says 2, and has the places. A field
    the migration adds to a hidden object is not in B. Columns that this code adds are missing before the migrations: no deviation. Either
    half fails: no exception, B as before. An ordinary world: not one query.
 g) Refused (2), with nothing left behind: a base that is a variant, without an export, with one of another engine, of an older format, with a
    damaged file; a target that is not empty, is a file, lies in the base, is above it, is the base; relative paths; no name; no port; a creation at work,
-   whose folder stays. Failed (1): the disk is full; the folder beside it stays.
+   whose folder stays; a "-run" folder that is there; a name that ends with ".creating". Failed (1): the disk is full; the folder beside it stays, the
+   folders made above it go. Not failed: the last flush after the rename. No server starts on a folder that ends with ".creating".
 h) Texture folders of old worlds: a variant takes nothing out of the base beside it.
 """
 import json
@@ -177,10 +182,60 @@ def deviating():
 
 
 def booted(migration):
-    from app.core import variant_sync
-    variant_sync.before_migrations()
+    from app.core import variant_boot
+    variant_boot.before_migrations()
     migration()
-    variant_sync.after_migrations()
+    variant_boot.after_migrations()
+
+
+def count_rooms():
+    from app.models import world
+    place = world.get_location_by_id("P")
+    place["description"] = f"{len(place['rooms'])} rooms"
+    assert worlds.save(place)
+
+
+def rooms_counted(root, change=""):
+    """A boot whose migration writes a field of the place from what lies in it -> whether that is a deviation."""
+    from app.models import world
+    place = world.get_location_by_id("P")
+    if change == "added":
+        place["rooms"].append({"id": "p-attic-1", "name": "Attic", "layout": {"x": 20, "y": 0, "w": 3, "d": 3}})
+    if change == "hidden":
+        place["rooms"] = [room for room in place["rooms"] if room["id"] != worlds.HALL]
+    assert worlds.save(place)
+    booted(count_rooms)
+    return ["place", "P", "description"] in deviating()
+
+
+def base_counts(root):
+    count_rooms()
+    return worlds.write_export(root)
+
+
+def says(root):
+    from app.models import world
+    return world.get_location_by_id("P")["description"]
+
+
+def recovered(root):
+    """A server that finishes a sync and stops right after it. The keys lie on a table that went with the sync."""
+    from app.core.db import transaction
+    from app.core.variant_apply import recover
+    from app.models import inventory
+    said = recover(root)
+    assert inventory.update_item(KEY, {"world_placeable": True})
+    with transaction() as conn:
+        meta = json.loads(conn.execute("SELECT meta FROM rooms WHERE id=?", (worlds.HALL,)).fetchone()[0])
+        next(entry for entry in meta["items"] if entry["item_id"] == KEY)["anchors"] = [{"at": [1.0, 1.0], "y": 0.7, "yaw": 0.0, "on": "gone"}] * 2
+        conn.execute("UPDATE rooms SET meta=? WHERE id=?", (json.dumps(meta), worlds.HALL))
+    return said
+
+
+def lying_on(root):
+    """What the keys in the hall lie on, as it is stored."""
+    items = json.loads(rows(root, f"SELECT meta FROM rooms WHERE id='{worlds.HALL}'")[0][0])["items"]
+    return sorted({anchor.get("on") or "floor" for entry in items if entry["item_id"] == KEY for anchor in entry.get("anchors") or [{"on": "nowhere"}]})
 
 
 def migrate(root):
@@ -246,18 +301,18 @@ def older_tables(root):
     for column in ("motion", "building"):
         conn.execute(f"ALTER TABLE world_props DROP COLUMN {column}")
     conn.commit()
-    from app.core import variant_sync
-    variant_sync.before_migrations()
-    seen = variant_sync._unmigrated is not None
+    from app.core import variant_boot
+    variant_boot.before_migrations()
+    seen = variant_boot._unmigrated is not None
     db.init_schema()
-    variant_sync.after_migrations()
+    variant_boot.after_migrations()
     return [seen, deviating()]
 
 
 def failing(root, half):
-    from app.core import variant_apply, variant_sync
+    from app.core import variant_apply, variant_boot
     from app.core.db import get_connection
-    before, current = variant_apply.read_base(get_connection()), variant_sync.current
+    before, current = variant_apply.read_base(get_connection()), variant_boot.current
     calls = []
 
     def broken(*args):
@@ -265,15 +320,15 @@ def failing(root, half):
         if len(calls) == int(half):
             raise OSError(5, "Input/output error")
         return current(*args)
-    variant_sync.current = broken
+    variant_boot.current = broken
     booted(rename_field)
     return [len(calls), variant_apply.read_base(get_connection()) == before]
 
 
 def ordinary(root):
-    from app.core import variant_sync
+    from app.core import variant_boot
     asked = []
-    variant_sync.get_connection = lambda: asked.append(1)
+    variant_boot.get_connection = lambda: asked.append(1)
     booted(lambda: None)
     return asked
 
@@ -294,6 +349,18 @@ def full_disk(root, base, target):
         return [e.strerror, len(count)]
 
 
+def flush_fails(root, base, target):
+    from app.core import variant_create
+
+    def fail(folder):
+        raise OSError(5, "Input/output error")
+    variant_create.sync_dir = fail
+    try:
+        return [variant_create.create(base, target, "x", 8001)["path"], (Path(target) / "world.db").is_file()]
+    except OSError as e:
+        return e.strerror
+
+
 def textures(root):
     from app.core import surface_textures
     library = root.parent / "texture-library"
@@ -304,7 +371,7 @@ def textures(root):
 
 
 ROLES = {f.__name__: f for f in (furnish, decided, commands, computed, preview, without_markers, frozen, five_items, migrate_base, set_new, mine, migrate, values, pieces,
-                                 hidden, older_tables, failing, ordinary, full_disk, textures)}
+                                 hidden, older_tables, failing, ordinary, full_disk, flush_fails, textures, rooms_counted, base_counts, says, recovered, lying_on)}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------
@@ -505,11 +572,29 @@ def main():
         check("d) a lost file: it starts, and says so", (boot.health, len(boot.errors()), any("1 new files are lost" in line for line in boot.errors())), (200, 1, True))
         check("d) a lost file: the sync stays open, the world runs", run(root, "frozen"), [False, "committed", None])
 
+        root = worlds.copy_world(ready, "stopped")
+        check("d) stopped: died", crash.run(root, "dies", "commit", dead=True), crash.DEAD)
+        check("d) stopped: finished, and stopped before it settled anything", run(root, "recovered"), "finished")
+        check("d) stopped: the keys lie on nothing", run(root, "lying_on"), ["gone"])
+        boot = Boot(root, wait_for="has a place again")
+        now = run(root, "world_state")
+        check("d) stopped: the next start settles it", (boot.health, boot.errors(), run(root, "lying_on"), now["standing"]), (200, [], ["floor"], new["standing"]))
+        check("d) stopped: it was the next start that did it", boot.said.count("the recovered sync 2 has a place again"), 1)
+        check("d) stopped: and the one after that has nothing to do", "has a place again" in Boot(root).said, False)
+        root = worlds.copy_world(ready, "refuses")
+        crash.run(root, "dies", "commit", dead=True)
+        conn = sqlite3.connect(root / "world.db")
+        conn.execute("CREATE TRIGGER no BEFORE UPDATE ON variant_syncs BEGIN SELECT RAISE(ABORT, 'not now'); END")
+        conn.close()
+        boot = Boot(root)
+        check("d) the database refuses: the start ends and names the sync", (boot.health, [line.split(" ERROR ")[-1] for line in boot.errors()]),
+              (None, ["Sync 2 broke off and could not be recovered, the database refuses: not now"]))
+
         print("e) a migration that renames a field")
         run(house, "five_items")
         check("e) created", create(house, folder / "five")[0], 0)
         five = folder / "five"
-        copies = {name: worlds.copy_world(five, name) for name in ("pieces", "hidden", "older", "half-1", "half-2")}
+        copies = {name: worlds.copy_world(five, name) for name in ("pieces", "hidden", "older", "half-1", "half-2", "rooms", "rooms-added", "rooms-hidden")}
         run(five, "mine")
         check("e) before and after it", run(five, "migrate"), [[["item", ITEMS[4], "meta.old"]], [["item", ITEMS[4], "meta.new"], ["item", ITEMS[4], "meta.old"]]])
         run(house, "migrate_base")
@@ -518,6 +603,14 @@ def main():
         run(house, "set_new", "later", ITEMS[0], ITEMS[4])
         run(five, "again")
         check("e) and goes on", run(five, "values"), ["later", "v2", "v3", "v4", "mine"])
+        for name, change, deviates in (("rooms", "", False), ("rooms-added", "added", True), ("rooms-hidden", "hidden", True)):
+            check(f"e) {name}: counted from what lies in the place", run(copies[name], "rooms_counted", change), deviates)
+        run(house, "base_counts")
+        for name, expected in (("rooms", "2 rooms"), ("rooms-added", "3 rooms"), ("rooms-hidden", "1 rooms")):
+            run(copies[name], "again")
+            check(f"e) {name}: after a sync", run(copies[name], "says"), expected)
+            named = [i[3] for i in run(copies[name], "preview")["items"] if i[:3] == ["conflict", "place", "P"]]
+            check(f"e) {name}: a conflict", named, [["description"]] if name != "rooms" else [])
 
         print("f) what B must not forget")
         check("f) the pieces of players", run(copies["pieces"], "pieces"), [2, 1])
@@ -565,10 +658,24 @@ def main():
         refused("another creation", "is being created right now", left=["never.creating"])
         check("g) whose folder stays", (folder / "never.creating/kept").exists())
         shutil.rmtree(folder / "never.creating")
+        (folder / "never-run").mkdir()
+        refused("a run folder that is there", "never-run is there already")
+        (folder / "never-run").rmdir()
+        refused("a name for what is half made", "cannot end with .creating", target=folder / "never.creating")
         refused("a file in the way", "Failed", target=folder / "file" / "new", code=1)
         neighbours = worlds.list_dir(folder)
         check("g) a full disk", run(empty, "full_disk", house, folder / "never", noisy=True), ["No space left on device", 2])
         check("g) a full disk: nothing is left, everything else is", worlds.list_dir(folder), neighbours)
+
+        (folder / "there").mkdir()
+        check("g) a full disk, far down", run(empty, "full_disk", house, folder / "there/far/down/never", noisy=True), ["No space left on device", 2])
+        check("g) a full disk, far down: the folders that were made go, the one that was there stays", worlds.list_dir(folder / "there"), [])
+        flushed = folder / "there/new/flushed"
+        check("g) the last flush fails: the world is there, and that is what is said", run(empty, "flush_fails", house, flushed, noisy=True), [str(flushed), True])
+        half = worlds.copy_world(fresh, "fresh.creating")
+        boot = Boot(half)
+        check("g) no server starts on a half-made world", (boot.health, f"VariantUnfinished: {half} is a variant that is being created" in boot.said), (None, True))
+        check("g) and it says so to whoever creates one", "Nobody may start a server" in text)
 
         print("h) texture folders of old worlds")
         for world in (house, five):

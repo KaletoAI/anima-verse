@@ -334,8 +334,8 @@ NOT_IN_FINGERPRINT = set("""
 """.split())
 
 
-#: Around the migrations of a boot, and none themselves: what a variant remembers of them (core.variant_sync).
-NO_MIGRATION = {("app/core/variant_sync.py", name) for name in ("before_migrations", "after_migrations")}
+#: Around the migrations of a boot, and none themselves: what a variant remembers of them (core.variant_boot).
+NO_MIGRATION = {("app/core/variant_boot.py", name) for name in ("before_migrations", "after_migrations")}
 
 
 def check_engine():

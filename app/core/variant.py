@@ -19,12 +19,18 @@ from app.core.paths import get_storage_dir
 VARIANT_FILE = "variant.json"
 #: Below the storage folder: what a sync stages and what its undo needs.
 WORK_DIR = ".variant"
+#: What the folder of a variant is called while it is being created (core.variant_create).
+CREATING = ".creating"
 
 _FIELDS = ("base", "base_id", "name", "created_at")
 
 
 class VariantDamaged(RuntimeError):
     """variant.json is there, but does not say which world the variant follows."""
+
+
+class VariantUnfinished(RuntimeError):
+    """This folder is not a whole world yet."""
 
 
 @dataclass(frozen=True)
@@ -46,6 +52,13 @@ def link() -> Optional[VariantLink]:
     if root not in _links:
         _links[root] = _read(root / VARIANT_FILE)
     return _links[root]
+
+
+def refuse_unfinished() -> None:
+    """For a server, before it touches the folder. VariantUnfinished while the variant is being created, or when that was broken off."""
+    root = get_storage_dir().resolve()
+    if root.name.endswith(CREATING):
+        raise VariantUnfinished(f"{root} is a variant that is being created, or what a broken-off attempt left. No server may start there.")
 
 
 def is_variant() -> bool:
