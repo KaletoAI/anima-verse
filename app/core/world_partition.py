@@ -144,7 +144,7 @@ KV_PREFIXES: Dict[str, str] = assign({
 #: Done-markers of the one-time migrations that write build data, per table. An export carries them, because a database made
 #: from it has none: the migrations would run again on data that is current, clear every entry room or delete a hairstyle
 #: nobody owns. A migration that changes characters or play only is not listed; scripts/smoke_variant_identity.py holds the
-#: reasons and reports a new marker. None of these values names a character.
+#: reasons and reports a new marker. The values are "1", "done", "stat" or a time stamp, but for those in COMPUTED_MARKERS.
 BUILD_MARKERS: Dict[str, Tuple[str, ...]] = {
     "world_kv": (
         # places, their rooms and props
@@ -161,9 +161,13 @@ BUILD_MARKERS: Dict[str, Tuple[str, ...]] = {
     ),
     "schema_meta": (
         "rooms_composite_pk_v1", "map_icons_removed_v1", "story_arcs_dropped_v1",
-        "expression_sets_v1",       # its value lists keys of the shared expression catalog
+        "expression_sets_v1",
     ),
 }
+
+#: Of BUILD_MARKERS those whose value is text an admin wrote and may name a character. An export says null for them: set the
+#: marker, and compute the value where it is set. expression_sets_v1: expression_sets_migration.ungrouped_shared_keys.
+COMPUTED_MARKERS: Dict[str, Tuple[str, ...]] = {"schema_meta": ("expression_sets_v1",)}
 
 
 # --- the storage folder ------------------------------------------------------------------------------------------------

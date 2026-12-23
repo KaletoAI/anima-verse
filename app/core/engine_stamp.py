@@ -42,6 +42,7 @@ ENGINE_PARTS: Dict[str, Tuple[str, ...]] = {
                        "_JINJA_COMMENT"),
     "app/core/extension_rig.py": ("migrate_extension_rig_models_once",),
     "app/core/height.py": ("migrate_height_to_profile_once", "migrate_profile_height", "_WORD_TO_CM", "_WORD_TO_CM_NEUTRAL"),
+    "app/core/hull_model.py": ("cleanup_wall_write_back",),
     "app/core/interaction_engine.py": ("migrate_members_once",),
     "app/core/item_placement.py": ("migrate_legacy_anchors", "entry_anchors", "Anchor"),
     "app/core/location_model3d.py": ("migrate_scale_frame_once", "_MEASURED_KEYS", "_explicit_plan_width", "_legacy_plan_width"),

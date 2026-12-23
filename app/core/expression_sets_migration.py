@@ -23,6 +23,16 @@ def migrate_candidates(conn):
         raise
 
 
+def ungrouped_shared_keys(shared=None):
+    """The entries of the shared expression catalog that are in none of its sets: the value of the marker
+    ``expression_sets_v1`` (as JSON). ``shared`` is the document when the caller holds it, else it is read."""
+    if shared is None:
+        from app.core import pose_catalog
+        shared = pose_catalog._read_shared("expression")
+    grouped = {key for group in shared.get("groups", {}).values() for key in group["members"]}
+    return sorted(set(shared.get("entries", {})) - grouped)
+
+
 def migrate_catalog_metadata():
     from app.core.db import transaction
     from app.core.expression_sets import _documents, _snapshot, _write_world, validate_expression_catalog, ExpressionSetError
@@ -54,7 +64,6 @@ def migrate_catalog_metadata():
             if problems:
                 raise ExpressionSetError("; ".join(problems), 409)
             _write_world(conn, "group", world["groups"])
-            shared_members = {key for group in shared["groups"].values() for key in group["members"]}
-            legacy_shared = sorted(set(shared["entries"]) - shared_members)
-            conn.execute("INSERT INTO schema_meta(key,value) VALUES('expression_sets_v1',?)", (json.dumps(legacy_shared),))
+            conn.execute("INSERT INTO schema_meta(key,value) VALUES('expression_sets_v1',?)",
+                         (json.dumps(ungrouped_shared_keys(shared)),))
         after_write()

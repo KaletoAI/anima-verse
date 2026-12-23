@@ -74,7 +74,7 @@ Keys of `manifest.json`:
 | `held_items`, `held_rules`, `held_quests` | id → the accepted characters this record belongs to or names |
 | `held_props` | id of a library prop → the accepted characters whose pictures it shows |
 | `dropped_conditions` | `{location_id, conditions}`: how many entry conditions a place or terrain area lost; `location_id` is the id of either |
-| `markers` | `{world_kv, schema_meta}`: the done-markers of the one-time migrations these records have behind them (`BUILD_MARKERS`) |
+| `markers` | `{world_kv, schema_meta}`: the done-markers of the one-time migrations these records have behind them (`BUILD_MARKERS`). `null` = the marker is set, but its value may name a character and has to be computed by the reader (`COMPUTED_MARKERS`) |
 | `dropped_rules` | how many rules were left out because they name a refused character or a temporary NPC |
 
 All records come from one read transaction. If a file changes while the export is read or copied, it starts over. After

@@ -17,6 +17,7 @@ from app.core.db import get_connection
 from app.core.i18n import t
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
+from app.core.variant import VariantDamaged
 
 logger = get_logger("build_export_route")
 
@@ -61,11 +62,12 @@ def _current() -> Dict[str, Any]:
 @router.get("")
 def get_build_export(lang: str = "en") -> Dict[str, Any]:
     try:
+        follows = build_export.enabled()
         current = _current()
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, ValueError, KeyError, TypeError, VariantDamaged) as e:
         logger.exception("The current build export cannot be read")
         raise HTTPException(500, t("The current build export cannot be read: {error}", lang).format(error=e)) from e
-    return {**current, "enabled": current["number"] is not None and build_export.enabled(),
+    return {**current, "enabled": current["number"] is not None and follows,
             "suspects": play_origin.suspects(get_connection()), "run_open": world_dev_runs.open_run() is not None}
 
 

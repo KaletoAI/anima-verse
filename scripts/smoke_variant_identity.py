@@ -13,15 +13,20 @@ EXPECTED VALUES, by hand from docs/superpowers/plans/2026-12-23-world-variants-s
                 world_kv     places (rooms, props), ground room, floor rooms, exit doors, entry room, discovery scale, state prompt
                              drops, and the two hair migrations (they delete and make items)                                = 9
                 schema_meta  rooms key, map icons, story arcs, expression sets                                              = 4
-              Not in it: migrated_height_cm (profiles only), day_cursor:<name> (play). No character name anywhere in it.
+              Not in it: migrated_height_cm (profiles only), day_cursor:<name> (play).
+              The shared expression catalog (a copy) holds an entry in no set whose key names the refused character. The world
+              stores it in expression_sets_v1 ["demo-minor smile"]; the manifest has null there, and no name in any marker.
+              expression_sets_migration.ungrouped_shared_keys() computes the stored value again. (Commit 671e459a6 exported
+              the list: "null for ..." and "no character is named in them" fail there.)
               A marker that is added alone: same signature, tick -> unchanged; written by hand -> a new export with it.
   c  why      the same records without any marker: the migrations run again, the entry room is gone and the hairstyle nobody owns
-              is deleted. With the markers of the manifest both stay.
+              is deleted. With the markers of the manifest, null computed, both stay.
   d  FORMAT 1 read_current -> ValueError naming "write a new build export"; ticks -> settling, written, unchanged; then format 2
               with markers, the number one higher
   e  identity no variant.json -> link() None, is_variant() False. A good one -> its four values. Damaged: no JSON, a list, empty,
               one of the four keys missing, empty or no text, a base that is no absolute path, a folder -> VariantDamaged naming
               the file, each time it is asked. The answer is kept per storage folder: a second world is asked anew.
+              A damaged world: GET of the route -> 500 with a text that names variant.json, with and without an export
   f  variant  write_export -> Refusal "This world is a variant. ...", the route -> 409 in English and German; enabled False,
               tick -> off, a request is dropped, not a file of the export changes
 """
@@ -41,6 +46,7 @@ from smoke_world_partition import Scan, python_sources  # noqa: E402
 
 FAILURES = []
 ADULT, MINOR = "demo-adult", "demo-minor"
+UNGROUPED = f"{MINOR} smile"        # an admin names an expression as they like
 
 _PROFILES = "changes characters only; a variant starts without any"
 _CLOCK = "the clock of this world, no marker"
@@ -142,10 +148,7 @@ def check_source():
         check(f"{table}: every marker travels or has a reason ({len(keys[table])})", sorted(keys[table] - explained), [])
         check(f"{table}: no marker travels and has a reason not to", sorted(set(listed[table]) & set(NOT_BUILD[table])), [])
         check(f"{table}: no reason for a key nobody uses", sorted(set(NOT_BUILD[table]) - keys[table]), [])
-    # not named like a marker and in no migration module, but it does change places once
-    check("every marker that travels exists", (sorted(set(listed["world_kv"]) - keys["world_kv"]),
-                                               sorted(set(listed["schema_meta"]) - keys["schema_meta"])),
-          (["hull_wall_kinds_cleanup_v1"], []))
+    check("every marker that travels exists", [sorted(set(listed[t]) - keys[t]) for t in ("world_kv", "schema_meta")], [[], []])
     check("every marker that travels has a side, and it is play",
           sorted(k for k in listed["world_kv"] if partition.side_of_kv(k) != partition.PLAY), [])
     probe, unknown = used_keys(Scan([("app/core/probe_migration.py", "app.core.probe_migration", PROBE)]), {})
@@ -154,6 +157,18 @@ def check_source():
 
 
 # --- the world ---------------------------------------------------------------------------------------------------------
+
+def own_catalog(work):
+    """Read the shared expression catalog from a copy with one more entry, which is in no set."""
+    from app.core import pose_catalog
+    shipped = pose_catalog.catalog_path
+    document = json.loads(shipped("expression").read_text(encoding="utf-8"))
+    document["entries"][UNGROUPED] = {"prompt": "a quiet smile", "synonyms": []}
+    copy = work / "expression.json"
+    copy.write_text(json.dumps(document), encoding="utf-8")
+    pose_catalog.catalog_path = lambda axis: copy if axis == "expression" else shipped(axis)
+    pose_catalog.reload_catalogs()
+
 
 def boot():
     import importlib
@@ -197,7 +212,9 @@ def check_markers(root):
     check("world_kv", markers["world_kv"], MARKERS_KV)
     check("schema_meta", sorted(markers["schema_meta"]), MARKERS_META)
     stored = dict(tuple(row) for row in get_connection().execute("SELECT key, value FROM schema_meta"))
-    check("... with the stored values", markers["schema_meta"], {k: stored[k] for k in MARKERS_META})
+    check("the world stores the ungrouped expression", json.loads(stored["expression_sets_v1"]), [UNGROUPED])
+    check("null for the marker whose value is computed, else the stored values", markers["schema_meta"],
+          {k: stored[k] if k != "expression_sets_v1" else None for k in MARKERS_META})
     check("no character is named in them", [n for n in (ADULT, MINOR) if n in json.dumps(markers).casefold()], [])
     world.set_world_setting("hull_wall_kinds_cleanup_v1", "done")
     check("a marker alone is no change", [build_export.tick() for _ in range(2)], ["unchanged"] * 2)
@@ -208,13 +225,18 @@ def check_markers(root):
     print("c) What a world without them loses")
     markers = build_export.read_current(root).get("markers") or {}
 
+    def computed():
+        from app.core.expression_sets_migration import ungrouped_shared_keys
+        return json.dumps(ungrouped_shared_keys())
+
     def booted_again(carried):
         """Boot with the ``carried`` markers and no others -> (entry room, whether the hairstyle is there)."""
         with transaction() as conn:
             conn.execute("DELETE FROM world_kv")
             conn.execute("DELETE FROM schema_meta WHERE key != 'version'")
             for table, values in carried.items():
-                conn.executemany(f"INSERT INTO {table} (key, value) VALUES (?, ?)", list(values.items()))
+                conn.executemany(f"INSERT INTO {table} (key, value) VALUES (?, ?)",
+                                 [(key, computed() if value is None else value) for key, value in values.items()])
         boot()
         return world.get_location_by_id("L1").get("entry_room"), inventory.get_item("item_bob") is not None
 
@@ -222,6 +244,8 @@ def check_markers(root):
     with transaction() as conn:
         conn.execute("DELETE FROM characters")
     check("with the markers", booted_again(markers), ("hall", True))
+    check("... and the computed value is the one the world had", get_connection().execute(
+        "SELECT value FROM schema_meta WHERE key='expression_sets_v1'").fetchone()[0], stored["expression_sets_v1"])
     check("without them", booted_again({}), ("", False))
 
 
@@ -277,9 +301,27 @@ def check_identity(root, work):
     check("is_variant", variant.is_variant())
     (world / variant.VARIANT_FILE).unlink()
     check("read once per storage folder", variant.link() is link)
+    check_damaged_page(root, work / "damaged0")
     paths.init(root)
     check("the first world still is none", variant.is_variant(), False)
     return good
+
+
+def check_damaged_page(root, world):
+    """What the Setup page gets in a damaged variant, without an export and with one."""
+    from fastapi import HTTPException
+    from app.core import paths
+    from app.core.db import init_schema
+    from app.routes import build_export as route
+    paths.init(world)
+    init_schema()
+    for label in ("without an export", "with one"):
+        try:
+            answer = route.get_build_export()
+        except Exception as e:  # noqa: BLE001 — an exception that is no HTTPException is the bare 500
+            answer = isinstance(e, HTTPException) and (e.status_code, str(world / "variant.json") in e.detail)
+        check(f"the page of a damaged variant, {label}", answer, (500, True))
+        shutil.copytree(root / "build_export", world / "build_export", dirs_exist_ok=True)
 
 
 def check_variant(root, good):
@@ -318,8 +360,9 @@ def main():
         from app.core import db
         logging.disable(logging.INFO)
         db.init_schema()
-        for name in ("build_export", "build_state", "variant_age"):     # what is refused here is refused on purpose
+        for name in ("build_export", "build_export_route", "build_state", "variant_age"):     # what is refused here is refused on purpose
             logging.getLogger(name).propagate = False
+        own_catalog(work)
         boot()
         seed()
         check_markers(root)

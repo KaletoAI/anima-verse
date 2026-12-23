@@ -89,7 +89,7 @@ class BuildState:
     held_props: Dict[str, List[str]]
     dropped_conditions: List[Dict[str, Any]]
     dropped_rules: int
-    markers: Dict[str, Dict[str, str]]
+    markers: Dict[str, Dict[str, Optional[str]]]
     signature: str
     rewritten: Dict[str, bytes] = field(default_factory=dict)
 
@@ -180,9 +180,14 @@ def _read_settings(conn: sqlite3.Connection) -> Dict[str, str]:
     return out
 
 
-def _read_markers(conn: sqlite3.Connection) -> Dict[str, Dict[str, str]]:
-    return {table: {key: value for key, value in conn.execute(f"SELECT key, value FROM {table} ORDER BY key").fetchall()
-                    if key in keys} for table, keys in partition.BUILD_MARKERS.items()}
+def _read_markers(conn: sqlite3.Connection) -> Dict[str, Dict[str, Optional[str]]]:
+    """The done-markers that are set; None in place of a value that does not leave this world."""
+    out: Dict[str, Dict[str, Optional[str]]] = {}
+    for table, keys in partition.BUILD_MARKERS.items():
+        computed = partition.COMPUTED_MARKERS.get(table, ())
+        rows = conn.execute(f"SELECT key, value FROM {table} ORDER BY key").fetchall()
+        out[table] = {key: None if key in computed else value for key, value in rows if key in keys}
+    return out
 
 
 def _keep_built(room: Dict[str, Any], location_id: str, room_id: str, made: play_origin.PlayMade) -> None:
