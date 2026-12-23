@@ -3,7 +3,11 @@
 There is no picture behind a slider body, so the skin is painted from the template itself: every texel of the atlas knows
 its place on the template's reference shape (``_texels``), and every feature — lips, eyebrows, eyes, nails, the lighter
 palms and soles, the redder cheeks, ears, knees and elbows — is a function of that place. All slider bodies share the
-topology and the atlas, so a feature sits at the same spot of every body. No file, no licence, no hub job.
+topology and the atlas, so a feature sits at the same spot of every body. No hub job.
+
+The head may wear a ready-made face instead (``face``): the head of one of MakeHuman's skins (CC0,
+``<template>/faces``, ``scripts/export_face_skins.py``), in the colour the two skin sliders ask for; eyes and eyebrows stay
+painted, the body stays plain.
 
 The skin is deliberately plain: no anatomical detail on the torso (this repository ships SFW content only).
 
@@ -13,6 +17,7 @@ from __future__ import annotations
 
 import functools
 import io
+import json
 from typing import Any, Dict, Mapping, Tuple
 
 import numpy as np
@@ -32,6 +37,8 @@ BROWS: Dict[str, Tuple[int, int, int]] = {
 LABELS = {"black": "Black", "dark_brown": "Dark brown", "brown": "Brown", "hazel": "Hazel", "green": "Green", "blue": "Blue",
           "grey": "Grey", "blond": "Blond", "red": "Red"}
 DEFAULTS: Dict[str, Any] = {"tone": 0.25, "warmth": 0.5, "eyes": "brown", "brows": "dark_brown"}
+#: The template whose faces the catalogue offers.
+FACES_OF = "hm08_anny_frozen"
 #: The eye on the reference shape, in metres.
 IRIS_R, PUPIL_R = 0.0060, 0.0024
 
@@ -41,11 +48,16 @@ class SkinValueError(ValueError):
 
 
 def clean(skin: Any) -> Dict[str, Any]:
-    """The skin values with every gap filled from ``DEFAULTS``; ``SkinValueError`` for anything the catalogue lacks."""
+    """The skin values with every gap filled from ``DEFAULTS``; ``SkinValueError`` for anything the catalogue lacks.
+    ``face`` is only there when a ready-made one is worn."""
     given = skin if skin is not None else {}
-    if not isinstance(given, Mapping) or set(given) - set(DEFAULTS):
+    if not isinstance(given, Mapping) or set(given) - {*DEFAULTS, "face"}:
         raise SkinValueError("Unknown skin values")
     out = {**DEFAULTS, **given}
+    if not out.get("face"):
+        out.pop("face", None)
+    elif not isinstance(out["face"], str) or out["face"] not in faces(FACES_OF):
+        raise SkinValueError(f"Unknown face: {out['face']!r}")
     for key in ("tone", "warmth"):
         value = out[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.0 <= value <= 1.0:
@@ -57,6 +69,35 @@ def clean(skin: Any) -> Dict[str, Any]:
     return out
 
 
+@functools.lru_cache(maxsize=2)
+def faces(template_id: str) -> Dict[str, Dict[str, Any]]:
+    """The ready-made faces of a template by id: ``{id, age, origin, gender, variant, neck}``."""
+    tpl = bt.get_template(template_id)
+    path = tpl.dir / "faces" / "faces.json" if tpl is not None else None
+    if path is None or not path.is_file():
+        return {}
+    return {row["id"]: row for row in json.loads(path.read_text(encoding="utf-8"))["faces"]}
+
+
+def face_for(female: bool, years: float, origin: str) -> str:
+    """The ready-made face of a person nobody has a picture of, "" without faces."""
+    age = "young" if years < 38 else "middleage" if years < 58 else "old"
+    name = f"{age}_{origin}_{'female' if female else 'male'}"
+    return name if name in faces(FACES_OF) else ""
+
+
+@functools.lru_cache(maxsize=2)
+def _face(template_id: str, face: str, size: int) -> Tuple[np.ndarray, np.ndarray]:
+    """``(colour over the colour at the neck, how much it covers)`` of a face, (size, size, 3) and (size, size), row 0 at
+    the bottom."""
+    from PIL import Image
+    tpl = bt.get_template(template_id)
+    with Image.open(tpl.dir / "faces" / f"{face}.webp") as picture:
+        image = np.asarray(picture.convert("RGBA").resize((size, size)) if picture.size != (size, size) else picture.convert("RGBA"))
+    image = image[::-1].astype(np.float32)
+    return image[..., :3] / np.asarray(faces(template_id)[face]["neck"], dtype=np.float32), image[..., 3] / 255.0
+
+
 def catalog() -> Dict[str, Any]:
     """What the tab offers: the named colours and the skin colour for every step of the two sliders
     (``tones[warmth step][tone step]``) — the browser holds no colour formula."""
@@ -65,6 +106,7 @@ def catalog() -> Dict[str, Any]:
     return {"eyes": [{"id": k, "label": LABELS[k], "colour": code(v)} for k, v in EYES.items()],
             "brows": [{"id": k, "label": LABELS[k], "colour": code(v)} for k, v in BROWS.items()],
             "tones": [[code(255.0 * c for c in tone_colour(t / 20.0, w / 4.0)) for t in range(21)] for w in range(5)],
+            "faces": [{k: row[k] for k in ("id", "age", "origin", "gender", "variant")} for row in faces(FACES_OF).values()],
             "start": dict(DEFAULTS)}
 
 
@@ -197,7 +239,10 @@ def _texels(template_id: str, version: str, size: int) -> Dict[str, np.ndarray]:
     for finger in ("Thumb", "Index", "Middle", "Ring", "Pinky"):
         i = names.index(f"mixamorig:LeftHand{finger}3")
         nails.append(np.concatenate([arrays["J0_head"][i], arrays["J0_tail"][i]]))
-    return {"p": values[:, :3], "n": _unit(values[:, 3:6]), "hand": values[:, 6], "mouth": values[:, 7],
+    # Uneven skin: broad patches and fine grain.
+    p = values[:, :3]
+    uneven = 0.022 * _noise(p, 0.045, 1) + 0.014 * _noise(p, 0.011, 2) + 0.012 * _noise(p, 0.0022, 3)
+    return {"at": rows * size + cols, "uneven": uneven, "p": p, "n": _unit(values[:, 3:6]), "hand": values[:, 6], "mouth": values[:, 7],
             "rims": np.stack([_rim(v[_cap(subdiv, key) > 0.5]) for key in ("er_rot", "el_rot")]), "fill": index[near[0], near[1]], "nails": np.asarray(nails),
             "bones": np.asarray(arrays["J0_head"], dtype=np.float64), "names": np.asarray(names)}
 
@@ -312,16 +357,14 @@ def _on_body(flat: np.ndarray, rim: np.ndarray, stretch: Any) -> np.ndarray:
     return (flat - 0.5 * (rim.min(axis=0) + rim.max(axis=0))) @ np.asarray(stretch, dtype=np.float64).reshape(2, 2).T
 
 
-def _paint(tx: Dict[str, np.ndarray], skin: Mapping[str, Any], eyes: Any = PLAIN_EYES) -> np.ndarray:
-    """The covered texels' colours, sRGB 0..1."""
+def _paint(tx: Dict[str, np.ndarray], skin: Mapping[str, Any], eyes: Any = PLAIN_EYES, face: Any = None) -> np.ndarray:
+    """The covered texels' colours, sRGB 0..1; ``face`` = ``_face`` of a ready-made one."""
     p, n = tx["p"], tx["n"]
     x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
     base = np.asarray(tone_colour(skin["tone"], skin["warmth"]), dtype=np.float32)
     deep = float(skin["tone"])
     rgb = np.repeat(base[None, :], len(p), axis=0)
-    # Uneven skin: broad patches and fine grain, both weaker on deep skin.
-    uneven = 0.022 * _noise(p, 0.045, 1) + 0.014 * _noise(p, 0.011, 2) + 0.012 * _noise(p, 0.0022, 3)
-    rgb *= 1.0 + uneven[:, None]
+    rgb *= 1.0 + tx["uneven"][:, None]
     bones = dict(zip((str(b) for b in tx["names"]), tx["bones"]))
     red = (0.55 * _blob(p, (0.045, -0.105, 1.478), (0.018, 0.03, 0.016))        # cheeks
            + 0.45 * _blob(p, (0.0, -0.158, 1.484), (0.011, 0.012, 0.010))       # nose
@@ -351,14 +394,19 @@ def _paint(tx: Dict[str, np.ndarray], skin: Mapping[str, Any], eyes: Any = PLAIN
         part = rgb[fingers]
         _mix(part, np.clip(base * 0.55 + np.array([0.44, 0.34, 0.33]), 0, 1), 0.75 * inside)
         rgb[fingers] = part
+    if face is not None:
+        colour, covers = (part.reshape(-1, *part.shape[2:])[tx["at"]] for part in face)
+        at = np.flatnonzero(covers)
+        rgb[at] += covers[at, None] * (np.clip(base * colour[at], 0.0, 1.0) - rgb[at])
     head = np.flatnonzero(z > bones["mixamorig:Head"][2] - 0.10)
-    face = rgb[head]
-    _paint_face(face, {"p": p[head], "mouth": tx["mouth"][head], "rims": tx["rims"]}, base, skin, eyes)
-    rgb[head] = face
+    part = rgb[head]
+    _paint_face(part, {"p": p[head], "mouth": tx["mouth"][head], "rims": tx["rims"]}, base, skin, eyes, lips=face is None)
+    rgb[head] = part
     return np.clip(rgb, 0.0, 1.0)
 
 
-def _paint_face(rgb: np.ndarray, tx: Dict[str, np.ndarray], base: np.ndarray, skin: Mapping[str, Any], eyes: Any) -> None:
+def _paint_face(rgb: np.ndarray, tx: Dict[str, np.ndarray], base: np.ndarray, skin: Mapping[str, Any], eyes: Any,
+                lips: bool = True) -> None:
     p = tx["p"]
     x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
     front = _step(y, -0.085, -0.105)
@@ -368,8 +416,8 @@ def _paint_face(rgb: np.ndarray, tx: Dict[str, np.ndarray], base: np.ndarray, sk
     taper = np.clip(1.0 - (x / 0.0235) ** 2, 0.0, 1.0) ** 0.75
     top = line + 0.0080 * taper - 0.0013 * np.exp(-(x / 0.0035) ** 2)
     low = line - 0.0098 * taper
-    lips = _step(top - z, -0.0010, 0.0014) * _step(z - low, -0.0014, 0.0022) * _step(taper, 0.0, 0.3) * front
-    _mix(rgb, base * np.array([0.92, 0.70, 0.69]) + np.array([0.01, 0.0, 0.005]), 0.75 * lips)
+    red = _step(top - z, -0.0010, 0.0014) * _step(z - low, -0.0014, 0.0022) * _step(taper, 0.0, 0.3) * front
+    _mix(rgb, base * np.array([0.92, 0.70, 0.69]) + np.array([0.01, 0.0, 0.005]), 0.75 * red * lips)
     _mix(rgb, base * np.array([0.42, 0.22, 0.21]), _step(tx["mouth"], 0.30, 0.55))
     # Eyebrows: fine strokes along an arch.
     arch = 1.5405 + 0.0040 * np.sin(np.clip((x - 0.010) / 0.046, 0.0, 1.0) * np.pi * 0.80)
@@ -432,7 +480,8 @@ def albedo(skin: Any = None, template_id: str = "hm08_anny_frozen", size: int = 
     if tpl is None:
         raise ValueError(f"Unknown body template: {template_id!r}")
     tx = _texels(tpl.id, tpl.version, int(size))
-    rgb = np.rint(_paint(tx, values, eyes) * 255.0).astype(np.uint8)
+    face = _face(tpl.id, values["face"], int(size)) if values.get("face") in faces(tpl.id) else None
+    rgb = np.rint(_paint(tx, values, eyes, face) * 255.0).astype(np.uint8)
     return rgb[tx["fill"]][::-1]
 
 

@@ -4,7 +4,7 @@ A base body comes from the picture (reference image, four views, mesh, rig) or f
 (``template_fit.shape_body``: local, no hub job). The choice is per character::
 
     body_shape = {source: "picture" | "sliders", template_id, phenotypes: {key: 0..1}, details: {key: -1..1},
-                  skin: {tone, warmth, eyes, brows}, head: {id, colour, hair, texture_only?}}
+                  skin: {tone, warmth, eyes, brows, face?}, head: {id, colour, hair, texture_only?}}
 
 ``head`` (left out = the sliders' own head) is the head of the character's picture body, shape and texture
 (``template_fit.head``, made by ``body_from_picture``, file ``<character>/body_heads/<id>.npz``): the sliders of the head and the
@@ -99,7 +99,7 @@ def uses_sliders(profile: Dict[str, Any]) -> bool:
     return ("phenotypes" in entry if way == SLIDERS else entry.get("source") == SLIDERS) and not refusal(profile)
 
 
-def _years(profile: Dict[str, Any]) -> Optional[float]:
+def age_years(profile: Dict[str, Any]) -> Optional[float]:
     """The profile's age; of a text the LOWEST number in it ("16-17" -> 16), None without a number."""
     raw = (profile or {}).get("age")
     if isinstance(raw, bool) or raw is None:
@@ -115,7 +115,7 @@ def _years(profile: Dict[str, Any]) -> Optional[float]:
 
 def refusal(profile: Dict[str, Any]) -> str:
     """Why this character may not have a slider body, "" when it may."""
-    years = _years(profile)
+    years = age_years(profile)
     return NO_AGE if years is None else UNDER_AGE if years < shape_body.ADULT_YEARS else ""
 
 
@@ -129,7 +129,7 @@ def start_values(profile: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
     phenotypes, details = shape_body.clean_values(None, None)
     gender = str((profile or {}).get("gender") or "").strip().lower()
     phenotypes["gender"] = {"female": 1.0, "male": 0.0}.get(gender, 0.5)
-    years = _years(profile)
+    years = age_years(profile)
     if years is not None:
         phenotypes["age"] = shape_body.age_value(years)
     return {"phenotypes": phenotypes, "details": details}
@@ -378,40 +378,40 @@ def _textured_mesh(template: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def textured_preview_bytes(character_name: str, profile: Dict[str, Any], phenotypes: Any, details: Any,
-                           wears: Dict[str, Any]) -> bytes:
-    """``preview_bytes`` for the vertices of ``textured_mesh_bytes`` with the picture head ``wears`` ({id, texture_only?});
-    no eyeball rows: the eyes are in the texture."""
+                           wears: Optional[Dict[str, Any]] = None) -> bytes:
+    """``preview_bytes`` for the vertices of ``textured_mesh_bytes``, with the picture head ``wears`` ({id, texture_only?})
+    if any; no eyeball rows: the eyes are in the texture."""
     from app.core.template_fit import head as head_mod
     if refusal(profile):
         raise ValueError(refusal(profile))
     clean, clean_details = shape_body.clean_values(phenotypes, details)
     template = template_id(profile)
     seen = shape_body.preview(template).surface(clean, clean_details, height_cm(profile) / 100.0)
-    file = _head_file(character_name, wears)
-    if not wears.get("texture_only"):
-        seen = head_mod.on_surface(seen, file, template)
+    if wears and not wears.get("texture_only"):
+        seen = head_mod.on_surface(seen, _head_file(character_name, wears), template)
     seen = seen[_textured_mesh(template)[0]]
     return np.column_stack([seen[:, 0], seen[:, 2], -seen[:, 1]]).astype("<f4").tobytes()
 
 
 def texture_bytes(character_name: str, profile: Dict[str, Any], phenotypes: Any, details: Any, skin_values: Any,
-                  wears: Dict[str, Any]) -> bytes:
-    """The atlas a draft with the picture head ``wears`` is painted with (JPEG); its painted eyes fit the draft's."""
+                  wears: Optional[Dict[str, Any]] = None) -> bytes:
+    """The atlas a draft is painted with (JPEG), with the picture head ``wears`` if any; painted eyes fit the draft's."""
     if refusal(profile):
         raise ValueError(refusal(profile))
-    file, eyes, template = _head_file(character_name, wears), None, template_id(profile)
-    if wears.get("texture_only"):
+    file, eyes, template = _head_file(character_name, wears) if wears else "", None, template_id(profile)
+    if not wears or wears.get("texture_only"):
         clean, clean_details = shape_body.clean_values(phenotypes, details)
         eyes = skin_mod.eye_stretch(shape_body.preview(template).surface(clean, clean_details, height_cm(profile) / 100.0), template)
-    return _texture(tuple(sorted(skin_mod.clean(skin_values).items())), file, eyes)
+    return _texture(tuple(sorted(skin_mod.clean(skin_values).items())), template, file, eyes)
 
 
 @functools.lru_cache(maxsize=4)
-def _texture(skin_items: Tuple[Tuple[str, Any], ...], file: str, eyes: Any) -> bytes:
+def _texture(skin_items: Tuple[Tuple[str, Any], ...], template: str, file: str, eyes: Any) -> bytes:
     from PIL import Image
     from app.core.template_fit import head as head_mod
     out = io.BytesIO()
-    Image.fromarray(head_mod.albedo(dict(skin_items), file, eyes)).save(out, format="JPEG", quality=92)
+    atlas = head_mod.albedo(dict(skin_items), file, eyes) if file else skin_mod.albedo(dict(skin_items), template, eyes=eyes)
+    Image.fromarray(atlas).save(out, format="JPEG", quality=92)
     return out.getvalue()
 
 

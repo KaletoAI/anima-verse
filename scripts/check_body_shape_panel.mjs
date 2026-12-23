@@ -122,6 +122,11 @@ check('[5] the texture alone: the face sliders stay on, the skin tone is off', f
   && ranges(render(info, skinOnly, 'skin')).every(Boolean), JSON.stringify(free))
 check('[5] the texture alone against the whole head: something to save', button(render(info, skinOnly), 'Take the head again') === 'on'
   && render(info, skinOnly).includes('Face texture') && render(info, worn).includes('Face texture'))
+const faces = [{ id: 'young_asian_male', age: 'young', origin: 'asian', gender: 'male', variant: 1 }]
+const withFaces = { ...info, skin_catalog: { ...info.skin_catalog, faces } }
+const ready = render(withFaces, { ...draft, skin: { ...draft.skin, face: 'young_asian_male' } }, 'skin')
+check('[5] a ready-made face: its list shows, the skin tone stays on, it is something to save', ready.includes('Asian, young')
+  && ranges(ready).every((off) => !off) && button(ready, 'Save for this character') === 'on')
 check('[5] the head row', button(render(info, worn), 'Take the head again') === 'on' && button(pages.body, 'Take the head again') === 'none'
   && !/<button[^>]*\sdisabled[^>]*aria-label="“Nose/.test(pages.nose) && /<button[^>]*\sdisabled[^>]*aria-label="“Nose/.test(render(info, worn, 'nose'))
   && three(render(info, worn)) === 'on,on,off', three(render(info, worn)))

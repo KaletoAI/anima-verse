@@ -8,6 +8,7 @@ the outfit text (``base_body._render_dressed_reference``), so face and hair are 
 Read are gender, age and height (``body_shape``), the body slots where the template has them (build, skin, eyes, hair)
 and the English appearance texts. A text is read clause by clause: "heavy" says something about the body only beside a
 word for the body, "dark" about the skin only beside "skin". What nothing is said about keeps its start value.
+The face is a ready-made one (``skin.face_for``) by gender, age and origin, or by the skin tone when no origin is named.
 """
 from __future__ import annotations
 
@@ -125,6 +126,7 @@ def _build(clauses: List[str], slot: str) -> Optional[_Build]:
 
 def describe(profile: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """``{phenotypes, details, skin}`` for the description in ``profile`` (module docstring)."""
+    from app.core.template_fit import skin as skin_mod
     texts = [str(profile.get(k) or "").lower() for k in ("character_appearance", "face_appearance")]
     hair = str(profile.get("hair_appearance") or "").lower()
     text = ", ".join(t for t in texts if t)
@@ -152,6 +154,12 @@ def describe(profile: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
              or _first(_BROWS, text, r"(?:hair|haired|beard)\b", gap=2))
     if brows:
         skin["brows"] = brows[1]
+    if origin and origin[1] == "african" and not tone:
+        skin["tone"] = 0.8
+    looks = origin[1] if origin else "african" if skin.get("tone", 0.0) >= 0.6 else "caucasian"
+    face = skin_mod.face_for(phenotypes["gender"] >= 0.5, body_shape.age_years(profile) or 30.0, looks)
+    if face:
+        skin["face"] = face
     return {"phenotypes": phenotypes, "details": details, "skin": skin}
 
 

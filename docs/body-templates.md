@@ -228,11 +228,16 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
   `own_texture`): only the texture of that head file lies on the head the sliders shape, as every feature has the same place in
   the atlas. The eyes stay the painted ones (`skin.eye_share`), in the draft's eye colour; skin tone and eyebrows are the
   picture's. It is an identity of its own (`head_texture`).
+- **Ready-made face** — "Face texture: Ready-made" (`skin.face`): the head of one of MakeHuman's system skins (CC0 1.0), for
+  characters nobody has a picture of. `<template>/faces/*.webp` hold the head and neck only, already in the slider atlas
+  (`scripts/export_face_skins.py`; run it again when the atlas or the template changes). The face is tinted to the two skin
+  sliders, eyes and eyebrows stay painted, the body stays plain. A new temporary NPC on sliders gets one by gender, age and
+  origin (`skin.face_for`, `body_from_text.describe`). `face` is only stored when one is worn, so older bodies keep their signature.
 - **Painted eyes** are painted through the way the body stretches each eye's opening (`skin.eye_stretch`), so irises and
   pupils are round however wide the sliders open the eyes. A body built before 2026-12-23 keeps its eyes until it is built again.
 - **Preview with a picture's texture** — the full template surface (`body_shape.textured_mesh_bytes` once,
   `textured_preview_bytes` per draft) with the atlas the build would paint (`texture_bytes`); the first texture takes about ten
-  seconds after a server start, later ones two. Without a picture's head the preview stays the light surface with eyeballs.
+  seconds after a server start, later ones two. A ready-made face is shown the same way. Without any of them the preview stays the light surface with eyeballs.
 - **Temporary NPCs** — world setting `npc.body_source` = `sliders` (default `picture`): `npc_ops.apply_npc` gives a new NPC
   the slider values `app/core/body_from_text.py` reads out of its description (gender, age, body slots, the English
   appearance texts clause by clause). Only its plain body comes from them; the dressed figure is still one meshed shape

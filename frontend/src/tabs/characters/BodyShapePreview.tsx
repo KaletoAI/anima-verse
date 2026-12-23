@@ -2,7 +2,7 @@
  * BodyShapePreview — the live body of the "Body shape" sliders: the surface the server computes for the draft
  * (`POST …/base-body/shape/preview`, raw float32 positions; the triangles once per mount) on a floor grid with 0.5 m
  * squares. The last three rows of the positions are the eyeballs: two centres and (radius, 0, 0). A draft with a picture's
- * head or its texture is drawn as the built body looks instead: the template's full mesh (`…/shape/textured-mesh`) with the
+ * head, its texture or a ready-made face is drawn as the built body looks instead: the template's full mesh (`…/shape/textured-mesh`) with the
  * painted atlas (`…/shape/texture`), its eyes part of the texture. Picking a body region
  * moves the camera onto it, from the side it looks from. Nothing is saved and nothing is built.
  *
@@ -54,7 +54,7 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
   const [ready, setReady] = useState(false)
   const [turned, setTurned] = useState(false)
   const [error, setError] = useState('')
-  /** Whether a picture's texture has arrived; until then the plain surface with its eyes stays. */
+  /** Whether a texture has arrived; until then the plain surface with its eyes stays. */
   const [textured, setTextured] = useState(false)
   const [textureError, setTextureError] = useState('')
   const path = `/characters/${encodeURIComponent(character)}/base-body/shape`
@@ -174,7 +174,7 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
   /** The picture head of the draft as the server takes it, '' without one. */
   const head = values.head ? JSON.stringify({ id: values.head.id, texture_only: !!values.head.texture_only }) : ''
   // The painted eyes are fitted to the openings of the head from the sliders, so those sliders ask for a new texture too.
-  const painted = head ? JSON.stringify({ skin: values.skin, head: JSON.parse(head), ...(values.head?.texture_only ? {
+  const painted = head || values.skin.face ? JSON.stringify({ skin: values.skin, head: head ? JSON.parse(head) : null, ...(!head || values.head?.texture_only ? {
     phenotypes: values.phenotypes, details: Object.fromEntries(Object.entries(values.details).filter(([key]) => key.startsWith('eye'))),
   } : {}) }) : ''
   useEffect(() => {
@@ -242,7 +242,7 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
   }, [eyeColour, eyeRadius, ready])
 
   // The poll hands in a new object with the same values every few seconds: ask only for other values.
-  const wish = JSON.stringify({ phenotypes: values.phenotypes, details: values.details, head: head && textured ? JSON.parse(head) : null })
+  const wish = JSON.stringify({ phenotypes: values.phenotypes, details: values.details, textured: !!painted && textured, head: head && textured ? JSON.parse(head) : null })
   const wanted = useRef<string | null>(null)
   const colourRef = useRef(colour)
   useEffect(() => { colourRef.current = colour }, [colour])
@@ -258,20 +258,20 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
         const next = wanted.current
         wanted.current = null
         try {
-          const asked = JSON.parse(next) as { head: unknown }
-          if (asked.head && !texturedRef.current) texturedRef.current = await texturedMesh(`${path}/textured-mesh`)
+          const asked = JSON.parse(next) as { textured: boolean }
+          if (asked.textured && !texturedRef.current) texturedRef.current = await texturedMesh(`${path}/textured-mesh`)
           const data = new Float32Array(await apiBytes(`${path}/preview`, asked))
-          const geometry = asked.head ? texturedRef.current : geometryRef.current
+          const geometry = asked.textured ? texturedRef.current : geometryRef.current
           const body = bodyRef.current, material = materialRef.current
           if (!geometry || !body || !material) break
           body.geometry = geometry
-          const map = asked.head ? textureRef.current : null
+          const map = asked.textured ? textureRef.current : null
           if (material.map !== map) {
             material.map = map
             material.color.set(map ? '#ffffff' : colourRef.current)
             material.needsUpdate = true
           }
-          if (asked.head) {
+          if (asked.textured) {
             geometry.setAttribute('position', new BufferAttribute(data, 3))
             eyesRef.current.forEach((eye) => { eye.visible = false })
             smoothNormals(geometry)

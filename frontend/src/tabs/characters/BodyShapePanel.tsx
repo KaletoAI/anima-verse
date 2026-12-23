@@ -18,7 +18,7 @@ import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { SubTabs } from './StepRows'
 import { HEAD_GROUPS, pictureShape, positionOf, sameValues, shownValue, skinColour, valueAt, valueOf, withPicture, withValue } from './bodyShapeModel'
-import type { BodyShapeInfo, OwnPreset, PictureHead, PictureRun, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
+import type { BodyShapeInfo, OwnPreset, PictureHead, PictureRun, ReadyFace, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
 
 /** What a slider body cannot do yet. */
 const LIMITS = 'A hairstyle of the type “In the body” is not shown on a body from sliders — pick HairDeck, HAAR or SAFE-Hair for it.'
@@ -68,6 +68,8 @@ export function BodyShapePanel({ character, shape, draft, group, disabled, onGro
   const { t } = useI18n()
   const rows = shape.sliders.filter((s) => s.group === group)
   const sections = [...new Set(rows.map((s) => s.section))]
+  /** Reset is about the sliders: the head and the face texture stay. */
+  const start = { ...shape.start, skin: { ...shape.start.skin, face: draft.skin.face }, head: draft.head }
   const changed = !sameValues(draft, shape, shape.sliders)
   const picture = usePictureRun(character, (found) => onDraft(withPicture(draft, found)))
   const groupLabel = group === SKIN_GROUP ? t('Skin') : t(shape.groups.find((g) => g.id === group)?.label ?? '')
@@ -79,9 +81,9 @@ export function BodyShapePanel({ character, shape, draft, group, disabled, onGro
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || sameValues(draft, { ...shape.start, head: draft.head }, shape.sliders)}
+        <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || sameValues(draft, start, shape.sliders)}
           title={t('All sliders back to the start: gender and age from the profile, everything else average')}
-          onClick={() => onDraft({ ...shape.start, head: draft.head })}>{t('Reset')}</button>
+          onClick={() => onDraft(start)}>{t('Reset')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || !changed}
           onClick={() => onDraft(null)}>{t('Discard')}</button>
         <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={disabled || !changed}
@@ -92,7 +94,8 @@ export function BodyShapePanel({ character, shape, draft, group, disabled, onGro
       <TemplateRow character={character} shape={shape} draft={draft} disabled={disabled} onDraft={onDraft} />
       <HeadRow saved={shape.head ?? null} head={draft.head ?? null} disabled={disabled || !!picture.running}
         running={picture.running}
-        onHead={(head) => onDraft({ ...draft, head })} onTake={(part) => picture.start(part, draft)} />
+        faces={shape.skin_catalog.faces} face={draft.skin.face ?? ''} female={(draft.phenotypes.gender ?? 1) >= 0.5}
+        onHead={(head, face) => onDraft({ ...draft, head, skin: { ...draft.skin, face } })} onTake={(part) => picture.start(part, draft)} />
       <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
         <SubTabs tabs={[...shape.groups.map((g) => ({ id: g.id, label: t(g.label) })), { id: SKIN_GROUP, label: t('Skin') }]} value={group} onChange={onGroup} />
         <button type="button" className="ga-btn ga-btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }}
@@ -299,23 +302,32 @@ function usePictureRun(character: string, onResult: (found: NonNullable<PictureR
   return { running, start: (part: string, draft: ShapeValues) => { void start(part, draft.phenotypes) } }
 }
 
-/** Head from: Sliders | Picture, and Face texture: Painted | From the picture. The first pick of the picture makes the head
+const FACE_AGES: Record<string, string> = { young: 'young', middleage: 'middle-aged', old: 'old' }
+const FACE_ORIGINS: Record<string, string> = { african: 'African', asian: 'Asian', caucasian: 'European' }
+
+/** Head from: Sliders | Picture, and Face texture: Painted | Ready-made | From the picture. The first pick of the picture makes the head
  *  from the stored picture body; switching away and back finds the same head again. The picture's head always wears its own
  *  texture; on the sliders' head it is a choice. */
-function HeadRow({ saved, head, disabled, running, onHead, onTake }: {
+function HeadRow({ saved, head, faces, face, female, disabled, running, onHead, onTake }: {
   saved: PictureHead | null
   head: PictureHead | null
   disabled: boolean
   /** The part that is being converted ('' = none). */
   running: string
-  onHead: (head: PictureHead | null) => void
+  faces: ReadyFace[]
+  /** The ready-made face of the draft, '' = none. */
+  face: string
+  female: boolean
+  /** The picture's head or texture and the ready-made face go together: at most one is worn. */
+  onHead: (head: PictureHead | null, face?: string) => void
   onTake: (part: string) => void
 }) {
   const { t } = useI18n()
   const [last, setLast] = useState<PictureHead | null>(null)
   const known = head ?? last ?? saved
   const shaped = !!head && !head.texture_only
-  const choose = (next: PictureHead | null) => { setLast(known); onHead(next) }
+  const choose = (next: PictureHead | null, nextFace?: string) => { setLast(known); onHead(next, nextFace) }
+  const kind = (f: ReadyFace) => `${t(FACE_ORIGINS[f.origin] ?? f.origin)}, ${t(FACE_AGES[f.age] ?? f.age)}${f.variant > 1 ? ` ${f.variant}` : ''}`
   const take = (texture_only: boolean) => {
     if (known) choose({ id: known.id, colour: known.colour, hair: known.hair, ...(texture_only ? { texture_only } : {}) })
     else onTake(texture_only ? OWN_TEXTURE : OWN_HEAD)
@@ -340,7 +352,20 @@ function HeadRow({ saved, head, disabled, running, onHead, onTake }: {
       </div>
       <div style={row}>
         <span>{t('Face texture')}:</span>
-        {choice(t('Painted'), !head, shaped ? t('The head from the picture always wears its own texture') : '', () => choose(null), shaped)}
+        {choice(t('Painted'), !head && !face, shaped ? t('The head from the picture always wears its own texture') : '', () => choose(null), shaped)}
+        {faces.length ? choice(t('Ready-made'), !head && !!face, shaped ? t('The head from the picture always wears its own texture')
+          : t('A face with lips, wrinkles and skin detail in the skin tone chosen here; eyes and eyebrows stay painted.'),
+          () => choose(null, (faces.find((f) => f.gender === (female ? 'female' : 'male') && f.origin === 'caucasian') ?? faces[0]).id), shaped) : null}
+        {!head && face ? (
+          <select className="ga-input" style={{ width: 'auto' }} value={face} disabled={disabled} aria-label={t('Ready-made face')}
+            onChange={(e) => onHead(null, e.target.value)}>
+            {['female', 'male'].map((gender) => (
+              <optgroup key={gender} label={gender === 'female' ? t('Women') : t('Men')}>
+                {faces.filter((f) => f.gender === gender).map((f) => <option key={f.id} value={f.id}>{kind(f)}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        ) : null}
         {choice(running === OWN_TEXTURE ? t('Converting…') : t('From the picture'), !!head,
           t('The face of the picture body on the head from the sliders; the eyes stay painted in the eye colour chosen here. The first time takes about a minute on this server, no hub job.'),
           () => take(true))}

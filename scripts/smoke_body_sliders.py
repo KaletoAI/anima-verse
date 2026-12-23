@@ -73,6 +73,10 @@ Expected, by hand from the spec:
     old one; an unknown id or a path is refused; a save that does not name the head keeps it.
 [15] The picture button: a conversion hands over exactly the sliders of the asked group (the ones the solve left at their
     start as that start), never gender or age; fit and solve run once for any number of groups.
+[16] Ready-made faces: 2 genders x 3 ages x 3 origins, each file covers texels of the head only (nothing of the torso is shipped);
+    worn, its median colour stays within 25 of 255 of the plain head's in the same tone, and the body keeps its bits. A
+    description picks by gender, age and origin (28, pale -> young European; 45, japanese -> middle-aged Asian; 70, dark
+    brown -> old African).
 """
 import itertools
 import json
@@ -188,6 +192,41 @@ def picture_head(name: str, check, refused) -> None:
     check("[14] a save without a head keeps it", (body_shape.head(get_character_profile(name)) or {}).get("id") == wears["id"])
     body_shape.save(name, "sliders", head_value=None)
     check("[14] back to the sliders' head: the old body", base_body.base_signature(name) == before)
+
+
+def ready_faces(check, refused) -> None:
+    """[16] the ready-made faces of the template."""
+    import numpy as np
+    from PIL import Image
+    from app.core import body_from_text, body_shape, body_templates as bt
+    from app.core.template_fit import head as head_mod, shape_body as sb, skin as skin_mod
+    from app.routes import figure as _figure  # noqa: F401 — the routes import what they need
+    faces = skin_mod.faces(sb.DEFAULT_TEMPLATE)
+    kinds = {(f["gender"], f["age"], f["origin"]) for f in faces.values()}
+    check("[16] a face for every gender, age and origin", len(kinds) == 18 and set(faces) == {f["id"] for f in skin_mod.catalog()["faces"]})
+    rows, cols, share, covered = head_mod._texels(sb.DEFAULT_TEMPLATE)
+    head = np.zeros((skin_mod.SIZE, skin_mod.SIZE), dtype=bool)
+    head[rows[share > 0.0], cols[share > 0.0]] = True
+    folder = bt.get_template(sb.DEFAULT_TEMPLATE).dir / "faces"
+    covers = [np.asarray(Image.open(folder / f"{i}.webp"))[::-1, :, 3] > 0 for i in faces]
+    check("[16] a face covers the head and nothing of the body", all(not (c & ~head).any() and c.sum() > 0.9 * head.sum() for c in covers))
+    check("[16] unknown and unworn faces", refused(lambda: skin_mod.clean({"face": "../x"})) and "face" not in skin_mod.clean({"face": ""}))
+    plain = skin_mod.albedo({"tone": 0.6})[::-1].astype(int)
+    worn = skin_mod.albedo({"tone": 0.6, "face": "young_caucasian_female"})[::-1].astype(int)
+    on = np.zeros_like(head)
+    on[rows[share > 0.99], cols[share > 0.99]] = True
+    off = np.abs(np.median(worn[on], axis=0) - np.median(plain[on], axis=0)).max()
+    check("[16] in the skin tone asked for, the body to the bit", off < 25 and np.array_equal(worn[covered & ~head], plain[covered & ~head])
+          and np.abs(worn[on] - plain[on]).mean() > 3, f"{off}")
+    profile = {"gender": "female", "age": 30, "height": 170, "body_shape": {"source": "sliders", "phenotypes": {}, "details": {}, "skin": {}}}
+    other = {**profile, "body_shape": {**profile["body_shape"], "skin": {"face": "young_asian_female"}}}
+    check("[16] another face is another body", body_shape.identity(profile) != body_shape.identity(other))
+    told = [body_from_text.describe({"gender": g, "age": a, "character_appearance": text})["skin"]["face"] for g, a, text in (
+        ("female", 28, "pale skin"), ("male", 45, "a japanese man"), ("male", 70, "dark brown skin"))]
+    check("[16] a described person gets the fitting one", told == ["young_caucasian_female", "middleage_asian_male", "old_african_male"], str(told))
+    sent = body_shape.texture_bytes("nobody", other, {}, {}, {"face": "young_asian_female"})
+    seen = body_shape.textured_preview_bytes("nobody", other, {}, {})
+    check("[16] the preview without a picture's head", sent[:2] == b"\xff\xd8" and len(seen) == 12 * len(body_shape._textured_mesh(sb.DEFAULT_TEMPLATE)[2]))
 
 
 def one_group(check, refused) -> None:
@@ -597,6 +636,7 @@ def main() -> int:
           and sorted(p.name for p in get_character_dir(bare).iterdir()) == before)
 
     one_group(check, refused)
+    ready_faces(check, refused)
     # [9] (a Build that the new bodies asked for ends first: a save waits for none)
     until = time.monotonic() + 600
     while figure_build.running(name) and time.monotonic() < until:

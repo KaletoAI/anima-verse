@@ -52,14 +52,23 @@ export interface PictureRun {
 export function withPicture(values: ShapeValues, found: NonNullable<PictureRun['result']>): ShapeValues {
   const details = { ...values.details, ...found.details }
   for (const key of Object.keys(details)) if (details[key] === 0) delete details[key]
-  return { phenotypes: { ...values.phenotypes, ...found.phenotypes }, details, skin: { ...values.skin, ...found.skin },
+  return { phenotypes: { ...values.phenotypes, ...found.phenotypes }, details, skin: { ...values.skin, ...found.skin, ...(found.head ? { face: undefined } : {}) },
     head: found.head ?? values.head }
 }
 
 /** An own template of the installation (`body_presets.py`). */
 export interface OwnPreset extends ShapeValues { id: string; name: string }
 
-export interface SkinValues { tone: number; warmth: number; eyes: string; brows: string }
+export interface SkinValues {
+  tone: number
+  warmth: number
+  eyes: string
+  brows: string
+  /** A ready-made face (`skin.faces`), left out = the painted one. */
+  face?: string
+}
+/** One ready-made face; `variant` counts those of the same kind. */
+export interface ReadyFace { id: string; age: string; origin: string; gender: string; variant: number }
 export interface SkinColour { id: string; label: string; colour: string }
 
 /** The head of the picture body (`body_shape.head`): its file, the skin at its neck, the hair in its mesh ("" = bald). */
@@ -100,7 +109,7 @@ export interface BodyShapeInfo extends ShapeValues {
   groups: Array<{ id: string; label: string }>
   sliders: ShapeSlider[]
   /** `tones[warmth step][tone step]`: the skin colour along both sliders (`skin.catalog`). */
-  skin_catalog: { eyes: SkinColour[]; brows: SkinColour[]; tones: string[][]; start: SkinValues }
+  skin_catalog: { eyes: SkinColour[]; brows: SkinColour[]; tones: string[][]; faces: ReadyFace[]; start: SkinValues }
   own_presets: OwnPreset[]
   presets: Array<{ id: string; label: string; phenotypes: Record<string, number> }>
 }
@@ -117,6 +126,7 @@ export function skinColour(tones: string[][], skin: SkinValues): string {
 
 export function sameSkin(a: SkinValues, b: SkinValues): boolean {
   return Math.abs(a.tone - b.tone) < 5e-4 && Math.abs(a.warmth - b.warmth) < 5e-4 && a.eyes === b.eyes && a.brows === b.brows
+    && (a.face ?? '') === (b.face ?? '')
 }
 
 export function valueOf(values: ShapeValues, slider: ShapeSlider): number {

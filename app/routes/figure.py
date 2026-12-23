@@ -130,8 +130,8 @@ body actions):
   presets, height, ``refused``). 400 for an unknown slider, a value out of range (an age below the adult range included)
   or a character under 18; 409 while a Build, a base render or a 3D run of the character goes.
 * ``POST /characters/{c}/base-body/shape/preview {phenotypes, details}`` — the draft's surface, nothing saved: raw
-  little-endian float32 xyz per vertex (metres, y up). 400 as above. With ``head`` ``{id, texture_only?}`` (a picture's head
-  or its texture alone) the vertices of ``GET …/shape/textured-mesh`` (triangles and atlas places, once per template), to
+  little-endian float32 xyz per vertex (metres, y up). 400 as above. With ``textured`` (and ``head`` ``{id, texture_only?}``
+  for a picture's head or its texture alone) the vertices of ``GET …/shape/textured-mesh`` (triangles and atlas places, once per template), to
   be drawn with ``POST …/shape/texture {phenotypes, details, skin, head}`` (the bytes of a JPEG).
 * ``POST /characters/{c}/base-body/shape/presets {name, phenotypes, details, skin}`` — save the values as an own template
   of the installation (``body_presets``; the same name replaces it); ``DELETE …/presets/{id}`` removes one (404 gone).
@@ -824,7 +824,8 @@ def run_all_base_body(character_name: str, _: Dict[str, Any] = Depends(require_a
 class BodyShapeValues(BaseModel):
     phenotypes: Dict[str, float] = {}
     details: Dict[str, float] = {}
-    #: a picture head {id, texture_only?}: the answer is then the textured mesh's vertices
+    #: the answer is the textured mesh's vertices, with the picture head {id, texture_only?} if any
+    textured: bool = False
     head: Optional[Dict[str, Any]] = None
 
 
@@ -833,7 +834,7 @@ class BodyTextureRequest(BaseModel):
     phenotypes: Dict[str, float] = {}
     details: Dict[str, float] = {}
     skin: Optional[Dict[str, Any]] = None
-    head: Dict[str, Any]
+    head: Optional[Dict[str, Any]] = None
 
 
 class BodyPartRequest(BaseModel):
@@ -931,7 +932,7 @@ def preview_body_shape(character_name: str, body: BodyShapeValues,
     try:
         profile = get_character_profile(character_name) or {}
         data = (body_shape.textured_preview_bytes(character_name, profile, body.phenotypes, body.details, body.head)
-                if body.head else body_shape.preview_bytes(profile, body.phenotypes, body.details))
+                if body.textured else body_shape.preview_bytes(profile, body.phenotypes, body.details))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(content=data, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
