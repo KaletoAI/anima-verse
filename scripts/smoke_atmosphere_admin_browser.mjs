@@ -103,13 +103,17 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
     return page.request.put(base + '/admin/world-settings', { data: { values: now.values, resets: [], base_revision: now.revision } })
   }
   const file = () => readFileSync(join(world, 'config.json'), 'utf8')
+  /** The ground is drawn and the first fit of the view is through. */
+  const loaded = async () => {
+    await page.locator(`[data-area="${ground.meadow}"]`).waitFor({ state: 'attached' })
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  }
   const open = async () => {
     await page.goto(base + '/game-admin')
     await page.evaluate(() => localStorage.setItem('ga-setup-subtab', 'atmosphere'))
     await page.reload()
     await page.getByRole('button', { name: 'Setup', exact: true }).or(page.getByRole('tab', { name: 'Setup', exact: true })).first().click()
-    await page.locator('.ga-atm-zones').waitFor()
-    await page.locator(`[data-area="${ground.meadow}"]`).waitFor({ state: 'attached' })
+    await loaded()
   }
   const save = async () => {
     const answer = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/admin/world-settings'))
@@ -303,6 +307,7 @@ print("READY " + json.dumps({"meadow": meadow, "pond": pond["id"], "ring": pond[
   assert.equal((await stored()).zones[0].label, 'From elsewhere')
   await page.getByRole('dialog').getByRole('button', { name: 'Reload' }).click()
   await page.waitForFunction(() => [...document.querySelectorAll('.ga-atm-zone input')].some(i => i.value === 'From elsewhere'))
+  await loaded()
   step('9 a stale save')
 
   // 10 — Revert, the limit
