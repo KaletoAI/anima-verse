@@ -35,6 +35,8 @@ Manifest format (package format v1):
         prompt_when_set: "..."
         ttl_minutes: 120
         reset_on_location_change: true
+    world_tables:                 # which side of a world the package's own tables are on
+      training_plans: character   # build | character | play | derived (app/core/world_partition.py)
 
 Skill name/description resolve from ``<llm templates>/skills/<skill_id>.md``
 when present (same format as shared/templates/llm/skills/) — otherwise the
@@ -51,6 +53,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Tuple, Type
 import yaml
 
 from app.core.log import get_logger
+from app.core.world_partition import SIDES
 from app.plugins.context import PluginContext
 from app.plugins.base import PluginSkill
 from app.plugins import registry
@@ -568,6 +571,57 @@ def manifest_config_schemas() -> Dict[str, Dict[str, Any]]:
     return copy.deepcopy(_manifest_schemas)
 
 
+_world_tables: Optional[Dict[str, str]] = None
+
+
+def package_world_tables(plugin_dir: Optional[Path] = None) -> Dict[str, str]:
+    """``{table: side}`` of every package's manifest key ``world_tables``.
+
+    Independent of world activation and of missing requirements: a table stays
+    in the world after its package was switched off. Reads manifests only —
+    no package code is imported, no registry is touched. Repo wins over
+    installed, as in ``discover_packages``; of two packages naming one table
+    the first id wins. Cached until runtime rediscovery refreshes the
+    installed inventory (an explicit ``plugin_dir`` is never cached)."""
+    global _world_tables
+    if plugin_dir is None and _world_tables is not None:
+        return dict(_world_tables)
+    base = plugin_dir or PLUGIN_DIR
+    tables: Dict[str, str] = {}
+    seen = set()
+    for root in (base, base / INSTALLED_DIR_NAME):
+        if not root.is_dir():
+            continue
+        for entry in sorted(root.iterdir()):
+            manifest = entry / "plugin.yaml"
+            if not entry.is_dir() or not manifest.exists() or entry.name in seen:
+                continue
+            seen.add(entry.name)
+            try:
+                meta = _load_yaml(manifest)
+            except Exception as e:
+                logger.error("Error reading %s: %s", manifest, e)
+                continue
+            declared = meta.get("world_tables") if isinstance(meta, dict) else None
+            if declared is None:
+                continue
+            if not isinstance(declared, dict):
+                logger.warning("Package %s: world_tables must be a mapping", entry.name)
+                continue
+            for table, side in declared.items():
+                if side not in SIDES:
+                    logger.warning("Package %s: world_tables.%s: %r is none of %s",
+                                   entry.name, table, side, ", ".join(SIDES))
+                elif str(table) in tables:
+                    logger.warning("Package %s: world_tables.%s is declared by another package already",
+                                   entry.name, table)
+                else:
+                    tables[str(table)] = side
+    if plugin_dir is None:
+        _world_tables = dict(tables)
+    return tables
+
+
 PACKAGE_CATEGORIES = ("skill", "content", "adult")
 
 
@@ -629,7 +683,7 @@ def discover_packages(plugin_dir: Optional[Path] = None,
     prompt-template search path and template caches. Whole-package activation
     is fixed at the first runtime discovery and changes only after restart.
     """
-    global _discovered, _activation_enabled_ids, _manifest_schemas, _declared
+    global _discovered, _activation_enabled_ids, _manifest_schemas, _declared, _world_tables
     if _discovered and not force and plugin_dir is None:
         return registry.packages()
     _declared = None
@@ -637,6 +691,7 @@ def discover_packages(plugin_dir: Optional[Path] = None,
     # Installation/removal changes dormant settings metadata too. Invalidate
     # only on a real rebuild, never on ordinary reads or cached discovery.
     _manifest_schemas = None
+    _world_tables = None
     base = plugin_dir or PLUGIN_DIR
     if _activation_enabled_ids is None:
         from app.core import config

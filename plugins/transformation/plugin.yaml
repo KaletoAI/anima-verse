@@ -25,5 +25,9 @@ state_flags:
   - flag: is_transformed
     cleared_by: revert
     prompt_when_set: "You are transformed: this body is your other self. To be your ordinary self again — where nobody who is not in on the secret is watching — use {clear_tool}."
+world_tables:
+  transformation_definitions: character
+  transformation_active: play
+  transformation_cooldown: play
 templates:
   llm: templates/llm

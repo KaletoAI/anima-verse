@@ -118,6 +118,10 @@ state_flags:                    # Flag-Lebenszyklen (Flag-Lifecycle-Executor)
     ttl_config: ttl_minutes     # Config-Feld des Pakets, das ttl_minutes überschreibt (Default ttl_minutes)
     reset_on_location_change: true
     distracting: false           # true: a set flag occupies attention
+
+world_tables:                   # the package's own tables in world.db and their side
+  training_plans: character
+  training_sessions: play
 ```
 
 ### Paket-Ebene
@@ -136,6 +140,7 @@ state_flags:                    # Flag-Lebenszyklen (Flag-Lifecycle-Executor)
 | `templates.character` | nein | Liste von Fragment-JSONs (siehe unten) |
 | `config_schema` | nein | Subsections für `/admin/settings → Skills` |
 | `state_flags` | nein | Flag-Deklarationen mit Lebenszyklus. Flags können WERTE tragen (`training_focus: sparring`, gesetzt per Rule-Action `set_flags`, leerer Wert löscht) und stehen als optionale `{platzhalter}` in Body-Slot-Prompts sowie als Rule-Condition (`training_focus`, `stamina>50 AND is_training`) zur Verfügung |
+| `world_tables` | if the package creates tables | Mapping of every table the package creates in `world.db` to its side: `build` (what someone built — part of a world's build export), `character` (who a character is), `play` (what happened in this world) or `derived` (recomputed). `app/core/world_partition.py` holds the core's table and asks this key for the rest; a table without a side is never exported and fails `scripts/smoke_world_partition.py`. Read from the manifest whether or not the package is active in the world. A core table cannot be reassigned; an unknown side is dropped with a warning |
 | `requires` | nein | Paket-IDs, die vorhanden UND am Charakter aktiv sein müssen. Fehlt ein Paket im Dateisystem, bleibt dieses Paket komplett inert; ist es am Charakter inaktiv, lassen sich die Verben nicht aktivieren |
 | `conflicts` | nein | Paket-IDs: solange eines davon am Charakter aktiv ist, sind die Verben dieses Pakets nicht aktivierbar (wirkt in beide Richtungen) |
 | `capability_label` | nein | EIN UI-Toggle für ALLE Verben des Pakets (SkillsTab) — z.B. `"Party"` für invite/join/leave oder `"Sleep"` für sleep/wakeup |

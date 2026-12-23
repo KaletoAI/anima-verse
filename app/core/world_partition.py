@@ -1,0 +1,204 @@
+"""Which side of a world everything is on — the one table for tables, ``world_kv`` keys and storage folders.
+
+A world's build state can be exported and followed by a second world; its play state never leaves it. Both live in the
+same ``world.db`` and the same storage folder, so every reader that has to tell them apart asks THIS module
+(design: docs/superpowers/specs/2026-12-23-world-variants-design.md § 1).
+
+The sides:
+
+* ``build`` — what someone built: places, terrain, props, items, rules, world settings. Exported.
+* ``character`` — who a character is: profile, wardrobe sets, media. Never exported as build state; it has its own rules.
+* ``play`` — what stays in the world it happened in: chats, state, inventories, users, queues, logs, backups, and the
+  done-markers of one-time migrations (they describe this database, not the build).
+* ``derived`` — recomputed or rendered again from the rest: grids and caches.
+
+Something new without a side is an error, not a default: the ``side_of_*`` functions answer ``None``, a reader leaves it
+out, and scripts/smoke_world_partition.py fails until it is assigned here. A skill package assigns its own tables with
+the manifest key ``world_tables`` (docs/plugins.md).
+
+Pure data: importing this module touches no storage and no database.
+"""
+from typing import Dict, List, Mapping, Optional, Tuple
+
+BUILD, CHARACTER, PLAY, DERIVED = "build", "character", "play", "derived"
+SIDES = (BUILD, CHARACTER, PLAY, DERIVED)
+
+
+def assign(sides: Mapping[str, Tuple[str, ...]]) -> Dict[str, str]:
+    """``{side: names}`` → ``{name: side}``; ValueError for an unknown side or a name that is assigned twice."""
+    out: Dict[str, str] = {}
+    for side, names in sides.items():
+        if side not in SIDES:
+            raise ValueError(f"unknown side {side!r}")
+        for name in names:
+            if name in out:
+                raise ValueError(f"{name!r} is assigned twice: {out[name]} and {side}")
+            out[name] = side
+    return out
+
+
+# --- tables of world.db ------------------------------------------------------------------------------------------------
+
+TABLES: Dict[str, str] = assign({
+    # Order matters to readers of build_tables(): a table comes after the ones its rows refer to.
+    BUILD: (
+        "locations", "rooms",
+        "terrain_types", "terrain_areas", "height_areas",
+        "world_props", "world_lights", "scenery", "building_styles_world",
+        "rules", "prompt_filters", "llm_template_overrides",
+        "items", "activities", "pose_catalog_world", "clip_transitions_world",
+        "quest_templates",      # only some rows, see ROW_FILTERS
+        "image_metadata",       # only some rows, see ROW_FILTERS
+    ),
+    CHARACTER: ("characters", "outfits_sets"),
+    PLAY: (
+        # the database itself, users and sessions; world_kv is split by key below
+        "schema_meta", "world_kv", "session_kv", "account", "users", "user_sessions", "character_locks",
+        # what the characters live through
+        "character_state", "chat_messages", "chat_stat_evaluations", "chat_upload_owners", "utterances", "perceptions",
+        "scenes", "thoughts", "memories", "summaries", "mood_history", "state_history", "evolution_history",
+        "diary_entries", "knowledge", "secrets", "intents", "stories", "events", "character_action_log", "notifications",
+        "relationships", "group_chats", "parties", "party_invites", "interaction_invites", "explored_cells",
+        # what they hold, wear and do every day
+        "inventory_items", "equipped_pieces", "equipped_items", "item_caught_today", "item_reading_sessions", "item_reads",
+        "item_discoveries", "daily_schedules", "scheduler_jobs", "scheduler_logs",
+        "prop_action_runs", "prop_action_claims", "prop_action_effect_receipts",
+        # running quests and the stories that write them
+        "quest_runs", "quest_facts", "quest_run_objects", "quest_run_payouts", "quest_judgements", "quest_stories",
+        "quest_story_chapters",
+        # work lists, run journals and telemetry of this server
+        "hub_ops", "room_furnish", "improvements", "improvement_steps", "world_dev_runs", "world_dev_journal",
+        "world_dev_turns", "world_dev_media", "world_dev_media_baseline", "pose_candidates", "transition_misses",
+        "llm_call_stats", "decision_stats", "model_capabilities",
+        # this world's changes to the shared stat rules
+        "stat_overrides",
+        # legacy tables without reader or writer
+        "status_modifiers", "assignments", "character_pose_variants",
+        # Tables of packages kept in the private packs repo, which carry no world_tables of their own.
+        "intimate_requests", "intimate_sessions", "intimate_session_participants", "intimate_pair_starts",
+        "secret_diary_entries", "secret_diary_digest", "secret_diary_images", "secret_diary_image_jobs",
+    ),
+    DERIVED: ("world_heightfield", "world_height_tile_stats", "memory_embeddings", "prompt_compose_cache"),
+})
+
+#: SQL WHERE clause of a build table whose rows are only partly build state; every other row of it is play state.
+ROW_FILTERS: Dict[str, str] = {
+    # an automatically generated template is kept=0 until an admin keeps it
+    "quest_templates": "kept=1",
+    # the images of places; the other directories hold characters' images
+    "image_metadata": "directory='world_gallery'",
+}
+
+_STAMPS = frozenset({"created_at", "updated_at"})
+
+#: Fields of a build record that are never compared: stamps, and the "prompt was edited" flag of a place or room (a
+#: top-level key of its ``meta`` document). They change without the build changing.
+IGNORED_FIELDS: Dict[str, frozenset] = {
+    "locations": _STAMPS | {"prompt_changed"},
+    "rooms": frozenset({"prompt_changed"}),
+    "terrain_types": frozenset({"updated_at"}),
+    "terrain_areas": _STAMPS,
+    "height_areas": _STAMPS,
+    "world_props": _STAMPS,
+    "world_lights": _STAMPS,
+    "scenery": _STAMPS,
+    "building_styles_world": frozenset({"updated_at"}),
+    "llm_template_overrides": frozenset({"updated_at"}),
+    "items": _STAMPS,
+    "pose_catalog_world": frozenset({"updated_at"}),
+    "clip_transitions_world": frozenset({"updated_at"}),
+    "quest_templates": _STAMPS,
+    "image_metadata": frozenset({"created_at"}),
+}
+
+
+# --- world_kv ----------------------------------------------------------------------------------------------------------
+
+KV_KEYS: Dict[str, str] = assign({
+    BUILD: ("walk.bounds",),
+    PLAY: (
+        # clocks, freeze and sleep
+        "game_time.anchor_real", "game_time.anchor_game", "game_time.factor", "game_time.anchors_frozen",
+        "game_time.alive_real", "motion_clock.anchor_real", "motion_clock.anchor_s", "motion_clock.anchors_frozen",
+        "motion_order_seq", "motion_alive_s", "world_frozen", "world_sleeping", "world_sleep_prior",
+        # the world-wide atmosphere of old worlds, moved into the seasons and deleted at boot
+        "world.temperature", "world.weather",
+        # settings of this server's own services
+        "news.title", "news.style", "improvements_enabled", "improvements_idle_minutes", "pose.embedding_input_prefix",
+        # done-markers of one-time migrations that carry no common prefix
+        "accessory_parts_v1", "derived_piece_back_texts", "discovery_scale", "dropped_model_pipeline_key",
+        "dropped_removed_fit_globs", "hull_wall_kinds_cleanup_v1", "prefilled_open_below",
+        "redefaulted_unworn_piece_modes", "rekeyed_figure_bodies", "remade_model_fit_views", "stamped_base_heads",
+        "stamped_outfit_model_figures",
+    ),
+    DERIVED: ("garment_transfer_sources",),     # index of finished drapes; without an entry a piece is draped again
+})
+
+#: A key that is not in KV_KEYS takes the side of the longest prefix it starts with.
+KV_PREFIXES: Dict[str, str] = assign({
+    PLAY: (
+        "birthday_done:", "day_cursor:", "sleep_start:", "woke_main_sleep:", "retrospect.last_at:", "phone_read:",
+        # done-markers of one-time migrations
+        "migration.", "migration:", "migrated_", "world.migration.",
+        # private packs repo
+        "secret_diary.reset_generation:",
+    ),
+})
+
+
+# --- the storage folder ------------------------------------------------------------------------------------------------
+
+#: First path component below the world's storage folder.
+STORAGE_ENTRIES: Dict[str, str] = assign({
+    BUILD: (
+        "props", "door_models", "locations", "world_gallery", "items",
+        "footwear", "jewellery",            # <store>/<item id>/…: the prepared mesh of an ITEM, not of who wears it
+        "config.json", "world_setup.json",
+    ),
+    CHARACTER: ("characters", "agents"),    # agents: the folder's name in old worlds
+    PLAY: (
+        # databases: their content is assigned per table, the files are never copied
+        "world.db", "world.db-wal", "world.db-shm", "world.db.restore-tmp",
+        "task_queue.db", "task_queue.db-wal", "task_queue.db-shm",
+        "secrets.json", ".config-history",
+        "chat_uploads", "events", "instagram", "stories", "storyteller.json", "ui",
+        "hub_ops", ".world_dev_media", ".last_consolidation", "suitability_cases.json",
+        "migration_backup", "world_gallery_backup",
+        # files of old worlds that a migration or a fallback reader still names
+        "account.json", "events.json", "images", "instagram_feed.json", "items.json", "model_capabilities.json",
+        "surface_textures", "world", "world.json",
+    ),
+    DERIVED: (".cache", "tmp", "scene_render"),
+})
+
+
+# --- questions ---------------------------------------------------------------------------------------------------------
+
+def side_of_table(name: str) -> Optional[str]:
+    """The side of a world.db table, None when nobody assigned it. The core's word beats a package's."""
+    return TABLES.get(name) or _package_tables().get(name)
+
+
+def side_of_kv(key: str) -> Optional[str]:
+    """The side of a ``world_kv`` key, None when nobody assigned it."""
+    if key in KV_KEYS:
+        return KV_KEYS[key]
+    prefix = max((p for p in KV_PREFIXES if key.startswith(p)), key=len, default=None)
+    return KV_PREFIXES[prefix] if prefix else None
+
+
+def side_of_entry(name: str) -> Optional[str]:
+    """The side of a file or folder directly below the storage folder, None when nobody assigned it."""
+    return STORAGE_ENTRIES.get(name)
+
+
+def build_tables() -> List[str]:
+    """Every build table, a referenced table before the ones that refer to it; the packages' own come last."""
+    tables = {**_package_tables(), **TABLES}
+    return ([t for t, side in TABLES.items() if side == BUILD]
+            + sorted(t for t, side in tables.items() if side == BUILD and t not in TABLES))
+
+
+def _package_tables() -> Dict[str, str]:
+    from app.plugins.loader import package_world_tables
+    return package_world_tables()
