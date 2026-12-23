@@ -28,6 +28,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from app.core.log import get_logger
+from app.core.play_origin import ORIGIN_KEY, without_marks
 
 logger = get_logger("content_io")
 
@@ -846,7 +847,7 @@ def export_location_to_zip(location_id: str) -> bytes:
         # Same file set as a single prop export (props.export_files).
         from app.core.props import _prop_dir, read_sidecar
         from app.core.props import export_files as prop_export_files
-        loc = copy.deepcopy(loc)
+        loc = without_marks(copy.deepcopy(loc))
         tagged_props: Set[str] = set()
         for room in (loc.get("rooms") or []):
             if not isinstance(room, dict):
@@ -872,7 +873,7 @@ def export_location_to_zip(location_id: str) -> bytes:
             if not files:
                 continue
             for fp in files:
-                zf.write(fp, f"props/{pid}/{fp.relative_to(d).as_posix()}")
+                _write_prop_file(zf, fp, f"props/{pid}/{fp.relative_to(d).as_posix()}")
             bundled_props.append(pid)
 
         # Room items (rooms[].items[].item_id) — same embed shape as character ZIPs.
@@ -1185,6 +1186,7 @@ def import_location_from_zip(content: bytes) -> Dict[str, Any]:
     loc = json.loads(zf.read("db/location.json"))
     if not isinstance(loc, dict):
         raise ValueError("db/location.json must be an object")
+    without_marks(loc)
     # REFUSED, not translated: a fraction-era plan would pass the metre
     # sanitizers unnoticed and arrive as centimetre rooms on the pin.
     reason = _fraction_era_reason(loc)
@@ -1471,6 +1473,17 @@ def import_location_from_zip(content: bytes) -> Dict[str, Any]:
 # Props
 # ---------------------------------------------------------------------------
 
+def _write_prop_file(zf: zipfile.ZipFile, fp: Path, arcname: str) -> None:
+    """One file of a prop into a pack. Its record travels without the mark of a prop made in play
+    (``core.play_origin``): whoever imports the pack gets an authored prop."""
+    if fp.name == "sidecar.json":
+        record = json.loads(fp.read_text(encoding="utf-8"))
+        if record.pop(ORIGIN_KEY, None) is not None:
+            zf.writestr(arcname, json.dumps(record, ensure_ascii=False, indent=2))
+            return
+    zf.write(fp, arcname)
+
+
 def _normalize_prop_payload(payload: Dict[str, bytes], prop_id: str) -> List[str]:
     """Validate in memory before installation; retain canonical byte exports."""
     from app.core.prop_action_migration import normalize_import
@@ -1482,7 +1495,7 @@ def _normalize_prop_payload(payload: Dict[str, bytes], prop_id: str) -> List[str
         raise ValueError(f"{prop_id}: invalid sidecar JSON") from error
     if not isinstance(original, dict):
         raise ValueError(f"{prop_id}: sidecar must be an object")
-    seeded = dict(original)
+    seeded = {k: v for k, v in original.items() if k != ORIGIN_KEY}
     seeded["id"] = prop_id
     from app.core.props import PropDocumentInvalid
     try:
@@ -1545,7 +1558,7 @@ def export_prop_to_zip(prop_id: str) -> bytes:
         files: List[str] = []
         for fp in export_files(pid):
             rel = fp.relative_to(src).as_posix()
-            zf.write(fp, f"files/{rel}")
+            _write_prop_file(zf, fp, f"files/{rel}")
             files.append(rel)
         manifest = {
             "version": MANIFEST_VERSION,

@@ -81,7 +81,7 @@ Inverse ops (``inverse["op"]``):
   inventory_before, refs, items}) · recreate_location{row} · recreate_terrain_area{row, order} ·
   recreate_height_area{row, order} (row = the reader's full record, order = the
   area's paint-order identity {created_at, updated_at, rowid}) ·
-  delete_world_prop{id} · recreate_world_prop{row} (row = :func:`world_prop_row`) ·
+  delete_world_prop{id} · recreate_world_prop{row, origin?} (row = :func:`world_prop_row`) ·
   delete_prop{id} (create_prop; written = ``props.read_sidecar``, skipped while
   ``props.is_pending`` is non-empty) ·
   restore_world_prop{row} (update_world_prop; row = the placement before) ·
@@ -1656,7 +1656,7 @@ def _undo_recreate_world_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> Lis
     if world_prop_row(wid) is not None:
         return _recreate_exists(entry)
     try:
-        save_world_prop(copy.deepcopy(row))
+        save_world_prop(copy.deepcopy(row), origin=str(inv.get("origin") or ""))
     except ValueError as exc:  # unknown library prop, world-prop cap
         raise _Skip(REASON_RECREATE_REFUSED, error=str(exc)) from None
     _check_recreated(world_prop_row(wid), row)

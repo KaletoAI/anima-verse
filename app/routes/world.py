@@ -9,6 +9,7 @@ from app.core.http_files import etag_matches
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from app.core.log import get_logger
+from app.core.play_origin import without_marks
 from app.core.auth_dependency import require_admin, get_current_user
 from app.core.explicit_backend import (require_explicit_backend,
                                        require_explicit_backend_async)
@@ -339,7 +340,7 @@ def _update_location_position_route_sync(location_id: str,
         loc = update_location_position(location_id, pos_x, pos_z, yaw_deg)
         if not loc:
             raise HTTPException(status_code=404, detail="Location not found")
-        return {"status": "success", "location": loc}
+        return {"status": "success", "location": without_marks(loc)}
     except HTTPException:
         raise
     except ValueError as e:

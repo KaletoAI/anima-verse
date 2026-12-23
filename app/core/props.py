@@ -241,6 +241,10 @@ class PropDocumentInvalid(ValueError):
 
 
 def _document_revision(meta):
+    """Hash of an author document. The mark of a prop made in play is no part of it: no client gets to see it, and a
+    pack made from the prop does not carry it."""
+    if ORIGIN_KEY in meta:
+        meta = {k: v for k, v in meta.items() if k != ORIGIN_KEY}
     return hashlib.sha256(json.dumps(meta, sort_keys=True, ensure_ascii=False,
                                      separators=(",", ":")).encode()).hexdigest()
 
@@ -257,6 +261,7 @@ from app.core.model_validate import (MeshNotShrinkable, glb_bounds,
                                      glb_material_names_at, parse_glb,
                                      read_glb_json, shrink_capability)
 from app.core.picture_areas import KINDS as COLOUR_KINDS
+from app.core.play_origin import ORIGIN_KEY
 from app.core.timeutils import utc_now_iso
 from app.core.view_prompts import (EXTRA_VIEWS, VIEWS, is_view,
                                    view_reference_sentence, view_subject,
@@ -3361,7 +3366,7 @@ def create_prop(*, name: str, category: str = "", width_m: Any = None,
                 tags: Any = None, description: str = "", prompt: str = "",
                 source: str = "manual", key_areas: Any = None,
                 mount: str = "", prop_id: str = "",
-                quest_run: str = "") -> Dict[str, Any]:
+                quest_run: str = "", origin: str = "") -> Dict[str, Any]:
     """Create a new prop record (sidecar only — the model/source files are
     added by upload or the generation chain). Returns ``{id, **sidecar}``.
 
@@ -3385,6 +3390,10 @@ def create_prop(*, name: str, category: str = "", width_m: Any = None,
     so room furnishing and export skip it while non-permanent; stored only
     when non-empty and cleared via :func:`set_quest_run` when a permanent
     quest prop joins the library.
+
+    ``origin="play"`` marks a prop that play itself creates
+    (``core.play_origin``). Unlike ``quest_run`` it stays for good; it is not
+    part of the returned record.
 
     Dims: whatever is given is taken, every missing one becomes the LARGEST
     given value (a rough cube); nothing given = 1 m per dim. They land on the
@@ -3443,7 +3452,7 @@ def create_prop(*, name: str, category: str = "", width_m: Any = None,
         meta[MOUNT_KEY] = mount_kind
     if quest_run_id:
         meta["quest_run"] = quest_run_id
-    _write_sidecar(prop_id, meta)
+    _write_sidecar(prop_id, {**meta, ORIGIN_KEY: origin} if origin else meta)
     logger.info("Prop %s created (%s)", prop_id, name)
     return {"id": prop_id, **meta, "revision": _document_revision(meta), "actions": []}
 
@@ -3665,7 +3674,7 @@ def update_prop(prop_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]
         if any(i["severity"] == "error" for i in issues):
             raise PropDocumentInvalid(issues)
     _write_sidecar(pid, meta)
-    return {"id": pid, **meta}
+    return {"id": pid, **{k: v for k, v in meta.items() if k != ORIGIN_KEY}}
 
 
 @_author_transaction

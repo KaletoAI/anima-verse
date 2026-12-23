@@ -21,6 +21,7 @@ from app.core.atmosphere_zones import Place
 from app.core.log import get_logger
 from app.core.outfit_coherence import (
     CANONICAL_OUTFIT_TYPES, DEFAULT_OUTFIT_TYPE, normalize_outfit_types)
+from app.core.play_origin import PLAY_ORIGIN
 from app.core.task_queue import get_task_queue
 from app.models.character import (
     get_character_appearance,
@@ -586,7 +587,8 @@ class OutfitCreationSkill(BaseSkill):
                                 "covers": p.get("covers") or [],
                                 "partially_covers": p.get("partially_covers") or [],
                                 "outfit_types": p.get("outfit_types") or [],
-                            })
+                            },
+                            origin=PLAY_ORIGIN)
                         iid = item.get("id")
                         if not iid:
                             failed.append(p["name"])

@@ -270,9 +270,10 @@ def part_image_prompt(role: str, host_text: str) -> str:
 def make_part(host_id: str, role: str, at: str = "front") -> str:
     """A new part item for the host ``host_id`` in ``role`` (buckle / pendant / charm), linked on the host: a buckle or
     a pendant replaces the host's link, a charm is appended (``ValueError`` at ``MAX_CHARMS``). Never put in an
-    inventory or a room. The image is the caller's (one image job). Returns the part's id."""
+    inventory or a room; a part of a host made in play is made in play too. The image is the caller's (one image job).
+    Returns the part's id."""
     from app.core import accessory_spec
-    from app.models.inventory import add_item, get_item, outfit_piece_lock, update_item
+    from app.models.inventory import add_item, get_item, get_item_origin, outfit_piece_lock, update_item
     with outfit_piece_lock(host_id):
         host = get_item(host_id)
         spec = _spec(host)
@@ -289,7 +290,8 @@ def make_part(host_id: str, role: str, at: str = "front") -> str:
                         outfit_piece={"slots": [], "mesh_mode": "accessory",
                                       "jewellery": {"kind": "charm",
                                                     "charm": {"size_mm": ROLE_SIZE_MM[role],
-                                                              "mount": ROLE_MOUNT[role]}}})
+                                                              "mount": ROLE_MOUNT[role]}}},
+                        origin=get_item_origin(host_id))
         pid = part["id"]
         raw = dict((host.get("outfit_piece") or {}).get("jewellery") or {})
         if role == "charm":

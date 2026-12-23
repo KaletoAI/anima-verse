@@ -462,7 +462,7 @@ def main() -> int:
         pid_h2 = triggers[0][0]
         pending_pids.discard(pid_h2)
         modeled_pids.add(pid_h2)
-        world.append_room_props = lambda loc_id, r_id, placements: True
+        world.append_room_props = lambda loc_id, r_id, placements, *, origin="": True
         qfx.pass_once()
         got_h2 = quests.get_run(run_h2["id"])
         check("full room caught by read-back", (got_h2["state"], len(got_h2["issues"])), ("preparing", 1))

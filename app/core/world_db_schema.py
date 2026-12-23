@@ -12,7 +12,8 @@ Conventions:
 - Foreign keys enabled, ON DELETE CASCADE where appropriate
 """
 
-SCHEMA_VERSION = 16  # 16: quest_stories, quest_story_chapters, quest_runs.story_id/chapter_index (quest stage 4)
+SCHEMA_VERSION = 17  # 17: world_props.origin (made in play, app/core/play_origin.py)
+#                     16: quest_stories, quest_story_chapters, quest_runs.story_id/chapter_index (quest stage 4)
 #                     15: quest_judgements (quest stage 3)
 #                     14: quest_templates.giver_role, quest_run_objects, quest_run_payouts (quest stage 2)
 #                     13: quest system tables (quest_templates, quest_runs, quest_facts)
@@ -955,6 +956,7 @@ SCHEMA_STATEMENTS = [
         shelter    INTEGER,
         building   TEXT,
         motion     TEXT,
+        origin     TEXT NOT NULL DEFAULT '',   -- 'play' = created by play itself (app/core/play_origin.py)
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )""",
@@ -1595,6 +1597,8 @@ ALTER_MIGRATIONS = [
     ("world_props", "building", "TEXT"),
     # world_props: this placement's own small motion (Paket 6; JSON, NULL = the prop's).
     ("world_props", "motion", "TEXT"),
+    # world_props: 'play' = created by play itself, '' = placed by someone who builds (app/core/play_origin.py).
+    ("world_props", "origin", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 

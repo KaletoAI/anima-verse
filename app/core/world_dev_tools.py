@@ -6248,7 +6248,7 @@ def _move_room_prop(step: _Step, args: Dict[str, Any]) -> str:
             else:
                 if not remove_room_props(lid, src_rid, [place_id]):
                     raise ValueError(f"room {src_rid} did not remove prop {place_id}")
-                if not append_room_props(lid, dst_rid, [entry]):
+                if not append_room_props(lid, dst_rid, [entry], origin=str(placement.get("origin") or "")):
                     raise ValueError(f"room {dst_rid} did not accept prop {pid}")
         after = get_location_by_id(lid) or {}
         b, w = wu.diff_keys(before, after)
@@ -12096,7 +12096,7 @@ def _delete_world_prop_row(step: _Step, ident: str, line: str,
     """Delete one world prop placement with ``recreate_world_prop`` as its
     inverse. Shared by ``delete_world_prop`` (any placement, also pre-run) and
     cross-turn ``delete_created``."""
-    from app.models.world_props import delete_world_prop
+    from app.models.world_props import delete_world_prop, world_prop_origin
     step.prepare()
     # Like the areas: the world-prop writer has no writer lock to share,
     # so the snapshot and the delete follow each other directly.
@@ -12115,6 +12115,9 @@ def _delete_world_prop_row(step: _Step, ident: str, line: str,
         if written is not None and wu._norm(prop_row) != wu._norm(written):
             raise ToolRefusal(f"could not delete world prop {ident}: {wu.REASON_CHANGED}")
     prop_inverse = {"op": "recreate_world_prop", "row": copy.deepcopy(prop_row)}
+    origin = world_prop_origin(ident)
+    if origin:
+        prop_inverse["origin"] = origin
     step.begin("world_prop", ident, prop_inverse)
 
     def reconcile_prop():

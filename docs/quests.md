@@ -379,6 +379,13 @@ Every prop created by `create_prop` carries the sidecar key `quest_run: <run_id>
 refused by export/publish pickers. When a run ends, non-permanent quest props are deleted (once not pending); permanent
 quest props lose the `quest_run` sidecar key in phase (4) of `pass_once()` and join the regular prop library.
 
+### Made in play (`app/core/play_origin.py`)
+
+`create_item`, `place_item`, `create_prop` and `place_prop` mark what they create as play state, and so does the outfit
+skill; the mark outlives the run and stays on permanent objects. It keeps them out of a build export and never leaves the
+server: no client payload and no content pack carries it. `play_origin.collect(conn)` lists everything marked.
+`place_item` marks only the pieces it lays down (`play_quantity` on the room's item entry), never the item itself.
+
 ## Hints, secrets and the quest prompt block
 
 - **`give_hint`** stores a secret on the holder's mind with `source="quest"` and `source_ref="quest_run:<run_id>"`

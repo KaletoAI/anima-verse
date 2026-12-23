@@ -18,6 +18,7 @@ from typing import (Any, Callable, Dict, List, NamedTuple, Optional, Tuple,
                     TYPE_CHECKING)
 from app.core.log import get_logger
 from app.core import avatar_reports, scene_recipe
+from app.core.play_origin import without_marks
 from app.core.scatter_curves import curve_map, tessellate
 from app.core.world_geometry import polygon_plan_width_m, polygon_signed_area
 from app.imagegen.base import BackendBusyError, MediaGenerationDisabled
@@ -180,6 +181,7 @@ def build_locations_payload(character_name: str, *, is_admin: bool = False) -> D
         locations = filtered
 
     for loc in locations:
+        without_marks(loc)
         loc_id = loc.get("id", "")
         loc["image_count"] = len(list_gallery_images(loc_id)) if loc_id else 0
     _enrich_locations(locations)
@@ -239,6 +241,7 @@ def build_locations_payload_3d() -> Dict[str, Any]:
     _enrich_locations(locations)
     projected = []
     for loc in locations:
+        without_marks(loc)
         row = {field: loc.get(field) for field in VIEW_3D_FIELDS}
         # ``is_ground`` is DERIVED, never stored: it is how a client recognises
         # the location's ground (§ A13) — the reserved id stays the server's.
@@ -2858,7 +2861,7 @@ def create_location_with_extras(data: Dict[str, Any]) -> Dict[str, Any]:
         from app.core import places; places.invalidate()
         location = get_location_by_id(location["id"])
 
-    return {"status": "success", "location": location}
+    return {"status": "success", "location": without_marks(location)}
 
 
 def update_location_with_extras(location_id: str,
@@ -3037,7 +3040,7 @@ def update_location_with_extras(location_id: str,
         from app.core import places; places.invalidate()
 
     updated = get_location_by_id(location_id)
-    return {"status": "success", "location": updated}
+    return {"status": "success", "location": without_marks(updated)}
 
 
 def seed_missing_boundaries() -> Dict[str, Any]:

@@ -272,7 +272,14 @@ def count_world_props() -> int:
     return int(row[0] if row else 0)
 
 
-def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
+def world_prop_origin(placement_id: str) -> str:
+    """``"play"`` for a placement play itself created, else "" (``core.play_origin``). Kept out of the rows of
+    :func:`list_world_props`: they go to clients and packs, which must not see it."""
+    row = get_connection().execute("SELECT origin FROM world_props WHERE id=?", (placement_id,)).fetchone()
+    return str(row[0] or "") if row else ""
+
+
+def save_world_prop(raw: Any, must_exist: bool = False, *, origin: str = "") -> Dict[str, Any]:
     """Create (no ``id``) or replace (with ``id``) one placement; returns the
     sanitized entry. Raises ValueError when it is not usable — including the
     cap, which is checked on CREATE only: moving or re-aiming an existing
@@ -283,6 +290,8 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
     ``UPDATE`` matching no row raises ``core.bulk_edit.GoneError`` — so a stale
     PUT racing a DELETE cannot bring a removed placement back. It skips the cap
     for the same reason the existing-row branch does: replacing costs no slot.
+
+    ``origin`` (:func:`world_prop_origin`) is stored with a NEW placement only; an existing one keeps its own.
     """
     entry = sanitize_world_prop(raw)
     db_blocks = None if entry["blocks"] is None else int(entry["blocks"])
@@ -316,8 +325,8 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
                         f"at most {MAX_WORLD_PROPS} world props per world")
             conn.execute(
                 "INSERT INTO world_props (id, prop_id, x, z, yaw_deg, offset_y, "
-                "variant, blocks, shelter, building, motion, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "variant, blocks, shelter, building, motion, origin, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET prop_id=excluded.prop_id, "
                 "x=excluded.x, z=excluded.z, yaw_deg=excluded.yaw_deg, "
                 "offset_y=excluded.offset_y, variant=excluded.variant, "
@@ -327,7 +336,7 @@ def save_world_prop(raw: Any, must_exist: bool = False) -> Dict[str, Any]:
                 "updated_at=excluded.updated_at",
                 (entry["id"], entry["prop_id"], entry["x"], entry["z"],
                  entry["yaw_deg"], entry["offset_y"], entry["variant"],
-                 db_blocks, db_shelter, db_building, db_motion, now, now, has_building, has_motion))
+                 db_blocks, db_shelter, db_building, db_motion, origin, now, now, has_building, has_motion))
     _bump_world_props_generation()
     return entry
 

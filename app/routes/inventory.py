@@ -8,6 +8,7 @@ from app.core.auth_dependency import get_current_user, get_current_user_optional
 from app.core import users
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
+from app.core.play_origin import UNITS_KEY, take_units
 from app.models.inventory import (
     list_items, get_item, add_item, update_item, delete_item,
     get_room_items, add_item_to_room, remove_item_from_room,
@@ -843,7 +844,7 @@ def list_room_items_route(
         if not admin and not placement_visible_to(avatar, location_id, room_id, ri):
             continue
         item = get_item(ri.get("item_id", ""))
-        entry = {**ri}
+        entry = {k: v for k, v in ri.items() if k != UNITS_KEY}
         if admin:
             entry["discovery_difficulty"] = ri.get("discovery_difficulty", 0)
             entry["found_by"] = discovered_by(location_id, room_id, ri.get("item_id", ""))
@@ -940,6 +941,8 @@ def _patch_room_item_route_sync(location_id: str, room_id: str, item_id: str,
         if placement is None:
             raise HTTPException(404, "Item not found in room")
         visible_before = not placement.get("hidden", False)
+        if "quantity" in updates:
+            take_units(placement, int(placement.get("quantity", 1) or 1) - updates["quantity"])
         placement.update(updates)
         if not upsert_location(location, sync_world=False):
             raise HTTPException(400, "Failed to update placement")

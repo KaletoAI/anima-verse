@@ -28,6 +28,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from app.core.log import get_logger
 from app.core.db import get_connection, transaction
+from app.core.play_origin import ORIGIN_KEY, add_units, item_origin, take_units
 
 logger = get_logger("inventory")
 
@@ -274,6 +275,7 @@ def _load_items(*, strict: bool = False) -> List[Dict[str, Any]]:
             meta = {}
             try:
                 meta = json.loads(r[6] or "{}")
+                meta.pop(ORIGIN_KEY, None)
             except Exception:
                 if strict:
                     raise
@@ -322,9 +324,19 @@ def _load_items(*, strict: bool = False) -> List[Dict[str, Any]]:
             return []
 
 
-def _save_items(items: List[Dict[str, Any]]) -> bool:
+def get_item_origin(item_id: str) -> str:
+    """``"play"`` for a world item play itself created, else "" (``core.play_origin``)."""
+    row = get_connection().execute("SELECT meta FROM items WHERE id=?", (item_id,)).fetchone()
+    return item_origin(row[0]) if row else ""
+
+
+def _save_items(items: List[Dict[str, Any]], *, origin: str = "") -> bool:
     """Upsert the given item definitions into the DB. True when every row
-    was written (an error is logged per item, never raised)."""
+    was written (an error is logged per item, never raised).
+
+    ``origin`` marks the items as made in play (``core.play_origin``). The
+    readers never hand the mark out, so a stored item keeps its own, and one
+    in the dict (a pack's) counts for nothing."""
     ok = True
     now = utc_now_iso()
     for item in items:
@@ -334,9 +346,13 @@ def _save_items(items: List[Dict[str, Any]]) -> bool:
         meta = {k: v for k, v in item.items()
                 if k not in ("id", "name", "category", "prompt_fragment",
                              "outfit_piece", "pieces", "slots",
-                             "created_at", "updated_at")}
+                             "created_at", "updated_at", ORIGIN_KEY)}
         try:
             with transaction() as conn:
+                stored = conn.execute("SELECT meta FROM items WHERE id=?", (item_id,)).fetchone()
+                mark = (item_origin(stored[0]) if stored else "") or origin
+                if mark:
+                    meta[ORIGIN_KEY] = mark
                 conn.execute("""
                     INSERT INTO items (id, name, category, prompt_fragment,
                         pieces, slots, meta, created_at, updated_at)
@@ -393,6 +409,7 @@ def get_item(item_id: str, *, strict: bool = False) -> Optional[Dict[str, Any]]:
             meta = {}
             try:
                 meta = json.loads(row[6] or "{}")
+                meta.pop(ORIGIN_KEY, None)
             except Exception:
                 if strict:
                     raise
@@ -757,7 +774,8 @@ def add_item(name: str,
     extra_fields: Optional[Dict[str, Any]] = None,
     garment: Optional[Dict[str, Any]] = None,
     world_placeable: bool = False,
-    world_size_m: Any = None) -> Dict[str, Any]:
+    world_size_m: Any = None,
+    origin: str = "") -> Dict[str, Any]:
     """Create an item with an optional explicit ID and localized extra fields.
 
     Empty IDs are derived from the name with a unique numeric suffix.
@@ -765,6 +783,8 @@ def add_item(name: str,
     name/description keys, so it cannot override the identity or core fields.
     ``garment`` (``{kind, slot, body_slot}``) is stored on a ``garment``
     item only, like ``outfit_piece`` on an outfit piece.
+    ``origin="play"`` marks an item that play itself creates (a quest, the
+    outfit skill; ``core.play_origin``); it is not part of the returned item.
     """
     if category not in VALID_ITEM_CATEGORIES:
         category = "tool"
@@ -875,7 +895,7 @@ def add_item(name: str,
 
     # Upsert of THIS item only (review 05#12 follow-up): rewriting every item
     # from the snapshot read above would undo a concurrent edit of another one.
-    _save_items([item])
+    _save_items([item], origin=origin)
     logger.info("Item erstellt: %s '%s' (category=%s, rarity=%s)",
                 item["id"], name, category, rarity)
     if item.get("world_placeable"):
@@ -1572,8 +1592,12 @@ def add_item_to_room(location_id: str,
     hidden: bool = False,
     discovery_difficulty: int = 0,
     note: str = "",
-    anchor: Optional[Dict[str, Any]] = None) -> bool:
+    anchor: Optional[Dict[str, Any]] = None,
+    play_quantity: int = 0) -> bool:
     """Place an item in a room.
+
+    ``play_quantity`` of the pieces are created by play itself (a quest) and
+    are counted on the entry (``core.play_origin``). A dropped item is not.
 
     Reads the world FRESH under ``world_write_lock`` and writes back exactly
     the one location the item lands in. Before 2026-09-21 this handed the
@@ -1617,6 +1641,7 @@ def add_item_to_room(location_id: str,
                             if ri.get("item_id") == item_id:
                                 visible_before = not ri.get("hidden", False)
                                 ri["quantity"] = ri.get("quantity", 1) + quantity
+                                add_units(ri, play_quantity)
                                 ri["hidden"] = hidden
                                 ri["discovery_difficulty"] = max(0, min(999, int(discovery_difficulty)))
                                 if note:
@@ -1636,6 +1661,7 @@ def add_item_to_room(location_id: str,
                             "discovery_difficulty": max(0, min(999, int(discovery_difficulty))),
                             "note": note.strip(),
                         }
+                        add_units(new_entry, play_quantity)
                         room_items.append(new_entry)
                         room["items"] = room_items
                         _place_units(loc, room, new_entry)
@@ -1674,6 +1700,7 @@ def remove_item_from_room(location_id: str,
                         for ri in room_items:
                             if ri.get("item_id") == item_id:
                                 visible_before = not ri.get("hidden", False)
+                                take_units(ri, quantity)
                                 ri["quantity"] = ri.get("quantity", 1) - quantity
                                 if ri["quantity"] <= 0:
                                     room_items.remove(ri)
@@ -2614,6 +2641,7 @@ def pick_up_item(character_name: str,
         was_hidden = bool(in_room.get("hidden"))
         was_difficulty = int(in_room.get("discovery_difficulty", 0) or 0)
         was_note = str(in_room.get("note", "") or "")
+        play_units = take_units(dict(in_room), quantity)
         discoveries = [tuple(row) for row in get_connection().execute(
             "SELECT location_id, room_id, item_id, character_name, game_ts "
             "FROM item_discoveries WHERE location_id=? AND room_id=? AND item_id=?",
@@ -2643,7 +2671,8 @@ def pick_up_item(character_name: str,
             restored = add_item_to_room(location_id, room_id, item_id, quantity=quantity,
                                         hidden=was_hidden, discovery_difficulty=was_difficulty,
                                         note=was_note,
-                                        anchor=taken_spot if item.get("world_placeable") else None)
+                                        anchor=taken_spot if item.get("world_placeable") else None,
+                                        play_quantity=play_units)
             # A refused hand-over did not move the item: retain every viewer's
             # remembered find and its original game stamp.
             if restored and discoveries:

@@ -16,6 +16,7 @@ from typing import Dict, Any, List, Optional, Set, Tuple
 
 from app.core.log import get_logger
 from app.core.db import get_connection, transaction
+from app.core.play_origin import ORIGIN_KEY, UNITS_KEY, carry_marks
 
 logger = get_logger("world")
 
@@ -461,11 +462,20 @@ def _write_location_rows(conn, locations: List[Dict[str, Any]],
     Locations that are not in ``locations`` are never touched here: deleting a
     place is explicit (:func:`delete_location_row`, or the opt-in
     :func:`replace_all_locations`).
+
+    What the stored location says about things made in play stays with it
+    (``core.play_origin.carry_marks``): the layout sanitizers and the clients
+    know nothing of those marks and send the rooms back without them.
     """
     for loc in locations:
         lid = loc.get("id")
         if not lid:
             continue
+        stored = conn.execute(
+            "SELECT meta FROM locations WHERE id=? AND (instr(meta, ?) > 0 OR instr(meta, ?) > 0)",
+            (lid, f'"{ORIGIN_KEY}"', f'"{UNITS_KEY}"')).fetchone()
+        if stored:
+            carry_marks(json.loads(stored[0]), loc)
         # No entry_room default is written here any more: the field is
         # optional (plan-grundflaeche.md § 6), and filling it in on
         # every save made "empty = arrive on the ground" unreachable.
@@ -1077,7 +1087,7 @@ def update_room_description(location_id: str, room_id: str,
 
 
 def append_room_props(location_id: str, room_id: str,
-                      placements: List[Dict[str, Any]]) -> bool:
+                      placements: List[Dict[str, Any]], *, origin: str = "") -> bool:
     """Append prop placements to a room's ``layout.props`` (room_furnish
     accept, plan-room-furnish.md stage 4).
 
@@ -1090,6 +1100,9 @@ def append_room_props(location_id: str, room_id: str,
     The GROUND may still be layout-less when the first furnishing lands on it:
     its layout IS the placements, so an empty one is created here rather than
     demanded up front.
+
+    ``origin="play"`` marks these placements as created by play itself
+    (``core.play_origin``); they need their ``id`` for it.
     """
     if not placements:
         return False
@@ -1114,6 +1127,11 @@ def append_room_props(location_id: str, room_id: str,
                          else _sanitize_room_layout(merged))
                 if not clean:
                     return False
+                if origin:
+                    added = {str(p.get("id")) for p in placements if p.get("id")}
+                    for placed in clean.get("props") or []:
+                        if str(placed.get("id")) in added:
+                            placed[ORIGIN_KEY] = origin
                 room["layout"] = clean
                 upsert_location(loc, sync_world=True)
                 # Accepted props bring markers — the seat inventory is stale.

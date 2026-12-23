@@ -59,6 +59,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.core import quest_catalog, quest_objects
 from app.core.log import get_logger
+from app.core.play_origin import PLAY_ORIGIN
 
 logger = get_logger("quest_effects")
 
@@ -1170,6 +1171,7 @@ def _apply_create_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
             properties=properties,
             effects=effects,
             item_id=iid,
+            origin=PLAY_ORIGIN,
         )
     except ValueError as e:
         raise EffectFailed(str(e)) from e
@@ -1236,6 +1238,7 @@ def _apply_place_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
         hidden=hidden,
         discovery_difficulty=difficulty * DIFFICULTY_SCALE,
         note=note,
+        play_quantity=quantity,
     )
     if not ok:
         raise EffectFailed(f"{name} could not be placed in {location_id}/{room_id}")
@@ -1409,7 +1412,7 @@ def _write_prop_placement(target: Dict[str, Any], pid: str, placement_id: str) -
         }
         try:
             entry = world_props.sanitize_world_prop(raw)
-            world_props.save_world_prop(entry)
+            world_props.save_world_prop(entry, origin=PLAY_ORIGIN)
         except ValueError as e:
             raise EffectFailed(str(e)) from e
         stored = next((r for r in world_props.list_world_props() if r.get("id") == placement_id), None)
@@ -1420,7 +1423,7 @@ def _write_prop_placement(target: Dict[str, Any], pid: str, placement_id: str) -
     entry: Dict[str, Any] = {"id": placement_id, "prop_id": pid, "at": target["at"]}
     if target["yaw"]:
         entry["yaw"] = target["yaw"]
-    ok = world.append_room_props(target["location_id"], target["room_id"], [entry])
+    ok = world.append_room_props(target["location_id"], target["room_id"], [entry], origin=PLAY_ORIGIN)
     if not ok:
         raise EffectFailed(f"The prop could not be placed in {target['location_id']}/{target['room_id']}")
     loc = world.get_location_by_id(target["location_id"])
@@ -1507,6 +1510,7 @@ def _apply_create_prop(params: dict, ctx: EffectContext) -> List[CreatedObject]:
                 prompt=prompt,
                 source="generated",
                 quest_run=quest_run,
+                origin=PLAY_ORIGIN,
             )
             props.trigger_generation(pid, face_num=face_num, texture_size=texture_size)
         except ValueError as e:
@@ -1545,6 +1549,7 @@ def _apply_create_prop(params: dict, ctx: EffectContext) -> List[CreatedObject]:
                 prompt=prompt,
                 source="generated",
                 quest_run=quest_run,
+                origin=PLAY_ORIGIN,
             )
             props.trigger_generation(pid, face_num=face_num, texture_size=texture_size)
         except ValueError as e:
