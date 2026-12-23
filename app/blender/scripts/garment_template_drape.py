@@ -1008,7 +1008,12 @@ def outer_shell_points(tree, pts, arm, rest=False, origins=None, facing=OUTER_EN
         d = to / dist
         if neck is not None and c[2] > neck[2] and -d[1] > OUTER_FRONT_COS:
             continue
-        out[i] = _air_gap(tree, q, c, facing) > OUTER_GAP_M or (
+        # 2026-12-23: a shell has air under it seen from the NEAREST chain too. The spine ray to a set-back shoulder
+        # skims over the hollow behind the collarbone and enters the shoulder's top facing it (230 faces of bare skin
+        # dropped on one body, a hole over the arm root: no armhole, stretch 6.9); from the shoulder bone that skin
+        # has no air under it, hair lying on the shoulder has. A point nearest to the spine has one and the same ray.
+        out[i] = (_air_gap(tree, q, c, facing) > OUTER_GAP_M
+                  and _air_gap(tree, q_j[i], c, facing=-1.0) > OUTER_GAP_M) or (
             origins is not None and any(_air_gap(tree, o[i], c, facing=-1.0) > OUTER_GAP_M for o in origins))
     return out
 

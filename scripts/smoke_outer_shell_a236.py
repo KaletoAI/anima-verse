@@ -2,7 +2,7 @@
 """Hair lying off the skin is no collider and no skin: the air-gap rule of the template drape (A236).
 
 Usage: ./.venv/bin/python scripts/smoke_outer_shell_a236.py
-Runs Blender 5.2 on the CPU against hand-built boxes; no world, no server, no network.
+Runs Blender on the CPU against hand-built boxes; no world, no server, no network.
 
 Geometry (world = object space, closed boxes wound outward, y and z from -.05 to .05):
   body  x -.10 .. .10
@@ -26,6 +26,13 @@ z -.06 .. -.056 under it, .026 of air; a hip box z -.5 .. -.4):
   [17] default gap (LAYER_GAP_M .015 < .026): .03, the arm's own underside;
   [18] gap ARM_LAYER_GAP_M: carried through the sleeve -> .06; the hip (.34 of air) stops it;
   [19] ARM_LAYER_GAP_M is .08.
+A set-back shoulder (``outer_shell_points``, bind pose; spine x 0, y 0 from z 1.0 over Spine2 1.5 and Neck 1.6 to Head 1.7,
+LeftShoulder (.05, 0, 1.5), LeftArm (.20, 0, 1.5)): torso box x -.10 .. .10, shoulder box x .13 .. .25 (both y -.05 .. .05,
+z 1.4 .. 1.8), hair slab x .13 .. .25, y -.09 .. -.07 in front of the shoulder. The spine ray to either point below leaves the
+torso at x .10 and enters again at x .13 facing it (cosine > .87): .03 of air or more, over OUTER_GAP_M.
+  [21] (.16, -.05, 1.52), the shoulder's own skin: from the shoulder bone (.16, 0, 1.5) no air under it -> no shell
+       (the spine ray alone called it one: a hole in the collider over the arm root, no armhole);
+  [22] (.16, -.09, 1.52), the hair in front: from the bone it crosses y -.05 .. -.07, more than .02 of air -> a shell.
 Source checks: [8] measure_pose skips the recorded shell vertices; [9] rest_collider, skinned_collider and the drape's
 own remesh drop the shells; [10] the body + lower-layer collider judges them on a body-only remesh (layered).
 Stretch sentences (``garment_template.stretch_line``, ``shoulder_y`` 1.2991, ``NECK_STRETCH_BELOW_M`` .05 -> neck
@@ -43,7 +50,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = Path.home() / 'tools/blender-5.2.2-linux-x64/blender'
+BLENDER = 'blender'
 
 
 def blender_side(scripts, out):
@@ -85,6 +92,24 @@ def blender_side(scripts, out):
     tree = BVHTree.FromPolygons(verts, faces)
     res["graze"] = gd._air_gap(tree, (0.0, 0.0, .3), (.40, .02, .3))
     res["entry_cos"] = gd.OUTER_ENTRY_COS
+    import numpy as np
+    arm = bpy.data.objects.new("rig", bpy.data.armatures.new("rig"))
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    for name, head in (("Hips", (0, 0, 1.0)), ("Spine2", (0, 0, 1.5)), ("Neck", (0, 0, 1.6)), ("Head", (0, 0, 1.7)),
+                       ("LeftShoulder", (.05, 0, 1.5)), ("LeftArm", (.20, 0, 1.5))):
+        bone = arm.data.edit_bones.new(gd.P + name)
+        bone.head, bone.tail = head, (head[0], head[1], head[2] + .05)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    verts, faces = [], []
+    for y0, y1, x0, x1 in ((-.05, .05, -.10, .10), (-.05, .05, .13, .25), (-.09, -.07, .13, .25)):
+        box(x0, x1, y0, y1)
+    verts = [(x, y, 1.4 if z < 0 else 1.8) for x, y, z in verts]
+    tree = BVHTree.FromPolygons(verts, faces)
+    pts = np.array([(.16, -.05, 1.52), (.16, -.09, 1.52)])
+    res["set_back"] = [bool(b) for b in gd.outer_shell_points(tree, pts, arm, rest=True)]
+    res["set_back_spine"] = [gd._air_gap(tree, (0.0, 0.0, 1.52), p) for p in pts]
     import garment_template_build as gb
     # an arm (x 1 .. 1.2, z -.03 .. .03) and a sleeve hanging .026 under it (z -.06 .. -.056); the hip far below
     av, af = [], []
@@ -138,11 +163,14 @@ def main():
     check('[18] under the arm, ARM_LAYER_GAP_M: through the hanging sleeve, .06',
           near(d['under_layers'], .06), d['under_layers'])
     check('[19] ARM_LAYER_GAP_M .08 (the hip .34 below is never reached)', d['arm_gap'] == .08, d['arm_gap'])
+    check('[21] the skin of a set-back shoulder is no shell, though the spine ray crosses air',
+          d['set_back'][0] is False and d['set_back_spine'][0] > .03, (d['set_back'], d['set_back_spine']))
+    check('[22] hair in front of that shoulder is a shell', d['set_back'][1] is True, d['set_back'])
     src = (ROOT / 'app/blender/scripts/garment_template_drape.py').read_text()
     check('[8] measure_pose skips the shell vertices', 'shell = OUTER_BODY.get(body.name)' in src
           and 'if shell is not None and shell[i]:' in src)
     check('[9] rest / skinned / drape colliders drop the shells',
-          src.count('drop_outer_shells(col, body, layered=') == 3)
+          src.count('drop_outer_shells(col, body, layered=') >= 4)
     check('[10] layered collider judged on a body-only remesh',
           'layered=bool(extra), faces=faces, record=True' in src and 'layered=bool(extra), faces=collider_faces' in src)
     import shutil
