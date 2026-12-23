@@ -6,7 +6,9 @@ passwords. A second world will be able to follow this export later.
 
 Code: `app/core/world_partition.py` (which side everything is on), `app/core/build_state.py` (what goes in),
 `app/core/build_names.py` (characters named in build records), `app/core/build_export.py` (writing, reading and the
-automatic), `app/core/variant_age.py` (the age rule), `app/core/play_origin.py` (what play created).
+automatic), `app/core/variant_age.py` (the age rule), `app/core/play_origin.py` (what play created),
+`app/core/engine_stamp.py` (which code wrote the records). A new boot migration that lives in one of the big shared modules
+has to be registered there in `ENGINE_PARTS`; `scripts/smoke_build_export.py` finds one that is missing.
 
 ## The four sides
 
@@ -30,13 +32,14 @@ entry of the storage folder to a side:
 - a file or folder directly below the storage folder: `STORAGE_ENTRIES`.
 
 Code that creates an item, a library prop or a placement **during play** marks it with `origin="play"`
-(`app/core/play_origin.py`), because it lands in the same tables as the build.
+(`app/core/play_origin.py`), because it lands in the same tables as the build. Pieces of an item that play lays into a room
+are counted instead, in `play_quantity` on the room's entry: an admin's pieces may lie in the same entry.
 
 ## The folder
 
 ```
 <world>/build_export/
-  world.json                    {id, enabled}: the id of this world, written once
+  world.json                    {id, enabled}: the id of this world; enabled=false stops the automatic exports
   exports/<number>/manifest.json  the records and the file list of one export
   blobs/<sha256>                every file once, always a copy and never a link
   current.json                  {number, signature}: the valid export, replaced last
@@ -44,7 +47,8 @@ Code that creates an item, a library prop or a placement **during play** marks i
 ```
 
 The last three exports stay, with the blobs they need. A reader calls `build_export.read_current(world_dir)` and finds the
-bytes of a file under its `sha256`. An export that is interrupted leaves the previous one valid.
+bytes of a file under its `sha256`. The call returns `None` when the world has no export, and raises `ValueError` for a
+format it does not know. An export that is interrupted leaves the previous one valid.
 
 Keys of `manifest.json`:
 
@@ -52,17 +56,28 @@ Keys of `manifest.json`:
 |---|---|
 | `format`, `world_id`, `number`, `created_at` | format version, id of the world, running number, system time |
 | `engine` | schema version and a fingerprint of schema, side table and boot migrations |
-| `signature` | hash of the content; the same signature means nothing was changed |
-| `tables` | the rows of every build table, as stored |
+| `signature` | hash of the compared content and of `engine`; see "What counts as a change" |
+| `tables` | the rows of every build table, without what "What is left out" names |
 | `config`, `world_setup` | the world part of `config.json` without secrets, and `world_setup.json` |
 | `walk_bounds`, `settings` | the `world_kv` keys on the build side |
 | `files` | path below the world folder → `{size, sha256}` |
 | `characters` | `{name, refusal}` of every character except temporary NPCs |
 | `held_items`, `held_rules`, `held_quests` | id → the accepted characters this record belongs to or names |
-| `dropped_conditions` | `{location_id, conditions}`: how many entry conditions a place lost |
+| `dropped_conditions` | `{location_id, conditions}`: how many entry conditions a place or terrain area lost; `location_id` is the id of either |
 
-All records come from one read transaction. If a file changes while the export is read or copied, it starts over, three
-times at most. Writers are never blocked.
+All records come from one read transaction. If a file changes while the export is read or copied, it starts over. After
+three attempts in all it fails, and the previous export stays valid. Writers are never blocked.
+
+### What counts as a change
+
+The automatic compares signatures. Two things follow from what the signature covers:
+
+- **Some changes are not noticed.** The number and the position of the pieces of an item lying in a room (`quantity`,
+  `anchors`) are in the export but not in the signature, because play moves them too. The same holds for the fields in
+  `IGNORED_FIELDS`: time stamps, and the "prompt was edited" flag of a place or room. An item that is added to a room or
+  removed from it does count.
+- **An export can come without a change of the build.** The signature includes `engine`, so a server update that touches
+  the schema, the side table or a boot migration leads to a new export.
 
 ## What is left out, and why
 
@@ -72,8 +87,9 @@ times at most. Writers are never blocked.
 - **Items that hang on refused characters or temporary NPCs alone**, with their files. An item that also lies in a room
   is exported like any other.
 - **Rules, quests and prompt filters that name a refused character or a temporary NPC** in a structured field. Other
-  records only lose the reference: the NPC of a slot, the owner of an item, a stat rate, an entry condition of a place.
-  A place that lost a condition may be open in the export although it is locked here; `dropped_conditions` counts them.
+  records only lose the reference: the NPC of a slot; the owner, the tracked character and the revealed secret of an item;
+  a stat rate; an entry condition of a place or terrain area. A place that lost a condition may be open in the export
+  although it is locked here; `dropped_conditions` counts them.
 - **Files without an exported record**, temporary files, and the untouched originals in `raw/`.
 
 ## The age rule
@@ -89,7 +105,10 @@ all. Accepted characters are listed by name only too; the export holds no profil
 - **By itself, once a first export exists.** Once a minute the server compares the build with the current export. When it
   differs and looks the same one minute later, a new export is written. After an accepted World Dev run the next check
   writes at once. This also works in a frozen world.
-- **Never** while a World Dev run is open, and never when nothing changed.
+- **Not** while a World Dev run is open.
+
+"Write build export" also writes a changed number or position of items in a room; the automatic does not notice such a
+change (see "What counts as a change"). Neither writes anything when the current export already says the same.
 
 A world whose admin never wrote an export has no `build_export/` folder, and nothing is compared.
 
@@ -106,19 +125,22 @@ On 2026-12-23, on a copy of a world of about 16 places (69 rooms) and 160 placed
 |---|---|---|---|
 | First export: 1,240 files, 763 MB, 1,231 different ones | 3.0 | 2.2 | 1,231 |
 | Export with nothing changed | 0.06 | 0.06 | 0 |
-| Check of the automatic, nothing changed, first one after a start | 0.12 | 0.13 | 0 |
-| Check of the automatic, nothing changed, every later one | 0.05–0.08 | 0.05–0.08 | 0 |
+| Automatic check, nothing changed, first one after a start | 0.12 | 0.13 | 0 |
+| Automatic check, nothing changed, every later one | 0.05–0.08 | 0.05–0.08 | 0 |
 | Automatic export after one edited place text | 0.12 | 0.12 | 0 |
 
-The export needs about as much disk space again as the exported files. It added about 20 MB of memory at its peak. In a
-process that had loaded the whole server code, a check held up another thread for less than 3 ms at a time. From a
-cold disk the first export takes as long as reading and writing all the files.
+The first export needs about as much disk space again as the exported files. Three exports are kept, so a file that was
+replaced or deleted takes up space until no kept export needs it. The first export added about 20 MB of memory at its peak. In a
+process that had loaded the whole server code, a check held up another thread for less than 3 ms at a time. How long a
+first export takes when the files are not in the disk cache was not measured.
 
 That world had no items, rules, quests or permanent characters. Those rules are covered by
 `scripts/smoke_build_export.py` on a made-up world, not by this measurement.
 
 ## Known limits
 
+- When an admin changes only how many pieces of an item lie in a room, or where they lie, no automatic export follows.
+  The change is in the next export that is written.
 - Gallery images and prose texts (descriptions, prompts, also the prompt stored inside a PNG file) can still show or name
   a refused character. Only structured fields are checked.
 - The name of a deleted character stays where a record names it: nothing is left to recognise it by.
