@@ -97,7 +97,8 @@ The browser's open world round the places, every number on the E3 vectors (`terr
   "Terrain streaming");
 - **the game hour**: the sun moves over the day, sky, light colours and intensities follow the clock, the shadow box
   sits on the camera target, MSAA 4× by default (see "Game-hour light, sky and shadows");
-- **distance fog** 220–520 m in the sky's colour and the **mountain backdrop** rings (Task 22);
+- **distance fog** 220–520 m in the sky's colour and the **mountain backdrop** rings (Task 22), also a backdrop per
+  direction (see "Several backdrop sections");
 - **the world atmosphere** (Paket 2, contract § A17b/§ A17c): visible hour, daylight cap, sky, ambient, fog, bloom and
   tone map per world, and the **skyline** backdrop drawn in the sky (see "World atmosphere and skyline");
 - **water**: shore gradient and foam, flowing rivers, waterfalls, the underwater ghost, prop water sheets (see "Water");
@@ -810,7 +811,7 @@ cancels; each baseline shows its own drift against the first. The full matrix is
 | `no-hemi-extra-lights` | ambient only: the two hemisphere pair lights hidden AND the hemisphere shader term (`av_hemi`: terrain, scatter, undergrowth) zeroed |
 | `no-fog-pass` | the distance fog off (`DistanceFog.Off`): no compute pass, no screen pass, no copies |
 | `no-veil` | `fv_alpha` 0 on every ground material (`VeilUniforms.Off`) — its uniform branch reads no texture |
-| `no-backdrop` | the mountain backdrop rings hidden |
+| `no-backdrop` | the whole backdrop hidden: the mountain rings and the skylines |
 | `no-water-extras` | the terrain water's ripple (`tw_ripple_on` 0), every underwater ghost (`SubmergedGhost.Off`), the waterfalls and the prop water sheets |
 | `no-mirrors` | no mirror reflection pass is granted (`MirrorPanes.Suspended`; the panes keep their picture) |
 | `no-prop-lights` | the prop light pool hidden: every lamp slot, halo and light pool |
@@ -1159,7 +1160,8 @@ the fog pass and the Environment keep their code and values byte for byte.
   (`AtmosphereSpec.VisualHourAt`: follow / fixed / range), caps the daylight at `daylight_max`, takes the world's day
   and night horizon and lerps the hemisphere (colours and intensity) from the block's night to its day by the capped
   daylight. The night factor (lamps, music, backdrop tint) follows the same capped daylight.
-- **Sky:** `StageSky.AtmosphereCode` replaces `StageSky.Code` while a block or a skyline is in force: own zenith colours,
+- **Sky:** `StageSky.AtmosphereCode` replaces `StageSky.Code` while a block or a skyline is in force (with two or more
+  skylines `StageSky.SectionsCode`, see "Several backdrop sections"): own zenith colours,
   stars/moon switches, the horizon glow (rising from 0 at the horizon), and the skyline — two cylinders (380/440 m)
   around the camera target, towers per cell hashed from the seed, lit windows and palette sign panels at night,
   their own haze; the fog pass never reaches the background, so a short fog does not hide them.
@@ -1172,6 +1174,24 @@ the fog pass and the Environment keep their code and values byte for byte.
 - Checks: `tests/AtmosphereTests.cs` (visible hour, cap, fixed hour = same frame at 12 and 23 h, a default-valued
   block = today's frame, fog band, arcs, payload parsing) and `--check fog` F5 (the variants compile on the dummy
   renderer, swap in and back out).
+
+### Several backdrop sections
+
+A world whose horizon differs by direction sends `backdrops`, a list, instead of the one `backdrop` (contract § A17). The
+arcs arrive finished: where two sections touch, both run 6° over the border.
+
+- **Payload:** `BackdropSpec.ListOf` reads either key (at most 8). `WorldBackdrop.Sync` compares the key of the whole
+  (`BackdropSpec.KeyOf`): the same payload builds nothing, any change rebuilds the rings with that poll.
+- **Mountains:** two rings per mountain section with its own seed, height and arcs; all share the two ring materials, so one
+  tint. They are meshes and stand in front of every skyline.
+- **Skylines:** `StageAmbience.SetSkylines`. **One skyline is drawn by `StageSky.AtmosphereCode`, unchanged byte for byte**;
+  two or more by `StageSky.SectionsCode`, the same text with every value as an array over the sections, compiled when a world
+  first sends them. `sl_find` (`Skyline.SectionAt`) picks the section per ring and for the traffic: the larger arc factor
+  wins. For a tower the middle of its cell decides, so no tower is cut in two at the seam. At the seam of two skylines the far
+  traffic changes its lanes too: a car's light ends there, at half brightness.
+- **Cost:** one pass over at most 8 arcs (as many as before, with two factors instead of one), then one tower, never a loop
+  over the skylines. Rays above the tallest tower or outside every traffic lane skip even that.
+- Checks: `--check backdrop` (B4–B6; B6 needs a display), `tests/FogBackdropTests.cs`.
 
 ### Atmosphere zones
 

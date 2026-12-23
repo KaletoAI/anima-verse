@@ -153,6 +153,85 @@ public class FogBackdropTests
         Assert.NotEqual(a, K("{\"height_m\": 120, \"seed\": 1, \"arcs\": [[0, 180]]}"));
     }
 
+    // ---- several sections (§ A17 "backdrops") -------------------------------------------------------------------------
+
+    private const string Ridge = "{\"height_m\": 200.0, \"seed\": 7, \"arcs\": [[106.5, 247.5]]}";
+    private const string City = "{\"height_m\": 150.0, \"seed\": 1, \"arcs\": [[292.5, 427.5]], \"style\": \"skyline\"}";
+
+    /// <summary>The list, else the one block, else nothing; the server never sends both.</summary>
+    [Fact]
+    public void ListReadsOneSeveralOrNone()
+    {
+        Assert.Empty(BackdropSpec.ListOf(Map("{}")));
+        Assert.Empty(BackdropSpec.ListOf(Map("{\"backdrops\": null, \"backdrop\": 5}")));
+        Assert.Empty(BackdropSpec.ListOf(Map("{\"backdrops\": []}")));
+        var one = BackdropSpec.ListOf(Map("{\"backdrop\": " + Ridge + "}"));
+        Assert.Equal("[200.0,7,[[106.5, 247.5]]]", Assert.Single(one).Key);
+        var two = BackdropSpec.ListOf(Map("{\"backdrops\": [" + City + ", 3, " + Ridge + "]}"));
+        Assert.Equal(new[] { true, false }, two.Select(s => s.IsSkyline));
+        Assert.Equal((292.5, 427.5), Assert.Single(two[0].Arcs));
+        Assert.Equal(one[0].Key, two[1].Key);
+        Assert.Equal(8, BackdropSpec.ListOf(Map("{\"backdrops\": [" + string.Join(",", Enumerable.Repeat(Ridge, 9)) + "]}")).Count);
+    }
+
+    /// <summary>One section keeps its own key; a change in any section, their number or their order is another key.</summary>
+    [Fact]
+    public void KeyOfTheWhole()
+    {
+        string K(params string[] b) => BackdropSpec.KeyOf(BackdropSpec.ListOf(Map("{\"backdrops\": [" + string.Join(",", b) + "]}")));
+        Assert.Equal("", K());
+        Assert.Equal(BackdropSpec.Of(Map("{\"backdrop\": " + Ridge + "}"))!.Key, K(Ridge));
+        Assert.Equal(K(City, Ridge), K(City, Ridge));
+        Assert.Equal(4, new[] { K(City), K(City, Ridge), K(Ridge, City), K(City, Ridge.Replace("7", "8")) }.Distinct().Count());
+    }
+
+    /// <summary>
+    /// East [67.5, 118.5] beside north-east to north-west [106.5, 247.5] (the seam at 112.5° ± 6°), taper 12°:
+    /// 110° → east 8.5/12, north 3.5/12: east; 115° → east 3.5/12, north 8.5/12: north; 80° only east, 1 (12.5° in);
+    /// 180° only north, 1; 300° none. A cell with its middle at 113° (north 6.5/12, east 5.5/12) is north's as a whole:
+    /// at 112° it has north's factor there, 5.5/12. At the open end 67.5° a cell with its middle outside still draws its
+    /// strip inside: 68° → 0.5/12.
+    /// </summary>
+    [Fact]
+    public void TheLargerArcFactorWins()
+    {
+        var arcs = new[] { (67.5, 118.5, 0), (106.5, 247.5, 1) };
+        void At(double mid, double a, int section, double factor)
+        {
+            var (s, f) = Skyline.SectionAt(mid, a, arcs);
+            Assert.Equal(section, s);
+            Assert.Equal(factor, f, 12);
+        }
+        At(110, 110, 0, 8.5 / 12);
+        At(115, 115, 1, 8.5 / 12);
+        At(80, 80, 0, 1);
+        At(180, 180, 1, 1);
+        At(300, 300, -1, 0);
+        At(113, 112, 1, 5.5 / 12);
+        At(66, 68, 0, 0.5 / 12);
+        // Half the height is the least anywhere over the seam: no hole.
+        for (double a = 80; a <= 235; a += 0.25) Assert.True(Skyline.SectionAt(a, a, arcs).Factor >= 0.5 - 1e-12, $"{a}");
+    }
+
+    /// <summary>With one section the choice is <see cref="Skyline.ArcFactor"/>, also over 0° and round the ring.</summary>
+    [Fact]
+    public void OneSectionIsTheArcFactor()
+    {
+        foreach (var arc in new[] { (337.5, 382.5), (157.5, 202.5), (0.0, 360.0) })
+            for (double a = 0; a < 360; a += 0.5)
+                Assert.Equal(Skyline.ArcFactor(a, new[] { arc }), Skyline.SectionAt(a, a, new[] { (arc.Item1, arc.Item2, 0) }).Factor, 12);
+    }
+
+    /// <summary>The arcs of all skylines in one list with their section; an unusable one is left out.</summary>
+    [Fact]
+    public void ArcsKnowTheirSection()
+    {
+        var list = BackdropSpec.ListOf(Map("""
+            {"backdrops": [{"arcs": [[337.5, 382.5], ["x", 5], [67.5, 112.5]], "style": "skyline"}, {"arcs": [[157.5, 202.5]], "style": "skyline"}]}
+            """));
+        Assert.Equal(new[] { (337.5, 382.5, 0), (67.5, 112.5, 0), (157.5, 202.5, 1) }, Skyline.ArcsOf(list));
+    }
+
     // ---- backdrop mesh -----------------------------------------------------------------------------------------------
 
     private static Func<double> Half => () => 0.5;

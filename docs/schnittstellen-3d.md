@@ -7474,7 +7474,7 @@ neben N/NO/NW: Grenze 112,5 → `[67.5, 118.5]` und `[106.5, 247.5]`). Enden zu
 einer leeren Richtung und ein einzelner Abschnitt bleiben unverändert. Der
 Client rechnet nichts nach. Wo sich die Bögen überlappen, stehen die Berge (Mesh)
 vor der Skyline (Himmels-Shader); bei zwei Skylines gilt die mit dem größeren
-Bogen-Faktor.
+Bogen-Faktor, je Turm an der Mitte seiner Zelle, damit die Naht keinen Turm zerschneidet.
 
 **Autoriert** per World Dev `set_backdrop` (Handbuch `read_manual{atmosphere}`);
 die Werte wirken mit dem nächsten Poll.

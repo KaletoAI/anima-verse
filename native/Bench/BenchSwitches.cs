@@ -283,7 +283,8 @@ public static class BenchSwitches
         if (c.Backdrop?.Invoke() is not { } b || !GodotObject.IsInstanceValid(b)) return new("no-backdrop", false, "no backdrop", Nothing);
         bool was = b.Visible;
         b.Visible = false;
-        return new("no-backdrop", b.Rings.Count > 0, $"{b.Rings.Count} rings hidden", () => b.Visible = was);
+        string cities = b.Skylines.Count > 0 ? $", {b.Skylines.Count} skylines" : "";
+        return new("no-backdrop", b.Rings.Count + b.Skylines.Count > 0, $"{b.Rings.Count} rings{cities} hidden", () => b.Visible = was);
     }
 
     private static BenchSwitch NoWaterExtras(BenchSwitchContext c)

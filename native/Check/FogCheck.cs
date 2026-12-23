@@ -124,10 +124,10 @@ public static class FogCheck
                   "bloom": {"enabled": true, "intensity": 0.9, "threshold": 0.9, "softness": 0.6},
                   "tonemap": {"mapper": "agx", "exposure": 1.15}}}
                 """).RootElement)!;
-            var city = BackdropSpec.Of(System.Text.Json.JsonDocument.Parse("""
+            var city = BackdropSpec.ListOf(System.Text.Json.JsonDocument.Parse("""
                 {"backdrop": {"height_m": 160.0, "seed": 7, "arcs": [[0.0, 360.0]], "style": "skyline", "tower_min_m": 40.0,
                               "density": 0.7, "palette": ["#ff2bd6", "#00e5ff"]}}
-                """).RootElement)!;
+                """).RootElement);
             var atmo = StageAmbience.Build(root);
             var atmoCam = new Camera3D { Name = "AtmoCamera" };
             root.AddChild(atmoCam);
@@ -135,7 +135,7 @@ public static class FogCheck
             atmo.Fog = atmoFog;
             atmo.SetHour(12);
             atmo.Atmosphere = neon;
-            atmo.SetSkyline(city, true);
+            atmo.SetSkylines(city, true);
             atmoFog.SetBand(atmo.FogBandFor(30));
             Expect("F5 the variant sky compiled and draws", ShaderSafety.Lines.Any(l => l.StartsWith("shader sky-atmosphere: compiled"))
                    && atmo.ActiveSkyMaterial != atmo.SkyMaterial && atmo.Env.Sky?.SkyMaterial == atmo.ActiveSkyMaterial,
@@ -160,7 +160,7 @@ public static class FogCheck
             Expect("F5 no-bloom", !atmo.Env.GlowEnabled && atmo.Env.TonemapMode == Godot.Environment.ToneMapper.Agx, "");
             atmo.BloomOff = false;
             atmo.Atmosphere = null;
-            atmo.SetSkyline(null, false);
+            atmo.SetSkylines(Array.Empty<BackdropSpec>(), false);
             atmoFog.SetBand(atmo.FogBandFor(30));
             Expect("F5 the block removed: every original back", atmo.ActiveSkyMaterial == atmo.SkyMaterial
                    && atmo.Env.Sky?.SkyMaterial == atmo.SkyMaterial && atmoFog.MaterialOverride == atmoFog.PassMaterial

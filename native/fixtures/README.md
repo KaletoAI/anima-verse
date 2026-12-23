@@ -1285,7 +1285,7 @@ mix — Godot's own fog — would show (122.4, 151.0, 174.3) at noon.) The pass'
 clock sky: boot 9fc7e8 → (159, 199, 232)/255, 07:00 → (0.771432, 0.707033, 0.732679), 22:00 → (26, 35, 64)/255; the
 room ambience does not change it.
 
-## Backdrop (Task 22, `Check/BackdropCheck.cs`, no fixture world)
+## Backdrop (Task 22, `Check/BackdropCheck.cs`, `--check backdrop`, no fixture world)
 
 Sources: backdrop.ts (`ridgeGeometry`, `applyTint`, `sync` key), backdropProfile.ts (vector-checked in
 `BackdropVectorTests`), main.ts (`takeBackdrop` on every poll, the frame hook `position.set(target.x, 0, target.z)`).
@@ -1307,6 +1307,13 @@ b+3); the front normal −(v1 − v0)×(v2 − v0) of the first triangle at 0° 
 front by day lerp(5f6d84, 9fc7e8, 0.30) = linear (0.184116, 0.278386, 0.403604) → (0.466243, 0.564235, 0.667881); back by
 day (0.48) → (0.547455, 0.662256, 0.773704); at night (sky 1a2340) front 0.85 → (0.175381, 0.212774, 0.309809), back
 1.03 → capped 0.92 → (0.168005, 0.203566, 0.301058).
+
+**Several sections** (B4–B6; the choice between skylines: `tests/Derivations/backdrop_math.md`). East [67.5, 118.5]: nodes
+19 … 31 (13) + two ends = 15 points → 56 vertices per ring; north [106.5, 247.5]: nodes 29 … 65 (37) + 2 = 39 points → 152.
+B5 pins the SHA-256 of `StageSky.AtmosphereCode` at commit a2c018552: one skyline is drawn by the text of before. B6 runs
+only with a display (`xvfb-run`; `ANIMA_BACKDROP_SHOTS=DIR` keeps the pictures): each of two skylines is pixel-equal to itself
+alone, and a seam has no hole. A point 18 m up at 380 m, seen level from 6 m, is 12 / 380 · 270 / tan 27.5° = 16.4 px above the
+middle row; front towers fill at least 0.55 of their 14 m, so no gap there is wider than 6.3 m = 8.6 px.
 
 ## CDLOD terrain (Task 23, `Check/TerrainCheck.cs`, `--check terrain`)
 

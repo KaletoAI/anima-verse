@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using AnimaNative.Scene;
 using AnimaNative.Sky;
 using Godot;
@@ -42,9 +44,9 @@ public sealed class StageAmbience
     private AtmosphereSpec? _atmosphere;
     private AtmosphereMix? _mix;
     private bool _atmosphereOff, _bloomOff, _interior;
-    private ShaderMaterial? _skyVariant;
-    private bool _skyVariantTried;
-    private BackdropSpec? _skyline;
+    private ShaderMaterial? _skyVariant, _skySections;
+    private bool _skyVariantTried, _skySectionsTried;
+    private IReadOnlyList<BackdropSpec> _skylines = System.Array.Empty<BackdropSpec>();
     private bool _skylineShown;
     private Vector2 _skylineCentre = new(float.NaN, float.NaN);
 
@@ -134,12 +136,17 @@ public sealed class StageAmbience
         => Effective is { } atm ? FogBand.Of(atm, _interior, cameraDist * (EffectiveMix?.FogOffsetShare ?? 1)) : null;
 
     /// <summary>The sky material drawing now: the atmosphere/skyline variant when one is needed and compiled, else <see cref="SkyMaterial"/>.</summary>
-    public ShaderMaterial? ActiveSkyMaterial => NeedsSkyVariant && _skyVariant is not null ? _skyVariant : SkyMaterial;
+    public ShaderMaterial? ActiveSkyMaterial => SeveralSkylines && _skySections is not null ? _skySections
+        : NeedsSkyVariant && _skyVariant is not null ? _skyVariant : SkyMaterial;
 
     /// <summary>The variant sky's material, null until a world needed it (<see cref="PrepareVariants"/>).</summary>
     public ShaderMaterial? SkyVariantMaterial => _skyVariant;
 
-    private bool NeedsSkyVariant => Effective is not null || (_skyline is not null && _skylineShown);
+    /// <summary>The variant for two or more skylines (<see cref="StageSky.SectionsCode"/>), null until a world sent them.</summary>
+    public ShaderMaterial? SkySectionsMaterial => _skySections;
+
+    private bool NeedsSkyVariant => Effective is not null || (_skylines.Count > 0 && _skylineShown);
+    private bool SeveralSkylines => _skylines.Count > 1 && _skylineShown;
 
     private void ApplyAtmosphere()
     {
@@ -167,11 +174,20 @@ public sealed class StageAmbience
         if (ShaderSafety.Ok(shader, "sky-atmosphere")) _skyVariant = new ShaderMaterial { Shader = shader };
     }
 
-    /// <summary>Swaps the sky shader: the variant (compiled the first time a world needs it) or the original.</summary>
+    private void CompileSkySections()
+    {
+        if (_skySectionsTried) return;
+        _skySectionsTried = true;
+        var shader = new Shader { Code = StageSky.SectionsCode };
+        if (ShaderSafety.Ok(shader, "sky-sections")) _skySections = new ShaderMaterial { Shader = shader };
+    }
+
+    /// <summary>Swaps the sky shader: a variant (compiled the first time a world needs it) or the original.</summary>
     private void ChooseSky()
     {
         if (Env.Sky is not { } sky || SkyMaterial is null) return;
-        if (NeedsSkyVariant) CompileSkyVariant();
+        if (SeveralSkylines) CompileSkySections();
+        if (NeedsSkyVariant && !(SeveralSkylines && _skySections is not null)) CompileSkyVariant();
         var want = ActiveSkyMaterial;
         if (!ReferenceEquals(sky.SkyMaterial, want)) sky.SkyMaterial = want;
     }
@@ -214,73 +230,153 @@ public sealed class StageAmbience
     }
 
     /// <summary>
-    /// The skyline of § A17c (<paramref name="spec"/> with style skyline, else null) and whether the backdrop is shown
-    /// (the Graphics tab / <c>no-backdrop</c> hide it): it is drawn by the sky variant, so it needs the procedural sky.
+    /// The skylines of § A17c (sections of another style are left out) and whether the backdrop is shown (the Graphics tab /
+    /// <c>no-backdrop</c> hide it): the sky variant draws them, so they need the procedural sky. One skyline is drawn by
+    /// <see cref="StageSky.AtmosphereCode"/>, two or more by <see cref="StageSky.SectionsCode"/>. Unchanged blocks change nothing.
     /// </summary>
-    public void SetSkyline(BackdropSpec? spec, bool shown)
+    public void SetSkylines(IReadOnlyList<BackdropSpec> sections, bool shown)
     {
-        spec = spec is { IsSkyline: true } ? spec : null;
-        if (spec?.Key == _skyline?.Key && shown == _skylineShown) return;
-        _skyline = spec;
+        if (ReferenceEquals(sections, _skylinesGiven) && shown == _skylineShown) return;
+        _skylinesGiven = sections;
+        var skylines = sections.Where(s => s.IsSkyline).ToArray();
+        if (shown == _skylineShown && BackdropSpec.KeyOf(skylines) == BackdropSpec.KeyOf(_skylines)) return;
+        _skylines = skylines;
         _skylineShown = shown;
         ChooseSky();
-        if (_skyVariant is { } m && spec is not null)
-        {
-            double hmax = Backdrop.ClampHeightM(spec.HeightM);
-            double hmin = System.Math.Clamp(spec.TowerMinM, 10, System.Math.Max(10, hmax - 10));
-            m.SetShaderParameter(StageSky.SkylineSeed, (float)(Seed(spec.Seed) % 9973 + 1));
-            m.SetShaderParameter(StageSky.SkylineMin, (float)hmin);
-            m.SetShaderParameter(StageSky.SkylineMax, (float)hmax);
-            m.SetShaderParameter(StageSky.SkylineDensity, (float)spec.Density);
-            var arcs = new Vector2[Skyline.MaxArcs];
-            int n = 0;
-            foreach (var (s, e) in spec.Arcs)
-                if (n < arcs.Length && double.IsFinite(s) && double.IsFinite(e)) arcs[n++] = new Vector2((float)s, (float)e);
-            m.SetShaderParameter(StageSky.SkylineArcs, arcs);
-            m.SetShaderParameter(StageSky.SkylineArcCount, n);
-            var palette = new Vector3[Skyline.MaxPalette];
-            int k = 0;
-            foreach (var c in spec.Palette ?? System.Array.Empty<LinearRgb>())
-                if (k < palette.Length) palette[k++] = new Vector3((float)c.R, (float)c.G, (float)c.B);
-            m.SetShaderParameter(StageSky.SkylinePalette, palette);
-            m.SetShaderParameter(StageSky.SkylinePaletteCount, k);
-            m.SetShaderParameter(StageSky.TrafficDensity, (float)spec.TrafficDensity);
-            var heights = new float[AirTraffic.MaxLanes];
-            for (int lane = 0; lane < spec.TrafficLanes; lane++) heights[lane] = (float)AirTraffic.HeightM(lane, spec.TrafficLanes, hmax);
-            m.SetShaderParameter(StageSky.TrafficHeight, heights);
-            m.SetShaderParameter(StageSky.TrafficLanes, 0);
-            _trafficOn = false;
-        }
-        _skyVariant?.SetShaderParameter(StageSky.SkylineOn, spec is not null && shown);
+        if (skylines.Length == 1 && _skyVariant is { } one) WriteSkyline(one, skylines[0]);
+        if (skylines.Length > 1 && _skySections is { } several) WriteSkylines(several, skylines);
+        _trafficOn = false;
+        // The material drawing now may never have heard where the camera target is.
+        _skylineCentre = new Vector2(float.NaN, float.NaN);
+        _skyVariant?.SetShaderParameter(StageSky.SkylineOn, skylines.Length == 1 && shown);
         _dirty = true;
         Flush();
+    }
+
+    private IReadOnlyList<BackdropSpec>? _skylinesGiven;
+
+    /// <summary>The material that draws the skyline or the skylines now; null = none is drawn.</summary>
+    private ShaderMaterial? SkylineMaterial => !_skylineShown || _skylines.Count == 0 ? null : _skylines.Count == 1 ? _skyVariant : _skySections;
+
+    private static (double Min, double Max) TowersOf(BackdropSpec spec)
+    {
+        double max = Backdrop.ClampHeightM(spec.HeightM);
+        return (System.Math.Clamp(spec.TowerMinM, 10, System.Math.Max(10, max - 10)), max);
+    }
+
+    /// <summary>A section's palette into <paramref name="into"/> from <paramref name="at"/> on; the number of its colours.</summary>
+    private static int PutPalette(BackdropSpec spec, Vector3[] into, int at)
+    {
+        int k = 0;
+        foreach (var c in spec.Palette ?? System.Array.Empty<LinearRgb>())
+            if (k < Skyline.MaxPalette) into[at + k++] = new Vector3((float)c.R, (float)c.G, (float)c.B);
+        return k;
+    }
+
+    private static void PutLanes(BackdropSpec spec, float[] into, int at)
+    {
+        for (int lane = 0; lane < spec.TrafficLanes; lane++)
+            into[at + lane] = (float)AirTraffic.HeightM(lane, spec.TrafficLanes, Backdrop.ClampHeightM(spec.HeightM));
+    }
+
+    private static float SeedOf(BackdropSpec spec) => (float)(Seed(spec.Seed) % 9973 + 1);
+
+    private static void WriteSkyline(ShaderMaterial m, BackdropSpec spec)
+    {
+        var (hmin, hmax) = TowersOf(spec);
+        m.SetShaderParameter(StageSky.SkylineSeed, SeedOf(spec));
+        m.SetShaderParameter(StageSky.SkylineMin, (float)hmin);
+        m.SetShaderParameter(StageSky.SkylineMax, (float)hmax);
+        m.SetShaderParameter(StageSky.SkylineDensity, (float)spec.Density);
+        var arcs = new Vector2[Skyline.MaxArcs];
+        int n = 0;
+        foreach (var (s, e) in spec.Arcs)
+            if (n < arcs.Length && double.IsFinite(s) && double.IsFinite(e)) arcs[n++] = new Vector2((float)s, (float)e);
+        m.SetShaderParameter(StageSky.SkylineArcs, arcs);
+        m.SetShaderParameter(StageSky.SkylineArcCount, n);
+        var palette = new Vector3[Skyline.MaxPalette];
+        int colours = PutPalette(spec, palette, 0);
+        m.SetShaderParameter(StageSky.SkylinePalette, palette);
+        m.SetShaderParameter(StageSky.SkylinePaletteCount, colours);
+        m.SetShaderParameter(StageSky.TrafficDensity, (float)spec.TrafficDensity);
+        var heights = new float[AirTraffic.MaxLanes];
+        PutLanes(spec, heights, 0);
+        m.SetShaderParameter(StageSky.TrafficHeight, heights);
+        m.SetShaderParameter(StageSky.TrafficLanes, 0);
+    }
+
+    /// <summary>The values of every section as the arrays of <see cref="StageSky.SectionsCode"/>.</summary>
+    private static void WriteSkylines(ShaderMaterial m, IReadOnlyList<BackdropSpec> specs)
+    {
+        const int sections = Skyline.MaxSections;
+        float[] seed = new float[sections], min = new float[sections], max = new float[sections], density = new float[sections],
+                airDensity = new float[sections], heights = new float[sections * AirTraffic.MaxLanes];
+        int[] colours = new int[sections], lanes = new int[sections];
+        var palette = new Vector3[sections * Skyline.MaxPalette];
+        for (int i = 0; i < specs.Count && i < sections; i++)
+        {
+            var spec = specs[i];
+            var (hmin, hmax) = TowersOf(spec);
+            (seed[i], min[i], max[i], density[i]) = (SeedOf(spec), (float)hmin, (float)hmax, (float)spec.Density);
+            colours[i] = PutPalette(spec, palette, i * Skyline.MaxPalette);
+            (lanes[i], airDensity[i]) = (spec.TrafficLanes, (float)spec.TrafficDensity);
+            PutLanes(spec, heights, i * AirTraffic.MaxLanes);
+        }
+        var arcs = new Vector3[Skyline.MaxArcs];
+        var all = Skyline.ArcsOf(specs);
+        for (int i = 0; i < all.Count; i++) arcs[i] = new Vector3((float)all[i].Start, (float)all[i].End, all[i].Section);
+        // The shader leaves a lane alone beyond 5 m.
+        var flown = heights.Where(h => h > 0).DefaultIfEmpty(0f).ToArray();
+        m.SetShaderParameter(StageSky.SkylineOn, true);
+        m.SetShaderParameter(StageSky.SkylineSeed, seed);
+        m.SetShaderParameter(StageSky.SkylineMin, min);
+        m.SetShaderParameter(StageSky.SkylineMax, max);
+        m.SetShaderParameter(StageSky.SkylineDensity, density);
+        m.SetShaderParameter(StageSky.SkylineTop, max.Max());
+        m.SetShaderParameter(StageSky.SkylineArcs, arcs);
+        m.SetShaderParameter(StageSky.SkylineArcCount, all.Count);
+        m.SetShaderParameter(StageSky.SkylinePalette, palette);
+        m.SetShaderParameter(StageSky.SkylinePaletteCount, colours);
+        m.SetShaderParameter(StageSky.TrafficOn, false);
+        m.SetShaderParameter(StageSky.TrafficBand, new Vector2(flown.Min() - 5, flown.Max() + 5));
+        m.SetShaderParameter(StageSky.TrafficLanes, lanes);
+        m.SetShaderParameter(StageSky.TrafficDensity, airDensity);
+        m.SetShaderParameter(StageSky.TrafficHeight, heights);
     }
 
     private bool _trafficOn;
 
     /// <summary>Paket 6: the far air traffic at a motion second; <paramref name="on"/> false (moving scenery off) = an empty sky.
-    /// A skyline without it is left alone.</summary>
+    /// Skylines without it are left alone.</summary>
     public void TickTraffic(double motion, bool on)
     {
-        if (_skyline is not { TrafficLanes: > 0 } spec || !_skylineShown || _skyVariant is null) return;
-        if (on != _trafficOn) _skyVariant.SetShaderParameter(StageSky.TrafficLanes, on ? spec.TrafficLanes : 0);
+        if (SkylineMaterial is not { } m) return;
+        int lanes = 0;
+        foreach (var s in _skylines) lanes = System.Math.Max(lanes, s.TrafficLanes);
+        if (lanes == 0) return;
+        if (on != _trafficOn)
+        {
+            if (_skylines.Count == 1) m.SetShaderParameter(StageSky.TrafficLanes, on ? lanes : 0);
+            else m.SetShaderParameter(StageSky.TrafficOn, on);
+        }
         _trafficOn = on;
         if (!on) return;
+        // A lane's shift depends on its number alone, so all sections share it.
         var shift = new float[AirTraffic.MaxLanes];
-        for (int lane = 0; lane < spec.TrafficLanes; lane++) shift[lane] = (float)AirTraffic.Shift(lane, motion);
-        _skyVariant.SetShaderParameter(StageSky.TrafficShift, shift);
+        for (int lane = 0; lane < lanes; lane++) shift[lane] = (float)AirTraffic.Shift(lane, motion);
+        m.SetShaderParameter(StageSky.TrafficShift, shift);
     }
 
     private static double Seed(double s) => double.IsFinite(s) && s >= 0 ? System.Math.Floor(s) : 1;
 
-    /// <summary>The skyline rides on the camera target like the mountain rings (only while it is drawn).</summary>
+    /// <summary>The skylines ride on the camera target like the mountain rings (only while they are drawn).</summary>
     public void TrackSkyline(Vector3 target)
     {
-        if (_skyline is null || !_skylineShown || _skyVariant is null) return;
+        if (SkylineMaterial is not { } m) return;
         var c = new Vector2(target.X, target.Z);
         if (c == _skylineCentre) return;
         _skylineCentre = c;
-        _skyVariant.SetShaderParameter(StageSky.SkylineCenter, c);
+        m.SetShaderParameter(StageSky.SkylineCenter, c);
     }
     private bool _dirty = true;
     private ShaderMaterial? _water;
@@ -527,7 +623,7 @@ public sealed class StageAmbience
             skyMat.SetShaderParameter(StageSky.SunColor, Sun.LightColor);
             skyMat.SetShaderParameter(StageSky.SunDir, StageSky.SunDirection(f.SunAngle));
             skyMat.SetShaderParameter(StageSky.Night, (float)f.Night);
-            if (ReferenceEquals(skyMat, _skyVariant)) WriteSkyVariant(skyMat, atm, EffectiveMix);
+            if (!ReferenceEquals(skyMat, SkyMaterial)) WriteSkyVariant(skyMat, atm, EffectiveMix);
         }
         // The fog colour follows the sky (engine.ts: `scene.fog.color.copy(sky)`); the ambience does not touch it.
         // Under an atmosphere the block's fog colour, if it names one (outdoors only; § A17b rule 5).

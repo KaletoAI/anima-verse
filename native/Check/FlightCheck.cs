@@ -167,7 +167,7 @@ public static class FlightCheck
 {"backdrop":{"height_m":150,"seed":7,"arcs":[[0,360]],"style":"skyline","tower_min_m":40,"density":0.7,"palette":["#ff2bd6","#00e5ff"],"air_traffic":{"lanes":4,"density":0.6}}}
 """);
         stage.SetHour(23);
-        stage.SetSkyline(BackdropSpec.Of(city.RootElement), true);
+        stage.SetSkylines(BackdropSpec.ListOf(city.RootElement), true);
         stage.TrackSkyline(Vector3.Zero);
         async Task<Image> Shot(string name, double t, bool on)
         {

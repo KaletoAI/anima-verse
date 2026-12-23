@@ -64,7 +64,7 @@ public static class MatrixCheck
             var backdrop = new WorldBackdrop { Name = "Backdrop" };
             world.AddChild(backdrop);
             using (var doc = JsonDocument.Parse("{\"backdrop\": {\"height_m\": 120, \"seed\": 7, \"arcs\": [[90, 135]]}}"))
-                backdrop.Sync(BackdropSpec.Of(doc.RootElement));
+                backdrop.Sync(BackdropSpec.ListOf(doc.RootElement));
             var builder = new WorldBuilder(source, line => GD.Print("[check-matrix] " + line), strict: true) { LightSeed = 7 };
             built = builder;
             await builder.BuildAsync(world, "Lamp House");

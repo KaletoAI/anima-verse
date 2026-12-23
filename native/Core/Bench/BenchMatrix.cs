@@ -37,7 +37,7 @@ public static class BenchMatrix
         new("no-hemi-extra-lights", "the hemisphere pair off (ambient only): both shadowless directional lights hidden and the shader term (terrain, scatter) zeroed"),
         new("no-fog-pass", "the distance fog off (no compute pass, no screen pass, no copies)"),
         new("no-veil", "the exploration veil off (fv_alpha 0 on every ground material: its uniform branch reads no texture)"),
-        new("no-backdrop", "the mountain backdrop rings hidden"),
+        new("no-backdrop", "the mountain backdrop rings and the skylines hidden"),
         new("no-water-extras", "the terrain water's ripple off (tw_ripple_on 0), the underwater ghosts, waterfalls and prop water sheets hidden"),
         new("no-mirrors", "no mirror reflection passes (panes keep their last picture)"),
         new("no-prop-lights", "the prop lamp slots, every halo and every light pool hidden"),

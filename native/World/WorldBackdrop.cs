@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using AnimaNative.Sky;
 using Godot;
 
@@ -6,8 +8,8 @@ namespace AnimaNative.World;
 
 /// <summary>
 /// The far backdrop of § A17 (the browser scene's backdrop.ts): two rings of mountain silhouettes at 380 m and 440 m
-/// around the camera target — scenery only, no shadow, never pickable. The ridge is <see cref="Backdrop.RidgeProfile"/>
-/// (vector-checked), the strips <see cref="BackdropMesh.Ring"/>, the tint <see cref="BackdropLook"/>. The node only ever
+/// around the camera target — scenery only, no shadow, never pickable; each mountain section has rings of its own. The ridge
+/// is <see cref="Backdrop.RidgeProfile"/> (vector-checked), the strips <see cref="BackdropMesh.Ring"/>, the tint <see cref="BackdropLook"/>. The node only ever
 /// TRANSLATES (<see cref="Follow"/>), so north stays north while the target moves. The rings are unlit; the distance fog
 /// pass (<see cref="DistanceFog"/>) hazes them like everything else, which is the browser's <c>fog: true</c>.
 /// </summary>
@@ -23,25 +25,33 @@ public partial class WorldBackdrop : Node3D
     /// <summary>How many times rings were built (the check proves an unchanged payload rebuilds nothing).</summary>
     public int Builds { get; private set; }
     public string? BuiltKey => _builtKey;
-    /// <summary>The skyline block in force (§ A17c) — drawn by the sky shader, so this node builds no ring for it; null otherwise.</summary>
-    public BackdropSpec? Skyline { get; private set; }
+    /// <summary>The skyline sections in force (§ A17c) — drawn by the sky shader, so this node builds no ring for them. The same
+    /// object as long as the payload is the same.</summary>
+    public IReadOnlyList<BackdropSpec> Skylines { get; private set; } = Array.Empty<BackdropSpec>();
     public IReadOnlyList<MeshInstance3D> Rings => _meshes;
-    /// <summary>The ring material of a layer (null = that ring had nothing to draw, or none is built).</summary>
+    /// <summary>The ring material of a layer, one for all sections (null = that ring had nothing to draw, or none is built).</summary>
     public StandardMaterial3D? MaterialOf(int layer) => layer >= 0 && layer < _materials.Length ? _materials[layer] : null;
 
     /// <summary>
-    /// <c>backdrop.sync(map.backdrop ?? null)</c>: rebuilds only when the key [height_m, seed, arcs] changed; null removes
-    /// the rings.
+    /// <c>backdrop.sync(map.backdrop ?? null)</c> for every section: rebuilds only when the key (<see cref="BackdropSpec.KeyOf"/>)
+    /// changed; an empty list removes the rings.
     /// </summary>
-    public void Sync(BackdropSpec? spec)
+    public void Sync(IReadOnlyList<BackdropSpec> sections)
     {
-        var key = spec?.Key ?? "";
+        var key = BackdropSpec.KeyOf(sections);
         if (key == _builtKey) return;
         _builtKey = key;
         Clear();
-        Skyline = spec is { IsSkyline: true } ? spec : null;
-        if (spec is null || Skyline is not null) return;
+        Skylines = sections.Where(s => s.IsSkyline).ToArray();
+        if (Skylines.Count == sections.Count) return;
         Builds++;
+        for (int i = 0; i < sections.Count; i++)
+            if (!sections[i].IsSkyline) BuildRings(sections[i], sections.Count == 1 ? "Ridge" : $"Ridge{i}_");
+        ApplyTint();
+    }
+
+    private void BuildRings(BackdropSpec spec, string name)
+    {
         var profile = Backdrop.RidgeProfile(spec.Seed, spec.Arcs, spec.HeightM);
         for (int layer = 0; layer < Backdrop.Layers; layer++)
         {
@@ -55,7 +65,7 @@ public partial class WorldBackdrop : Node3D
             arrays[(int)Mesh.ArrayType.Index] = ring.Indices;
             var mesh = new ArrayMesh();
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-            var mat = new StandardMaterial3D
+            var mat = _materials[layer] ??= new StandardMaterial3D
             {
                 // MeshBasicMaterial: unlit, front faces only (the faces point at the centre, BackdropMesh).
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
@@ -64,17 +74,15 @@ public partial class WorldBackdrop : Node3D
             };
             var mi = new MeshInstance3D
             {
-                Name = $"Ridge{layer}",
+                Name = $"{name}{layer}",
                 Mesh = mesh,
                 MaterialOverride = mat,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 GIMode = GeometryInstance3D.GIModeEnum.Disabled,
             };
-            _materials[layer] = mat;
             _meshes.Add(mi);
             AddChild(mi);
         }
-        ApplyTint();
     }
 
     /// <summary><c>setDayNight(night, sky)</c>: the engine's night factor and the sky it just set (linear working space).</summary>

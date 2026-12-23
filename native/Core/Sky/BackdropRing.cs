@@ -24,9 +24,37 @@ public sealed record BackdropSpec(double? HeightM, double Seed, IReadOnlyList<(d
     /// always prints the same value the same way).
     /// </summary>
     public static BackdropSpec? Of(JsonElement map)
+        => map.ValueKind == JsonValueKind.Object && map.TryGetProperty("backdrop", out var b) && b.ValueKind == JsonValueKind.Object ? Read(b) : null;
+
+    /// <summary>At most this many sections: a direction belongs to one, and there are eight.</summary>
+    public const int MaxSections = 8;
+
+    /// <summary>
+    /// The sections of the backdrop (§ A17): <c>backdrops</c>, the list a world with several sends, else the one
+    /// <c>backdrop</c>; empty = no backdrop. A list entry that is not a block is skipped.
+    /// </summary>
+    public static IReadOnlyList<BackdropSpec> ListOf(JsonElement map)
     {
-        if (map.ValueKind != JsonValueKind.Object || !map.TryGetProperty("backdrop", out var b) || b.ValueKind != JsonValueKind.Object)
-            return null;
+        var list = new List<BackdropSpec>();
+        if (map.ValueKind == JsonValueKind.Object && map.TryGetProperty("backdrops", out var all) && all.ValueKind == JsonValueKind.Array)
+            foreach (var b in all.EnumerateArray())
+                if (b.ValueKind == JsonValueKind.Object && list.Count < MaxSections) list.Add(Read(b));
+        if (list.Count == 0 && Of(map) is { } one) list.Add(one);
+        return list;
+    }
+
+    /// <summary>The rebuild key of a whole backdrop: "" for none, the section's own for one.</summary>
+    public static string KeyOf(IReadOnlyList<BackdropSpec> sections)
+    {
+        if (sections.Count == 0) return "";
+        if (sections.Count == 1) return sections[0].Key;
+        var keys = new string[sections.Count];
+        for (int i = 0; i < keys.Length; i++) keys[i] = sections[i].Key;
+        return "[" + string.Join(",", keys) + "]";
+    }
+
+    private static BackdropSpec Read(JsonElement b)
+    {
         string Raw(string name) => b.TryGetProperty(name, out var v) ? v.GetRawText() : "undefined";
         double? height = b.TryGetProperty("height_m", out var h) && h.ValueKind == JsonValueKind.Number ? h.GetDouble() : null;
         double seed = b.TryGetProperty("seed", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetDouble() : double.NaN;

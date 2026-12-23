@@ -155,7 +155,7 @@ public readonly record struct FogBand(double StartM, double EndM, double Density
 /// </summary>
 public static class Skyline
 {
-    public const int MaxArcs = 8, MaxPalette = 6;
+    public const int MaxArcs = 8, MaxPalette = 6, MaxSections = BackdropSpec.MaxSections;
     /// <summary>The two rings (the mountain rings' radii) and their cell width along the ring, and the own haze to the horizon.</summary>
     public const double FrontRadiusM = 380, BackRadiusM = 440, FrontCellM = 14, BackCellM = 18, FrontHaze = 0.45, BackHaze = 0.65;
     public const double TaperDeg = Backdrop.RidgeTaperDeg;
@@ -177,5 +177,43 @@ public static class Skyline
             if (x <= e) best = Math.Max(best, Math.Clamp(Math.Min(x - s, e - x) / TaperDeg, 0, 1));
         }
         return best;
+    }
+
+    /// <summary>The arcs of several skylines in one list (at most <see cref="MaxArcs"/>), each with the index of its section.</summary>
+    public static List<(double Start, double End, int Section)> ArcsOf(IReadOnlyList<BackdropSpec> skylines)
+    {
+        var arcs = new List<(double, double, int)>();
+        for (int i = 0; i < skylines.Count; i++)
+            foreach (var (s, e) in skylines[i].Arcs)
+                if (arcs.Count < MaxArcs && double.IsFinite(s) && double.IsFinite(e)) arcs.Add((s, e, i));
+        return arcs;
+    }
+
+    /// <summary>
+    /// Which of several skylines stands at a compass angle, and its <see cref="ArcFactor"/> there (the shader's
+    /// <c>sl_find</c> line for line); section −1 = none. Where two overlap, the larger factor at <paramref name="midDeg"/>
+    /// wins: for a tower the middle of its cell, so that no tower is cut in two where the winner changes. Its height still
+    /// follows the factor at <paramref name="angleDeg"/>, as with one skyline.
+    /// </summary>
+    public static (int Section, double Factor) SectionAt(double midDeg, double angleDeg, IReadOnlyList<(double Start, double End, int Section)> arcs)
+    {
+        int section = -1;
+        double best = 0, factor = 0;
+        foreach (var (s, e, owner) in arcs)
+        {
+            double m = At(midDeg, s, e), f = At(angleDeg, s, e);
+            // The small share of f keeps the strip at an open end whose cell has its middle outside the arc.
+            double score = m + 0.001 * f;
+            if (score <= best) continue;
+            (best, section, factor) = (score, owner, f);
+        }
+        return (section, factor);
+
+        static double At(double a, double s, double e)
+        {
+            if (e - s >= 359.999) return 1;
+            double x = s + ((((a - s) % 360) + 360) % 360);
+            return Math.Clamp(Math.Min(x - s, e - x) / TaperDeg, 0, 1);
+        }
     }
 }

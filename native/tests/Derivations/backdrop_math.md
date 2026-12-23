@@ -187,3 +187,27 @@
  * Endpoints remain0 at157.5/202.5; the layer numbers remain0/1.
  */
 ```
+
+## Several sections (`backdrops`, § A17)
+
+Executed by `native/tests/FogBackdropTests.cs` (`TheLargerArcFactorWins`, `OneSectionIsTheArcFactor`) and `--check backdrop`.
+
+The arc factor of a skyline at angle a in [s, e] is min(a − s, e − a) / 12, held in [0, 1]; a full ring is 1. Where the arcs
+of two skylines overlap, the one with the larger factor stands there.
+
+East [67.5, 118.5] beside north-east to north-west [106.5, 247.5]: the border is 112.5°, both run 6° over it.
+
+| angle | east | north | drawn |
+|---|---|---|---|
+| 80° | 12.5 / 12 → 1 | outside | east, 1 |
+| 110° | 8.5 / 12 | 3.5 / 12 | east, 8.5 / 12 |
+| 112.5° | 6 / 12 | 6 / 12 | half the height, the least over the whole seam |
+| 115° | 3.5 / 12 | 8.5 / 12 | north, 8.5 / 12 |
+| 300° | outside | outside | none |
+
+A tower belongs to one skyline as a whole: the factors at the MIDDLE of its cell decide, its height follows the winner's factor
+at the point itself. Middle 113° (east 5.5 / 12, north 6.5 / 12), point 112° → north with 5.5 / 12. At an open end the middle of a
+cell may lie outside the arc while a strip of it is inside (middle 66°, point 68°): the score is the factor at the middle plus
+0.001 × the one at the point, so the strip is still drawn, with 0.5 / 12, as with one skyline.
+
+Without the 6° both factors are 0 at 112.5° and the horizon has a notch: `--check backdrop` measures it as the counter-check.

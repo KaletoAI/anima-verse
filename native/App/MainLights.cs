@@ -202,7 +202,7 @@ public partial class Main : Node3D
     }
 
     /// <summary>
-    /// main.ts <c>takeBackdrop</c>: the worldmap's <c>backdrop</c> block (every poll; the ring rebuilds only on a changed
+    /// main.ts <c>takeBackdrop</c>: the worldmap's <c>backdrop</c> or <c>backdrops</c> (every poll; the rings rebuild only on a changed
     /// key). The first call also hands the rings the current day/night (the browser's backdrop starts from the boot sky).
     /// </summary>
     private void TakeBackdrop(Node3D world, JsonElement map)
@@ -213,7 +213,7 @@ public partial class Main : Node3D
             world.AddChild(_backdrop);
             if (_stage is not null) _backdrop.SetDayNight(_stage.Frame.Night, _stage.Frame.Background.Linear);
         }
-        _backdrop.Sync(AnimaNative.Sky.BackdropSpec.Of(map));
+        _backdrop.Sync(AnimaNative.Sky.BackdropSpec.ListOf(map));
     }
 
     private readonly AnimaNative.Orders.TravelClock _sceneryClock = new();
@@ -271,8 +271,8 @@ public partial class Main : Node3D
         {
             if (_stage.Effective is not null) _stage.Interior = _builder.InteriorAt(_openView.OpenId, focus);
             if (_stage.Fog is { } fog && GodotObject.IsInstanceValid(fog)) fog.SetBand(_stage.FogBandFor(_camera.Distance));
-            var skyline = _backdrop is not null && IsInstanceValid(_backdrop) ? _backdrop.Skyline : null;
-            _stage.SetSkyline(skyline, skyline is not null && _backdrop!.Visible);
+            var skylines = _backdrop is not null && IsInstanceValid(_backdrop) ? _backdrop.Skylines : System.Array.Empty<AnimaNative.Sky.BackdropSpec>();
+            _stage.SetSkylines(skylines, skylines.Count > 0 && _backdrop!.Visible);
             _stage.TrackSkyline(_camera.Target);
             _stage.TickTraffic(scenery, !MotionProps.Still);
         }

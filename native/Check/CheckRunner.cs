@@ -240,7 +240,7 @@ public static class CheckRunner
             }
             if (only == "backdrop")
             {
-                var alone = BackdropCheck.Run(host);
+                var alone = await BackdropCheck.RunAsync(host);
                 GD.Print($"CHECK ok {alone}");
                 return 0;
             }
@@ -463,7 +463,7 @@ public static class CheckRunner
             var fogLine = FogCheck.Run(host, dir);
             var zoneLine = await ZoneCheck.RunAsync(host, dir);
             var weatherLine = WeatherCheck.Run(host);
-            var backdrop = BackdropCheck.Run(host);
+            var backdrop = await BackdropCheck.RunAsync(host);
             var terrainLine = await TerrainCheck.RunAsync(host, dir);
             var streamLine = await StreamCheck.RunAsync(host, dir);
             var waterLine = WaterCheck.Run(host, dir) + "; " + await GlowCheck.GhostAsync(host);
