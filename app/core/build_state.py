@@ -152,7 +152,7 @@ def write_json(path: Path, value: Any) -> None:
 
 # --- the records -------------------------------------------------------------------------------------------------------
 
-def _read_rows(conn: sqlite3.Connection) -> Dict[str, List[Row]]:
+def read_rows(conn: sqlite3.Connection) -> Dict[str, List[Row]]:
     """Every build table as stored, in stored order (the order of a place's rooms is their row order)."""
     present = {r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()}
@@ -169,7 +169,7 @@ def _read_rows(conn: sqlite3.Connection) -> Dict[str, List[Row]]:
     return out
 
 
-def _read_settings(conn: sqlite3.Connection) -> Dict[str, str]:
+def read_settings(conn: sqlite3.Connection) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for key, value in conn.execute("SELECT key, value FROM world_kv ORDER BY key").fetchall():
         side = partition.side_of_kv(key)
@@ -308,7 +308,7 @@ def _ids_in(value: Any) -> Set[str]:
     return {v for v in value if isinstance(v, str) and v} if isinstance(value, list) else set()
 
 
-def _holders(conn: sqlite3.Connection, items: List[Row]) -> Dict[str, Set[str]]:
+def holders(conn: sqlite3.Connection, items: List[Row]) -> Dict[str, Set[str]]:
     """Item id -> the characters it hangs on: carried, worn, in a saved outfit (with its hairstyle), or owned."""
     out: Dict[str, Set[str]] = {}
 
@@ -344,7 +344,7 @@ def _bound_items(conn: sqlite3.Connection, tables: Dict[str, List[Row]]) -> Dict
     from app.core.accessory_parts import part_ids_of
     lying = {str(entry.get("item_id")) for row in tables["rooms"]
              for entry in (_object(row["meta"]) or {}).get("items") or [] if isinstance(entry, dict)}
-    held = _holders(conn, tables["items"])
+    held = holders(conn, tables["items"])
     free = set(lying)
     parts: Dict[str, Set[str]] = {}
     for row in tables["items"]:
@@ -517,7 +517,7 @@ class Built:
 
 def read_built(conn: sqlite3.Connection, root: Path) -> Built:
     """What ``conn`` sees; the caller holds the transaction that makes it one moment."""
-    tables, settings = _read_rows(conn), _read_settings(conn)
+    tables, settings = read_rows(conn), read_settings(conn)
     made = play_origin.collect(conn)
     rooms_made = _rooms_made(root, made)
     _drop_play(tables, made, rooms_made)

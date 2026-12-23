@@ -1,0 +1,672 @@
+#!/usr/bin/env python3
+"""Smoke: a variant follows its base, and the last sync can be taken back (app/core/variant_sync.py).
+
+Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_sync.py
+
+Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4 and its acceptance points (numbers in brackets). A base and a variant in one
+temp folder, every step in a process of its own, as two servers would do it. No server runs. All records come from the normal writers.
+
+THE BASE, export 1. Place P at (0, 0): ground, hall (table t1 with 2 keys, lamp l1), shed. Place Q at (100, 0): ground, cell. Place R at (500, 0):
+  ground. Props table and lamp, each with a model; the lamp's has a walking surface. Item key. Rule r1 "be kind". Picture P/1.png. chat.top_p is 0.5.
+THE VARIANT, filled from it: the same units, nothing in a second plan.
+  Then its players: one stands in shed, one in Q's cell, one in the hall. 3 coins (an item only here) lie in shed, 2 in Q's cell, 1 of them made by play.
+  And its admin: the hall is called "Our hall", a lamp of its own l9 stands in it. Its config.json holds a secret and a key nobody knows.
+THE BASE, export 2: P is called "New place"; the hall is called "Base hall"; new prop bench with a model, standing in the hall; new painted area, viaduct
+  and train; the table has another model; 1.png has other bytes, 2.png is new; shed and Q are deleted; world prop w1 (a lamp) is new; the key has a picture text;
+  chat.top_p is 0.7.
+
+a) [2] After the sync the variant has: "New place", bench, area, viaduct, train, w1, the table's new model, both pictures; no shed, no Q.
+   counts: new 6 (bench, placement of it, area, viaduct, train, w1) + picture 2.png = 7; deleted 2 (shed, Q); conflicts 1 (the hall's name).
+   [3] "Our hall" and l9 stay. [4] The conflict is in the preview before and after the sync, with its three values. A second sync writes nothing [11].
+b) [6] All play tables say the same but for whom and what stood in what is gone: the one in shed stands on P's ground, 3 coins lie there, and what was
+   said in shed was said there; nobody knows Q any more; the one in Q is put into their home, on R's ground, and Q's 2 coins lie on the ground of P, which is nearer than R (100 m against 400 m). 1 of them counts as play's.
+c) [8] No row, file or time stamp of the base changed; its database was never opened (no access from the variant's process: sqlite3.connect is watched).
+d) [12] Every function that starts a job is patched to fail: none was called, and no row says prompt_changed.
+e) The GLB with the surface has the time the surface names; the replaced files lie in .variant/undo. Three backups at most.
+f) Undo: every unit and every file is as before the sync, byte for byte; coins and 2.png too; the automatic is off. Then nothing is left to undo.
+g) Undo after somebody went on: "New place" was renamed again, and a vase was put on the new bench. The name stays and is named; the bench with its
+   placement stays, because something of the variant stands on it. Everything else goes back.
+h) Refused, with nothing changed (rows, files, freeze): other code (both stamps in the text), another world at the path, no base there,
+   an open World Dev run, a full disk while copying, a damaged blob, a file nobody may read.
+i) The freeze: a world that was frozen stays frozen, one that was not is not; an admin who freezes it during the sync gets his way.
+j) A file that changes between the plan and the rename stays, is reported, and is a conflict afterwards.
+k) A rename that fails: committed, reported, a second sync finishes it first.
+m) What an admin writes after the first look and what a player lays down after the second is in the plan that counts: three looks.
+l) A place whose door leads to a room that is hidden here still composes.
+"""
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+FAILURES = []
+SHED, HALL, CELL = "p-shed-1", "p-hall-1", "q-cell-1"
+WHO = ("demo-one", "demo-two", "demo-three")
+
+
+def check(label, actual, expected=True):
+    ok = actual == expected
+    print(f"  {'ok  ' if ok else 'FAIL'} {label}" + ("" if ok else f"\n         got      {actual!r}\n         expected {expected!r}"))
+    if not ok:
+        FAILURES.append(label)
+
+
+# --- inside a world: every function here runs in a process of its own ---------------------------------------------------
+
+def open_world(root):
+    os.environ.pop("STORAGE_DIR", None)
+    from app.core import paths
+    paths.init(root)
+    paths.init_instance(root.parent / "instance")
+    from app.core import config, db
+    db.init_schema()
+    config.load(root / "config.json")
+
+
+def glb(text):
+    """Bytes that count as a model file; nobody parses them here."""
+    return b"glTF" + text.encode() * 50
+
+
+def put(root, path, content, mtime=None):
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content if isinstance(content, bytes) else content.encode())
+    if mtime:
+        os.utime(target, (mtime, mtime))
+    return target
+
+
+def placed(ident, prop, at=(1.0, 1.0), **more):
+    return {"id": ident, "prop_id": prop, "at": list(at), "yaw": 0, **more}
+
+
+def give_model(root, prop, text, surface=False):
+    path = f"props/{prop}/model.glb"
+    put(root, path, glb(text), 1_700_000_000)
+    if surface:
+        size = (root / path).stat().st_size
+        put(root, path + ".surface.json", json.dumps({"version": 1, "source": {"name": "model.glb", "size": size, "mtime": 1_700_000_000}, "text": text}))
+
+
+def save(place):
+    from app.models import world
+    return world.upsert_location(place, sync_world=False)
+
+
+def area(ident=""):
+    from app.models.terrain import save_area
+    save_area({"id": ident, "kind": "grass", "polygon": [[0, 0], [10, 0], [10, 10], [0, 10]]})
+
+
+def make_base(root):
+    from app.core import build_export, props
+    from app.models import inventory, rules, world
+    for name in ("table", "lamp"):
+        props.create_prop(name=name.title(), prop_id=name, width_m=1.0, depth_m=1.0, height_m=1.0)
+        give_model(root, name, name, surface=name == "lamp")
+    key = inventory.add_item("Key")["id"]
+    ground = lambda: {"id": world.GROUND_ROOM_ID, "name": ""}  # noqa: E731
+    assert save({"id": "P", "name": "Place", "pos_x": 0.0, "pos_z": 0.0, "background_images": ["1.png"], "rooms": [ground(), {
+        "id": HALL, "name": "Hall", "layout": {"x": 0, "y": 0, "w": 6, "d": 4, "props": [placed("t1", "table"), placed("l1", "lamp", (4, 3))]},
+        "items": [{"item_id": key, "quantity": 2}]}, {"id": SHED, "name": "Shed", "layout": {"x": 6, "y": 0, "w": 3, "d": 3}}]})
+    assert save({"id": "Q", "name": "Quarry", "pos_x": 100.0, "pos_z": 0.0, "rooms": [
+        ground(), {"id": CELL, "name": "Cell", "layout": {"x": 0, "y": 0, "w": 3, "d": 3}}]})
+    assert save({"id": "R", "name": "Ridge", "pos_x": 500.0, "pos_z": 0.0, "rooms": [ground()]})
+    rules.add_rule({"id": "r1", "type": "custom", "text": "be kind", "category": "world"})
+    put(root, "world_gallery/P/1.png", "picture one")
+    put(root, "world_gallery/Q/9.png", "picture of the quarry")
+    put(root, "world_gallery/P/prompts.json", json.dumps({"1.png": "a house"}))
+    put(root, "config.json", json.dumps({"chat": {"top_p": 0.5}}))
+    return build_export.write_export()["number"]
+
+
+def change_base(root):
+    from app.core import build_export, props
+    from app.models import inventory, scenery, world, world_props
+    props.create_prop(name="Bench", prop_id="bench", width_m=1.0, depth_m=0.5, height_m=0.5)
+    give_model(root, "bench", "bench", surface=True)
+    give_model(root, "table", "another table")
+    place = world.get_location_by_id("P")
+    place["name"] = "New place"
+    place["rooms"] = [r for r in place["rooms"] if r["id"] != SHED]
+    hall = next(r for r in place["rooms"] if r["id"] == HALL)
+    hall["name"] = "Base hall"
+    hall["layout"]["props"].append(placed("b1", "bench", (2, 3)))
+    assert save(place)
+    assert world.delete_location_row("Q")
+    shutil.rmtree(root / "world_gallery/Q")
+    area()
+    via = scenery.save_scenery({"kind": "viaduct", "spec": {"path": [[0, 50], [200, 50]], "deck_height_m": 6, "width_m": 5, "pillar_spacing_m": 20,
+                                                            "pillar_size_m": 1, "style": sorted(__import__("app.core.viaduct", fromlist=["x"]).STYLES)[0]}})["id"]
+    scenery.save_scenery({"kind": "train_line", "spec": {"viaduct_id": via, "interval_s": 60, "length_cars": 2, "speed_mps": 15, "direction": "forward"}})
+    world_props.save_world_prop({"id": "w1", "prop_id": "lamp", "x": 30.0, "z": 5.0, "yaw_deg": 0.0, "offset_y": 0.0})
+    put(root, "world_gallery/P/1.png", "picture one, painted over")
+    put(root, "world_gallery/P/2.png", "picture two")
+    assert inventory.update_item("item_key", {"prompt_fragment": "a brass key"})
+    put(root, "config.json", json.dumps({"chat": {"top_p": 0.7}}))
+    return build_export.write_export()["number"]
+
+
+def write_export(root):
+    from app.core import build_export
+    return build_export.write_export()["number"]
+
+
+def fill(root):
+    from app.core import variant_sync
+    return variant_sync.fill()
+
+
+def play(root):
+    """What the players and the admin of the variant do."""
+    from app.core.db import transaction
+    from app.models import character, inventory, world
+    coin = inventory.add_item("Coin")["id"]
+    for name, (place, room) in zip(WHO, (("P", SHED), ("Q", CELL), ("P", HALL))):
+        assert character.save_character_profile(name, {"name": name, "age": 30, "template": "human-default"}, create_new=True)
+        character.save_character_current_location(name, place)
+        character.save_character_current_room(name, room)
+    config = character.get_character_config(WHO[1])
+    assert character.save_character_config(WHO[1], {**config, "home_location": "R", "home_room": "__ground__"})
+    assert inventory.add_item_to_room("P", SHED, coin, 3) and inventory.add_item_to_room("Q", CELL, coin, 2, play_quantity=1)
+    with transaction() as conn:
+        conn.execute("INSERT INTO chat_messages (character_name, partner, ts, role, content) VALUES (?, ?, '2026-01-01T00:00:00+00:00', 'user', 'hello')", WHO[:2])
+    place = world.get_location_by_id("P")
+    hall = next(r for r in place["rooms"] if r["id"] == HALL)
+    hall["name"] = "Our hall"
+    hall["layout"]["props"].append(placed("l9", "lamp", (5, 1)))
+    assert save(place)
+    config = json.loads((root / "config.json").read_text())
+    put(root, "config.json", json.dumps({"chat": {**config["chat"], "password": "zz-secret"}, "zz_root": "stays"}))
+    return coin
+
+
+def no_jobs():
+    """Patch what starts a job; the list of what was called anyway."""
+    called = []
+
+    def refuse(name):
+        def fail(*args, **kwargs):
+            called.append(name)
+            raise AssertionError(f"{name} was called")
+        return fail
+    from app.core import llm_queue, llm_router, provider_manager, provider_queue, task_queue
+    from app.imagegen import service
+    for owner in (*(c for m in (llm_queue, provider_manager, provider_queue, task_queue) for c in vars(m).values() if isinstance(c, type) and c.__module__ == m.__name__),
+                  *(c for c in vars(service).values() if isinstance(c, type) and c.__module__ == service.__name__), llm_router):
+        for name in ("submit", "submit_gpu_task", "run_on_backend_channel", "llm_call"):
+            if name in vars(owner):
+                setattr(owner, name, refuse(f"{owner.__name__}.{name}"))
+    return called
+
+
+def sync(root):
+    """With every job starter broken and every database that is opened noted."""
+    called = no_jobs()
+    opened, connect = [], sqlite3.connect
+
+    def watched(path, *args, **kwargs):
+        opened.append(str(path))
+        return connect(path, *args, **kwargs)
+    sqlite3.connect = watched
+    from app.core import variant_sync
+    before = variant_sync.preview()
+    result = variant_sync.sync()
+    after, state = variant_sync.preview(), variant_sync.status()
+    from app.core import config
+    return {"top_p": config.get("chat.top_p"), "before": before, "result": result, "after": after, "status": state, "called": called, "opened": sorted(set(opened))}
+
+
+def again(root):
+    from app.core import variant_sync
+    return variant_sync.sync()
+
+
+def undo(root):
+    from app.core import variant_sync
+    called = no_jobs()
+    out = {"result": variant_sync.undo(), "automatic": variant_sync.automatic(), "called": called}
+    try:
+        variant_sync.undo()
+        out["again"] = "done"
+    except variant_sync.NothingToUndo as e:
+        out["again"] = str(e)
+    return out
+
+
+def go_on(root):
+    """An admin works on what came with the sync."""
+    from app.models import world
+    place = world.get_location_by_id("P")
+    place["name"] = "Mine"
+    next(r for r in place["rooms"] if r["id"] == HALL)["layout"]["props"].append(placed("v9", "lamp", (2, 3), on="b1"))
+    assert save(place)
+
+
+def refused(root, how=""):
+    """Run a sync that must fail; what it says and which state it leaves."""
+    from app.core import variant_apply, variant_sync, world_dev_runs
+    from app.core.db import get_connection, transaction
+    from app.models.world import is_world_frozen
+    if how == "disk":
+        def full(source, target, sha256):
+            target.write_bytes(b"half")
+            raise OSError(28, "No space left on device")
+        variant_apply.copy_checked = full
+    if how == "backup":
+        def full_backup(folder, sync_id):
+            raise OSError(28, "No space left on device")
+        variant_apply.backup = full_backup
+    if how == "run":
+        with transaction() as conn:
+            conn.execute("INSERT INTO world_dev_runs (id, status, created_at) VALUES ('run1', 'awaiting_review', '2026-01-01')")
+    try:
+        said = ("no error", str(variant_sync.sync()))
+    except Exception as e:  # noqa: BLE001 — that is what is asked
+        said = (type(e).__name__, str(e))
+    if how == "run":
+        assert world_dev_runs.open_run()
+        with transaction() as conn:
+            conn.execute("DELETE FROM world_dev_runs")
+    owed = get_connection().execute("SELECT COUNT(*) FROM variant_syncs WHERE was_frozen IS NOT NULL OR status='staging'").fetchone()[0]
+    return {"error": said[0], "text": said[1], "frozen": is_world_frozen(), "owed": owed, "staging": list_dir(root / ".variant/staging"),
+            "partial": [p.name for p in (root / ".variant").rglob("*.partial")]}
+
+
+def list_dir(folder):
+    return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+
+
+def freeze(root, how):
+    """A sync in a frozen world, in one that is not, and with an admin who clicks in the middle."""
+    from app.core import variant_apply, variant_sync, world_ops
+    from app.models.world import is_world_frozen, set_world_frozen
+    set_world_frozen(how in ("frozen", "thaws"))
+    seen, copy = [], variant_apply.backup
+
+    def looked(folder, sync_id):
+        seen.append(is_world_frozen())
+        if how in ("freezes", "thaws"):
+            (world_ops.freeze_world if how == "freezes" else world_ops.unfreeze_world)()
+        return copy(folder, sync_id)
+    variant_apply.backup = looked
+    written = variant_sync.sync()["written"]
+    out = [written, seen, is_world_frozen()]
+    set_world_frozen(False)
+    return out
+
+
+def meanwhile(root):
+    """Somebody without a gate changes a picture after the second plan."""
+    from app.core import variant_apply, variant_sync
+    place_files = variant_apply.place_files
+
+    def late(conn, folder, sync_id):
+        put(root, "world_gallery/P/1.png", "changed in between")
+        return place_files(conn, folder, sync_id)
+    variant_apply.place_files = late
+    result = variant_sync.sync()
+    return {"result": result, "conflicts": [i for i in variant_sync.preview()["items"] if i["change"] == "conflict"]}
+
+
+def busy(root):
+    """An admin renames the place after the first look, a player lays a coin down after the second."""
+    from app.core import variant_apply, variant_sync
+    from app.models import inventory, world
+    copy, stage, calls = variant_apply.backup, variant_apply.Staging.stage, []
+
+    def renamed(folder, sync_id):
+        place = world.get_location_by_id("P")
+        place["name"] = "Meanwhile"
+        assert save(place)
+        return copy(folder, sync_id)
+
+    def laid(self, ops):
+        calls.append(len(ops))
+        if len(calls) == 2:
+            assert inventory.add_item_to_room("P", HALL, "item_coin", 1)
+        return stage(self, ops)
+    variant_apply.backup, variant_apply.Staging.stage = renamed, laid
+    return {"result": variant_sync.sync(), "looks": len(calls), "conflicts": sorted(i["id"] for i in variant_sync.preview()["items"] if i["change"] == "conflict")}
+
+
+def broken_rename(root):
+    from app.core import variant_apply, variant_sync
+    replace, count = os.replace, []
+
+    def failing(source, target, **kwargs):
+        if "/.variant/staging/" in str(source) and not Path(source).name.startswith("."):
+            count.append(target)
+            if len(count) == 2:
+                raise OSError(5, "Input/output error")
+        return replace(source, target, **kwargs)
+    variant_apply.os.replace = failing
+    first = variant_sync.sync()
+    between = variant_sync.status()
+    # still broken: no other sync starts
+    count.clear()
+    count.append("one before")
+    try:
+        variant_sync.sync()
+        busy = "ran"
+    except variant_sync.SyncBusy as e:
+        busy = str(e)
+    variant_apply.os.replace = replace
+    second = variant_sync.sync()
+    return {"first": first, "between": between, "busy": busy, "second": second, "status": variant_sync.status()}
+
+
+def hidden_room(root):
+    """The base gets a door to a room this variant has deleted; the place still composes."""
+    from app.core import scene_recipe, variant_sync
+    from app.models import world
+    result = variant_sync.sync()
+    place = world.get_location_by_id("P")
+    doors = [o.get("to") for r in place["rooms"] for o in (r.get("layout") or {}).get("openings") or []]
+    scene = scene_recipe.compose_scene(place) if hasattr(scene_recipe, "compose_scene") else scene_recipe.compose(place)
+    return {"written": result["written"], "rooms": [r["id"] for r in place["rooms"]], "doors": doors, "scene": bool(scene)}
+
+
+def delete_shed(root):
+    from app.models import world
+    place = world.get_location_by_id("P")
+    place["rooms"] = [r for r in place["rooms"] if r["id"] != SHED]
+    assert save(place)
+
+
+def door_to_shed(root):
+    from app.models import world
+    place = world.get_location_by_id("P")
+    next(r for r in place["rooms"] if r["id"] == HALL)["layout"]["openings"] = [{"type": "door", "wall": "e", "at": 1.0, "width": 1.0, "to": SHED}]
+    assert save(place)
+    return write_export(root)
+
+
+def rename_place(root, name):
+    from app.models import world
+    place = world.get_location_by_id("R")
+    place["name"] = name
+    assert save(place)
+    put(root, "world_gallery/R/1.png", f"picture of {name}")
+    return write_export(root)
+
+
+def world_state(root):
+    """What the variant looks like now."""
+    from app.core.db import get_connection
+    from app.core.variant_plan import read_world
+    from app.models import world
+    read = read_world(get_connection(), root)
+    places = {p["id"]: p for p in world.list_locations()}
+    rows = get_connection().execute
+    return {
+        "places": {i: p["name"] for i, p in places.items()},
+        "rooms": {i: {r["id"]: r.get("name") for r in p["rooms"]} for i, p in places.items()},
+        "hall": sorted(x["id"] for r in places["P"]["rooms"] if r["id"] == HALL for x in r["layout"]["props"]),
+        "lying": {f"{i}/{r['id']}": {e["item_id"]: [e.get("quantity", 1), e.get("play_quantity", 0)] for e in r.get("items") or []}
+                  for i, p in places.items() for r in p["rooms"] if r.get("items")},
+        "standing": {n: [l or "", r or ""] for n, l, r in rows("SELECT character_name, current_location, current_room FROM character_state").fetchall()},
+        "scenery": sorted(k for k, in rows("SELECT kind FROM scenery").fetchall()), "areas": rows("SELECT COUNT(*) FROM terrain_areas").fetchone()[0],
+        "world_props": sorted(k for k, in rows("SELECT id FROM world_props").fetchall()),
+        "prompt_changed": rows("SELECT COUNT(*) FROM locations WHERE meta LIKE '%prompt_changed\": true%'").fetchone()[0],
+        "units": sorted([json.dumps([u, v], sort_keys=True, default=str) for u, v in read.units.items()]), "files": dict(sorted(read.on_disk.items()))}
+
+
+def surface_time(root, prop):
+    from app.core import model_surface
+    model = root / f"props/{prop}/model.glb"
+    return [int(model.stat().st_mtime), model_surface._source_of(model) == json.loads((root / f"props/{prop}/model.glb.surface.json").read_text())["source"]]
+
+
+ROLES = {f.__name__: f for f in (make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
+                                 hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time)}
+
+
+# --- outside -----------------------------------------------------------------------------------------------------------
+
+def run(root, role, *args):
+    done = subprocess.run([sys.executable, __file__, "--in", str(root), role, *args], cwd=ROOT, capture_output=True, text=True, timeout=600,
+                          env={**{k: v for k, v in os.environ.items() if k not in ("STORAGE_DIR", "INSTANCE_DIR")}, "PYTHONPATH": str(ROOT)})
+    lines = [line for line in done.stdout.splitlines() if line.startswith("=> ")]
+    if done.returncode or not lines:
+        raise SystemExit(f"{role} in {root.name} failed ({done.returncode})\n{done.stdout[-3000:]}\n{done.stderr[-6000:]}")
+    for line in done.stdout.splitlines() + done.stderr.splitlines():
+        if " ERROR " in line and role != "broken_rename":
+            check(f"{role}: no error in the log", line, "")
+    return json.loads(lines[-1][3:])
+
+
+def tables(root, keep=lambda name: True):
+    """Table -> its rows, of a world nobody has open."""
+    conn = sqlite3.connect(root / "world.db")
+    try:
+        names = [n for n, in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()]
+        return {n: sorted(map(repr, conn.execute(f'SELECT * FROM "{n}"').fetchall())) for n in names if keep(n)}
+    finally:
+        conn.close()
+
+
+def files(root, but=(".variant", "world.db", "world.db-wal", "world.db-shm", "logs", ".cache", "task_queue.db", "instance")):
+    return {p.relative_to(root).as_posix(): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)
+            for p in sorted(root.rglob("*")) if p.is_file() and p.relative_to(root).parts[0] not in but}
+
+
+def meaning(root, path):
+    data = (root / path).read_bytes()
+    return json.loads(data) if path.endswith(".json") else hashlib.sha256(data).hexdigest()
+
+
+def only_in(one, two, but="\0"):
+    one, two = ({str(x) for x in side if but not in str(x)} for side in (one, two))
+    return sorted(one - two), sorted(two - one)
+
+
+def knows(root):
+    """Name -> (the places the character knows, everything else in its row)."""
+    conn = sqlite3.connect(root / "world.db")
+    conn.row_factory = sqlite3.Row
+    out = {}
+    for row in map(dict, conn.execute("SELECT * FROM characters").fetchall()):
+        config = json.loads(row.pop("config_json"))
+        out[row["name"]] = (config.pop("known_locations", []), config, {k: v for k, v in row.items() if k != "updated_at"})
+    conn.close()
+    return out
+
+
+def no_play(name):
+    from app.core import world_partition as partition
+    return partition.side_of_table(name) in (partition.PLAY, partition.CHARACTER) and not name.startswith("variant_") and name != "world_kv"
+
+
+def new_variant(folder, base, name, world_id):
+    root = folder / name
+    root.mkdir()
+    (root / "variant.json").write_text(json.dumps({"base": str(base), "base_id": world_id, "name": name, "created_at": "2026-01-01T00:00:00+00:00"}))
+    return root
+
+
+def copy_world(source, name):
+    target = source.parent / name
+    shutil.copytree(source, target)
+    return target
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="variant-sync-") as folder:
+        folder = Path(folder)
+        base = folder / "base"
+        base.mkdir()
+        run(base, "make_base")
+        world_id = json.loads((base / "build_export/world.json").read_text())["id"]
+
+        print("the new variant")
+        mine = new_variant(folder, base, "mine", world_id)
+        filled = run(mine, "fill")
+        first, there = run(mine, "world_state"), run(base, "world_state")
+        check("the same units as the base", first["units"], there["units"])
+        check("the same files; JSON may be laid out otherwise", {p: meaning(mine, p) for p in first["files"]}, {p: meaning(base, p) for p in there["files"]})
+        check("its number and what is new: 3 places, 2 props, item, rule", (filled["number"], filled["written"], filled["counts"]["new"]), (1, True, 7))
+        check("nothing to do in a second one", run(mine, "again")["written"], False)
+        coin = run(mine, "play")
+        key = next(i for i in first["lying"][f"P/{HALL}"])
+
+        print("a) to e) the sync")
+        check("export 2", run(base, "change_base"), 2)
+        untouched = copy_world(mine, "untouched")
+        known_before, base_known = knows(mine), tables(mine)["variant_base"]
+        documents_before = {p: meaning(mine, p) for p in run(mine, "world_state")["files"] if p.endswith(".json")}
+        base_before, state_before, play_before = (tables(base), files(base)), run(mine, "world_state"), tables(mine, no_play)
+        out = run(mine, "sync")
+        state = run(mine, "world_state")
+        counts = out["result"]["counts"]
+        check("a) [2] what came", (state["places"], state["scenery"], state["areas"], state["world_props"]),
+              ({"P": "New place", "R": "Ridge"}, ["train_line", "viaduct"], 1, ["w1"]))
+        check("a) [2] the table's model and the pictures are the base's", {p: state["files"].get(p) for p in ("props/table/model.glb", "props/bench/model.glb",
+              "world_gallery/P/1.png", "world_gallery/P/2.png", "world_gallery/Q/9.png")}, {p: hashlib.sha256((base / p).read_bytes()).hexdigest() if (base / p).exists()
+              else None for p in ("props/table/model.glb", "props/bench/model.glb", "world_gallery/P/1.png", "world_gallery/P/2.png", "world_gallery/Q/9.png")})
+        check("a) [2] config.json: the base's value, and what only this file has", json.loads((mine / "config.json").read_text()),
+              {"chat": {"top_p": 0.7, "password": "zz-secret"}, "zz_root": "stays"})
+        check("a) and it is the one in use", out["top_p"], 0.7)
+        check("a) the counts", {k: counts[k] for k in ("new", "deleted", "conflicts", "only_here")}, {"new": 7, "deleted": 2, "conflicts": 1, "only_here": 2})
+        check("a) stale: pictures of who wears the item with the new text", out["result"]["stale_media"], [["item", key]])
+        check("a) the preview said the same", out["before"]["counts"], counts)
+        check("a) [3] the variant's own stays", (state["rooms"]["P"].get(HALL), state["hall"]), ("Our hall", ["b1", "l1", "l9", "t1"]))
+        conflict = {"change": "conflict", "kind": "room", "id": f"P/{HALL}", "name": "Our hall", "fields": ["name"], "reason": "both changed",
+                    "base": "Hall", "new": "Base hall", "variant": "Our hall"}
+        for when in ("before", "after"):
+            found = [{k: v for k, v in i.items() if k != "inside"} for i in out[when]["items"] if i["change"] == "conflict"]
+            check(f"a) [4] the conflict, {when} the sync", found, [conflict])
+        check("a) the state", (out["status"]["number"], out["status"]["base_number"], out["status"]["undoable"], out["status"]["last"]["status"]), (2, 2, True, "done"))
+        stamps = files(mine)
+        check("a) [11] a second sync writes nothing", (run(mine, "again")["written"], files(mine) == stamps), (False, True))
+        check("b) who stood in what is gone", state["standing"], {WHO[0]: ["P", "__ground__"], WHO[1]: ["R", "__ground__"], WHO[2]: ["P", HALL]})
+        check("b) what lay there", state["lying"], {f"P/{HALL}": {key: [2, 0]}, "P/__ground__": {coin: [5, 1]}})
+        after = tables(mine, no_play)
+        check("b) [6] of play, nothing else changed", sorted(n for n in after if after[n] != play_before[n]), ["character_state", "characters", "state_history", "utterances"])
+        check("b) [6] state history: only what was there, and the move home", (set(play_before["state_history"]) <= set(after["state_history"]),
+              [WHO[1] in row for row in set(after["state_history"]) - set(play_before["state_history"])]), (True, [True]))
+        check("b) [6] characters: nobody knows the quarry any more, and who went home knows that place; that is all",
+              {n: ([p for p in known if p != "Q"] + ["R"] * (n == WHO[1]), *rest) for n, (known, *rest) in known_before.items()},
+              {n: tuple(value) for n, value in knows(mine).items()})
+        check("b) [6] utterances: what was said in the shed was said on the ground", sorted(u.replace(SHED, "__ground__") for u in play_before["utterances"]), after["utterances"])
+        check("c) [8] the base is as it was", (tables(base) == base_before[0], files(base) == base_before[1]), (True, True))
+        check("c) [8] and its database was not opened", [p for p in out["opened"] if str(base) in p], [])
+        check("d) [12] no job", (out["called"], state["prompt_changed"]), ([], 0))
+        check("e) the walking surfaces count", [run(mine, "surface_time", p) for p in ("lamp", "bench")], [[1_700_000_000, True]] * 2)
+        check("e) what was replaced", (mine / ".variant/undo/2/world_gallery/P/1.png").read_text() if (mine / ".variant/undo/2").is_dir()
+              else list_dir(mine / ".variant/undo"), "picture one")
+        check("e) nothing is left over", (list_dir(mine / ".variant/staging"), (mine / "world_gallery/Q").exists()), ([], False))
+
+        print("f) undo")
+        gone_on = copy_world(mine, "gone_on")
+        back = run(mine, "undo")
+        check("f) what counts as the base's last state", only_in(tables(mine)["variant_base"], base_known), ([], []))
+        state = run(mine, "world_state")
+        check("f) nothing is kept", back["result"]["kept"], [])
+        check("f) every unit", only_in(state["units"], state_before["units"]), ([], []))
+        check("f) every file, JSON in its content", only_in(state["files"].items(), state_before["files"].items(), but=".json"), ([], []))
+        check("f) every JSON file", {p: meaning(mine, p) for p in state["files"] if p.endswith(".json")}, documents_before)
+        check("f) things of players", state["lying"], state_before["lying"])
+        check("f) the automatic, no job, and once only", (back["automatic"], back["called"], back["again"]), (False, [], "There is no sync that could be undone."))
+        again = run(mine, "sync")
+        check("f) the next sync takes it all over again", (again["result"]["counts"]["new"], again["result"]["counts"]["conflicts"]), (7, 1))
+        for _ in range(2):
+            run(mine, "undo"), run(mine, "again")
+        check("e) three backups", len(list_dir(mine / ".variant/backups")), 3)
+
+        print("g) undo after somebody went on")
+        run(gone_on, "go_on")
+        back = run(gone_on, "undo")["result"]
+        state = run(gone_on, "world_state")
+        kept = {(k["kind"], k["id"]) for k in back["kept"]}
+        check("g) the name and the bench stay, and are named", ({("place", "P"), ("placement", f"P/{HALL}/b1"), ("prop", "bench")} <= kept,
+              state["places"]["P"], state["hall"], "props/bench/model.glb" in state["files"]), (True, "Mine", ["b1", "l1", "l9", "t1", "v9"], True))
+        check("g) the rest went back", (sorted(state["places"]), sorted(state["rooms"]["P"]), state["scenery"], state["areas"], state["world_props"]),
+              (["P", "Q", "R"], sorted(["__ground__", HALL, SHED]), [], 0, []))
+        check("g) and nothing else is kept", sorted({k["kind"] for k in back["kept"]} - {"place", "placement", "prop", "prop_variant"}), [])
+
+        print("h) refused")
+        link = json.loads((untouched / "variant.json").read_text())
+        manifest = base / "build_export/exports/2/manifest.json"
+        original = manifest.read_bytes()
+
+        def attempt(label, error, part, how="", variant_json=None):
+            before = (tables(untouched, lambda n: n not in ("variant_syncs", "world_kv")), files(untouched))
+            if variant_json:
+                (untouched / "variant.json").write_text(json.dumps({**link, **variant_json}))
+            said = run(untouched, "refused", how)
+            (untouched / "variant.json").write_text(json.dumps(link))
+            check(f"h) {label}", (said["error"], part in said["text"] or said["text"]), (error, True))
+            unchanged = {k: v[0] for k, v in files(untouched).items()} == {k: v[0] for k, v in before[1].items()}
+            check(f"h) {label}: nothing changed", (tables(untouched, lambda n: n not in ("variant_syncs", "world_kv")) == before[0], unchanged, said["frozen"], said["owed"],
+                                                   said["staging"], said["partial"]), (True, True, False, 0, [], []))
+        value = json.loads(original)
+        manifest.write_text(json.dumps({**value, "engine": {"schema_version": 3, "fingerprint": "f" * 64}}))
+        attempt("other code", "EngineDiffers", "3/ffffffffffff")
+        manifest.write_bytes(original)
+        attempt("another world", "WrongBase", "another world", variant_json={"base_id": "somebody else"})
+        attempt("no base", "BaseUnreachable", "no build export", variant_json={"base": str(folder / "nowhere")})
+        attempt("an open run", "SyncBusy", "World Dev", "run")
+        attempt("a full disk", "OSError", "No space left", "disk")
+        attempt("a full disk at the backup", "OSError", "No space left", "backup")
+        blob = base / "build_export/blobs" / value["files"]["props/bench/model.glb"]["sha256"]
+        content = blob.read_bytes()
+        blob.write_bytes(content[::-1])
+        attempt("a damaged blob", "BaseUnreachable", "damaged")
+        blob.unlink()
+        attempt("a blob that is gone", "BaseUnreachable", "not complete")
+        blob.write_bytes(content)
+
+        print("i) the freeze")
+        for how, expected in (("frozen", [True, [True], True]), ("running", [True, [True], False]), ("freezes", [True, [True], True]), ("thaws", [True, [True], False])):
+            check(f"i) {how}", run(copy_world(untouched, f"freeze-{how}"), "freeze", how), expected)
+
+        print("j) a file that changes in between")
+        late = copy_world(untouched, "late")
+        said = run(late, "meanwhile")
+        check("j) it stays and is reported", ((late / "world_gallery/P/1.png").read_text(), said["result"]["kept_files"]), ("changed in between", ["world_gallery/P/1.png"]))
+        check("j) and is a conflict", sorted(c["id"] for c in said["conflicts"]), ["P/1.png", f"P/{HALL}"])
+
+        print("k) a rename that fails")
+        said = run(copy_world(untouched, "broken"), "broken_rename")
+        check("k) committed and reported", (said["first"]["written"], "Input/output" in said["first"]["unfinished"], said["between"]["unfinished"], said["between"]["undoable"]),
+              (True, True, True, False))
+        check("k) no other one starts", "not all in place" in said["busy"], True)
+        check("k) the next one finishes it", (said["second"]["written"], said["status"]["unfinished"], said["status"]["last"]["status"]), (False, False, "done"))
+        both = [run(folder / name, "world_state") for name in ("broken", "freeze-running")]
+        check("k) the world is the same as after an ordinary one", (both[0]["units"] == both[1]["units"], both[0]["files"] == both[1]["files"]), (True, True))
+
+        print("m) a world that moves")
+        moving = copy_world(untouched, "moving")
+        said, state = run(moving, "busy"), run(moving, "world_state")
+        check("m) the name is a conflict, the coin lies there, everything else came", (said["looks"], said["conflicts"], state["places"]["P"], state["lying"][f"P/{HALL}"][coin],
+              state["world_props"]), (3, ["P", f"P/{HALL}"], "Meanwhile", [1, 0], ["w1"]))
+
+        print("l) a door to a hidden room")
+        house = folder / "house"
+        house.mkdir()
+        run(house, "make_base")
+        hiding = new_variant(folder, house, "hiding", json.loads((house / "build_export/world.json").read_text())["id"])
+        run(hiding, "fill"), run(hiding, "delete_shed"), run(house, "door_to_shed")
+        said = run(hiding, "hidden_room")
+        check("l) the door is taken, the room stays hidden, the place composes", (said["written"], SHED in said["rooms"], said["doors"], said["scene"]), (True, False, [SHED], True))
+    print(f"\n{len(FAILURES)} failures" if FAILURES else "\nall ok")
+    return 1 if FAILURES else 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--in"]:
+        world_root = Path(sys.argv[2])
+        open_world(world_root)
+        answer = ROLES[sys.argv[3]](world_root, *sys.argv[4:])
+        print("=> " + json.dumps(answer, default=str), flush=True)
+        os._exit(0)
+    sys.exit(main())

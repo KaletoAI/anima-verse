@@ -145,7 +145,7 @@ def world(tmp):
     from app.core import paths
     paths.init(tmp)
     from app.core.db import get_connection, init_schema, transaction
-    from app.core.build_state import _read_rows
+    from app.core.build_state import read_rows
     from app.models.world import upsert_location
     init_schema()
     place = full_place()
@@ -184,7 +184,7 @@ def world(tmp):
         for table, record in records:
             values = [json.dumps(v) if isinstance(v, (dict, list)) else v for v in record.values()]
             conn.execute(f"INSERT INTO {table} ({', '.join(record)}) VALUES ({', '.join('?' * len(values))})", values)
-    tables = _read_rows(get_connection())
+    tables = read_rows(get_connection())
     tables = {t: [dict(r) for r in rows] for t, rows in tables.items()}
     hull = {"plan_hull": True, "hull": {"description": {"style": "brickhouse"}, "fingerprint": "f1"}, "rotation": 90}
     documents = {

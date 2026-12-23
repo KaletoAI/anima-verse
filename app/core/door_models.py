@@ -218,6 +218,13 @@ def generation():
         return _generation
 
 
+def bump_generation():
+    """For who puts door files into place from outside (core.variant_refresh)."""
+    global _generation
+    with _lock:
+        _generation += 1
+
+
 def _work():
     global _generation
     while True:

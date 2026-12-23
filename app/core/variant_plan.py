@@ -38,10 +38,10 @@ from typing import AbstractSet, Any, Dict, Iterable, Iterator, List, Mapping, Na
 
 from app.core.build_files import cleaned
 from app.core.build_names import name_finder
-from app.core.build_state import HashCache, read_without_characters, until_stable
+from app.core.build_state import HashCache, holders, read_rows, read_settings, read_without_characters, until_stable
 from app.core.variant import WORK_DIR
 from app.core.variant_references import references
-from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, ID_LISTS, Object,
+from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, ID_LISTS, Joined, Object,
                                     Unit, Units, showing, is_shared_document, join, parent_of, parts_of, same, split)
 
 BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE = "both changed", "deleted in base", "same id", "file exists", "in use"
@@ -150,19 +150,59 @@ def wanted(manifest: Mapping[str, Any], blobs: Path) -> Wanted:
     return Wanted({unit: value for unit, value in units.items() if unit[:2] not in held}, held)
 
 
+class World(NamedTuple):
+    """The active world at one moment. ``units`` is V. ``stored`` is what lies there, with everything play put into it, as
+    variant_units.join wants it; ``on_disk`` the hash of every build file, config.json and world_setup.json included; ``in_use`` the
+    items in inventories, clothing and outfits."""
+    units: Units
+    stored: Joined
+    on_disk: Dict[str, str]
+    in_use: AbstractSet[str]
+
+
 def current(conn: sqlite3.Connection, root: Path) -> Units:
     """V: what is built in the active world now. Remembers the hashes of its files in ``.variant/hashes.json``. ExportUnstable when the
     world does not hold still."""
+    return read_world(conn, root).units
+
+
+def read_world(conn: sqlite3.Connection, root: Path) -> World:
+    """:func:`current` with what a sync has to know beside it. In the caller's transaction, else in one of its own."""
     hashes = HashCache(root, root / WORK_DIR / "hashes.json")
-    built, config, setup, files = until_stable(lambda: read_without_characters(conn, root, hashes))
+
+    def attempt() -> Tuple[Any, ...]:
+        snapshot = not conn.in_transaction
+        if snapshot:
+            conn.execute("BEGIN")
+        try:
+            rows = read_rows(conn)
+            return (*read_without_characters(conn, root, hashes), rows, read_settings(conn), frozenset(holders(conn, rows["items"])))
+        finally:
+            if snapshot:
+                conn.rollback()
+
+    built, config, setup, files, rows, kept, in_use = until_stable(attempt)
     if hashes.learned:
         hashes.path.parent.mkdir(exist_ok=True)
         hashes.save(file.path for file in files)
     documents = {file.path: document for file in files
                  if file.leaves is not None and _is_document(file.path) and (document := _parsed(file.leaves)) is not None}
     settings = dict(built.settings)
-    return split(built.tables, config, setup, settings.pop("walk.bounds", None), settings, documents,
-                 {file.path: file.info for file in files})
+    units = split(built.tables, config, setup, settings.pop("walk.bounds", None), settings, documents,
+                  {file.path: file.info for file in files})
+    infos = {file.path: file.info for file in files}
+    whole = dict(documents)
+    for path in [file.path for file in files if file.rewritten]:      # with what it says about rooms play made
+        data = (root / path).read_bytes()
+        infos[path] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        document = _parsed(data) if _is_document(path) else None
+        if document is not None:
+            whole[path] = document
+    on_disk = {path: info["sha256"] for path, info in infos.items()}
+    for path in ("config.json", "world_setup.json"):
+        if (root / path).is_file():
+            on_disk[path] = hashlib.sha256((root / path).read_bytes()).hexdigest()
+    return World(units, Joined(rows, config, setup, kept.pop("walk.bounds", None), kept, whole, infos), on_disk, in_use)
 
 
 # --- the comparison ----------------------------------------------------------------------------------------------------

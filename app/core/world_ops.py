@@ -4619,6 +4619,17 @@ async def generate_time_variant_core(location_name: str, image_name: str,
 # World freeze — the header unfreeze
 # ═══════════════════════════════════════════════════════════════════════════
 
+def _set_frozen(frozen: bool) -> None:
+    """An admin's choice. In a variant it also holds for the end of a sync that is running (``core.variant_sync``)."""
+    from app.core import write_gate
+    if write_gate.applies():
+        from app.core.variant_sync import admin_freezes
+        admin_freezes(frozen)
+        return
+    from app.models.world import set_world_frozen
+    set_world_frozen(frozen)
+
+
 def freeze_world() -> None:
     """Freeze the world (the Game-Admin header's freeze).
 
@@ -4629,8 +4640,7 @@ def freeze_world() -> None:
     against ``RunManager.start``: a click between start reading the freeze
     state and recording it can still be overwritten — milliseconds.)"""
     from app.core import world_dev_runs
-    from app.models.world import set_world_frozen
-    set_world_frozen(True)
+    _set_frozen(True)
     run = world_dev_runs.open_run()
     if run is not None:
         world_dev_runs.set_was_frozen(run["id"], True)
@@ -4651,7 +4661,7 @@ def unfreeze_world() -> None:
     run = world_dev_runs.open_run()
     if run is not None:
         raise world_dev_runs.RunOpenError(run["id"])
-    set_world_frozen(False)
+    _set_frozen(False)
     run = world_dev_runs.open_run()
     if run is not None:
         set_world_frozen(True)

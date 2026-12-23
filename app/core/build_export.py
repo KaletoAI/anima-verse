@@ -136,6 +136,11 @@ def _pointer(export: Path) -> Optional[Dict[str, Any]]:
         return None
 
 
+def current_number(world_dir: Path) -> int:
+    """The number of the valid export of a world, 0 without one. Cheap: for a question asked every few seconds."""
+    return int((_pointer(Path(world_dir) / EXPORT_DIR) or {}).get("number") or 0)
+
+
 def _says_the_same(export: Path, pointer: Optional[Mapping[str, Any]], state: BuildState) -> bool:
     """Whether the current export holds this state and is whole, by signature: what the signature does not cover (the
     quantity of an item in a room, a stamp, a done-marker) makes no difference. Costs one stat per file."""

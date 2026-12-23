@@ -1,0 +1,459 @@
+"""What a sync writes, how it gets into place, and what a restart finishes.
+
+Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4, steps 4 to 6. core.variant_sync decides and holds the locks.
+
+A sync is ONE transaction in the middle of two steps with files:
+
+    staging     every new file lies complete and checked in .variant/staging/<id>/<path>     nothing of the world has changed
+    committed   rows, base state, journal and the list of files are in the database          the sync counts
+    done        every file of that list is renamed into place, what it replaced lies in .variant/undo/<id>/<path>
+
+So a crash leaves a staging folder to throw away, or renames to carry on with (:func:`place_files` may run as often as it takes).
+:func:`recover` does either before a server reads the world. It needs the database and the files: no config, no models, no clock.
+That is why it does not touch the freeze flag, which stops the game clock as well: a row of ``variant_syncs`` whose ``was_frozen`` is set
+OWES the world this state, and variant_sync.settle_freeze() pays.
+
+A file is replaced or removed only while it is what the plan saw. Otherwise it stays (``kept``) and the base state of what it belongs to
+is set back, so that the next comparison sees the difference again.
+"""
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple
+
+from app.core.build_state import CHUNK, Moved, HashCache, sync_dir, write_json
+from app.core.log import get_logger
+from app.core.timeutils import utc_now_iso
+from app.core.variant import WORK_DIR
+from app.core.variant_units import PARENTS, RECORDS, Unit, Units, parts_of
+
+logger = get_logger("variant_apply")
+
+STAGING, UNDO, BACKUPS = "staging", "undo", "backups"
+DB_NAME = "world.db"
+CONFIG, WORLD_SETUP = "config.json", "world_setup.json"
+#: How many copies of the database stay.
+KEEP_BACKUPS = 3
+#: What lies beside a GLB and is valid only for the file with the name, size and mtime it names as its source.
+_OF_ONE_GLB = (".surface.json", ".water.json")
+_KEYS = {**{table: record.keys for table, record in RECORDS.items()}, "rooms": ("location_id", "id")}
+
+Row = Dict[str, Any]
+
+
+class FileOp(NamedTuple):
+    """One file of a sync. ``sha256`` is what shall lie there, "" for nothing; ``before`` what lies there now, "" for nothing.
+    A ``document`` is written as JSON, and its hash is known when it is staged."""
+    path: str
+    sha256: str
+    before: str
+    document: Any = None
+
+
+class Swept(Exception):
+    """A blob is not there any more: the base has a newer export."""
+
+
+# --- what differs ------------------------------------------------------------------------------------------------------
+
+def _meaning(row: Mapping[str, Any]) -> Dict[str, Any]:
+    """A row with its JSON texts read: the order of keys in them is no difference."""
+    out = dict(row)
+    for name, value in row.items():
+        if isinstance(value, str) and value[:1] in "{[":
+            try:
+                out[name] = json.loads(value)
+            except ValueError:
+                pass
+    return out
+
+
+def row_changes(old: Mapping[str, List[Row]], new: Mapping[str, List[Row]]) -> Dict[str, Tuple[List[Row], List[Tuple]]]:
+    """Table -> (rows to write, keys of rows to delete)."""
+    out: Dict[str, Tuple[List[Row], List[Tuple]]] = {}
+    for table, keys in _KEYS.items():
+        def by_key(rows: Iterable[Row]) -> Dict[Tuple, Row]:
+            return {tuple(row[key] for key in keys): row for row in rows}      # noqa: B023 — called right here
+        before, after = by_key(old.get(table) or ()), by_key(new.get(table) or ())
+        written = [row for key, row in after.items() if key not in before or _meaning(row) != _meaning(before[key])]
+        deleted = [key for key in before if key not in after]
+        if written or deleted:
+            out[table] = (written, deleted)
+    return out
+
+
+def patched(raw: Mapping[str, Any], old: Any, new: Any) -> Dict[str, Any]:
+    """``raw`` with what differs between ``old`` and ``new``. Keys neither of them knows stay: secrets, settings of the server."""
+    out = dict(raw)
+    old, new = old if isinstance(old, dict) else {}, new if isinstance(new, dict) else {}
+    for key in (*old, *(k for k in new if k not in old)):
+        if key in new and key in old and new[key] == old[key]:
+            continue
+        inner = out.get(key) if isinstance(out.get(key), dict) else {}
+        if isinstance(new.get(key), dict) and (key not in old or isinstance(old[key], dict)):
+            out[key] = patched(inner, old.get(key), new[key])
+        elif key in new:
+            out[key] = new[key]
+        elif isinstance(old[key], dict) and (left := patched(inner, old[key], {})):
+            out[key] = left
+        else:
+            out.pop(key, None)
+    return out
+
+
+def file_changes(old: Any, new: Any, on_disk: Mapping[str, str]) -> List[FileOp]:
+    """The files that differ between two joined states (variant_units.Joined). ``on_disk``: the hash of what lies there now."""
+    ops = [FileOp(path, "", on_disk.get(path, ""), document) for path, document in new.documents.items()
+           if path not in old.documents or old.documents[path] != document]
+    ops += [FileOp(path, info["sha256"], on_disk.get(path, "")) for path, info in new.files.items()
+            if (old.files.get(path) or {}).get("sha256") != info["sha256"]]
+    ops += [FileOp(path, "", on_disk[path]) for path in {*old.files, *old.documents}
+            if path not in new.files and path not in new.documents and path in on_disk]
+    return sorted(ops, key=lambda op: op.path)
+
+
+# --- rows --------------------------------------------------------------------------------------------------------------
+
+def write_rows(conn: sqlite3.Connection, changes: Mapping[str, Tuple[List[Row], List[Tuple]]]) -> None:
+    """Inside the caller's transaction. Only the columns a row names are written, and every row gets a new ``updated_at``."""
+    now = utc_now_iso("microseconds")
+    tables = [table for table in ("locations", "rooms", *_KEYS) if table in changes]
+    tables = list(dict.fromkeys(tables))        # a place before its rooms
+    for table in reversed(tables):
+        where = " AND ".join(f'"{key}"=?' for key in _KEYS[table])
+        conn.executemany(f'DELETE FROM "{table}" WHERE {where}', changes[table][1])
+    for table in tables:
+        columns = {row[1] for row in conn.execute(f'PRAGMA table_info("{table}")').fetchall()}
+        keys = ", ".join(f'"{key}"' for key in _KEYS[table])
+        for row in changes[table][0]:
+            values = {name: value for name, value in row.items() if name in columns}
+            if "updated_at" in columns:
+                values["updated_at"] = now
+            if "created_at" in columns and not values.get("created_at"):
+                values["created_at"] = now
+            names = list(values)
+            rest = [name for name in names if name not in _KEYS[table]]
+            conn.execute(
+                f'INSERT INTO "{table}" ({", ".join(f'"{n}"' for n in names)}) VALUES ({", ".join("?" * len(names))}) '
+                f'ON CONFLICT({keys}) DO ' + (f'UPDATE SET {", ".join(f'"{n}"=excluded."{n}"' for n in rest)}' if rest else "NOTHING"),
+                [values[name] for name in names])
+
+
+def write_settings(conn: sqlite3.Connection, old: Mapping[str, Optional[str]], new: Mapping[str, Optional[str]]) -> None:
+    for key in {*old, *new}:
+        if new.get(key) is None:
+            if old.get(key) is not None:
+                conn.execute("DELETE FROM world_kv WHERE key=?", (key,))
+        elif new[key] != old.get(key):
+            conn.execute("INSERT INTO world_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                         (key, new[key]))
+
+
+# --- the base state ----------------------------------------------------------------------------------------------------
+
+def _text(value: Any) -> Optional[str]:
+    return None if value is None else json.dumps(value, ensure_ascii=False)
+
+
+def read_base(conn: sqlite3.Connection) -> Units:
+    """B: what the base said at the last sync."""
+    return {(kind, ident, field): json.loads(value)
+            for kind, ident, field, value in conn.execute("SELECT kind, object_id, field, value FROM variant_base").fetchall()}
+
+
+def write_base(conn: sqlite3.Connection, units: Mapping[Unit, Any]) -> None:
+    """None forgets a unit."""
+    conn.executemany("DELETE FROM variant_base WHERE kind=? AND object_id=? AND field=?", [u for u, v in units.items() if v is None])
+    conn.executemany("INSERT INTO variant_base (kind, object_id, field, value) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT(kind, object_id, field) DO UPDATE SET value=excluded.value",
+                     [(*u, _text(v)) for u, v in units.items() if v is not None])
+
+
+# --- the staging folder ------------------------------------------------------------------------------------------------
+
+def sha_of(path: Path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def copy_checked(source: Path, target: Path, sha256: str) -> None:
+    """A real copy, on the disk, with the content its name promises. ValueError otherwise."""
+    digest = hashlib.sha256()
+    with open(source, "rb") as reader, open(target, "wb") as writer:
+        while chunk := reader.read(CHUNK):
+            digest.update(chunk)
+            writer.write(chunk)
+        writer.flush()
+        os.fsync(writer.fileno())
+    if digest.hexdigest() != sha256:
+        raise ValueError(f"{source} is damaged")
+
+
+class Staging:
+    """The folder with the new files of one sync. ``find(sha256)`` names a file with these bytes, or None."""
+
+    def __init__(self, root: Path, sync_id: int, find: Callable[[str], Optional[Path]]):
+        self.root, self.folder, self.find = root, root / WORK_DIR / STAGING / str(sync_id), find
+        self.ready: Dict[str, Tuple[FileOp, str]] = {}      # path -> what was asked for, and the hash of what lies there
+
+    def stage(self, ops: List[FileOp]) -> Dict[str, str]:
+        """Bring the folder to exactly these files; path -> hash. What is there already is not copied again."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        wanted = {op.path: op for op in ops if op.sha256 or op.document is not None}
+        for path in [p for p, (op, _) in self.ready.items() if p not in wanted or wanted[p][:2] != op[:2] or wanted[p].document != op.document]:
+            (self.folder / path).unlink()
+            del self.ready[path]
+        folders: Set[Path] = set()
+        for path, op in wanted.items():
+            if path in self.ready:
+                continue
+            target = self.folder / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            folders.add(target.parent)
+            if op.document is not None:
+                write_json(target, op.document)
+                self.ready[path] = (op, sha_of(target))
+                continue
+            source = self.find(op.sha256)
+            if source is None:
+                raise Swept(op.sha256)
+            try:
+                copy_checked(source, target, op.sha256)
+            except FileNotFoundError as e:
+                raise Swept(op.sha256) from e
+            shutil.copystat(source, target)
+            self.ready[path] = (op, op.sha256)
+        self._match_sources({op.path for op in ops if op.path not in wanted})
+        for folder in folders:
+            sync_dir(folder)
+        return {path: sha for path, (_, sha) in self.ready.items()}
+
+    def _match_sources(self, going: Set[str]) -> None:
+        """A walking or water surface counts only for the GLB with the name, size and time it names: give the copy that time, and
+        the surface the name and time of a GLB that lies there already."""
+        models = {path if path.endswith(".glb") else path[:path.rindex(".glb") + 4] for path in self.ready
+                  if path.endswith((".glb", *(".glb" + suffix for suffix in _OF_ONE_GLB)))}
+        for model in models:
+            staged = model in self.ready
+            glb = (self.folder if staged else self.root) / model
+            if not glb.is_file():
+                continue
+            beside = [model + suffix for suffix in _OF_ONE_GLB]
+            lying = [p for p in beside if p not in self.ready and p not in going and (self.root / p).is_file()]
+            coming = [p for p in beside if p in self.ready]
+            stamped = False
+            for path in [*lying, *coming]:
+                file = (self.folder if path in self.ready else self.root) / path
+                try:
+                    document = json.loads(file.read_text(encoding="utf-8"))
+                    source = document["source"]
+                    size, mtime = source["size"], int(source["mtime"])
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+                if size != glb.stat().st_size:
+                    continue        # made for another file: it was not valid where it comes from
+                if staged and not stamped:
+                    os.utime(glb, (mtime, mtime))
+                    stamped = True
+                now = {"name": glb.name, "size": size, "mtime": int(glb.stat().st_mtime)}
+                if path in self.ready and any(source.get(key) != value for key, value in now.items()):
+                    write_json(file, {**document, "source": {**source, **now}})
+                    self.ready[path] = (self.ready[path][0], sha_of(file))
+
+    def drop(self) -> None:
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+# --- the journal -------------------------------------------------------------------------------------------------------
+
+def write_journal(conn: sqlite3.Connection, sync_id: int, rows: Iterable[Tuple[Unit, Any, Any, Any]], ops: List[FileOp],
+                  staged: Mapping[str, str]) -> None:
+    """``rows``: (unit, before, after, base_before)."""
+    conn.executemany("INSERT INTO variant_undo (sync_id, kind, object_id, field, before, after, base_before) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     [(sync_id, *unit, *map(_text, values)) for unit, *values in rows])
+    conn.executemany("INSERT INTO variant_files (sync_id, path, sha256, before_sha256, state) VALUES (?, ?, ?, ?, 'staged')",
+                     [(sync_id, op.path, staged.get(op.path, ""), op.before) for op in ops])
+
+
+class Journal(NamedTuple):
+    before: Units
+    after: Units
+    base_before: Units
+    units: List[Unit]
+
+
+def read_journal(conn: sqlite3.Connection, sync_id: int) -> Journal:
+    before, after, base, units = {}, {}, {}, []
+    for kind, ident, field, *values in conn.execute(
+            "SELECT kind, object_id, field, before, after, base_before FROM variant_undo WHERE sync_id=? ORDER BY rowid", (sync_id,)).fetchall():
+        unit = (kind, ident, field)
+        units.append(unit)
+        for side, text in zip((before, after, base), values):
+            if text is not None:
+                side[unit] = json.loads(text)
+    return Journal(before, after, base, units)
+
+
+_IN_A_PLACE = {"place", *(kind for kind in PARENTS if kind != "prop_variant")}
+
+
+def _belongs(path: str, kind: str, ident: str) -> bool:
+    """Whether a file is one of this object or of what it lies in; coarse on purpose (:func:`place_files`)."""
+    folder, _, rest = path.partition("/")
+    owner = rest.split("/")[0]
+    if folder == "props":
+        return kind in ("prop", "prop_variant") and parts_of(kind, ident)[0] == owner
+    if folder in ("locations", "world_gallery"):
+        return kind in _IN_A_PLACE and parts_of(kind, ident)[0] == owner
+    if folder in ("items", "footwear", "jewellery"):
+        return (kind, ident) == ("item", owner)
+    if folder in ("door_models", "ui"):
+        return (kind, ident) == (("door_model", owner) if folder == "door_models" else ("ui_file", rest.split(".")[0]))
+    return kind == {CONFIG: "config", WORLD_SETUP: "world_setup"}.get(path) or (kind, ident) == ("file", path)
+
+
+# --- into place --------------------------------------------------------------------------------------------------------
+
+def place_files(conn: sqlite3.Connection, root: Path, sync_id: int) -> List[str]:
+    """Rename the staged files of a committed sync into place; the paths that stay as they are, because they are not what the plan
+    saw. Carries on where an earlier call stopped. The caller holds no transaction. An OSError leaves the rest for the next call."""
+    staging, undo = (root / WORK_DIR / name / str(sync_id) for name in (STAGING, UNDO))
+    hashes = HashCache(root, root / WORK_DIR / "hashes.json")
+
+    def lies(path: str) -> str:
+        """The hash of what lies in the world, "" for nothing."""
+        try:
+            info = os.lstat(root / path)
+            return hashes.of(path, (info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino))
+        except (FileNotFoundError, NotADirectoryError, Moved):
+            return ""
+
+    def move(source: Path, target: Path) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(source, target)
+        folders.update((source.parent, target.parent))
+
+    folders: Set[Path] = set()
+    done: List[str] = []
+    kept: List[str] = []
+    removed: List[Path] = []
+    rows = conn.execute("SELECT path, sha256, before_sha256 FROM variant_files WHERE sync_id=? AND state='staged' ORDER BY rowid",
+                        (sync_id,)).fetchall()
+    for path, sha256, before in rows:
+        now, saved = lies(path), (undo / path).is_file()
+        if now == sha256:                   # there already; or gone, as it should be
+            done.append(path)
+            if not sha256:
+                removed.append(root / path)
+            continue
+        expected = now == before or not now and saved       # its old file was moved, then the crash came
+        if not expected or sha256 and not (staging / path).is_file():
+            kept.append(path)
+            continue
+        if now:
+            move(root / path, undo / path)
+        if sha256:
+            move(staging / path, root / path)
+        else:
+            removed.append(root / path)
+        done.append(path)
+    for folder in folders:
+        if folder.is_dir():
+            sync_dir(folder)
+    for path in removed:
+        _remove_empty(path.parent, root)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.executemany("UPDATE variant_files SET state='done' WHERE sync_id=? AND path=?", [(sync_id, p) for p in done])
+        conn.executemany("UPDATE variant_files SET state='kept' WHERE sync_id=? AND path=?", [(sync_id, p) for p in kept])
+        if kept:
+            journal = read_journal(conn, sync_id)
+            write_base(conn, {unit: journal.base_before.get(unit) for unit in journal.units
+                              if any(_belongs(path, *unit[:2]) for path in kept)})
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    if kept:
+        logger.warning("Sync %s: %d files changed meanwhile and stay as they are: %s", sync_id, len(kept), ", ".join(kept[:5]))
+    shutil.rmtree(staging, ignore_errors=True)
+    return kept
+
+
+def _remove_empty(folder: Path, root: Path) -> None:
+    """The folders a removed file leaves empty, but none of the build folders themselves."""
+    while folder != root and folder.parent != root:
+        try:
+            folder.rmdir()
+        except OSError:
+            return
+        folder = folder.parent
+
+
+# --- after a crash -----------------------------------------------------------------------------------------------------
+
+def drop_staged(conn: sqlite3.Connection, root: Path, error: str) -> int:
+    """Forget every sync that never committed; how many there were."""
+    count = conn.execute("UPDATE variant_syncs SET status='failed', error=?, finished_at=? WHERE status='staging'",
+                         (error, utc_now_iso())).rowcount
+    conn.commit()
+    return count
+
+
+def unfinished(conn: sqlite3.Connection) -> Optional[int]:
+    """The sync that is committed and whose files are not all in place."""
+    row = conn.execute("SELECT id FROM variant_syncs WHERE status='committed' ORDER BY id LIMIT 1").fetchone()
+    return row[0] if row else None
+
+
+def set_done(conn: sqlite3.Connection, sync_id: int) -> None:
+    conn.execute("UPDATE variant_syncs SET status='done', error='', finished_at=? WHERE id=?", (utc_now_iso(), sync_id))
+    conn.commit()
+
+
+def recover(root: Path) -> str:
+    """Before the server reads the world: "dropped" when a sync broke off before it counted, "finished" when its files were put into place
+    now, else "nothing". Raises OSError when they cannot be; the sync stays committed then."""
+    if not (root / WORK_DIR).is_dir() or not (root / DB_NAME).is_file():
+        return "nothing"
+    conn = sqlite3.connect(root / DB_NAME, timeout=30)
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='variant_syncs'").fetchone():
+            return "nothing"
+        open_sync = unfinished(conn)
+        if open_sync is not None:
+            place_files(conn, root, open_sync)
+            set_done(conn, open_sync)
+            return "finished"
+        dropped = drop_staged(conn, root, "the server stopped")
+        shutil.rmtree(root / WORK_DIR / STAGING, ignore_errors=True)
+        return "dropped" if dropped else "nothing"
+    finally:
+        conn.close()
+
+
+# --- copies ------------------------------------------------------------------------------------------------------------
+
+def backup(root: Path, sync_id: int) -> Path:
+    """A copy of the database as it was before the sync; the last ones stay."""
+    folder = root / WORK_DIR / BACKUPS
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"world-{sync_id:06d}.db"
+    partial = target.with_name(target.name + ".partial")
+    partial.unlink(missing_ok=True)
+    source, copy = sqlite3.connect(root / DB_NAME, timeout=30), sqlite3.connect(partial)
+    try:
+        source.backup(copy)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    finally:
+        copy.close()
+        source.close()
+    os.replace(partial, target)
+    for old in sorted(folder.glob("world-*.db"))[:-KEEP_BACKUPS]:
+        old.unlink()
+    return target

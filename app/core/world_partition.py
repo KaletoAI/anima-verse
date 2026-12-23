@@ -68,6 +68,7 @@ TABLES: Dict[str, str] = assign({
         "quest_story_chapters",
         # work lists, run journals and telemetry of this server
         "hub_ops", "room_furnish", "improvements", "improvement_steps", "world_dev_runs", "world_dev_journal",
+        "variant_base", "variant_syncs", "variant_undo", "variant_files",
         "world_dev_turns", "world_dev_media", "world_dev_media_baseline", "pose_candidates", "transition_misses",
         "llm_call_stats", "decision_stats", "model_capabilities",
         # legacy tables nothing writes any more (image data lies in files: world_gallery/<id>/*.json, image sidecars)
@@ -120,7 +121,7 @@ KV_KEYS: Dict[str, str] = assign({
         # the world-wide atmosphere of old worlds, moved into the seasons and deleted at boot
         "world.temperature", "world.weather",
         # settings of this server's own services
-        "improvements_enabled", "improvements_idle_minutes", "pose.embedding_input_prefix",
+        "variant.automatic", "improvements_enabled", "improvements_idle_minutes", "pose.embedding_input_prefix",
         # done-markers of one-time migrations that carry no common prefix
         "accessory_parts_v1", "derived_piece_back_texts", "discovery_scale", "dropped_model_pipeline_key",
         "dropped_removed_fit_globs", "hull_wall_kinds_cleanup_v1", "prefilled_open_below",

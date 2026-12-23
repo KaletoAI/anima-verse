@@ -12,7 +12,8 @@ Conventions:
 - Foreign keys enabled, ON DELETE CASCADE where appropriate
 """
 
-SCHEMA_VERSION = 17  # 17: world_props.origin (made in play, app/core/play_origin.py)
+SCHEMA_VERSION = 18  # 18: variant_base, variant_syncs, variant_undo, variant_files (the sync of a world variant)
+#                     17: world_props.origin (made in play, app/core/play_origin.py)
 #                     16: quest_stories, quest_story_chapters, quest_runs.story_id/chapter_index (quest stage 4)
 #                     15: quest_judgements (quest stage 3)
 #                     14: quest_templates.giver_role, quest_run_objects, quest_run_payouts (quest stage 2)
@@ -1121,6 +1122,46 @@ SCHEMA_STATEMENTS = [
     """CREATE UNIQUE INDEX IF NOT EXISTS idx_world_dev_runs_one_open
        ON world_dev_runs ((1))
        WHERE status IN ('running', 'awaiting_review', 'interrupted')""",
+    # The sync of a world variant (core.variant_sync). variant_base: what the base said at the last sync, one row per unit.
+    """CREATE TABLE IF NOT EXISTS variant_base (
+        kind      TEXT NOT NULL,
+        object_id TEXT NOT NULL,
+        field     TEXT NOT NULL,
+        value     TEXT NOT NULL,
+        PRIMARY KEY (kind, object_id, field)
+    ) WITHOUT ROWID""",
+    # action: create | sync | undo. was_frozen: the freeze state the world gets back, NULL once it has it.
+    """CREATE TABLE IF NOT EXISTS variant_syncs (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        action      TEXT NOT NULL,
+        number      INTEGER NOT NULL DEFAULT 0,
+        status      TEXT NOT NULL CHECK(status IN ('staging', 'committed', 'done', 'undone', 'failed')),
+        was_frozen  INTEGER,
+        counts      TEXT NOT NULL DEFAULT '{}',
+        error       TEXT NOT NULL DEFAULT '',
+        started_at  TEXT NOT NULL,
+        finished_at TEXT
+    )""",
+    # The values a sync wrote, as JSON; NULL = there was or is none. Kind play.item: pieces of an item it had to move.
+    """CREATE TABLE IF NOT EXISTS variant_undo (
+        sync_id     INTEGER NOT NULL,
+        kind        TEXT NOT NULL,
+        object_id   TEXT NOT NULL,
+        field       TEXT NOT NULL,
+        before      TEXT,
+        after       TEXT,
+        base_before TEXT,
+        PRIMARY KEY (sync_id, kind, object_id, field)
+    )""",
+    # Its files; "" = none. state: staged | done | kept (it was not what the plan saw, and stays).
+    """CREATE TABLE IF NOT EXISTS variant_files (
+        sync_id       INTEGER NOT NULL,
+        path          TEXT NOT NULL,
+        sha256        TEXT NOT NULL,
+        before_sha256 TEXT NOT NULL,
+        state         TEXT NOT NULL,
+        PRIMARY KEY (sync_id, path)
+    )""",
     # Two-phase journal: a write step is inserted 'pending' BEFORE the write
     # (with its inverse when the target is known) and completed 'done' with
     # the values read back from storage. kind: read | write | refused;

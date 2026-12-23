@@ -8836,6 +8836,20 @@
     "The build state cannot be exported: the file {path} is not readable. Repair it or delete it.": "Der Bau-Export ist nicht möglich: Die Datei {path} ist nicht lesbar. Bitte reparieren oder löschen.",
     "The build export could not be written: the disk is full.": "Der Bau-Export konnte nicht geschrieben werden: Die Festplatte ist voll.",
     "The build export could not be written: {error}": "Der Bau-Export konnte nicht geschrieben werden: {error}",
-    "The current build export cannot be read: {error}": "Der aktuelle Bau-Export ist nicht lesbar: {error}"
+    "The current build export cannot be read: {error}": "Der aktuelle Bau-Export ist nicht lesbar: {error}",
+    "This world is no variant.": "Diese Welt ist keine Variante.",
+    "The base has no build export at {path}.": "Die Basis hat unter {path} keinen Bau-Export.",
+    "At {path} lies another world than the base of this variant.": "Unter {path} liegt eine andere Welt als die Basis dieser Variante.",
+    "The export of the base was written by other code: {base}, this world runs {variant}. Bring both to the same version and write a new build export.": "Der Export der Basis wurde von anderem Code geschrieben: {base}, diese Welt läuft mit {variant}. Beide auf denselben Stand bringen und einen neuen Bau-Export schreiben.",
+    "The build export of the base cannot be read: {error}": "Der Bau-Export der Basis ist nicht lesbar: {error}",
+    "The build export of the base is not complete.": "Der Bau-Export der Basis ist nicht vollständig.",
+    "Another sync is running.": "Es läuft schon ein Abgleich.",
+    "A World Dev run is open. Accept or discard it first.": "Ein World-Dev-Lauf ist offen. Erst übernehmen oder verwerfen.",
+    "The world is being written to. Try again in a moment.": "In die Welt wird gerade geschrieben. Gleich noch einmal versuchen.",
+    "The world kept changing. Try again in a moment.": "Die Welt hat sich ständig geändert. Gleich noch einmal versuchen.",
+    "The files of the last sync are not all in place yet: {error}": "Die Dateien des letzten Abgleichs liegen noch nicht alle an ihrem Platz: {error}",
+    "This variant is filled already.": "Diese Variante ist schon gefüllt.",
+    "There is no sync that could be undone.": "Es gibt keinen Abgleich, der rückgängig gemacht werden könnte.",
+    "The files from before the sync are not there any more: {error}": "Die Dateien von vor dem Abgleich sind nicht mehr da: {error}"
   }
 }

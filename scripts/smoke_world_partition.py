@@ -60,12 +60,22 @@ UNRESOLVED = {
         "turns a stored storage-relative image path back into a file",
     ("entry", "app/routes/api_images.py", "_resolve_in_storage"):
         "serves an existing file by the storage-relative path of the request",
-    ("kv", "app/core/build_state.py", "_read_settings"):
+    ("kv", "app/core/build_state.py", "read_settings"):
         "reads every key and asks side_of_kv about each",
+    ("kv", "app/core/variant_apply.py", "write_settings"):
+        "writes the keys of a build export, which are on the build side",
     ("entry", "app/core/build_export.py", "_store_blobs"):
         "copies the files of the collected state, which come from the build folders only",
     ("entry", "app/core/build_state.py", "_read_file"):
         "reads a file the scan of the build folders found",
+    ("entry", "app/core/variant_plan.py", "read_world"):
+        "reads the files the same scan found, config.json and world_setup.json",
+    ("entry", "app/core/variant_sync.py", "_left_behind"):
+        "walks the folder of a prop, place or item that goes",
+    ("entry", "app/core/variant_sync.py", "_patched_file"):
+        "reads config.json or world_setup.json",
+    ("entry", "app/core/variant_refresh.py", "_thumbnails"):
+        "names the files a sync put into place, touches none",
 }
 
 #: Not world.db: this module's tables live in task_queue.db.
