@@ -160,6 +160,7 @@ STORAGE_ENTRIES: Dict[str, str] = assign({
         "secrets.json", ".config-history",
         "chat_uploads", "events", "instagram", "stories", "storyteller.json",
         "hub_ops", ".world_dev_media", ".last_consolidation", "suitability_cases.json",
+        "source",       # build scripts shipped beside the bundled demo world; nothing in the app reads them
         "migration_backup", "world_gallery_backup",
         # files of old worlds that a migration or a fallback reader still names
         "account.json", "events.json", "images", "instagram_feed.json", "items.json", "model_capabilities.json",

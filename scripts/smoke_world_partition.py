@@ -26,15 +26,19 @@ WHAT IS CHECKED
      (a package creates its tables only when it is active, so they are stubbed here from the source).
   b) Every world_kv key in the code: the key argument of each execute() that names world_kv, and — where that key is a
      parameter — the argument of every caller, up to a constant or the constant start of an f-string.
-  c) Every first path component joined to the storage folder.
+  c) Every first path component joined to the storage folder, also inside a function that a caller passes the folder to,
+     and every top-level entry of the worlds tracked in git.
   d) Counter-proofs: an added table, key and folder without a side are each reported by name.
   e) Nothing has two sides.
 
-A key or folder the scan cannot resolve must stand in UNRESOLVED with the reason; an entry nobody needs any more fails too.
+A key or folder the scan cannot resolve, or an f-string key whose constant start does not reach a whole assigned prefix,
+must stand in UNRESOLVED with the reason; an entry nobody needs any more fails too.
 """
 import ast
+import logging
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -117,7 +121,7 @@ class Scan:
     ``exact=False`` it is the constant start of an f-string."""
 
     def __init__(self, sources):
-        self.locals = {}
+        self.locals, self.returns, self.root_parameters = {}, {}, set()
         self.modules = {m.name: m for m in (Module(label, name, ast.parse(text)) for label, name, text in sources)}
 
     # names --------------------------------------------------------------------------------------------------------------
@@ -285,19 +289,61 @@ class Scan:
             target = self.function_named(node.func, module)
             if not target:
                 return False
-            returns = [n.value for n in ast.walk(target[1]) if isinstance(n, ast.Return)]
+            if target[1] not in self.returns:
+                self.returns[target[1]] = [n.value for n in ast.walk(target[1]) if isinstance(n, ast.Return)]
+            returns = self.returns[target[1]]
             return bool(returns) and all(self.is_root(r, *target, depth + 1) for r in returns)
+        if isinstance(node, ast.BoolOp):
+            return any(self.is_root(v, module, function, depth + 1) for v in node.values)
+        if isinstance(node, ast.IfExp):
+            return any(self.is_root(v, module, function, depth + 1) for v in (node.body, node.orelse))
         if isinstance(node, ast.Attribute) and node.attr == "parent":     # <storage>/characters → <storage>
             return isinstance(node.value, ast.Call) and called(node.value) == "get_user_characters_dir"
         if isinstance(node, ast.Name):
-            if function and node.id in parameters(function) and node.id in ("storage", "storage_dir"):
-                return True
             values = self.local_values(node.id, function)
-            return bool(values) and any(v is not None and self.is_root(v, module, function, depth + 1) for v in values)
+            if values is None:                      # the variable of an enclosing function, or of the module
+                if function:
+                    return self.is_root(node, module, module.function_of(function), depth + 1)
+                return self.is_root(module.constants.get(node.id), module, None, depth + 1)
+            if node.id in parameters(function) and (node.id in ("storage", "storage_dir")
+                                                    or (function, node.id) in self.root_parameters):
+                return True
+            return any(v is not None and self.is_root(v, module, function, depth + 1) for v in values)
         return False
+
+    def find_root_parameters(self):
+        """Collect the parameters some caller passes the storage folder for, until no pass finds another one."""
+        by_name = {}
+        for module in self.modules.values():
+            for node in module.nodes:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    by_name.setdefault(node.name, []).append(node)
+        calls = []
+        for module in self.modules.values():
+            for node in module.calls:
+                target = self.function_named(node.func, module)
+                # a method or an unknown object: every function of that name may be meant
+                targets = [target[1]] if target else by_name.get(called(node), ())
+                if targets:
+                    calls.append((module, module.function_of(node), node, targets))
+        known = -1
+        while known != len(self.root_parameters):
+            known = len(self.root_parameters)
+            for module, function, node, targets in calls:
+                for position, value in [*enumerate(node.args), *((k.arg, k.value) for k in node.keywords)]:
+                    if isinstance(value, ast.Constant) or not self.is_root(value, module, function):
+                        continue
+                    for target in targets:
+                        names = parameters(target)
+                        if isinstance(node.func, ast.Attribute) and names[:1] in (["self"], ["cls"]):
+                            names = names[1:]
+                        name = position if isinstance(position, str) else names[position] if position < len(names) else None
+                        if name in names:
+                            self.root_parameters.add((target, name))
 
     def storage_entries(self):
         """``(site, names or None)`` per path joined to the storage folder; names are first path components."""
+        self.find_root_parameters()
         found = []
         for module in self.modules.values():
             for node in module.nodes:
@@ -350,16 +396,42 @@ def python_sources(roots):
                     yield f"{label}/{rel.as_posix()}", dotted, path.read_text(encoding="utf-8")
 
 
-def without_side(found, side_of, prefixes=()):
-    """The names without a side, and the sites whose name could not be resolved."""
+def without_side(kind, found, side_of, prefixes=()):
+    """The names without a side, and the ``(kind, file, function)`` whose name is not known well enough: unresolvable,
+    or listed in UNRESOLVED with a start that reaches no whole prefix."""
     missing, unresolved = set(), set()
     for site, names in found:
+        place = (kind, *site)
         if names is None:
-            unresolved.add(site)
+            unresolved.add(place)
         for text, exact in names or ():
-            if side_of(text) is None and (exact or not any(p.startswith(text) for p in prefixes)):
+            if side_of(text) is not None if exact else any(text.startswith(p) for p in prefixes):
+                continue
+            if not exact and place in UNRESOLVED:
+                unresolved.add(place)
+            else:
                 missing.add(f"{text}{'' if exact else '…'} ({site[0]})")
     return sorted(missing), unresolved
+
+
+class Warnings(logging.Handler):
+    """Collects what a logger says instead of printing it."""
+
+    def __init__(self, name):
+        super().__init__(logging.WARNING)
+        self.logger, self.messages = logging.getLogger(name), []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+    def __enter__(self):
+        self.logger.addHandler(self)
+        self.logger.propagate = False
+        return self.messages
+
+    def __exit__(self, *_exc):
+        self.logger.removeHandler(self)
+        self.logger.propagate = True
 
 
 COUNTER_PROOF = '''
@@ -377,10 +449,28 @@ def wrapped(name):
 def use(who, row):
     read(FLAG)
     wrapped(f"zz_who:{who}")
+    wrapped(f"m{who}")
     read(row[0])
     get_connection().execute("DELETE FROM world_kv WHERE key='zz_literal'")
     base = _root()
+    passed_on(base)
+    Keeper().keep(1, folder=_root())
     return base / "zz_folder" / who, _root() / who
+
+def passed_on(user_dir):
+    def inner():
+        return user_dir / "zz_closure"
+    return hidden(user_dir), hidden("elsewhere")
+
+def hidden(folder):
+    return folder / "zz_hidden"
+
+def not_the_root(folder):
+    return folder / "zz_unrelated"
+
+class Keeper:
+    def keep(self, count, folder=None):
+        return (folder or None) / "zz_method"
 '''
 
 
@@ -447,21 +537,26 @@ def main() -> int:
         keys, entries = scan.kv_keys(), scan.storage_entries()
         check("the readers and writers the plan names are followed",
               sorted({"get_world_setting", "set_world_setting", "_kv_get", "_kv_set"} - set(scan.accessors)), [])
-        missing, open_keys = without_side(keys, wp.side_of_kv, wp.KV_PREFIXES)
+        missing, open_keys = without_side("kv", keys, wp.side_of_kv, wp.KV_PREFIXES)
         check(f"every key has a side ({len(keys)} places)", missing, [])
-        missing, open_entries = without_side(entries, wp.side_of_entry)
+        missing, open_entries = without_side("entry", entries, wp.side_of_entry)
         check(f"every folder has a side ({len(entries)} places)", missing, [])
-        check("what cannot be resolved is explained, and nothing else is",
-              sorted([("kv", *s) for s in open_keys] + [("entry", *s) for s in open_entries]), sorted(UNRESOLVED))
+        check("what cannot be resolved is explained, and nothing else is", sorted(open_keys | open_entries), sorted(UNRESOLVED))
+        tracked = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "worlds"], capture_output=True, text=True, check=True)
+        shipped = {path.split("/")[2] for path in tracked.stdout.split("\0") if path.count("/") >= 2}
+        check(f"every entry of a tracked world has a side ({len(shipped)} entries)",
+              sorted(e for e in shipped if wp.side_of_entry(e) is None), [])
 
         print("d) Counter-proofs")
         conn.execute("CREATE TABLE zz_new (x)")
         check("a new table is reported by name", tables_without_side(), ["zz_new"])
         probe = Scan([("probe.py", "probe", COUNTER_PROOF)])
-        check("new keys are reported by name, also through a wrapper", without_side(probe.kv_keys(), wp.side_of_kv, wp.KV_PREFIXES),
-              (["zz_flag (probe.py)", "zz_literal (probe.py)", "zz_who:… (probe.py)"], {("probe.py", "use")}))
-        check("a new folder is reported by name", without_side(probe.storage_entries(), wp.side_of_entry),
-              (["zz_folder (probe.py)"], {("probe.py", "use")}))
+        check("new keys are reported by name, also through a wrapper and with a start shorter than a prefix (m… / migration.)",
+              without_side("kv", probe.kv_keys(), wp.side_of_kv, wp.KV_PREFIXES),
+              (["m… (probe.py)", "zz_flag (probe.py)", "zz_literal (probe.py)", "zz_who:… (probe.py)"], {("kv", "probe.py", "use")}))
+        check("new folders are reported by name, also where the storage folder arrives as a parameter",
+              without_side("entry", probe.storage_entries(), wp.side_of_entry),
+              ([f"zz_{n} (probe.py)" for n in ("closure", "folder", "hidden", "method")], {("entry", "probe.py", "use")}))
 
         print("e) One side each")
         check("no package declares a table of the core", sorted(set(declared) & set(wp.TABLES)), [])
@@ -478,8 +573,14 @@ def main() -> int:
                              ("three", "[own]"), ("installed/one", "{hidden: play}"), ("installed/four", "{fourth: derived}")):
             (base / folder).mkdir(parents=True)
             (base / folder / "plugin.yaml").write_text(f"name: x\nrequires: [ghost]\nworld_tables: {text}\n", encoding="utf-8")
+        with Warnings("plugin_loader") as warnings:
+            read = package_world_tables(base)
         check("first package wins, a bad side and a list are dropped, repo hides installed",
-              package_world_tables(base), {"own": "play", "second": "build", "fourth": "derived"})
+              read, {"own": "play", "second": "build", "fourth": "derived"})
+        check("each of the three mistakes is warned about", warnings,
+              ["Package one: world_tables.bad: 'elsewhere' is none of build, character, play, derived",
+               "Package three: world_tables must be a mapping",
+               "Package two: world_tables.own is declared by another package already"])
 
     print(f"\n{len(FAILS)} failure(s)" if FAILS else "\nAll checks passed.")
     return 1 if FAILS else 0
