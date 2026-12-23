@@ -93,7 +93,8 @@ export function BodyShapePanel({ character, shape, draft, group, disabled, onGro
         <button type="button" className="ga-btn ga-btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }}
           disabled={off || !!picture.running} aria-busy={picture.running === group}
           aria-label={t('“{group}” from the picture').replace('{group}', groupLabel)}
-          title={t('“{group}” from the picture: sets only these sliders to come near the body from the picture, all others stay. The first group takes a minute or two on this server, the next ones come at once; no hub job, nothing is saved.')
+          title={(group === 'head' ? t('“Head” from the picture: sets the sliders of the whole face — head, eyes and brows, nose and cheeks, mouth and chin — to come near the body from the picture, all others stay. The first group takes a minute or two on this server, the next ones come at once; no hub job, nothing is saved.')
+            : t('“{group}” from the picture: sets only these sliders to come near the body from the picture, all others stay. The first group takes a minute or two on this server, the next ones come at once; no hub job, nothing is saved.'))
             .replace('{group}', groupLabel)}
           onClick={() => picture.start(group, draft)}>{picture.running === group ? '⏳' : '🖼️'}</button>
       </div>

@@ -28,6 +28,8 @@ RUNNING = "The picture body is being converted already"
 TRACK_TYPE = "cpu_refit"
 #: The parts beside the slider groups.
 SKIN, OWN_HEAD = "skin", "own_head"
+#: The groups that shape the face: "Head" and the picture's own head bring all of them, the finer ones only their own.
+WHOLE_HEAD = ("head", "eyes", "nose", "mouth")
 NO_SKIN = "The front view of the picture body shows no skin to read"
 #: Fits and solutions kept in memory (two per body).
 MADE_KEPT = 4
@@ -110,8 +112,8 @@ def _work(character_name: str, run_id: str, profile: Dict[str, Any], signature: 
 
 def convert(character_name: str, profile: Dict[str, Any], signature: str, mesh: Path, part: str,
             begin: Dict[str, float]) -> Dict[str, Any]:
-    """What ``part`` takes from the mesh, solved around the gender and age of ``begin``, blocking: ``{head}``, ``{skin}`` (tone and warmth) or ``{phenotypes, details}``
-    with every slider of the group — and ``skin`` (eye and brow colour as the profile describes them) for the eyes while no
+    """What ``part`` takes from the mesh, solved around the gender and age of ``begin``, blocking: ``{skin}`` (tone and warmth) or ``{phenotypes, details}``
+    with every slider of the group ("Head" = the whole face, ``WHOLE_HEAD``), with ``head`` for the picture's own head — and ``skin`` (eye and brow colour as the profile describes them) for the eyes while no
     skin was saved."""
     from app.core import body_from_text, garment_hair, refit_pool
     from app.core.template_fit.shape_solve import FIXED
@@ -126,8 +128,6 @@ def convert(character_name: str, profile: Dict[str, Any], signature: str, mesh: 
     height_m, template_id = body_shape.height_cm(profile) / 100.0, body_shape.template_id(profile)
     key: Tuple[Any, ...] = (str(mesh), mesh.stat().st_mtime_ns, mesh.stat().st_size, height_m, template_id)
     fit = _kept(key, lambda: refit_pool.run(_fit_job, str(mesh), height_m, template_id, _templates()))
-    if part == OWN_HEAD:
-        return {"head": _head(character_name, profile, mesh, fit, hair)}
     # All sliders are always found together and only the group's own are handed over: a group solved alone would also make
     # up for what the others miss (measured: weight 0.19 instead of 0.57, limb lengths 19 mm off instead of 4).
     solved = _kept((*key, begin["gender"], begin["age"], bool(hair)), lambda: refit_pool.run(
@@ -135,11 +135,14 @@ def convert(character_name: str, profile: Dict[str, Any], signature: str, mesh: 
     logger.info("%s from the picture body of %s: %s in %.0f s", part, character_name, solved["accuracy"],
                 time.monotonic() - t0)
     out: Dict[str, Any] = {"phenotypes": {}, "details": {}}
+    groups = WHOLE_HEAD if part in ("head", OWN_HEAD) else (part,)
+    if part == OWN_HEAD:
+        out["head"] = _head(character_name, profile, mesh, fit, hair)
     for s in shape_body.SLIDERS:
-        if s.group == part and s.key not in FIXED:
+        if s.group in groups and s.key not in FIXED:
             kind = "phenotypes" if s.kind == shape_body.PHENOTYPE else "details"
             out[kind][s.key] = solved[kind].get(s.key, s.default)
-    if part == "eyes" and not body_shape.stored(profile).get("skin"):
+    if "eyes" in groups and not body_shape.stored(profile).get("skin"):
         told = body_from_text.describe(profile)["skin"]
         out["skin"] = {k: told[k] for k in ("eyes", "brows") if k in told}
     return out

@@ -203,6 +203,8 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
   Hair that is part of the picture's mesh is no skull: the covered part of the head is left out. The face is solved once more on its own (`_face`: every other slider held, the features
   "African / Asian / European" found from the face alone): its vertices then lie 2 to 3 mm off instead of 3.4 to 4.8. It stays
   a resemblance, the head itself comes with "Head from". It fills the draft only.
+  "Head" brings the sliders of the whole face (`body_from_picture.WHOLE_HEAD`: head, eyes, nose, mouth), and so does taking the
+  picture's own head: switching back to the sliders' head then finds a face near it. The other groups bring only their own.
 - **Head from the picture** — "Head from: Sliders | Picture" (`body_shape.head`, `app/core/template_fit/head.py`). The picture
   body's fit has the same vertices as the slider body, so its head is laid rigidly onto it and blended over the neck, in
   both poses; the joints stay the slider body's. The texture of the picture body's mesh (with the face from the photo when there is one)

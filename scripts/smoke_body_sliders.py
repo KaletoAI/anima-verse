@@ -151,7 +151,7 @@ def one_group(check, refused) -> None:
     from types import SimpleNamespace
     from app.core import body_from_picture as bfp, refit_pool
     from app.core.template_fit import shape_body as sb
-    calls, real = [], refit_pool.run
+    calls, real, real_head = [], refit_pool.run, bfp._head
     solved = {"phenotypes": {"gender": 0.3, "age": 0.8, "weight": 0.7, "cupsize": 0.9}, "details": {"chin-width-incr": 0.4},
               "accuracy": {}, "steps": 1}
     profile = {"gender": "female", "age": 30, "height": 170}
@@ -159,13 +159,19 @@ def one_group(check, refused) -> None:
         try:
             refit_pool.run = lambda job, *a: (calls.append(job.__name__), SimpleNamespace(vertices_rest=None) if job is bfp._fit_job else solved)[1]
             body, chest, mouth = (bfp.convert("nobody", profile, "none", Path(mesh.name), g, {"gender": 1.0, "age": 0.72}) for g in ("body", "chest", "mouth"))
+            bfp._head = lambda *a: {"id": "0" * 12}
+            whole, own = (bfp.convert("nobody", profile, "none", Path(mesh.name), g, {"gender": 1.0, "age": 0.72}) for g in ("head", bfp.OWN_HEAD))
         finally:
-            refit_pool.run = real
+            refit_pool.run, bfp._head = real, real_head
             bfp._made.clear()
     keys = {g: {s.key for s in sb.SLIDERS if s.group == g} for g in ("body", "chest", "mouth")}
     check("[15] only the open group, every slider of it", set(chest["phenotypes"]) | set(chest["details"]) == keys["chest"]
           and set(mouth["phenotypes"]) | set(mouth["details"]) == keys["mouth"] and chest["phenotypes"]["cupsize"] == 0.9
           and mouth["details"]["chin-width-incr"] == 0.4 and mouth["details"]["mouth-trans-up"] == 0.0, str((chest, mouth)))
+    face = {s.key for s in sb.SLIDERS if s.group in ("head", "eyes", "nose", "mouth")}
+    check("[15] Head brings the whole face, eyes to chin", set(whole["phenotypes"]) | set(whole["details"]) == face
+          and whole["details"]["chin-width-incr"] == 0.4 and "head" not in whole, str(whole))
+    check("[15] the picture's own head brings the face sliders too", own == {**whole, "head": {"id": "0" * 12}}, str(own))
     check("[15] gender and age are never taken", set(body["phenotypes"]) == keys["body"] - {"gender", "age"}
           and body["phenotypes"]["weight"] == 0.7, str(body))
     check("[15] the second group costs nothing", calls == ["_fit_job", "_solve_job"], str(calls))
