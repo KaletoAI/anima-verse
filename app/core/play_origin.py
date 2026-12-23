@@ -38,12 +38,13 @@ QUEST_ITEM_PREFIX = "item_q"
 
 @dataclass(frozen=True)
 class PlayMade:
-    """Ids of everything play created. ``world_props`` and ``room_props`` hold PLACEMENT ids; ``room_items`` says how many
+    """Ids of everything play created. ``world_props`` holds PLACEMENT ids, ``room_props`` pairs ``(location id, placement
+    id)``, because a place imported from a pack keeps the placement ids of the original. ``room_items`` says how many
     pieces of the entry ``(location id, room id, item id)`` are play's — the item itself may well be an admin's."""
     items: FrozenSet[str]
     props: FrozenSet[str]
     world_props: FrozenSet[str]
-    room_props: FrozenSet[str]
+    room_props: FrozenSet[Tuple[str, str]]
     room_items: Mapping[Tuple[str, str, str], int] = field(default_factory=dict)
 
 
@@ -185,11 +186,12 @@ def collect(conn) -> PlayMade:
             continue
         key = (str(ref.get("location_id") or ""), str(ref.get("room_id") or ""), str(ref.get("item_id") or ""))
         uncounted[key] = uncounted.get(key, 0) + _quantity(ref)
-    room_props: Set[str] = set()
+    room_props = {(str(ref.get("location_id") or ""), str(ref["place_id"]))
+                  for ref in objects.get("room_prop", []) if ref.get("place_id")}
     room_items: Dict[Tuple[str, str, str], int] = {}
     for location_id, room_id, meta in conn.execute("SELECT location_id, id, meta FROM rooms").fetchall():
         room = _document(meta)
-        room_props |= {str(p.get("id")) for p in _placements(room)
+        room_props |= {(str(location_id), str(p.get("id"))) for p in _placements(room)
                        if p.get(ORIGIN_KEY) == PLAY_ORIGIN and p.get("id")}
         for entry in _item_entries(room):
             key = (str(location_id), str(room_id), str(entry.get("item_id") or ""))
@@ -200,7 +202,7 @@ def collect(conn) -> PlayMade:
         items=frozenset(items | ids("item", "item_id") | _outfit_items(conn)),
         props=frozenset(library | ids("prop", "prop_id")),
         world_props=frozenset(world_props | ids("world_prop", "placement_id")),
-        room_props=frozenset(room_props | ids("room_prop", "place_id")),
+        room_props=frozenset(room_props),
         room_items=room_items)
 
 

@@ -30,7 +30,7 @@ EXPECTED VALUES, by hand from docs/superpowers/specs/2026-12-23-world-variants-d
  (D) An item "item_q_0123456789ab" without a mark is a suspect; mark_items of it, twice, and of an unknown id returns 1 (each id
      once); afterwards 0, and it is no suspect but in collect(). The quest's own token never was a suspect.
  (E) With marks, neither "origin" nor "play_quantity" is a key of any payload or answer, and no pack holds it. An imported pack is
-     authored: the new place adds nothing to collect().
+     authored: the new place adds nothing to collect(), although its placements keep the ids of the quest's.
  (F) An admin's edit keeps the mark: item, prop, world placement (single and batch), the place saved from a payload without
      marks, a placement moved to the other room by World Dev; a world placement World Dev deletes comes back with its mark.
  (G) Counting pieces, lamp entry (quantity, play's), play's pieces leave first:
@@ -312,7 +312,7 @@ def run_play():
         items=frozenset({token}),
         props=frozenset({refs["prop"]["rock"]["prop_id"], refs["prop"]["owl"]["prop_id"]}),
         world_props=frozenset({refs["world_prop"]["rock"]["placement_id"], refs["world_prop"]["chairout"]["placement_id"]}),
-        room_props=frozenset({refs["room_prop"]["owl"]["place_id"], refs["room_prop"]["chairin"]["place_id"]}),
+        room_props=frozenset({("L1", refs["room_prop"]["owl"]["place_id"]), ("L1", refs["room_prop"]["chairin"]["place_id"])}),
         room_items={("L1", "hall", token): 1, ("L1", "hall", "item_lamp"): 3})
     check("sizes", (len(want.props), len(want.world_props), len(want.room_props)), (2, 2, 2))
     check("collect() while the run exists", collect(), want)
@@ -376,6 +376,13 @@ def run_play():
             check("import: no warning about the props it already has",
                   [w for w in result.get("warnings") or [] if "incompatible" in w], [])
             check("import: nothing of the new place is play's", collect(), made)
+            chair = refs["room_prop"]["chairin"]["place_id"]
+            copied = world.get_location_by_id(result["location_id"])
+            check("import: the copy's chair has the id of the quest's",
+                  [p["id"] for r in copied["rooms"] for p in (r.get("layout") or {}).get("props") or [] if p["id"] == chair],
+                  [chair])
+            check("import: the quest's chair is play's, the copy's is not",
+                  [(place_id, chair) in collect().room_props for place_id in ("L1", copied["id"])], [True, False])
     marked = {"sidecar.json": Path(props._prop_dir(rock), "sidecar.json").read_bytes()}
     check("the stored record has the mark", marks_in(json.loads(marked["sidecar.json"])), ["origin"])
     content_io._normalize_prop_payload(marked, rock)
@@ -469,7 +476,7 @@ def run_play():
         quests.add_object(before["id"], effect_key=kind, position="setup", kind=kind, ref=ref, status="gone")
     now = collect()
     check("gone rows: item, prop, world placement, room placement",
-          ("item_lamp" in now.items, "chair" in now.props, "wp_old" in now.world_props, "pl_old" in now.room_props),
+          ("item_lamp" in now.items, "chair" in now.props, "wp_old" in now.world_props, ("L1", "pl_old") in now.room_props),
           (False, False, True, True))
 
 
