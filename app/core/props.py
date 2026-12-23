@@ -7297,6 +7297,17 @@ def _render_source(prop_id: str, backend_glob: str,
     return False
 
 
+def _retexture_stages(op, stages: List[Dict[str, Any]]) -> None:
+    """Re-encode the delivered LOD stages in the operation's own directory: Blender runs, so before the write gate and
+    the author mutex are taken. They carry their own embedded textures and are, per the gateway spec, often LARGER
+    than the main result because of it. A stage that has a raw backup was done before a restart."""
+    from app.blender.refine import raw_backup_path
+    for stage in stages:
+        path = op.abs(stage["file"])
+        if not raw_backup_path(path).exists():
+            _retexture_file(path, f"LOD {path.name}")
+
+
 def _store_lod_stages(gallery: ModelGallery, stages: List[Dict[str, Any]],
                       main_file: str, backend: str,
                       texture_size: Any = None,
@@ -7318,7 +7329,11 @@ def _store_lod_stages(gallery: ModelGallery, stages: List[Dict[str, Any]],
 
     ``path_for(index, format)`` (optional) names the target of stage
     ``index`` — a hub operation remembers it BEFORE writing, so a repeated
-    publish after a restart rewrites the same file instead of adding one."""
+    publish after a restart rewrites the same file instead of adding one.
+
+    A stage's ``raw`` is the file as delivered, when ``blob`` is its re-encoded
+    copy (``_retexture_stages``); it is kept as the raw backup."""
+    from app.blender.refine import raw_backup_path
     selected = ""
     for index, stage in enumerate(stages):
         blob = stage.get("blob") or b""
@@ -7327,10 +7342,10 @@ def _store_lod_stages(gallery: ModelGallery, stages: List[Dict[str, Any]],
         fmt = stage.get('format') or 'glb'
         path = path_for(index, fmt) if path_for else gallery.new_path(f".{fmt}")
         path.write_bytes(blob)
-        # LOD stages carry their own embedded textures and are, per the
-        # gateway spec, often LARGER than the main result because of it —
-        # they are exactly the files that must not stay uncompressed.
-        _retexture_file(path, f"LOD {path.name}")
+        if stage.get("raw"):
+            backup = raw_backup_path(path)
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            backup.write_bytes(stage["raw"])
         write_model_sidecar(path, {
             "created_at": utc_now_iso(),
             "source": "lod",
@@ -7623,6 +7638,7 @@ def _land_generated_metadata(prop_id: str, variant: Any, path: Path) -> bool:
 def _publish_generated_mesh(prop_id: str, variant: Any, op, changed: Callable[[], bool]):
     """Commit to the reserved UID while merging the current author document. None when that variant is gone, or
     ``changed``: a sync brought it another mesh meanwhile."""
+    from app.blender.refine import raw_backup_path
     inputs = op.inputs
     _, uid = _mesh_op_target(op)
     if not _generation_identity_matches(prop_id, variant, uid):
@@ -7666,7 +7682,10 @@ def _publish_generated_mesh(prop_id: str, variant: Any, op, changed: Callable[[]
     # LOD stages of the SAME job (§ 3.2): each becomes its own gallery
     # file, the smallest fills the `low` slot — one generation leaves a
     # complete full+low pair.
-    stages = [dict(st, blob=op.abs(st["file"]).read_bytes()) for st in (res.get("stages") or [])]
+    stages = []
+    for st in res.get("stages") or []:
+        raw = raw_backup_path(op.abs(st["file"]))
+        stages.append(dict(st, blob=op.abs(st["file"]).read_bytes(), raw=raw.read_bytes() if raw.is_file() else b""))
     low = _store_lod_stages(g, stages, path.name,
                             res.get("backend", ""), texture_size,
                             routing={k: res[k] for k in ("routing", "fallback_from")
@@ -7717,6 +7736,8 @@ def _mesh_stages(op) -> Dict[str, Any]:
             target.write_bytes(st["blob"])
             stages.append({k: v for k, v in st.items() if k != "blob"} | {"file": op.rel(target)})
         op.complete("mesh", {**hub_ops.result_json(op, res), "stages": stages})
+    if _generation_identity_matches(prop_id, variant, uid):     # else the publisher drops it
+        _retexture_stages(op, op.result("mesh").get("stages") or [])
     published = _publish_generated_mesh(prop_id, variant, op, changed)
     if published is None:
         return {"ok": False, "error": "target variant removed or replaced"}
