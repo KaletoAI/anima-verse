@@ -23,14 +23,16 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from app.core.build_names import RecordUnreadable
 from app.core.build_state import (CHUNK, EXPORT_DIR, FORMAT, BuildState, ExportUnstable, HashCache, Moved,
-                                  collect_round, collect_state, engine_stamp, sync_dir, until_stable, write_json)
+                                  collect_round, collect_state, sync_dir, until_stable, write_json)
+from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 from app.core.timeutils import utc_now_iso
 
-__all__ = ["EXPORT_DIR", "FORMAT", "KEEP", "BuildState", "ExportBusy", "ExportUnstable", "collect_state", "engine_stamp",
-           "read_current", "write_export"]
+__all__ = ["EXPORT_DIR", "FORMAT", "KEEP", "BuildState", "ExportBusy", "ExportUnstable", "RecordUnreadable",
+           "collect_state", "engine_stamp", "read_current", "write_export"]
 
 logger = get_logger("build_export")
 
@@ -132,6 +134,7 @@ def _publish(root: Path, state: BuildState, hashes: HashCache) -> int:
         "engine": engine_stamp(), "signature": state.signature, "tables": state.tables, "config": state.config,
         "world_setup": state.world_setup, "walk_bounds": state.walk_bounds, "settings": state.settings,
         "files": state.files, "characters": state.characters, "held_items": state.held_items,
+        "held_rules": state.held_rules, "held_quests": state.held_quests,
     }
     work = exports / f".{number}.tmp"
     shutil.rmtree(work, ignore_errors=True)
@@ -158,8 +161,8 @@ def write_export() -> Dict[str, Any]:
     """Write the build state of the active world unless the current export already says the same.
 
     Returns ``{number, written, files, bytes, seconds}`` (files and bytes of the whole export). ExportBusy while another
-    export is written or a World Dev run is open, ExportUnstable when the world does not hold still; both leave the
-    current export valid."""
+    export is written or a World Dev run is open, ExportUnstable when the world does not hold still, RecordUnreadable for a
+    damaged record; all of them leave the current export valid."""
     if not _writer.acquire(blocking=False):
         raise ExportBusy("A build export is already being written.")
     try:
@@ -184,6 +187,8 @@ def write_export() -> Dict[str, Any]:
             number = _publish(root, state, hashes)
         else:
             number = _pointer(export)["number"]
+            if hashes.learned:
+                hashes.save(state.files)
         result = {"number": number, "written": changed, "files": len(state.files),
                   "bytes": sum(info["size"] for info in state.files.values()),
                   "seconds": round(time.monotonic() - started, 3)}

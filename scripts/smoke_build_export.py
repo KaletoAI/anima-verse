@@ -8,7 +8,15 @@ Runs on a world in a temp folder, without a server. Spec: docs/superpowers/specs
 The world (P = made in play), and by hand from the rules what the export holds:
 
   places     L1 (hall, shed), L2 (yard)                                 -> locations 2, rooms 3
-  terrain    1 area; 1 viaduct; 1 rule; quest templates kept / not kept -> 1, 1, 1, 1
+  terrain    1 area; 1 viaduct                                          -> 1, 1
+  rules      r1 names nobody -> exported; r_adult (character), r_meets (condition) name the adult -> exported, in held_rules;
+             the minor in: character (other case), condition, influence.actor, influence.recipient, actor_condition, a field
+             comparison, and beside the adult; the temporary NPC in a condition -> none of these 8           -> rules 3
+  quests     q1 kept, q2 not; q_adult pins the adult -> in held_quests; the minor pinned in dependencies, pinned in a role,
+             in an expression; the NPC pinned -> none of these 4                -> quest_templates 2
+  names in   a prompt filter with the minor in its condition is left out (1 of 2 stays); a stat rate, an entry condition of
+  other      L1 and the NPC of a slot (L1, terrain area) are taken off their record; the lamp loses its owner, its tracked
+  records    character and its secret, all of refused characters; the key keeps "the miller"
   library    chair; questbox (P)                                        -> only files of chair
   world      wp_admin chair; wp_play chair (P); wp_box questbox         -> world_props 1
   hall       pl_admin chair; pl_play chair (P); pl_on chair standing on pl_play; pl_box questbox
@@ -36,6 +44,10 @@ change; the lamp's quantity and anchors in the hall alone are no change, though 
 entry more or less is one; one changed sidecar adds exactly 1 blob; 5 exports leave the last 3 (3, 4, 5) and only their blobs; the world
 itself is byte-identical after all that. A world that never exported has no build_export/ after collect_state().
 
+A prop, or a folder of a shared item, that appears between the first look at the files and the records costs one round and
+is then there with its files. An unreadable place or room refuses the export and is named. A lost hashes.json comes back
+with the next call although nothing changed; the call after that touches no file.
+
 The engine stamp: an edit in an unrelated function of app/models/world.py leaves it, an edit in a boot migration, in its
 helper or in the schema changes it (sources are read through a replaced reader, no file is touched).
 """
@@ -58,10 +70,24 @@ FAILURES = []
 ADULT, MINOR, NPC, USER = "demo-adult", "demo-minor", "demo-npc", "demo-user"
 STAMP = "2026-01-01T00:00:00+00:00"
 CHAT, SECRET, PROFILE = "zz-chat-line", "zz-secret-value", "zz-minor-profile-text"
+SLOT = {"role": "smith", "count_min": 1, "count_max": 1, "character": NPC}
+#: Rules that name somebody; the ones not in HELD_RULES name the minor or the temporary NPC.
+RULES = {
+    "r_adult": {"type": "block", "character": ADULT}, "r_meets": {"type": "block", "condition": f"night AND NOT present:{ADULT}"},
+    "r_minor": {"type": "block", "character": MINOR.title(), "message": "zz-named"},
+    "r_present": {"type": "block", "condition": f"night OR present:{MINOR}"},
+    "r_npc": {"type": "force", "condition": f"relationship:{NPC}>10"},
+    "r_actor": {"type": "influence", "influence": {"actor": MINOR, "recipient": "", "stat": "calm"}},
+    "r_recipient": {"type": "influence", "influence": {"actor": "", "recipient": MINOR, "stat": "calm"}},
+    "r_pair": {"type": "influence", "influence": {"actor": "", "recipient": "", "stat": "calm"}, "actor_condition": f"romantic:{MINOR}>5"},
+    "r_field": {"type": "block", "condition": f"partner != {MINOR} AND day"},
+    "r_both": {"type": "block", "character": ADULT, "condition": f"present:{MINOR}"},
+}
+HELD_RULES = {"r_adult": [ADULT], "r_meets": [ADULT]}
 #: Texts that must be nowhere in the export folder: play state, users, secrets, what belongs to the refused characters.
 FORBIDDEN = (CHAT, SECRET, PROFILE, NPC, USER, "zz-dress", "zz-veil", "zz-hat", "zz-hairdo", "zz-diary", "zz-sash", "zz-charm", "zz-bag",
              "zz-relic", "zz-questbox", "zz-raw", "zz-orphan", "zz-linked", "zz-temporary", "zz-frozen", "wp_play", "wp_box",
-             "pl_play", "pl_box", "questbox", "play_quantity", "provider", "unassigned", "variant_base")
+             "pl_play", "pl_box", "questbox", "Demo-Minor", "zz-named", "zz-shared-secret", "play_quantity", "provider", "unassigned", "variant_base")
 EXPECTED_FILES = sorted((
     "props/chair/sidecar.json", "props/chair/model.glb",
     "locations/L1/model3d/building.glb",
@@ -101,7 +127,7 @@ def seed(root):
     from app.core.db import transaction
     from app.models import character, world, world_props
     chair = lambda pid, **more: {"id": pid, "prop_id": "chair", "at": [1.0, 1.0], **more}  # noqa: E731
-    lamp = {"item_id": "lamp", "quantity": 3, "play_quantity": 1, "anchors": [{"at": [x, 1.0]} for x in (1.0, 2.0, 3.0)]}
+    lamp = {"item_id": "lamp", "quantity": 3, "play_quantity": 1, "found_by": [MINOR], "anchors": [{"at": [x, 1.0]} for x in (1.0, 2.0, 3.0)]}
     assert world.upsert_location({"id": "L1", "name": "Wood", "pos_x": 10.0, "pos_z": 5.0, "background_images": ["1.png"], "rooms": [
         {"id": "hall", "name": "Hall", "layout": {"x": 0, "y": 0, "w": 6, "d": 4, "props": [
             chair("pl_admin"), chair("pl_play", origin="play"), chair("pl_on", on="pl_play"),
@@ -127,6 +153,8 @@ def seed(root):
         for iid in ("lamp", "coat", "ring", "buckle"):
             item(iid, iid)
         item("key", "key", {"owner": "the miller"})
+        conn.execute("UPDATE items SET meta=? WHERE id='lamp'", (json.dumps({
+            "owner": MINOR.title(), "tracks_character": NPC, "reveals_secret": {"owner": MINOR, "secret_id": "zz-shared-secret"}}),))
         for iid in ("dress", "veil", "hat", "hairdo", "charm", "bag"):
             item(iid, f"zz-{iid}")
         item("belt", "belt", {"outfit_piece": {"jewellery": linked("buckle")}}, "outfit_piece")
@@ -141,8 +169,22 @@ def seed(root):
         conn.execute("INSERT INTO terrain_areas (id, kind, polygon, created_at, updated_at) VALUES ('t1', 'grass', '[]', ?, ?)", (STAMP,) * 2)
         conn.execute("INSERT INTO scenery (id, kind, spec, created_at, updated_at) VALUES ('v1', 'viaduct', '{}', ?, ?)", (STAMP,) * 2)
         conn.execute("INSERT INTO rules (id, text) VALUES ('r1', 'be kind')")
-        for tid, kept in (("q1", 1), ("q2", 0)):
-            conn.execute("INSERT INTO quest_templates (id, kept, created_at, updated_at) VALUES (?, ?, ?, ?)", (tid, kept, STAMP, STAMP))
+        for rid, meta in RULES.items():
+            conn.execute("INSERT INTO rules (id, text, meta) VALUES (?, ?, ?)",
+                         (rid, "a rule" if rid in HELD_RULES else "zz-named", json.dumps(meta)))
+        pinned = lambda name: [{"role": "who", "binding": {"name": name}}]  # noqa: E731
+        asks = {"all": [{"type": "expression", "params": {"expression": f"day AND present:{MINOR}"}}]}
+        for tid, kept, more in (("q1", 1, {}), ("q2", 0, {}), ("q_adult", 1, {"dependencies": pinned(ADULT)}),
+                                ("q_minor", 1, {"dependencies": pinned(MINOR)}), ("q_npc", 1, {"dependencies": pinned(NPC)}),
+                                ("q_role", 1, {"roles": [{"key": "who", "kind": "character", "binding": {"name": MINOR}}]}),
+                                ("q_asks", 1, {"steps": [{"id": "s", "text": "zz-named", "condition": asks}]})):
+            conn.execute("INSERT INTO quest_templates (id, kept, dependencies, roles, steps, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (tid, kept, *(json.dumps(more.get(k, [])) for k in ("dependencies", "roles", "steps")), STAMP, STAMP))
+        for fid, condition in (("f_night", "night"), ("f_minor", f"night OR present:{MINOR}")):
+            conn.execute("INSERT INTO prompt_filters (id, condition) VALUES (?, ?)", (fid, condition))
+        conn.execute("INSERT INTO stat_overrides (scope, key, data) VALUES ('stat', 'calm', ?)", (json.dumps({"rates": [
+            {"condition": "night", "per_hour": 1}, {"condition": f"present:{MINOR}", "per_hour": 2, "label": "zz-named"}]}),))
+        conn.execute("UPDATE terrain_areas SET meta=? WHERE id='t1'", (json.dumps({"label": "Moor", "npc_slots": [SLOT]}),))
         for key, value in (("walk.bounds", "[1,2]"), ("news.title", "The Leaf"), ("news.style", "dry"),
                            ("world_frozen", "zz-frozen"), ("zz_unassigned", "x")):
             conn.execute("INSERT OR REPLACE INTO world_kv (key, value) VALUES (?, ?)", (key, value))
@@ -154,9 +196,10 @@ def seed(root):
     # the hall's lamps, after the item exists
     loc = world.get_location_by_id("L1")
     loc["rooms"][0]["items"].append(lamp)
+    loc.update(npc_slots=[SLOT], accessible_when=["day", f"NOT present:{MINOR}"])
     with transaction() as conn:
         conn.execute("UPDATE rooms SET meta=? WHERE id='hall'", (json.dumps(loc["rooms"][0]),))
-        conn.execute("UPDATE locations SET meta=? WHERE id='L1'", (json.dumps(loc),))
+        conn.execute("UPDATE locations SET meta=?, accessible_when=? WHERE id='L1'", (json.dumps(loc), json.dumps(loc["accessible_when"])))
 
     for path in EXPECTED_FILES:
         if path != "props/chair/sidecar.json":
@@ -208,9 +251,25 @@ def check_content(root, export, manifest):
     tables = manifest["tables"]
     check("manifest keys", sorted(manifest), sorted(
         "format world_id number created_at engine signature tables config world_setup walk_bounds settings files characters "
-        "held_items".split()))
+        "held_items held_rules held_quests".split()))
     check("rows", {t: len(rows) for t, rows in tables.items() if rows},
-          {"locations": 2, "rooms": 3, "terrain_areas": 1, "scenery": 1, "rules": 1, "world_props": 1, "items": 6, "quest_templates": 1})
+          {"locations": 2, "rooms": 3, "terrain_areas": 1, "scenery": 1, "rules": 3, "world_props": 1, "items": 6, "quest_templates": 2,
+           "prompt_filters": 1, "stat_overrides": 1})
+    row = lambda table, value, key="id": next((r for r in tables[table] if r[key] == value), {})  # noqa: E731
+    check("the exported rules", sorted(r["id"] for r in tables["rules"]), ["r1", "r_adult", "r_meets"])
+    check("held rules", manifest.get("held_rules"), HELD_RULES)
+    check("the exported quests", sorted(r["id"] for r in tables["quest_templates"]), ["q1", "q_adult"])
+    check("held quests", manifest.get("held_quests"), {"q_adult": [ADULT]})
+    check("the exported prompt filters", [r["id"] for r in tables["prompt_filters"]], ["f_night"])
+    check("the rates of a stat", [r["condition"] for r in json.loads(row("stat_overrides", "calm", "key")["data"])["rates"]], ["night"])
+    place = json.loads(row("locations", "L1")["meta"])
+    check("the entry conditions of a place, in both copies", (json.loads(row("locations", "L1")["accessible_when"]), place["accessible_when"]),
+          (["day"], ["day"]))
+    check("the slots of a place and of an area", (place["npc_slots"], json.loads(row("terrain_areas", "t1")["meta"])["npc_slots"]),
+          ([{**SLOT, "character": ""}],) * 2)
+    lamp = json.loads(row("items", "lamp")["meta"])
+    check("an item without the characters it named", (lamp["owner"], lamp["tracks_character"], lamp["reveals_secret"]), ("", "", None))
+    check("a free text as owner stays", json.loads(row("items", "key")["meta"])["owner"], "the miller")
     check("the exported items", sorted(r["id"] for r in tables["items"]), ["belt", "buckle", "coat", "key", "lamp", "ring"])
     check("held items", manifest["held_items"], {i: [ADULT] for i in ("belt", "buckle", "coat", "ring")})
     hall = json.loads(next(r["meta"] for r in tables["rooms"] if r["id"] == "hall"))
@@ -250,7 +309,7 @@ NOT_IN_FINGERPRINT = set("""
 
 
 def check_engine():
-    from app.core import build_state, config_schema
+    from app.core import config_schema, engine_stamp
     from app.core.config import SENSITIVE_FIELDS
     named = set()
     for source in ("app/server.py", "app/core/boot_migrations.py"):
@@ -259,10 +318,10 @@ def check_engine():
                     and any(re.search(r"migrat|_once$", a.name) for a in node.names):
                 named |= {(node.module.replace(".", "/") + ".py", a.name) for a in node.names if re.search(r"migrat|_once$", a.name)}
     source = lambda name: (ROOT / name).read_text(encoding="utf-8")  # noqa: E731
-    parts = {(module, name) for module, names in build_state.ENGINE_PARTS.items() for name in names}
-    whole = set(build_state.ENGINE_FILES) | {p.relative_to(ROOT).as_posix() for p in (ROOT / "app/core").glob("*migrat*.py")}
+    parts = {(module, name) for module, names in engine_stamp.ENGINE_PARTS.items() for name in names}
+    whole = set(engine_stamp.ENGINE_FILES) | {p.relative_to(ROOT).as_posix() for p in (ROOT / "app/core").glob("*migrat*.py")}
     check(f"every migration that runs at boot is in the fingerprint ({len(named)})", sorted(n for n in named - parts if n[0] not in whole), [])
-    stored = {module: build_state.source_parts(source(module)) for module in build_state.ENGINE_PARTS}
+    stored = {module: engine_stamp.source_parts(source(module)) for module in engine_stamp.ENGINE_PARTS}
     check("every listed name exists", sorted(p for p in parts if p[1] not in stored[p[0]]), [])
     used = {(module, node.id) for module, name in parts & {(m, n) for m in stored for n in stored[m]}
             for node in ast.walk(ast.parse(stored[module][name])) if isinstance(node, ast.Name) and node.id in stored[module]}
@@ -279,7 +338,7 @@ def check_engine():
             old = stored[module][name]
             assert text.count(old) == 1, name
             return text.replace(old, old + "\n    return None")
-        return build_state.engine_fingerprint(read) != build_state.engine_stamp()["fingerprint"]
+        return engine_stamp.engine_fingerprint(read) != engine_stamp.engine_stamp()["fingerprint"]
 
     module = "app/models/world.py"
     check("an unrelated function of a big module leaves it", changed(module, "get_room_name"), False)
@@ -288,11 +347,11 @@ def check_engine():
           [True, True, True])
     schema = "app/core/world_db_schema.py"
     check("any change of the schema changes it",
-          build_state.engine_fingerprint(lambda p: source(p) + ("# x" if p == schema else "")) != build_state.engine_stamp()["fingerprint"])
-    imported = [n for n in ast.parse(source("app/server.py")).body if isinstance(n, ast.Import) and n.names[0].name == "app.core.build_state"]
+          engine_stamp.engine_fingerprint(lambda p: source(p) + ("# x" if p == schema else "")) != engine_stamp.engine_stamp()["fingerprint"])
+    imported = [n for n in ast.parse(source("app/server.py")).body if isinstance(n, ast.Import) and n.names[0].name == "app.core.engine_stamp"]
     check("the server takes the stamp at boot", len(imported), 1)
     from app.core.world_db_schema import SCHEMA_VERSION
-    check("engine stamp", (build_state.engine_stamp()["schema_version"], len(build_state.engine_stamp()["fingerprint"])), (SCHEMA_VERSION, 64))
+    check("engine stamp", (engine_stamp.engine_stamp()["schema_version"], len(engine_stamp.engine_stamp()["fingerprint"])), (SCHEMA_VERSION, 64))
     secret_names = set()
 
     def visit(node):
@@ -340,6 +399,7 @@ def run(root, build_export, build_state, db):
     check("no export yet", build_export.read_current(root), None)
     build_export.collect_state()
     check("collecting writes nothing", export.exists(), False)
+    fresh, build_state._FRESH_NS = build_state._FRESH_NS, -1     # every hash may be cached, however fast the smoke runs
     first = build_export.write_export()
     check("result", {k: first[k] for k in ("number", "written", "files")}, {"number": 1, "written": True, "files": 14})
     manifest = build_export.read_current(root)
@@ -357,6 +417,13 @@ def run(root, build_export, build_state, db):
     check("second call", (second["number"], second["written"], second["files"]), (1, False, 14))
     check("no file of the export was touched", file_hashes(export), folder)
     check("the world is untouched", world_content(root) == before)
+    (export / "hashes.json").unlink()
+    check("a lost hash cache comes back, though nothing changed",
+          (build_export.write_export()["written"], (export / "hashes.json").exists()), (False, True))
+    folder = file_hashes(export)
+    build_export.write_export()
+    check("and is not written again", file_hashes(export) == folder)
+    build_state._FRESH_NS = fresh
     with db.transaction() as conn:
         conn.execute("UPDATE terrain_areas SET updated_at='2027-01-01'")
         for table in ("rooms", "locations"):
@@ -473,6 +540,61 @@ def run(root, build_export, build_state, db):
     rooms = conn_text(state.tables)
     check("and its change is not in this state, but in the next", ("written meanwhile" in rooms, "written meanwhile" in conn_text(build_export.collect_state().tables)),
           (False, True))
+
+    from app.core import props
+    from app.models import inventory, world_props
+    shared = sorted(i["id"] for i in inventory._load_shared_items())[0]
+
+    def appears(make):
+        """The state when ``make`` runs right after the first look at the files, and how often the files were looked at."""
+        scan, looks = build_state._scan, []
+
+        def first_then_make(folder):
+            seen = scan(folder)
+            looks.append(1)
+            if len(looks) == 1:
+                make()
+            return seen
+
+        build_state._scan = first_then_make
+        try:
+            return build_export.collect_state(), len(looks)
+        finally:
+            build_state._scan = scan
+
+    def bench():
+        props.create_prop(name="Bench", prop_id="bench", width_m=1.0, depth_m=0.5, height_m=0.5)
+        world_props.save_world_prop({"id": "wp_bench", "prop_id": "bench", "x": 3.0, "z": 3.0, "yaw_deg": 0.0, "offset_y": 0.0})
+
+    state, looks = appears(bench)
+    check("a prop that appears before the records are read is there with its files",
+          (any(r["prop_id"] == "bench" for r in state.tables["world_props"]), "props/bench/sidecar.json" in state.files, looks), (True, True, 4))
+    state, looks = appears(lambda: put(root, f"items/{shared}/1.png", "shared"))
+    check("so are the files of a shared item", (f"items/{shared}/1.png" in state.files, looks), (True, 4))
+
+    def broken(table, where, column="meta", texts=("{half", "[]")):
+        """What the export says about a record whose details are no JSON object."""
+        kept = db.get_connection().execute(f"SELECT {column} FROM {table} WHERE {where}").fetchone()[0]
+        number, said = build_export.read_current(root)["number"], "written"
+        for text in texts:
+            with db.transaction() as conn:
+                conn.execute(f"UPDATE {table} SET {column}=? WHERE {where}", (text,))
+            try:
+                build_export.write_export()
+            except Exception as e:  # noqa: BLE001 - the type is checked with the text
+                said = f"{type(e).__name__}: {e}"
+        with db.transaction() as conn:
+            conn.execute(f"UPDATE {table} SET {column}=? WHERE {where}", (kept,))
+        return said, build_export.read_current(root)["number"] == number
+
+    for label, table, where, names in (("place", "locations", "id='L2'", ("L2", "Hill")), ("room", "rooms", "id='shed'", ("L1", "shed", "Shed")),
+                                       ("rule", "rules", "id='r1'", ("r1",)), ("item", "items", "id='key'", ("key",))):
+        said, stays = broken(table, where)
+        check(f"an unreadable {label} refuses the export and is named",
+              (said.startswith("RecordUnreadable: "), [n for n in names if n not in said], stays), (True, [], True))
+
+    said, stays = broken("locations", "id='L1'", "accessible_when", ("[half",))
+    check("so do unreadable entry conditions", (said.startswith("RecordUnreadable: "), "accessible_when" in said and "L1" in said, stays), (True,) * 3)
 
     print("e) The process dies before current.json")
     write_json = build_export.write_json
