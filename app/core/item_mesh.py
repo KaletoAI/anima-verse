@@ -341,6 +341,36 @@ def _compute_bbox(glb_bytes: bytes) -> list[float]:
     ]
 
 
+class MeshReplaced(RuntimeError):
+    """The mesh a job worked on is no longer the item's mesh, or the item is gone. The job's result is dropped."""
+
+
+def _check_still(item_id: str, glb_path: Path, served: str) -> None:
+    """Inside the write gate: MeshReplaced unless the item still has the ``model.glb`` whose fingerprint is
+    ``served`` ("" = none). A record this process left at ``running`` is settled then."""
+    if get_item(item_id) and write_gate.fingerprint(glb_path) == served:
+        return
+    meta_path = glb_path.with_name(META_FILENAME)
+    meta = _read_meta(meta_path)
+    if meta.get("status") == "running":
+        record = {k: v for k, v in meta.items() if k != "started_at"}
+        _write_meta(meta_path, {**record, "status": "done" if glb_path.is_file() else "none"})
+    raise MeshReplaced("the item or its mesh was replaced during the job")
+
+
+def _record_failure(item_id: str, served: str, error: str) -> None:
+    """The job failed: ``failed`` and the reason join the facts of the previous mesh, unless that was replaced."""
+    glb_path, meta_path = mesh_paths(item_id)
+    with write_gate.writing():
+        try:
+            _check_still(item_id, glb_path, served)
+        except MeshReplaced as e:
+            logger.info("Item mesh %s: failure not recorded — %s", item_id, e)
+            return
+        prior = {k: v for k, v in _read_meta(meta_path).items() if k not in ("status", "error", "started_at")}
+        _write_meta(meta_path, {**prior, "status": "failed", "error": error})
+
+
 def _generate_worker(
     item_id: str,
     image_path: str,
@@ -372,6 +402,7 @@ def _generate_worker(
             glb_path, meta_path = mesh_paths(item_id)
             glb_path.parent.mkdir(parents=True, exist_ok=True)
             tmp_glb = glb_path.parent / f".model.{uuid.uuid4().hex[:8]}.glb"
+            served = write_gate.fingerprint(glb_path)
             try:
                 source_bytes = Path(image_path).read_bytes()
                 source_sha = hashlib.sha256(source_bytes).hexdigest()
@@ -439,7 +470,10 @@ def _generate_worker(
                         )
 
                 with write_gate.writing():
-                    if not bytes_changed and delivered.parent.resolve() == glb_path.parent.resolve():
+                    _check_still(item_id, glb_path, served)
+                    glb_path.parent.mkdir(parents=True, exist_ok=True)
+                    if (not bytes_changed and delivered.is_file()
+                            and delivered.parent.resolve() == glb_path.parent.resolve()):
                         http_files.atomic_replace(delivered, glb_path)
                     else:
                         tmp_glb.write_bytes(glb_bytes)
@@ -476,16 +510,16 @@ def _generate_worker(
                         record["texture_error"] = texture_error
                     _write_meta(meta_path, record)
                 logger.info("Item mesh %s generated via %s", item_id, record["backend"])
+            except MeshReplaced as e:
+                track_error = str(e)
+                logger.info("Item mesh %s: result dropped — %s", item_id, e)
             except Exception as e:  # noqa: BLE001 — recorded in model.json; any previous model.glb stays
                 err = (str(e) or type(e).__name__)[:300]
                 track_error = err
                 logger.warning("Item mesh %s failed: %s", item_id, err)
                 # A failed job leaves the previous model.glb in place, so its record
                 # facts stay too; only the status and the error are new.
-                with write_gate.writing():
-                    prior = {k: v for k, v in _read_meta(meta_path).items()
-                             if k not in ("status", "error", "started_at")}
-                    _write_meta(meta_path, {**prior, "status": "failed", "error": err})
+                _record_failure(item_id, served, err)
             finally:
                 tmp_glb.unlink(missing_ok=True)
     except BaseException as exc:
@@ -571,10 +605,12 @@ def _reduce_worker(item_id: str, face_num: int, texture_px: int = DEFAULT_TEXTUR
     try:
         with keyed_lock("item_mesh", item_id):
             glb_path, meta_path = mesh_paths(item_id)
+            served = ""
             try:
                 if not glb_path.is_file():
                     raise RuntimeError("Item mesh not found")
                 old_bytes = glb_path.read_bytes()
+                served = hashlib.sha256(old_bytes).hexdigest()
                 old_tris = triangle_count(old_bytes)
                 new_bytes = old_bytes
                 new_tris = old_tris
@@ -604,6 +640,7 @@ def _reduce_worker(item_id: str, face_num: int, texture_px: int = DEFAULT_TEXTUR
 
                 bbox = _compute_bbox(new_bytes)
                 with write_gate.writing():
+                    _check_still(item_id, glb_path, served)
                     with http_files.sibling_stage(glb_path) as stage:
                         stage.write_bytes(new_bytes)
                         http_files.atomic_replace(stage, glb_path)
@@ -649,17 +686,14 @@ def _reduce_worker(item_id: str, face_num: int, texture_px: int = DEFAULT_TEXTUR
                         record["created_at"] = utc_now_iso()
                     _write_meta(meta_path, record)
                 logger.info("Item mesh %s reduced (%d -> %d tris)", item_id, old_tris, new_tris)
+            except MeshReplaced as e:
+                track_error = str(e)
+                logger.info("Item mesh %s: reduction dropped — %s", item_id, e)
             except Exception as e:  # noqa: BLE001 — leaves old model.glb untouched
                 err = (str(e) or type(e).__name__)[:300]
                 track_error = err
                 logger.warning("Item mesh %s reduce failed: %s", item_id, err)
-                with write_gate.writing():
-                    prior = {
-                        k: v
-                        for k, v in _read_meta(meta_path).items()
-                        if k not in ("status", "error", "started_at")
-                    }
-                    _write_meta(meta_path, {**prior, "status": "failed", "error": err})
+                _record_failure(item_id, served, err)
     except BaseException as exc:
         if not track_error:
             track_error = (str(exc) or type(exc).__name__)[:300]
@@ -759,14 +793,14 @@ def _record_auto_failure(item_id: str, error_msg: str) -> None:
     """Persist ``auto_error`` and ``auto_failed_at`` in ``model.json`` so automatic retries stop."""
     err = (str(error_msg) or "automatic asset generation failed")[:300]
     try:
-        item = get_item(item_id)
-        if not item:
-            return
-        if not item.get("_shared"):
-            from app.core import paths
-            if not paths.get_storage_dir().is_dir():
+        with keyed_lock("item_mesh", item_id), write_gate.writing():
+            item = get_item(item_id)
+            if not item:
                 return
-        with keyed_lock("item_mesh", item_id):
+            if not item.get("_shared"):
+                from app.core import paths
+                if not paths.get_storage_dir().is_dir():
+                    return
             glb_path, meta_path = mesh_paths(item_id)
             if glb_path.is_file():
                 return
@@ -774,16 +808,15 @@ def _record_auto_failure(item_id: str, error_msg: str) -> None:
             status = prior.get("status")
             if status in (None, "", "running"):
                 status = "none"
-            with write_gate.writing():
-                _write_meta(
-                    meta_path,
-                    {
-                        **prior,
-                        "status": status,
-                        "auto_error": err,
-                        "auto_failed_at": utc_now_iso(),
-                    },
-                )
+            _write_meta(
+                meta_path,
+                {
+                    **prior,
+                    "status": status,
+                    "auto_error": err,
+                    "auto_failed_at": utc_now_iso(),
+                },
+            )
     except Exception as exc:  # noqa: BLE001
         logger.debug("Item mesh %s: failed to record auto_error: %s", item_id, exc)
 
@@ -913,14 +946,13 @@ def recover_interrupted() -> Dict[str, int]:
             continue
         try:
             glb_path, meta_path = mesh_paths(item_id)
-            with keyed_lock("item_mesh", item_id):
+            with keyed_lock("item_mesh", item_id), write_gate.writing():
                 meta = _read_meta(meta_path)
                 if meta.get("status") == "running":
                     record = {k: v for k, v in meta.items() if k != "started_at"}
                     record["status"] = "done" if glb_path.is_file() else "none"
                     record["interrupted_at"] = utc_now_iso()
-                    with write_gate.writing():
-                        _write_meta(meta_path, record)
+                    _write_meta(meta_path, record)
                     counts["reset"] += 1
                     meta = record
             if (item.get("world_placeable") and not glb_path.is_file()

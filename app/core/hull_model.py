@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 from typing import Any, Dict, Iterable, Optional
 
-from app.core import hull_styles, surface_textures
+from app.core import hull_styles, surface_textures, write_gate
 from app.core.hull_facts import hull_facts, with_storeys
 from app.core.hull_geometry import build_hull, fit_budget
 from app.core.hull_mesh import rng
@@ -253,9 +253,10 @@ def generate_hull(location_id: str, description: Any, *,
 
     Earlier hull builds are removed, except the files named in ``keep``."""
     from app.blender import runner
-    from app.core.location_model3d import save_hull_model
+    from app.core.location_model3d import hull_builds, save_hull_model
     if not runner.is_available():
         return {"ok": False, "error": "blender_unavailable"}
+    changed = write_gate.watch(lambda: hull_builds(location_id))
     with tempfile.TemporaryDirectory(prefix="av-hull-") as temporary:
         directory = Path(temporary)
         job = build_job(location_id, description, tex_dir=directory / "textures")
@@ -273,9 +274,12 @@ def generate_hull(location_id: str, description: Any, *,
         files = {tier: Path(outputs.get(tier) or "") for tier in ("full", "low")}
         if not all(file.is_file() for file in files.values()):
             return {"ok": False, "error": "no glb produced"}
-        meta = save_hull_model(location_id, files["full"].read_bytes(), files["low"].read_bytes(),
-            placement_full=job["placement"]["full"], placement_low=job["placement"]["low"],
-            description=job["description"], fingerprint=job["fingerprint"], style_id=job["style_id"], walls=job["walls"], keep=keep)
+        with write_gate.writing():
+            if changed():
+                return {"ok": False, "error": "the hull was replaced during the build"}
+            meta = save_hull_model(location_id, files["full"].read_bytes(), files["low"].read_bytes(),
+                placement_full=job["placement"]["full"], placement_low=job["placement"]["low"],
+                description=job["description"], fingerprint=job["fingerprint"], style_id=job["style_id"], walls=job["walls"], keep=keep)
     return {"ok": True, "error": "", "meta": meta}
 
 

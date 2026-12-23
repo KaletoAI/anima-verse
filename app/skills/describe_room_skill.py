@@ -118,6 +118,12 @@ class DescribeRoomSkill(BaseSkill):
             logger.error("Fehler in DescribeRoom: %s", e, exc_info=True)
             return f"Fehler: {e}"
 
+    @staticmethod
+    def _room_now(location_id: str, room_id: str) -> Dict[str, Any]:
+        """The room as it is stored now, {} when it is gone."""
+        from app.models.world import get_room_by_id
+        return get_room_by_id(get_location_by_id(location_id) or {}, room_id) or {}
+
     def _execute_inner(self, raw_input: str) -> str:
         ctx = self._parse_base_input(raw_input)
         character_name = ctx.get("agent_name", "").strip()
@@ -171,7 +177,6 @@ class DescribeRoomSkill(BaseSkill):
             return f"Fehler: Location '{location_id}' nicht gefunden."
 
         location_name = location.get("name", "?")
-        rooms = get_location_rooms(location)
 
         # Look the room up (fuzzy)
         room = get_room_by_name(location, room_name)
@@ -189,32 +194,28 @@ class DescribeRoomSkill(BaseSkill):
                 logger.info(
                     "fuzzy match: '%s' -> existing room '%s' (%s)",
                     room_name, actual_room_name, location_name)
-            old_desc = room.get("description", "")
             room_id = room.get("id", "")
-            old_render_prompt = self._room_image_prompt(room)
 
-            # Update the description and/or the image prompt
-            final_description = new_description if new_description else old_desc
+            # Update the description and/or the image prompt; an empty one keeps what is stored
             with write_gate.writing():
-                success = update_room_description(location_id, room_id, final_description,
+                old_render_prompt = self._room_image_prompt(self._room_now(location_id, room_id))
+                success = update_room_description(location_id, room_id, new_description,
                     image_prompt_day=new_image_prompt if new_image_prompt else None
                 )
+                room = self._room_now(location_id, room_id)
             if not success:
                 return "Fehler: Raum-Beschreibung konnte nicht aktualisiert werden."
 
             logger.info(
                 "%s updated the room '%s' (%s): desc='%s', image_prompt='%s'",
                 character_name, actual_room_name, location_name,
-                final_description[:60], (new_image_prompt or "")[:60])
+                room.get("description", "")[:60], (new_image_prompt or "")[:60])
 
             # Render only when the room has no image yet or the prompt the
             # render uses (image prompt, else description) changed — the tool
             # is always loaded, and re-sending the same text used to render
             # (and append a background) again every time.
-            new_render_prompt = self._room_image_prompt({
-                "image_prompt_day": new_image_prompt or room.get("image_prompt_day", ""),
-                "description": final_description})
-            render = (new_render_prompt != old_render_prompt
+            render = (self._room_image_prompt(room) != old_render_prompt
                       or not self._room_has_image(location_id, room_id))
             if render:
                 self._trigger_room_image(location_id, room_id)
@@ -237,19 +238,18 @@ class DescribeRoomSkill(BaseSkill):
             # location with three storeys must not be "full" because of them.
             cfg = self._get_effective_config(character_name)
             max_custom = cfg.get("max_custom_rooms", 3)
-            custom_rooms = [
-                r for r in rooms
-                if str(r.get("id") or "") != GROUND_ROOM_ID
-                and not is_floor_room(str(r.get("id") or ""))
-            ]
-            if max_custom > 0 and len(custom_rooms) >= max_custom:
-                room_names_list = [r.get("name", "") for r in custom_rooms if r.get("name")]
-                return (
-                    f"Fehler: Maximum von {max_custom} Raeumen in '{location_name}' erreicht. "
-                    f"Vorhandene Raeume: {', '.join(room_names_list)}"
-                )
-
             with write_gate.writing():
+                custom_rooms = [
+                    r for r in get_location_rooms(get_location_by_id(location_id) or {})
+                    if str(r.get("id") or "") != GROUND_ROOM_ID
+                    and not is_floor_room(str(r.get("id") or ""))
+                ]
+                if max_custom > 0 and len(custom_rooms) >= max_custom:
+                    room_names_list = [r.get("name", "") for r in custom_rooms if r.get("name")]
+                    return (
+                        f"Fehler: Maximum von {max_custom} Raeumen in '{location_name}' erreicht. "
+                        f"Vorhandene Raeume: {', '.join(room_names_list)}"
+                    )
                 new_room = add_room(location_id, room_name, new_description,
                                     image_prompt_day=new_image_prompt or "", sync_world=False, origin=PLAY_ORIGIN)
             if not new_room:
@@ -335,7 +335,7 @@ class DescribeRoomSkill(BaseSkill):
                 from app.models.world import get_location_by_id, get_room_by_id
                 from app.models.world import get_gallery_dir, save_gallery_prompt, \
                     toggle_background_image, set_gallery_image_room
-                from app.models.world import set_gallery_image_meta
+                from app.models.world import set_gallery_image_meta, prompts_of, clear_room_prompt_changed
 
                 location = get_location_by_id(location_id)
                 if not location:
@@ -343,6 +343,7 @@ class DescribeRoomSkill(BaseSkill):
                 room = get_room_by_id(location, room_id)
                 if not room:
                     return
+                rendered = prompts_of(room)
 
                 # SUBJECT only — framing, "no people" and the photographic
                 # tail are the location style's job (legacy tail, N7).
@@ -413,6 +414,10 @@ class DescribeRoomSkill(BaseSkill):
 
                 loc_id = location.get("id", location_id)
                 with write_gate.writing():
+                    now = DescribeRoomSkill._room_now(location_id, room_id)
+                    if not now:
+                        logger.info("Room image for %s/%s dropped: the room is gone", location_id, room_id)
+                        return
                     gallery_dir = get_gallery_dir(loc_id)
                     gallery_dir.mkdir(parents=True, exist_ok=True)
                     # Timestamp + short random suffix: two room images finished in
@@ -426,8 +431,8 @@ class DescribeRoomSkill(BaseSkill):
                     set_gallery_image_room(loc_id, image_name, room_id)
 
                     # Clear the prompt_changed flag — the image was made from the prompt
-                    from app.models.world import clear_room_prompt_changed
-                    clear_room_prompt_changed(location_id, room_id)
+                    if prompts_of(now) == rendered:
+                        clear_room_prompt_changed(location_id, room_id)
                     _model_used = (getattr(backend, 'last_used_checkpoint', '')
                                    or getattr(backend, 'model', '')
                                    or getattr(backend, 'checkpoint', '') or '')

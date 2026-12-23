@@ -248,6 +248,7 @@ def build_house_variant(prop_id: str, variant: int, variant_uid: str = "") -> di
             if not variant_uid:
                 variant_uid = entries[variant]['uid']
             variant = _uid_index(entries, variant_uid)
+            changed = write_gate.watch(lambda: _house_now(prop_id, variant_uid))
             job = house_job(prop_id, variant, tex_dir=directory / 'textures')
             job_file = directory / 'job.json'
             job_file.write_text(json.dumps(job, sort_keys=True), encoding='utf-8')
@@ -270,6 +271,8 @@ def build_house_variant(prop_id: str, variant: int, variant_uid: str = "") -> di
             if any(v <= 0 for v in dims.values()):
                 return {**failure, 'error': 'empty glb bounds'}
             with write_gate.writing(), props._author_mutex(prop_id):
+                if changed():
+                    return {**failure, 'error': 'variant_changed'}
                 variant = _uid_index(props._variant_list(props.read_sidecar(prop_id)), variant_uid)
                 filename = props.save_house_models(prop_id, variant, blobs, job['description'], job['fingerprint'])
                 props.set_variant_dims(prop_id, variant, dims)
@@ -281,6 +284,18 @@ def build_house_variant(prop_id: str, variant: int, variant_uid: str = "") -> di
         return {'ok': True, 'error': '', 'file': filename}
     except Exception as error:
         return {**failure, 'error': str(error)}
+
+
+def _house_now(prop_id: str, variant_uid: str) -> tuple:
+    """What a build of this variant starts from and what it replaces: the spec and the stored meshes."""
+    from app.core import props
+    entries = props._variant_list(props.read_sidecar(prop_id))
+    index = next((i for i, entry in enumerate(entries) if entry['uid'] == variant_uid), None)
+    if index is None:
+        return ()
+    gallery = props.model_gallery(prop_id, index)
+    return (deepcopy(entries[index].get('house')),
+            sorted((path.name, write_gate.fingerprint(path)) for path in (gallery.files() if gallery else ())))
 
 
 def _uid_index(entries: list[dict], uid: str) -> int:

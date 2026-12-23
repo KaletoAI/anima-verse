@@ -198,7 +198,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 from functools import wraps
 from uuid import UUID, uuid4, uuid5
 
@@ -816,14 +816,16 @@ def read_sidecar(prop_id: str, *, read_only: bool = False) -> Dict[str, Any]:
     sp = _sidecar_path(prop_id)
     if sp and sp.exists():
         try:
-            meta = json.loads(sp.read_text(encoding="utf-8"))
+            stored = sp.read_text(encoding="utf-8")
+            meta = json.loads(stored)
             if isinstance(meta, dict):
                 entries = _variant_list(meta, prop_id)
                 if meta.get(VARIANTS_KEY) != entries:
                     meta[VARIANTS_KEY] = entries
                     if not read_only:
                         with write_gate.try_writing() as free:
-                            if free:    # else the next read repairs it
+                            # else the next read repairs it
+                            if free and sp.read_text(encoding="utf-8") == stored:
                                 _write_sidecar(prop_id, meta)
                 return meta
         except (OSError, ValueError):
@@ -6233,6 +6235,7 @@ def _reduce_to_low(pid: str, src: Path, ratio: float,
     out: Dict[str, Any] = {"ok": False, "tier": LOW_TIER, "ratio": ratio,
                            "tris": None, "tris_before": None, "size": 0,
                            "size_before": 0, "error": ""}
+    changed = write_gate.watch(lambda: write_gate.fingerprint(src))
     res = refine.build_static_lod(src, ratio)
     from app.blender import outcome as oc, retry_budget
     ended = res.get("outcome") or (oc.OK if res.get("ok") else oc.CRASHED)
@@ -6242,18 +6245,18 @@ def _reduce_to_low(pid: str, src: Path, ratio: float,
             _lod_failed.add(key)  # a timeout / interruption / no Blender stays due on the retry budget
         out["error"] = res.get("error") or "distance mesh not built"
         return out
-    return _land_low(pid, src, ratio, variant, res, out)
+    return _land_low(pid, src, ratio, variant, res, out, changed)
 
 
 @write_gate.writing()
 def _land_low(pid: str, src: Path, ratio: float, variant: Any, res: Dict[str, Any],
-              out: Dict[str, Any]) -> Dict[str, Any]:
+              out: Dict[str, Any], changed: Callable[[], bool]) -> Dict[str, Any]:
     """Store the reduced mesh as the variant's ``low`` model; completes and returns ``out``."""
     gallery = model_gallery(pid, variant)
     if not gallery:
         out["error"] = "no_model"
         return out
-    if gallery.find(DEFAULT_TIER, fallback=False) != src:
+    if gallery.find(DEFAULT_TIER, fallback=False) != src or changed():
         # The full mesh moved on while this ran (a picture-area split landed
         # a new file and dropped the old low tier): a distance mesh of the
         # superseded file must not become the low tier of the new one — the
@@ -6585,10 +6588,12 @@ def _ensure_bbox(prop_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
     if not bbox:
         _bbox_failed.add(key)
         return meta
+    before = _document_revision(meta)
     meta["bbox"] = bbox
     try:
         with write_gate.try_writing() as free:
-            if free:    # else the next read measures again
+            # else the next read measures again
+            if free and _document_revision(read_sidecar(prop_id, read_only=True)) == before:
                 _write_sidecar(prop_id, meta)
     except (OSError, ValueError):
         pass
@@ -7264,6 +7269,7 @@ def _render_source(prop_id: str, backend_glob: str,
         images, used = svc.run_on_backend(b, op=_op)
         return images, used, p, n
 
+    changed = write_gate.watch(lambda: write_gate.fingerprint(source_path(prop_id, variant, view=view) or ""))
     try:
         if backend is not None:
             (images, used, p, n), route = _render(backend), None
@@ -7281,10 +7287,11 @@ def _render_source(prop_id: str, backend_glob: str,
     # One writer for every source image (upload, cutout, render): it norms the
     # picture and records the provenance the panel shows for THIS variant
     # (backend + when; prompt/negative in the tooltip) plus the routing marks.
-    if save_source_image(prop_id, images[0], variant, view=view,
-                         backend=used.name, prompt=p, negative=n,
-                         routing=route_meta(route), variant_uid=variant_uid):
-        return True
+    with write_gate.writing():
+        if not changed() and save_source_image(prop_id, images[0], variant, view=view,
+                                               backend=used.name, prompt=p, negative=n,
+                                               routing=route_meta(route), variant_uid=variant_uid):
+            return True
     if errors is not None:
         errors.append(f"the image rendered on {used.name} could not be stored")
     return False
@@ -7361,6 +7368,14 @@ def _generation_identity_matches(prop_id: str, variant: Any, uid: str) -> bool:
     entries = _variant_list(meta)
     return (isinstance(variant, int) and 0 <= variant < len(entries)
             and entries[variant]["uid"] == uid)
+
+def _served_mesh(prop_id: str, uid: str, tier: str) -> Tuple[str, str]:
+    """Name and content of the mesh the variant ``uid`` serves for ``tier``."""
+    index = next((i for i, entry in enumerate(_variant_list(read_sidecar(prop_id))) if entry["uid"] == uid), None)
+    gallery = model_gallery(prop_id, index) if index is not None else None
+    path = gallery.find(tier, fallback=False) if gallery else None
+    return (path.name, write_gate.fingerprint(path)) if path else ("", "")
+
 
 def _mesh_op_target(op):
     """New records freeze identity; legacy records need an explicit binding."""
@@ -7605,13 +7620,17 @@ def _land_generated_metadata(prop_id: str, variant: Any, path: Path) -> bool:
 
 
 @_author_write
-def _publish_generated_mesh(prop_id: str, variant: Any, op):
-    """Commit to the reserved UID while merging the current author document."""
+def _publish_generated_mesh(prop_id: str, variant: Any, op, changed: Callable[[], bool]):
+    """Commit to the reserved UID while merging the current author document. None when that variant is gone, or
+    ``changed``: a sync brought it another mesh meanwhile."""
     inputs = op.inputs
     _, uid = _mesh_op_target(op)
     if not _generation_identity_matches(prop_id, variant, uid):
         if not inputs.get("variant_uid"):
             _defer_legacy_mesh(op)
+        return None
+    if changed():
+        logger.info("Prop %s: generated mesh dropped, a sync brought another one", prop_id)
         return None
     g = model_gallery(prop_id, variant)
     if not g:
@@ -7669,6 +7688,7 @@ def _mesh_stages(op) -> Dict[str, Any]:
     variant, uid = _mesh_op_target(op)
     prop_id = inputs["prop_id"]
     face_num, texture_size = inputs.get("face_num"), inputs.get("texture_size")
+    changed = write_gate.watch(lambda: _served_mesh(prop_id, uid, inputs.get("tier") or DEFAULT_TIER))
     if not op.done("mesh"):
         if not _generation_identity_matches(prop_id, variant, uid):
             if not inputs.get("variant_uid"):
@@ -7697,7 +7717,7 @@ def _mesh_stages(op) -> Dict[str, Any]:
             target.write_bytes(st["blob"])
             stages.append({k: v for k, v in st.items() if k != "blob"} | {"file": op.rel(target)})
         op.complete("mesh", {**hub_ops.result_json(op, res), "stages": stages})
-    published = _publish_generated_mesh(prop_id, variant, op)
+    published = _publish_generated_mesh(prop_id, variant, op, changed)
     if published is None:
         return {"ok": False, "error": "target variant removed or replaced"}
     path, primary = published
@@ -7797,6 +7817,7 @@ def _shrink_stages(op) -> Dict[str, Any]:
     inputs = op.inputs
     prop_id, variant, source_file = inputs["prop_id"], inputs.get("variant"), inputs["source_file"]
     face_num, texture_size = inputs.get("face_num"), inputs.get("texture_size")
+    changed = write_gate.watch(lambda: _stored_mesh(prop_id, variant, source_file))
     if not op.done("shrink"):
         res = get_image_service().generate_mesh_variant(
             source_model_path=str(op.abs(f"inputs/{source_file}")),
@@ -7811,12 +7832,19 @@ def _shrink_stages(op) -> Dict[str, Any]:
             logger.error("Prop %s shrink failed: %s", prop_id, error)
             return {"ok": False, "error": error}
         op.complete("shrink", hub_ops.result_json(op, res))
-    return _publish_shrunk(op)
+    return _publish_shrunk(op, changed)
+
+
+def _stored_mesh(prop_id: str, variant: Any, filename: str) -> str:
+    """The content of one stored mesh of the variant, "" when it has none of that name."""
+    gallery = model_gallery(prop_id, variant)
+    path = gallery.file(filename) if gallery else None
+    return write_gate.fingerprint(path) if path else ""
 
 
 @write_gate.writing()
-def _publish_shrunk(op) -> Dict[str, Any]:
-    """Store the finished ``shrink`` stage as the variant's ``low`` model."""
+def _publish_shrunk(op, changed: Callable[[], bool]) -> Dict[str, Any]:
+    """Store the finished ``shrink`` stage as the variant's ``low`` model, unless its source ``changed``."""
     inputs = op.inputs
     prop_id, variant, source_file = inputs["prop_id"], inputs.get("variant"), inputs["source_file"]
     face_num, texture_size = inputs.get("face_num"), inputs.get("texture_size")
@@ -7825,7 +7853,7 @@ def _publish_shrunk(op) -> Dict[str, Any]:
     if not read_sidecar(prop_id):
         return {"ok": False, "error": "subject deleted during generation"}
     g = model_gallery(prop_id, variant)
-    if not g:
+    if not g or changed():
         return {"ok": False, "error": "source model missing"}
     path = hub_ops.gallery_path(op, g, "path", built.suffix or ".glb")
     path.write_bytes(built.read_bytes())

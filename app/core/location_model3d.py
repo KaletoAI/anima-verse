@@ -41,7 +41,7 @@ same pending flag; the result is a new gallery file selected for ``low``.
 from copy import deepcopy
 import threading
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from app.core import hub_ops, write_gate
 from app.core.log import get_logger
@@ -843,6 +843,12 @@ def save_uploaded_building(location_id: str, contents: bytes, *,
     return meta
 
 
+def _served_mesh(owner: str, room_id: str, tier: str) -> Tuple[str, str]:
+    """Name and content of the mesh the subject serves for ``tier``."""
+    path = _gallery(owner, room_id).find(tier, fallback=False)
+    return (path.name, write_gate.fingerprint(path)) if path else ("", "")
+
+
 def _reduce_to_low(location_id: str, owner: str, room_id: str, src: Path,
                    ratio: float) -> Dict[str, Any]:
     """The reduction itself: Blender Decimate, then a NEW gallery file that
@@ -857,6 +863,7 @@ def _reduce_to_low(location_id: str, owner: str, room_id: str, src: Path,
     out: Dict[str, Any] = {"ok": False, "tier": LOW_TIER, "ratio": ratio,
                            "tris": None, "tris_before": None, "size": 0,
                            "size_before": 0, "error": ""}
+    changed = write_gate.watch(lambda: _served_mesh(owner, room_id, DEFAULT_TIER))
     res = refine.build_static_lod(src, ratio)
     from app.blender import outcome as oc, retry_budget
     ended = res.get("outcome") or (oc.OK if res.get("ok") else oc.CRASHED)
@@ -866,19 +873,22 @@ def _reduce_to_low(location_id: str, owner: str, room_id: str, src: Path,
             _lod_failed.add(key)  # a timeout / interruption / no Blender stays due on the retry budget
         out["error"] = res.get("error") or "distance mesh not built"
         return out
-    return _land_low(location_id, owner, room_id, src, ratio, res, out)
+    return _land_low(location_id, owner, room_id, src, ratio, res, out, changed)
 
 
 @write_gate.writing()
 def _land_low(location_id: str, owner: str, room_id: str, src: Path, ratio: float, res: Dict[str, Any],
-              out: Dict[str, Any]) -> Dict[str, Any]:
-    """Store the reduced mesh as the ``low`` model; completes and returns ``out``."""
+              out: Dict[str, Any], changed: Callable[[], bool]) -> Dict[str, Any]:
+    """Store the reduced mesh as the ``low`` model, unless the full one ``changed``; completes and returns ``out``."""
     key = f"{owner}:{room_id}"
     label = f"{owner}{f'/{room_id}' if room_id else ''}"
     gallery = _gallery(owner, room_id)
     if not gallery.dir.is_dir():
         # Deleted during the Blender run — ``new_path`` would recreate it.
         out["error"] = "subject deleted during generation"
+        return out
+    if changed():
+        out["error"] = "full mesh changed during the build"
         return out
     target = gallery.new_path()
     target.write_bytes(res["blob"])
@@ -1406,6 +1416,7 @@ def _mesh_stages(op) -> Dict[str, Any]:
     owner = _owner_id(location_id)
     if not owner:
         return {"ok": False, "error": "location_not_found"}
+    changed = write_gate.watch(lambda: _served_mesh(owner, room_id, inputs.get("tier") or DEFAULT_TIER))
     if not op.done("mesh"):
         views = {v: str(op.abs(rel)) for v, rel in (op.state.get("view_files") or {}).items()}
         res = get_image_service().generate_mesh(
@@ -1429,12 +1440,17 @@ def _mesh_stages(op) -> Dict[str, Any]:
             target.write_bytes(st["blob"])
             stages.append({k: v for k, v in st.items() if k != "blob"} | {"file": op.rel(target)})
         op.complete("mesh", {**hub_ops.result_json(op, res), "stages": stages})
-    return _publish_mesh(op, owner)
+    return _publish_mesh(op, owner, changed)
 
 
 @write_gate.writing()
-def _publish_mesh(op, owner: str) -> Dict[str, Any]:
-    """Store the finished ``mesh`` stage with its distance meshes and select them."""
+def _publish_mesh(op, owner: str, changed: Callable[[], bool]) -> Dict[str, Any]:
+    """Store the finished ``mesh`` stage with its distance meshes and select them, unless the location is gone or a
+    sync brought another mesh (``changed``)."""
+    if not _owner_id(op.inputs["location_id"]):
+        return {"ok": False, "error": "location_not_found"}
+    if changed():
+        return {"ok": False, "error": "the model was replaced during generation"}
     inputs = op.inputs
     location_id, room_id = inputs["location_id"], inputs.get("room_id") or ""
     source_image = inputs["source_image"]
@@ -1618,6 +1634,7 @@ def _shrink_stages(op) -> Dict[str, Any]:
     owner = _owner_id(location_id)
     if not owner:
         return {"ok": False, "error": "location_not_found"}
+    changed = write_gate.watch(lambda: write_gate.fingerprint(_gallery(owner, room_id).file(source_file) or ""))
     if not op.done("shrink"):
         res = get_image_service().generate_mesh_variant(
             source_model_path=str(op.abs(f"inputs/{source_file}")),
@@ -1632,12 +1649,17 @@ def _shrink_stages(op) -> Dict[str, Any]:
             logger.error("Location model %s shrink failed: %s", owner, error)
             return {"ok": False, "error": error}
         op.complete("shrink", hub_ops.result_json(op, res))
-    return _publish_shrunk(op, owner)
+    return _publish_shrunk(op, owner, changed)
 
 
 @write_gate.writing()
-def _publish_shrunk(op, owner: str) -> Dict[str, Any]:
-    """Store the finished ``shrink`` stage as the ``low`` model."""
+def _publish_shrunk(op, owner: str, changed: Callable[[], bool]) -> Dict[str, Any]:
+    """Store the finished ``shrink`` stage as the ``low`` model, unless the location is gone or the source
+    ``changed``."""
+    if not _owner_id(op.inputs["location_id"]):
+        return {"ok": False, "error": "location_not_found"}
+    if changed():
+        return {"ok": False, "error": "source_model_missing"}
     inputs = op.inputs
     location_id, room_id = inputs["location_id"], inputs.get("room_id") or ""
     source_file = inputs["source_file"]
@@ -1786,6 +1808,13 @@ def save_hull_model(location_id: str, full: bytes, low: bytes, *,
         select_model(location_id, meta["filename"], "", tier)
     prune_hull_models(location_id, keep={*keep, *(m["filename"] for m in saved.values())})
     return saved[DEFAULT_TIER]
+
+
+def hull_builds(location_id: str) -> List[Tuple[str, str]]:
+    """Name and content of every hull build of the building."""
+    owner = _owner_id(location_id)
+    return sorted((path.name, write_gate.fingerprint(path)) for path in (_gallery(owner).files() if owner else ())
+                  if read_sidecar(path).get("source") == "hull_build")
 
 
 def prune_hull_models(location_id: str, keep: Iterable[str] = ()) -> List[str]:

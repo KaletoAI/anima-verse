@@ -35,6 +35,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -329,6 +330,11 @@ def run(item_id: str) -> Dict[str, Any]:
     return pendant_state(item_id)
 
 
+def _pendant_now(item_id: str, d: Path) -> Tuple[str, Dict[str, Any], str]:
+    """What a run of this pendant folder replaces, and the signature of the item it is made for."""
+    return current_psig(item_id), _read(d / "record.json"), write_gate.fingerprint(d / "raw.glb")
+
+
 def _run(item_id: str) -> None:
     from app.core.keyed_lock import keyed_lock
     from app.core.timeutils import utc_now_iso
@@ -351,31 +357,40 @@ def _run(item_id: str) -> None:
                                                   "error": str(e) or type(e).__name__}).encode("utf-8"))
             return
         raw = d / "raw.glb"
+        changed = write_gate.watch(lambda: _pendant_now(item_id, d))
         res: Dict[str, Any] = {}
+        mesh = b""
         try:
             from app.imagegen.service import get_image_service
             record["hub_jobs"] = 1
-            res = get_image_service().generate_mesh(
-                source_image_path=str(d / "cutout.png"), output_path=str(raw), occasion=MESH_OCCASION,
-                mesh_name=f"pendant-{item_id}", face_num=FACE_NUM, alpha="opaque")
-            if not res.get("ok"):
-                raise RuntimeError(f"pendant mesh generation failed: {res.get('error') or 'unknown error'}")
-            delivered = Path(str(res.get("path") or ""))
-            if delivered.suffix.lower() != ".glb" or not delivered.is_file():
-                raise RuntimeError(f"pendant mesh generation delivered no GLB ({delivered.name or 'nothing'})")
-            if delivered != raw:
-                with write_gate.writing():
-                    os.replace(delivered, raw)
-            ok, reasons, numbers = judge(d)
+            with tempfile.TemporaryDirectory(prefix="av-pendant-") as work:
+                fresh = Path(work) / "raw.glb"
+                shutil.copyfile(d / "cutout.png", Path(work) / "cutout.png")
+                res = get_image_service().generate_mesh(
+                    source_image_path=str(d / "cutout.png"), output_path=str(fresh),
+                    occasion=MESH_OCCASION, mesh_name=f"pendant-{item_id}", face_num=FACE_NUM, alpha="opaque")
+                if not res.get("ok"):
+                    raise RuntimeError(f"pendant mesh generation failed: {res.get('error') or 'unknown error'}")
+                delivered = Path(str(res.get("path") or ""))
+                if delivered.suffix.lower() != ".glb" or not delivered.is_file():
+                    raise RuntimeError(f"pendant mesh generation delivered no GLB ({delivered.name or 'nothing'})")
+                mesh = delivered.read_bytes()
+                if delivered != fresh:
+                    fresh.write_bytes(mesh)
+                    os.remove(delivered)
+                ok, reasons, numbers = judge(Path(work))
         except Exception as e:  # noqa: BLE001 — recorded; the host is shown without the part
             failure, error = _failure_of(e)
             if failure == "load":
                 record["hub_jobs"] = 0
             logger.warning("Pendant %s/%s: %s (%s)", item_id, psig, error, failure)
             with write_gate.writing():
+                if changed():
+                    logger.info("Pendant %s/%s: a sync brought another one, the failure is not recorded", item_id, psig)
+                    return
                 raw.unlink(missing_ok=True)
-            _write(d / "record.json", json.dumps({**record, "accepted": False, "failure": failure,
-                                                  "error": error[:300]}).encode("utf-8"))
+                _write(d / "record.json", json.dumps({**record, "accepted": False, "failure": failure,
+                                                      "error": error[:300]}).encode("utf-8"))
             return
         routed = {"backend": res.get("backend", ""), "routing": res.get("routing") or {},
                   **({"fallback_from": res["fallback_from"]} if res.get("fallback_from") else {})}
@@ -383,9 +398,14 @@ def _run(item_id: str) -> None:
                        **routed})
         if not ok:
             record.update({"failure": "gate", "error": "; ".join(reasons)})
-        _write(d / "record.json", json.dumps(record, indent=1).encode("utf-8"))
-        if ok:
-            drop_other_pendants(item_id, psig)
+        with write_gate.writing():
+            if changed():
+                logger.info("Pendant %s/%s: a sync brought another one, the new one is dropped", item_id, psig)
+                return
+            _write(raw, mesh)
+            _write(d / "record.json", json.dumps(record, indent=1).encode("utf-8"))
+            if ok:
+                drop_other_pendants(item_id, psig)
         logger.info("Pendant %s/%s %s: %s", item_id, psig, "accepted" if ok else "refused", numbers)
 
 
@@ -416,6 +436,7 @@ def regate(item_id: str, psig: str) -> bool:
         if (rec.get("accepted") is not False or str(rec.get("failure") or "gate") != "gate"
                 or rec.get("gate_version") == GATE_VERSION or not (d / "raw.glb").is_file()):
             return False
+        changed = write_gate.watch(lambda: _pendant_now(item_id, d))
         try:
             ok, reasons, numbers = judge(d)
         except Exception as e:  # noqa: BLE001 — an unreadable mesh stays refused, judged once
@@ -424,7 +445,10 @@ def regate(item_id: str, psig: str) -> bool:
         new.update({"accepted": ok, "gates": {"ok": ok, "reasons": reasons, **numbers}, "gate_version": GATE_VERSION})
         if not ok:
             new.update({"failure": "gate", "error": "; ".join(reasons)})
-        _write(d / "record.json", json.dumps(new, indent=1).encode("utf-8"))
+        with write_gate.writing():
+            if changed():
+                return False
+            _write(d / "record.json", json.dumps(new, indent=1).encode("utf-8"))
     logger.info("Pendant %s/%s judged again by gate version %d: %s", item_id, psig, GATE_VERSION,
                 "accepted" if ok else "refused")
     if ok:

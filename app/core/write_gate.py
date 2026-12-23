@@ -9,7 +9,8 @@ alone (:func:`exclusive`).
   here with one of them in hand would never be let in.
 * **Only the final write.** Never around a render, a Blender run or an LLM call: the sync would wait for it.
 * **What was read before may be gone.** The sync replaces rows and files while a writer waits. A result made from something
-  read before the gate is written only if that something is still the same inside (:func:`fingerprint`); otherwise it is dropped.
+  read before the gate is written only if that something is still the same inside (:func:`fingerprint`, :func:`watch`);
+  otherwise it is dropped.
 * **Waiting writers.** From the moment a sync asks, new writers wait. Those inside go on, may enter again, and pass that on
   to what they start with a copy of their context (``asyncio.to_thread``, a route's worker thread). A plain
   ``threading.Thread`` gets no copy and waits like anybody else.
@@ -25,7 +26,7 @@ import time
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from typing import AsyncIterator, Iterator, Optional
+from typing import Any, AsyncIterator, Callable, Iterator, Optional
 
 from app.core import variant
 from app.core.paths import StorageNotInitialised
@@ -50,6 +51,8 @@ _changed = threading.Condition()
 #: Guarded by _changed: how many writers are inside, and the sync that waits for them or holds the gate.
 _writers = 0
 _sync: Optional[Lease] = None
+#: How often a sync has held the gate since the server started.
+_syncs = 0
 #: The stay this context belongs to. Never reset: a lease everybody has left counts as none.
 _current: ContextVar[Optional[Lease]] = ContextVar("write_gate_lease", default=None)
 
@@ -61,6 +64,14 @@ def fingerprint(path: Path) -> str:
             return hashlib.file_digest(file, "sha256").hexdigest()
     except OSError:
         return ""
+
+
+def watch(read: Callable[[], Any]) -> Callable[[], bool]:
+    """For long work whose result replaces something: ``changed = watch(read)`` before it, ``changed()`` inside the gate.
+    True when a sync has held the gate since and ``read()`` gives something else now. What this world itself changed
+    meanwhile does not count: there the later writer wins, as in a world without a gate."""
+    started, before = _syncs, read() if applies() else None
+    return lambda: _syncs != started and read() != before
 
 
 def applies() -> bool:
@@ -165,7 +176,7 @@ async def writing_async() -> AsyncIterator[None]:
 def exclusive(timeout_s: float = 15.0) -> Iterator[None]:
     """For the sync: alone in the gate. GateBusy when the writers inside, or another sync, are not out after
     ``timeout_s``; either way the waiting writers go on afterwards. Blocks its thread: never on the event loop."""
-    global _sync
+    global _sync, _syncs
     end = time.monotonic() + timeout_s
     lease = Lease(alone=True)
     with _changed:
@@ -185,6 +196,7 @@ def exclusive(timeout_s: float = 15.0) -> Iterator[None]:
             _sync = None
             _changed.notify_all()
             raise GateBusy(f"{_writers} writes did not end within {timeout_s:g} s")
+        _syncs += 1
     _current.set(lease)
     try:
         yield

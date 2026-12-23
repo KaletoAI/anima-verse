@@ -8,14 +8,15 @@ swallowed and return ``False`` unless ``raise_errors=True``.
 """
 from __future__ import annotations
 
+import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Callable, Dict, Tuple
 
 from app.core import write_gate
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
-from app.models.inventory import get_item, replace_item_image, set_item_image_meta
+from app.models.inventory import get_item, get_item_image_path, replace_item_image, set_item_image_meta
 
 logger = get_logger("item_images")
 
@@ -43,47 +44,60 @@ def _alpha_coverage_too_low(image_path: Path, threshold_pct: float = 5.0) -> boo
         return False
 
 
-def store_item_image(item_id: str, blob: bytes) -> str:
-    """Store a finished item render and make it the item's image; returns
-    the stored file name, '' when the item is gone or not writable.
+def _image_now(item_id: str) -> Tuple[str, str]:
+    """The name and content of the item's image as it is now."""
+    name = str((get_item(item_id) or {}).get("image") or "")
+    path = get_item_image_path(item_id) if name else None
+    return name, write_gate.fingerprint(path) if path else ""
+
+
+def store_item_image(item_id: str, blob: bytes, meta: Dict[str, Any] | None = None,
+                     changed: Callable[[], bool] = lambda: False) -> str:
+    """Store a finished item render and make it the item's image, with its
+    caption data ``meta``; returns the stored file name, '' when the item is
+    gone or not writable.
 
     Runs after a render of minutes: the item is looked up FRESH before its
     directory is created, so a deleted item does not come back as an empty
-    ``items/<id>/``. If it disappears between that check and the switch, the
-    new file and the then empty directory go again."""
-    item = get_item(item_id)
-    if not item:
+    ``items/<id>/``. ``changed`` (``write_gate.watch``) says whether a sync
+    brought another image meanwhile: that one stays, the render is dropped."""
+    if not get_item(item_id):
         logger.warning("Item image [%s]: item deleted during the render — "
                        "result discarded", item_id)
         return ""
-    if item.get("_shared"):
-        from app.core.paths import get_shared_dir
-        item_dir = get_shared_dir() / "items" / item_id
-    else:
-        item_dir = get_storage_dir() / "items" / item_id
-    item_dir.mkdir(parents=True, exist_ok=True)
     image_name = f"{int(time.time())}.png"
-    image_path = item_dir / image_name
-    image_path.write_bytes(blob)
     # rembg post-process: the green prompt background + u2net cut the subject
     # out reliably on a high-contrast backdrop. Sanity check on the alpha
     # coverage — when rembg removed the subject along with the background
     # (typical for non-person subjects), the original is kept.
-    try:
-        from app.models.character import postprocess_outfit_image
-        processed = postprocess_outfit_image(image_path)
-        if processed.exists() and _alpha_coverage_too_low(processed):
-            logger.warning("Item image [%s]: rembg coverage too low — keeping "
-                           "the original with the green background", item_id)
-            image_path = item_dir / image_name
-            image_path.write_bytes(blob)
-        elif processed.name != image_name:
-            image_name = processed.name
-    except Exception:
-        pass
+    with tempfile.TemporaryDirectory(prefix="av-item-image-") as work:
+        rendered = Path(work) / image_name
+        rendered.write_bytes(blob)
+        try:
+            from app.models.character import postprocess_outfit_image
+            processed = postprocess_outfit_image(rendered)
+            if processed.exists() and _alpha_coverage_too_low(processed):
+                logger.warning("Item image [%s]: rembg coverage too low — keeping "
+                               "the original with the green background", item_id)
+            elif processed.exists():
+                image_name, blob = processed.name, processed.read_bytes()
+        except Exception:
+            pass
     # Switch to the new image and drop the one the item points at NOW (read
     # fresh under a lock — a second queued render may have replaced it).
     with write_gate.writing():
+        item = get_item(item_id)
+        if not item or changed():
+            logger.warning("Item image [%s]: item gone or its image replaced by a sync — "
+                           "render discarded", item_id)
+            return ""
+        if item.get("_shared"):
+            from app.core.paths import get_shared_dir
+            item_dir = get_shared_dir() / "items" / item_id
+        else:
+            item_dir = get_storage_dir() / "items" / item_id
+        item_dir.mkdir(parents=True, exist_ok=True)
+        (item_dir / image_name).write_bytes(blob)
         if not replace_item_image(item_id, image_name):
             logger.warning("Item image [%s]: item gone or not writable — "
                            "discarding %s", item_id, image_name)
@@ -93,6 +107,8 @@ def store_item_image(item_id: str, blob: bytes) -> str:
             except OSError:
                 pass
             return ""
+        if meta is not None:
+            set_item_image_meta(item_id, meta)
         return image_name
 
 
@@ -175,6 +191,7 @@ def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
     ok = False
     track_error = ""
     try:
+        changed = write_gate.watch(lambda: _image_now(item_id))
         own_subject = item_subject(item, item_id)
         # A custom prompt from the dialog is LITERAL (settings_applied
         # equivalent): the style is already in it, so the composer stays out.
@@ -291,21 +308,20 @@ def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
 
         if not images:
             return False
-        image_name = store_item_image(item_id, images[0])
-        if not image_name:
-            return False
         # Caption data (backend + model) — like the location galleries, shown in
         # the Game-Admin as the caption under the item image — plus the routing
         # marks of a routed render.
         _model_used = (getattr(backend, 'last_used_checkpoint', '')
                        or getattr(backend, 'model', '')
                        or getattr(backend, 'checkpoint', '') or '')
-        set_item_image_meta(item_id, {
+        image_name = store_item_image(item_id, images[0], {
             "backend": backend.name,
             "backend_type": backend.api_type,
             "model": _model_used,
             **route_meta(route),
-        })
+        }, changed)
+        if not image_name:
+            return False
         logger.info("Item image [%s] generated: %s", item_id, image_name)
         ok = True
         return True

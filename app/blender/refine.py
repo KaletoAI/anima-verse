@@ -97,6 +97,8 @@ def apply_script(path: Path, script: str, params: Dict[str, Any], *,
     here turned the result down — a verdict about this model. ``extra_inputs`` are further
     read-only files handed to the script under their slot names (normalize's
     ``source``, the unrigged mesh); the model itself stays slot ``model``.
+    A file replaced during the run keeps its new content: nothing is applied and the
+    work is left due (``INTERRUPTED``).
     ``finish(original, result)`` may replace the script's result BEFORE the
     gates, so whatever it returns faces all of them.
     """
@@ -108,6 +110,7 @@ def apply_script(path: Path, script: str, params: Dict[str, Any], *,
     from app.blender import outcome as oc
     out: Dict[str, Any] = {"ok": False, "applied": False, "data": {}, "error": "", "outcome": oc.OK,
                            "log_tail": ""}
+    worked_on = write_gate.fingerprint(path)
     with tempfile.TemporaryDirectory(prefix="av-refine-") as tmp:
         res = runner.run(script, inputs={"model": path, **(extra_inputs or {})}, params=params,
                          out_dir=Path(tmp), timeout_s=timeout_s)
@@ -158,6 +161,11 @@ def apply_script(path: Path, script: str, params: Dict[str, Any], *,
                 return out
 
         with write_gate.writing():
+            if write_gate.fingerprint(path) != worked_on:
+                out["outcome"] = oc.INTERRUPTED
+                out["error"] = "the model was replaced during the run"
+                logger.info("%s: %s not applied — %s", path.name, script, out["error"])
+                return out
             if keep_original:
                 backup = raw_backup_path(path)
                 # Only the FIRST time: a second run must not overwrite the true

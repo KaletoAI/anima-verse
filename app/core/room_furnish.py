@@ -1443,20 +1443,20 @@ def accept(room_id: str, placements: Any = None) -> Dict[str, Any]:
     the ghosts it sent instead, the draft would carry ids the room sanitizer
     refuses and the next location save would drop the whole furnishing.
     """
-    row = _get_row(room_id)
-    if not row:
-        raise FurnishError("No furnishing job for this room.", 404)
-    if row["state"] != STATE_REVIEW_READY:
-        raise FurnishError(f"Cannot accept in state '{row['state']}'.", 409)
-    stored = row.get("placements") or {}
-    entries = [e for e in (placements if isinstance(placements, list)
-                           else stored.get("placed") or [])
-               if isinstance(e, dict)]
-    proposal = row.get("proposal") or {}
-    needs = _needs(proposal)
-    placed_ids = {str(e.get("prop_id") or "") for e in entries}
-
     with write_gate.writing():
+        row = _get_row(room_id)
+        if not row:
+            raise FurnishError("No furnishing job for this room.", 404)
+        if row["state"] != STATE_REVIEW_READY:
+            raise FurnishError(f"Cannot accept in state '{row['state']}'.", 409)
+        stored = row.get("placements") or {}
+        entries = [e for e in (placements if isinstance(placements, list)
+                               else stored.get("placed") or [])
+                   if isinstance(e, dict)]
+        proposal = row.get("proposal") or {}
+        needs = _needs(proposal)
+        placed_ids = {str(e.get("prop_id") or "") for e in entries}
+
         rewrite, skipped, created = _create_built_props(
             needs, placed_ids, persist=lambda: _update_row(room_id,
                                                            proposal=proposal))

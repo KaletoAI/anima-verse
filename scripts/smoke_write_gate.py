@@ -32,6 +32,17 @@ H) Prefixes, by hand: a prefix covers itself and what lies below it, not a longe
 I) AST: each publisher's final write is inside writing() / writing_async() or in a function decorated with it, and
    no render, mesh job or Blender run is. props._author_write takes the gate before the prop's mutex.
 J) A real publisher: ModelGallery.select in a variant waits for the holder.
+K) A sync changes a file or a row between the reading and the writing of a publisher. The new value survives:
+   - item_mesh._reduce_worker, _generate_worker: model.glb and model.json are the ones of the sync, the job's are dropped,
+     and a failure of the job is not written over them either;
+   - item_mesh._record_auto_failure: the sync brought a mesh, so no auto_error is written;
+   - item_mesh.recover_interrupted: the record of the sync ("done", bbox 7) stays, no interrupted_at;
+   - refine.apply_script: the sync's model stays, applied False, outcome "interrupted", no raw/ copy of it;
+   - bake_surface_result: the sync's lattice stays, reason "busy"; store_item_image: the sync's image stays;
+   - describe_room with an image prompt only: the description the sync brought stays, the image prompt is written;
+   - props._ensure_bbox: a sidecar replaced after it was read is not written back.
+   watch(): True only when a sync held the gate AND the value differs. Without a sync the later writer wins.
+   AST: every other publisher with long work asks again inside the gate.
 """
 import ast
 import asyncio
@@ -456,7 +467,7 @@ PUBLISHERS = {
         "start_generate": ("_write_meta",), "start_reduce": ("_write_meta",),
         "_record_auto_failure": ("_write_meta",), "recover_interrupted": ("_write_meta",),
     },
-    "app/core/item_images.py": {"store_item_image": ("replace_item_image",)},
+    "app/core/item_images.py": {"store_item_image": ("replace_item_image", "set_item_image_meta")},
     "app/core/motion_props.py": {"_land": ("_keep_picture", "store")},
     "app/core/model_store.py": {"_update_selection": ("_write_all",), "delete": ("unlink",)},
     "app/core/model_surface.py": {"bake_surface_result": ("replace",)},
@@ -482,7 +493,7 @@ PUBLISHERS = {
         "remove": ("rmtree", "unlink"),
     },
     "app/core/accessory_pendant.py": {
-        "_write": ("replace",), "_run": ("replace", "unlink"), "drop_other_pendants": ("rmtree",)},
+        "_write": ("replace",), "_run": ("unlink", "drop_other_pendants"), "drop_other_pendants": ("rmtree",)},
     "app/core/world_dev_media.py": {"remove_artefacts": ("_decide",)},
     "app/skills/outfit_creation_skill.py": {None: ("add_item",)},
     "app/skills/describe_room_skill.py": {
@@ -556,6 +567,194 @@ def section_gallery() -> None:
     check("and wrote", json.loads((folder / "selection.json").read_text(encoding="utf-8")) == {"model": {"full": "model_1.glb"}})
 
 
+class Sync:
+    """Takes the gate at once and changes something once the publisher has had 0.3 s to come and wait."""
+
+    def __init__(self, change):
+        held = threading.Event()
+
+        def hold() -> None:
+            with exclusive():
+                held.set()
+                time.sleep(0.3)
+                change()
+        self.thread = run(hold)
+        assert held.wait(5)
+
+
+def section_survives() -> None:
+    from unittest.mock import patch
+    print("K) what a sync brought survives a publisher that started before")
+    value = {"v": 1}
+    changed = write_gate.watch(lambda: value["v"])
+    value["v"] = 2
+    check("watch(): no sync, the later writer wins", not changed())
+    value["v"] = 1
+    with exclusive(1.0):
+        pass
+    check("watch(): a sync that left it alone", not changed())
+    value["v"] = 2
+    check("watch(): a sync, and it differs", changed())
+
+    from app.core import db, item_mesh
+    db.init_schema()
+    folder = VARIANT / "items" / "item_1"
+    folder.mkdir(parents=True)
+    glb, meta = folder / "model.glb", folder / "model.json"
+    monitored = {"id": "item_1", "name": "Lamp"}
+
+    def reset(**record) -> None:
+        glb.write_bytes(b"old mesh")
+        meta.write_text(json.dumps(record), encoding="utf-8")
+
+    def bring() -> None:
+        glb.write_bytes(b"new mesh")
+        meta.write_text(json.dumps({"status": "done", "bbox": 7}), encoding="utf-8")
+
+    def stored() -> tuple:
+        return (glb.read_bytes() if glb.is_file() else b"", json.loads(meta.read_text(encoding="utf-8")))
+    brought = (b"new mesh", {"status": "done", "bbox": 7})
+    fails = {"now": False}
+
+    def reduce(source, faces, tris, out):
+        Sync(bring)
+        if fails["now"]:
+            raise RuntimeError("Blender failed")
+        (out / "low.glb").write_bytes(b"low")
+        return out / "low.glb", 10, 1
+
+    class Service:
+        def generate_mesh(self, output_path="", **_):
+            Sync(bring)
+            Path(output_path).write_bytes(b"made")
+            return {"ok": True, "path": output_path}
+    picture = ROOT / "lamp.png"
+    picture.write_bytes(b"png")
+    with (patch.object(item_mesh, "get_item", lambda _: monitored), patch.object(item_mesh, "_reduce_to_target", reduce),
+          patch.object(item_mesh, "mesh_paths", lambda _: (glb, meta)),
+          patch.object(item_mesh, "_has_embedded_images", lambda _: False),
+          patch.object(item_mesh, "_read_texture_size", lambda _: None),
+          patch.object(item_mesh, "_compute_bbox", lambda _: [1, 1, 1])):
+        with patch.object(item_mesh, "triangle_count", lambda _: 99999):
+            reset(status="running")
+            item_mesh._reduce_worker("item_1", 100)
+            check("item_mesh._reduce_worker", stored() == brought, stored())
+            fails["now"] = True
+            reset(status="running")
+            item_mesh._reduce_worker("item_1", 100)
+            check("item_mesh._reduce_worker: its failure", stored() == brought, stored())
+        with patch.object(item_mesh, "triangle_count", lambda _: 5), \
+                patch("app.imagegen.service.get_image_service", Service):
+            reset(status="running")
+            item_mesh._generate_worker("item_1", str(picture))
+            check("item_mesh._generate_worker", stored() == brought, stored())
+        glb.unlink()
+        meta.write_text(json.dumps({"status": "none"}), encoding="utf-8")
+        Sync(bring)
+        item_mesh._record_auto_failure("item_1", "no backend")
+        check("item_mesh._record_auto_failure", stored() == brought, stored())
+        reset(status="running", started_at="x")
+        with patch("app.models.inventory.list_items", lambda: [monitored]):
+            Sync(bring)
+            item_mesh.recover_interrupted()
+        check("item_mesh.recover_interrupted", stored() == brought, stored())
+
+    from app.blender import refine, runner
+    model = ROOT / "bench.glb"
+    model.write_bytes(b"old model, large")
+
+    def script(name, out_dir=None, **_):
+        Sync(lambda: model.write_bytes(b"new model of the sync"))
+        (Path(out_dir) / "model.glb").write_bytes(b"small")
+        return {"ok": True, "outcome": "ok", "data": {}, "outputs": {"model": str(Path(out_dir) / "model.glb")}}
+    with patch.object(runner, "run", script), \
+            patch("app.core.model_validate.rig_frames_preserved", lambda *a, **k: {"ok": True}):
+        out = refine.apply_script(model, "retexture", {})
+    check("refine.apply_script", model.read_bytes() == b"new model of the sync" and out["applied"] is False
+          and out["outcome"] == "interrupted" and not refine.raw_backup_path(model).exists(), out)
+
+    from app.core import model_surface
+    lattice = model_surface.surface_path(model)
+
+    def bring_model() -> None:
+        model.write_bytes(b"another model of the sync")
+        lattice.write_text('{"of": "the sync"}', encoding="utf-8")
+
+    def grid(name, **_):
+        Sync(bring_model)
+        return {"ok": True, "outcome": "ok", "data": {**dict.fromkeys(model_surface.PAYLOAD_KEYS, 1), "step_world": 1}}
+    with patch.object(runner, "run", grid), patch.object(runner, "is_available", lambda: True), \
+            patch.object(runner, "version", lambda: "5"):
+        said = model_surface.bake_surface_result(model, {})
+    check("model_surface.bake_surface_result", said == (None, "busy") and "the sync" in lattice.read_text(encoding="utf-8"), said)
+
+    from app.core import item_images
+    image = {"id": "item_1", "image": "old.png"}
+    replaced = []
+    with (patch.object(item_images, "get_item", lambda _: image),
+          patch.object(item_images, "get_item_image_path", lambda _: None),
+          patch.object(item_images, "replace_item_image", lambda _, name: replaced.append(name) or True),
+          patch("app.models.character.postprocess_outfit_image", lambda p: p)):
+        changed = write_gate.watch(lambda: item_images._image_now("item_1"))
+        Sync(lambda: image.update(image="sync.png"))
+        kept = item_images.store_item_image("item_1", b"rendered", changed=changed)
+        check("item_images.store_item_image", kept == "" and not replaced and not list(folder.glob("*.png")), (kept, replaced))
+        changed = write_gate.watch(lambda: item_images._image_now("item_1"))
+        image["image"] = "second render.png"
+        kept = item_images.store_item_image("item_1", b"rendered", changed=changed)
+        check("… and without a sync the later render wins", bool(kept) and replaced == [kept], (kept, replaced))
+
+    from app.models import world
+    from app.skills.describe_room_skill import DescribeRoomSkill
+    place = world.add_location("Harbour", "A quay")
+    room = world.add_room(place["id"], "Office", "The old text", sync_world=False)
+    skill = DescribeRoomSkill({})
+    with (patch.object(skill, "_get_allowed_location_ids", lambda _: [place["id"]]),
+          patch.object(skill, "_trigger_room_image", lambda *_: None)):
+        Sync(lambda: world.update_room_description(place["id"], room["id"], "The text of the sync"))
+        said = skill._execute_inner(json.dumps({"agent_name": "demo", "location_id": place["id"], "room": "Office",
+                                                "image_prompt": "a desk"}))
+    now = world.get_room_by_id(world.get_location_by_id(place["id"]), room["id"])
+    check("describe_room keeps the description it was not given",
+          (now["description"], now["image_prompt_day"]) == ("The text of the sync", "a desk"), (said, now))
+
+    from app.core import props
+    prop = props.create_prop(name="Bench")["id"]
+    read_before = props.read_sidecar(prop)
+
+    def measure(_):
+        with exclusive(1.0):
+            props._write_sidecar(prop, {**read_before, "name": "Bench of the sync"})
+        return [1.0, 1.0, 1.0]
+    with patch.object(props, "model_path", lambda *_, **__: model), patch.object(props, "_extract_bbox", measure):
+        props._ensure_bbox(prop, dict(read_before))
+    check("props._ensure_bbox", props.read_sidecar(prop)["name"] == "Bench of the sync", props.read_sidecar(prop)["name"])
+
+    for file, functions in RECHECKED.items():
+        found = list(calls_of(ast.parse((REPO / file).read_text(encoding="utf-8"))))
+        for function, call in functions.items():
+            sites = [gated for where, name, gated in found if name == call and where == function]
+            check(f"{file} {function}: asks {call}() inside the gate", any(sites), sites)
+
+
+#: file -> function -> the call that says whether what the work started from is still there.
+RECHECKED = {
+    "app/core/props.py": {"_land_low": "changed", "_publish_shrunk": "changed", "_publish_generated_mesh": "changed",
+                          "_render_source": "changed", "_land_areas_result": "_area_model_token",
+                          "_land_bbox_result": "_bbox_snapshot", "_landing_run_failed": "_areas_snapshot",
+                          "_ensure_bbox": "read_sidecar"},
+    "app/core/location_model3d.py": {"_land_low": "changed", "_publish_shrunk": "changed", "_publish_mesh": "changed"},
+    "app/core/hull_model.py": {"generate_hull": "changed"},
+    "app/core/house_props.py": {"build_house_variant": "changed"},
+    "app/core/accessory_pendant.py": {"_run": "changed", "regate": "changed"},
+    "app/core/model_water.py": {"detect_water": "_valid"},
+    "app/core/motion_props.py": {"_land": "of_prop"},
+    "app/core/building_props.py": {"build_full": "record"},
+    "app/core/room_furnish.py": {"accept": "_get_row"},
+    "app/core/world_ops.py": {"generate_location_background": "resolve_location"},
+}
+
+
 def wait_until_closed() -> None:
     """Until a sync waits for the gate or holds it."""
     end = time.monotonic() + 5
@@ -570,7 +769,8 @@ def main() -> int:
     section_ordinary()
     paths.init(VARIANT)
     for section in (section_waits, section_nested, section_busy, section_outlived, section_misuse, section_http,
-                    section_server, section_prefixes, section_publishers, section_gallery):
+                    section_server, section_prefixes, section_publishers, section_gallery,
+                    section_survives):
         section()
     print(f"\n{'FAILED: ' + str(len(FAILED)) if FAILED else 'all checks passed'}")
     return 1 if FAILED else 0

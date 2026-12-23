@@ -84,8 +84,8 @@ def _source_of(model_path: Path) -> Optional[Dict[str, Any]]:
 
 
 #: Why a bake produced no surface — ``bake_surface_result``'s second answer.
-#: ``busy`` is the only TRANSIENT one: every Blender slot was taken, and the
-#: very same call would succeed a minute later. Everything else is a defect of
+#: ``busy`` is the only TRANSIENT one: every Blender slot was taken, or the
+#: model was replaced meanwhile; the very same call would succeed a minute later. Everything else is a defect of
 #: this subject or of this installation.
 BAKE_REASONS = ("ok", "unreadable", "no_blender", "busy", "failed", "unstorable")
 
@@ -183,6 +183,9 @@ def bake_surface_result(model_path: Path, rotation: Any, *,
     tmp = dest.with_name(dest.name + ".tmp")
     try:
         with write_gate.writing():
+            if _source_of(model_path) != source:
+                logger.info("surface not stored (model replaced during the bake): %s", Path(model_path).name)
+                return None, "busy"
             tmp.write_text(json.dumps(surface, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, dest)
     except OSError as e:
