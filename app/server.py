@@ -80,6 +80,20 @@ _paths.init()
 # INSTANCE_DIR from start.sh (default ./instance) or docker (/app/instance).
 _paths.init_instance()
 
+# A variant follows another world (app/core/variant.py). A damaged variant.json ends the start: as an ordinary world it would run without the
+# age rule. A sync the last process broke off is thrown away or finished before anything reads the world, its config.json included. When its
+# files cannot be put into place, the sync stays open and the world starts all the same.
+from app.core import variant as _variant
+_recovered = "nothing"
+if _variant.link():
+    from app.core.variant_apply import recover as _recover_sync
+    try:
+        _recovered = _recover_sync(_paths.get_storage_dir())
+        if _recovered != "nothing":
+            logger.warning("Variant: a sync that broke off was %s", _recovered)
+    except OSError as _rse:
+        logger.error("Variant: the last sync could not be finished: %s", _rse)
+
 # Load the JSON config: the instance layer + the world layer. The boot refuses
 # to start while the world still carries instance settings and no instance
 # config exists (InstanceConfigMissing names the migration command). The load
@@ -95,6 +109,9 @@ _check_instance_ready(_paths.get_config_path(), _paths.get_instance_config_path(
 # strict: a broken config.json / secrets.json ends the start loudly instead of
 # running on an empty layer that the next save would write over the file.
 _load_config(_paths.get_config_path(), _paths.get_instance_config_path(), strict=True)
+if _variant.is_variant():       # migrate_file is the first migration
+    from app.core.variant_sync import before_migrations as _before_migrations
+    _before_migrations()
 _migrate_config_file(_paths.get_config_path(), _paths.get_instance_config_path())
 
 # Initialise the world DB (idempotent, creates world.db if needed)
@@ -248,6 +265,14 @@ async def lifespan(app: FastAPI):
         _clock.stamp_game_alive()
     except Exception as _gre:
         logger.error("Game clock resume failed: %s", _gre, exc_info=True)
+
+    # A sync that broke off left the world frozen. After the clock: it is what a freeze stops.
+    if _variant.is_variant():
+        try:
+            from app.core.variant_sync import settle_freeze
+            settle_freeze()
+        except Exception as _sfr:  # noqa: BLE001 — still owed
+            logger.error("The freeze state from before the sync could not be restored: %s", _sfr)
 
     try:
         from app.core.discovery_scale_migration import migrate_discovery_scale_once
@@ -857,6 +882,11 @@ async def lifespan(app: FastAPI):
     except Exception as _iba:
         logger.warning("Item anchor backfill failed: %s", _iba)
 
+    # The last migration that writes build records is through: what they changed is no deviation of a variant.
+    if _variant.is_variant():
+        from app.core.variant_sync import after_migrations
+        after_migrations()
+
     # Re-make (same plan, Task 11g fix round 2, Ruling C2): the dressed
     # back/side views and worn backs the old MODEL fit made are stale (they
     # came back nude); readers refuse them, and once per world a background
@@ -1116,6 +1146,17 @@ async def lifespan(app: FastAPI):
             await _aio.to_thread(_clock.stamp_game_alive)
 
     _game_alive_task = _aio.create_task(_game_alive_heartbeat())
+
+    # The sync that recover() finished above: who stood in a deleted place goes home, what lies in a changed room gets its spot. In the
+    # background like place-unplaced: it composes scenes.
+    if _recovered == "finished":
+        def _settle_recovered():
+            try:
+                from app.core.variant_sync import settle_recovered
+                settle_recovered()
+            except Exception as _sre:  # noqa: BLE001
+                logger.error("After the recovered sync: %s", _sre, exc_info=True)
+        _threading.Thread(target=_settle_recovered, name="variant-settle", daemon=True).start()
 
     # Periodic background jobs (replace old ThoughtRunner tick).
     from app.core import periodic_jobs

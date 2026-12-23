@@ -156,6 +156,8 @@ INTENTIONAL_REAL_WORLD = {
     "clip_import_cmu.py",
     # Explicit --storage census; stopped-server guard and mode=ro/query_only DB.
     "report_prop_access.py",
+    # Creates a new world in --target (which must be missing or empty) from the build export of --base; opens no other database.
+    "create_variant.py",
     # Reads a live world and writes an export next to it.
     "export_world_content.py",
     # One-off migration: rewrites rows of an existing world in place.

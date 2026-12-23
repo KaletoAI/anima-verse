@@ -1262,13 +1262,17 @@ def migrate_world_dirs_once() -> Dict[str, Any]:
     them, even when the parent cannot be listed. Only FILES move, and only
     out of ``<candidate>/surface_textures/`` — nothing else in a world folder
     is touched (``world.db`` above all).
+
+    A variant looks at itself only: its base may lie beside it, and a variant
+    never writes there.
     """
+    from app.core import variant
     from app.core.paths import get_storage_dir
     active = get_storage_dir().resolve()
     shared = _dir().resolve()
     worlds = [active]
     try:
-        for p in sorted(active.parent.iterdir()):
+        for p in [] if variant.is_variant() else sorted(active.parent.iterdir()):
             if not p.is_dir():
                 continue          # stray files in the worlds root
             rp = p.resolve()

@@ -76,6 +76,14 @@ UNRESOLVED = {
         "reads config.json or world_setup.json",
     ("entry", "app/core/variant_refresh.py", "_thumbnails"):
         "names the files a sync put into place, touches none",
+    ("entry", "app/core/variant_apply.py", "place_files"):
+        "renames the files of a sync, each asked is_safe() first",
+    ("entry", "app/core/variant_apply.py", "lies"):
+        "looks at such a file",
+    ("entry", "app/core/variant_apply.py", "move"):
+        "moves such a file between its place and .variant",
+    ("entry", "app/core/variant_paths.py", "make_way"):
+        "makes the folders above such a file",
     ("entry", "app/core/variant_paths.py", "way_is_open"):
         "asks whether the folders above a file are real ones; is_safe() has asked side_of_entry about the path",
     ("entry", "app/core/variant_paths.py", "remove_tree"):

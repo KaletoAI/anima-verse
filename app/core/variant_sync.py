@@ -17,6 +17,7 @@ into the world in core.variant_apply, which caches go in core.variant_refresh. H
 * **Undo** is a sync as well: its base is the world after the last sync, its new state the world before it. So a unit somebody changed
   since stays, and is named.
 * **A new world** (:func:`fill`) goes the same way with nothing on both other sides, in a process without a server: no freeze, no gate.
+* **The migrations of a boot** change what is stored without anybody having decided anything: :func:`before_migrations`, :func:`after_migrations`.
 
 Locks, in this order: gate → world_write_lock → rules.layer_lock → item_write_lock → the author mutex of every prop touched, sorted →
 config._LOCK → stat_rules → transaction. While the gate is held none of the locks of the media builders is taken (core.write_gate).
@@ -31,7 +32,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Set, Tuple
 
-from app.core import build_export, variant, variant_apply as apply, variant_refresh
+from app.core import build_export, variant, variant_apply as apply, variant_refresh, world_partition as partition
 from app.core.build_names import Refusal
 from app.core.build_state import HashCache, holders, read_rows, read_settings
 from app.core.db import get_connection, transaction
@@ -41,11 +42,11 @@ from app.core.paths import get_storage_dir
 from app.core.timeutils import utc_now_iso
 from app.core.variant_apply import CONFIG, WORLD_SETUP, FileOp, Journal, Staging, Swept
 from app.core.variant_paths import check_manifest, is_safe, remove_tree, way_is_open
-from app.core.variant_plan import Plan, Wanted, World, make_plan, read_world, wanted
+from app.core.variant_plan import Plan, Wanted, World, current, make_plan, read_world, wanted
 from app.core.variant_references import references
 from app.core.variant_things import PERSON, PIECES, Rooms, bring_back, move_things, of_play, pieces, stored_pieces
-from app.core.variant_units import (CACHES, FILES, IMAGE, LOOSE_FILE, PRESENT, Joined, Object, Unit, Units, join, parent_of, parts_of,
-                                    same, split)
+from app.core.variant_units import (CACHES, FILES, IMAGE, LOOSE_FILE, NOT_COMPARED, PRESENT, Joined, Object, Unit, Units, join, parent_of,
+                                    parts_of, same, split)
 from app.core.write_gate import GateBusy, exclusive, writing
 
 logger = get_logger("variant_sync")
@@ -242,30 +243,37 @@ def _pay() -> None:
 
 # --- the base ----------------------------------------------------------------------------------------------------------
 
-class _Export(NamedTuple):
+class Export(NamedTuple):
     number: int
+    world_id: str
     wanted: Wanted
     blobs: Path
+    markers: Mapping[str, Mapping[str, Optional[str]]]
 
 
-def _read_export() -> _Export:
+def _read_export() -> Export:
     link = variant.link()
     if link is None:
         raise NoVariant("This world is no variant.")
+    return read_export(link.base, link.base_id)
+
+
+def read_export(base: Path, base_id: Optional[str] = None) -> Export:
+    """The current export of the world in ``base``, which has to be the one with this id. A Refusal when this code cannot take it over."""
     for _ in range(ROUNDS):
         try:
-            manifest = build_export.read_current(link.base)
+            manifest = build_export.read_current(base)
             if manifest is None:
-                raise BaseUnreachable("The base has no build export at {path}.", path=str(link.base))
-            if manifest.get("world_id") != link.base_id:
-                raise WrongBase("At {path} lies another world than the base of this variant.", path=str(link.base))
+                raise BaseUnreachable("The base has no build export at {path}.", path=str(base))
+            if base_id is not None and manifest.get("world_id") != base_id:
+                raise WrongBase("At {path} lies another world than the base of this variant.", path=str(base))
             mine, theirs = engine_stamp(), manifest.get("engine") or {}
             if theirs != mine:
                 raise EngineDiffers("The export of the base was written by other code: {base}, this world runs {variant}. Bring both to the same "
                                     "version and write a new build export.", base=_stamp(theirs), variant=_stamp(mine))
             check_manifest(manifest)
-            blobs = link.base / build_export.EXPORT_DIR / "blobs"
-            return _Export(int(manifest["number"]), wanted(manifest, blobs), blobs)
+            blobs = base / build_export.EXPORT_DIR / "blobs"
+            return Export(int(manifest["number"]), manifest["world_id"], wanted(manifest, blobs), blobs, manifest["markers"])
         except FileNotFoundError:
             continue        # swept: there is a newer one
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:      # anything may stand in a file of another world
@@ -617,17 +625,30 @@ def _finish() -> bool:
     sync_id = apply.unfinished(conn)
     if sync_id is None:
         return False
-    journal = apply.read_journal(conn, sync_id)
-    units = [unit for unit in journal.units if not of_play(unit)]
+    units = [unit for unit in apply.read_journal(conn, sync_id).units if not of_play(unit)]
     paths = [path for path, in conn.execute("SELECT path FROM variant_files WHERE sync_id=?", (sync_id,)).fetchall() if is_safe(path)]
     try:
         with _alone(), _records({path.split("/")[1] for path in paths if path.startswith("props/")}):
             error = _finish_files(conn, root, sync_id, units, paths, live=True)["unfinished"]
     finally:        # whoever committed it may not have come to this
-        _settle_people(_to_settle((unit, journal.before.get(unit), journal.after.get(unit)) for unit in journal.units))
+        _settle_by_journal(conn, sync_id)
     if error:
         raise OSError(error)
     return True
+
+
+def _settle_by_journal(conn: sqlite3.Connection, sync_id: int) -> None:
+    journal = apply.read_journal(conn, sync_id)
+    _settle_people(_to_settle((unit, journal.before.get(unit), journal.after.get(unit)) for unit in journal.units))
+
+
+def settle_recovered() -> None:
+    """After a boot whose variant_apply.recover() finished a sync, once the services are up: whoever committed it did not come to this."""
+    conn = get_connection()
+    row = conn.execute("SELECT MAX(id) FROM variant_syncs WHERE status='done'").fetchone()
+    if row[0] is not None:
+        _settle_by_journal(conn, row[0])
+        logger.info("Variant: who and what stood in the way of the recovered sync %d has a place again", row[0])
 
 
 def _clear_the_way() -> None:
@@ -642,6 +663,71 @@ def _clear_the_way() -> None:
     settle_freeze()
 
 
+# --- the migrations of a boot -------------------------------------------------------------------------------------------
+
+class _Unmigrated(NamedTuple):
+    base: Units
+    units: Units
+
+
+_unmigrated: Optional[_Unmigrated] = None
+
+
+def before_migrations() -> None:
+    """Remember what the variant says before the migrations of this boot change it. Its tables may not have what this code adds to them.
+    Does nothing in an ordinary world, and never stops the boot."""
+    global _unmigrated
+    _unmigrated = None
+    if not variant.is_variant():
+        return
+    try:
+        conn = get_connection()
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='variant_base'").fetchone():
+            _unmigrated = _Unmigrated(apply.read_base(conn), current(conn, get_storage_dir()))
+    except Exception as e:  # noqa: BLE001 — then what they change counts as changed here: too many deviations, never too few
+        logger.error("What the migrations change could not be prepared, it will count as changed in this variant: %s", e, exc_info=True)
+
+
+def after_migrations() -> None:
+    """What the migrations changed since :func:`before_migrations` is no deviation: the base has had the same ones, or will."""
+    global _unmigrated
+    seen, _unmigrated = _unmigrated, None
+    if seen is None:
+        return
+    try:
+        followed = _migrated(seen.base, seen.units, current(get_connection(), get_storage_dir()))
+        if followed:
+            with transaction() as conn:
+                apply.write_base(conn, followed)
+            logger.info("Variant: the base state follows the migrations of this boot in %d fields", len(followed))
+    except Exception as e:  # noqa: BLE001
+        logger.error("What the migrations changed counts as changed in this variant: %s", e, exc_info=True)
+
+
+def _migrated(base: Units, before: Units, after: Units) -> Dict[Unit, Any]:
+    """What B says after the migrations, None = forget: the new value of every unit that was as in B, also when it was in neither.
+
+    Not in an object that deviates, nor in what it lies in or what lies in it: a migration may have carried the deviation into another
+    field, and B would call that the base's value, which the next sync then replaces. There B stays, and that sync finds what the base
+    made of it: the same, or a conflict."""
+    def outermost(one: Object) -> Object:
+        while (above := parent_of(*one)) is not None:
+            one = above
+        return one
+
+    known = {one for one in {unit[:2] for unit in base} if ((*one, PRESENT) in base) == ((*one, PRESENT) in before)}      # not the hidden ones
+    touched = [unit for unit in {**base, **before, **after} if unit[:2] in known]
+    own = {outermost(unit[:2]) for unit in touched if not same(unit, before.get(unit), base.get(unit))}
+
+    def as_in_base(unit: Unit) -> bool:
+        if unit[2] in NOT_COMPARED.get(unit[0], ()):        # always "the same", but a sync asks for the value the base had
+            return before.get(unit) == base.get(unit)
+        return outermost(unit[:2]) not in own
+
+    return {unit: after.get(unit) for unit in touched if before.get(unit) != after.get(unit) and base.get(unit) != after.get(unit)
+            and as_in_base(unit)}
+
+
 # --- what the page and the ticker call ---------------------------------------------------------------------------------
 
 def _hashes() -> HashCache:
@@ -649,7 +735,8 @@ def _hashes() -> HashCache:
     return HashCache(root, root / variant.WORK_DIR / "hashes.json")
 
 
-def _take_over(action: str, live: bool) -> Dict[str, Any]:
+def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Export], None] = lambda conn, export: None) -> Dict[str, Any]:
+    """``also`` writes in the same transaction."""
     for _ in range(ROUNDS):
         export, hashes = _read_export(), _hashes()
 
@@ -663,12 +750,14 @@ def _take_over(action: str, live: bool) -> Dict[str, Any]:
             return blob if blob.is_file() else None
 
         try:
-            result = _carry_out(action, export.number, compute, find, live=live)
+            result = _carry_out(action, export.number, compute, find, live=live, also=lambda conn: also(conn, export))      # noqa: B023
         except Swept:
             continue
         except ValueError as e:         # a blob that is not what its name says
             raise BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e)) from e
         if result is None:
+            with transaction() as conn:
+                also(conn, export)
             _note_number(export.number)
             return {"number": export.number, "written": False, "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0}
         return result
@@ -692,11 +781,27 @@ def sync() -> Dict[str, Any]:
 
 
 def fill() -> Dict[str, Any]:
-    """The first sync of a new variant, in a process of its own: an initialised database, variant.json, and no server."""
+    """The first sync of a new variant, in a process of its own: an initialised database, variant.json, and no server. The done-markers of
+    the one-time migrations come from the same export as the records that have those behind them."""
     with _one_at_a_time():
         if apply.read_base(get_connection()):
             raise SyncBusy("This variant is filled already.")
-        return _take_over("create", live=False)
+        return _take_over("create", live=False, also=lambda conn, export: _write_markers(conn, export.markers))
+
+
+def _write_markers(conn: sqlite3.Connection, markers: Mapping[str, Mapping[str, Optional[str]]]) -> None:
+    """As they are in the export; null stands for a value that is computed here. ValueError for anything that is no done-marker."""
+    from app.core.expression_sets_migration import ungrouped_shared_keys
+    computed = {("schema_meta", "expression_sets_v1"): lambda: json.dumps(ungrouped_shared_keys())}
+    for table, values in markers.items():
+        for key, value in values.items():
+            if key not in partition.BUILD_MARKERS.get(table, ()):
+                raise ValueError(f"{key!r} in {table!r} is no done-marker of the build")
+            if value is None:
+                if (table, key) not in computed:
+                    raise ValueError(f"the done-marker {key!r} has no value")
+                value = computed[table, key]()
+            conn.execute(f"INSERT INTO {table} (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
 
 def undo() -> Dict[str, Any]:

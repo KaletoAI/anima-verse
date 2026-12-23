@@ -1,0 +1,110 @@
+"""Create a world variant: a new world from the build export of another one, which it follows from then on (core.variant_sync).
+
+Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 3. Only the export is read; whoever wants the newest state writes one first.
+
+The world is built in ``<target>.creating`` beside the target and gets its name with one rename, so there is a whole world or none. No
+play state, no user, no character: the first start makes an admin. variant.json is there from the start, for the filling reads it, and so
+what a killed process leaves can never run as an ordinary world.
+
+The storage folder is chosen per process: :func:`create` belongs in one of its own (scripts/create_variant.py), :func:`check` does not.
+"""
+import os
+import shlex
+import shutil
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Tuple, Union
+
+from app.core import paths, variant, variant_sync
+from app.core.build_names import Refusal
+from app.core.build_state import sync_dir, write_json
+from app.core.db import get_connection, init_schema
+from app.core.timeutils import utc_now_iso
+from app.core.world_partition import BUILD, side_of_entry
+
+REPO = Path(__file__).resolve().parents[2]
+#: What a server looks for in its working folder. ``logs`` is its own.
+_SHARED_FOLDERS = ("static", "models", "voices")
+
+NOTES = (
+    "The copy of the instance folder contains the API keys and passwords of this installation. Two servers cannot share one instance.",
+    "The first start creates the user admin and logs the password once (BOOTSTRAP ADMIN).",
+    "A browser keeps one login per host name, whatever the port: two worlds under one name log each other out. A second host name or a "
+    "second browser profile helps.",
+)
+
+
+def check(base: Union[str, Path], target: Union[str, Path], name: str, port: int) -> Tuple[Path, Path, variant_sync.Export]:
+    """The two folders as they really are, and the export; a Refusal says why there can be no such variant. Changes nothing."""
+    for path in (base, target):
+        if not Path(path).is_absolute():
+            raise Refusal("{path} is no absolute path.", path=str(path))
+    if not name.strip():
+        raise Refusal("The variant needs a name.")
+    if not 0 < port < 65536:
+        raise Refusal("{port} is no port.", port=port)
+    base, target = Path(base).resolve(), Path(target).resolve()
+    if os.path.lexists(base / variant.VARIANT_FILE):
+        raise Refusal("The world at {path} is a variant itself. A variant needs a base that is none.", path=str(base))
+    if target == base or base in target.parents or target in base.parents:
+        raise Refusal("The base and the variant cannot lie in each other.")
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        raise Refusal("{path} is there already and is not empty.", path=str(target))
+    return base, target, variant_sync.read_export(base)
+
+
+def create(base: Union[str, Path], target: Union[str, Path], name: str, port: int = 8001) -> Dict[str, Any]:
+    """Build the variant and say how to start it: ``{path, files, bytes, seconds, commands, notes}``. A Refusal, or whatever went wrong,
+    leaves nothing behind."""
+    begun = time.monotonic()
+    base, target, export = check(base, target, name, port)
+    work = target.with_name(target.name + ".creating")
+    work.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        work.mkdir()
+    except FileExistsError:
+        raise Refusal("{path} is there already: this variant is being created right now, or an attempt was broken off. In that case delete "
+                      "the folder.", path=str(work)) from None
+    try:
+        _build(work, base, export.world_id, name.strip())
+        files = [p.stat().st_size for p in work.rglob("*") if p.is_file() and side_of_entry(p.relative_to(work).parts[0]) == BUILD]
+        os.rename(work, target)     # onto an empty folder as well, and onto nothing else
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    sync_dir(target.parent)
+    paths.init(target)
+    return {"path": str(target), "files": len(files), "bytes": sum(files), "seconds": round(time.monotonic() - begun, 3),
+            "commands": start_commands(target, port), "notes": list(NOTES)}
+
+
+def _build(root: Path, base: Path, base_id: str, name: str) -> None:
+    paths.init(root)
+    write_json(root / variant.VARIANT_FILE, {"base": str(base), "base_id": base_id, "name": name, "created_at": utc_now_iso()})
+    init_schema()
+    try:
+        result = variant_sync.fill()
+        if result.get("unfinished") or result.get("kept_files"):
+            raise OSError(result["unfinished"] or f"files could not be put into place: {', '.join(result['kept_files'][:5])}")
+    finally:
+        conn = get_connection()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")     # all of it in world.db before the folder gets its name
+        conn.close()
+
+
+def start_commands(target: Path, port: int) -> List[str]:
+    """What an admin types, once, and the last one for every start. One folder beside the world takes what is the server's own.
+    ``--app-dir`` stands before the application: start.sh takes any process with "uvicorn app.server:app" for the server it may stop."""
+    run = target.with_name(target.name + "-run")
+    instance = Path(os.environ.get("INSTANCE_DIR", "").strip() or REPO / "instance").resolve()
+
+    def line(*words: Any) -> str:
+        return shlex.join(map(str, words))
+
+    links = [REPO / folder for folder in _SHARED_FOLDERS if (REPO / folder).exists()]
+    server = line(sys.executable, "-m", "uvicorn", "--app-dir", REPO, "app.server:app", "--host", "0.0.0.0", "--port", port)
+    return [line("mkdir", "-p", run / "logs"),
+            line("cp", "-a", instance, run / "instance"),
+            line("ln", "-s", *links, f"{run}/"),
+            f"cd {shlex.quote(str(run))} && STORAGE_DIR={shlex.quote(str(target))} INSTANCE_DIR={shlex.quote(str(run / 'instance'))} {server}"]

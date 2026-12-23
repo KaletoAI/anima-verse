@@ -334,6 +334,10 @@ NOT_IN_FINGERPRINT = set("""
 """.split())
 
 
+#: Around the migrations of a boot, and none themselves: what a variant remembers of them (core.variant_sync).
+NO_MIGRATION = {("app/core/variant_sync.py", name) for name in ("before_migrations", "after_migrations")}
+
+
 def check_engine():
     from app.core import config_schema, engine_stamp
     from app.core.config import SENSITIVE_FIELDS
@@ -346,7 +350,7 @@ def check_engine():
     source = lambda name: (ROOT / name).read_text(encoding="utf-8")  # noqa: E731
     parts = {(module, name) for module, names in engine_stamp.ENGINE_PARTS.items() for name in names}
     whole = set(engine_stamp.ENGINE_FILES) | {p.relative_to(ROOT).as_posix() for p in (ROOT / "app/core").glob("*migrat*.py")}
-    check(f"every migration that runs at boot is in the fingerprint ({len(named)})", sorted(n for n in named - parts if n[0] not in whole), [])
+    check(f"every migration that runs at boot is in the fingerprint ({len(named)})", sorted(n for n in named - parts - NO_MIGRATION if n[0] not in whole), [])
     stored = {module: engine_stamp.source_parts(source(module)) for module in engine_stamp.ENGINE_PARTS}
     check("every listed name exists", sorted(p for p in parts if p[1] not in stored[p[0]]), [])
     used = {(module, node.id) for module, name in parts & {(m, n) for m in stored for n in stored[m]}
