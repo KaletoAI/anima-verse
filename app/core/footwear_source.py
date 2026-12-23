@@ -69,7 +69,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from app.core import write_gate
+from app.core import variant_base, write_gate
 from app.core.log import get_logger
 
 logger = get_logger("footwear_source")
@@ -1215,7 +1215,7 @@ def collect(*, dry_run: bool = False) -> Dict[str, Any]:
     character, dormant and pooled ones included) stays too; everything else under the root goes: the ssig folders
     nobody names, the whole folder of an item that no longer exists or is no footwear, and the dot entries of
     aborted writes (``.<name>.tmp``, ``.staging``) older than ``artefact_graph.TEMP_GRACE_S``. An item whose source
-    chain runs (its ``footwear_source`` lock held) is left for the next sweep. ``{dry_run, roots, removed: [paths],
+    chain runs (its ``footwear_source`` lock held) is left for the next sweep, and one a variant carries unchanged is its base's. ``{dry_run, roots, removed: [paths],
     deleted_files, freed_bytes, skipped: [item ids]}``; with ``dry_run`` nothing is deleted. Never raises on a
     single entry."""
     import shutil
@@ -1229,6 +1229,7 @@ def collect(*, dry_run: bool = False) -> Dict[str, Any]:
     base = root()
     if not base.is_dir():
         return report
+    carried = variant_base.carried_objects()
     keep: Dict[str, set] = {}
     for item in list_items():
         iid = str(item.get("id") or "")
@@ -1274,6 +1275,8 @@ def collect(*, dry_run: bool = False) -> Dict[str, Any]:
         if not folder.is_dir() or folder.is_symlink():
             continue
         iid = folder.name
+        if ("item", iid) in carried:
+            continue        # the characters of the base wear what lies here: its own sweep decides
         if iid not in keep or get_item(iid) is None:
             try:
                 remove(folder)

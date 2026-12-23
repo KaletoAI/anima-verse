@@ -74,6 +74,11 @@ def watch(read: Callable[[], Any]) -> Callable[[], bool]:
     return lambda: _syncs != started and read() != before
 
 
+def syncs() -> int:
+    """Another number whenever a sync was, or is, in the gate since."""
+    return _syncs
+
+
 def applies() -> bool:
     """Whether this world has a gate. A damaged variant has none: no sync runs in it."""
     try:

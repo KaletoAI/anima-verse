@@ -43,12 +43,13 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from app.core import hub_ops, write_gate
+from app.core import hub_ops, variant_base, write_gate
 from app.core.log import get_logger
 from app.core.model_store import (DEFAULT_TIER, ModelGallery, normalize_tier,
                                   read_sidecar, write_sidecar)
 from app.core.model_validate import MeshNotShrinkable, shrink_capability
 from app.core.timeutils import utc_now_iso
+from app.core.variant_units import object_id
 
 logger = get_logger(__name__)
 
@@ -1000,6 +1001,8 @@ def request_low_tier(location_id: str, room_id: str = "",
     from app.blender import retry_budget
     if key in _lod_failed or not retry_budget.may_try(f"lod:location:{key}"):
         return  # failed for good, or left due and not yet allowed again (``app.blender.retry_budget``)
+    if variant_base.carried("place_model", object_id(owner, room_id or _STEM)):
+        return  # the base's distance mesh comes with a sync; one made here would be a deviation
     # An explicitly DESELECTED low tier is a decision, not a gap (user
     # finding 2026-08-20): the sentinel means "serve the full model at
     # distance", and refilling it here made the deselection impossible.
@@ -1416,7 +1419,8 @@ def _mesh_stages(op) -> Dict[str, Any]:
     owner = _owner_id(location_id)
     if not owner:
         return {"ok": False, "error": "location_not_found"}
-    changed = write_gate.watch(lambda: _served_mesh(owner, room_id, inputs.get("tier") or DEFAULT_TIER))
+    changed = hub_ops.watch(op, lambda: _served_mesh(owner, room_id, inputs.get("tier") or DEFAULT_TIER),
+                            "place_model", object_id(owner, room_id or _STEM))
     if not op.done("mesh"):
         views = {v: str(op.abs(rel)) for v, rel in (op.state.get("view_files") or {}).items()}
         res = get_image_service().generate_mesh(
@@ -1634,7 +1638,8 @@ def _shrink_stages(op) -> Dict[str, Any]:
     owner = _owner_id(location_id)
     if not owner:
         return {"ok": False, "error": "location_not_found"}
-    changed = write_gate.watch(lambda: write_gate.fingerprint(_gallery(owner, room_id).file(source_file) or ""))
+    changed = hub_ops.watch(op, lambda: write_gate.fingerprint(_gallery(owner, room_id).file(source_file) or ""),
+                            "place_model", object_id(owner, room_id or _STEM))
     if not op.done("shrink"):
         res = get_image_service().generate_mesh_variant(
             source_model_path=str(op.abs(f"inputs/{source_file}")),

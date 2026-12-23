@@ -402,6 +402,83 @@ def place_files(conn: sqlite3.Connection, root: Path, sync_id: int) -> List[str]
     return kept_files(conn, sync_id)
 
 
+def lost_files(conn: sqlite3.Connection, root: Path, sync_id: int) -> List[Tuple[str, str]]:
+    """(path, hash) of the new files of a committed sync that are neither staged nor in place, and that nothing else keeps from it."""
+    staging = f"{WORK_DIR}/{STAGING}/{sync_id}"
+    out = []
+    for path, sha256 in conn.execute("SELECT path, sha256 FROM variant_files WHERE sync_id=? AND state='staged' AND sha256<>'' ORDER BY rowid",
+                                     (sync_id,)).fetchall():
+        if is_safe(path) and way_is_open(root, path) and way_is_open(root, f"{staging}/{path}") and not _is_file(root / staging / path) \
+                and not (_is_file(root / path) and sha_of(root / path) == sha256):
+            out.append((path, sha256))
+    return out
+
+
+def _is_file(path: Path) -> bool:
+    return path.is_file() and not path.is_symlink()
+
+
+def stage_again(conn: sqlite3.Connection, root: Path, sync_id: int, find: Callable[[str, str], Iterable[Path]],
+                documents: Callable[[], Mapping[str, Any]]) -> List[str]:
+    """Bring lost files back into the staging folder of a committed sync: ``find(path, hash)`` names files that may have these bytes,
+    ``documents()`` what the JSON files say that the sync wrote itself. Only what has the hash the sync noted is taken. A walking or
+    water surface that is gone for good is given up, for it is baked again on demand. Says which files stay lost."""
+    place = f"{WORK_DIR}/{STAGING}/{sync_id}"
+    made: Optional[Mapping[str, Any]] = None
+    gone: List[str] = []
+    again: Dict[str, str] = {}
+    folders: Set[Path] = set()
+    for path, sha256 in lost_files(conn, root, sync_id):
+        target = make_way(root, f"{place}/{path}")
+        partial = target.with_name(f".{target.name}.partial")
+        try:
+            for source in find(path, sha256):
+                try:
+                    copy_checked(source, partial, sha256)
+                    shutil.copystat(source, partial)
+                    break
+                except (FileNotFoundError, ValueError):     # swept, or damaged
+                    continue
+            else:
+                if path.endswith(".json"):
+                    made = documents() if made is None else made
+                if made is None or path not in made or (write_json(partial, made[path]), sha_of(partial))[1] != sha256:
+                    gone.append(path)
+                    continue
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
+        again[path] = sha256
+        folders.add(target.parent)
+    if again:
+        _give_time(root, place, again)
+        for folder in up_to(root, folders):
+            sync_dir(folder)
+        logger.info("Sync %d: %d lost files are staged again", sync_id, len(again))
+    given_up = [path for path in gone if path.endswith(tuple(".glb" + suffix for suffix in _OF_ONE_GLB))]
+    if given_up:
+        conn.executemany("UPDATE variant_files SET sha256='' WHERE sync_id=? AND path=?", [(sync_id, path) for path in given_up])
+        conn.commit()
+    return [path for path in gone if path not in given_up]
+
+
+def _give_time(root: Path, place: str, again: Mapping[str, str]) -> None:
+    """A GLB that was staged again gets the time the surfaces that came with it name (Staging._match_sources)."""
+    for path in again:
+        if not path.endswith(".glb"):
+            continue
+        glb = root / place / path
+        for suffix in _OF_ONE_GLB:
+            for folder in (root / place, root):
+                try:
+                    source = json.loads((folder / (path + suffix)).read_text(encoding="utf-8"))["source"]
+                    if source["size"] == glb.stat().st_size:
+                        os.utime(glb, (int(source["mtime"]),) * 2)
+                        break
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+
+
 def kept_files(conn: sqlite3.Connection, sync_id: int) -> List[str]:
     """What stayed as it was, over all calls of :func:`place_files`."""
     return [path for path, in conn.execute("SELECT path FROM variant_files WHERE sync_id=? AND state='kept' ORDER BY rowid", (sync_id,)).fetchall()]
@@ -467,7 +544,7 @@ def recover(root: Path) -> str:
 # --- copies ------------------------------------------------------------------------------------------------------------
 
 def backup(root: Path, sync_id: int) -> Path:
-    """A copy of the database as it was before the sync; the last ones stay."""
+    """A copy of the database as it was before the sync."""
     target = make_way(root, f"{WORK_DIR}/{BACKUPS}/world-{sync_id:06d}.db")
     folder = target.parent
     partial = target.with_name(target.name + ".partial")
@@ -484,6 +561,19 @@ def backup(root: Path, sync_id: int) -> Path:
     os.replace(partial, target)
     for above in up_to(root, [folder]):
         sync_dir(above)
-    for old in sorted(folder.glob("world-*.db"))[:-KEEP_BACKUPS]:
-        old.unlink()
     return target
+
+
+def sweep_backups(root: Path, sync_id: int, counts: bool) -> None:
+    """The last copies stay. The one of a sync that came to nothing goes: it says no more than the world, and attempt after attempt would
+    push out the ones somebody may need."""
+    folder = root / WORK_DIR / BACKUPS
+    if not way_is_open(root, f"{WORK_DIR}/{BACKUPS}/x"):
+        return
+    try:
+        if not counts:
+            (folder / f"world-{sync_id:06d}.db").unlink(missing_ok=True)
+        for old in sorted(folder.glob("world-*.db"))[:-KEEP_BACKUPS]:
+            old.unlink()
+    except OSError as e:
+        logger.warning("Old copies of the database could not be removed: %s", e)

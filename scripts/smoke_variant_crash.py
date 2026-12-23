@@ -20,7 +20,7 @@ everything after "dropped". Who stood in a place that went is put where they bel
 A recover() that dies in the middle is finished by the next one. One that meets a broken disk raises, and the world stays "committed".
 It needs neither config nor models, and an ordinary world, one without a database and one from before the tables are "nothing", untouched.
 What an undo leaves when it breaks off after its commit is finished the same way.
-A staged file that is gone at recovery is an error of its own (StagedMissing), again each time, after all the others are in place: the sync stays
+A staged file that is gone at recovery, and from the base's blobs as well, is an error of its own (StagedMissing), again each time, after all the others are in place: the sync stays
 "committed", is nowhere called done or kept, and no other one starts. With the file back in place it is finished.
 UNDO AFTER IT. A sync whose files came later than its rows can be undone like any other: the world is the one from before it, and every row of every
 table is what it is after an undisturbed sync and its undo. Two ways there: a rename fails and the next sync finishes it; the process dies after
@@ -170,6 +170,7 @@ def undo_without_values(root):
     from app.core.db import get_connection, transaction
     with transaction() as conn:
         conn.execute("UPDATE variant_undo SET before=NULL, after=NULL, base_before=NULL")
+        conn.execute("UPDATE variant_syncs SET forgotten=1")
     try:
         said = str(variant_sync.undo())
     except variant_sync.NothingToUndo as e:
@@ -299,6 +300,9 @@ def main():
         lost = "world_gallery/P/2.png"
         content = next((root / ".variant/staging").rglob("2.png"))
         content.rename(folder / "found.png")
+        blobs = Path(json.loads((root / "variant.json").read_text())["base"]) / "build_export/blobs"
+        blob = next(one for one in blobs.iterdir() if one.is_file() and one.read_bytes() == (folder / "found.png").read_bytes())
+        blob.rename(folder / "blob")
         for time in ("first", "second"):
             check(f"lost: the {time} recover", run(root, "recover"), [f"StagedMissing 1 new files are lost: {lost}", []])
         conn = sqlite3.connect(root / "world.db")
@@ -308,6 +312,7 @@ def main():
         check("lost: not done, not kept, and only this one is missing", rows, ([("committed",)], [(lost,)], []))
         check("lost: no other sync starts", run(root, "refused"), f"busy: The files of the last sync are not all in place yet: 1 new files are lost: {lost}")
         shutil.copy(folder / "found.png", root / lost)
+        (folder / "blob").rename(blob)
         after("lost, and found again", root, "finished", {k: v for k, v in new.items() if k != "standing"}, "done")
         made, open_ones = run(worlds.copy_world(ready, "flushing"), "flushed")
         check("every new folder is flushed in the one above", (made > 5, open_ones), (True, []))

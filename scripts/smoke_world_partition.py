@@ -78,6 +78,8 @@ UNRESOLVED = {
         "names the files a sync put into place, touches none",
     ("entry", "app/core/variant_apply.py", "place_files"):
         "renames the files of a sync, each asked is_safe() first",
+    ("entry", "app/core/variant_apply.py", "lost_files"):
+        "looks which files of a sync are gone, each asked is_safe() first",
     ("entry", "app/core/variant_apply.py", "lies"):
         "looks at such a file",
     ("entry", "app/core/variant_apply.py", "move"):

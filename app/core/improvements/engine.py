@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from app.core import user_activity
+from app.core import user_activity, variant_base
 from app.core.improvements import registry, store
 from app.core.improvements.base import Candidate, CandidateBusy, CandidateRefused
 from app.core.hub_ops import HubOpBusy
@@ -113,9 +113,11 @@ def scan(improvement_id: str, *, add_only: bool = False) -> Dict[str, int]:
         # would stay behind.
         remove_invalid(improvement_id)
     listing = improvement_type.list_candidates(improvement["params"])
+    carried = variant_base.carried_objects() if listing.candidates else ()
     result = store.replace_steps_scan(
         improvement_id,
-        [(c.key, c.label, c.hub_jobs, c.note) for c in listing.candidates],
+        [(c.key, c.label, c.hub_jobs, c.note) for c in listing.candidates
+         if not any(one in carried for one in improvement_type.build_objects(c.key))],
         withheld=listing.withheld, close_unlisted=not add_only)
     with _validated_lock:
         if add_only:

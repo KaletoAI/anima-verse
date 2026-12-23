@@ -1131,7 +1131,7 @@ SCHEMA_STATEMENTS = [
         PRIMARY KEY (kind, object_id, field)
     ) WITHOUT ROWID""",
     # action: create | sync | undo. was_frozen: the freeze state the world gets back, NULL once it has it. unsettled: 1 from the commit until
-    # who stood in what went, and what lay there, has a place again.
+    # who stood in what went, and what lay there, has a place again. forgotten: 1 once its values in variant_undo are gone.
     """CREATE TABLE IF NOT EXISTS variant_syncs (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
         action      TEXT NOT NULL,
@@ -1139,6 +1139,7 @@ SCHEMA_STATEMENTS = [
         status      TEXT NOT NULL CHECK(status IN ('staging', 'committed', 'done', 'undone', 'failed')),
         was_frozen  INTEGER,
         unsettled   INTEGER NOT NULL DEFAULT 0,
+        forgotten   INTEGER NOT NULL DEFAULT 0,
         counts      TEXT NOT NULL DEFAULT '{}',
         error       TEXT NOT NULL DEFAULT '',
         started_at  TEXT NOT NULL,

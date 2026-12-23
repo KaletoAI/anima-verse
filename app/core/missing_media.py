@@ -4,12 +4,17 @@ A World Dev run renders the media of what it touched. This module answers the
 other question — which places have no picture or hull at all, whoever built
 them — and queues exactly that on the same lane
 (``world_dev_media.schedule_world``). An existing picture is never replaced.
+
+In a variant a place or room that is as the base built it lacks nothing here: its
+pictures and hull come with a sync (``variant_base``).
 """
 from __future__ import annotations
 
 from typing import Any, Dict, List, Set, Tuple
 
+from app.core import variant_base
 from app.core.log import get_logger
+from app.core.variant_units import object_id
 
 logger = get_logger("missing_media")
 
@@ -36,11 +41,17 @@ def missing() -> List[Tuple[Dict[str, Any], List[Any]]]:
     from app.core import world_dev_media
     from app.models.world import list_locations
     out: List[Tuple[Dict[str, Any], List[Any]]] = []
+    carried = variant_base.carried_objects()
+
+    def from_base(loc_id: str, step_id: str) -> bool:
+        room = step_id.partition(":")[2]
+        return (("room", object_id(loc_id, room)) if room else ("place", loc_id)) in carried
+
     for loc in list_locations():
         loc_id = str(loc.get("id") or "")
         try:
             steps = world_dev_media.element_steps("location", loc_id) or []
-            lacking = _lacking(loc, [s.id for s in steps])
+            lacking = _lacking(loc, [s.id for s in steps if not from_base(loc_id, s.id)])
         except Exception:  # noqa: BLE001 — one place never hides the others
             logger.exception("missing media of place %s not readable", loc_id)
             continue

@@ -215,6 +215,8 @@ class Op:
         self.created_at = row["created_at"]
         # Set for a resumed operation: the display row's cancel button.
         self.should_cancel: Optional[Callable[[], bool]] = None
+        # Whether an earlier process began it (:func:`resume`): :func:`watch`.
+        self.resumed = False
 
     # -- files ------------------------------------------------------------
     @property
@@ -851,6 +853,14 @@ def run_new(call: Callable[[Dict[str, Any]], Any]) -> Any:
     return result
 
 
+def watch(op: Op, read: Callable[[], Any], kind: str, object_id: str, *, inside: bool = False) -> Callable[[], bool]:
+    """``write_gate.watch(read)`` for an operation whose result replaces something of a build object. That knows only the syncs of
+    this process; a resumed operation also asks the journal whether one changed the object since the operation was created."""
+    from app.core import variant_base, write_gate
+    changed = write_gate.watch(read)
+    return lambda: changed() or op.resumed and variant_base.synced_since(kind, object_id, op.created_at, inside=inside)
+
+
 def resume(op: Op, run: Callable[[], Any], *, agent_name: str = "") -> Any:
     """Run a RESUMED operation with its own display row: original task type,
     label ``<label> — collecting after restart``, exempt from the stale
@@ -858,6 +868,7 @@ def resume(op: Op, run: Callable[[], Any], *, agent_name: str = "") -> Any:
     runtime's row (``interrupted`` by the restart) is told which row took
     over."""
     from app.core.task_queue import get_task_queue
+    op.resumed = True
     kind = get_kind(op.kind)
     tq = get_task_queue()
     old = op.track_id

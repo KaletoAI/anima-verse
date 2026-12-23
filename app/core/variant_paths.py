@@ -30,6 +30,11 @@ def is_name(value: Any) -> bool:
     return isinstance(value, str) and value not in ("", ".", "..") and not any(sign in value for sign in "/\\\0")
 
 
+def is_hash(value: Any) -> bool:
+    """Whether this can be the name of a blob."""
+    return isinstance(value, str) and _SHA256.fullmatch(value) is not None
+
+
 def is_safe(path: Any) -> bool:
     """Whether this is a file below a build folder, or one of the two files beside them."""
     if not isinstance(path, str):
@@ -49,7 +54,7 @@ def check_manifest(manifest: Mapping[str, Any]) -> None:
     for path, info in manifest["files"].items():
         if checked(path) in _SINGLE:
             raise ValueError(f"{path!r} is no file of an export")
-        if not isinstance(info["sha256"], str) or not _SHA256.fullmatch(info["sha256"]):
+        if not is_hash(info["sha256"]):
             raise ValueError(f"the hash of {path!r} is none: {info['sha256']!r}")
         if type(info["size"]) is not int or info["size"] < 0:
             raise ValueError(f"the size of {path!r} is none: {info['size']!r}")

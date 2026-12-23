@@ -989,7 +989,7 @@ def post_buildings_full_route() -> Dict[str, Any]:
     if not runner.is_available():
         raise HTTPException(status_code=409, detail="Blender is not available on this server")
     return {"status": "success",
-            "queued": len(building_props.request_full([r["row"]["prop_id"] for r in building_props.placed()]))}
+            "queued": len(building_props.request_full([r["row"]["prop_id"] for r in building_props.placed()], by_hand=True))}
 
 
 def _placed_building(placement_id: str) -> Dict[str, Any]:

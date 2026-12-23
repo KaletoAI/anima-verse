@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from app.core import glb_mesh, http_files, write_gate
+from app.core import glb_mesh, http_files, variant_base, write_gate
 from app.core.keyed_lock import keyed_lock
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
@@ -930,13 +930,14 @@ def recover_interrupted() -> Dict[str, int]:
     marked with ``interrupted_at`` — an interruption is not an automatic
     failure, so no ``auto_error`` is written. Afterwards every
     world-placeable item without a mesh, an ``auto_error`` or a failed
-    record gets its automatic generation started again.
+    record gets its automatic generation started again. Not an item a
+    variant has unchanged from its base: the base's mesh comes with a sync.
     """
     from app.models.inventory import list_items
 
     counts = {"reset": 0, "requeued": 0}
     try:
-        items = list_items()
+        items, carried = list_items(), variant_base.carried_objects()
     except Exception as exc:  # noqa: BLE001 — a boot step never stops the start
         logger.warning("Item mesh recovery: cannot list items: %s", exc)
         return counts
@@ -955,7 +956,7 @@ def recover_interrupted() -> Dict[str, int]:
                     _write_meta(meta_path, record)
                     counts["reset"] += 1
                     meta = record
-            if (item.get("world_placeable") and not glb_path.is_file()
+            if (item.get("world_placeable") and ("item", item_id) not in carried and not glb_path.is_file()
                     and not meta.get("auto_error")
                     and meta.get("status") not in ("failed", "error")):
                 if ensure_world_assets(item_id) == "queued":

@@ -28,6 +28,7 @@ Sub-tasks that run per tick (each with its own sub-frequency):
     - artefact_gc               — daily (derived 3D files no root reaches, app/core/artefact_graph.py)
     - build_export              — every 60s (a build export follows accepted World Dev
                                   runs and settled edits, once a first one was written)
+    - variant_sync              — every 30s, in a variant only (it follows new exports of its base)
     - package_tick              — registered package continuations (world tick)
 
 The tick interval is configurable in Game Admin → Settings → Server, range
@@ -43,6 +44,7 @@ from datetime import datetime
 from app.core.timeutils import utc_now
 from typing import Callable, Dict, List, Optional
 
+from app.core import write_gate
 from app.core.log import get_logger
 
 logger = get_logger("periodic_jobs")
@@ -81,6 +83,8 @@ def _get_tick_interval() -> int:
                   or _DEFAULT_TICK_SECONDS)
     except Exception:
         val = _DEFAULT_TICK_SECONDS
+    if write_gate.applies():        # a variant looks for a new export of its base every 30 s
+        val = min(val, 30)
     return max(_MIN_TICK_SECONDS, min(_MAX_TICK_SECONDS, val))
 
 
@@ -730,6 +734,12 @@ def _sub_build_export():
     build_export.tick()
 
 
+def _sub_variant_sync():
+    """A variant follows new exports of its base (``variant_sync.tick``); an ordinary world does nothing here."""
+    from app.core import variant_sync
+    variant_sync.tick()
+
+
 # The action tick lives in its own module (candidate selection, prompt, LLM
 # turn, validation, application) and brings its own error handling — this file
 # only schedules it. The 60 s below are the CHECK frequency; the real rhythm is
@@ -804,6 +814,7 @@ _SUB_TASKS: List[tuple] = [
     (_sub_npc_scenes,                60,                    "npc_scenes"),
     (_sub_improvements,              30,                    "improvements"),
     (_sub_build_export,              60,                    "build_export"),
+    (_sub_variant_sync,              30,                    "variant_sync"),
 ]
 
 
@@ -815,8 +826,9 @@ _SUB_TASKS: List[tuple] = [
 #: improvements engine applies both gates itself, and an entry the admin forced
 #: with "Run now" must go on through them. ``npc_hair_from_picture`` is no simulation: an empty
 #: hair field of a temporary NPC is filled in a frozen world too (user 2026-12-08); the re-finishing jobs its saves
-#: queue wait in the queue like any other. ``build_export`` is none either: admins build in a frozen world.
-_RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture", "build_export"}
+#: queue wait in the queue like any other. ``build_export`` and ``variant_sync`` are none either: admins build in a frozen world, and a
+#: sync owes the world its freeze state.
+_RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture", "build_export", "variant_sync"}
 
 #: Sub-tasks that run BESIDE the loop instead of inside it, each as its own
 #: task with a "still running -> skip" guard. ``npc_wanderers`` bakes a
@@ -827,8 +839,8 @@ _RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture", "build_export"}
 #: for the one background worker — and the short state ticks after it in the
 #: table must not wait for that. ``npc_hair_from_picture`` waits for one
 #: queued vision call per temporary NPC with an empty hair field.
-#: ``build_export`` compares every build file and may copy gigabytes.
-_DETACHED = {"npc_wanderers", "npc_hair_from_picture", "build_export"}
+#: ``build_export`` compares every build file and may copy gigabytes, ``variant_sync`` takes that over.
+_DETACHED = {"npc_wanderers", "npc_hair_from_picture", "build_export", "variant_sync"}
 
 #: A sub-task running longer than this is logged as a WARNING (seconds).
 SLOW_SUB_TASK_WARN_S = 30.0

@@ -369,6 +369,30 @@ def prop_ident(prop_id: str, variant: Optional[int] = None) -> str:
     return f"{prop_id}{PROP_VARIANT_SEP}{int(variant)}"
 
 
+def build_objects(key: str) -> List[Tuple[str, str]]:
+    """``ImprovementType.build_objects`` for the keys the types write: ``item:`` / ``footwear:<id>``, ``location:<id>`` (with an image's
+    file name: that image), ``room:<location>/<room>`` and ``prop:<ident>`` / ``prop:<id>/<variant index>``."""
+    from app.core import props as props_module
+    from app.core.variant_units import object_id
+    head, _sep, rest = str(key or "").partition(":")
+    ident, _sep, detail = rest.partition(":")
+    if head in ("item", "footwear"):
+        return [("item", ident)]
+    if head == "location":
+        return [("gallery_image", object_id(ident, detail))] if "." in detail else [("place", ident)]
+    if head == "room":
+        place, _sep, room = ident.partition("/")
+        return [("place_model", object_id(place, room))]
+    if head != "prop":
+        return []
+    if "/" in ident:
+        prop_id, _sep, index = ident.partition("/")
+        ident = f"{prop_id}{PROP_VARIANT_SEP}{index}"
+    prop_id, variant = split_prop_ident(ident)
+    uid = props_module.variant_uid_of(prop_id, variant)
+    return [("prop_variant", object_id(prop_id, uid))] if uid else [("prop", prop_id)]
+
+
 def prop_variants(prop_id: str) -> List[Dict[str, Any]]:
     """Every model variant of one prop, active or not (the store's list)."""
     from app.core.props import list_variants

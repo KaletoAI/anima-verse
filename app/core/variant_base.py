@@ -1,0 +1,122 @@
+"""Which objects of a variant are the base's, just as it built them.
+
+Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4. What the base builds comes with the next sync, its pictures and meshes too. So
+everything that starts work by itself (a scan, a boot, a payload that notices a gap) leaves an object alone that is CARRIED: the base has it and
+no unit of it differs here. A picture or mesh made here would be a deviation nobody decided, and the base's own one a conflict. What somebody
+asks for by hand is never asked about here.
+
+An ordinary world carries nothing, and is not asked: no query, no file.
+"""
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import AbstractSet, Callable, FrozenSet, NamedTuple, Optional, Tuple
+
+from app.core import variant_apply as apply, write_gate
+from app.core.build_state import ExportUnstable
+from app.core.db import get_connection
+from app.core.log import get_logger
+from app.core.paths import get_storage_dir
+from app.core.variant_units import Object, Units, parent_of, parts_of, same
+
+logger = get_logger("variant_base")
+
+#: How long :func:`carried` goes by what it read last. Payloads that are asked for every few seconds call it.
+KEEP_S = 30.0
+
+
+class Carried(NamedTuple):
+    """The answer for a whole scan: ``(kind, object id) in carried_objects()``."""
+    known: FrozenSet[Object] = frozenset()
+    own: FrozenSet[Object] = frozenset()
+    shared: Callable[[str], bool] = lambda ident: False
+
+    def __contains__(self, one: object) -> bool:
+        if one in self.own or not isinstance(one, tuple):
+            return False
+        return one in self.known or one[0] == "item" and self.shared(one[1])
+
+
+def _carried(base: Units, now: Units, moving: AbstractSet[Object], shared: Callable[[str], bool]) -> Carried:
+    """A prop is no more the base's than its variants are. ``moving``: objects whose files are still on their way."""
+    own = {unit[:2] for unit in {**base, **now} if unit[:2] not in moving and not same(unit, now.get(unit), base.get(unit))}
+    own |= {above for one in own if one[0] == "prop_variant" and (above := parent_of(*one)) is not None}
+    return Carried(frozenset(unit[:2] for unit in base), frozenset(own), shared)
+
+
+def carried_objects() -> Carried:
+    """Everything that is as the base built it, for one scan. Waits while a sync exchanges the world: not on the event loop, and
+    not with a lock in hand."""
+    if not write_gate.applies():
+        return Carried()
+    with write_gate.writing():
+        return _read()
+
+
+def _read() -> Carried:
+    from app.core.variant_plan import read_world
+    from app.models.inventory import is_shared_item
+    conn = get_connection()
+    base = apply.read_base(conn)
+    try:
+        now = read_world(conn, get_storage_dir()).units
+    except ExportUnstable as e:     # when in doubt no job is started: the next scan looks again
+        logger.info("The world does not hold still, everything of the base counts as unchanged for now: %s", e)
+        now = base
+    sync_id = apply.unfinished(conn)
+    moving = {unit[:2] for unit in apply.read_journal(conn, sync_id).units} if sync_id is not None else set()
+    return _carried(base, now, moving, is_shared_item)
+
+
+class _Kept(NamedTuple):
+    root: Path
+    syncs: int
+    until: float
+    objects: Carried
+
+
+_kept: Optional[_Kept] = None
+_reading = threading.Lock()
+
+
+def carried(kind: str, object_id: str) -> bool:
+    """Whether this one object is as the base built it; up to KEEP_S old, but never from before the last sync. For readers that notice a gap:
+    never waits for a sync. While one is at work, or when the database refuses, the answer is yes, and the next one asks again."""
+    global _kept
+    if not write_gate.applies():
+        return False
+    with _reading:
+        root, syncs = get_storage_dir(), write_gate.syncs()
+        if _kept is None or _kept[:2] != (root, syncs) or time.monotonic() >= _kept.until:
+            with write_gate.try_writing() as free:
+                if not free:
+                    return True
+                try:
+                    _kept = _Kept(root, syncs, time.monotonic() + KEEP_S, _read())
+                except sqlite3.Error as e:
+                    logger.warning("What the base built could not be read: %s", e)
+                    return True
+        return (kind, object_id) in _kept.objects
+
+
+def synced_since(kind: str, object_id: str, since: str, *, inside: bool = False) -> bool:
+    """Whether a sync or an undo changed this object after ``since`` (system time), for work a restart interrupted: write_gate.watch()
+    knows only the syncs of its own process. ``inside``: this object or anything in it. Where the values of a sync are gone, all it
+    touched counts as changed."""
+    if not write_gate.applies():
+        return False
+    rows = get_connection().execute(
+        "SELECT DISTINCT u.kind, u.object_id FROM variant_undo u JOIN variant_syncs s ON s.id = u.sync_id "
+        "WHERE s.status IN ('committed', 'done', 'undone') AND COALESCE(s.finished_at, '9999') >= ? AND (s.forgotten OR u.before IS NOT u.after)",
+        (since,)).fetchall()
+
+    def meant(one: Tuple[str, str]) -> bool:
+        above: Optional[Object] = one
+        while above is not None:
+            if above == (kind, object_id):
+                return True
+            above = parent_of(*above) if inside else None
+        return False
+
+    return any(meant((found, ident)) for found, ident in rows)

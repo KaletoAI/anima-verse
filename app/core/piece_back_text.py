@@ -242,15 +242,21 @@ def migrate_once() -> Optional[Dict[str, Any]]:
     """The one-time migration (module docstring). None when both scopes are
     done, else ``{written: {item id: text}, same: [...], failed: [...],
     world: "done" | "already" | "incomplete", shared: ...}``. An item list or
-    marker that cannot be read raises before any LLM call."""
+    marker that cannot be read raises before any LLM call.
+
+    In a variant only the items of its own are asked about: the text of what it
+    carries comes from the base, and the shared library is left to ordinary worlds."""
+    from app.core import variant_base, write_gate
     from app.core.timeutils import utc_now_iso
     from app.models import inventory
     from app.models.world import get_world_setting, set_world_setting
     world_done = bool(get_world_setting(WORLD_FLAG, strict=True))
-    shared_done = bool(inventory.get_shared_items_meta(strict=True).get(SHARED_KEY))
+    shared_done = write_gate.applies() or bool(inventory.get_shared_items_meta(strict=True).get(SHARED_KEY))
     if world_done and shared_done:
         return None
-    world_items = [] if world_done else inventory._load_items(strict=True)
+    carried = variant_base.carried_objects()
+    world_items = [] if world_done else [it for it in inventory._load_items(strict=True)
+                                         if not isinstance(it, dict) or ("item", str(it.get("id"))) not in carried]
     shared_items = [] if shared_done else inventory._load_shared_items(strict=True)
     out: Dict[str, Any] = {"written": {}, "same": [], "failed": [],
                            "world": "already" if world_done else "done",

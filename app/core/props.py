@@ -261,7 +261,7 @@ def _document_revision(meta):
 
 from app.core.game_time import (current_season_tokens, sanitize_season_tags,
                                 season_tags_active)
-from app.core import hub_ops, small_motion, write_gate
+from app.core import hub_ops, small_motion, variant_base, write_gate
 from app.core.log import get_logger
 from app.core.model_store import (DEFAULT_TIER, ModelGallery, companion_files,
                                   export_files as store_export_files,
@@ -274,6 +274,7 @@ from app.core.model_validate import (MeshNotShrinkable, glb_bounds,
 from app.core.picture_areas import KINDS as COLOUR_KINDS
 from app.core.play_origin import ORIGIN_KEY
 from app.core.timeutils import utc_now_iso
+from app.core.variant_units import object_id
 from app.core.view_prompts import (EXTRA_VIEWS, VIEWS, is_view,
                                    view_reference_sentence, view_subject,
                                    view_use_case)
@@ -680,6 +681,8 @@ _lod_failed: set = set()
 # — keeps the lazy backfill from re-parsing an unmeasurable GLB on every
 # listing. A restart or a re-upload retries.
 _bbox_failed: set = set()
+#: The same key -> the box of a prop a variant carries: measured, but not stored (:func:`_ensure_bbox`).
+_bbox_unstored: Dict[Tuple[str, int], Optional[List[float]]] = {}
 
 
 # ── Directories / id helpers ────────────────────────────────────────────
@@ -6399,6 +6402,8 @@ def request_low_tier(prop_id: str, variant: Any = None) -> None:
     from app.blender import retry_budget
     if key in _lod_failed or not retry_budget.may_try(f"lod:prop:{key}"):
         return  # failed for good, or left due and not yet allowed again (``app.blender.retry_budget``)
+    if _variant_carried(pid, variant):
+        return  # the base's distance mesh comes with a sync; one made here would be a deviation
     # An explicitly DESELECTED low tier is a decision, not a gap (user
     # finding 2026-08-20) — same rule as the location galleries.
     g = model_gallery(pid, variant)
@@ -6452,6 +6457,18 @@ def request_low_tier(prop_id: str, variant: Any = None) -> None:
             refine.free_lod_slot()
             with _lock:
                 _lod_building.discard(key)
+
+
+def variant_uid_of(prop_id: str, variant: Any = None) -> str:
+    """The uid of one variant by its store index, None = the primary one; "" for one that does not exist."""
+    meta = read_sidecar(prop_id, read_only=True)
+    index = _resolve_variant(prop_id, variant, meta) if meta else -1
+    return _variant_list(meta, prop_id)[index]["uid"] if index >= 0 else ""
+
+
+def _variant_carried(pid: str, variant: Any) -> bool:
+    """Whether one variant of a prop is as the base of this world built it (``variant_base``); never in an ordinary world."""
+    return write_gate.applies() and variant_base.carried("prop_variant", object_id(pid, variant_uid_of(pid, variant)))
 
 
 def _demand_low(prop_id: str, variant: Any, tiers: List[str]) -> None:
@@ -6584,6 +6601,11 @@ def _ensure_bbox(prop_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
         return meta
     if key in _bbox_failed:
         return meta
+    if variant_base.carried("prop", key[0]):
+        # The base measures its own; stored here the box would be a deviation.
+        if key not in _bbox_unstored:
+            _bbox_unstored[key] = _extract_bbox(prop_id)
+        return {**meta, "bbox": _bbox_unstored[key]} if _bbox_unstored[key] else meta
     bbox = _extract_bbox(prop_id)
     if not bbox:
         _bbox_failed.add(key)
@@ -7707,7 +7729,8 @@ def _mesh_stages(op) -> Dict[str, Any]:
     variant, uid = _mesh_op_target(op)
     prop_id = inputs["prop_id"]
     face_num, texture_size = inputs.get("face_num"), inputs.get("texture_size")
-    changed = write_gate.watch(lambda: _served_mesh(prop_id, uid, inputs.get("tier") or DEFAULT_TIER))
+    changed = hub_ops.watch(op, lambda: _served_mesh(prop_id, uid, inputs.get("tier") or DEFAULT_TIER),
+                            "prop_variant", object_id(prop_id, uid))
     if not op.done("mesh"):
         if not _generation_identity_matches(prop_id, variant, uid):
             if not inputs.get("variant_uid"):
@@ -7838,7 +7861,8 @@ def _shrink_stages(op) -> Dict[str, Any]:
     inputs = op.inputs
     prop_id, variant, source_file = inputs["prop_id"], inputs.get("variant"), inputs["source_file"]
     face_num, texture_size = inputs.get("face_num"), inputs.get("texture_size")
-    changed = write_gate.watch(lambda: _stored_mesh(prop_id, variant, source_file))
+    # An index names another variant after a sync: any change of the prop counts.
+    changed = hub_ops.watch(op, lambda: _stored_mesh(prop_id, variant, source_file), "prop", prop_id, inside=True)
     if not op.done("shrink"):
         res = get_image_service().generate_mesh_variant(
             source_model_path=str(op.abs(f"inputs/{source_file}")),

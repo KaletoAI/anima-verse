@@ -43,13 +43,13 @@ from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 from app.core.timeutils import utc_now_iso
 from app.core.variant_apply import CONFIG, WORLD_SETUP, FileOp, Journal, Staging, Swept
-from app.core.variant_paths import check_manifest, is_safe, remove_tree, way_is_open
+from app.core.variant_paths import check_manifest, is_hash, is_safe, remove_tree, way_is_open
 from app.core.variant_plan import Plan, Wanted, World, make_plan, read_world, wanted
 from app.core.variant_references import references
 from app.core.variant_things import PERSON, PIECES, Rooms, bring_back, move_things, of_play, pieces, stored_pieces
 from app.core.variant_units import (CACHES, FILES, IMAGE, LOOSE_FILE, PRESENT, Joined, Object, Unit, Units, join, parent_of,
                                     parts_of, same, split)
-from app.core.write_gate import GateBusy, exclusive, writing
+from app.core.write_gate import GateBusy, applies, exclusive, writing
 
 logger = get_logger("variant_sync")
 
@@ -416,6 +416,8 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
         try:
             if not committed:
                 staging.drop()
+            if live:
+                apply.sweep_backups(root, sync_id, committed)
             if live and committed:      # without the gate: this takes the profile locks of characters, and who holds one may wait at the gate
                 _settle_owed()
         finally:
@@ -426,6 +428,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
                 own.execute("DELETE FROM variant_syncs WHERE id=? AND was_frozen IS NULL", (sync_id,))
     seconds = round(time.monotonic() - begun, 3)
     logger.info("Variant %s %d (export %d): %s in %.2f s, the database was held for %.3f s", action, sync_id, number, work.plan.counts(), seconds, held)
+    _note_number(number if action != "undo" else 0)
     return {"id": sync_id, "number": number, "written": True, "counts": work.plan.counts(), "seconds": seconds, "transaction_seconds": round(held, 3),
             "stale_media": [list(one) for one in work.stale_media], **result, **work.answer}
 
@@ -568,9 +571,10 @@ def _forget_older(conn: sqlite3.Connection, root: Path) -> None:
 
 def _forget_values(own: sqlite3.Connection) -> None:
     """Of every sync that can neither be undone, nor still needs them: for its files, for people and things, for the undo it will have."""
-    own.execute("UPDATE variant_undo SET before=NULL, after=NULL, base_before=NULL WHERE sync_id IS NOT ? "
-                "AND sync_id NOT IN (SELECT id FROM variant_syncs WHERE unsettled OR status='committed') "
-                "AND (before IS NOT NULL OR after IS NOT NULL OR base_before IS NOT NULL)", (_undoable(own),))
+    own.execute("UPDATE variant_syncs SET forgotten=1 WHERE NOT forgotten AND NOT unsettled AND status IN ('done', 'undone') AND id IS NOT ?",
+                (_undoable(own),))
+    own.execute("UPDATE variant_undo SET before=NULL, after=NULL, base_before=NULL WHERE sync_id IN (SELECT id FROM variant_syncs WHERE forgotten) "
+                "AND (before IS NOT NULL OR after IS NOT NULL OR base_before IS NOT NULL)")
 
 
 def _undoable(conn: sqlite3.Connection) -> Optional[int]:
@@ -653,6 +657,7 @@ def _finish() -> bool:
     sync_id = apply.unfinished(conn)
     if sync_id is None:
         return False
+    _fetch_lost(conn, root, sync_id)
     units = [unit for unit in apply.read_journal(conn, sync_id).units if not of_play(unit)]
     paths = [path for path, in conn.execute("SELECT path FROM variant_files WHERE sync_id=?", (sync_id,)).fetchall() if is_safe(path)]
     try:
@@ -663,6 +668,33 @@ def _finish() -> bool:
     if error:
         raise OSError(error)
     return True
+
+
+def _fetch_lost(conn: sqlite3.Connection, root: Path, sync_id: int) -> None:
+    """Before the files are placed: what of them is gone from the staging folder comes from the base's blobs again; for an undo from the
+    copies it brings back. What cannot be found stays lost, place_files() says so, and :func:`status` names it."""
+    link = variant.link()
+
+    def find(path: str, sha256: str) -> Iterator[Path]:
+        if link is not None and is_hash(sha256):
+            yield link.base / build_export.EXPORT_DIR / "blobs" / sha256
+        if way_is_open(root, f"{variant.WORK_DIR}/{apply.UNDO}/x"):
+            for folder in sorted((root / variant.WORK_DIR / apply.UNDO).glob("*"), reverse=True):
+                if way_is_open(root, f"{variant.WORK_DIR}/{apply.UNDO}/{folder.name}/{path}"):
+                    yield folder / path
+
+    def documents() -> Dict[str, Any]:
+        """What the sync wrote into the JSON files: the world as it is, with the values of the journal."""
+        world, journal = read_world(conn, root), apply.read_journal(conn, sync_id)
+        target = {unit: value for unit, value in world.units.items() if unit not in set(journal.units)}
+        target.update((unit, value) for unit, value in journal.after.items() if not of_play(unit))
+        old, new = join(world.units, world.stored, known=world.units), join(target, world.stored, known=world.units)
+        return {**new.documents, **{op.path: op.document for op in (*_patched_file(root, world, CONFIG, old.config, new.config),
+                                                                   *_patched_file(root, world, WORLD_SETUP, old.world_setup, new.world_setup))}}
+
+    lost = apply.stage_again(conn, root, sync_id, find, documents)
+    if lost:
+        logger.debug("Sync %d: nobody has these files any more: %s", sync_id, ", ".join(lost))
 
 
 def settle_recovered() -> None:
@@ -727,13 +759,21 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
     raise BaseUnreachable("The build export of the base is not complete.")
 
 
-#: The world and the export that was found to change nothing there: nothing is written for it.
+#: The world and the export this process compared it with last. One that changed nothing there is written down nowhere else.
 _seen: Tuple[Optional[Path], int] = (None, 0)
 
 
 def _note_number(number: int) -> None:
     global _seen
     _seen = (get_storage_dir(), number)
+
+
+def _taken(conn: sqlite3.Connection) -> int:
+    """The number of the export this world stands at; 0 without one."""
+    if _seen[1] and _seen[0] == get_storage_dir():
+        return _seen[1]
+    row = conn.execute("SELECT number FROM variant_syncs WHERE status IN ('committed', 'done') ORDER BY id DESC LIMIT 1").fetchone()
+    return row[0] if row else 0
 
 
 def sync() -> Dict[str, Any]:
@@ -776,7 +816,7 @@ def undo() -> Dict[str, Any]:
         if sync_id is None:
             raise NothingToUndo("There is no sync that could be undone.")
         journal, hashes = apply.read_journal(conn, sync_id), _hashes()
-        if not (journal.before or journal.after or journal.base_before):
+        if conn.execute("SELECT forgotten FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()[0]:
             raise NothingToUndo("What the last sync replaced is not stored any more, so it cannot be undone.")
         files = conn.execute("SELECT path, sha256, before_sha256 FROM variant_files WHERE sync_id=? AND state='done'", (sync_id,)).fetchall()
         strange = [row[0] for row in files if not is_safe(row[0])]
@@ -815,7 +855,6 @@ def undo() -> Dict[str, Any]:
             result = _carry_out("undo", before[0] if before else 0, compute, find, also=also)
         except (Swept, ValueError) as e:
             raise BaseUnreachable("The files from before the sync are not there any more: {error}", error=str(e)) from e
-        _note_number(0)
         if strange:
             logger.warning("Undo of sync %d: %d paths lead out of the build folders and are left alone: %s", sync_id, len(strange), ", ".join(map(repr, strange[:5])))
             result["kept_files"] = [*result["kept_files"], *strange]
@@ -937,7 +976,8 @@ def status() -> Dict[str, Any]:
     for row in rows:
         row["counts"] = json.loads(row["counts"])
         row["stale_media"] = row["counts"].pop("stale_media", [])
-    taken = conn.execute("SELECT number FROM variant_syncs WHERE status IN ('committed', 'done') ORDER BY id DESC LIMIT 1").fetchone()
+    unfinished = apply.unfinished(conn)
+    lost = [path for path, _ in apply.lost_files(conn, get_storage_dir(), unfinished)] if unfinished is not None else []
     try:
         offered, problem = build_export.current_number(link.base), ""
         if not offered:
@@ -945,5 +985,108 @@ def status() -> Dict[str, Any]:
     except (OSError, ValueError, TypeError) as e:
         offered, problem = 0, str(e)
     return {"base": str(link.base), "base_id": link.base_id, "name": link.name, "created_at": link.created_at, "automatic": automatic(),
-            "running": _running.locked(), "last": rows[0] if rows else None, "number": max(taken[0] if taken else 0, _seen[1] if _seen[0] == get_storage_dir() else 0),
-            "base_number": offered, "base_problem": problem, "undoable": _undoable(conn) is not None, "unfinished": apply.unfinished(conn) is not None}
+            "running": _running.locked(), "last": rows[0] if rows else None, "number": _taken(conn),
+            "base_number": offered, "base_problem": problem, "undoable": _undoable(conn) is not None, "unfinished": unfinished is not None,
+            "lost_files": lost, "lost_hint": LOST.format(files=", ".join(lost[:5]), folder=f"{variant.WORK_DIR}/{apply.BACKUPS}") if lost else ""}
+
+
+#: What status() says about files nobody has any more.
+LOST = ("New files of the last sync are lost, and the base has them no more: {files}. Either the base brings them back, or the server is stopped and "
+        "world.db is replaced with the newest copy in {folder}, which is the world before that sync.")
+
+
+# --- following the base ------------------------------------------------------------------------------------------------
+
+#: How long the tick leaves an export alone that could not be taken over. An attempt freezes the world, closes the gate and drops caches.
+RETRY_S = 600.0
+
+
+class _Refused(NamedTuple):
+    """The last attempt that led to nothing: of which world, export and unfinished sync, and what the tick said."""
+    root: Path
+    number: int
+    unfinished: Optional[int]
+    until: float
+    said: str
+
+
+_ticking = threading.Lock()
+_told = ""
+_refused: Optional[_Refused] = None
+
+
+def tick() -> str:
+    """Follow the base; every 30 s from periodic_jobs, also in a frozen world. Says what it did:
+
+    "off" (no variant; nothing is asked), "paused" (the automatic is off), "run open" (World Dev), "unchanged" or "synced"; and when something
+    stood in the way "busy" (tried again by the next tick), "unreachable" (no export to be read), "refused" (one this world does not take)
+    or "failed", each told once until it changes. What a sync left is carried on with in any case: the freeze it owes, files on their way.
+    Only a number this world has not seen costs a comparison, and one that led to nothing is left alone for RETRY_S."""
+    global _told
+    if not applies():
+        return "off"
+    if not _ticking.acquire(blocking=False):
+        return "busy"
+    try:
+        try:
+            said = _follow()
+        except SyncBusy as e:
+            logger.debug("Variant: the next tick tries again: %s", e)
+            return "busy"
+        except BaseUnreachable as e:
+            said, error = "unreachable", e
+        except Refusal as e:
+            said, error = "refused", e
+        except Exception as e:  # noqa: BLE001 — a full disk must not be a stack trace every 30 s
+            said, error = "failed", e
+        else:
+            if said in ("unchanged", "synced"):
+                _told = ""
+            return said
+        cause = f"{said}: {error.errno if isinstance(error, OSError) and error.errno else error}"
+        if cause != _told:
+            _told = cause
+            logger.warning("Variant: the base is not followed, tried again later (%s): %s", said, error, exc_info=error if said == "failed" else None)
+        return said
+    finally:
+        _ticking.release()
+
+
+def _follow() -> str:
+    global _refused
+    from app.core import world_dev_runs
+    if _running.locked():
+        raise SyncBusy("Another sync is running.")
+    settle_freeze()
+    root, conn, link = get_storage_dir(), get_connection(), variant.link()
+    unfinished, on = apply.unfinished(conn), automatic()
+    if unfinished is None and not on:
+        return "paused"
+    if world_dev_runs.open_run() is not None:
+        return "run open"
+    try:
+        offered, problem = build_export.current_number(link.base), None
+        if not offered:
+            problem = BaseUnreachable("The base has no build export at {path}.", path=str(link.base))
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        offered, problem = 0, BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e))
+    if _refused is not None and _refused[:3] == (root, offered, unfinished) and time.monotonic() < _refused.until:
+        return _refused.said
+    try:
+        if unfinished is not None:
+            finish()
+            if not on:
+                return "paused"
+        if problem is not None:
+            raise problem
+        _refused = None
+        if offered == _taken(conn):
+            return "unchanged"
+        return "synced" if sync()["written"] else "unchanged"
+    except SyncBusy:
+        raise
+    except Exception as e:
+        if e is not problem:        # looking whether the base is back costs nothing
+            said = "unreachable" if isinstance(e, BaseUnreachable) else "refused" if isinstance(e, Refusal) else "failed"
+            _refused = _Refused(root, offered, apply.unfinished(conn), time.monotonic() + RETRY_S, said)
+        raise

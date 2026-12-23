@@ -19,7 +19,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core import building_far, building_mesh, stack_mesh, write_gate
+from app.core import building_far, building_mesh, stack_mesh, variant_base, write_gate
 from app.core.log import get_logger
 
 logger = get_logger(__name__)
@@ -478,11 +478,14 @@ def pending() -> List[str]:
         return [*([_active] if _active else []), *_queue]
 
 
-def request_full(prop_ids: List[str]) -> List[str]:
+def request_full(prop_ids: List[str], *, by_hand: bool = False) -> List[str]:
     """Queue the full hull of every rough building named; one worker builds
-    them one after the other. Returns what was queued."""
+    them one after the other. Returns what was queued. A building a variant
+    carries is left out unless somebody asks for the hulls (``by_hand``):
+    the base's comes with a sync."""
     global _working
-    wanted = [p for p in dict.fromkeys(prop_ids) if (record(p) or {}).get("state") == "rough"]
+    wanted = [p for p in dict.fromkeys(prop_ids) if (record(p) or {}).get("state") == "rough"
+              and (by_hand or not variant_base.carried("prop", p))]
     with _lock:
         fresh = [p for p in wanted if p not in _queue and p != _active]
         _queue.extend(fresh)

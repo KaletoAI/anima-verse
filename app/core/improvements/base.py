@@ -124,6 +124,13 @@ class ImprovementType:
         head, _sep, rest = str(key or "").partition(":")
         return rest.split(":", 1)[0] if head in self.CHARACTER_KEY_HEADS and rest else ""
 
+    def build_objects(self, key: str) -> List[Tuple[str, str]]:
+        """What of the build a candidate would change, as (kind, object id) of ``variant_units``; [] for a character's. In a variant
+        the scan leaves a candidate out when one of them is just as the base built it: that is the base's to improve. A type whose
+        keys mean something else overrides this."""
+        from app.core.improvements.types.subjects import build_objects
+        return build_objects(key)
+
     def apply(self, candidate: Candidate, params: Dict[str, Any], task_id: str) -> Optional[str]:
         """Synchronous; returns only after the asset is persisted.  May raise
         BackendBusyError (step stays pending) or any other Exception (attempt).
