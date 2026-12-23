@@ -51,7 +51,7 @@ _changed = threading.Condition()
 #: Guarded by _changed: how many writers are inside, and the sync that waits for them or holds the gate.
 _writers = 0
 _sync: Optional[Lease] = None
-#: How often a sync has held the gate since the server started.
+#: Rises when a sync gets the gate and again when it leaves: whoever looked before or meanwhile sees another number.
 _syncs = 0
 #: The stay this context belongs to. Never reset: a lease everybody has left counts as none.
 _current: ContextVar[Optional[Lease]] = ContextVar("write_gate_lease", default=None)
@@ -68,7 +68,7 @@ def fingerprint(path: Path) -> str:
 
 def watch(read: Callable[[], Any]) -> Callable[[], bool]:
     """For long work whose result replaces something: ``changed = watch(read)`` before it, ``changed()`` inside the gate.
-    True when a sync has held the gate since and ``read()`` gives something else now. What this world itself changed
+    True when a sync has held the gate since, or held it at that moment, and ``read()`` gives something else now. What this world itself changed
     meanwhile does not count: there the later writer wins, as in a world without a gate."""
     started, before = _syncs, read() if applies() else None
     return lambda: _syncs != started and read() != before
@@ -97,13 +97,14 @@ def _enter_now() -> Optional[Lease]:
 
 def leave(lease: Lease) -> None:
     """Give back one entry; as often as it was entered."""
-    global _writers, _sync
+    global _writers, _sync, _syncs
     with _changed:
         lease.members -= 1
         if lease.members:
             return
         if lease.alone:
             _sync = None
+            _syncs += 1
         else:
             _writers -= 1
         _changed.notify_all()

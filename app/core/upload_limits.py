@@ -103,7 +103,7 @@ def max_pack_bytes() -> int:
     return _max_pack_mb() * 1024 * 1024
 
 
-def _mb(nbytes: int) -> str:
+def mb(nbytes: int) -> str:
     """Render a byte cap as MB for an error message."""
     value = nbytes / (1024 * 1024)
     return str(int(value)) if float(value).is_integer() else f"{value:.3g}"
@@ -131,8 +131,8 @@ def guard_content_length(request, *, max_bytes: Optional[int] = None,
     if declared > limit:
         raise HTTPException(
             status_code=413,
-            detail=f"{what} is too large ({_mb(declared)} MB); "
-                   f"the limit is {_mb(limit)} MB (server.max_upload_mb)")
+            detail=f"{what} is too large ({mb(declared)} MB); "
+                   f"the limit is {mb(limit)} MB (server.max_upload_mb)")
 
 
 async def read_upload_capped(file, *, max_bytes: Optional[int] = None,
@@ -153,7 +153,7 @@ async def read_upload_capped(file, *, max_bytes: Optional[int] = None,
         if len(buf) > limit:
             raise HTTPException(
                 status_code=413,
-                detail=f"{what} exceeds the {_mb(limit)} MB limit "
+                detail=f"{what} exceeds the {mb(limit)} MB limit "
                        "(server.max_upload_mb)")
     return bytes(buf)
 

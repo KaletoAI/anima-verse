@@ -24,7 +24,9 @@ G) HTTP, through the middleware order of the server (CORS outside, the gate inne
    - a streaming answer lets go when it starts: exclusive(0.5) succeeds while the stream is still open;
    - a handler that raises lets go;
    - a client that sends its body slowly is not inside yet: exclusive(0.3) succeeds after the first of two chunks, and the
-     handler then gets both. So does a player who calls the body multipart; an admin's file upload is inside (GateBusy);
+     handler then gets both. Calling the body multipart changes nothing, except on a route of UPLOAD_ROUTES (GateBusy);
+   - a body read before the entry is kept in memory: above the upload cap (here 10 bytes) it is a 413, by its
+     Content-Length before anything is read, else after the chunk that exceeds it. A multipart upload is left to its route;
    - a route of SLOW_ROUTES waits at the entry for a holder of 0.6 s, but is not inside while it runs: exclusive(0.3)
      succeeds meanwhile, and the handler's own writing() waits for that holder;
    - a route of NO_BUILD_ROUTES answers while the gate is held.
@@ -43,7 +45,11 @@ K) A sync changes a file or a row between the reading and the writing of a publi
    - bake_surface_result: the sync's lattice stays, reason "busy"; store_item_image: the sync's image stays;
    - describe_room with an image prompt only: the description the sync brought stays, the image prompt is written;
    - props._ensure_bbox: a sidecar replaced after it was read is not written back.
-   watch(): True only when a sync held the gate AND the value differs. Without a sync the later writer wins.
+   - props._reduce_to_low, started while the sync holds: the sync changes the full mesh, so no low mesh is stored;
+   - a generated prop mesh with one distance mesh: while that is re-encoded nobody is inside and the author mutex is free;
+     stored are the re-encoded file and, under raw/, the delivered one.
+   watch(): True only when a sync held the gate since or at that moment AND the value differs. Without a sync the later
+   writer wins.
    AST: every other publisher with long work asks again inside the gate.
 """
 import ast
@@ -395,7 +401,10 @@ async def http_running_and_streaming() -> None:
 
 async def http_slow_body() -> None:
     for path, kind, inside in (("/play/drop", b"application/json", False), ("/play/drop", b"multipart/form-data", False),
-                               ("/world/x", b"application/json", False), ("/world/x", b"multipart/form-data", True)):
+                               ("/inventory/characters/demo/equip", b"multipart/x", False),
+                               ("/world/x", b"application/json", False), ("/world/x", b"multipart/form-data", False),
+                               ("/world/props/import", b"application/json", False),
+                               ("/world/props/import", b"multipart/form-data", True)):
         got, rest = [], asyncio.Event()
 
         async def app(scope, receive, send):
@@ -423,9 +432,38 @@ async def http_slow_body() -> None:
               (free, got) == (not inside, [b"one", b"two"]), (free, got))
 
 
+async def http_big_body() -> None:
+    from unittest.mock import patch
+    from app.core import upload_limits
+    for what, length, parts, kind, status, taken in (
+            ("declared 11 bytes", b"11", [b"x" * 11], b"application/json", 413, 0),
+            ("11 bytes without a length", None, [b"x" * 6, b"x" * 5, b"x"], b"application/json", 413, 2),
+            ("10 bytes", b"10", [b"x" * 10], b"application/json", 200, 1),
+            ("a multipart upload of 11 bytes, which its handler judges", b"11", [b"x" * 11], b"multipart/form-data", 200, 1)):
+        sent, left = [], list(parts)
+
+        async def app(scope, receive, send):
+            while (await receive())["more_body"]:
+                pass
+            await send({"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"0")]})
+
+        async def receive():
+            return {"type": "http.request", "body": left.pop(0), "more_body": bool(left)}
+
+        async def send(message):
+            sent.append(message)
+        headers = [(b"content-type", kind)] + ([(b"content-length", length)] if length else [])
+        with patch.object(upload_limits, "max_upload_bytes", lambda: 10):
+            await WriteGateMiddleware(app)({"type": "http", "method": "POST", "path": "/world/props/import",
+                                            "headers": headers}, receive, send)
+        check(f"limit 10, {what}: {status}", (sent[0]["status"], len(parts) - len(left)) == (status, taken),
+              (sent, len(parts) - len(left)))
+
+
 def section_http() -> None:
     print("G) HTTP")
     asyncio.run(http_slow_body())
+    asyncio.run(http_big_body())
     asyncio.run(http_waits())
     asyncio.run(http_running_and_streaming())
 
@@ -635,6 +673,12 @@ def section_survives() -> None:
     check("watch(): a sync that left it alone", not changed())
     value["v"] = 2
     check("watch(): a sync, and it differs", changed())
+    with exclusive(1.0):
+        changed, same = (write_gate.watch(lambda: value["v"]) for _ in range(2))
+        value["v"] = 3
+    check("watch() during a sync that then changes it", changed())
+    value["v"] = 2
+    check("watch() during a sync that leaves it alone", not same())
 
     from app.core import db, item_mesh
     db.init_schema()
@@ -769,6 +813,58 @@ def section_survives() -> None:
     with patch.object(props, "model_path", lambda *_, **__: model), patch.object(props, "_extract_bbox", measure):
         props._ensure_bbox(prop, dict(read_before))
     check("props._ensure_bbox", props.read_sidecar(prop)["name"] == "Bench of the sync", props.read_sidecar(prop)["name"])
+
+    full = props.model_gallery(prop, 0).new_path(".glb")
+    full.write_bytes(b"full mesh")
+    props.model_gallery(prop, 0).select(full.name, "full")
+    started = threading.Event()
+
+    def reduce_static(*_):
+        started.set()
+        return {"ok": True, "outcome": "ok", "blob": b"low"}
+    said = {}
+    with patch.object(refine, "build_static_lod", reduce_static):
+        with exclusive(1.0):
+            worker = threading.Thread(target=lambda: said.update(props._reduce_to_low(prop, full, 0.5, 0)))
+            worker.start()
+            assert started.wait(5)
+            full.write_bytes(b"full mesh of the sync")
+        worker.join(10)
+    check("props._reduce_to_low, started during the sync",
+          said.get("error") == "full mesh changed during the build"
+          and props.model_gallery(prop, 0).find("low", fallback=False) is None, said)
+
+    encoding = []
+
+    def reencode(path, **_):
+        def look() -> None:
+            mutex = props._author_mutex(prop)
+            encoding.append((try_exclusive(0.3), mutex.acquire(blocking=False)))
+            if encoding[-1][1]:
+                mutex.release()
+        run(look).join(5)
+        backup = refine.raw_backup_path(path)
+        backup.parent.mkdir(exist_ok=True)
+        backup.write_bytes(path.read_bytes())
+        path.write_bytes(b"re-encoded")
+        return {"applied": True}
+
+    class Meshes:
+        def generate_mesh(self, output_path="", **_):
+            Path(output_path).write_bytes(b"made")
+            return {"ok": True, "path": output_path, "format": "glb",
+                    "stages": [{"faces": 5, "format": "glb", "blob": b"delivered"}]}
+    (props.prop_dir(prop) / props.SOURCE_NAME).write_bytes(b"png")
+    with (patch("app.imagegen.service.get_image_service", Meshes), patch.object(refine, "retexture", reencode),
+          patch.object(refine, "auto_retexture_enabled", lambda: True), patch.object(props, "_extract_bbox", lambda *_: None),
+          patch.object(props, "_areas_after_landing", lambda *_, **__: None), patch.object(props, "_autofill_slots", lambda *_: None),
+          patch.object(props, "bake_surfaces", lambda *_: None)):
+        made = props._generate(prop, "", "", "", "", mesh_only=True)
+    low = props.model_gallery(prop, 0).find("low", fallback=False)
+    check("the distance mesh is re-encoded outside the gate and the mutex", encoding == [(True, True)], (made, encoding))
+    check("the re-encoded one is stored, the delivered one under raw/",
+          low is not None and (low.read_bytes(), refine.raw_backup_path(low).is_file()
+                               and refine.raw_backup_path(low).read_bytes()) == (b"re-encoded", b"delivered"), low)
 
     for file, functions in RECHECKED.items():
         found = list(calls_of(ast.parse((REPO / file).read_text(encoding="utf-8"))))

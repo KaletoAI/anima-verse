@@ -8,9 +8,12 @@ waits for such work must be listed in write_gate_middleware.SLOW_ROUTES (it then
 writing()) or NO_BUILD_ROUTES (it writes no build data).
 
 A) From every gated route of app.server the static call graph is followed: imports, calls, functions handed to
-   asyncio.to_thread and the like. Work that is only started (Thread(target=…), submit(…), create_task(…)) is not waited
-   for and not followed. Each route that reaches a call of SLOW must be listed.
+   asyncio.to_thread and the like. Work that is only started (Thread(target=…), submit(…), create_task(…), background=True)
+   is not waited for and not followed. Each route that reaches a call of SLOW must be listed.
 B) Each listed route exists in the app and is gated by its prefix; none is listed twice.
+   UPLOAD_ROUTES are exactly the gated routes outside both lists that take a file (an UploadFile or request.form()), and
+   none is open to a player: whoever may call them can keep a sync out with a slow upload.
+D) No function of app/ reaches a call of SLOW from inside writing() / writing_async(), or while it is decorated with it.
 C) The finder itself, on a made-up module: it reports a direct call, one through a helper and one through to_thread, and
    not one in a started thread.
 """
@@ -149,7 +152,8 @@ class Graph:
                 if isinstance(current, ast.Call):
                     name = current.func.attr if isinstance(current.func, ast.Attribute) else getattr(current.func, "id", "")
                     owner = getattr(getattr(current.func, "value", None), "id", "")
-                    if name in STARTS:
+                    if name in STARTS or any(k.arg == "background" and getattr(k.value, "value", None) is True
+                                             for k in current.keywords):
                         return
                     if name in SLOW or (owner, name) in SLOW_ATTRS:
                         slow.append(f"{module.name}:{current.lineno} {name}()")
@@ -203,6 +207,66 @@ def gated_routes(app):
                 yield method, path, route.endpoint.__module__, route.endpoint.__name__
 
 
+#: Functions decorated with these run inside the gate.
+GATES = {"writing", "writing_async", "_author_write"}
+
+
+def called(node: ast.AST) -> str:
+    node = node.func if isinstance(node, ast.Call) else node
+    return node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
+
+
+def inside_the_gate(graph: Graph, name: str) -> list:
+    """The ways from inside the gate to a slow call, for the functions of one module."""
+    module, ways = graph.module(name), []
+    for function, node in list(module.functions.items()):
+        if GATES & {called(d) for d in node.decorator_list}:
+            ways.append(graph.slow_path(name, function))
+            continue
+        for block in ast.walk(node):
+            if isinstance(block, (ast.With, ast.AsyncWith)) and GATES & {called(i.context_expr) for i in block.items}:
+                # The block as a function of its own, with the names its function sees.
+                made = f"{function} (line {block.lineno})"
+                imports = [n for n in ast.walk(node) if isinstance(n, (ast.Import, ast.ImportFrom))]
+                nested = [n for n in ast.walk(node) if isinstance(n, FUNCTIONS) and n is not node]
+                module.functions[made] = ast.FunctionDef(
+                    name=made, args=node.args, body=[*imports, *nested, *block.body], decorator_list=[])
+                ways.append(graph.slow_path(name, made))
+                del module.functions[made]
+    return [" -> ".join(way) for way in ways if way]
+
+
+def section_inside(graph: Graph) -> None:
+    print("D) inside the gate")
+    seen, ways = 0, []
+    for path in sorted((REPO / "app").rglob("*.py")):
+        if "write_gate" in path.stem or not ("write_gate" in (text := path.read_text(encoding="utf-8")) or "_author_write" in text):
+            continue
+        name = ".".join(path.relative_to(REPO).with_suffix("").parts)
+        seen += 1
+        ways += inside_the_gate(graph, name)
+    check("the modules were found", seen > 20, seen)
+    check("nothing slow is reached", not ways, "\n       " + "\n       ".join(ways))
+    source = '''
+from app.core import write_gate
+from app import other
+@write_gate.writing()
+def decorated(): other.helper()
+def block():
+    with write_gate.writing(), other.lock():
+        other.helper()
+def before():
+    other.helper()
+    with write_gate.writing():
+        other.quick()
+'''
+    made_up = Graph(lambda name: {"app.made_up": (source, False), "app": ("", True), "app.other": (
+        "def helper(): return runner.run('lod')\ndef quick(): return 1\n", False)}.get(name))
+    found = [way.split(" -> ")[0] for way in inside_the_gate(made_up, "app.made_up")]
+    check("the finder sees a decorated function and a block, not what comes before the block",
+          found == ["app.made_up.decorated", "app.made_up.block (line 7)"], found)
+
+
 def section_finder() -> None:
     print("C) the finder")
     source = '''
@@ -222,6 +286,7 @@ def started():
     def work(): helper()
     threading.Thread(target=work).start()
 async def tasked(): asyncio.create_task(helper())
+def later(): other.helper(background=True)
 def quick(): other.quick()
 '''
     other = "def helper():\n    return deeper()\ndef deeper():\n    return runner.run('lod')\ndef far(): return deeper()\ndef quick(): return 1\n"
@@ -250,6 +315,15 @@ def main() -> int:
     check("each listed route exists", not set(listed) - known, set(listed) - known)
     both = set(getattr(gate, "SLOW_ROUTES", {})) & set(getattr(gate, "NO_BUILD_ROUTES", {}))
     check("none is in both lists", not both, both)
+    import inspect
+    from app.core.auth_dependency import is_admin_only_path
+    takes_file = {(method, path) for method, path, module, function in routes if (method, path) not in listed
+                  and any(mark in inspect.getsource(getattr(sys.modules[module], function)) for mark in ("UploadFile", ".form()"))}
+    uploads = set(getattr(gate, "UPLOAD_ROUTES", ()))
+    check("UPLOAD_ROUTES are the routes that take a file", takes_file == uploads, takes_file ^ uploads)
+    check("none of them is open to a player", all(is_admin_only_path(path, method) for method, path in uploads),
+          [path for method, path in uploads if not is_admin_only_path(path, method)])
+    section_inside(graph)
     section_finder()
     print(f"\n{'FAILED: ' + str(len(FAILED)) if FAILED else 'all checks passed'}")
     return 1 if FAILED else 0
