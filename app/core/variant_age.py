@@ -36,6 +36,9 @@ def years_of(raw: Any) -> Optional[float]:
         if not re.fullmatch(r"\d+(\.\d+)?", text, re.ASCII):
             return None
         years = float(text)
+        whole = text.split(".")[0].lstrip("0") or "0"
+        if math.isfinite(years) and int(whole) < years == math.floor(years):    # 17.999… with more digits than a float has
+            years = math.nextafter(years, 0.0)
     elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
         try:
             years = float(raw)

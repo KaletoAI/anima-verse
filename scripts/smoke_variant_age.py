@@ -11,7 +11,8 @@ a number, or a text that is nothing but one number, and at least 18. Everything 
 WHAT FOLLOWS BY HAND
 [A] Accepted (refusal ""): 18 -> 18.0, 18.0 -> 18.0, "18" -> 18.0, " 42 " -> 42.0 (outer blanks are no content),
     "18.5" -> 18.5, 300 -> 300.0 (there is no upper limit: elves).
-[B] "under 18": 17, "17", 17.9 (not rounded up), "17.9", 0, -20 (a number, and below 18).
+[B] "under 18": 17, "17", 17.9 (not rounded up), "17.9", 0, -20 (a number, and below 18). "17.99999999999999999999" is below
+    18 as written, although the nearest float is 18.0: years_of gives the largest float below 18.
 [C] "age is not a plain number": "16-17", "18-25" and "18+" (a range), "ca. 20", "zwanzig", "18,5" (a comma is no decimal
     point here), "-20" and "1e3" (more than digits), 20 in Arabic-Indic digits (only 0-9 count), True (a bool is no age
     although Python counts it as 1), nan, inf, an int and a text of 400 nines (above any float), [30], {"years": 30}.
@@ -28,11 +29,14 @@ WHAT FOLLOWS BY HAND
       Ada saved with 17 -> Ada and BodyOfAda "under 18" at once.
 [F] In doubt "profile not readable": an unknown name, "", a row whose JSON is broken, a row whose JSON is a list, a body
     whose leader does not exist, a body whose leader's row is broken, a body whose leader (stored age 30) is itself
-    linked (no chains exist, so that is damaged data), a body linked to itself. None of them raises.
+    linked (no chains exist, so that is damaged data), a body linked to itself. None of them raises; each of the 8 is
+    logged once, with its name, however often it is asked for.
 [G] The signatures take the value and nothing else: one parameter each, so no caller can relax the check.
 """
 import inspect
 import json
+import logging
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -78,7 +82,8 @@ for raw, years in ((18, 18.0), (18.0, 18.0), ("18", 18.0), (" 42 ", 42.0), ("18.
     check(f"refusal({show(raw)})", va.refusal({"age": raw}), "")
 
 print("[B] under 18")
-for raw, years in ((17, 17.0), ("17", 17.0), (17.9, 17.9), ("17.9", 17.9), (0, 0.0), (-20, -20.0)):
+for raw, years in ((17, 17.0), ("17", 17.0), (17.9, 17.9), ("17.9", 17.9), (0, 0.0), (-20, -20.0),
+                   ("17.99999999999999999999", math.nextafter(18.0, 0.0))):
     check(f"years_of({show(raw)})", va.years_of(raw), years)
     check(f"refusal({show(raw)})", va.refusal({"age": raw}), UNDER)
 
@@ -126,8 +131,22 @@ raw_row("Middle", json.dumps({"linked_to": "Dora", "age": 30}))
 raw_row("BodyOfMiddle", json.dumps({"linked_to": "Middle", "age": 30}))
 raw_row("Selfish", json.dumps({"linked_to": "Selfish", "age": 30}))
 check("refusal_of(Dora), the sound end of the chain", va.refusal_of("Dora"), "")
-for name in ("Nobody", "", "Broken", "ListRow", "BodyOfNobody", "BodyOfBroken", "BodyOfMiddle", "Selfish"):
+DOUBTFUL = ("Nobody", "", "Broken", "ListRow", "BodyOfNobody", "BodyOfBroken", "BodyOfMiddle", "Selfish")
+
+
+class Heard(logging.Handler):
+    """The names in the warnings, instead of the warnings in the output."""
+    names = []
+
+    def emit(self, record):
+        self.names.append(record.args[0])
+
+
+va.logger.addHandler(Heard(logging.WARNING))
+va.logger.propagate = False
+for name in DOUBTFUL * 2:
     check(f"refusal_of({name!r})", va.refusal_of(name), UNREADABLE)
+check("one warning for each", Heard.names, list(DOUBTFUL))
 
 print("[G] nothing to relax")
 for fn in (va.years_of, va.refusal, va.refusal_of):
