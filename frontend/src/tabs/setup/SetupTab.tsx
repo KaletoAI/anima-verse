@@ -11,9 +11,13 @@ import { ExtensionMotion } from './ExtensionMotion'
 import { PackagesSetup } from './PackagesSetup'
 import { AtmosphereSetup } from './AtmosphereSetup'
 import { refusedBackdrop } from './backdropMath'
+import { BuildExport } from './BuildExport'
 import { deleteAt, getAt, originOf, setAt, type Json } from './schemaValues'
 
 type WorldSettings = WorldSettingsPayload & { revision: string }
+
+/** The one sub-tab without settings of its own. */
+const BUILD_EXPORT = 'build_export'
 
 /**
  * Game-Admin "Setup" tab: world briefing and schema-driven world settings.
@@ -152,7 +156,7 @@ export function SetupTab() {
   if (loading) return <div className="ga-loading">{t('Loading…')}</div>
 
   const dirty = description !== origDescription || JSON.stringify(values) !== JSON.stringify(origValues) || resets.length > 0
-  const selected = ws?.groups.some(group => group.id === activeSub) ? activeSub : 'world_setup'
+  const selected = activeSub === BUILD_EXPORT || ws?.groups.some(group => group.id === activeSub) ? activeSub : 'world_setup'
   const group = ws?.groups.find(group => group.id === selected)
 
   return (
@@ -194,7 +198,8 @@ export function SetupTab() {
         cancelLabel={t('Revert')}
       />
       <nav className="ga-subtabs" aria-label={t('Setup')}>
-        {[{ id: 'world_setup', label: t('World setup') }, ...(ws?.groups ?? [])].map(sub =>
+        {[{ id: 'world_setup', label: t('World setup') }, ...(ws?.groups ?? []),
+          { id: BUILD_EXPORT, label: t('Build export') }].map(sub =>
           <button type="button" key={sub.id} aria-pressed={selected === sub.id}
             className={`ga-btn ga-btn-sm${selected === sub.id ? ' ga-btn-primary' : ''}`}
             onClick={() => {
@@ -224,7 +229,8 @@ export function SetupTab() {
         <div className="ga-form-hint">
           {t('Length: characters')} {description.length.toLocaleString()}
         </div>
-      </div> : ws && selected === 'image_styles' ? <UseCaseStyles defaults={ws.use_case_defaults}
+      </div> : selected === BUILD_EXPORT ? <BuildExport />
+        : ws && selected === 'image_styles' ? <UseCaseStyles defaults={ws.use_case_defaults}
         values={values} overrides={overrides} onChange={change} onReset={reset} />
         : ws && selected === 'extension_motion' ? <ExtensionMotion values={values} onChange={change} />
         : ws && selected === 'packages' ? <PackagesSetup values={values} onChange={change} />

@@ -209,10 +209,11 @@ def collect(conn) -> PlayMade:
 def suspects(conn) -> List[Dict[str, Any]]:
     """Items that look like a quest made them (:data:`QUEST_ITEM_PREFIX`) although nothing proves it any more, as
     ``{id, name}`` in id order. An item named "Quill" gets such an id too, so a human decides (:func:`mark_items`)."""
-    known = collect(conn).items
-    return [{"id": str(item_id), "name": str(name or "")}
-            for item_id, name in conn.execute("SELECT id, name FROM items ORDER BY id").fetchall()
-            if str(item_id).startswith(QUEST_ITEM_PREFIX) and str(item_id) not in known]
+    named = [{"id": str(item_id), "name": str(name or "")}
+             for item_id, name in conn.execute("SELECT id, name FROM items ORDER BY id").fetchall()
+             if str(item_id).startswith(QUEST_ITEM_PREFIX)]
+    known = collect(conn).items if named else ()        # reads every prop sidecar
+    return [item for item in named if item["id"] not in known]
 
 
 def mark_items(ids: List[str]) -> int:
