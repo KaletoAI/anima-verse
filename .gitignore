@@ -109,6 +109,8 @@ plugins/installed/
 worlds/*
 !worlds/.gitkeep
 !worlds/demo/
+# The build export of a world is made from it, also in the tracked demo world (after the exception above)
+worlds/*/build_export/
 
 # World-specific start scripts (only start-demo.sh is tracked)
 start-*.sh

@@ -52,6 +52,7 @@ worlds/*/task_queue.db
 worlds/*/*.db-shm
 worlds/*/*.db-wal
 worlds/*/secrets.json
+worlds/*/build_export/
 
 # Per-installation server config + secrets: the image gets its own instance
 # volume (/app/instance), never the host's.
