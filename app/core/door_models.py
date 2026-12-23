@@ -13,7 +13,7 @@ import threading
 
 from app.blender import outcome as oc
 from app.blender import retry_budget, runner
-from app.core import paths, surface_textures
+from app.core import paths, surface_textures, write_gate
 from app.core.window_geometry import build_window
 from app.core.window_styles import load_window_styles, validate_window_style
 from app.core.door_geometry import build_door
@@ -286,6 +286,7 @@ def style_thumbnail(style_id):
         return target
 
 
+@write_gate.writing()
 def sweep_cache():
     """Remove assets unused for seven SYSTEM days, refusing symlink escapes."""
     root = _root()
@@ -306,6 +307,7 @@ def sweep_cache():
     return removed
 
 
+@write_gate.writing()
 def _publish(root, target, work, meta):
     """Publish model bytes first and metadata last using atomic replacements."""
     target.mkdir(parents=True,exist_ok=True)

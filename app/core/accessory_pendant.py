@@ -41,6 +41,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from app.core import write_gate
 from app.core.log import get_logger
 
 logger = get_logger("accessory_pendant")
@@ -157,6 +158,7 @@ def _read(path: Path) -> Dict[str, Any]:
         return {}
 
 
+@write_gate.writing()
 def _write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
@@ -167,6 +169,7 @@ def _write(path: Path, data: bytes) -> None:
         tmp.unlink(missing_ok=True)
 
 
+@write_gate.writing()
 def drop_other_pendants(item_id: str, psig: str) -> List[str]:
     """Remove the item's pendant folders other than ``psig`` — exact 12-hex names only (A216 review L1); their names."""
     folder = item_dir(item_id)
@@ -361,14 +364,16 @@ def _run(item_id: str) -> None:
             if delivered.suffix.lower() != ".glb" or not delivered.is_file():
                 raise RuntimeError(f"pendant mesh generation delivered no GLB ({delivered.name or 'nothing'})")
             if delivered != raw:
-                os.replace(delivered, raw)
+                with write_gate.writing():
+                    os.replace(delivered, raw)
             ok, reasons, numbers = judge(d)
         except Exception as e:  # noqa: BLE001 — recorded; the host is shown without the part
             failure, error = _failure_of(e)
             if failure == "load":
                 record["hub_jobs"] = 0
             logger.warning("Pendant %s/%s: %s (%s)", item_id, psig, error, failure)
-            raw.unlink(missing_ok=True)
+            with write_gate.writing():
+                raw.unlink(missing_ok=True)
             _write(d / "record.json", json.dumps({**record, "accepted": False, "failure": failure,
                                                   "error": error[:300]}).encode("utf-8"))
             return

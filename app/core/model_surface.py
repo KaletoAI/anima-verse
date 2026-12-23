@@ -27,6 +27,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from app.core import write_gate
 from app.core.timeutils import utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -181,8 +182,9 @@ def bake_surface_result(model_path: Path, rotation: Any, *,
     dest = surface_path(model_path)
     tmp = dest.with_name(dest.name + ".tmp")
     try:
-        tmp.write_text(json.dumps(surface, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, dest)
+        with write_gate.writing():
+            tmp.write_text(json.dumps(surface, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, dest)
     except OSError as e:
         logger.info("surface not stored (%s): %s", Path(model_path).name, e)
         try:

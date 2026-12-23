@@ -43,7 +43,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from app.core import hub_ops
+from app.core import hub_ops, write_gate
 from app.core.log import get_logger
 from app.core.model_store import (DEFAULT_TIER, ModelGallery, normalize_tier,
                                   read_sidecar, write_sidecar)
@@ -866,6 +866,15 @@ def _reduce_to_low(location_id: str, owner: str, room_id: str, src: Path,
             _lod_failed.add(key)  # a timeout / interruption / no Blender stays due on the retry budget
         out["error"] = res.get("error") or "distance mesh not built"
         return out
+    return _land_low(location_id, owner, room_id, src, ratio, res, out)
+
+
+@write_gate.writing()
+def _land_low(location_id: str, owner: str, room_id: str, src: Path, ratio: float, res: Dict[str, Any],
+              out: Dict[str, Any]) -> Dict[str, Any]:
+    """Store the reduced mesh as the ``low`` model; completes and returns ``out``."""
+    key = f"{owner}:{room_id}"
+    label = f"{owner}{f'/{room_id}' if room_id else ''}"
     gallery = _gallery(owner, room_id)
     if not gallery.dir.is_dir():
         # Deleted during the Blender run — ``new_path`` would recreate it.
@@ -1394,7 +1403,6 @@ def _mesh_stages(op) -> Dict[str, Any]:
     location_id, room_id = inputs["location_id"], inputs.get("room_id") or ""
     source_image = inputs["source_image"]
     face_num, texture_size = inputs.get("face_num"), inputs.get("texture_size")
-    tier = inputs.get("tier") or DEFAULT_TIER
     owner = _owner_id(location_id)
     if not owner:
         return {"ok": False, "error": "location_not_found"}
@@ -1421,6 +1429,17 @@ def _mesh_stages(op) -> Dict[str, Any]:
             target.write_bytes(st["blob"])
             stages.append({k: v for k, v in st.items() if k != "blob"} | {"file": op.rel(target)})
         op.complete("mesh", {**hub_ops.result_json(op, res), "stages": stages})
+    return _publish_mesh(op, owner)
+
+
+@write_gate.writing()
+def _publish_mesh(op, owner: str) -> Dict[str, Any]:
+    """Store the finished ``mesh`` stage with its distance meshes and select them."""
+    inputs = op.inputs
+    location_id, room_id = inputs["location_id"], inputs.get("room_id") or ""
+    source_image = inputs["source_image"]
+    face_num, texture_size = inputs.get("face_num"), inputs.get("texture_size")
+    tier = inputs.get("tier") or DEFAULT_TIER
     res = op.result("mesh")
     built = op.abs(res["path"])
 
@@ -1613,6 +1632,16 @@ def _shrink_stages(op) -> Dict[str, Any]:
             logger.error("Location model %s shrink failed: %s", owner, error)
             return {"ok": False, "error": error}
         op.complete("shrink", hub_ops.result_json(op, res))
+    return _publish_shrunk(op, owner)
+
+
+@write_gate.writing()
+def _publish_shrunk(op, owner: str) -> Dict[str, Any]:
+    """Store the finished ``shrink`` stage as the ``low`` model."""
+    inputs = op.inputs
+    location_id, room_id = inputs["location_id"], inputs.get("room_id") or ""
+    source_file = inputs["source_file"]
+    face_num, texture_size = inputs.get("face_num"), inputs.get("texture_size")
     res = op.result("shrink")
     built = op.abs(res["path"])
     gallery = _gallery(owner, room_id)
@@ -1722,6 +1751,7 @@ def delete_building_model(location_id: str, room_id: str = "",
     return _gallery(owner, room_id).delete(filename)
 
 
+@write_gate.writing()
 def save_hull_model(location_id: str, full: bytes, low: bytes, *,
                     placement_full: Dict, placement_low: Dict,
                     description: Dict, fingerprint: str, style_id: str,

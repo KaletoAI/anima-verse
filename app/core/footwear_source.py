@@ -69,6 +69,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from app.core import write_gate
 from app.core.log import get_logger
 
 logger = get_logger("footwear_source")
@@ -306,16 +307,34 @@ def step_done(item_id: str, ssig: str, step: str) -> bool:
             and (source_dir(item_id, ssig) / _STEP_FILES[step][0]).is_file())
 
 
-def _set_step(d: Path, step: str, entry: Dict[str, Any]) -> None:
+# The source is a build folder: each write of it waits at the write gate, the steps themselves (jobs, Blender) do not.
+
+@write_gate.writing()
+def _write_record(path: Path, record: Dict[str, Any]) -> None:
     from app.core.garment_store import write_record
+    write_record(path, record)
+
+
+@write_gate.writing()
+def _move(source: Path, target: Path) -> None:
+    os.replace(source, target)
+
+
+@write_gate.writing()
+def _copy(source: Path, target: Path) -> None:
+    shutil.copyfile(source, target)
+
+
+@write_gate.writing()
+def _set_step(d: Path, step: str, entry: Dict[str, Any]) -> None:
     rec = _read(d)
     rec["steps"][step] = entry
-    write_record(d / _RECORD, rec)
+    _write_record(d / _RECORD, rec)
 
 
+@write_gate.writing()
 def _drop_from(d: Path, step: str) -> None:
     """Remove ``step`` and every later step: outputs, edit tries, records."""
-    from app.core.garment_store import write_record
     later = ITEM_STEPS[ITEM_STEPS.index(step):]
     for s in later:
         for name in _STEP_FILES[s]:
@@ -327,7 +346,7 @@ def _drop_from(d: Path, step: str) -> None:
     if any(s in rec["steps"] for s in later):
         for s in later:
             rec["steps"].pop(s, None)
-        write_record(d / _RECORD, rec)
+        _write_record(d / _RECORD, rec)
 
 
 def _entry(*, accepted: bool, gates: Dict[str, Any], backend: str = "", routing: Optional[Dict[str, Any]] = None,
@@ -337,6 +356,7 @@ def _entry(*, accepted: bool, gates: Dict[str, Any], backend: str = "", routing:
             "created_at": utc_now_iso(), **extra}
 
 
+@write_gate.writing()
 def _write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
@@ -465,7 +485,6 @@ def _edit(iid: str, upscaled: Path, seed: int, attempt: int):
 
 def _step_empty(iid: str, ssig: str, seed: int, d: Path) -> None:
     from app.core.footwear_gates import empty_gate
-    from app.core.garment_store import write_record
     from app.imagegen.routing import gate_attempts, route_meta
     upscaled = d / "upscaled.png"
     if not upscaled.is_file():
@@ -489,12 +508,12 @@ def _step_empty(iid: str, ssig: str, seed: int, d: Path) -> None:
         gates = empty_gate(_matte(data), item_matte=item_matte)
         entry = {"attempt": attempt, "ok": bool(gates["ok"]), "gates": gates, "seed": seed * 1000 + attempt,
                  "backend": getattr(used, "name", ""), **route_meta(route)}
-        write_record(try_png.with_suffix(".json"), entry)
+        _write_record(try_png.with_suffix(".json"), entry)
         attempts.append(entry)
         logger.info("Shoe source %s/%s: empty attempt %d %s %s", iid, ssig, attempt,
                     "accepted" if gates["ok"] else "refused", "; ".join(gates["reasons"]))
         if gates["ok"]:
-            shutil.copyfile(try_png, d / "empty.png")
+            _copy(try_png, d / "empty.png")
             _set_step(d, "empty", _entry(accepted=True, gates=gates, backend=entry["backend"],
                                          routing=entry.get("routing"), attempts=attempts,
                                          **({"fallback_from": entry["fallback_from"]}
@@ -544,7 +563,7 @@ def _mesh_attempt(iid: str, cutout: Path, raw: Path, candidate: Path, alpha, att
     if delivered.suffix.lower() != ".glb" or not delivered.is_file():
         raise RuntimeError(f"shoe mesh generation delivered no GLB ({delivered.name or 'nothing'})")
     if delivered != raw:
-        os.replace(delivered, raw)
+        _move(delivered, raw)
     return _prepare_mesh(raw, candidate, alpha, attempt, res)
 
 
@@ -617,7 +636,7 @@ def _step_mesh(iid: str, ssig: str, seed: int, d: Path) -> None:
                 break
         last = attempts[-1]
         if last["ok"]:
-            os.replace(candidate, prepared)
+            _move(candidate, prepared)
             _set_step(d, "mesh", _record(last, True, prepared_sha256=_sha256(prepared)))
             return
         _set_step(d, "mesh", _record(last, False, failure=GATE))
@@ -653,7 +672,7 @@ def _restore_prepared(iid: str, ssig: str, d: Path) -> bool:
             from app.blender import outcome as oc
             raise oc.RunFailed(f"shoe mesh decimation failed: {dec.get('error') or 'unknown error'}",
                                dec.get("outcome") or oc.CRASHED, dec.get("log_tail") or "")
-        os.replace(candidate, prepared)
+        _move(candidate, prepared)
     finally:
         candidate.unlink(missing_ok=True)
     _set_step(d, "mesh", {**mesh, "prepared_sha256": _sha256(prepared), "tris_prepared": dec.get("tris"),
@@ -727,7 +746,6 @@ def _strip_cap_of(prepared: Path) -> Tuple[Dict[str, Any], int, Optional[bytes],
 
 def _step_insole(iid: str, ssig: str, seed: int, d: Path) -> None:
     from app.core import footwear_insole
-    from app.core.garment_store import write_record
     prepared = d / "prepared.glb"
     if not prepared.is_file():
         raise FileNotFoundError("the prepared shoe mesh is missing — run the mesh step first")
@@ -758,7 +776,7 @@ def _step_insole(iid: str, ssig: str, seed: int, d: Path) -> None:
                                        toe_first=bool(res["frame"]["flipped"]))
     gates = res["gates"]
     # Written refused too: the Wardrobe row shows what the analysis found.
-    write_record(d / "insole.json", res)
+    _write_record(d / "insole.json", res)
     shaft = res.get("shaft") or {}
     _set_step(d, "insole", _entry(accepted=bool(gates["ok"]), gates=gates, version=footwear_insole.INSOLE_VERSION,
                                   nominal=res["nominal"], shaft_class=shaft.get("class"),
@@ -812,7 +830,7 @@ def _regate_stored_mesh(iid: str, ssig: str, d: Path, record: Dict[str, Any]) ->
         if not entry["ok"]:
             return False
         _drop_from(d, "insole")
-        os.replace(candidate, d / "prepared.glb")
+        _move(candidate, d / "prepared.glb")
         extra = {k: record[k] for k in ("collected_job", "fallback_from") if record.get(k)}
         _set_step(d, "mesh", _mesh_record(entry, list(record.get("attempts") or []) + [entry], True,
                                           prepared_sha256=_sha256(d / "prepared.glb"), regated=True, **extra))
@@ -949,7 +967,7 @@ def _accept_record(iid: str, ssig: str, d: Path, step: str, record: Dict[str, An
         if not attempts:
             raise FileNotFoundError(NOTHING_KEPT.format(step=step))
         last = attempts[-1]
-        shutil.copyfile(d / f"empty.try{last['attempt']}.png", d / "empty.png")
+        _copy(d / f"empty.try{last['attempt']}.png", d / "empty.png")
         gates = last.get("gates") or gates
         extra["attempt"] = last["attempt"]
     elif step == "mesh":
@@ -960,7 +978,7 @@ def _accept_record(iid: str, ssig: str, d: Path, step: str, record: Dict[str, An
         try:
             entry = _prepare_mesh(raw, candidate, _cutout_alpha(d / "cutout.png"), 1,
                                   {"backend": record.get("backend", ""), "routing": record.get("routing") or {}})
-            os.replace(candidate, d / "prepared.glb")
+            _move(candidate, d / "prepared.glb")
         finally:
             candidate.unlink(missing_ok=True)
         gates = entry.get("gates") or gates
@@ -969,13 +987,13 @@ def _accept_record(iid: str, ssig: str, d: Path, step: str, record: Dict[str, An
         if not (d / "insole.json").is_file():
             raise FileNotFoundError(NOTHING_KEPT.format(step=step))
         if record.get("cap_pending"):
-            from app.core.garment_store import read_record, write_record
+            from app.core.garment_store import read_record
             res, removed, stripped, _p, _f = _strip_cap_of(d / "prepared.glb")
             if removed and stripped is not None:
                 _write_bytes(d / "prepared.glb", stripped)
                 old = read_record(d / "insole.json")
                 res["image"] = old.get("image")
-                write_record(d / "insole.json", res)
+                _write_record(d / "insole.json", res)
                 extra["cap_removed"] = removed
     reasons = list(gates.get("reasons") or []) if isinstance(gates, dict) else []
     block = {"at": utc_now_iso(), "ssig": ssig, "gates": gates, "reasons": reasons,
@@ -1055,9 +1073,11 @@ def undo_accept_step(item_id: str, step: str) -> Dict[str, Any]:
         if later:
             _drop_from(d, later[0])
         if step == "empty":
-            (d / "empty.png").unlink(missing_ok=True)
+            with write_gate.writing():
+                (d / "empty.png").unlink(missing_ok=True)
         elif step == "mesh":
-            (d / "prepared.glb").unlink(missing_ok=True)
+            with write_gate.writing():
+                (d / "prepared.glb").unlink(missing_ok=True)
         elif record.get("cap_removed") and (d / "prepared.glb").is_file():
             _restore_prepared(iid, ssig, d)
         entry = {k: v for k, v in record.items() if k not in ("user_accepted", "cap_removed", "prepared_sha256")}
@@ -1071,7 +1091,6 @@ def regenerate(item_id: str, step: str) -> str:
     the accepted outputs of the steps BEFORE ``step`` are copied from the old
     ssig folder (records marked ``copied_from``), the new ssig is returned.
     Copying stops at the first step that is not done."""
-    from app.core.garment_store import write_record
     if step not in ITEM_STEPS:
         raise ValueError(f"unknown shoe source step {step!r}")
     iid = item_dir(item_id).name
@@ -1089,7 +1108,7 @@ def regenerate(item_id: str, step: str) -> str:
                 if (od / name).is_file():
                     _write_bytes(nd / name, (od / name).read_bytes())
             _set_step(nd, s, {**step_record(iid, old, s), "copied_from": old})
-        write_record(item_dir(iid) / _CURRENT, {"ssig": new, "seed": seed})
+        _write_record(item_dir(iid) / _CURRENT, {"ssig": new, "seed": seed})
         logger.info("Shoe source %s: regenerate from %s, %s -> %s", iid, step, old, new)
         return new
 
@@ -1165,8 +1184,8 @@ def collect_mesh_job(item_id: str, job_id: str) -> Dict[str, Any]:
                         entry["gates"]["component_share"], entry["gates"]["mesh_iou"])
             if entry["ok"]:
                 _drop_from(d, "mesh")
-                os.replace(delivered, d / "raw.glb")
-                os.replace(candidate, d / "prepared.glb")
+                _move(delivered, d / "raw.glb")
+                _move(candidate, d / "prepared.glb")
                 record = _mesh_record(entry, [entry], True, collected_job=full,
                                       prepared_sha256=_sha256(d / "prepared.glb"))
                 _set_step(d, "mesh", record)
@@ -1177,7 +1196,7 @@ def collect_mesh_job(item_id: str, job_id: str) -> Dict[str, Any]:
             if kept:
                 return refused  # the accepted mesh and its insole stay exactly as they are
             _drop_from(d, "mesh")
-            os.replace(delivered, d / "raw.glb")
+            _move(delivered, d / "raw.glb")
             record = _mesh_record(entry, [entry], False, failure=GATE, collected_job=full)
             _set_step(d, "mesh", record)
             return {**refused, "record": record}
@@ -1243,10 +1262,11 @@ def collect(*, dry_run: bool = False) -> Dict[str, Any]:
             return
         files = [p for p in path.rglob("*") if p.is_file()] if path.is_dir() else [path]
         size = sum(p.stat().st_size for p in files if p.exists())
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path, ignore_errors=True)
-        else:
-            path.unlink(missing_ok=True)
+        with write_gate.writing():
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
         report["deleted_files"] += len(files)
         report["freed_bytes"] += size
 

@@ -180,6 +180,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+from app.core import write_gate
+
 logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
@@ -2290,6 +2292,7 @@ def preview_artefacts(artefacts: List[dict]) -> Tuple[List[str], List[dict]]:
     return _decide(artefacts, apply=False)
 
 
+@write_gate.writing()
 def remove_artefacts(artefacts: List[dict]) -> Tuple[List[str], List[dict]]:
     """Remove exactly what a run's steps produced, each only while unchanged
     since (size+mtime_ns / sidecar sha256 / profile after-value); a missing

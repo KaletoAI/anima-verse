@@ -37,6 +37,7 @@ import json
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from app.core import write_gate
 from app.core.db import get_connection, transaction
 from app.core.keyed_lock import keyed_lock
 from app.core.timeutils import game_time, parse_iso, utc_now_iso
@@ -131,6 +132,7 @@ def _container(value: Any, kind: type) -> Any:
 
 # ── Templates ────────────────────────────────────────────────────────────
 
+@write_gate.writing()
 def create_template(*, title: str, summary: str = "", gm_notes: str = "",
                     giver_role: str = "", roles: list | None = None,
                     steps: list | None = None,

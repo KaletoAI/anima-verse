@@ -226,6 +226,17 @@ def _author_transaction(fn):
     return transaction
 
 
+def _author_write(fn):
+    """``_author_transaction`` of a function that changes a prop's files: it waits at the write gate BEFORE it takes the
+    mutex, or a reader of the prop would wait for it with a lock the sync needs."""
+    @wraps(fn)
+    def transaction(*args, **kwargs):
+        pid = str(args[0] if args else kwargs.get("prop_id", kwargs.get("pid", "")))
+        with write_gate.writing(), _author_mutex(pid):
+            return fn(*args, **kwargs)
+    return transaction
+
+
 class PropRevisionConflict(ValueError):
     """The draft no longer describes the stored document."""
 
@@ -250,7 +261,7 @@ def _document_revision(meta):
 
 from app.core.game_time import (current_season_tokens, sanitize_season_tags,
                                 season_tags_active)
-from app.core import hub_ops, small_motion
+from app.core import hub_ops, small_motion, write_gate
 from app.core.log import get_logger
 from app.core.model_store import (DEFAULT_TIER, ModelGallery, companion_files,
                                   export_files as store_export_files,
@@ -811,7 +822,9 @@ def read_sidecar(prop_id: str, *, read_only: bool = False) -> Dict[str, Any]:
                 if meta.get(VARIANTS_KEY) != entries:
                     meta[VARIANTS_KEY] = entries
                     if not read_only:
-                        _write_sidecar(prop_id, meta)
+                        with write_gate.try_writing() as free:
+                            if free:    # else the next read repairs it
+                                _write_sidecar(prop_id, meta)
                 return meta
         except (OSError, ValueError):
             pass
@@ -2195,7 +2208,7 @@ def default_variant_label(slot_values: Dict[str, Dict[str, str]]) -> str:
     return _coerce_variant_label(", ".join(p for p in parts if p))
 
 
-@_author_transaction
+@_author_write
 def _autofill_slots(prop_id: str) -> None:
     """Re-read the texture slots off the PRIMARY variant's mesh.
 
@@ -2765,7 +2778,7 @@ def _areas_run(prop_id: str, variant: Any, params: Dict[str, Any], *,
     return _land_areas_result(pid, snapshot, blob, data, params, default_source)
 
 
-@_author_transaction
+@_author_write
 def _land_areas_result(pid: str, snapshot: Dict[str, Any], blob: Optional[bytes],
                        data: Dict[str, Any], params: Dict[str, Any],
                        default_source: str) -> List[Dict[str, Any]]:
@@ -3110,7 +3123,7 @@ def _rewrite_glb_material_names(blob: bytes, mapping: Dict[str, str]) -> bytes:
     return struct.pack("<III", 0x46546C67, 2, 12 + len(out)) + out
 
 
-@_author_transaction
+@_author_write
 def rename_area_kind(prop_id: str, area_id: str, kind: str,
                      variant: Any = None) -> List[Dict[str, Any]]:
     """Change what an area of ONE variant's mesh IS (picture <-> glass): the
@@ -3289,7 +3302,7 @@ def _names_slot_materials(mp: Optional[Path]) -> bool:
         return False
 
 
-@_author_transaction
+@_author_write
 def _landing_run_failed(pid: str, variant: Any, e: BaseException,
                         what: str) -> bool:
     """A landing run failed: log it and store it on the landed FILE.
@@ -3320,7 +3333,7 @@ def _landing_run_failed(pid: str, variant: Any, e: BaseException,
     return True
 
 
-@_author_transaction
+@_author_write
 def _reconcile_areas(pid: str, variant: Any = None) -> None:
     """Give ONE variant's ACTIVE full mesh its area reading when it has none
     yet, and let that variant's defaults follow it — after the admin
@@ -3384,6 +3397,7 @@ def _reconcile_areas(pid: str, variant: Any = None) -> None:
 
 # ── CRUD ────────────────────────────────────────────────────────────────
 
+@write_gate.writing()
 def create_prop(*, name: str, category: str = "", width_m: Any = None,
                 depth_m: Any = None, height_m: Any = None,
                 tags: Any = None, description: str = "", prompt: str = "",
@@ -3480,7 +3494,7 @@ def create_prop(*, name: str, category: str = "", width_m: Any = None,
     return {"id": prop_id, **meta, "revision": _document_revision(meta), "actions": []}
 
 
-@_author_transaction
+@_author_write
 def set_quest_run(prop_id: str, run_id: str) -> bool:
     """Set or clear a prop's ``quest_run`` sidecar tag (quest stage 2, D17).
 
@@ -3667,7 +3681,7 @@ def _apply_prop_fields(meta: Dict[str, Any], patch: Dict[str, Any]) -> None:
             meta.pop(small_motion.KEY, None)
 
 
-@_author_transaction
+@_author_write
 def update_prop(prop_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Update the PROP's own fields (name / category / tags / sway_factor /
     slots / key_areas / mount). None when the prop does not exist.
@@ -3700,7 +3714,7 @@ def update_prop(prop_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]
     return {"id": pid, **{k: v for k, v in meta.items() if k != ORIGIN_KEY}}
 
 
-@_author_transaction
+@_author_write
 def set_suggested_mount(prop_id: str, mount: str) -> bool:
     """Store a CLASSIFIER's mount guess (``props_mount.classify_mounts``) —
     the value plus :data:`MOUNT_SUGGESTED_KEY`. False when the prop does not
@@ -3726,7 +3740,7 @@ def set_suggested_mount(prop_id: str, mount: str) -> bool:
     return True
 
 
-@_author_transaction
+@_author_write
 def set_rotation(prop_id: str, rotation: Any, variant: Any = None,
                  filename: str = "") -> Optional[Dict[str, Any]]:
     """Persist the orientation fix ``{x, y, z}`` (degrees, free values) on
@@ -3784,7 +3798,7 @@ def set_rotation(prop_id: str, rotation: Any, variant: Any = None,
             "prop": _prop_record(pid, read_sidecar(pid), full=True)}
 
 
-@_author_transaction
+@_author_write
 def delete_prop(prop_id: str) -> bool:
     """Remove the whole prop directory (model + source + sidecar)."""
     d = _prop_dir(prop_id)
@@ -4347,7 +4361,7 @@ _COPIED_ON_ADD = (*DIM_KEYS, DIMS_ESTIMATED_KEY, DESCRIPTION_KEY,
                   GENERATOR_KEY)
 
 
-@_author_transaction
+@_author_write
 def add_variant(prop_id: str, source: Any = None) -> int:
     """Append a variant slot and return its index; ``-1`` when the prop does
     not exist or the active cap is already reached.
@@ -4388,7 +4402,7 @@ def add_variant(prop_id: str, source: Any = None) -> int:
     return len(entries) - 1
 
 
-@_author_transaction
+@_author_write
 def set_variant_active(prop_id: str, variant: int, active: bool) -> bool:
     """Switch one variant on or off. Switching the LAST active one off is
     refused: a prop with no active variant would render nothing, and that
@@ -4418,7 +4432,7 @@ def set_variant_active(prop_id: str, variant: int, active: bool) -> bool:
     return True
 
 
-@_author_transaction
+@_author_write
 def set_variant_seasons(prop_id: str, variant: int, seasons: Any) -> bool:
     """Tag one variant with the seasons it depicts, or clear the tag (E2c).
 
@@ -4609,7 +4623,7 @@ def _apply_variant_house(entry: Dict[str, Any], raw: Any) -> None:
     entry["house"] = {"spec": spec, "footprint_m": footprint}
 
 
-@_author_transaction
+@_author_write
 def set_variant_house(prop_id: str, variant: int, raw: Any) -> dict:
     """Seed the footprint once from stored dimensions, never measured rebuilds."""
     # Read the authored dimensions before read_sidecar repairs absent fields.
@@ -4645,7 +4659,7 @@ def set_variant_house(prop_id: str, variant: int, raw: Any) -> dict:
     return copy.deepcopy(entries[i]["house"])
 
 
-@_author_transaction
+@_author_write
 def reset_house_footprint(prop_id: str, variant: int) -> dict:
     """Explicitly replace the saved outline from authored, un-repaired size."""
     from app.core.house_props import HOUSE_DEFAULTS
@@ -4666,7 +4680,7 @@ def reset_house_footprint(prop_id: str, variant: int) -> dict:
     return copy.deepcopy(entry["house"])
 
 
-@_author_transaction
+@_author_write
 def copy_house_layout(prop_id: str, source: int) -> None:
     """Copy the shared outline and floor layout in one author transaction."""
     from app.core.house_props import HOUSE_DEFAULTS
@@ -4742,7 +4756,7 @@ VARIANT_PATCH_APPLIERS = {
 VARIANT_PATCH_KEYS = tuple(VARIANT_PATCH_APPLIERS)
 
 
-@_author_transaction
+@_author_write
 def set_variant_dims(prop_id: str, variant: int, dims: Any) -> bool:
     """Set this variant's real size (2026-08-24, variant-only since
     2026-08-25).
@@ -4770,7 +4784,7 @@ def set_variant_dims(prop_id: str, variant: int, dims: Any) -> bool:
     return True
 
 
-@_author_transaction
+@_author_write
 def set_variant_ground_offset(prop_id: str, variant: int, offset: Any) -> bool:
     """How deep THIS variant stands in the ground, ± 5 m in centimetre steps
     (2026-08-25).
@@ -4790,7 +4804,7 @@ def set_variant_ground_offset(prop_id: str, variant: int, offset: Any) -> bool:
     return True
 
 
-@_author_transaction
+@_author_write
 def set_variant_light(prop_id: str, variant: int, light: Any) -> bool:
     """Store (or with ``None`` clear) the light of ONE variant (Paket 3,
     World Dev ``set_prop_light``). Through the same applier as the editor's
@@ -4834,7 +4848,7 @@ def variant_count(prop_id: str) -> int:
     return len(_variant_list(meta)) if meta else 0
 
 
-@_author_transaction
+@_author_write
 def set_variant_markers(prop_id: str, variant: int, markers: Any) -> bool:
     """Replace THIS variant's object-local marker list (2026-08-25).
 
@@ -4852,7 +4866,7 @@ def set_variant_markers(prop_id: str, variant: int, markers: Any) -> bool:
     return True
 
 
-@_author_transaction
+@_author_write
 def set_variant_description(prop_id: str, variant: int, text: Any) -> bool:
     """Give ONE variant its own generation subject, or clear it (2026-08-24).
 
@@ -4873,7 +4887,7 @@ def set_variant_description(prop_id: str, variant: int, text: Any) -> bool:
     return True
 
 
-@_author_transaction
+@_author_write
 def set_variant_slot_values(prop_id: str, variant: int, slot_values: Any,
                             label: Any = None) -> bool:
     """WHAT this variant shows in the prop's picture areas — the picture
@@ -4910,7 +4924,7 @@ def set_variant_slot_values(prop_id: str, variant: int, slot_values: Any,
     return True
 
 
-@_author_transaction
+@_author_write
 def set_variant_area_defaults(prop_id: str, variant: int,
                               area_defaults: Any) -> Optional[Dict[str, Any]]:
     """What this variant shows in its PANES when nobody hung anything —
@@ -4942,7 +4956,7 @@ def set_variant_area_defaults(prop_id: str, variant: int,
 _KEEP = object()
 
 
-@_author_transaction
+@_author_write
 def set_variant_face_targets(prop_id: str, variant: int,
                              high: Any = _KEEP,
                              low: Any = _KEEP) -> Optional[Dict[str, Any]]:
@@ -4987,7 +5001,7 @@ def variant_face_targets(prop_id: str,
             TARGET_FACES_LOW_KEY: entry.get(TARGET_FACES_LOW_KEY)}
 
 
-@_author_transaction
+@_author_write
 def _copy_variant_mesh(prop_id: str, target: int, source: Any = None) -> Path:
     """Copy the SOURCE variant's active full mesh into the TARGET variant's
     stem and select it — the mechanic a picture variant runs on (ruling R4).
@@ -5168,7 +5182,7 @@ def recopy_variant_mesh(prop_id: str, variant: int) -> bool:
     return True
 
 
-@_author_transaction
+@_author_write
 def _prune_variant_values(pid: str, index: int) -> None:
     """Drop what ONE variant's ``slot_values`` and ``area_defaults`` say
     about areas its FRESH COPY does not carry (R15, the re-copy event: the
@@ -5186,7 +5200,7 @@ def _prune_variant_values(pid: str, index: int) -> None:
         return
 
 
-@_author_transaction
+@_author_write
 def bulk_update(prop_id: str, general: Any = None, variants: Any = None, *,
                 base_revision: str, actions: Any = _KEEP) -> Optional[Dict[str, Any]]:
     """Compare-and-write an author document; variant patches use stable UIDs."""
@@ -5229,7 +5243,7 @@ def bulk_update(prop_id: str, general: Any = None, variants: Any = None, *,
     return _prop_record(pid, meta, full=True, ensure_bbox=False)
 
 
-@_author_transaction
+@_author_write
 def _delete_variant_record(prop_id: str, variant: int) -> bool:
     """Remove one variant WITH its stored meshes, its selection entry and its
     SOURCE IMAGE. Refused for the last remaining variant — a prop always has
@@ -5698,7 +5712,7 @@ def select_model(prop_id: str, filename: str,
     filename deselects — on the default tier that persists the "render
     nothing" sentinel, on any other tier the tier ceases to exist. False when
     the prop, the variant or the file does not exist."""
-    with _author_mutex(prop_id):
+    with write_gate.writing(), _author_mutex(prop_id):
         g = model_gallery(prop_id, variant) if read_sidecar(prop_id) else None
         if not g or not g.select(filename, tier):
             return False
@@ -5713,7 +5727,7 @@ def delete_model(prop_id: str, filename: str = "",
     """Remove ONE stored mesh (+ its sidecar) or ALL of a variant's. A
     selection pointing at a removed file moves to the newest remaining one
     (default tier) or is dropped (any other tier)."""
-    with _author_mutex(prop_id):
+    with write_gate.writing(), _author_mutex(prop_id):
         g = model_gallery(prop_id, variant) if read_sidecar(prop_id) else None
         if not g:
             return False
@@ -5869,7 +5883,7 @@ def _drop_image_meta(meta: Dict[str, Any], stem: str, view: str) -> None:
     meta[VARIANTS_KEY] = entries
 
 
-@_author_transaction
+@_author_write
 def save_source_image(prop_id: str, contents: bytes, variant: Any = None, *,
                       view: str = "front", backend: str = "", prompt: str = "",
                       negative: str = "",
@@ -5919,7 +5933,7 @@ def save_source_image(prop_id: str, contents: bytes, variant: Any = None, *,
     return True
 
 
-@_author_transaction
+@_author_write
 def delete_source_image(prop_id: str, variant: Any, view: str) -> bool:
     """Remove ONE extra view image of a variant (never the front — that is
     the variant's identity picture). False when nothing was there."""
@@ -5944,7 +5958,7 @@ def variant_images(prop_id: str, variant: Any = None) -> Dict[str, Dict[str, str
             if source_path(prop_id, variant, view=v)}
 
 
-@_author_transaction
+@_author_write
 def _save_uploaded_glb_record(prop_id: str, contents: bytes,
                       tier: str = DEFAULT_TIER, variant: Any = None) -> bool:
     """Store an uploaded GLB as a NEW mesh of one variant and make it the
@@ -6228,6 +6242,13 @@ def _reduce_to_low(pid: str, src: Path, ratio: float,
             _lod_failed.add(key)  # a timeout / interruption / no Blender stays due on the retry budget
         out["error"] = res.get("error") or "distance mesh not built"
         return out
+    return _land_low(pid, src, ratio, variant, res, out)
+
+
+@write_gate.writing()
+def _land_low(pid: str, src: Path, ratio: float, variant: Any, res: Dict[str, Any],
+              out: Dict[str, Any]) -> Dict[str, Any]:
+    """Store the reduced mesh as the variant's ``low`` model; completes and returns ``out``."""
     gallery = model_gallery(pid, variant)
     if not gallery:
         out["error"] = "no_model"
@@ -6273,7 +6294,7 @@ def _reduce_to_low(pid: str, src: Path, ratio: float,
     if not _select_low_if_current(pid, variant, src, target):
         out["error"] = "full mesh changed during the build"
         return out
-    _lod_failed.discard(key)
+    _lod_failed.discard(_lod_key(pid, variant))
     logger.info("Prop %s: distance mesh %s (%s -> %s tris)", pid,
                 target.name, res.get("tris_before"), res.get("tris"))
     out.update(ok=True, tris=res.get("tris"),
@@ -6282,7 +6303,7 @@ def _reduce_to_low(pid: str, src: Path, ratio: float,
     return out
 
 
-@_author_transaction
+@_author_write
 def _select_low_if_current(pid: str, variant: Any, src: Path, target: Path) -> bool:
     """Serialize gallery landing with author writes, never while holding _lock."""
     fresh = model_gallery(pid, variant)
@@ -6523,7 +6544,7 @@ def _store_bbox(prop_id: str, variant: Any = None, *,
     _land_bbox_result(pid, snapshot, bbox, measured)
 
 
-@_author_transaction
+@_author_write
 def _land_bbox_result(pid: str, snapshot: Dict[str, Any], bbox: List[float],
                      measured: Dict[str, Any]) -> None:
     meta = read_sidecar(pid)
@@ -6566,7 +6587,9 @@ def _ensure_bbox(prop_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
         return meta
     meta["bbox"] = bbox
     try:
-        _write_sidecar(prop_id, meta)
+        with write_gate.try_writing() as free:
+            if free:    # else the next read measures again
+                _write_sidecar(prop_id, meta)
     except (OSError, ValueError):
         pass
     return meta
@@ -7567,7 +7590,7 @@ def _generate(prop_id: str, prompt: str, negative: str,
                 pass
 
 
-@_author_transaction
+@_author_write
 def _land_generated_metadata(prop_id: str, variant: Any, path: Path) -> bool:
     meta = read_sidecar(prop_id)
     meta["source"] = "generated"
@@ -7581,7 +7604,7 @@ def _land_generated_metadata(prop_id: str, variant: Any, path: Path) -> bool:
     return primary
 
 
-@_author_transaction
+@_author_write
 def _publish_generated_mesh(prop_id: str, variant: Any, op):
     """Commit to the reserved UID while merging the current author document."""
     inputs = op.inputs
@@ -7788,6 +7811,15 @@ def _shrink_stages(op) -> Dict[str, Any]:
             logger.error("Prop %s shrink failed: %s", prop_id, error)
             return {"ok": False, "error": error}
         op.complete("shrink", hub_ops.result_json(op, res))
+    return _publish_shrunk(op)
+
+
+@write_gate.writing()
+def _publish_shrunk(op) -> Dict[str, Any]:
+    """Store the finished ``shrink`` stage as the variant's ``low`` model."""
+    inputs = op.inputs
+    prop_id, variant, source_file = inputs["prop_id"], inputs.get("variant"), inputs["source_file"]
+    face_num, texture_size = inputs.get("face_num"), inputs.get("texture_size")
     res = op.result("shrink")
     built = op.abs(res["path"])
     if not read_sidecar(prop_id):
@@ -7985,7 +8017,7 @@ def trigger_shrink(prop_id: str, *, source_file: str, backend_glob: str = "",
     return True
 
 
-@_author_transaction
+@_author_write
 def target_variant(prop_id: str, *, expected: Any = None) -> int:
     """Legacy creation fills an empty slot; explicit append always adds one.
     The active cap refuses new variants; it never replaces an existing one.
@@ -8031,7 +8063,7 @@ def auto_generation_size(width_m: Any, depth_m: Any,
     return face_num, texture_size
 
 
-@_author_transaction
+@_author_write
 def trigger_generation(prop_id: str, *, prompt: str = "", negative: str = "",
                        image_backend_glob: str = "",
                        mesh_backend_glob: str = "",
@@ -8133,7 +8165,7 @@ def trigger_generation(prop_id: str, *, prompt: str = "", negative: str = "",
     return True
 
 
-@_author_transaction
+@_author_write
 def save_house_models(prop_id: str, variant: int, blobs: Dict[str, bytes],
                       spec: dict, fingerprint: str) -> str:
     """Publish both house tiers and prune only previous house builds."""
@@ -8141,7 +8173,7 @@ def save_house_models(prop_id: str, variant: int, blobs: Dict[str, bytes],
                                 {"house": spec, "fingerprint": fingerprint})
 
 
-@_author_transaction
+@_author_write
 def save_sign(prop_id: str, variant: int, spec: dict, built: Dict[str, Any],
               light: Optional[Dict[str, Any]], fingerprint: str,
               renamed: Tuple[str, str] = ("", ""), key: str = "sign") -> None:
@@ -8176,7 +8208,7 @@ def save_sign(prop_id: str, variant: int, spec: dict, built: Dict[str, Any],
             _write_sidecar(prop_id, meta)
 
 
-@_author_transaction
+@_author_write
 def save_building(prop_id: str, building: Dict[str, Any], blobs: Dict[str, bytes],
                   dims: Dict[str, float], floor_y: float) -> None:
     """Publish a backdrop building (Paket 5): its tiers, the spec with its
@@ -8202,6 +8234,7 @@ def save_building(prop_id: str, building: Dict[str, Any], blobs: Dict[str, bytes
         _write_sidecar(prop_id, meta)
 
 
+@write_gate.writing()
 def _publish_built_tiers(prop_id: str, variant: int, blobs: Dict[str, bytes],
                          source: str, extra: Dict[str, Any]) -> str:
     """Select the tiers of a server-built model and drop the previous build of

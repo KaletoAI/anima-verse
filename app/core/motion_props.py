@@ -19,7 +19,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core import effect_mesh, motion_mesh, sign_font, sign_props, small_motion
+from app.core import effect_mesh, motion_mesh, sign_font, sign_props, small_motion, write_gate
 
 logger = logging.getLogger(__name__)
 
@@ -392,7 +392,7 @@ def _render(prop_id: str, prompt: str, size: List[float]) -> bytes:
 def _land(prop_id: str, prompt: str, data: bytes) -> None:
     """Put a finished picture into every frame that still asks for it."""
     from app.core import props
-    with props._author_mutex(prop_id):
+    with write_gate.writing(), props._author_mutex(prop_id):
         found = of_prop(prop_id)
         if not found or found[0] != "screen":
             return

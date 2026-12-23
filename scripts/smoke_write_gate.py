@@ -1,0 +1,524 @@
+#!/usr/bin/env python3
+"""Smoke: writers of the build wait while a variant's sync exchanges it (app/core/write_gate.py, write_gate_middleware.py).
+
+Usage: PYTHONPATH=<repo> ./.venv/bin/python scripts/smoke_write_gate.py      (no server; about 35 s, two real waits of 15 s)
+
+Every expected value follows from the contract (docs/superpowers/specs/2026-12-23-world-variants-design.md § 4 step 3):
+
+A) An ordinary world (no variant.json): writing() enters at once although somebody holds the gate, and so does a
+   gated HTTP request. "At once" is under 0.3 s; the holder holds for 1 s.
+B) A variant: the holder holds for 0.6 s; a writer that asks 0.1 s later enters after the holder has left, so it
+   waited 0.5 s, and never before. try_writing() says False meanwhile and True afterwards.
+C) A sync waits for a running write. The write enters writing() a second time, and a thread that got a copy of its
+   context enters too: neither waits. The sync enters only when all three are out.
+D) A write that takes 20 s: exclusive() with its own limit gives up at 15 s (14.9 to 16) with GateBusy. A second
+   writer that came during that wait enters within 0.5 s of it, while the long write still runs.
+E) A task or thread that outlives the write it was started in holds nothing: its writing() waits like any other.
+F) exclusive() inside writing() can only wait for itself: RuntimeError at once. The holder itself may write.
+G) HTTP, through the middleware order of the server (CORS outside, the gate innermost):
+   - POST /world/x waits for a holder of 0.6 s, a GET sent meanwhile answers before the holder leaves;
+   - a holder of 16 s: the POST is answered 409 after 15 s (14.9 to 16), with the detail of the contract and
+     access-control-allow-origin for the asking origin;
+   - a running POST is a holder: exclusive(0.3) raises GateBusy; the handler's own writing() in the thread pool
+     goes on although the sync waits;
+   - a streaming answer lets go when it starts: exclusive(0.5) succeeds while the stream is still open;
+   - a handler that raises lets go.
+   In app.server the gate is the innermost middleware (the last of app.user_middleware).
+H) Prefixes, by hand: a prefix covers itself and what lies below it, not a longer word.
+I) AST: each publisher's final write is inside writing() / writing_async() or in a function decorated with it, and
+   no render, mesh job or Blender run is. props._author_write takes the gate before the prop's mutex.
+J) A real publisher: ModelGallery.select in a variant waits for the holder.
+"""
+import ast
+import asyncio
+import contextvars
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+_TMP = tempfile.TemporaryDirectory(prefix="av-write-gate-")
+ROOT = Path(_TMP.name)
+ORDINARY, VARIANT = ROOT / "ordinary", ROOT / "variant"
+for folder in (ORDINARY, VARIANT, ROOT / "instance"):
+    folder.mkdir()
+(VARIANT / "variant.json").write_text(json.dumps(
+    {"base": str(ORDINARY), "base_id": "b1", "name": "Winter", "created_at": "2026-12-23T00:00:00+00:00"}), encoding="utf-8")
+os.environ["STORAGE_DIR"] = str(ORDINARY)
+os.environ["INSTANCE_DIR"] = str(ROOT / "instance")
+
+from app.core import paths  # noqa: E402
+
+paths.init(ORDINARY)
+
+from app.core import write_gate  # noqa: E402
+from app.core.write_gate import GateBusy, exclusive, try_writing, writing  # noqa: E402
+from app.core.write_gate_middleware import GATED_PREFIXES, WriteGateMiddleware, is_gated  # noqa: E402
+
+FAILED = []
+
+
+def check(what: str, ok: bool, said: object = "") -> None:
+    print(f"  {'ok  ' if ok else 'FAIL'} {what}" + ("" if ok else f" — {said}"))
+    if not ok:
+        FAILED.append(what)
+
+
+def run(target, *, context=None) -> threading.Thread:
+    thread = threading.Thread(target=context.run, args=(target,)) if context else threading.Thread(target=target)
+    thread.daemon = True
+    thread.start()
+    return thread
+
+
+class Holder:
+    """Holds the gate in its own thread, for a time or until released."""
+
+    def __init__(self, seconds: float = 60.0):
+        self.held, self.release, self.left_at = threading.Event(), threading.Event(), 0.0
+
+        def hold() -> None:
+            with exclusive():
+                self.held.set()
+                self.release.wait(seconds)
+                self.left_at = time.monotonic()
+        self.thread = run(hold)
+        assert self.held.wait(5)
+
+    def done(self) -> None:
+        self.release.set()
+        self.thread.join(5)
+
+
+def section_ordinary() -> None:
+    print("A) an ordinary world")
+    paths.init(ORDINARY)
+    holder = Holder(1.0)
+    start = time.monotonic()
+    with writing():
+        waited = time.monotonic() - start
+    check("writing() does not wait", waited < 0.3, waited)
+    with try_writing() as free:
+        check("try_writing() says yes", free is True, free)
+
+    async def ask() -> float:
+        started = time.monotonic()
+        async with client(application()) as http:
+            answer = await http.post("/world/x")
+        assert answer.status_code == 200
+        return time.monotonic() - started
+    waited = asyncio.run(ask())
+    check("a gated request does not wait", waited < 0.3 and not holder.left_at, waited)
+    holder.done()
+
+
+def section_waits() -> None:
+    print("B) a writer waits for the holder")
+    holder = Holder(0.6)
+    time.sleep(0.1)
+    with try_writing() as free:
+        check("try_writing() says no while it is held", free is False, free)
+    start = time.monotonic()
+    with writing():
+        entered = time.monotonic()
+    check("it entered after the holder left", holder.left_at and entered >= holder.left_at, (entered, holder.left_at))
+    check("it waited about 0.5 s", 0.3 < entered - start < 0.9, entered - start)
+    with try_writing() as free:
+        check("try_writing() says yes afterwards", free is True, free)
+
+
+def section_nested() -> None:
+    print("C) nested writes while a sync waits")
+    order = []
+    inside, leave = threading.Event(), threading.Event()
+
+    def sync() -> None:
+        with exclusive(5.0):
+            order.append("sync")
+    with writing():
+        syncing = run(sync)
+        wait_until_closed()
+        start = time.monotonic()
+        with writing():
+            order.append("nested")
+
+        def child() -> None:
+            with writing():
+                order.append("child")
+                inside.set()
+                leave.wait(5)
+        copied = run(child, context=contextvars.copy_context())
+        check("neither the nested write nor the thread waited", inside.wait(1) and time.monotonic() - start < 0.5, order)
+    time.sleep(0.2)
+    check("the sync still waits for the thread", order == ["nested", "child"], order)
+    leave.set()
+    copied.join(5)
+    syncing.join(5)
+    check("then the sync entered", order == ["nested", "child", "sync"], order)
+
+
+def section_busy() -> None:
+    print("D) a write of 20 s")
+    end, running = threading.Event(), threading.Event()
+    second = {}
+
+    def long_write() -> None:
+        with writing():
+            running.set()
+            end.wait(20)
+    writer = run(long_write)
+    running.wait(5)
+
+    def late() -> None:
+        wait_until_closed()
+        with writing():
+            second["at"] = time.monotonic()
+    late_writer = run(late)
+    start = time.monotonic()
+    raised = False
+    try:
+        with exclusive():
+            pass
+    except GateBusy:
+        raised = True
+    gave_up = time.monotonic()
+    check("exclusive() raised GateBusy at 15 s", raised and 14.9 <= gave_up - start <= 16, (raised, gave_up - start))
+    late_writer.join(2)
+    check("a waiting writer went on at once", 14.9 <= second.get("at", 0) - start and second["at"] - gave_up < 0.5, second)
+    check("while the long write still ran", writer.is_alive())
+    end.set()
+    writer.join(5)
+    with exclusive(1.0):
+        pass
+    check("the next sync gets the gate", True)
+
+
+def section_outlived() -> None:
+    print("E) work that outlives its write")
+    with writing():
+        context = contextvars.copy_context()
+    holder = Holder(0.5)
+    entered = {}
+
+    def late() -> None:
+        with writing():
+            entered["at"] = time.monotonic()
+    run(late, context=context).join(5)
+    check("it waited for the holder", holder.left_at and entered["at"] >= holder.left_at, entered)
+
+
+def section_misuse() -> None:
+    print("F) exclusive() and writing() in one context")
+    start = time.monotonic()
+    raised = False
+    try:
+        with writing(), exclusive():
+            pass
+    except RuntimeError as e:
+        raised = not isinstance(e, GateBusy)
+    check("exclusive() inside writing() is an error at once", raised and time.monotonic() - start < 0.5)
+    with exclusive(1.0), writing():
+        pass
+    check("the holder may write", True)
+    with exclusive(1.0):
+        pass
+    check("nobody is left inside", True)
+
+
+# --- HTTP --------------------------------------------------------------------------------------------------------------
+
+def application():
+    from starlette.applications import Starlette
+    from starlette.middleware.cors import CORSMiddleware
+    from starlette.responses import JSONResponse, StreamingResponse
+    from starlette.routing import Route
+
+    async def answer(request):
+        return JSONResponse({"ok": True})
+
+    def slow(request):                      # a plain def: runs in the thread pool, like most routes
+        STARTED.set()
+        wait_until_closed()
+        with writing():
+            return JSONResponse({"wrote": True})
+
+    async def stream(request):
+        async def parts():
+            yield b"first"
+            await asyncio.sleep(0.8)
+            yield b"last"
+        return StreamingResponse(parts(), media_type="text/event-stream")
+
+    async def broken(request):
+        raise ValueError("broken")
+
+    app = Starlette(routes=[Route("/world/x", answer, methods=["GET", "POST"]), Route("/world/slow", slow, methods=["POST"]),
+                            Route("/world/stream", stream, methods=["POST"]), Route("/world/broken", broken, methods=["POST"]),
+                            Route("/admin/variant/sync", answer, methods=["POST"])])
+    app.add_middleware(WriteGateMiddleware)
+    app.add_middleware(CORSMiddleware, allow_origins=["http://client.test"], allow_credentials=True,
+                       allow_methods=["*"], allow_headers=["*"])
+    return app
+
+
+STARTED = threading.Event()
+
+
+def client(app):
+    import httpx
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://server.test",
+                             headers={"origin": "http://client.test"}, timeout=30)
+
+
+def try_exclusive(seconds: float) -> bool:
+    try:
+        with exclusive(seconds):
+            return True
+    except GateBusy:
+        return False
+
+
+async def http_waits() -> None:
+    async with client(application()) as http:
+        holder = Holder(0.6)
+        post = asyncio.create_task(http.post("/world/x"))
+        await asyncio.sleep(0.1)
+        got = await http.get("/world/x")
+        exempt = await http.post("/admin/variant/sync")
+        check("a GET and the sync's own route answer while the POST waits",
+              got.status_code == exempt.status_code == 200 and not holder.left_at and not post.done())
+        answer = await post
+        check("the POST is answered after the holder left", answer.status_code == 200 and holder.left_at > 0)
+
+        holder = Holder(16.5)
+        start = time.monotonic()
+        answer = await http.post("/world/x")
+        waited = time.monotonic() - start
+        check("409 after 15 s", answer.status_code == 409 and 14.9 <= waited <= 16, (answer.status_code, waited))
+        check("with the detail", answer.json() == {"detail": "The world is being synchronised. Try again."}, answer.text)
+        check("and the CORS header", answer.headers.get("access-control-allow-origin") == "http://client.test", answer.headers)
+        await asyncio.to_thread(holder.done)
+
+        STARTED.clear()
+        post = asyncio.create_task(http.post("/world/slow"))
+        await asyncio.to_thread(STARTED.wait, 5)
+        entered = await asyncio.to_thread(try_exclusive, 5.0)
+        answer = await post
+        check("the handler writes although a sync waits for it", entered and answer.json() == {"wrote": True}, answer.text)
+
+        answer = await http.post("/world/broken")
+        check("a handler that raised let go", answer.status_code == 500 and await asyncio.to_thread(try_exclusive, 0.3))
+
+
+async def http_running_and_streaming() -> None:
+    async def running(scope, receive, send):
+        await asyncio.sleep(1.0)
+    scope = {"type": "http", "method": "POST", "path": "/world/x", "headers": []}
+    request = asyncio.create_task(WriteGateMiddleware(running)(scope, None, None))
+    await asyncio.sleep(0.1)
+    check("a running request is a holder", not await asyncio.to_thread(try_exclusive, 0.3))
+    await request
+
+    seen, begun = [], asyncio.Event()
+
+    async def send(message):
+        seen.append(message)
+        if message.get("body") == b"first":
+            begun.set()
+
+    async def receive():
+        await asyncio.sleep(30)
+    request = asyncio.create_task(application()({**scope, "path": "/world/stream", "query_string": b""}, receive, send))
+    await asyncio.wait_for(begun.wait(), 5)
+    entered = await asyncio.to_thread(try_exclusive, 0.5)
+    check("a stream that has started is none", entered and not request.done(), (entered, request.done()))
+    await request
+
+
+def section_http() -> None:
+    print("G) HTTP")
+    asyncio.run(http_waits())
+    asyncio.run(http_running_and_streaming())
+
+
+def section_server() -> None:
+    print("G) the server's order")
+    paths.init(ORDINARY)
+    from app.server import app
+    check("the gate is the innermost middleware", app.user_middleware[-1].cls is WriteGateMiddleware, app.user_middleware)
+    paths.init(VARIANT)
+
+
+def section_prefixes() -> None:
+    print("H) prefixes")
+    wanted = {"/world", "/inventory", "/rules", "/quests", "/poses", "/assets", "/admin/prompt-filters", "/admin/templates",
+              "/admin/settings", "/admin/world-settings", "/admin/world-setup", "/admin/stat-rules",
+              "/admin/image-postprocess", "/api/content", "/world-dev", "/play/drop", "/play/pickup", "/play/room-item"}
+    check("the list", set(GATED_PREFIXES) == wanted, set(GATED_PREFIXES) ^ wanted)
+    for method, path, gated in (
+            ("POST", "/world/locations", True), ("PATCH", "/world-dev/free/r1", True), ("PUT", "/admin/settings/save", True),
+            ("DELETE", "/play/room-item/take", True), ("POST", "/play/drop", True), ("GET", "/world/locations", False),
+            ("HEAD", "/world/locations", False), ("OPTIONS", "/world/locations", False), ("POST", "/worldly", False),
+            ("POST", "/admin/variant/sync", False), ("POST", "/admin/variant", False), ("POST", "/play/say", False),
+            ("POST", "/characters/create", False), ("POST", "/chat/x", False)):
+        check(f"{method} {path}: {'gated' if gated else 'free'}", is_gated(method, path) is gated)
+
+
+# --- the publishers ----------------------------------------------------------------------------------------------------
+
+#: file -> function -> the calls in it that write the build.
+PUBLISHERS = {
+    "app/core/props.py": {
+        "_publish_generated_mesh": ("write_bytes", "write_model_sidecar", "select"),
+        "save_sign": ("_publish_built_tiers", "_write_sidecar"),
+        "save_house_models": ("_publish_built_tiers",),
+        "save_building": ("_publish_built_tiers", "_write_sidecar"),
+        "_publish_built_tiers": ("write_bytes", "select", "delete"),
+        "_publish_shrunk": ("write_bytes", "write_model_sidecar", "select"),
+        "_land_low": ("write_bytes", "write_model_sidecar", "_select_low_if_current"),
+        "_land_areas_result": ("_land_split", "set_file_areas", "_write_sidecar"),
+        "_landing_run_failed": ("set_file_areas",),
+        "_reconcile_areas": ("set_file_areas", "_write_sidecar"),
+        "_autofill_slots": ("_write_sidecar",),
+        "_land_bbox_result": ("_write_sidecar",),
+        "_land_generated_metadata": ("_write_sidecar",),
+        "_ensure_bbox": ("_write_sidecar",),
+        "read_sidecar": ("_write_sidecar",),
+        "save_source_image": ("_write_sidecar",),
+        "create_prop": ("_write_sidecar",),
+        "select_model": ("select",),
+        "delete_model": ("delete",),
+    },
+    "app/core/building_props.py": {"_publish": ("save_building",), "build_full": ("_publish",)},
+    "app/core/house_props.py": {"build_house_variant": ("save_house_models", "set_variant_dims")},
+    "app/core/location_model3d.py": {
+        "_publish_mesh": ("write_bytes", "write_sidecar", "select_model", "_store_lod_stages"),
+        "_publish_shrunk": ("write_bytes", "write_sidecar", "select_model"),
+        "_land_low": ("write_bytes", "write_sidecar", "select_model"),
+        "save_hull_model": ("write_bytes", "write_sidecar", "select_model", "prune_hull_models"),
+    },
+    "app/core/door_models.py": {"_publish": ("write_bytes", "replace"), "sweep_cache": ("remove_owned_dir",)},
+    "app/core/item_mesh.py": {
+        "_generate_worker": ("atomic_replace", "_write_meta"),
+        "_reduce_worker": ("atomic_replace", "_write_meta"),
+        "start_generate": ("_write_meta",), "start_reduce": ("_write_meta",),
+        "_record_auto_failure": ("_write_meta",), "recover_interrupted": ("_write_meta",),
+    },
+    "app/core/item_images.py": {"store_item_image": ("replace_item_image",)},
+    "app/core/motion_props.py": {"_land": ("_keep_picture", "store")},
+    "app/core/model_store.py": {"_update_selection": ("_write_all",), "delete": ("unlink",)},
+    "app/core/model_surface.py": {"bake_surface_result": ("replace",)},
+    "app/core/model_water.py": {"detect_water": ("_write",)},
+    "app/blender/refine.py": {"apply_script": ("copy2", "replace")},
+    "app/core/world_ops.py": {"generate_gallery_image_core": (
+        "write_bytes", "save_gallery_prompt", "toggle_background_image", "set_gallery_image_room", "set_gallery_image_meta",
+        "set_gallery_image_type")},
+    "app/core/room_furnish.py": {"accept": ("_create_built_props", "append_room_props", "_apply_surfaces")},
+    "app/core/quest_effects.py": {"pass_once": (
+        "_step_setup", "_step_payout", "_step_cleanup_row", "_untag_permanent_props", "_drop_generated_templates")},
+    "app/core/footwear_source.py": {
+        "_write_bytes": ("replace",), "_move": ("replace",), "_copy": ("copyfile",), "_write_record": ("write_record",),
+        "_set_step": ("_write_record",), "_drop_from": ("unlink", "_write_record"), "undo_accept_step": ("unlink",),
+        "remove": ("rmtree", "unlink"),
+    },
+    "app/core/accessory_pendant.py": {
+        "_write": ("replace",), "_run": ("replace", "unlink"), "drop_other_pendants": ("rmtree",)},
+    "app/core/world_dev_media.py": {"remove_artefacts": ("_decide",)},
+    "app/skills/outfit_creation_skill.py": {None: ("add_item",)},
+    "app/skills/describe_room_skill.py": {
+        "_generate": ("write_bytes", "save_gallery_prompt", "toggle_background_image", "set_gallery_image_room",
+                      "clear_room_prompt_changed", "set_gallery_image_meta"),
+        "_execute_inner": ("update_room_description", "add_room")},
+}
+#: What takes minutes; a sync would wait for it.
+SLOW = {"generate_mesh", "generate_mesh_variant", "run_routed", "build_static_lod", "decimate_to", "_reduce_to_target",
+        "shrink_texture", "run_on_backend_channel", "fetch_mesh_job", "postprocess_outfit_image", "llm_call"}
+GATES = {"writing", "writing_async", "try_writing"}
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def called(node: ast.AST) -> str:
+    function = node.func if isinstance(node, ast.Call) else node
+    return function.attr if isinstance(function, ast.Attribute) else getattr(function, "id", "")
+
+
+def calls_of(tree: ast.Module):
+    """(enclosing function, name of the call, inside the gate?) of every call; a nested function starts outside."""
+    def walk(node, function, gated):
+        if isinstance(node, FUNCTIONS):
+            function = node.name
+            gated = any(called(d) in GATES | {"_author_write"} for d in node.decorator_list)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                yield from walk(item, function, gated)
+            gated = gated or any(isinstance(i.context_expr, ast.Call) and called(i.context_expr) in GATES for i in node.items)
+            for child in node.body:
+                yield from walk(child, function, gated)
+            return
+        if isinstance(node, ast.Call):
+            yield function, called(node), gated
+        for child in ast.iter_child_nodes(node):
+            yield from walk(child, function, gated)
+    yield from walk(tree, "", False)
+
+
+def section_publishers() -> None:
+    print("I) the publishers")
+    for file, functions in PUBLISHERS.items():
+        found = list(calls_of(ast.parse((REPO / file).read_text(encoding="utf-8"))))
+        for function, names in functions.items():
+            for name in names:
+                sites = [gated for where, call, gated in found if call == name and function in (where, None)]
+                check(f"{file} {function or 'anywhere'}: {name}()", bool(sites) and all(sites), sites)
+        slow = sorted({f"{where}: {call}" for where, call, gated in found if gated and call in SLOW})
+        check(f"{file}: nothing slow inside the gate", not slow, slow)
+    tree = ast.parse((REPO / "app/core/props.py").read_text(encoding="utf-8"))
+    author = next(n for n in tree.body if isinstance(n, FUNCTIONS) and n.name == "_author_write")
+    taken = [[called(i.context_expr) for i in n.items] for n in ast.walk(author) if isinstance(n, ast.With)]
+    check("props._author_write: the gate, then the mutex", taken == [["writing", "_author_mutex"]], taken)
+    kinds = {n.name: [called(d) for d in n.decorator_list] for n in tree.body if isinstance(n, FUNCTIONS)}
+    gated = {name for name, kind in kinds.items() if {"_author_write", "writing"} & set(kind)}
+    late = sorted(f"{where}: {call}" for where, call, _ in calls_of(tree)
+                  if "_author_transaction" in kinds.get(where, ()) and call in gated)
+    check("no function of props waits at the gate with only the mutex in hand", not late, late)
+
+
+def section_gallery() -> None:
+    print("J) a real publisher")
+    from app.core.model_store import ModelGallery
+    folder = VARIANT / "props" / "bench"
+    folder.mkdir(parents=True)
+    (folder / "model_1.glb").write_bytes(b"glb")
+    holder = Holder(0.5)
+    ModelGallery(folder, "model").select("model_1.glb")
+    check("select() waited for the holder", holder.left_at and time.monotonic() >= holder.left_at)
+    check("and wrote", json.loads((folder / "selection.json").read_text(encoding="utf-8")) == {"model": {"full": "model_1.glb"}})
+
+
+def wait_until_closed() -> None:
+    """Until a sync waits for the gate or holds it."""
+    end = time.monotonic() + 5
+    while time.monotonic() < end:
+        if write_gate._sync is not None:
+            return
+        time.sleep(0.01)
+    raise AssertionError("no sync came")
+
+
+def main() -> int:
+    section_ordinary()
+    paths.init(VARIANT)
+    for section in (section_waits, section_nested, section_busy, section_outlived, section_misuse, section_http,
+                    section_server, section_prefixes, section_publishers, section_gallery):
+        section()
+    print(f"\n{'FAILED: ' + str(len(FAILED)) if FAILED else 'all checks passed'}")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

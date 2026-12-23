@@ -19,7 +19,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core import building_far, building_mesh, stack_mesh
+from app.core import building_far, building_mesh, stack_mesh, write_gate
 from app.core.log import get_logger
 
 logger = get_logger(__name__)
@@ -399,6 +399,7 @@ def _rough_tiers(spec: Dict[str, Any]):
     return {"full": blob, "low": blob}, box
 
 
+@write_gate.writing()
 def _publish(prop_id: str, spec: Dict[str, Any], state: str, blobs: Dict[str, bytes], box) -> None:
     from app.core import props
     from app.core.scene_recipe import invalidate_prop_lib_token
@@ -460,8 +461,9 @@ def build_full(prop_id: str) -> None:
         files = {tier: Path((result.get("outputs") or {}).get(tier) or "") for tier in ("full", "low")}
         if not result.get("ok") or not all(f.is_file() for f in files.values()):
             raise ValueError(str(result.get("error") or "no model was produced"))
-        if record(prop_id):  # a discarded run may have removed it meanwhile
-            _publish(prop_id, found["spec"], "full", {t: f.read_bytes() for t, f in files.items()}, job["box"])
+        with write_gate.writing():
+            if record(prop_id):  # a discarded run may have removed it meanwhile
+                _publish(prop_id, found["spec"], "full", {t: f.read_bytes() for t, f in files.items()}, job["box"])
 
 
 _queue: List[str] = []

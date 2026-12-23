@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
+from app.core import write_gate
 from app.core.keyed_lock import keyed_lock
 from app.core.log import get_logger
 from app.core.model3d import MODEL_EXTS
@@ -280,6 +281,7 @@ class ModelGallery:
         from app.core.scene_recipe import invalidate_prop_lib_token
         invalidate_prop_lib_token()
 
+    @write_gate.writing()
     def _update_selection(
             self, change: Callable[[Dict[str, Dict[str, str]]], bool]) -> bool:
         """The ONE read-modify-write of ``selection.json``: under the
@@ -424,6 +426,7 @@ class ModelGallery:
         self._update_selection(
             lambda sel: sel.pop(self.stem, None) is not None)
 
+    @write_gate.writing()
     def delete(self, filename: str = "") -> bool:
         """Remove ONE stored file (+ its sidecar and its baked surface) or ALL
         files of the stem. A selection pointing at a removed file moves to the

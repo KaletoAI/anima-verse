@@ -5,7 +5,7 @@ from typing import Any
 from pathlib import Path
 import threading
 
-from app.core import door_styles, hull_styles, surface_textures
+from app.core import door_styles, hull_styles, surface_textures, write_gate
 from app.core.hull_util import tone
 
 HOUSE_DEFAULTS: dict = {
@@ -269,7 +269,7 @@ def build_house_variant(prop_id: str, variant: int, variant_uid: str = "") -> di
                             (b-a for a, b in zip(*bounds))))
             if any(v <= 0 for v in dims.values()):
                 return {**failure, 'error': 'empty glb bounds'}
-            with props._author_mutex(prop_id):
+            with write_gate.writing(), props._author_mutex(prop_id):
                 variant = _uid_index(props._variant_list(props.read_sidecar(prop_id)), variant_uid)
                 filename = props.save_house_models(prop_id, variant, blobs, job['description'], job['fingerprint'])
                 props.set_variant_dims(prop_id, variant, dims)

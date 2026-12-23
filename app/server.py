@@ -1243,10 +1243,15 @@ def _cors_origins() -> list:
 
 # Middleware ORDER matters and reads bottom-up: `add_middleware` prepends, so
 # the LAST one added is the outermost. Execution is therefore
-#   request_timing -> selective_gzip -> sync_stream -> CORS -> user_context -> auth gate -> player_activity -> router
+#   request_timing -> selective_gzip -> sync_stream -> CORS -> user_context -> auth gate -> player_activity
+#   -> write gate -> router
 # CORSMiddleware wraps user_context_middleware so even 403s emitted by
 # user_context_middleware carry CORS headers; player_activity_middleware sits
 # inside auth_gate_middleware so anonymous 401 writes never reset idle timers.
+
+# Writes of the build wait while a variant is synchronised; does nothing in an ordinary world.
+from app.core.write_gate_middleware import WriteGateMiddleware
+app.add_middleware(WriteGateMiddleware)
 
 # The ONE place the user-activity stamp is written: only authenticated humans
 # issue HTTP writes, queue work never does, and the improvements admin API

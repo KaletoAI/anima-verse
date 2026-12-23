@@ -13,6 +13,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
+from app.core import write_gate
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
 
@@ -156,21 +157,22 @@ def apply_script(path: Path, script: str, params: Dict[str, Any], *,
                                out["error"])
                 return out
 
-        if keep_original:
-            backup = raw_backup_path(path)
-            # Only the FIRST time: a second run must not overwrite the true
-            # original with an already-refined file.
-            if not backup.exists():
-                backup.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(path, backup)
-        import os
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".refine-", delete=False) as stream:
-            staged = Path(stream.name)
-            stream.write(blob)
-        try:
-            os.replace(staged, path)
-        finally:
-            staged.unlink(missing_ok=True)
+        with write_gate.writing():
+            if keep_original:
+                backup = raw_backup_path(path)
+                # Only the FIRST time: a second run must not overwrite the true
+                # original with an already-refined file.
+                if not backup.exists():
+                    backup.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, backup)
+            import os
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".refine-", delete=False) as stream:
+                staged = Path(stream.name)
+                stream.write(blob)
+            try:
+                os.replace(staged, path)
+            finally:
+                staged.unlink(missing_ok=True)
         out["applied"] = True
         logger.info("%s: %s angewandt (%d -> %d bytes)", path.name, script,
                     out["data"].get("before", {}).get("file_bytes", 0), len(blob))

@@ -57,7 +57,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from app.core import quest_catalog, quest_objects
+from app.core import quest_catalog, quest_objects, write_gate
 from app.core.log import get_logger
 from app.core.play_origin import COUNTED_KEY, PLAY_ORIGIN
 
@@ -651,7 +651,7 @@ def pass_once() -> Dict[str, Any]:
     failed = 0
     dropped = 0
 
-    with _pass_lock:
+    with write_gate.writing(), _pass_lock:
         try:
             from app.models import quests
 

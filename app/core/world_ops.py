@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import (Any, Callable, Dict, List, NamedTuple, Optional, Tuple,
                     TYPE_CHECKING)
 from app.core.log import get_logger
-from app.core import avatar_reports, scene_recipe
+from app.core import avatar_reports, scene_recipe, write_gate
 from app.core.play_origin import without_marks
 from app.core.scatter_curves import curve_map, tessellate
 from app.core.world_geometry import polygon_plan_width_m, polygon_signed_area
@@ -4262,71 +4262,72 @@ async def generate_gallery_image_core(location_name: str, data: Dict[str, Any]) 
                         f" (routing {route.occasion}, position {route.position})")
 
             loc_id = location.get("id", location_name)
-            gallery_dir = get_gallery_dir(loc_id)
-            gallery_dir.mkdir(parents=True, exist_ok=True)
-            # Replace ("new image" checkbox off): overwrite the source image
-            # in place — keeps the file name and thus the room/type/map assignment
-            # and the background flag. Otherwise a new image with a timestamp.
-            _replace_src = (data.get("reference_image") or "").strip() if data.get("replace_source") else ""
-            _is_replace = bool(
-                _replace_src and "/" not in _replace_src and ".." not in _replace_src
-                and (gallery_dir / _replace_src).exists())
-            image_name = _replace_src if _is_replace else f"{int(time.time())}.png"
-            image_path = gallery_dir / image_name
-            image_path.write_bytes(images[0])
+            async with write_gate.writing_async():
+                gallery_dir = get_gallery_dir(loc_id)
+                gallery_dir.mkdir(parents=True, exist_ok=True)
+                # Replace ("new image" checkbox off): overwrite the source image
+                # in place — keeps the file name and thus the room/type/map assignment
+                # and the background flag. Otherwise a new image with a timestamp.
+                _replace_src = (data.get("reference_image") or "").strip() if data.get("replace_source") else ""
+                _is_replace = bool(
+                    _replace_src and "/" not in _replace_src and ".." not in _replace_src
+                    and (gallery_dir / _replace_src).exists())
+                image_name = _replace_src if _is_replace else f"{int(time.time())}.png"
+                image_path = gallery_dir / image_name
+                image_path.write_bytes(images[0])
 
-            # Save the prompt for a later upgrade
-            save_gallery_prompt(loc_id, image_name, full_prompt)
+                # Save the prompt for a later upgrade
+                save_gallery_prompt(loc_id, image_name, full_prompt)
 
-            # Mark the new image as background by default — do NOT toggle on an
-            # in-place replace (otherwise an already-set flag flips over), and
-            # NOT for building renders: those are mesh art, never a room
-            # background.
-            if not _is_replace and not _view:
-                toggle_background_image(loc_id, image_name)
+                # Mark the new image as background by default — do NOT toggle on an
+                # in-place replace (otherwise an already-set flag flips over), and
+                # NOT for building renders: those are mesh art, never a room
+                # background.
+                if not _is_replace and not _view:
+                    toggle_background_image(loc_id, image_name)
 
-            # Set the room assignment when room_id is given
-            if room_id:
-                set_gallery_image_room(loc_id, image_name, room_id)
-                # Remove the prompt_changed flag — the image was created from the prompt
-                from app.models.world import clear_room_prompt_changed
-                clear_room_prompt_changed(loc_id, room_id)
-            elif not custom_prompt:
-                # Location-level prompt was used — remove the flag there
-                from app.models.world import clear_location_prompt_changed
-                clear_location_prompt_changed(loc_id)
+                # Set the room assignment when room_id is given
+                if room_id:
+                    set_gallery_image_room(loc_id, image_name, room_id)
+                    # Remove the prompt_changed flag — the image was created from the prompt
+                    from app.models.world import clear_room_prompt_changed
+                    clear_room_prompt_changed(loc_id, room_id)
+                elif not custom_prompt:
+                    # Location-level prompt was used — remove the flag there
+                    from app.models.world import clear_location_prompt_changed
+                    clear_location_prompt_changed(loc_id)
 
-            # Save generation metadata (service + model + LoRAs)
-            _model_used = (getattr(backend, 'last_used_checkpoint', '')
-                           or getattr(backend, 'model', '')
-                           or getattr(backend, 'checkpoint', '') or '')
-            _loras_used = [str(l.get("name")).strip()
-                           for l in (params.get("lora_inputs") or params.get("loras") or [])
-                           if isinstance(l, dict) and (l.get("name") or "").strip()
-                           and l.get("name") != "None"]
-            _gallery_meta = {
-                "backend": backend.name,
-                "backend_type": backend.api_type,
-                "model": _model_used,
-                "loras": _loras_used,
-                **route_meta(route),
-            }
-            # Magic Prompt: whether it was sent and the prompt the hub really used.
-            for _k in ("magic_prompt", "revised_prompt"):
-                if _k in (out.get("log_meta") or {}):
-                    _gallery_meta[_k] = out["log_meta"][_k]
-            # A re-render names the picture it replaces (fallback_rerender) in
-            # the SAME write — a crash in between would leave a replacement
-            # nobody recognises as one, and the original would be rendered again.
-            _source_file = str(data.get("source_file") or "").strip()
-            if _source_file:
-                _gallery_meta["source_file"] = _source_file
-            set_gallery_image_meta(loc_id, image_name, _gallery_meta)
+                # Save generation metadata (service + model + LoRAs)
+                _model_used = (getattr(backend, 'last_used_checkpoint', '')
+                               or getattr(backend, 'model', '')
+                               or getattr(backend, 'checkpoint', '') or '')
+                _loras_used = [str(l.get("name")).strip()
+                               for l in (params.get("lora_inputs") or params.get("loras") or [])
+                               if isinstance(l, dict) and (l.get("name") or "").strip()
+                               and l.get("name") != "None"]
+                _gallery_meta = {
+                    "backend": backend.name,
+                    "backend_type": backend.api_type,
+                    "model": _model_used,
+                    "loras": _loras_used,
+                    **route_meta(route),
+                }
+                # Magic Prompt: whether it was sent and the prompt the hub really used.
+                for _k in ("magic_prompt", "revised_prompt"):
+                    if _k in (out.get("log_meta") or {}):
+                        _gallery_meta[_k] = out["log_meta"][_k]
+                # A re-render names the picture it replaces (fallback_rerender) in
+                # the SAME write — a crash in between would leave a replacement
+                # nobody recognises as one, and the original would be rendered again.
+                _source_file = str(data.get("source_file") or "").strip()
+                if _source_file:
+                    _gallery_meta["source_file"] = _source_file
+                set_gallery_image_meta(loc_id, image_name, _gallery_meta)
 
-            # Set the image type when prompt_type is given
-            # (day/night/building-<view>)
-            if prompt_type in ("day", "night") or _view:
-                set_gallery_image_type(loc_id, image_name, prompt_type)
+                # Set the image type when prompt_type is given
+                # (day/night/building-<view>)
+                if prompt_type in ("day", "night") or _view:
+                    set_gallery_image_type(loc_id, image_name, prompt_type)
 
             _tq.track_finish(_track_id)
             _gen_duration = time.time() - _gen_start

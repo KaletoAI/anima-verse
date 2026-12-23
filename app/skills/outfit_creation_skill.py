@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from .base import BaseSkill
 
+from app.core import write_gate
 from app.core.atmosphere_zones import Place
 from app.core.log import get_logger
 from app.core.outfit_coherence import (
@@ -563,50 +564,51 @@ class OutfitCreationSkill(BaseSkill):
             reused = []
             equipped = []
             failed = []
-            for p in pieces:
-                try:
-                    slots_list = p.get("slots") or []
-                    primary_slot = slots_list[0] if slots_list else ""
-                    existing_iid = find_inventory_piece_by_name_slot(
-                        character_name, p.get("name") or "", primary_slot,
-                        prompt_fragment=p.get("prompt_fragment") or "")
-                    if existing_iid:
-                        iid = existing_iid
-                        reused.append({"id": iid, "slots": slots_list, "name": p["name"]})
-                        logger.info("Piece '%s' (slots=%s) bereits im Inventar, reuse %s",
-                                    p["name"], slots_list, iid)
-                    else:
-                        item = add_item(
-                            name=p["name"],
-                            description="",
-                            category="outfit_piece",
-                            image_prompt="",
-                            prompt_fragment=p["prompt_fragment"],
-                            outfit_piece={
-                                "slots": slots_list,
-                                "covers": p.get("covers") or [],
-                                "partially_covers": p.get("partially_covers") or [],
-                                "outfit_types": p.get("outfit_types") or [],
-                            },
-                            origin=PLAY_ORIGIN)
-                        iid = item.get("id")
-                        if not iid:
-                            failed.append(p["name"])
-                            continue
-                        add_to_inventory(
-                            character_name=character_name,
-                            item_id=iid,
-                            obtained_method="generated",
-                            obtained_from="outfit_creation")
-                        created.append({"id": iid, "slots": slots_list, "name": p["name"]})
-                    # equip_piece clears displaced pieces (multi-slot too) by itself.
-                    r = equip_piece(character_name, iid, source="outfit_creation")
-                    if (r or {}).get("status") == "ok":
-                        for s in slots_list:
-                            equipped.append(s)
-                except Exception as e:
-                    logger.warning("Piece anlegen fehlgeschlagen (%s): %s", p.get("name"), e)
-                    failed.append(p.get("name") or "?")
+            with write_gate.writing():
+                for p in pieces:
+                    try:
+                        slots_list = p.get("slots") or []
+                        primary_slot = slots_list[0] if slots_list else ""
+                        existing_iid = find_inventory_piece_by_name_slot(
+                            character_name, p.get("name") or "", primary_slot,
+                            prompt_fragment=p.get("prompt_fragment") or "")
+                        if existing_iid:
+                            iid = existing_iid
+                            reused.append({"id": iid, "slots": slots_list, "name": p["name"]})
+                            logger.info("Piece '%s' (slots=%s) bereits im Inventar, reuse %s",
+                                        p["name"], slots_list, iid)
+                        else:
+                            item = add_item(
+                                name=p["name"],
+                                description="",
+                                category="outfit_piece",
+                                image_prompt="",
+                                prompt_fragment=p["prompt_fragment"],
+                                outfit_piece={
+                                    "slots": slots_list,
+                                    "covers": p.get("covers") or [],
+                                    "partially_covers": p.get("partially_covers") or [],
+                                    "outfit_types": p.get("outfit_types") or [],
+                                },
+                                origin=PLAY_ORIGIN)
+                            iid = item.get("id")
+                            if not iid:
+                                failed.append(p["name"])
+                                continue
+                            add_to_inventory(
+                                character_name=character_name,
+                                item_id=iid,
+                                obtained_method="generated",
+                                obtained_from="outfit_creation")
+                            created.append({"id": iid, "slots": slots_list, "name": p["name"]})
+                        # equip_piece clears displaced pieces (multi-slot too) by itself.
+                        r = equip_piece(character_name, iid, source="outfit_creation")
+                        if (r or {}).get("status") == "ok":
+                            for s in slots_list:
+                                equipped.append(s)
+                    except Exception as e:
+                        logger.warning("Piece anlegen fehlgeschlagen (%s): %s", p.get("name"), e)
+                        failed.append(p.get("name") or "?")
 
             # Create the set automatically — holds every piece (new + reused)
             set_name = ""

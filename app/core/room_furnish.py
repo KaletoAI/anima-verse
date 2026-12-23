@@ -55,7 +55,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core import furnish_needs
+from app.core import furnish_needs, write_gate
 from app.core.db import get_connection, transaction
 from app.core.llm_json import llm_json
 from app.core.log import get_logger
@@ -1456,26 +1456,27 @@ def accept(room_id: str, placements: Any = None) -> Dict[str, Any]:
     needs = _needs(proposal)
     placed_ids = {str(e.get("prop_id") or "") for e in entries}
 
-    rewrite, skipped, created = _create_built_props(
-        needs, placed_ids, persist=lambda: _update_row(room_id,
-                                                       proposal=proposal))
-    for entry in entries:
-        if entry.get("prop_id") in rewrite:
-            entry["prop_id"] = rewrite[entry["prop_id"]]
+    with write_gate.writing():
+        rewrite, skipped, created = _create_built_props(
+            needs, placed_ids, persist=lambda: _update_row(room_id,
+                                                           proposal=proposal))
+        for entry in entries:
+            if entry.get("prop_id") in rewrite:
+                entry["prop_id"] = rewrite[entry["prop_id"]]
 
-    from app.models.world import append_room_props
-    # The job id may be the composite yard one — what gets written is the ROOM.
-    target_room, _loc_id = _target(room_id)
-    if entries and not append_room_props(row["location_id"], target_room,
-                                         entries):
-        raise FurnishError("The room layout could not be updated.", 409)
-    # THE TEXTURES COME WITH THE FURNITURE (E9). The confirmed proposal carries
-    # them or it does not — the dialog's "apply on accept" checkbox is what
-    # decides that, and it decided at confirm time.
-    surfaces_applied = _apply_surfaces(
-        row["location_id"], target_room,
-        proposal.get("surfaces") if isinstance(
-            proposal.get("surfaces"), dict) else {})
+        from app.models.world import append_room_props
+        # The job id may be the composite yard one — what gets written is the ROOM.
+        target_room, _loc_id = _target(room_id)
+        if entries and not append_room_props(row["location_id"], target_room,
+                                             entries):
+            raise FurnishError("The room layout could not be updated.", 409)
+        # THE TEXTURES COME WITH THE FURNITURE (E9). The confirmed proposal carries
+        # them or it does not — the dialog's "apply on accept" checkbox is what
+        # decides that, and it decided at confirm time.
+        surfaces_applied = _apply_surfaces(
+            row["location_id"], target_room,
+            proposal.get("surfaces") if isinstance(
+                proposal.get("surfaces"), dict) else {})
     logger.info("room_furnish %s: %d placements accepted, %d prop(s) created, "
                 "%d not built (%s)", room_id, len(entries), created,
                 len(skipped), ", ".join(skipped) or "-")

@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional
 
 from .base import BaseSkill, ToolSpec
 
+from app.core import write_gate
 from app.core.log import get_logger
 from app.core.play_origin import PLAY_ORIGIN
 from app.core.tool_formats import format_example
@@ -194,9 +195,10 @@ class DescribeRoomSkill(BaseSkill):
 
             # Update the description and/or the image prompt
             final_description = new_description if new_description else old_desc
-            success = update_room_description(location_id, room_id, final_description,
-                image_prompt_day=new_image_prompt if new_image_prompt else None
-            )
+            with write_gate.writing():
+                success = update_room_description(location_id, room_id, final_description,
+                    image_prompt_day=new_image_prompt if new_image_prompt else None
+                )
             if not success:
                 return "Fehler: Raum-Beschreibung konnte nicht aktualisiert werden."
 
@@ -247,8 +249,9 @@ class DescribeRoomSkill(BaseSkill):
                     f"Vorhandene Raeume: {', '.join(room_names_list)}"
                 )
 
-            new_room = add_room(location_id, room_name, new_description,
-                                image_prompt_day=new_image_prompt or "", sync_world=False, origin=PLAY_ORIGIN)
+            with write_gate.writing():
+                new_room = add_room(location_id, room_name, new_description,
+                                    image_prompt_day=new_image_prompt or "", sync_world=False, origin=PLAY_ORIGIN)
             if not new_room:
                 return f"Fehler: Raum '{room_name}' konnte nicht angelegt werden."
 
@@ -409,31 +412,32 @@ class DescribeRoomSkill(BaseSkill):
                     return
 
                 loc_id = location.get("id", location_id)
-                gallery_dir = get_gallery_dir(loc_id)
-                gallery_dir.mkdir(parents=True, exist_ok=True)
-                # Timestamp + short random suffix: two room images finished in
-                # the same second must not overwrite each other.
-                image_name = f"{int(time.time())}_{uuid.uuid4().hex[:6]}.png"
-                image_path = gallery_dir / image_name
-                image_path.write_bytes(images[0])
+                with write_gate.writing():
+                    gallery_dir = get_gallery_dir(loc_id)
+                    gallery_dir.mkdir(parents=True, exist_ok=True)
+                    # Timestamp + short random suffix: two room images finished in
+                    # the same second must not overwrite each other.
+                    image_name = f"{int(time.time())}_{uuid.uuid4().hex[:6]}.png"
+                    image_path = gallery_dir / image_name
+                    image_path.write_bytes(images[0])
 
-                save_gallery_prompt(loc_id, image_name, full_prompt)
-                toggle_background_image(loc_id, image_name)
-                set_gallery_image_room(loc_id, image_name, room_id)
+                    save_gallery_prompt(loc_id, image_name, full_prompt)
+                    toggle_background_image(loc_id, image_name)
+                    set_gallery_image_room(loc_id, image_name, room_id)
 
-                # Clear the prompt_changed flag — the image was made from the prompt
-                from app.models.world import clear_room_prompt_changed
-                clear_room_prompt_changed(location_id, room_id)
-                _model_used = (getattr(backend, 'last_used_checkpoint', '')
-                               or getattr(backend, 'model', '')
-                               or getattr(backend, 'checkpoint', '') or '')
-                set_gallery_image_meta(loc_id, image_name, {
-                    "backend": backend.name,
-                    "backend_type": backend.api_type,
-                    "model": _model_used,
-                    "loras": [],
-                    **route_meta(route),
-                })
+                    # Clear the prompt_changed flag — the image was made from the prompt
+                    from app.models.world import clear_room_prompt_changed
+                    clear_room_prompt_changed(location_id, room_id)
+                    _model_used = (getattr(backend, 'last_used_checkpoint', '')
+                                   or getattr(backend, 'model', '')
+                                   or getattr(backend, 'checkpoint', '') or '')
+                    set_gallery_image_meta(loc_id, image_name, {
+                        "backend": backend.name,
+                        "backend_type": backend.api_type,
+                        "model": _model_used,
+                        "loras": [],
+                        **route_meta(route),
+                    })
 
                 logger.info(
                     "Room image generated: %s/%s -> %s",

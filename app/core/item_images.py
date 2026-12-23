@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict
 
+from app.core import write_gate
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 from app.models.inventory import get_item, replace_item_image, set_item_image_meta
@@ -82,16 +83,17 @@ def store_item_image(item_id: str, blob: bytes) -> str:
         pass
     # Switch to the new image and drop the one the item points at NOW (read
     # fresh under a lock — a second queued render may have replaced it).
-    if not replace_item_image(item_id, image_name):
-        logger.warning("Item image [%s]: item gone or not writable — "
-                       "discarding %s", item_id, image_name)
-        (item_dir / image_name).unlink(missing_ok=True)
-        try:
-            item_dir.rmdir()          # only when it is empty now
-        except OSError:
-            pass
-        return ""
-    return image_name
+    with write_gate.writing():
+        if not replace_item_image(item_id, image_name):
+            logger.warning("Item image [%s]: item gone or not writable — "
+                           "discarding %s", item_id, image_name)
+            (item_dir / image_name).unlink(missing_ok=True)
+            try:
+                item_dir.rmdir()          # only when it is empty now
+            except OSError:
+                pass
+            return ""
+        return image_name
 
 
 def item_subject(item: Dict[str, Any], item_id: str) -> str:

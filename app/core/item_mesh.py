@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from app.core import glb_mesh, http_files
+from app.core import glb_mesh, http_files, write_gate
 from app.core.keyed_lock import keyed_lock
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
@@ -438,42 +438,43 @@ def _generate_worker(
                             texture_error,
                         )
 
-                if not bytes_changed and delivered.parent.resolve() == glb_path.parent.resolve():
-                    http_files.atomic_replace(delivered, glb_path)
-                else:
-                    tmp_glb.write_bytes(glb_bytes)
-                    http_files.atomic_replace(tmp_glb, glb_path)
-                    if delivered != tmp_glb and delivered.parent.resolve() == glb_path.parent.resolve():
-                        delivered.unlink(missing_ok=True)
+                with write_gate.writing():
+                    if not bytes_changed and delivered.parent.resolve() == glb_path.parent.resolve():
+                        http_files.atomic_replace(delivered, glb_path)
+                    else:
+                        tmp_glb.write_bytes(glb_bytes)
+                        http_files.atomic_replace(tmp_glb, glb_path)
+                        if delivered != tmp_glb and delivered.parent.resolve() == glb_path.parent.resolve():
+                            delivered.unlink(missing_ok=True)
 
-                record: Dict[str, Any] = {
-                    "status": "done",
-                    "created_at": utc_now_iso(),
-                    "source_sha": source_sha,
-                    "backend": str(res.get("backend") or ""),
-                    "routing": res.get("routing") or {},
-                    "bbox": bbox,
-                    "face_num": face_num,
-                    "tris": tris,
-                    "tris_delivered": tris_delivered,
-                    "reduce_passes": reduce_passes,
-                    "texture_px": texture_px,
-                }
-                if tex_info is not None:
-                    record["texture_size"] = tex_info["texture_px"]
-                    record["texture_mime"] = tex_info["texture_mime"]
-                    record["texture_bytes"] = tex_info["texture_bytes"]
-                else:
-                    fallback_tex_size = _read_texture_size(glb_bytes)
-                    if fallback_tex_size is not None:
-                        record["texture_size"] = fallback_tex_size
-                if res.get("fallback_from"):
-                    record["fallback_from"] = res["fallback_from"]
-                if reduce_error:
-                    record["reduce_error"] = reduce_error
-                if texture_error:
-                    record["texture_error"] = texture_error
-                _write_meta(meta_path, record)
+                    record: Dict[str, Any] = {
+                        "status": "done",
+                        "created_at": utc_now_iso(),
+                        "source_sha": source_sha,
+                        "backend": str(res.get("backend") or ""),
+                        "routing": res.get("routing") or {},
+                        "bbox": bbox,
+                        "face_num": face_num,
+                        "tris": tris,
+                        "tris_delivered": tris_delivered,
+                        "reduce_passes": reduce_passes,
+                        "texture_px": texture_px,
+                    }
+                    if tex_info is not None:
+                        record["texture_size"] = tex_info["texture_px"]
+                        record["texture_mime"] = tex_info["texture_mime"]
+                        record["texture_bytes"] = tex_info["texture_bytes"]
+                    else:
+                        fallback_tex_size = _read_texture_size(glb_bytes)
+                        if fallback_tex_size is not None:
+                            record["texture_size"] = fallback_tex_size
+                    if res.get("fallback_from"):
+                        record["fallback_from"] = res["fallback_from"]
+                    if reduce_error:
+                        record["reduce_error"] = reduce_error
+                    if texture_error:
+                        record["texture_error"] = texture_error
+                    _write_meta(meta_path, record)
                 logger.info("Item mesh %s generated via %s", item_id, record["backend"])
             except Exception as e:  # noqa: BLE001 — recorded in model.json; any previous model.glb stays
                 err = (str(e) or type(e).__name__)[:300]
@@ -481,9 +482,10 @@ def _generate_worker(
                 logger.warning("Item mesh %s failed: %s", item_id, err)
                 # A failed job leaves the previous model.glb in place, so its record
                 # facts stay too; only the status and the error are new.
-                prior = {k: v for k, v in _read_meta(meta_path).items()
-                         if k not in ("status", "error", "started_at")}
-                _write_meta(meta_path, {**prior, "status": "failed", "error": err})
+                with write_gate.writing():
+                    prior = {k: v for k, v in _read_meta(meta_path).items()
+                             if k not in ("status", "error", "started_at")}
+                    _write_meta(meta_path, {**prior, "status": "failed", "error": err})
             finally:
                 tmp_glb.unlink(missing_ok=True)
     except BaseException as exc:
@@ -530,12 +532,13 @@ def start_generate(
     _glb_path, meta_path = mesh_paths(item_id)
     # Keep the previous record's facts (bbox, source) while a new job runs: the
     # model.glb they describe is still the one served until the job publishes.
-    prior = {
-        k: v
-        for k, v in _read_meta(meta_path).items()
-        if k not in ("status", "error", "auto_error", "auto_failed_at")
-    }
-    _write_meta(meta_path, {**prior, "status": "running", "started_at": utc_now_iso()})
+    with write_gate.writing():
+        prior = {
+            k: v
+            for k, v in _read_meta(meta_path).items()
+            if k not in ("status", "error", "auto_error", "auto_failed_at")
+        }
+        _write_meta(meta_path, {**prior, "status": "running", "started_at": utc_now_iso()})
 
     threading.Thread(
         target=_generate_worker,
@@ -600,61 +603,63 @@ def _reduce_worker(item_id: str, face_num: int, texture_px: int = DEFAULT_TEXTUR
                         )
 
                 bbox = _compute_bbox(new_bytes)
-                with http_files.sibling_stage(glb_path) as stage:
-                    stage.write_bytes(new_bytes)
-                    http_files.atomic_replace(stage, glb_path)
+                with write_gate.writing():
+                    with http_files.sibling_stage(glb_path) as stage:
+                        stage.write_bytes(new_bytes)
+                        http_files.atomic_replace(stage, glb_path)
 
-                prior = {
-                    k: v
-                    for k, v in _read_meta(meta_path).items()
-                    if k
-                    not in (
-                        "status",
-                        "error",
-                        "started_at",
-                        "reduce_error",
-                        "texture_error",
-                        "texture_size",
-                        "texture_mime",
-                        "texture_bytes",
-                        "version",
-                    )
-                }
-                record: Dict[str, Any] = {
-                    **prior,
-                    "status": "done",
-                    "face_num": face_num,
-                    "tris": new_tris,
-                    "reduce_passes": reduce_passes,
-                    "texture_px": texture_px,
-                    "bbox": bbox,
-                }
-                if did_face_reduce:
-                    record["reduced_from"] = old_tris
-                if tex_info is not None:
-                    record["texture_size"] = tex_info["texture_px"]
-                    record["texture_mime"] = tex_info["texture_mime"]
-                    record["texture_bytes"] = tex_info["texture_bytes"]
-                else:
-                    fallback_tex_size = _read_texture_size(new_bytes)
-                    if fallback_tex_size is not None:
-                        record["texture_size"] = fallback_tex_size
-                if texture_error:
-                    record["texture_error"] = texture_error
-                if "created_at" not in record:
-                    record["created_at"] = utc_now_iso()
-                _write_meta(meta_path, record)
+                    prior = {
+                        k: v
+                        for k, v in _read_meta(meta_path).items()
+                        if k
+                        not in (
+                            "status",
+                            "error",
+                            "started_at",
+                            "reduce_error",
+                            "texture_error",
+                            "texture_size",
+                            "texture_mime",
+                            "texture_bytes",
+                            "version",
+                        )
+                    }
+                    record: Dict[str, Any] = {
+                        **prior,
+                        "status": "done",
+                        "face_num": face_num,
+                        "tris": new_tris,
+                        "reduce_passes": reduce_passes,
+                        "texture_px": texture_px,
+                        "bbox": bbox,
+                    }
+                    if did_face_reduce:
+                        record["reduced_from"] = old_tris
+                    if tex_info is not None:
+                        record["texture_size"] = tex_info["texture_px"]
+                        record["texture_mime"] = tex_info["texture_mime"]
+                        record["texture_bytes"] = tex_info["texture_bytes"]
+                    else:
+                        fallback_tex_size = _read_texture_size(new_bytes)
+                        if fallback_tex_size is not None:
+                            record["texture_size"] = fallback_tex_size
+                    if texture_error:
+                        record["texture_error"] = texture_error
+                    if "created_at" not in record:
+                        record["created_at"] = utc_now_iso()
+                    _write_meta(meta_path, record)
                 logger.info("Item mesh %s reduced (%d -> %d tris)", item_id, old_tris, new_tris)
             except Exception as e:  # noqa: BLE001 — leaves old model.glb untouched
                 err = (str(e) or type(e).__name__)[:300]
                 track_error = err
                 logger.warning("Item mesh %s reduce failed: %s", item_id, err)
-                prior = {
-                    k: v
-                    for k, v in _read_meta(meta_path).items()
-                    if k not in ("status", "error", "started_at")
-                }
-                _write_meta(meta_path, {**prior, "status": "failed", "error": err})
+                with write_gate.writing():
+                    prior = {
+                        k: v
+                        for k, v in _read_meta(meta_path).items()
+                        if k not in ("status", "error", "started_at")
+                    }
+                    _write_meta(meta_path, {**prior, "status": "failed", "error": err})
     except BaseException as exc:
         if not track_error:
             track_error = (str(exc) or type(exc).__name__)[:300]
@@ -685,8 +690,9 @@ def start_reduce(item_id: str, face_num: Any = None, texture_px: Any = None) -> 
     ):
         return {"status": "unchanged", "tris": current_tris}
 
-    prior = {k: v for k, v in _read_meta(meta_path).items() if k not in ("status", "error")}
-    _write_meta(meta_path, {**prior, "status": "running", "started_at": utc_now_iso()})
+    with write_gate.writing():
+        prior = {k: v for k, v in _read_meta(meta_path).items() if k not in ("status", "error")}
+        _write_meta(meta_path, {**prior, "status": "running", "started_at": utc_now_iso()})
 
     threading.Thread(
         target=_reduce_worker,
@@ -768,15 +774,16 @@ def _record_auto_failure(item_id: str, error_msg: str) -> None:
             status = prior.get("status")
             if status in (None, "", "running"):
                 status = "none"
-            _write_meta(
-                meta_path,
-                {
-                    **prior,
-                    "status": status,
-                    "auto_error": err,
-                    "auto_failed_at": utc_now_iso(),
-                },
-            )
+            with write_gate.writing():
+                _write_meta(
+                    meta_path,
+                    {
+                        **prior,
+                        "status": status,
+                        "auto_error": err,
+                        "auto_failed_at": utc_now_iso(),
+                    },
+                )
     except Exception as exc:  # noqa: BLE001
         logger.debug("Item mesh %s: failed to record auto_error: %s", item_id, exc)
 
@@ -912,7 +919,8 @@ def recover_interrupted() -> Dict[str, int]:
                     record = {k: v for k, v in meta.items() if k != "started_at"}
                     record["status"] = "done" if glb_path.is_file() else "none"
                     record["interrupted_at"] = utc_now_iso()
-                    _write_meta(meta_path, record)
+                    with write_gate.writing():
+                        _write_meta(meta_path, record)
                     counts["reset"] += 1
                     meta = record
             if (item.get("world_placeable") and not glb_path.is_file()

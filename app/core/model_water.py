@@ -33,6 +33,7 @@ from pathlib import Path
 from app.core.model_surface import (
     SURFACE_CLEARANCE_M, _norm_rotation, _reason_of, _source_of, block_sig, surface_scale,
 )
+from app.core import write_gate
 from app.core.timeutils import utc_now_iso
 from app.core.keyed_lock import keyed_lock
 
@@ -383,7 +384,7 @@ def detect_water(model_path, rotation, *, target_m, measure, wait_s=0.0, preview
         measure=measure,
     )
     # Read the latest edits only at publication, after the slow Blender pass.
-    with keyed_lock("model_water", str(Path(model_path).resolve())):
+    with write_gate.writing(), keyed_lock("model_water", str(Path(model_path).resolve())):
         if not _valid(data, model_path, rotation):
             return (None, "failed")
         old = _load(model_path)
