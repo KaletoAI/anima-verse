@@ -8783,6 +8783,17 @@
     "no age": "kein Alter",
     "age is not a plain number": "Alter ist keine reine Zahl",
     "under 18": "unter 18",
-    "profile not readable": "Profil nicht lesbar"
+    "profile not readable": "Profil nicht lesbar",
+    "{count} rules were left out because they name a character who is not exported. A place may be open that is locked here.": "{count} Regeln fehlen im Export, weil sie einen Charakter nennen, der nicht exportiert wird. Ein Ort kann dort offen sein, der hier gesperrt ist.",
+    "1 rule was left out because it names a character who is not exported. A place may be open that is locked here.": "1 Regel fehlt im Export, weil sie einen Charakter nennt, der nicht exportiert wird. Ein Ort kann dort offen sein, der hier gesperrt ist.",
+    "A World Dev run is open. Accept or discard it first.": "Ein World-Dev-Lauf ist offen. Bitte zuerst annehmen oder verwerfen.",
+    "A build export is already being written.": "Es wird schon ein Bau-Export geschrieben.",
+    "The world kept changing while it was read ({reason}). Try again when it has settled.": "Die Welt hat sich beim Lesen immer wieder geändert ({reason}). Bitte erneut versuchen, wenn sie zur Ruhe gekommen ist.",
+    "The build state cannot be exported: {column} of {table} {record} is not readable. Save this record again or delete it.": "Der Bau-Export ist nicht möglich: {column} von {table} {record} ist nicht lesbar. Diesen Datensatz neu speichern oder löschen.",
+    "The build state cannot be exported: {column} of {table} {record} of place {place} is not readable. Save this record again or delete it.": "Der Bau-Export ist nicht möglich: {column} von {table} {record} des Ortes {place} ist nicht lesbar. Diesen Datensatz neu speichern oder löschen.",
+    "The build state cannot be exported: the file {path} is not readable. Repair it or delete it.": "Der Bau-Export ist nicht möglich: Die Datei {path} ist nicht lesbar. Bitte reparieren oder löschen.",
+    "The build export could not be written: the disk is full.": "Der Bau-Export konnte nicht geschrieben werden: Die Festplatte ist voll.",
+    "The build export could not be written: {error}": "Der Bau-Export konnte nicht geschrieben werden: {error}",
+    "The current build export cannot be read: {error}": "Der aktuelle Bau-Export ist nicht lesbar: {error}"
   }
 }

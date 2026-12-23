@@ -8,6 +8,7 @@ docs/superpowers/specs/2026-12-23-world-variants-design.md § 2. The world, and 
 
   place L1 "Wood" with the entry conditions "day" and "NOT present:demo-minor", its gallery picture 1.png (3 bytes)
   characters      demo-adult 30 -> accepted (""), demo-minor "16-17" -> "age is not a plain number", demo-none -> "no age"
+  rules           2 name demo-minor, 1 names nobody -> 2 were left out
   items           "Old token" and "Quill" with ids of the quest form item_q…, and "Lamp" with an ordinary one
 
   a  who          GET, POST and POST play-made: anonymous 401, player 403; nothing is created by any of them
@@ -17,9 +18,11 @@ docs/superpowers/specs/2026-12-23-world-variants-design.md § 2. The world, and 
                   "Wood" that lost 1 condition (the one naming the refused demo-minor); again: number 1, not written
   d  the cache    2 GETs after an export read its manifest once at most; after the next export (picture of 5 bytes) GET says 2 and 5
   e  two at once  the second POST while the first one writes: 409, the first 200; a GET in between is answered (the loop is free)
-  f  suspects     marking "Old token" -> {marked 1} and only "Quill" is left; again -> 0; a body without a list of texts -> 422
+  f  suspects     marking "Lamp", an ordinary item -> {marked 0} and the export is the same; "Old token" -> 1 and only "Quill" is
+                  left; again -> 0; a body without a list of texts -> 422
   g  obstacles    each with a text in detail, the export stays: open run 409 (and run_open true), a world that never holds still 503,
                   a damaged room 422 naming it, a full disk 507, another OSError 500, anything else 500
+                  with lang=de each of these texts, and the one of (h), is German; what fills it (an id, an error) stays
   h  switched off world.json enabled false -> enabled false, number still there; an unreadable manifest -> GET 500 with a text
 """
 import asyncio
@@ -68,7 +71,12 @@ def picture(text):
 
 
 def seed():
+    import json
+    from app.core.db import transaction
     from app.models import character, inventory, world
+    with transaction() as conn:
+        for rid, meta in (("r1", {}), ("r2", {"character": "demo-minor"}), ("r3", {"condition": "present:demo-minor"})):
+            conn.execute("INSERT INTO rules (id, text, meta) VALUES (?, 'a rule', ?)", (rid, json.dumps(meta)))
     assert world.upsert_location({"id": "L1", "name": "Wood", "accessible_when": ["day", "NOT present:demo-minor"],
                                   "rooms": [{"id": "hall", "name": "Hall"}]}, sync_world=False)
     picture("one")
@@ -115,7 +123,7 @@ async def run():
         print("b) No export yet")
         old, quill = {"id": "item_q_0123456789ab", "name": "Old token"}, {"id": "item_quill", "name": "Quill"}
         nothing = {"enabled": False, "number": None, "created_at": "", "files": 0, "bytes": 0, "characters": [],
-                   "dropped_conditions": [], "suspects": [old, quill], "run_open": False}
+                   "dropped_conditions": [], "dropped_rules": 0, "suspects": [old, quill], "run_open": False}
         check("state", await state(), nothing)
         check("reading creates nothing", export.exists(), False)
         write_json = build_export.write_json
@@ -127,10 +135,10 @@ async def run():
                 write_json(path, value)
             return write
 
-        async def post_failing(error):
+        async def post_failing(error, lang="en"):
             build_export.write_json = failing(error)
             try:
-                answer = await admin.post(URL)
+                answer = await admin.post(URL, params={"lang": lang})
             finally:
                 build_export.write_json = write_json
             return answer.status_code, answer.json().get("detail")
@@ -149,7 +157,7 @@ async def run():
             "enabled": True, "number": 1, "files": 1, "bytes": 3, "run_open": False, "suspects": [old, quill],
             "characters": [{"name": "demo-adult", "refusal": ""}, {"name": "demo-minor", "refusal": "age is not a plain number"},
                            {"name": "demo-none", "refusal": "no age"}],
-            "dropped_conditions": [{"id": "L1", "name": "Wood", "conditions": 1}]})
+            "dropped_conditions": [{"id": "L1", "name": "Wood", "conditions": 1}], "dropped_rules": 2})
         body = (await admin.post(URL)).json()
         check("the same again", (body.get("number"), body.get("written")), (1, False))
 
@@ -195,6 +203,7 @@ async def run():
             answer = await admin.post(URL + "/play-made", json=body)
             return answer.status_code, answer.json() if answer.status_code == 200 else None
 
+        check("an ordinary item", (await mark({"ids": ["item_lamp"]}), (await admin.post(URL)).json().get("written")), ((200, {"marked": 0}), False))
         check("marked", await mark({"ids": [old["id"]]}), (200, {"marked": 1}))
         check("one is left", (await state())["suspects"], [quill])
         check("again", await mark({"ids": [old["id"]]}), (200, {"marked": 0}))
@@ -207,7 +216,12 @@ async def run():
 
         async def post():
             answer = await admin.post(URL)
+            german = await admin.post(URL, params={"lang": "de"}) if answer.status_code != 200 else answer
+            if answer.status_code != 200:
+                translated.append((german.status_code == answer.status_code, *german.json()["detail"].split()[:2]))
             return answer.status_code, answer.json().get("detail")
+
+        translated = []
 
         run_id = world_dev_runs.create_run("task", "model", "provider", admin_id, 1, 1)
         check("an open run", await post(), (409, "A World Dev run is open. Accept or discard it first."))
@@ -240,6 +254,10 @@ async def run():
         check("another file error", (status, "Permission denied" in str(detail)), (500, True))
         status, detail = await post_failing(RuntimeError("something else"))
         check("anything else", (status, "something else" in str(detail)), (500, True))
+        check("... in German", translated, [(True, "Ein", "World-Dev-Lauf"), (True, "Die", "Welt"), (True, "Der", "Bau-Export")])
+        check("a file error in German", [(await post_failing(e, "de"))[1] for e in (OSError(28, "No space"), RuntimeError("something else"))],
+              ["Der Bau-Export konnte nicht geschrieben werden: Die Festplatte ist voll.",
+               "Der Bau-Export konnte nicht geschrieben werden: something else"])
         check("the export stayed", (await state())["number"], 3)
         check("then it works", (await post(), (await state())["number"]), ((200, None), 4))
 
@@ -254,6 +272,8 @@ async def run():
         os.utime(export / "current.json", ns=(1, 1))     # not the file the page has read already
         answer = await admin.get(URL)
         check("a damaged export", (answer.status_code, "cannot be read" in str(answer.json().get("detail"))), (500, True))
+        answer = await admin.get(URL, params={"lang": "de"})
+        check("... in German", str(answer.json().get("detail")).startswith("Der aktuelle Bau-Export ist nicht lesbar: "))
 
 
 def main():
