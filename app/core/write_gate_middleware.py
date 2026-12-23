@@ -2,7 +2,8 @@
 
 The innermost middleware: a request that is refused anyway (401, 403) never waits, and the 409 carries the CORS headers. A
 request inside counts as a writer until it is answered, so its handler and its worker threads write without waiting. A
-streaming answer lets go when it starts; what it writes afterwards waits on its own.
+streaming answer lets go when it starts; what it writes afterwards waits on its own. The body is read before the entry, a
+file upload of an admin excepted.
 
 A request that renders, asks an LLM, runs Blender or loads from another server must not be inside meanwhile: the sync would
 wait for it. Such a route is in SLOW_ROUTES or NO_BUILD_ROUTES; scripts/smoke_write_gate_routes.py finds one that is not.
@@ -107,6 +108,27 @@ def _is_stream(start: Message) -> bool:
     return not any(name.lower() == b"content-length" for name, _ in start.get("headers") or ())
 
 
+def _is_admin_upload(scope: Scope) -> bool:
+    """A file upload, too big to keep in memory. Below /play/ there is none, whatever the header says."""
+    kind = next((value for name, value in scope["headers"] if name.lower() == b"content-type"), b"")
+    return kind.lower().startswith(b"multipart/") and not scope["path"].startswith("/play/")
+
+
+async def _body_first(receive: Receive) -> Receive:
+    """Read the whole body and hand it on afterwards: a client that sends slowly must not be inside meanwhile."""
+    messages = []
+    while True:
+        messages.append(await receive())
+        if messages[-1]["type"] != "http.request" or not messages[-1].get("more_body"):
+            break
+    waiting = iter(messages)
+
+    async def replay() -> Message:
+        message = next(waiting, None)
+        return await receive() if message is None else message
+    return replay
+
+
 class WriteGateMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -115,13 +137,16 @@ class WriteGateMiddleware:
         if scope["type"] != "http" or not is_gated(scope["method"], scope["path"]) or not write_gate.applies():
             await self.app(scope, receive, send)
             return
+        slow = is_slow(scope["method"], scope["path"])
+        if not slow and not _is_admin_upload(scope):
+            receive = await _body_first(receive)
         try:
             lease = await write_gate.enter(WAIT_S)
         except write_gate.GateBusy:
             answer = JSONResponse({"detail": "The world is being synchronised. Try again."}, status_code=409)
             await answer(scope, receive, send)
             return
-        if is_slow(scope["method"], scope["path"]):
+        if slow:
             write_gate.leave(lease)
             await self.app(scope, receive, send)
             return

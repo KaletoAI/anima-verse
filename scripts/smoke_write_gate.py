@@ -23,6 +23,8 @@ G) HTTP, through the middleware order of the server (CORS outside, the gate inne
      goes on although the sync waits;
    - a streaming answer lets go when it starts: exclusive(0.5) succeeds while the stream is still open;
    - a handler that raises lets go;
+   - a client that sends its body slowly is not inside yet: exclusive(0.3) succeeds after the first of two chunks, and the
+     handler then gets both. So does a player who calls the body multipart; an admin's file upload is inside (GateBusy);
    - a route of SLOW_ROUTES waits at the entry for a holder of 0.6 s, but is not inside while it runs: exclusive(0.3)
      succeeds meanwhile, and the handler's own writing() waits for that holder;
    - a route of NO_BUILD_ROUTES answers while the gate is held.
@@ -363,7 +365,16 @@ async def http_running_and_streaming() -> None:
     async def running(scope, receive, send):
         await asyncio.sleep(1.0)
     scope = {"type": "http", "method": "POST", "path": "/world/x", "headers": []}
-    request = asyncio.create_task(WriteGateMiddleware(running)(scope, None, None))
+
+    def body_then_silence():
+        messages = [{"type": "http.request", "body": b"", "more_body": False}]
+
+        async def receive():
+            if not messages:
+                await asyncio.sleep(30)
+            return messages.pop()
+        return receive
+    request = asyncio.create_task(WriteGateMiddleware(running)(scope, body_then_silence(), None))
     await asyncio.sleep(0.1)
     check("a running request is a holder", not await asyncio.to_thread(try_exclusive, 0.3))
     await request
@@ -374,18 +385,47 @@ async def http_running_and_streaming() -> None:
         seen.append(message)
         if message.get("body") == b"first":
             begun.set()
-
-    async def receive():
-        await asyncio.sleep(30)
-    request = asyncio.create_task(application()({**scope, "path": "/world/stream", "query_string": b""}, receive, send))
+    request = asyncio.create_task(
+        application()({**scope, "path": "/world/stream", "query_string": b""}, body_then_silence(), send))
     await asyncio.wait_for(begun.wait(), 5)
     entered = await asyncio.to_thread(try_exclusive, 0.5)
     check("a stream that has started is none", entered and not request.done(), (entered, request.done()))
     await request
 
 
+async def http_slow_body() -> None:
+    for path, kind, inside in (("/play/drop", b"application/json", False), ("/play/drop", b"multipart/form-data", False),
+                               ("/world/x", b"application/json", False), ("/world/x", b"multipart/form-data", True)):
+        got, rest = [], asyncio.Event()
+
+        async def app(scope, receive, send):
+            more = True
+            while more:
+                message = await receive()
+                got.append(message["body"])
+                more = message["more_body"]
+        parts = [b"one", b"two"]
+
+        async def receive():
+            if len(parts) == 1:
+                await rest.wait()
+            return {"type": "http.request", "body": parts.pop(0), "more_body": bool(parts)}
+
+        async def send(_):
+            pass
+        scope = {"type": "http", "method": "POST", "path": path, "headers": [(b"content-type", kind)]}
+        request = asyncio.create_task(WriteGateMiddleware(app)(scope, receive, send))
+        await asyncio.sleep(0.1)
+        free = await asyncio.to_thread(try_exclusive, 0.3)
+        rest.set()
+        await asyncio.wait_for(request, 5)
+        check(f"half a body, {path} as {kind.decode()}: {'inside' if inside else 'not inside yet'}",
+              (free, got) == (not inside, [b"one", b"two"]), (free, got))
+
+
 def section_http() -> None:
     print("G) HTTP")
+    asyncio.run(http_slow_body())
     asyncio.run(http_waits())
     asyncio.run(http_running_and_streaming())
 
