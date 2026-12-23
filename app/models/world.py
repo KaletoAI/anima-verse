@@ -452,6 +452,43 @@ from app.core.keyed_lock import _DeferredRLock
 world_write_lock = _DeferredRLock()
 
 
+def location_columns(loc: Dict[str, Any]) -> Dict[str, Any]:
+    """The columns of a ``locations`` row that follow from the location dict
+    — all but the id and the stamps. ``meta`` is the dict itself."""
+    return {
+        "name": loc.get("name", ""),
+        "description": loc.get("description", ""),
+        "pos_x": loc.get("pos_x"),
+        "pos_z": loc.get("pos_z"),
+        "yaw_deg": float(loc.get("yaw_deg") or 0.0),
+        "outfit_type": loc.get("outfit_type", ""),
+        "image_prompt_day": loc.get("image_prompt_day", ""),
+        "image_prompt_night": loc.get("image_prompt_night", ""),
+        "visible_when": json.dumps(loc.get("visible_when", []), ensure_ascii=False),
+        "accessible_when": json.dumps(loc.get("accessible_when", []), ensure_ascii=False),
+        "background_images": json.dumps(loc.get("background_images", []), ensure_ascii=False),
+        "meta": json.dumps(loc, ensure_ascii=False),
+        "decency": loc.get("decency", "") or "",
+        "style_hint": loc.get("style_hint", "") or "",
+        "swim_allowed": 1 if loc.get("swim_allowed") else 0,
+        "activity_hint": loc.get("activity_hint", "") or "",
+    }
+
+
+def room_columns(room: Dict[str, Any]) -> Dict[str, Any]:
+    """The columns of a ``rooms`` row that follow from the room dict — all
+    but the two ids."""
+    return {
+        "name": room.get("name", ""),
+        "outfit_type": room.get("outfit_type", ""),
+        "meta": json.dumps(room, ensure_ascii=False),
+        "decency": room.get("decency", "") or "",
+        "style_hint": room.get("style_hint", "") or "",
+        "swim_allowed": 1 if room.get("swim_allowed") else 0,
+        "activity_hint": room.get("activity_hint", "") or "",
+    }
+
+
 def _write_location_rows(conn, locations: List[Dict[str, Any]],
                          now: str) -> None:
     """Upsert the given locations and their rooms into an OPEN transaction.
@@ -488,7 +525,11 @@ def _write_location_rows(conn, locations: List[Dict[str, Any]],
                  visible_when, accessible_when, background_images, meta,
                  decency, style_hint, swim_allowed, activity_hint,
                  created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (:id, :name, :description, :pos_x, :pos_z, :yaw_deg, :outfit_type,
+                 :image_prompt_day, :image_prompt_night,
+                 :visible_when, :accessible_when, :background_images, :meta,
+                 :decency, :style_hint, :swim_allowed, :activity_hint,
+                 :now, :now)
             ON CONFLICT(id) DO UPDATE SET
                 name=excluded.name,
                 description=excluded.description,
@@ -507,27 +548,7 @@ def _write_location_rows(conn, locations: List[Dict[str, Any]],
                 swim_allowed=excluded.swim_allowed,
                 activity_hint=excluded.activity_hint,
                 updated_at=excluded.updated_at
-        """, (
-            lid,
-            loc.get("name", ""),
-            loc.get("description", ""),
-            loc.get("pos_x"),
-            loc.get("pos_z"),
-            float(loc.get("yaw_deg") or 0.0),
-            loc.get("outfit_type", ""),
-            loc.get("image_prompt_day", ""),
-            loc.get("image_prompt_night", ""),
-            json.dumps(loc.get("visible_when", []), ensure_ascii=False),
-            json.dumps(loc.get("accessible_when", []), ensure_ascii=False),
-            json.dumps(loc.get("background_images", []), ensure_ascii=False),
-            json.dumps(loc, ensure_ascii=False),
-            loc.get("decency", "") or "",
-            loc.get("style_hint", "") or "",
-            1 if loc.get("swim_allowed") else 0,
-            loc.get("activity_hint", "") or "",
-            now,
-            now,
-        ))
+        """, {**location_columns(loc), "id": lid, "now": now})
 
         # Upsert rooms
         rooms = loc.get("rooms", [])
@@ -551,7 +572,9 @@ def _write_location_rows(conn, locations: List[Dict[str, Any]],
                 INSERT INTO rooms (id, location_id, name, outfit_type, meta,
                                    decency, style_hint, swim_allowed,
                                    activity_hint)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (:id, :location_id, :name, :outfit_type, :meta,
+                        :decency, :style_hint, :swim_allowed,
+                        :activity_hint)
                 ON CONFLICT(location_id, id) DO UPDATE SET
                     name=excluded.name,
                     outfit_type=excluded.outfit_type,
@@ -560,17 +583,7 @@ def _write_location_rows(conn, locations: List[Dict[str, Any]],
                     style_hint=excluded.style_hint,
                     swim_allowed=excluded.swim_allowed,
                     activity_hint=excluded.activity_hint
-            """, (
-                rid,
-                lid,
-                room.get("name", ""),
-                room.get("outfit_type", ""),
-                json.dumps(room, ensure_ascii=False),
-                room.get("decency", "") or "",
-                room.get("style_hint", "") or "",
-                1 if room.get("swim_allowed") else 0,
-                room.get("activity_hint", "") or "",
-            ))
+            """, {**room_columns(room), "id": rid, "location_id": lid})
 
 
 def _after_world_write(*, sync_world: bool) -> None:

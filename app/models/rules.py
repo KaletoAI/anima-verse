@@ -235,6 +235,14 @@ def load_rules(*, strict: bool = False) -> List[Dict[str, Any]]:
     return _normalize_modifiers(list(by_id.values()))
 
 
+def rule_columns(rule: Dict[str, Any]) -> Dict[str, Any]:
+    """The columns of a ``rules`` row that follow from the rule — all but
+    the id. ``text`` is a readable summary, ``meta`` the rule itself."""
+    return {"text": rule.get("name", rule.get("text", "")),
+            "category": rule.get("type", rule.get("category", "")),
+            "meta": json.dumps(rule, ensure_ascii=False)}
+
+
 @_layer_locked
 def save_rules(rules: List[Dict[str, Any]], target_dir: str = "world"):
     """Save rules to the world DB or the shared baseline.
@@ -279,18 +287,14 @@ def save_rules(rules: List[Dict[str, Any]], target_dir: str = "world"):
                     continue
                 # Origin markers are presentation metadata; never persist them.
                 clean = {k: v for k, v in rule.items() if not k.startswith("_")}
-                # Store a readable summary in the text column.
-                text = clean.get("name", clean.get("text", ""))
-                category = clean.get("type", clean.get("category", ""))
-                meta_str = json.dumps(clean, ensure_ascii=False)
                 conn.execute("""
                     INSERT INTO rules (id, text, category, meta)
-                    VALUES (?, ?, ?, ?)
+                    VALUES (:id, :text, :category, :meta)
                     ON CONFLICT(id) DO UPDATE SET
                         text=excluded.text,
                         category=excluded.category,
                         meta=excluded.meta
-                """, (rid, text, category, meta_str))
+                """, {**rule_columns(clean), "id": rid})
     except Exception as e:
         logger.error("save_rules database error: %s", e)
         raise RuleWriteError("Could not save world rules.") from e
