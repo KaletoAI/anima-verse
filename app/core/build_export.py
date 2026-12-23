@@ -11,6 +11,9 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 2. Below the
 core.build_state decides what goes in and reads it consistently. A blob is hashed from the very bytes that were copied
 and has to match that state, otherwise the export starts over. A process that dies on the way leaves the previous export
 valid; the next export sweeps the leftovers.
+
+Once the first export exists, the others follow by themselves (:func:`tick`): right after an accepted World Dev run
+(:func:`request`), else when the build differs from the current export and looks the same one tick later.
 """
 import hashlib
 import json
@@ -20,8 +23,9 @@ import shutil
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from app.core.build_names import RecordUnreadable
 from app.core.build_state import (CHUNK, EXPORT_DIR, FORMAT, BuildState, ExportUnstable, HashCache, Moved,
@@ -32,7 +36,7 @@ from app.core.paths import get_storage_dir
 from app.core.timeutils import utc_now_iso
 
 __all__ = ["EXPORT_DIR", "FORMAT", "KEEP", "BuildState", "ExportBusy", "ExportUnstable", "RecordUnreadable",
-           "collect_state", "engine_stamp", "read_current", "write_export"]
+           "collect_state", "enabled", "engine_stamp", "read_current", "request", "tick", "write_export"]
 
 logger = get_logger("build_export")
 
@@ -198,6 +202,116 @@ def write_export() -> Dict[str, Any]:
         return result
     finally:
         _writer.release()
+
+
+# --- following the build ------------------------------------------------------------------------------------------------
+
+@dataclass
+class _Watch:
+    """What the ticks remember between two exports. Losing it costs one more tick, never a change."""
+    root: Path
+    number: Optional[int]           # of the export it is compared with
+    hashes: HashCache               # so that a changed file is read once, not on every tick until it is exported
+    settling: Optional[str] = None  # the signature the last tick saw, when it differs from the export
+
+
+_watch: Optional[_Watch] = None
+_ticking = threading.Lock()
+_requested = threading.Event()
+_told: Set[str] = set()
+
+
+def _tell_once(cause: str, message: str, trace: bool = False) -> None:
+    """Log what stands in the way; again only after a tick got through."""
+    if cause not in _told:
+        _told.add(cause)
+        logger.warning("%s", message, exc_info=trace)
+
+
+def enabled() -> bool:
+    """Whether exports follow the build by themselves: the first one was written, and nobody switched it off."""
+    path = get_storage_dir() / EXPORT_DIR / "world.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))["enabled"] is True
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        _tell_once(f"world.json: {e}", f"Build export: {path} is not readable, no export follows the build: {e}")
+        return False
+
+
+def request() -> None:
+    """Have the next tick write without waiting for the build to settle. From any thread; only sets a flag. A request a
+    restart loses is no loss: the next ticks see that the build differs."""
+    _requested.set()
+
+
+def tick() -> str:
+    """Let the export follow the build; once a minute from periodic_jobs. Says what it did:
+
+    "off" (:func:`enabled`; a request is dropped), "run open", "unchanged", "settling" (differs, but not yet twice the same)
+    or "written"; and when something stood in the way, told once and tried again by the next tick with the request kept:
+    "busy" (another export is being written), "unstable", "unreadable" (a damaged record), "failed" (anything else)."""
+    if not _ticking.acquire(blocking=False):
+        return "busy"
+    try:
+        if not enabled():
+            _requested.clear()
+            return "off"
+        try:
+            said = _follow()
+        except ExportBusy as e:
+            said, error = "busy", e
+        except ExportUnstable as e:
+            said, error = "unstable", e
+        except RecordUnreadable as e:
+            said, error = "unreadable", e
+        except Exception as e:  # noqa: BLE001 — a full disk must not be a stack trace a minute
+            said, error = "failed", e
+        else:
+            if said != "run open":
+                _told.clear()
+            return said
+        # the file or the round it happened in changes with every attempt, what stands in the way does not
+        cause = said if said == "unstable" else f"{said}: {error.errno if isinstance(error, OSError) else error}"
+        _tell_once(cause, f"Build export: not written, tried again every minute ({said}): {error}",
+                   trace=said == "failed")
+        return said
+    finally:
+        _ticking.release()
+
+
+def _follow() -> str:
+    global _watch
+    from app.core import world_dev_runs
+    if world_dev_runs.open_run():
+        return "run open"
+    if _requested.is_set():
+        _requested.clear()      # before the write: one that comes meanwhile counts for the next tick
+        try:
+            return _write_now()
+        except BaseException:
+            _requested.set()
+            raise
+    root = get_storage_dir()
+    pointer = _pointer(root / EXPORT_DIR) or {}
+    if _watch is None or (_watch.root, _watch.number) != (root, pointer.get("number")):
+        _watch = _Watch(root, pointer.get("number"), HashCache(root))
+    watch = _watch
+    # Always the whole comparison: besides world.db and the build files it depends on the shared item library, the
+    # templates and the soul files, which no change counter covers.
+    signature = until_stable(lambda: collect_round(root, watch.hashes)).signature
+    if signature == pointer.get("signature"):
+        watch.settling = None
+        return "unchanged"
+    if signature != watch.settling:
+        watch.settling = signature
+        return "settling"
+    return _write_now()
+
+
+def _write_now() -> str:
+    return "written" if write_export()["written"] else "unchanged"
 
 
 # --- reading -----------------------------------------------------------------------------------------------------------

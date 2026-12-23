@@ -585,7 +585,8 @@ class RunManager:
         pre-run freeze state (skipped with `restore_freeze=False`: a start
         that failed before it recorded that state), then the run's media
         (`_close_media`; `media_closed` = the caller already ran
-        `world_dev_media.close_run_media` before its journal undo). Returns
+        `world_dev_media.close_run_media` before its journal undo), and
+        after an accept the request for a build export. Returns
         the orphan sweep of a non-accepted close (`{"removed", "kept"}`)."""
         from app.models.world import set_world_frozen
         run = await asyncio.to_thread(self._get, run_id)
@@ -598,6 +599,13 @@ class RunManager:
                              run_id, e, exc_info=True)
         logger.info("world-dev run %s closed: %s", run_id, status)
         swept = await self._close_media(run_id, status, media_closed)
+        if status == "accepted":
+            try:
+                from app.core import build_export
+                build_export.request()      # the next periodic tick writes it
+            except Exception as e:  # noqa: BLE001 — the run is accepted either way
+                logger.error("world-dev %s: requesting a build export failed: %s",
+                             run_id, e, exc_info=True)
         st = self._state(run_id)
         await self._emit(st, {"type": "status", "status": status,
                               "note": note if note is not None else run.get("note") or ""})

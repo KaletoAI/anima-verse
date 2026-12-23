@@ -26,6 +26,8 @@ Sub-tasks that run per tick (each with its own sub-frequency):
     - glb_delivery_cache         — daily (unused meshopt copies after 30 SYSTEM days)
     - garment_mesh_view_cache    — daily (Wardrobe mesh-view entries of changed sources; LRU cap)
     - artefact_gc               — daily (derived 3D files no root reaches, app/core/artefact_graph.py)
+    - build_export              — every 60s (a build export follows accepted World Dev
+                                  runs and settled edits, once a first one was written)
     - package_tick              — registered package continuations (world tick)
 
 The tick interval is configurable in Game Admin → Settings → Server, range
@@ -722,6 +724,12 @@ def _sub_follow_pose_expiry():
     expire_follow_poses()
 
 
+def _sub_build_export():
+    """The build export follows the build (``build_export.tick``): nothing before an admin wrote the first one."""
+    from app.core import build_export
+    build_export.tick()
+
+
 # The action tick lives in its own module (candidate selection, prompt, LLM
 # turn, validation, application) and brings its own error handling — this file
 # only schedules it. The 60 s below are the CHECK frequency; the real rhythm is
@@ -795,6 +803,7 @@ _SUB_TASKS: List[tuple] = [
     (_sub_npc_actions,               60,                    "npc_actions"),
     (_sub_npc_scenes,                60,                    "npc_scenes"),
     (_sub_improvements,              30,                    "improvements"),
+    (_sub_build_export,              60,                    "build_export"),
 ]
 
 
@@ -806,8 +815,8 @@ _SUB_TASKS: List[tuple] = [
 #: improvements engine applies both gates itself, and an entry the admin forced
 #: with "Run now" must go on through them. ``npc_hair_from_picture`` is no simulation: an empty
 #: hair field of a temporary NPC is filled in a frozen world too (user 2026-12-08); the re-finishing jobs its saves
-#: queue wait in the queue like any other.
-_RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture"}
+#: queue wait in the queue like any other. ``build_export`` is none either: admins build in a frozen world.
+_RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture", "build_export"}
 
 #: Sub-tasks that run BESIDE the loop instead of inside it, each as its own
 #: task with a "still running -> skip" guard. ``npc_wanderers`` bakes a
@@ -818,13 +827,15 @@ _RUNS_WHILE_PAUSED = {"improvements", "npc_hair_from_picture"}
 #: for the one background worker — and the short state ticks after it in the
 #: table must not wait for that. ``npc_hair_from_picture`` waits for one
 #: queued vision call per temporary NPC with an empty hair field.
-_DETACHED = {"npc_wanderers", "npc_hair_from_picture"}
+#: ``build_export`` compares every build file and may copy gigabytes.
+_DETACHED = {"npc_wanderers", "npc_hair_from_picture", "build_export"}
 
 #: A sub-task running longer than this is logged as a WARNING (seconds).
 SLOW_SUB_TASK_WARN_S = 30.0
 
 _tick_task: Optional[asyncio.Task] = None
-_last_run: Dict[str, float] = {}  # label -> unix-ts of last successful run
+#: label -> unix-ts of the last successful run: its end, for a detached one the pass that started it
+_last_run: Dict[str, float] = {}
 _detached_tasks: Dict[str, asyncio.Task] = {}
 
 
@@ -838,12 +849,13 @@ def _log_duration(label: str, duration: float) -> None:
         logger.info("admin_tick %s done in %.1fs", label, duration)
 
 
-async def _run_sub(func, label: str) -> None:
-    """Run one sub-task off the event loop, stamp its success, log its time."""
+async def _run_sub(func, label: str, stamp: Optional[float] = None) -> None:
+    """Run one sub-task off the event loop, stamp its success (``stamp``, else now), log its time. A detached one
+    ends after its pass: stamped with its end, an interval of one tick would let it run on every second pass only."""
     started = utc_now()
     try:
         await asyncio.to_thread(func)
-        _last_run[label] = utc_now().timestamp()
+        _last_run[label] = utc_now().timestamp() if stamp is None else stamp
     except Exception as _se:
         logger.error("admin_tick sub %s error: %s", label, _se, exc_info=True)
     _log_duration(label, (utc_now() - started).total_seconds())
@@ -879,7 +891,7 @@ async def _world_admin_tick_loop():
                                      label)
                         continue
                     _detached_tasks[label] = asyncio.create_task(
-                        _run_sub(func, label))
+                        _run_sub(func, label, stamp=now))
                     continue
                 await _run_sub(func, label)
         except asyncio.CancelledError:

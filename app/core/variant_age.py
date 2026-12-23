@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set, Tuple
 
 from app.core.log import get_logger
 
 logger = get_logger("variant_age")
+
+#: (name, reason) already logged: the build export asks once a minute.
+_told: Set[Tuple[str, str]] = set()
 
 ADULT_YEARS = 18
 
@@ -72,6 +75,8 @@ def refusal_of(name: str) -> str:
             if profile.get("linked_to"):
                 raise ValueError(f"the leader {leader} is itself linked")
     except Exception as e:  # noqa: BLE001 — in doubt the answer is a refusal
-        logger.warning("Age of %r cannot be checked, refused: %s", name, e)
+        if (name, str(e)) not in _told:
+            _told.add((name, str(e)))
+            logger.warning("Age of %r cannot be checked, refused: %s", name, e)
         return UNREADABLE
     return refusal(profile)

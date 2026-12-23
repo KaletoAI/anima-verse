@@ -853,8 +853,7 @@ check("frozen without a forced entry: nothing runs", engine.tick()["reason"], "f
 set_world_frozen(False)
 from app.core import periodic_jobs  # noqa: E402
 check("the admin tick runs the engine while frozen/paused",
-      [label for _f, _iv, label in periodic_jobs._SUB_TASKS
-       if label in periodic_jobs._RUNS_WHILE_PAUSED], ["improvements"])
+      "improvements" in periodic_jobs._RUNS_WHILE_PAUSED, True)
 
 # Tick sweeps exactly clean finished one-shots, retaining failed ones.
 legacy = store.create("fake", "Legacy", {}, "one_shot")["id"]

@@ -235,8 +235,11 @@ def _characters(conn: sqlite3.Connection) -> Tuple[List[Dict[str, str]], Set[str
     """``{name, refusal}`` of everybody but temporary NPCs and the system's own rows; and the names of the NPCs."""
     from app.core.variant_age import refusal_of
     from app.models.character import _is_real_character, is_temporary_npc
-    names = [r[0] for r in conn.execute("SELECT name FROM characters ORDER BY name").fetchall()]
-    passing = {name for name in names if is_temporary_npc(name)}
+    rows = conn.execute("SELECT name, template, profile_json FROM characters ORDER BY name").fetchall()
+    names = [r[0] for r in rows]
+    # from the row: the general reader logs a stack trace for a damaged profile, and this runs once a minute
+    passing = {name for name, template, document in rows if is_temporary_npc(
+        name, profile={"template": (_object(document) or {}).get("template", (template or "").strip())})}
     return [{"name": name, "refusal": refusal_of(name)} for name in names
             if _is_real_character(name) and name not in passing], passing
 
@@ -484,7 +487,7 @@ def until_stable(attempt: Callable[[], Any]) -> Any:
             return attempt()
         except Moved as e:
             reason = str(e)
-            logger.info("Build export: round %d of %d starts over: %s", number, ROUNDS, reason)
+            logger.debug("Build export: round %d of %d starts over: %s", number, ROUNDS, reason)
     raise ExportUnstable(f"The world kept changing while it was read ({reason}). Try again when it has settled.")
 
 
