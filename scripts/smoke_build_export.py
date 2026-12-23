@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+"""Smoke: a world writes its build state as one export (app/core/build_state.py, app/core/build_export.py).
+
+Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_build_export.py
+
+Runs on a world in a temp folder, without a server. Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 1, 2.
+
+The world (P = made in play), and by hand from the rules what the export holds:
+
+  places     L1 (hall, shed), L2 (yard)                                 -> locations 2, rooms 3
+  terrain    1 area; 1 viaduct; 1 rule; quest templates kept / not kept -> 1, 1, 1, 1
+  library    chair; questbox (P)                                        -> only files of chair
+  world      wp_admin chair; wp_play chair (P); wp_box questbox         -> world_props 1
+  hall       pl_admin chair; pl_play chair (P); pl_on chair standing on pl_play; pl_box questbox
+             -> pl_admin and pl_on, pl_on without "on"
+  items      lamp    3 lie in the hall, 1 of them P; the minor carries one too  -> exported, quantity 2, 2 anchors
+             key     nobody has it, its owner "the miller" is no character      -> exported
+             coat    the adult wears it                                         -> exported, held by the adult
+             ring    the adult and the minor carry one                          -> exported, held by the adult
+             belt    in a saved outfit of the adult, linked to the part buckle  -> both exported, both held by the adult
+             dress   the minor wears it, and the veil as a mesh-only piece      -> neither
+             hat     in a saved outfit of the minor, hairdo is that outfit's hairstyle -> neither
+             diary   owned by the minor                                         -> not exported
+             sash    carried by the minor, linked to the part charm             -> neither
+             bag     carried by the temporary NPC                               -> not exported
+             relic   P, lies in the hall                                        -> not exported, not in the hall
+             -> items 6: belt buckle coat key lamp ring; held 4: belt buckle coat ring
+  characters adult 30 -> no refusal, minor 17 -> "under 18", the temporary NPC is not named
+  files      14 on the list EXPECTED_FILES. Not among them: raw/ originals, dot files, *.tmp, a link, the folders of a
+             deleted place, of the items above that are not exported, characters/, and a folder nobody assigned.
+             config.json and world_setup.json are manifest keys, not files.
+  config     the world part of config.json without "password"; the server's part (providers) and an unknown root are out.
+
+Then: an unchanged world writes nothing (no file of the export folder changes); a new stamp or prompt flag alone is no
+change; one changed sidecar adds exactly 1 blob; 5 exports leave the last 3 (3, 4, 5) and only their blobs; the world
+itself is byte-identical after all that. A world that never exported has no build_export/ after collect_state().
+"""
+import ast
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+FAILURES = []
+ADULT, MINOR, NPC, USER = "demo-adult", "demo-minor", "demo-npc", "demo-user"
+STAMP = "2026-01-01T00:00:00+00:00"
+CHAT, SECRET, PROFILE = "zz-chat-line", "zz-secret-value", "zz-minor-profile-text"
+#: Texts that must be nowhere in the export folder: play state, users, secrets, what belongs to the refused characters.
+FORBIDDEN = (CHAT, SECRET, PROFILE, NPC, USER, "zz-dress", "zz-veil", "zz-hat", "zz-hairdo", "zz-diary", "zz-sash", "zz-charm", "zz-bag",
+             "zz-relic", "zz-questbox", "zz-raw", "zz-orphan", "zz-linked", "zz-temporary", "zz-frozen", "wp_play", "wp_box",
+             "pl_play", "pl_box", "questbox", "play_quantity", "provider", "unassigned", "variant_base")
+EXPECTED_FILES = sorted((
+    "props/chair/sidecar.json", "props/chair/model.glb",
+    "locations/L1/model3d/building.glb",
+    "world_gallery/L1/1.png", "world_gallery/L1/gallery_meta.json", "world_gallery/L1/prompts.json",
+    "items/lamp/1.png", "items/coat/1.png", "footwear/coat/source.glb", "jewellery/buckle/part.glb", "items/buckle/1.png",
+    "door_models/d1/door.glb", "ui/messaging_frame.png", "ui/messaging_frame.json"))
+
+
+def check(label, actual, expected=True):
+    ok = actual == expected
+    print(f"  {'ok  ' if ok else 'FAIL'} {label}" + ("" if ok else f"\n         got      {actual!r}\n         expected {expected!r}"))
+    if not ok:
+        FAILURES.append(label)
+
+
+class Messages(logging.Handler):
+    """Collects what a logger says instead of printing it."""
+
+    def __init__(self, name):
+        super().__init__(logging.WARNING)
+        self.logger, self.texts = logging.getLogger(name), []
+        self.logger.addHandler(self)
+        self.logger.propagate = False
+
+    def emit(self, record):
+        self.texts.append(record.getMessage())
+
+
+def put(root, path, content):
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content if isinstance(content, bytes) else content.encode())
+
+
+def seed(root):
+    from app.core import accessory_spec, props
+    from app.core.db import transaction
+    from app.models import character, world, world_props
+    chair = lambda pid, **more: {"id": pid, "prop_id": "chair", "at": [1.0, 1.0], **more}  # noqa: E731
+    lamp = {"item_id": "lamp", "quantity": 3, "play_quantity": 1, "anchors": [{"at": [x, 1.0]} for x in (1.0, 2.0, 3.0)]}
+    assert world.upsert_location({"id": "L1", "name": "Wood", "pos_x": 10.0, "pos_z": 5.0, "background_images": ["1.png"], "rooms": [
+        {"id": "hall", "name": "Hall", "layout": {"x": 0, "y": 0, "w": 6, "d": 4, "props": [
+            chair("pl_admin"), chair("pl_play", origin="play"), chair("pl_on", on="pl_play"),
+            {**chair("pl_box"), "prop_id": "questbox"}]}, "items": [{"item_id": "relic", "quantity": 1}]},
+        {"id": "shed", "name": "Shed", "layout": {"x": 6, "y": 0, "w": 4, "d": 4}}]}, sync_world=False)
+    assert world.upsert_location({"id": "L2", "name": "Hill", "rooms": [{"id": "yard", "name": "Yard"}]}, sync_world=False)
+    props.create_prop(name="Chair", prop_id="chair", width_m=0.5, depth_m=0.5, height_m=1.0)
+    props.create_prop(name="zz-questbox", prop_id="questbox", origin="play")
+    for pid, prop, origin in (("wp_admin", "chair", ""), ("wp_play", "chair", "play"), ("wp_box", "questbox", "")):
+        world_props.save_world_prop({"id": pid, "prop_id": prop, "x": 1.0, "z": 2.0, "yaw_deg": 0.0, "offset_y": 0.0}, origin=origin)
+
+    for name, age, template, about in ((ADULT, 30, "human-default", "an adult"), (MINOR, 17, "human-default", PROFILE),
+                                       (NPC, 30, "npc-temporary", "passing by")):
+        assert character.save_character_profile(name, {
+            "name": name, "age": age, "template": template, "character_personality": about,
+            "equipped_pieces": {ADULT: {"top": "coat"}, MINOR: {"top": "dress"}}.get(name, {}),
+            "equipped_mesh_pieces": {"hair": "veil"} if name == MINOR else {}}, create_new=True), name
+    linked = lambda part: accessory_spec.normalize({"kind": "belt", "buckle": {"item": part}})  # noqa: E731
+    with transaction() as conn:
+        def item(iid, name, meta=None, category="tool"):
+            conn.execute("INSERT INTO items (id, name, category, meta, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                         (iid, name, category, json.dumps(meta or {}), STAMP, STAMP))
+        for iid in ("lamp", "coat", "ring", "buckle"):
+            item(iid, iid)
+        item("key", "key", {"owner": "the miller"})
+        for iid in ("dress", "veil", "hat", "hairdo", "charm", "bag"):
+            item(iid, f"zz-{iid}")
+        item("belt", "belt", {"outfit_piece": {"jewellery": linked("buckle")}}, "outfit_piece")
+        item("sash", "zz-sash", {"outfit_piece": {"jewellery": linked("charm")}}, "outfit_piece")
+        item("diary", "zz-diary", {"owner": MINOR})
+        item("relic", "zz-relic", {"origin": "play"})
+        for who, iid in ((MINOR, "lamp"), (ADULT, "ring"), (MINOR, "ring"), (MINOR, "sash"), (NPC, "bag")):
+            conn.execute("INSERT INTO inventory_items (character_name, item_id, acquired_at) VALUES (?, ?, ?)", (who, iid, STAMP))
+        for sid, who, pieces, meta in (("s1", ADULT, ["belt"], {}), ("s2", MINOR, ["hat"], {"hairstyle": "hairdo"})):
+            conn.execute("INSERT INTO outfits_sets (id, character_name, name, pieces, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                         (sid, who, "set", json.dumps(pieces), json.dumps(meta), STAMP))
+        conn.execute("INSERT INTO terrain_areas (id, kind, polygon, created_at, updated_at) VALUES ('t1', 'grass', '[]', ?, ?)", (STAMP,) * 2)
+        conn.execute("INSERT INTO scenery (id, kind, spec, created_at, updated_at) VALUES ('v1', 'viaduct', '{}', ?, ?)", (STAMP,) * 2)
+        conn.execute("INSERT INTO rules (id, text) VALUES ('r1', 'be kind')")
+        for tid, kept in (("q1", 1), ("q2", 0)):
+            conn.execute("INSERT INTO quest_templates (id, kept, created_at, updated_at) VALUES (?, ?, ?, ?)", (tid, kept, STAMP, STAMP))
+        for key, value in (("walk.bounds", "[1,2]"), ("news.title", "The Leaf"), ("news.style", "dry"),
+                           ("world_frozen", "zz-frozen"), ("zz_unassigned", "x")):
+            conn.execute("INSERT OR REPLACE INTO world_kv (key, value) VALUES (?, ?)", (key, value))
+        conn.execute("CREATE TABLE zz_unassigned (x)")
+        conn.execute("INSERT INTO chat_messages (character_name, partner, ts, role, content) VALUES (?, ?, ?, 'user', ?)",
+                     (ADULT, MINOR, STAMP, CHAT))
+        conn.execute("INSERT INTO users (id, username, password_hash, role, created_at) VALUES ('u1', ?, ?, 'admin', ?)",
+                     (USER, SECRET, STAMP))
+    # the hall's lamps, after the item exists
+    loc = world.get_location_by_id("L1")
+    loc["rooms"][0]["items"].append(lamp)
+    with transaction() as conn:
+        conn.execute("UPDATE rooms SET meta=? WHERE id='hall'", (json.dumps(loc["rooms"][0]),))
+        conn.execute("UPDATE locations SET meta=? WHERE id='L1'", (json.dumps(loc),))
+
+    for path in EXPECTED_FILES:
+        if path != "props/chair/sidecar.json":
+            put(root, path, f"bytes of {path}")
+    for path, content in (("props/chair/raw/model.glb", "zz-raw"), ("props/chair/.model.tmp", "zz-temporary"),
+                          ("props/chair/model.npz.tmp", "zz-temporary"), ("props/questbox/model.glb", "zz-questbox"),
+                          ("items/dress/1.png", "zz-dress"), ("footwear/dress/source.glb", "zz-dress"), ("jewellery/charm/part.glb", "zz-charm"),
+                          ("items/relic/1.png", "zz-relic"), ("items/gone/1.png", "zz-orphan"), ("world_gallery/L9/1.png", "zz-orphan"),
+                          ("locations/L9/model3d/building.glb", "zz-orphan"), ("zz_unassigned/a.txt", "unassigned"),
+                          (f"characters/{MINOR}/images/1.png", PROFILE), ("secrets.json", json.dumps({"api_key": SECRET})),
+                          ("outside.txt", "zz-linked")):
+        put(root, path, content)
+    (root / "ui/linked.png").symlink_to(root / "outside.txt")
+    put(root, "config.json", json.dumps({"chat": {"top_p": 0.5, "password": SECRET}, "providers": [{"name": "provider", "api_key": SECRET}],
+                                         "zz_root": "unassigned"}))
+    put(root, "world_setup.json", json.dumps({"description": "A quiet wood."}))
+
+
+def file_hashes(folder, skip=()):
+    return {p.relative_to(folder).as_posix(): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)
+            for p in sorted(folder.rglob("*")) if p.is_file() and p.relative_to(folder).parts[0] not in skip}
+
+
+def world_content(root):
+    """All rows of the database and every other file of the world."""
+    from app.core.db import get_connection
+    return "\n".join(get_connection().iterdump()), file_hashes(root, ("build_export", "world.db", "world.db-wal", "world.db-shm"))
+
+
+def blobs(export):
+    return {p.name for p in (export / "blobs").iterdir()}
+
+
+def numbers(export):
+    return sorted(p.name for p in (export / "exports").iterdir())
+
+
+def wrong_blobs(export, manifest):
+    """Files of the export whose blob is missing or does not hold what the manifest says."""
+    out = []
+    for path, info in manifest["files"].items():
+        blob = export / "blobs" / info["sha256"]
+        if not blob.exists() or hashlib.sha256(blob.read_bytes()).hexdigest() != info["sha256"] or blob.stat().st_size != info["size"]:
+            out.append(path)
+    return out
+
+
+def check_content(root, export, manifest):
+    tables = manifest["tables"]
+    check("manifest keys", sorted(manifest), sorted(
+        "format world_id number created_at engine signature tables config world_setup walk_bounds settings files characters "
+        "held_items".split()))
+    check("rows", {t: len(rows) for t, rows in tables.items() if rows},
+          {"locations": 2, "rooms": 3, "terrain_areas": 1, "scenery": 1, "rules": 1, "world_props": 1, "items": 6, "quest_templates": 1})
+    check("the exported items", sorted(r["id"] for r in tables["items"]), ["belt", "buckle", "coat", "key", "lamp", "ring"])
+    check("held items", manifest["held_items"], {i: [ADULT] for i in ("belt", "buckle", "coat", "ring")})
+    hall = json.loads(next(r["meta"] for r in tables["rooms"] if r["id"] == "hall"))
+    copy = next(r for r in json.loads(next(r["meta"] for r in tables["locations"] if r["id"] == "L1"))["rooms"] if r["id"] == "hall")
+    for label, room in (("the room's row", hall), ("its copy in the place's row", copy)):
+        check(f"{label}: placements", [(p["id"], p.get("on")) for p in room["layout"]["props"]], [("pl_admin", None), ("pl_on", None)])
+        check(f"{label}: items", room["items"], [{"item_id": "lamp", "quantity": 2, "anchors": [{"at": [1.0, 1.0]}, {"at": [2.0, 1.0]}]}])
+    check("no item left out still lies in a room", sorted({e["item_id"] for r in tables["rooms"] for e in json.loads(r["meta"]).get("items", [])}
+                                                          - {r["id"] for r in tables["items"]}), [])
+    check("characters", manifest["characters"], [{"name": ADULT, "refusal": ""}, {"name": MINOR, "refusal": "under 18"}])
+    check("world settings", (manifest["walk_bounds"], manifest["settings"]), ("[1,2]", {"news.title": "The Leaf", "news.style": "dry"}))
+    check("config: the world layer without its secret", manifest["config"], {"chat": {"top_p": 0.5}})
+    check("world setup", manifest["world_setup"], {"description": "A quiet wood."})
+    check("files", sorted(manifest["files"]), EXPECTED_FILES)
+    check("every blob holds what the manifest says", wrong_blobs(export, manifest), [])
+    check("blobs are copies, not links", [p.name for p in (export / "blobs").iterdir() if p.is_symlink() or p.stat().st_nlink != 1], [])
+    everything = {p.relative_to(export).as_posix(): p.name.encode() + p.read_bytes() for p in export.rglob("*") if p.is_file()}
+    check("nothing that must stay behind", sorted({(text, name) for text in FORBIDDEN for name, data in everything.items()
+                                                    if text.encode() in data}), [])
+    check("the refused character: one name and one refusal", everything["exports/1/manifest.json"].count(MINOR.encode()), 1)
+
+
+def check_engine():
+    from app.core import build_state, config_schema
+    from app.core.config import SENSITIVE_FIELDS
+    named = set()
+    for source in ("app/server.py", "app/core/boot_migrations.py"):
+        for node in ast.walk(ast.parse((ROOT / source).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("app.") \
+                    and any(re.search(r"migrat|_once$", a.name) for a in node.names):
+                named.add(node.module.replace(".", "/") + ".py")
+    listed = set(build_state.ENGINE_SOURCES)
+    globbed = {p.relative_to(ROOT).as_posix() for p in (ROOT / "app/core").glob("*migrat*.py")}
+    check(f"every module whose migration runs at boot is in the fingerprint ({len(named)})", sorted(named - listed - globbed), [])
+    check("every listed source exists", sorted(s for s in listed if not (ROOT / s).is_file()), [])
+    from app.core.world_db_schema import SCHEMA_VERSION
+    check("engine stamp", (build_state.engine_stamp()["schema_version"], len(build_state.engine_stamp()["fingerprint"])), (SCHEMA_VERSION, 64))
+    secret_names = set()
+
+    def visit(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if isinstance(value, dict) and (value.get("sensitive") is True or value.get("type") == "password"):
+                    secret_names.add(key)
+                visit(value)
+        elif isinstance(node, (list, tuple)):
+            for value in node:
+                visit(value)
+    visit(config_schema.SECTIONS)
+    check("the secret fields of the schema are the ones left out", sorted(secret_names - set(SENSITIVE_FIELDS)), [])
+
+
+def main():
+    work = Path(tempfile.mkdtemp(prefix="build-export-"))
+    root = work / "world"
+    os.environ.update(STORAGE_DIR=str(root), INSTANCE_DIR=str(work / "instance"), ANIMATION_CLIPS_DIR=str(work / "clips"))
+    try:
+        from app.core import paths
+        paths.init(root)
+        paths.init_instance(work / "instance")
+        logging.disable(logging.INFO)       # the seeding talks; Messages below only needs warnings
+        from app.core import build_export, build_state, db
+        from app.blender import runner
+        runner.is_available = lambda: False
+        db.init_schema()
+        run(root, build_export, build_state, db)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    print(f"FAIL smoke_build_export: {FAILURES}" if FAILURES else "PASS smoke_build_export")
+    return 1 if FAILURES else 0
+
+
+def run(root, build_export, build_state, db):
+    from app.core import play_origin, world_dev_runs
+    from app.models import world
+    export = root / "build_export"
+    state_log, export_log = Messages("build_state"), Messages("build_export")
+    seed(root)
+    before = world_content(root)
+
+    print("a) What the first export holds")
+    check("no export yet", build_export.read_current(root), None)
+    build_export.collect_state()
+    check("collecting writes nothing", export.exists(), False)
+    first = build_export.write_export()
+    check("result", {k: first[k] for k in ("number", "written", "files")}, {"number": 1, "written": True, "files": 14})
+    manifest = build_export.read_current(root)
+    check("bytes", first["bytes"], sum((root / p).stat().st_size for p in EXPECTED_FILES))
+    check_content(root, export, manifest)
+    check("each thing without a side is logged once, over two collections",
+          sorted(t.split(":")[1].split(" has ")[0].strip() for t in state_log.texts if "no side" in t),
+          ["entry 'outside.txt'", "entry 'zz_unassigned'", "key 'zz_unassigned'", "table 'zz_unassigned'"])
+    identity = json.loads((export / "world.json").read_text())
+    check("world.json", (sorted(identity), identity["enabled"], manifest["world_id"] == identity["id"]), (["enabled", "id"], True, True))
+
+    print("b) Nothing changed")
+    folder = file_hashes(export)
+    second = build_export.write_export()
+    check("second call", (second["number"], second["written"], second["files"]), (1, False, 14))
+    check("no file of the export was touched", file_hashes(export), folder)
+    check("the world is untouched", world_content(root) == before)
+    with db.transaction() as conn:
+        conn.execute("UPDATE terrain_areas SET updated_at='2027-01-01'")
+        for table in ("rooms", "locations"):
+            rows = conn.execute(f"SELECT rowid, meta FROM {table}").fetchall()
+            for rowid, meta in rows:
+                meta = {**json.loads(meta), "prompt_changed": True}
+                for room in meta.get("rooms", []):
+                    room["prompt_changed"] = True
+                conn.execute(f"UPDATE {table} SET meta=? WHERE rowid=?", (json.dumps(meta), rowid))
+    check("a stamp and a prompt flag are no change", build_export.write_export()["written"], False)
+
+    print("c) Changes")
+    known = blobs(export)
+    sidecar = root / "props/chair/sidecar.json"
+    sidecar.write_text(sidecar.read_text() + "\n")
+    check("a changed sidecar", (build_export.write_export()["number"], len(blobs(export) - known), len(known - blobs(export))), (2, 1, 0))
+    original = build_state.engine_stamp
+    build_state.engine_stamp = lambda: {"schema_version": 0, "fingerprint": "other code"}
+    changed = build_export.collect_state().signature
+    build_state.engine_stamp = original
+    check("other code is a change", changed != build_export.read_current(root)["signature"])
+    for i in (3, 4, 5):
+        put(root, "ui/messaging_frame.png", f"frame {i}")
+        build_export.write_export()
+    kept = {info["sha256"] for n in "345" for info in json.loads((export / "exports" / n / "manifest.json").read_text())["files"].values()}
+    check("5 exports leave 3", numbers(export), ["3", "4", "5"])
+    check("only their blobs are left", blobs(export) == kept)
+    cache, name, frame = build_state.HashCache(root), "ui/messaging_frame.png", root / "ui/messaging_frame.png"
+    look = lambda: build_state._look(frame.stat())  # noqa: E731
+    os.utime(frame, ns=(10 ** 18, 10 ** 18))
+    first_look = look()
+    cache.of(name, first_look)
+    check("the hash of a file that just changed is not cached", name in cache.known, False)
+    build_state._FRESH_NS, fresh = -1, build_state._FRESH_NS
+    cache.of(name, first_look)
+    build_state._FRESH_NS = fresh
+    time.sleep(0.05)    # longer than a tick of the file system's clock
+    frame.write_bytes(b"frame X")
+    os.utime(frame, ns=(10 ** 18, 10 ** 18))
+    check("the cache answers for the same look, but not for other bytes of the same size and time",
+          (cache.of(name, first_look), cache.of(name, look())), tuple(hashlib.sha256(x).hexdigest() for x in (b"frame 5", b"frame X")))
+    frame.write_bytes(b"frame 5")
+    check("the id of the world stays", json.loads((export / "world.json").read_text()), identity)
+    (root / "ui/messaging_frame.json").unlink()
+    build_export.write_export()
+    check("a removed file leaves the list", "ui/messaging_frame.json" in build_export.read_current(root)["files"], False)
+
+    print("d) The world moves while it is read")
+    copy_file, frame, rounds = build_export._copy_file, root / "ui/messaging_frame.png", []
+
+    def restless(source, target, times):
+        if source == frame and len(rounds) < times:
+            rounds.append(1)
+            frame.write_bytes(b"changed %d of %d" % (len(rounds), times))
+        return copy_file(source, target)
+
+    frame.write_bytes(b"before the copy")
+    build_export._copy_file = lambda s, t: restless(s, t, 1)
+    result = build_export.write_export()
+    manifest = build_export.read_current(root)
+    check("changed once: written in the second round, with the bytes that are there",
+          (result["number"], len(rounds), manifest["files"]["ui/messaging_frame.png"]["sha256"], wrong_blobs(export, manifest)),
+          (7, 1, hashlib.sha256(b"changed 1 of 1").hexdigest(), []))
+    rounds.clear()
+    frame.write_bytes(b"before the copy 2")
+    build_export._copy_file = lambda s, t: restless(s, t, 99)
+    try:
+        build_export.write_export()
+        outcome = "written"
+    except build_export.ExportUnstable:
+        outcome = "ExportUnstable"
+    build_export._copy_file = copy_file
+    check("changing all the time: given up after 3 rounds, the last export stays", (outcome, len(rounds), build_export.read_current(root)["number"]),
+          ("ExportUnstable", 3, 7))
+    collect, outcome = play_origin.collect, []
+
+    def writes_meanwhile(conn):
+        def write():
+            place = world.get_location_by_id("L2")
+            place["description"] = "written meanwhile"
+            outcome.append(world.upsert_location(place, sync_world=False))
+        writer = threading.Thread(target=write)
+        writer.start()
+        writer.join(4)      # below SQLite's busy timeout of 5 s: a blocked writer is still waiting then
+        outcome.append(writer.is_alive())
+        return collect(conn)
+
+    play_origin.collect = writes_meanwhile
+    state = build_export.collect_state()
+    play_origin.collect = collect
+    check("a writer is not held up while the records are read", outcome, [True, False])
+    rooms = conn_text(state.tables)
+    check("and its change is not in this state, but in the next", ("written meanwhile" in rooms, "written meanwhile" in conn_text(build_export.collect_state().tables)),
+          (False, True))
+
+    print("e) The process dies before current.json")
+    write_json = build_export.write_json
+
+    def dies(path, value):
+        if path.name == "current.json":
+            raise KeyboardInterrupt
+        write_json(path, value)
+
+    build_export.write_json = dies
+    try:
+        build_export.write_export()
+    except KeyboardInterrupt:
+        pass
+    build_export.write_json = write_json
+    manifest = build_export.read_current(root)
+    check("the export before stays valid", (manifest["number"], wrong_blobs(export, manifest), "8" in numbers(export)), (7, [], True))
+    put(export, "exports/.8.tmp/manifest.json", "{")
+    put(export, "blobs/.half.tmp", "half")
+    check("the next one gets a new number and sweeps", (build_export.write_export()["number"], numbers(export)), (9, ["6", "7", "9"]))
+    check("no aborted blob is left", [b for b in blobs(export) if b.startswith(".")], [])
+
+    print("f) One writer")
+    busy = []
+
+    def second_writer(source, target):
+        if not busy:
+            try:
+                build_export.write_export()
+                busy.append("written")
+            except build_export.ExportBusy:
+                busy.append("ExportBusy")
+        return copy_file(source, target)
+
+    frame.write_bytes(b"one writer")
+    build_export._copy_file = second_writer
+    check("a second call during an export", (build_export.write_export()["written"], busy), (True, ["ExportBusy"]))
+    build_export._copy_file = copy_file
+    run_id = world_dev_runs.create_run("task", "model", "provider", "u1", 1, 1)
+    try:
+        build_export.write_export()
+        outcome = "written"
+    except build_export.ExportBusy:
+        outcome = "ExportBusy"
+    check("an open World Dev run", outcome, "ExportBusy")
+    world_dev_runs.set_status(run_id, "accepted")
+    check("after it was accepted", build_export.write_export()["written"], False)
+    check("nothing went wrong unseen", [t for t in export_log.texts if "could not" in t], [])
+
+    print("g) The engine stamp and the secret fields")
+    check_engine()
+
+
+def conn_text(tables):
+    return json.dumps(tables, ensure_ascii=False)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

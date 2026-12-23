@@ -60,6 +60,10 @@ UNRESOLVED = {
         "turns a stored storage-relative image path back into a file",
     ("entry", "app/routes/api_images.py", "_resolve_in_storage"):
         "serves an existing file by the storage-relative path of the request",
+    ("kv", "app/core/build_state.py", "_read_settings"):
+        "reads every key and asks side_of_kv about each",
+    ("entry", "app/core/build_export.py", "_store_blobs"):
+        "copies the files of the collected state, which come from the build folders only",
 }
 
 #: Not world.db: this module's tables live in task_queue.db.

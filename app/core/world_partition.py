@@ -166,7 +166,7 @@ STORAGE_ENTRIES: Dict[str, str] = assign({
         "account.json", "events.json", "images", "instagram_feed.json", "items.json", "model_capabilities.json",
         "surface_textures", "world", "world.json",
     ),
-    DERIVED: (".cache", "tmp", "scene_render"),
+    DERIVED: (".cache", "tmp", "scene_render", "build_export"),
 })
 
 
