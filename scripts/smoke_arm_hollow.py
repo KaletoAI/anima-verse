@@ -235,10 +235,11 @@ def keys():
     check("[8] sleeveless_piece", [gt.sleeveless_piece(p) for p in (*bare.values(), *long.values(), corset)],
           [True] * 4 + [False] * 4)
     check("[8] bodice pieces are due", [due(p) for p in (*bare.values(), *long.values())], [True] * 7)
-    others = [{"kind": "skirt", "length_m": 0.5, "fabric": "medium"},
+    # short ones: from ``STRIDE_LENGTH_M`` on the stride shapes move the key (``smoke_garment_template``)
+    others = [{"kind": "skirt", "length_m": 0.3, "fabric": "medium"},
               {"kind": "trousers", "trouser_length": "full", "leg_shape": "straight", "seat": "regular",
                "trouser_waist": "belt", "fly": "zip", "hem": "plain", "rise": "mid", "fit": 0.2, "fabric": "stiff"},
-              {**dress, "shoulders": "strapless"}, corset]
+              {**dress, "length_m": 0.3, "shoulders": "strapless"}, corset]
     check("[8] the others keep their key", [due(p) for p in others], [False] * 4)
 
     def cuts():

@@ -696,7 +696,8 @@ time. A dry run (0 jobs) with `placket` lacing put 22 eyelets down the back cent
   0.000 in "walk" on all four bodies, the mirrored one 0.007 on one of them. They are a pose-shape group of their own
   (`STRIDE_GROUP`, `sigma` 0.33, anchors rest, sit and kneel): a stride lies so close to standing that in the leg group
   (`sigma` 0.5) a standing figure wore 8.5 % of each stride and the idle clip up to 13.5 %; now it is 0.5 % and 2 %, 50 %
-  half way and 99.5 % in the stride. The leg group, and with it sit and kneel, is the one of a short skirt. One dropped (the cloth moves further than `SHAPE_MAX_MOVE_P90_MM`) drops the
+  half way and 99.5 % in the stride. Far from all its samples the group shares itself out evenly: half way into a
+  kneel (knees at 50°) a skirt wears about 16 % of each stride, only while passing through. The leg group, and with it sit and kneel, is the one of a short skirt. One dropped (the cloth moves further than `SHAPE_MAX_MOVE_P90_MM`) drops the
   other, or the piece would limp: so on two of four bodies a maxi skirt stays as it was (0.077 and 0.151). Only the
   drape changes: the cut, its atlas and its image jobs stay. The shapes play in every renderer that reads `extras.garment.pose_shapes`
   (`docs/schnittstellen-3d.md` § A3a; the admin's viewers: `packages/scene-render/src/poseShapes.ts`).
