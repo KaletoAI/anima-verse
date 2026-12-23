@@ -36,6 +36,8 @@ export function SetupTab() {
   const [origDescription, setOrigDescription] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  /** Why the server refused the last save; an edit, a reload or the next save clears it. */
+  const [refusal, setRefusal] = useState('')
   const [dropConfirmation, setDropConfirmation] = useState<{
     paths: string[]
     resolve: (confirmed: boolean) => void
@@ -54,6 +56,7 @@ export function SetupTab() {
       setOrigValues(settings.values)
       setOverrides(settings.overrides)
       setResets([])
+      setRefusal('')
       const text = d.description || ''
       setDescription(text)
       setOrigDescription(text)
@@ -70,6 +73,7 @@ export function SetupTab() {
 
   const save = useCallback(async () => {
     setSaving(true)
+    setRefusal('')
     try {
       if (description !== origDescription) {
         await apiPut('/admin/world-setup', { description })
@@ -109,6 +113,7 @@ export function SetupTab() {
           ? detail.paths.filter((path): path is string => typeof path === 'string') : [])
         return
       }
+      if (e instanceof ApiError && e.status === 400) setRefusal(e.message)
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     } finally {
       setSaving(false)
@@ -118,6 +123,7 @@ export function SetupTab() {
   const revert = useCallback(() => {
     setDescription(origDescription)
     setValues(origValues)
+    setRefusal('')
     setOverrides(ws?.overrides ?? [])
     setResets([])
   }, [origDescription, origValues, ws])
@@ -125,10 +131,12 @@ export function SetupTab() {
   // Segment boundaries prevent foo from overlapping foobar.
   const change = (path: string, next: Json) => {
     setValues(next)
+    setRefusal('')
     setResets(previous => previous.filter(reset => originOf(path, [reset]) === 'default'))
     setOverrides(previous => [...new Set([...previous, path])])
   }
   const reset = (path: string) => {
+    setRefusal('')
     const shipped = getAt(ws!.shipped, path)
     setValues(shipped === undefined ? deleteAt(values, path) : setAt(values, path, shipped))
     setResets(previous => [...new Set([...previous, path])])
@@ -214,7 +222,7 @@ export function SetupTab() {
         values={values} overrides={overrides} onChange={change} onReset={reset} />
         : ws && selected === 'extension_motion' ? <ExtensionMotion values={values} onChange={change} />
         : ws && selected === 'packages' ? <PackagesSetup values={values} onChange={change} />
-        : ws && selected === 'atmosphere' ? <AtmosphereSetup values={values} onChange={change} />
+        : ws && selected === 'atmosphere' ? <AtmosphereSetup values={values} refusal={refusal} onChange={change} onReset={reset} />
         : ws && group ? <WorldSettingsGroup group={group} schema={ws.schema} values={values}
           shipped={ws.shipped} overrides={overrides} onChange={change} onReset={reset} /> : null}
       </fieldset>

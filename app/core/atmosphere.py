@@ -72,7 +72,7 @@ ZONE_COORD_M = (-MAX_COORD, MAX_COORD)
 ZONE_BLEND_M = (0.0, 300.0)
 ZONE_BLEND_DEFAULT = 80.0
 ZONE_PRIORITY = (-100, 100)
-_ZONE_LABEL_LEN = 80
+ZONE_LABEL_LEN = 80
 _ZONE_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 #: A zone's own fields; everything else in it is ``preset`` and the GROUPS.
 _ZONE_FRAME = ("id", "label", "polygon", "blend_m", "priority")
@@ -425,8 +425,8 @@ def _check_frame(zone: Dict[str, Any]) -> None:
     if not isinstance(zone_id, str) or not _ZONE_ID.fullmatch(zone_id):
         raise ValueError("'id' must be 1…64 characters a-z, 0-9, - and _, "
                          "starting with a letter or a digit")
-    if not isinstance(label, str) or not label.strip() or len(label) > _ZONE_LABEL_LEN:
-        raise ValueError(f"'label' must be a text of 1…{_ZONE_LABEL_LEN} characters")
+    if not isinstance(label, str) or not label.strip() or len(label) > ZONE_LABEL_LEN:
+        raise ValueError(f"'label' must be a text of 1…{ZONE_LABEL_LEN} characters")
     lo, hi = ZONE_POINTS
     if not isinstance(polygon, list) or not lo <= len(polygon) <= hi:
         raise ValueError(f"'polygon' must be a list of {lo}…{hi} points [x, z] in world metres")
@@ -453,7 +453,7 @@ def _zone_name(zone: Any, index: int) -> str:
     for key in ("label", "id"):
         value = zone.get(key) if isinstance(zone, dict) else None
         if isinstance(value, str) and value.strip():
-            return value[:_ZONE_LABEL_LEN]
+            return value[:ZONE_LABEL_LEN]
     return f"#{index + 1}"
 
 
