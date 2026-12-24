@@ -6,7 +6,7 @@
  *
  * Expected, by hand (the worlds are those of smoke_variant_sync.py: the base's newest export brings 7 new and 2 deleted objects, 1 conflict):
  *   ORDINARY WORLD  no tab Variant, #/variant opens Characters, GET /admin/variant is asked once and no other route of it. Setup -> Build
- *      export has the form; a created variant shows 4 commands and 4 notes.
+ *      export has the form; an export of an older format (invented) is a line of the page, no error. A created variant shows 4 commands and 4 notes.
  *   VARIANT  1. The tab is there; Setup -> Build export says one line. The head: export 1 taken over, and the newest one.
  *               Waiting: the ring, for demo-holder (smoke_variant_routes.py). Characters (2): demo-holder can be released, and the one
  *               without an age is of this world.
@@ -42,6 +42,8 @@
  *               nor a release, and excluding again does not say that it leaves. demo-far is deleted here: "Bring back" asks like a release, and it comes. In German the answer
  *               of that sync is German, and English again afterwards.
  *            e. The base has 16 for demo-far, who was here: "Here, but retired: under 18". The base deletes demo-one: Continue as own and Delete here; own, then it belongs to this world. The base deletes demo-late too: no row, for the one here is of this world.
+ *            e2. The base deletes demo-far, whose age it had refused: both reasons are said, and "Continue as own" says that the age goes. Then the base has a demo-far of 45: "in the base again:
+ *               release it again", with Release, which says that it follows the one the base has now.
  *            f. In German and at 900 px nothing is wider than the page.
  *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
  *             14 pages of rules. "rule 77" finds rule 770 to 779 (77 itself is not new). A rule of 5000 characters is cut to 160.
@@ -56,6 +58,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 /** Something happens in the world of the base, in a process of its own; its answer. */
 const inBase = (folder, role, ...args) => inWorld('import smoke_variant_routes as more\nsaid = more.run(Path(sys.argv[1]), *sys.argv[2:])', folder, role, ...args)
 const amongPeople = (folder, role, ...args) => inWorld('import smoke_variant_sync as worlds\nsaid = worlds.run(Path(sys.argv[1]), *sys.argv[2:], script="scripts/smoke_variant_acceptance_characters.py")', folder, role, ...args)
+const joinsBase = (folder, ...args) => inWorld('import smoke_variant_sync as worlds\nsaid = worlds.run(Path(sys.argv[1]), *sys.argv[2:], script="scripts/smoke_variant_release.py")', folder, 'joins', ...args)
 const inWorld = (code, folder, role, ...args) => {
   const done = spawnSync(process.env.PYTHON ?? root + '.venv/bin/python', ['-c', `
 import json, sys
@@ -87,6 +90,16 @@ ready = str(root.parent / "winter")
   assert.deepEqual(asked, ['/admin/variant'])
   step('no tab, one question')
   await openSetup({ 'ga-setup-subtab': 'build_export' })
+  const state = url => url.pathname === '/admin/build-export'
+  await page.route(state, async route => route.fulfill({ json: { ...await (await route.fetch()).json(), number: null, characters: [], enabled: false, older: true } }))
+  await page.reload()
+  await page.getByText('The last build export was written by an older version of the program. Write a new one.').waitFor()
+  assert.equal(await page.getByText('No build export has been written yet.').count(), 0)
+  await shot('base-older')
+  await page.unroute(state)
+  await page.reload()
+  await page.getByText('Last export').waitFor()
+  step('an export of an older format is said')
   await page.getByLabel('Name of the variant').or(page.locator('.ga-field', { hasText: 'Name of the variant' }).locator('input')).first().fill('Winter')
   await page.locator('.ga-field', { hasText: 'Folder on the server' }).locator('input').fill(target)
   await shot('base-form')
@@ -505,8 +518,9 @@ ready = str(main)
   await dialog.getByLabel('Sync right away').uncheck()
   assert.equal(await dialog.getByRole('button', { name: 'Release', exact: true }).count(), 1)
   await dialog.getByLabel('Sync right away').check()
-  await sure('Release and sync', 'Comes, and follows the base', 'Comes once', 'Does not come: chats, memories, relationships, diaries and secrets.', 'The sync takes over everything else')
+  await sure('Release and sync', 'Comes, and follows the base', 'Comes once', 'Of the places here it knows only its home and those of its daily schedule.', 'Does not come: chats, memories, relationships, diaries and secrets.', 'The sync takes over everything else')
   await main.getByText('Characters that have come: demo-one.').waitFor({ timeout: 60_000 })
+  await main.getByText('A player sees them once they are allowed for that player under Users.').waitFor()
   await main.getByText('No home or schedule says where these belong, so they stand nowhere: demo-one.').waitFor()
   await one('demo-one').getByText('Here. It follows the base.').waitFor()
   await sub('Characters (4)').waitFor()          // demo-one is decided, and its other body can be released now
@@ -614,11 +628,30 @@ ready = str(main)
   await one('demo-one').getByText('Belongs to this world now and does not follow the base.').waitFor()
   step('retired by the base, and one goes on as its own')
 
+  const syncAgain = async (words) => { await main.getByText('Sync now', { exact: true }).click(); await one('demo-far').getByText(words).waitFor({ timeout: 60_000 }) }
+  amongPeople(folder, 'leaves', 'demo-far')
+  await syncAgain('Here, but retired: deleted in the base')
+  assert.ok((await one('demo-far').innerText()).includes('The base refused the age: under 18'), await one('demo-far').innerText())
+  await press('demo-far', 'Continue as own')
+  await dialog.waitFor()
+  await shot('characters-own-without-age')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  joinsBase(folder, 'demo-far', 45)
+  await syncAgain('Here, but retired: in the base again: release it again')
+  assert.deepEqual((await one('demo-far').getByRole('button').allInnerTexts()).sort(), ['Exclude', 'Release'])
+  await shot('characters-again')
+  await press('demo-far', 'Release')
+  await dialog.waitFor()
+  await shot('characters-again-asks')
+  assert.ok((await dialog.innerText()).includes('The one here follows that one from now on'), await dialog.innerText())
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  step('deleted in the base, and there again')
+
   await page.setViewportSize({ width: 900, height: 900 })
   await fits('narrow')
   await shot('characters-narrow')
   await page.locator('header select').selectOption('de')
-  await one('demo-far').getByText('Hier, aber stillgelegt: unter 18').waitFor()
+  await one('demo-far').getByText('Hier, aber stillgelegt: wieder in der Basis: bitte neu freigeben').waitFor()
   await fits('German')
   await shot('characters-german-narrow')
   await page.setViewportSize({ width: 1500, height: 950 })
