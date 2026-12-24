@@ -204,13 +204,17 @@ def report_deferred_failure(character: str, tool_name: str, result: Any, *,
 
     The line is written in the avatar's language (``"de"`` when it has none
     set), without an avatar in the character's own. Returns True when the
-    result was a failure and was reported. Never raises.
+    result was a failure and was reported. Never raises. Of a character that
+    was retired in a world variant meanwhile only the log hears.
     """
     if not is_error_result(result):
         return False
     reason = str(result).strip()
     logger.warning("Deferred tool %s of %s failed: %s", tool_name, character,
                    reason[:300])
+    from app.core.variant_gate import inactive_reason
+    if inactive_reason(character):
+        return True
     try:
         from app.core.i18n import t
         from app.core.perception import announce_action

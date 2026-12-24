@@ -11,6 +11,7 @@
  * as the legacy `t()` in static/script.js.
  */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { uiLang } from './uiLang'
 
 type TranslationsMap = Record<string, string>
 
@@ -24,21 +25,8 @@ const I18nContext = createContext<I18nValue | null>(null)
 
 const missingLogged = new Set<string>()
 
-function readInitialLang(): string {
-  // Match the conventions used elsewhere in the app: ?lang= overrides,
-  // otherwise localStorage('uiLang'), otherwise the browser language (like the
-  // legacy main UI: `navigator.language || 'de'`), never hard 'en'.
-  if (typeof window === 'undefined') return 'en'
-  const url = new URL(window.location.href)
-  const fromUrl = url.searchParams.get('lang')
-  if (fromUrl) return fromUrl
-  const fromStorage = window.localStorage.getItem('uiLang')
-  if (fromStorage) return fromStorage
-  return (window.navigator.language || 'de').split('-')[0] || 'de'
-}
-
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<string>(readInitialLang)
+  const [lang, setLangState] = useState<string>(uiLang)
   const [translations, setTranslations] = useState<TranslationsMap>({})
 
   useEffect(() => {

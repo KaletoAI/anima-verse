@@ -1,7 +1,8 @@
 """Secret routes - Geheimnisse pro Character verwalten."""
-from fastapi import APIRouter, Request, HTTPException
+from fastapi import APIRouter, Depends, Request, HTTPException
 from typing import Dict, Any
 from app.core.log import get_logger
+from app.core.variant_gate import active_character
 from app.models.secrets import (
     list_secrets, get_secret, add_secret, update_secret, delete_secret,
     get_known_secrets_about)
@@ -57,7 +58,7 @@ def _create_secret_route_sync(character_name: str,
 
 # IMPORTANT: Static paths must come BEFORE dynamic {secret_id} path
 
-@router.post("/{character_name}/generate")
+@router.post("/{character_name}/generate", dependencies=[Depends(active_character)])
 async def generate_secrets_route(
     character_name: str,
     request: Request) -> Dict[str, Any]:

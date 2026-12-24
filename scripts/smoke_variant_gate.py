@@ -8,7 +8,7 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md, plan task 8. R
 
 a) Every way to write. Profile route as admin and as player, World Dev create and update, NPC generator, ZIP import: a given refused age is an error (422 on the
    routes), nothing is written; ACCEPTED is written. Create route: no age yet, so the character is there, retired, and not the creator's avatar; age 18 by the
-   profile route restores it. Template switch to a template without an age: 422, the template stays. Import without an age: there, retired. World Dev undo
+   profile route restores it. Both refusals come in the language the page asks for (Accept-Language: de). Template switch to a template without an age: 422, the template stays. Import without an age: there, retired. World Dev undo
    of a delete: a snapshot with age 17 comes back retired; undo of an edit that gave the age: the age stays, the undo says why. Config writers on a row
    that was changed underneath: retired. A pack that says "retired" is imported with 18 as active.
 b) Linked: a body follows its leader. The leader's row changed underneath and settled: leader and body retired; restored: the leader present, the body dormant.
@@ -30,6 +30,11 @@ i) Retired while the model writes. Control first: the same call with nobody reti
 j) Pooling a retired NPC answers False and its 1 summary and 1 message stay; a status that cannot be written answers False. A quest: start, cooldown repeat, quest import and story
    import refuse a retired character for a role; the run that was open stays open after a tick. The transformation row of a retired body is deleted by a reset.
    Who the player controls is asked of the status alone (0 age judgements), takeover judges. A re-init that raises keeps "pooled" as what it returns to.
+   Also: a secret, a diary page, any call of a model (LLMQueue.submit: not made; running, its answer is dropped; llm_call reserves none). A deferred tool that
+   fails tells nobody of a retired one. The follow-up asks for the speaker too. A whole Instagram post: its task ends as failed, its picture is not left behind.
+l) Every route of a character (path parameter character_name, character or post_id, and speak, story, scheduler; all but DELETE), with a body that has something
+   for each, the hand-off to language models, media and task queue recorded. Control, an active one: more than ten hand something over, all in STARTS.
+   A retired one: none does, every one in STARTS says 409, none ends with 500.
 k) A real server (uvicorn in its own process, an instance without providers) on a world with one character of 17 and one of 30, both stored as active: afterwards
    the statuses are "retired" and "", the roster has the second only, the admin list both.
 f) An ordinary world, compared with the code of e17974b47 (git archive): statuses, answers, roster rows, NPC prompt and NPC gaps are equal for all ages.
@@ -240,6 +245,12 @@ def ways(root):
         check(f"a) profile route, {label}: accepted", [post(who, "/characters/Demo Own/profile", {"fields": {"age": a}}).status_code for a in ACCEPTED], [200] * 2)
     answer = post(admin, "/characters/Demo Own/profile", {"fields": {"age": "16-17"}}).json()
     check("a) the reason is named", "age is not a plain number" in str(answer.get("detail")))
+
+    def german(path, body):
+        said = admin.post(path, json=body, headers={"Accept-Language": "de"})
+        return said.status_code, said.json().get("detail")
+    check("a) in the language of the page", german("/characters/Demo Own/profile", {"fields": {"age": "16-17"}}),
+          (422, "Demo Own braucht in dieser Welt ein eindeutiges Alter von mindestens 18 (Alter ist keine reine Zahl)."))
     check("a) nothing was written", (json.loads(row("Demo Own")[1])["age"], status("Demo Own")), ("42", ""))
     profile = character.get_character_profile("Demo Own")
     profile.pop("age")
@@ -251,6 +262,7 @@ def ways(root):
     made = post(admin, "/characters/create", {"character_name": "Demo New", "template": "human-roleplay"})
     check("a) create route: there, retired, nobody's avatar", (made.status_code, status("Demo New"), users.get_user_by_id(admin_id)["settings"].get("active_character", "")),
           (200, "retired", before))
+    check("a) and that it is retired, too", german("/characters/Demo New/act", {"text": "waves"}), (409, "Demo New ist in dieser Welt stillgelegt: kein Alter."))
     check("a) an edit of something else is stored", (post(admin, "/characters/Demo New/profile", {"fields": {"height": 170}}).status_code, status("Demo New")), (200, "retired"))
     check("a) a refused age is not", (post(admin, "/characters/Demo New/profile", {"fields": {"age": 17}}).status_code, status("Demo New")), (422, "retired"))
     check("a) 18 restores it", (post(admin, "/characters/Demo New/profile", {"fields": {"age": 18}}).status_code, status("Demo New")), (200, ""))
@@ -543,6 +555,8 @@ def during(root):
         def register_chat_done(self, _):
             pass
     chosen = Some(model="demo", provider_name="demo", create_llm=lambda **_: object())
+    from app.core import provider_queue
+    real_queue = llm_queue.LLMQueue
     llm_queue.get_llm_queue = Queue
     chat_engine.get_llm_queue = Queue
 
@@ -654,6 +668,88 @@ def during(root):
     check("i) (a post)", isinstance(refused(lambda: instagram.create_post("Gone", "a.png", "hi")), dict))
     retire()
     check("i) a post", (refused(lambda: instagram.create_post("Gone", "a.png", "hi")), len(instagram.load_feed())), ("refused", 1))
+
+    # the texts an admin asks for
+    from app.core import secret_engine
+    from app.models import account, notifications, secrets
+    from app.routes import diary
+
+    def written(call, table, meanwhile):
+        back()
+
+        def write(*_, **__):
+            meanwhile()
+            return Some(content='[{"content": "a quiet secret"}]', usage=None)
+        before = count(table)
+        with patch.object(llm_router, "llm_call", write):
+            refused(call)
+        return count(table) - before
+    for label, table, call in (("a secret", "secrets", lambda: secret_engine.generate_secrets("Gone", 1)),
+                               ("a diary page", "diary_entries", lambda: diary._generate_summary_sync("Gone", "Y0001-D001", "a walk"))):
+        check(f"i) {label}: control, retired", (written(call, table, nothing), written(call, table, retire)), (1, 0))
+
+    # whoever calls a model: the queue itself, and the call in front of it
+    handed = []
+
+    def ask(meanwhile, start=back):
+        start()
+        handed.clear()
+
+        def answer(*_, **__):
+            handed.append(1)
+            meanwhile()
+            return Some(content="x")
+        with patch.object(real_queue, "_submit_once", answer), provider_queue.caller_handles_failure():
+            return refused(lambda: object.__new__(real_queue).submit("demo", 1, None, "x", agent_name="Gone").content), len(handed)
+    check("i) a model call: control, retired meanwhile, retired", (ask(nothing), ask(retire), ask(nothing, retire)), (("x", 1), ("refused", 1), ("refused", 0)))
+    with patch.object(llm_router, "resolve_llm", lambda *_, **__: handed.append("reserved")):
+        check("i) no model is reserved for it", (refused(lambda: llm_router.llm_call("consolidation", "s", "u", agent_name="Gone")), handed), ("refused", []))
+
+    # what failed after the answer
+    told = []
+
+    def failed():
+        told.clear()
+        with patch.object(account, "is_player_controlled", lambda _: True), patch.object(notifications, "create_notification", lambda *a, **k: told.append("notice")), \
+                patch("app.core.perception.announce_action", lambda *a, **k: told.append("line")):
+            return streaming.report_deferred_failure("Gone", "Demo", "Error: demo", speaker="Mate"), list(told)
+    back()
+    check("i) (a deferred tool failed)", failed(), (True, ["line", "notice"]))
+    retire()
+    check("i) of a retired one nobody is told", failed(), (True, []))
+
+    def retire_speaker():
+        underneath("Mate", {"age": 17})
+        variant_gate.settle("Mate")
+    check("i) the speaker retired before the follow-up: no tool", turn(nothing, retire_speaker)[3], 0)
+    underneath("Mate", {"age": 30})
+    variant_gate.settle("Mate")
+
+    # the post, whole
+    from app.core.task_queue import get_task_queue
+    from plugins.instagram.skill_post import InstagramSkill
+
+    def publish(meanwhile):
+        back()
+        user_file("Gone")
+        skill = object.__new__(InstagramSkill)
+        service = Some(generate_from_input=lambda _: "picture", last_enhanced_prompt="", last_image_meta={})
+
+        def analysed(*_):
+            meanwhile()
+            return "a hill"
+        before = len(instagram.load_feed())
+        with patch.object(InstagramSkill, "_parse_input", lambda *_: {"image_prompt": "a hill", "caption": "hi", "agent_name": "Gone", "user_id": ""}), \
+                patch.object(InstagramSkill, "_get_effective_config", lambda *_: {"post_cooldown_hours": 0}), patch.object(InstagramSkill, "_get_image_skill", lambda _: service), \
+                patch.object(InstagramSkill, "_extract_filename", lambda *_: "one.png"), patch.object(InstagramSkill, "_analyze_image", analysed):
+            skill.execute("{}")
+        with get_task_queue()._connect() as conn:
+            state = conn.execute("SELECT status FROM tasks WHERE task_type='instagram_post' ORDER BY rowid DESC").fetchone()[0]
+        file = instagram.get_instagram_dir() / "one.png"
+        there = file.exists()
+        file.unlink(missing_ok=True)
+        return len(instagram.load_feed()) - before, state, there
+    check("i) a whole post: control, retired", (publish(nothing), publish(retire)), ((1, "completed", True), (0, "failed", False)))
 
     # the diary call: the channel gets no name, only generate() knows it
     happens = {"now": nothing}
@@ -791,15 +887,142 @@ def prompt(root):
     return npc_ops.build_npc_schema_text("nowhere")
 
 
-ROLES = {f.__name__: f for f in (ordinary, ways, families, meaning, during, before_boot, after_boot, prompt)}
+#: Routes that start something for the character: the answer to a retired one is 409, before anything of the route runs.
+STARTS = """act generate-profile-image expression-generation expressions/{filename}/regenerate model-refs/generate base-body/images base-body/model base-body/skin-step
+    base-body/run-all base-body/shape/from-picture base-body/mesh-repair base-body/full-body-reference/generate hair hair/describe-from-profile hair/npc-from-picture
+    garments/{item_id}/run garments/{item_id}/mesh/fetch garments/{item_id}/footwear/mesh/fetch model3d/generate model3d/rerig model3d/face-cleanup model3d/face-retexture
+    model3d/fetch-job model3d/extension-rig model3d/extension-rig/batch model3d/build-current outfit-batch/start images/{image_name}/detect-characters images/{image_name}/regenerate
+    images/{image_name}/animate images/{image_name}/suggest-animate-prompt memory/consolidate panels/{package_id}/action figure/build figure/refit figure/shape-view
+    figure/template/{item_id}/suggest figure/template/{item_id}/real-drape figure/template/{item_id}/front/retry figure/template/{item_id}/views/{view}/generate
+    figure/template/{item_id}/cut/generate""".split()
+STARTS = {f"post /characters/{{character_name}}/{one}" for one in STARTS} | {
+    "post /diary/{user_id}/{character_name}/summary", "post /secrets/{character_name}/generate", "post /tts/speak", "post /instagram/post/{post_id}/regenerate",
+    "post /instagram/post/{post_id}/suggest-animate-prompt", "post /instagram/post/{post_id}/animate"}
+#: What empties or changes the character of the sweep comes last.
+LAST = ("/images/{image_filename}", "/switch-template", "/memory/wipe", "/fresh-start", "/link", "/linked")
+
+
+def sweep(root, who="retired"):
+    """Every writing route of a character, with a body that has something for each: which of them hand something to a model."""
+    import base64
+    import time
+    from types import SimpleNamespace as Some
+    from app.core import llm_queue, llm_router, task_queue, variant_gate
+    from app.core.db import transaction
+    from app.imagegen import routing
+    from app.imagegen.service import ImageService
+    from app.models import character, inventory, world
+    admin, _ = client()["admin"]
+    world.upsert_location({"id": "P", "name": "Place", "pos_x": 0.0, "pos_z": 0.0, "rooms": [{"id": "hall", "name": "Hall"}, {"id": world.GROUND_ROOM_ID, "name": ""}]}, sync_world=False)
+    make("Gone", character_personality="calm", outfit_exposed="a coat", hair_appearance="short"), make("Mate")
+    coat = inventory.add_item("Coat", category="outfit_piece", outfit_piece={"slots": ["top"]}, prompt_fragment="a red coat")["id"]
+    inventory.add_to_inventory("Gone", coat)
+    picture = user_file("Gone")
+    picture.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+    for name in ("Gone", "Mate"):
+        character.save_character_current_location(name, "P")
+    from app.models import instagram
+    post = instagram.create_post("Gone", "one.png", "a day out", image_prompt="a hill")
+    (instagram.get_instagram_dir() / "one.png").write_bytes(picture.read_bytes())
+    from app.core.timeutils import game_time
+    from app.models.chat import save_message
+    for speaker, role in (("Mate", "user"), ("Gone", "assistant")):
+        save_message({"role": role, "content": "hello there", "timestamp": "2026-01-01T00:00:00+00:00", "speaker": speaker}, character_name="Gone", partner_name="Mate")
+    from app.models import memory
+    memory.add_memory("Gone", "a walk to the hill", memory_type="episodic")
+    calls = []
+
+    def record(what, answer=None):
+        def handed(*args, **kwargs):
+            if not any('"agent_name": "Mate"' in str(a) for a in args):     # the setup gave Mate an expression picture, which is made whenever
+                calls.append(what)
+            if answer is None:
+                raise RuntimeError("demo")
+            return answer
+        return handed
+    chosen = Some(model="demo", provider_name="demo", pinned=True, create_llm=lambda **_: object())
+    said = Some(content='[{"content": "a secret"}]', usage=None)
+
+    def replace(owner, name, new):
+        """Also where a module holds the function under its own name."""
+        old = getattr(owner, name)
+        setattr(owner, name, new)
+        for module in list(sys.modules.values()):
+            if getattr(module, "__name__", "").startswith(("app.", "plugins.")) and vars(module).get(name) is old:
+                setattr(module, name, new)
+    replace(llm_router, "llm_call", record("llm", said))
+    replace(llm_router, "resolve_llm", lambda *_, **__: chosen)
+    llm_queue.LLMQueue.submit = record("llm", said)
+    llm_queue.LLMQueue.register_chat_active = record("stream")
+    llm_queue.LLMQueue.submit_gpu_task = record("media")
+    replace(routing, "run_routed", record("media"))
+    for name in ("run_on_backend_channel", "generate_from_input", "generate_video", "generate_mesh"):
+        setattr(ImageService, name, staticmethod(record("media")) if name == "run_on_backend_channel" else record("media"))
+    task_queue.TaskQueue.submit = record("task", "t1")
+    if who == "retired":
+        underneath("Gone", {"age": 17})
+        variant_gate.settle("Gone")
+
+    from app.server import app
+    document = app.openapi()
+    given = {"text": "waves", "scope": "here", "message": "hello", "content": "hello", "prompt": "a hill", "date": str(game_time())[:10], "count": 1, "fields": {"height": 171},
+             "view": "front", "views": ["front"], "kind": "body", "location": "P", "location_id": "P", "current_location": "P", "force": True, "to": "Mate", "other": "Mate",
+             "item_id": coat, "slot": "top", "leader": "Mate", "action": {"type": "send_message", "message": "x"}, "character": "Gone", "agent": "Gone", "character_name": "Gone",
+             "expression": "happy", "step": "ghost", "prompt_text": "a hill", "caption": "a day", "new_template": "human-roleplay", "mode": "preview", "user_id": "x"}
+    named = {"character_name": "Gone", "character": "Gone", "user_id": "x", "item_id": coat, "view": "front", "image_filename": "one.png", "image_name": "one.png", "filename": "one.png",
+             "post_id": str(post.get("id", "")), "step": "ghost", "kind": "body", "skill_name": "take_photo", "slot_id": "chest", "section_id": "personality", "other": "Mate"}
+
+    def filled(schema, depth=0):
+        """A value a typed body accepts."""
+        if "$ref" in schema:
+            schema = document["components"]["schemas"][schema["$ref"].rsplit("/", 1)[-1]]
+        if "anyOf" in schema:
+            return filled(schema["anyOf"][0], depth)
+        if "default" in schema and schema["default"] not in (None, "", [], {}):
+            return schema["default"]
+        if schema.get("enum"):
+            return schema["enum"][0]
+        kind = schema.get("type")
+        if kind == "object":
+            return {k: given[k] if k in given and not isinstance(filled(v, depth + 1), (bool, float)) else filled(v, depth + 1) for k, v in schema.get("properties", {}).items()
+                    if depth < 3 and (k in schema.get("required", ()) or k in given)}
+        return {"string": "x", "integer": 1, "number": 1.0, "boolean": True, "array": []}.get(kind, {})
+    out = {}
+    paths = [(m, p) for p, methods in document["paths"].items() for m in methods if m != "delete"
+             and (re.search(r"\{(character_name|character|post_id)\}", p) or p in ("/tts/speak", "/story/play", "/scheduler/jobs"))]
+    if who != "retired":
+        paths = [x for x in paths if x[1] not in ("/characters/{character_name}/link", "/characters/{character_name}/linked")]
+    for method, path in sorted(paths, key=lambda x: x[1].endswith(LAST)):
+        address = re.sub(r"\{(\w+)\}", lambda m: named.get(m[1], "x"), path)
+        content = document["paths"][path][method].get("requestBody", {}).get("content", {})
+        body = {**given, **(filled(content["application/json"]["schema"]) or {})} if "application/json" in content else given
+        if any(c.startswith("multipart") for c in content):
+            asked = {"files": {"file": ("a.png", picture.read_bytes() if picture.exists() else b"x", "image/png")}, "data": {"view": "front", "kind": "body"}}
+        else:
+            asked = {"json": body}
+        calls.clear()
+        before = set(threading.enumerate())
+        code = admin.request(method.upper(), address, **asked).status_code
+        until = time.monotonic() + 5
+        for one in set(threading.enumerate()) - before:
+            if not one.name.startswith(("AnyIO", "asyncio_", "ThreadPool")):
+                one.join(max(0.0, until - time.monotonic()))
+        time.sleep(0.02)
+        out[f"{method} {path}"] = [code, sorted(set(calls))]
+        if who == "retired" and status("Gone") != "retired":
+            raise RuntimeError(f"{path} brought it back")
+    return out
+
+
+ROLES = {f.__name__: f for f in (ordinary, ways, families, meaning, during, sweep, before_boot, after_boot, prompt)}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------
 
-def run(root, role, tree=ROOT):
+def run(root, role, *given, tree=ROOT):
     env = {**os.environ, "PYTHONPATH": str(tree), "GATE_ROOT": str(tree),
            "ANIMATION_CLIPS_DIR": str(root.parent / "clips")}
-    done = subprocess.run([sys.executable, __file__, "--in", str(root), role], cwd=tree, capture_output=True, text=True, timeout=900, env=env)
+    done = subprocess.run([sys.executable, __file__, "--in", str(root), role, *given], cwd=tree, capture_output=True, text=True, timeout=900, env=env)
     lines = [line for line in done.stdout.splitlines() if line.startswith("=> ")]
     print("\n".join(line for line in done.stdout.splitlines() if re.match(r"  (ok  |FAIL| {7})", line)))
     if done.returncode or not lines:
@@ -905,9 +1128,18 @@ def main(only=""):
                                                            "created_at": "2026-01-01T00:00:00+00:00"}))
             return root
         for role in (only and [only] or ("ways", "families", "meaning", "during")):
-            if role != "boot":
+            if role not in ("boot", "sweep"):
                 print(role)
                 FAILURES.extend(run(variant(role), role) or [])
+        if only in ("", "sweep"):
+            print("l) every route of a character")
+            active, retired = run(variant("sweep-active"), "sweep", "active") or {}, run(variant("sweep-retired"), "sweep") or {}
+            hands = {route for route, (_, calls) in active.items() if calls}
+            check("l) (an active one: routes that hand something to a model)", len(hands) >= 12, True)
+            check("l) each of them is a start", sorted(hands - STARTS), [])
+            check("l) a retired one: nothing is handed to a model", {route: calls for route, (_, calls) in retired.items() if calls}, {})
+            check("l) no start begins", {route: retired.get(route, [None])[0] for route in STARTS if retired.get(route, [None])[0] != 409}, {})
+            check("l) and none breaks", {route: code for route, (code, _) in retired.items() if code >= 500}, {})
         if only in ("", "boot"):
             print("k) a real server")
             real = variant("real")
@@ -926,7 +1158,7 @@ def main(only=""):
             if link.is_symlink():
                 link.unlink()
         # The private packages are links out of the tree: the new code gets a copy of the same three folders without them.
-        here, there = run(folder / "ordinary", "ordinary"), run(folder / "pinned", "ordinary", old)
+        here, there = run(folder / "ordinary", "ordinary"), run(folder / "pinned", "ordinary", tree=old)
         check("f) everything as before", here == there and here is not None)
         for a, b in zip(here or [], there or []):
             if a != b:
@@ -943,7 +1175,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--in"]:
         world_root = Path(sys.argv[2])
         open_world(world_root)
-        answer = ROLES[sys.argv[3]](world_root)
+        answer = ROLES[sys.argv[3]](world_root, *sys.argv[4:])
         print("=> " + json.dumps(answer, default=str), flush=True)
         os._exit(0)
     sys.exit(main(*sys.argv[1:2]))

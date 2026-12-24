@@ -25,7 +25,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Set
 
 from app.core import read_scope, variant_age
+from app.core.i18n import t
 from app.core.log import get_logger
+from app.core.paths import StorageNotInitialised
 from app.core.variant import is_variant
 from app.models.character import DORMANT_STATUS, RETIRED_STATUS, _is_real_character
 
@@ -38,12 +40,28 @@ AGE_REFUSED_TEXT = "{name} needs an unambiguous age of 18 or more in this world 
 RETIRED_TEXT = "{name} is retired in this world: {reason}."
 
 
-class AgeRefused(ValueError):
+class _Reasoned(Exception):
+    """An error about one character that a route can say in the reader's language."""
+    template = "{name}: {reason}"
+
+    @classmethod
+    def about(cls, name: str, reason: str) -> "_Reasoned":
+        error = cls(cls.template.format(name=name, reason=reason))
+        error.name, error.reason = name, reason
+        return error
+
+    def said(self, lang: str) -> str:
+        return t(self.template, lang).format(name=self.name, reason=t(self.reason, lang))
+
+
+class AgeRefused(_Reasoned, ValueError):
     """A write that would leave a character without an accepted age (HTTP 422)."""
+    template = AGE_REFUSED_TEXT
 
 
-class CharacterRetired(RuntimeError):
+class CharacterRetired(_Reasoned, RuntimeError):
     """The character is not active in this world (HTTP 409)."""
+    template = RETIRED_TEXT
 
 
 class Change(NamedTuple):
@@ -138,7 +156,7 @@ def check(name: str, profile: Dict[str, Any]) -> None:
     """Raise ``AgeRefused`` when ``profile`` must not be stored."""
     reason = refuses(name, profile)
     if reason:
-        raise AgeRefused(refusal_text(name, reason))
+        raise AgeRefused.about(name, reason)
 
 
 # --- settling -----------------------------------------------------------------------------------------------------------
@@ -407,8 +425,13 @@ def retired() -> List[Dict[str, str]]:
 def inactive_reason(name: str) -> str:
     """Why ``name`` may not act, speak or be shown, "" when it may. The age is judged again: the status alone would trust
     whoever wrote it. A name without a row (an item, the storyteller) is no character."""
-    if not name or not is_variant() or not _is_real_character(name):
+    if not name:
         return ""
+    try:
+        if not is_variant() or not _is_real_character(name):
+            return ""
+    except StorageNotInitialised:
+        return ""           # a tool without any world: no characters
     from app.core.db import get_connection
     row = get_connection().execute("SELECT status FROM characters WHERE name=?", (name,)).fetchone()
     if row is None:
@@ -420,7 +443,13 @@ def require_active(name: str, error: type = CharacterRetired) -> None:
     """Raise ``CharacterRetired`` (409) for a character that is not active in this variant."""
     reason = inactive_reason(name)
     if reason:
-        raise error(RETIRED_TEXT.format(name=name, reason=reason))
+        raise error.about(name, reason)
+
+
+def active_character(character_name: str) -> None:
+    """For a route that starts something for the character in its path (``dependencies=[Depends(active_character)]``): 409
+    before anything of the route runs, whatever it does with errors."""
+    require_active(character_name)
 
 
 def characters_in(values: Any) -> Set[str]:

@@ -1415,19 +1415,20 @@ async def media_generation_disabled_handler(_request, exc: MediaGenerationDisabl
                                  "Media generation is disabled for this world"})
 
 
+from app.core.i18n import language_of
 from app.core.variant_gate import AgeRefused, CharacterRetired
 
 
 # The age gate of a world variant: an entry that would let a retired character
 # act, speak or be rendered answers 409, a write it refuses 422.
 @app.exception_handler(CharacterRetired)
-async def character_retired_handler(_request, exc: CharacterRetired):
-    return JSONResponse(status_code=409, content={"detail": str(exc)})
+async def character_retired_handler(request, exc: CharacterRetired):
+    return JSONResponse(status_code=409, content={"detail": exc.said(language_of(request.headers))})
 
 
 @app.exception_handler(AgeRefused)
-async def age_refused_handler(_request, exc: AgeRefused):
-    return JSONResponse(status_code=422, content={"detail": str(exc)})
+async def age_refused_handler(request, exc: AgeRefused):
+    return JSONResponse(status_code=422, content={"detail": exc.said(language_of(request.headers))})
 
 
 # Static files (the legacy vanilla-JS UI in templates/index.html was removed)

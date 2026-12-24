@@ -11,6 +11,8 @@
  *   a useful toast.
  */
 
+import { uiLang } from './uiLang'
+
 export class ApiError extends Error {
   status: number
   detail: unknown
@@ -68,17 +70,20 @@ async function parseJsonOrThrow(res: Response): Promise<unknown> {
   return body
 }
 
-const COMMON: RequestInit = { credentials: 'same-origin' }
+/** What every request has in common. The language is the one of the page, which need not be the browser's: the server writes some refusals in it. */
+function common(json = false): RequestInit {
+  return { credentials: 'same-origin', headers: { 'Accept-Language': uiLang(), ...(json ? { 'Content-Type': 'application/json' } : {}) } }
+}
 
 export async function apiGet<T = unknown>(path: string, opts?: { signal?: AbortSignal }): Promise<T> {
-  const res = await fetch(path, { ...COMMON, method: 'GET', signal: opts?.signal })
+  const res = await fetch(path, { ...common(), method: 'GET', signal: opts?.signal })
   return parseJsonOrThrow(res) as Promise<T>
 }
 
 /** Raw bytes (an `application/octet-stream` answer): a GET, or a POST with a JSON `body`. Errors as everywhere. */
 export async function apiBytes(path: string, body?: unknown, opts?: { signal?: AbortSignal }): Promise<ArrayBuffer> {
-  const res = await fetch(path, body === undefined ? { ...COMMON, method: 'GET', signal: opts?.signal }
-    : { ...COMMON, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  const res = await fetch(path, body === undefined ? { ...common(), method: 'GET', signal: opts?.signal }
+    : { ...common(true), method: 'POST', body: JSON.stringify(body),
         signal: opts?.signal })
   if (!res.ok || !(res.headers.get('content-type') || '').includes('octet-stream')) {
     await parseJsonOrThrow(res)
@@ -89,9 +94,8 @@ export async function apiBytes(path: string, body?: unknown, opts?: { signal?: A
 
 export async function apiPut<T = unknown>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
-    ...COMMON,
+    ...common(true),
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
   return parseJsonOrThrow(res) as Promise<T>
@@ -99,9 +103,8 @@ export async function apiPut<T = unknown>(path: string, body: unknown): Promise<
 
 export async function apiPost<T = unknown>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
-    ...COMMON,
+    ...common(true),
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
   return parseJsonOrThrow(res) as Promise<T>
@@ -113,7 +116,7 @@ export async function apiPostForm<T = unknown>(
   opts?: { signal?: AbortSignal },
 ): Promise<T> {
   const res = await fetch(path, {
-    ...COMMON,
+    ...common(),
     method: 'POST',
     body: formData,
     signal: opts?.signal,
@@ -123,16 +126,15 @@ export async function apiPostForm<T = unknown>(
 
 export async function apiPatch<T = unknown>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
-    ...COMMON,
+    ...common(true),
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
   return parseJsonOrThrow(res) as Promise<T>
 }
 
 export async function apiDelete<T = unknown>(path: string): Promise<T> {
-  const res = await fetch(path, { ...COMMON, method: 'DELETE' })
+  const res = await fetch(path, { ...common(), method: 'DELETE' })
   return parseJsonOrThrow(res) as Promise<T>
 }
 
@@ -161,6 +163,6 @@ export async function apiUpload<T = unknown>(
   const fd = new FormData()
   fd.append(field, file)
   for (const [k, v] of Object.entries(extra || {})) fd.append(k, v)
-  const res = await fetch(path, { ...COMMON, method: 'POST', body: fd })
+  const res = await fetch(path, { ...common(), method: 'POST', body: fd })
   return parseJsonOrThrow(res) as Promise<T>
 }

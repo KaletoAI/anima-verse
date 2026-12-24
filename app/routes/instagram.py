@@ -9,6 +9,7 @@ from app.core import users
 from app.core.auth_dependency import get_current_user
 from app.core.log import get_logger
 from app.core.explicit_backend import require_explicit_backend
+from app.core.variant_gate import require_active
 
 logger = get_logger("instagram")
 
@@ -299,6 +300,7 @@ async def regenerate_post_image(post_id: str, request: Request):
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
     _require_post_owner_or_admin(request, post)
+    require_active(post.get("agent_name", ""))
     data = await request.json()
     return await asyncio.to_thread(_regenerate_post_image_sync, post_id, data)
 
@@ -456,6 +458,7 @@ async def suggest_instagram_animate_prompt(post_id: str, request: Request) -> Di
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
     _require_post_owner_or_admin(request, post)
+    require_active(post.get("agent_name", ""))
 
     character_name = post.get("agent_name", "")
     image_filename = post.get("image_filename", "")
@@ -518,6 +521,7 @@ async def animate_instagram_post(post_id: str, request: Request) -> Dict[str, An
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
     _require_post_owner_or_admin(request, post)
+    require_active(post.get("agent_name", ""))
     data = await request.json()
     return await asyncio.to_thread(_animate_instagram_post_sync, post_id, data)
 

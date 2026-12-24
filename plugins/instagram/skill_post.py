@@ -607,13 +607,20 @@ class InstagramSkill(PluginSkill):
             _v = gen_meta.get(_k)
             if _v not in (None, "", [], {}):
                 image_meta[_k] = _v
-        post = create_post(
-            character_name=character_name,
-            image_filename=image_filename,
-            caption=caption,
-            hashtags=hashtags,
-            image_prompt=final_image_prompt,
-            image_meta=image_meta)
+        try:
+            post = create_post(
+                character_name=character_name,
+                image_filename=image_filename,
+                caption=caption,
+                hashtags=hashtags,
+                image_prompt=final_image_prompt,
+                image_meta=image_meta)
+        except Exception as e:  # noqa: BLE001 — e.g. the character was retired in a world variant meanwhile
+            logger.warning("Instagram post of %s was refused: %s", character_name, e)
+            if dst_path.parent == instagram_dir:
+                dst_path.unlink(missing_ok=True)
+            _tq.track_finish(_track_id, error=str(e))
+            return f"Error: the post could not be created: {e}"
 
         logger.info(f"Post erstellt: {post['id']}")
         logger.info(f"Caption: {caption}")

@@ -50,6 +50,12 @@ def _load_translations(lang: str) -> Dict[str, str]:
     return data
 
 
+def language_of(headers: Any) -> str:
+    """The language a request asks for (its ``Accept-Language``; the React clients put the language they show there)."""
+    first = str(headers.get("accept-language") or "").split(",")[0].split(";")[0].strip()
+    return first.split("-")[0].lower() or "en"
+
+
 def reload_translations(lang: Optional[str] = None) -> None:
     """Drop the in-process cache so the next ``t(...)`` call re-reads disk."""
     if lang is None:

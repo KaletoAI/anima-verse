@@ -20,6 +20,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core import upload_limits, write_gate
+from app.core.i18n import language_of, t
 
 WAIT_S = 15.0
 
@@ -173,7 +174,8 @@ class WriteGateMiddleware:
         try:
             lease = await write_gate.enter(WAIT_S)
         except write_gate.GateBusy:
-            answer = JSONResponse({"detail": "The world is being synchronised. Try again."}, status_code=409)
+            said = t("The world is being synchronised. Try again.", language_of(Request(scope).headers))
+            answer = JSONResponse({"detail": said}, status_code=409)
             await answer(scope, receive, send)
             return
         if slow:

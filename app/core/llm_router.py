@@ -1168,6 +1168,8 @@ def llm_call(
         RuntimeError: when no LLM is available for the task, or every
         fallback provider failed.
     """
+    from app.core.variant_gate import require_active
+    require_active(agent_name)      # before a model is reserved; LLMQueue.submit asks again
     if priority is None:
         from app.core.llm_tasks import get_default_priority
         priority = get_default_priority(task)

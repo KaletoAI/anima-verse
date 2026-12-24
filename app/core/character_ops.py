@@ -1458,11 +1458,11 @@ def build_active_conditions(character_name: str) -> Dict[str, Any]:
 
 
 def _require_accepted_age(character_name: str, profile: Dict[str, Any]) -> None:
-    """422 with the reason when the age gate of a world variant refuses ``profile``."""
+    """AgeRefused (422 with the reason) when the age gate of a world variant refuses ``profile``."""
     from app.core import variant_gate
     refused = variant_gate.refuses(character_name, profile)
     if refused:
-        raise HTTPException(status_code=422, detail=variant_gate.refusal_text(character_name, refused))
+        raise variant_gate.AgeRefused.about(character_name, refused)
 
 
 def apply_profile_update(character_name: str, data: Dict[str, Any]) -> Dict[str, Any]:

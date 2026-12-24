@@ -409,7 +409,7 @@ def apply_npc(data: Dict[str, Any], location_id: str, room_id: str = "",
     from app.core import variant_gate
     refused = variant_gate.age_gap(payload)
     if refused:
-        raise variant_gate.AgeRefused(variant_gate.refusal_text(name, refused))
+        raise variant_gate.AgeRefused.about(name, refused)
 
     result = apply_character(payload, selected_template=tmpl_name,
                              created_by=created_by or "npc_generator")

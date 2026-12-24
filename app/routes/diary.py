@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from app.core.auth_dependency import require_admin
 from app.core.log import get_logger
+from app.core.variant_gate import active_character, inactive_reason
 from app.models.diary import (
     day_label,
     generate_for_day,
@@ -81,7 +82,7 @@ def get_diary_dates(character_name: str, lang: str = "en") -> List[Dict[str, str
             for key in get_available_dates_fast(character_name)]
 
 
-@router.post("/{user_id}/{character_name}/summary")
+@router.post("/{user_id}/{character_name}/summary", dependencies=[Depends(active_character)])
 async def generate_daily_summary(character_name: str, request: Request
 ) -> Dict[str, Any]:
     """Generate a daily summary (LLM diary entry) in the background.
@@ -153,7 +154,7 @@ def _generate_summary_sync(character_name: str, day_key: str, day_text: str):
             user_prompt=user_prompt,
             agent_name=character_name)
         summary = (response.content or "").strip() if response else ""
-        if summary:
+        if summary and not inactive_reason(character_name):     # retired in a world variant while the model wrote
             add_summary(character_name, summary, day_key)
             logger.info("Diary summary generated: %s/%s", character_name, day_key)
     except Exception as e:

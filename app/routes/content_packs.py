@@ -627,8 +627,8 @@ async def install_pack(request: Request) -> Dict[str, Any]:
                                          mode=mode, intro=intro)
     except FileExistsError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    except AgeRefused as e:
-        raise HTTPException(status_code=422, detail=str(e))
+    except AgeRefused:
+        raise       # 422 in the reader's language, app/server.py
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except httpx.HTTPError as e:
@@ -692,8 +692,8 @@ async def install_pack_url(request: Request) -> Dict[str, Any]:
                                          mode=mode, intro=intro)
     except FileExistsError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    except AgeRefused as e:
-        raise HTTPException(status_code=422, detail=str(e))
+    except AgeRefused:
+        raise       # 422 in the reader's language, app/server.py
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except httpx.HTTPError as e:
@@ -784,8 +784,8 @@ async def install_pack_upload(
                                    mode=mode, intro=intro)
     except FileExistsError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    except AgeRefused as e:
-        raise HTTPException(status_code=422, detail=str(e))
+    except AgeRefused:
+        raise       # 422 in the reader's language, app/server.py
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"status": "success", "pack_type": pack_type, "result": result}
@@ -1025,8 +1025,8 @@ async def import_selected(
                                             mode=mode, intro=intro)
     except FileExistsError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    except AgeRefused as e:
-        raise HTTPException(status_code=422, detail=str(e))
+    except AgeRefused:
+        raise       # 422 in the reader's language, app/server.py
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"status": "success", "result": result}

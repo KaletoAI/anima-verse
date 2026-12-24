@@ -172,17 +172,25 @@ class LLMQueue:
 
         Determines the provider from the LLMClient's api_base and delegates
         to the matching ProviderQueue.
+
+        The gate of a world variant (``variant_gate``): a call for a character that is retired there is
+        not made, and the answer of one that was running when it was retired is dropped (CharacterRetired).
         """
         from .provider_queue import _caller_handles_failure
+        from .variant_gate import require_active
+        require_active(agent_name)
         if not _caller_handles_failure.get():
             from .llm_router import quota_fallback_call
-            return quota_fallback_call(
+            response = quota_fallback_call(
                 routing_task or task_type, llm,
                 lambda client: self._submit_once(task_type, priority, client,
                     messages_or_prompt, agent_name, label, overflow),
                 agent_name=agent_name, task_type=task_type)
-        return self._submit_once(task_type, priority, llm, messages_or_prompt,
-                                 agent_name, label, overflow)
+        else:
+            response = self._submit_once(task_type, priority, llm, messages_or_prompt,
+                                         agent_name, label, overflow)
+        require_active(agent_name)
+        return response
 
     def _submit_once(self, task_type, priority, llm, messages_or_prompt,
                      agent_name, label, overflow):

@@ -210,6 +210,7 @@ from app.core.auth_dependency import require_admin
 from app.core.log import get_logger
 from app.core.route_limits import FIGURE_POLLS, FIGURE_POLLS_LIMIT, limited
 from app.core.single_flight import SerialFlight
+from app.core.variant_gate import active_character
 from app.models.character import get_character_dir
 
 logger = get_logger("figure_routes")
@@ -424,7 +425,7 @@ def base_pose_motion(character_name: str, poses: str = "",
                                                       preview_states=[], preview_poses=picked)}
 
 
-@router.post("/{character_name}/figure/build", status_code=202)
+@router.post("/{character_name}/figure/build", status_code=202, dependencies=[Depends(active_character)])
 def build_figure(character_name: str, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     _require_character(character_name)
     return start_manual_build(character_name)
@@ -682,7 +683,7 @@ def _front_picture(character_name: str, item_id: str, item: Dict[str, Any]) -> D
     return {"source": "", "url": ""}
 
 
-@router.post("/{character_name}/figure/template/{item_id}/suggest")
+@router.post("/{character_name}/figure/template/{item_id}/suggest", dependencies=[Depends(active_character)])
 def suggest_template_params(character_name: str, item_id: str,
                             _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import garment_template as gt
@@ -730,7 +731,7 @@ def _schedule_cut(character_name: str, item_id: str) -> None:
         logger.warning("Cut of %s for %s not scheduled: %s", item_id, character_name, e)
 
 
-@router.post("/{character_name}/figure/template/{item_id}/real-drape")
+@router.post("/{character_name}/figure/template/{item_id}/real-drape", dependencies=[Depends(active_character)])
 def request_real_drape(character_name: str, item_id: str, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import garment_transfer_build
     _template_item(character_name, item_id)
@@ -773,7 +774,7 @@ def template_front_picture(character_name: str, item_id: str, key: str,
     return FileResponse(hit[0], media_type="image/png", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
-@router.post("/{character_name}/figure/template/{item_id}/front/retry")
+@router.post("/{character_name}/figure/template/{item_id}/front/retry", dependencies=[Depends(active_character)])
 def retry_template_front(character_name: str, item_id: str,
                          _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """A195: forget a failed dressed-front render so the next preview starts it again."""
@@ -787,7 +788,7 @@ class RefitRequest(BaseModel):
     item_id: str
 
 
-@router.post("/{character_name}/figure/refit", status_code=202)
+@router.post("/{character_name}/figure/refit", status_code=202, dependencies=[Depends(active_character)])
 def refit_figure_piece(character_name: str, body: RefitRequest,
                        _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import figure_build
@@ -805,7 +806,7 @@ def refit_figure_piece(character_name: str, body: RefitRequest,
     return result
 
 
-@router.post("/{character_name}/base-body/run-all", status_code=202)
+@router.post("/{character_name}/base-body/run-all", status_code=202, dependencies=[Depends(active_character)])
 def run_all_base_body(character_name: str, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import figure_build
     _require_character(character_name)
@@ -902,7 +903,7 @@ def delete_body_preset(character_name: str, preset_id: str,
     return {"own_presets": body_presets.list_presets()}
 
 
-@router.post("/{character_name}/base-body/shape/from-picture", status_code=202)
+@router.post("/{character_name}/base-body/shape/from-picture", status_code=202, dependencies=[Depends(active_character)])
 def start_body_from_picture(character_name: str, body: BodyPartRequest, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import body_from_picture
     _require_character(character_name)
@@ -982,7 +983,7 @@ def body_shape_faces(character_name: str, _: Dict[str, Any] = Depends(require_ad
                     media_type="application/octet-stream", headers={"Cache-Control": "no-cache"})
 
 
-@router.post("/{character_name}/base-body/mesh-repair", status_code=202)
+@router.post("/{character_name}/base-body/mesh-repair", status_code=202, dependencies=[Depends(active_character)])
 def repair_base_mesh(character_name: str, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import base_body, base_mesh_repair, figure_build, model3d
     _require_character(character_name)
@@ -1049,7 +1050,7 @@ class ShapeViewRequest(BaseModel):
     view: str
 
 
-@router.post("/{character_name}/figure/shape-view", status_code=202)
+@router.post("/{character_name}/figure/shape-view", status_code=202, dependencies=[Depends(active_character)])
 def regenerate_shape_view(character_name: str, body: ShapeViewRequest,
                           _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import base_body
@@ -1117,7 +1118,7 @@ def delete_figure_stored(character_name: str, key: str,
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/{character_name}/model3d/build-current")
+@router.post("/{character_name}/model3d/build-current", dependencies=[Depends(active_character)])
 def build_current_outfit_model(character_name: str,
                                _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import model3d_pipeline
@@ -1214,7 +1215,7 @@ async def upload_base_reference(character_name: str, request: Request,
     return await run_in_threadpool(_set_base_reference, character_name, name, full_body_reference.ORIGIN_UPLOAD)
 
 
-@router.post("/{character_name}/base-body/full-body-reference/generate", status_code=202)
+@router.post("/{character_name}/base-body/full-body-reference/generate", status_code=202, dependencies=[Depends(active_character)])
 def generate_base_reference(character_name: str, _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import base_body, full_body_reference
     _require_character(character_name)
@@ -1265,7 +1266,7 @@ def get_template_views(character_name: str, item_id: str,
     return _template_views(character_name, item_id)
 
 
-@router.post("/{character_name}/figure/template/{item_id}/views/{view}/generate")
+@router.post("/{character_name}/figure/template/{item_id}/views/{view}/generate", dependencies=[Depends(active_character)])
 def generate_template_view(character_name: str, item_id: str, view: str,
                            _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """A205, Generate / Regenerate: up to 2 image jobs (occasion ``garment_view``) for ONE view, in the
@@ -1403,7 +1404,7 @@ class TemplateCutRequest(BaseModel):
     only: str = ""
 
 
-@router.post("/{character_name}/figure/template/{item_id}/cut/generate")
+@router.post("/{character_name}/figure/template/{item_id}/cut/generate", dependencies=[Depends(active_character)])
 def generate_template_cut(character_name: str, item_id: str, body: Optional[TemplateCutRequest] = None,
                           _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """"Make texture from cut": the flow in the background (``garment_cut_texture`` module comment: the back view when

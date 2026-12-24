@@ -17,6 +17,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from app.core import character_panels as panels
 from app.core.auth_dependency import require_admin
 from app.core.log import get_logger
+from app.core.variant_gate import active_character
 
 logger = get_logger("character_panels")
 
@@ -79,7 +80,7 @@ def delete_character_panel(character_name: str, package_id: str, body: Any = Bod
                                                  data.get("card_id"), lang))
 
 
-@router.post("/{character_name}/panels/{package_id}/action")
+@router.post("/{character_name}/panels/{package_id}/action", dependencies=[Depends(active_character)])
 def run_character_panel_action(character_name: str, package_id: str, body: Any = Body(...),
                                lang: str = Query("en"),
                                _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:

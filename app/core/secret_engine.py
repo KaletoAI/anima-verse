@@ -28,8 +28,10 @@ def generate_secrets(character_name: str,
         List of the newly created secrets (already stored)
     """
     from app.core.llm_router import llm_call
+    from app.core.variant_gate import inactive_reason, require_active
     from app.models.character import get_character_profile
 
+    require_active(character_name)
     count = max(1, min(3, count))
 
     # Kontext sammeln
@@ -60,6 +62,8 @@ def generate_secrets(character_name: str,
         if not secrets_data:
             logger.warning("LLM returned no valid answer for %s", character_name)
             return []
+        if inactive_reason(character_name):
+            return []       # retired in a world variant while the model wrote
 
         # Geheimnisse speichern
         from app.models.secrets import add_secret

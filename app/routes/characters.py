@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import Dict, Any, List, Literal, Optional
 from app.core.auth_dependency import get_current_user_from_ctx, require_admin
+from app.core.variant_gate import AgeRefused, active_character
 from app.core.explicit_backend import require_explicit_backend
 from app.core.http_files import etag_file_response, etag_matches
 from app.core.portrait_images import (
@@ -321,7 +322,7 @@ def list_actions_route(character_name: str, limit: int = 30) -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/{character_name}/act")
+@router.post("/{character_name}/act", dependencies=[Depends(active_character)])
 async def act_route(character_name: str, request: Request) -> Dict[str, Any]:
     """Avatar (or any character) performs a concrete action visible to
     everyone in the chosen scope. Goes through the Storyteller-LLM and may
@@ -432,7 +433,7 @@ def _switch_template_route_sync(character_name: str,
     threadpool."""
     try:
         return character_ops.apply_template_switch(character_name, data)
-    except HTTPException:
+    except (HTTPException, AgeRefused):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -659,7 +660,7 @@ def get_character_link(character_name: str,
     return describe(character_name)
 
 
-@router.put("/{character_name}/link")
+@router.put("/{character_name}/link", dependencies=[Depends(active_character)])
 async def put_character_link(character_name: str, request: Request,
                              _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Link to a leader / change the shared soul sections:
@@ -680,7 +681,7 @@ def delete_character_link(character_name: str,
     return _link_result(unlink(character_name), character_name)
 
 
-@router.post("/{character_name}/linked")
+@router.post("/{character_name}/linked", dependencies=[Depends(active_character)])
 async def create_linked_character(character_name: str, request: Request,
                                   _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Create a new linked character ``{name}`` for this leader (dormant)."""
@@ -692,7 +693,7 @@ async def create_linked_character(character_name: str, request: Request,
     return {"status": "success", "character": result["name"]}
 
 
-@router.post("/{character_name}/generate-profile-image")
+@router.post("/{character_name}/generate-profile-image", dependencies=[Depends(active_character)])
 async def generate_profile_image_route(character_name: str, request: Request) -> Dict[str, Any]:
     """Generates a new profile image via the core image service."""
     return await character_ops.generate_profile_image_core(character_name, request)
@@ -968,7 +969,7 @@ def serve_expression_route(character_name: str, filename: str, _: Dict[str, Any]
                         headers={"Cache-Control": "no-cache"})
 
 
-@router.post("/{character_name}/expressions/{filename}/regenerate", status_code=202)
+@router.post("/{character_name}/expressions/{filename}/regenerate", status_code=202, dependencies=[Depends(active_character)])
 def regenerate_expression_route(character_name: str, filename: str,
                                 _: Dict[str, Any] = Depends(require_admin)):
     """Re-render exactly this stored expression image from the inputs its sidecar stored — set, member, worn
@@ -1167,7 +1168,7 @@ def _update_profile_route_sync(character_name: str,
     threadpool."""
     try:
         return character_ops.apply_profile_update(character_name, data)
-    except HTTPException:
+    except (HTTPException, AgeRefused):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -1593,7 +1594,7 @@ def get_character_model_refs(character_name: str) -> Dict[str, Any]:
     return annotate_model_refs_info(character_name, get_model_refs_info(character_name))
 
 
-@router.post("/{character_name}/model-refs/generate")
+@router.post("/{character_name}/model-refs/generate", dependencies=[Depends(active_character)])
 async def generate_character_model_refs(character_name: str,
                                         request: Request) -> Dict[str, Any]:
     """Manually fires the reference render (debounce skipped). Body
@@ -1897,7 +1898,7 @@ def _refuse_during_build(character_name: str) -> None:
         raise HTTPException(status_code=409, detail=figure_build.BASE_BUILD_RUNNING)
 
 
-@router.post("/{character_name}/base-body/images", status_code=202)
+@router.post("/{character_name}/base-body/images", status_code=202, dependencies=[Depends(active_character)])
 def generate_character_base_body_images(character_name: str, body: BaseBodyImagesRequest,
                                         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Render the base-body views in a worker thread: all four (cached ones
@@ -1921,7 +1922,7 @@ class BaseBodyModelRequest(BaseModel):
     force: bool = False
 
 
-@router.post("/{character_name}/base-body/model", status_code=202)
+@router.post("/{character_name}/base-body/model", status_code=202, dependencies=[Depends(active_character)])
 def generate_character_base_body_model(character_name: str, body: BaseBodyModelRequest,
                                        _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Build the rigged base model from the base images in a worker thread
@@ -2028,7 +2029,7 @@ def preview_character_base_body_postprocess(character_name: str, op_id: str,
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/{character_name}/base-body/skin-step", status_code=202)
+@router.post("/{character_name}/base-body/skin-step", status_code=202, dependencies=[Depends(active_character)])
 def rerun_character_base_body_skin_step(character_name: str,
                                         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Re-run the skin detail step of the base front from its stored neutral
@@ -2779,7 +2780,7 @@ def set_character_hairstyle_text(character_name: str, body: HairstyleTextRequest
     return {"item_id": item_id, "description": garment_hair.hairstyle_description(get_item(item_id)), "run": run}
 
 
-@router.post("/{character_name}/hair/describe-from-profile")
+@router.post("/{character_name}/hair/describe-from-profile", dependencies=[Depends(active_character)])
 def suggest_character_hairstyle_text(character_name: str, body: HairstyleItemRequest,
                                      _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """The Hairstyles tab's "Describe from profile picture" (Ruling A105): ONE queued vision LLM call
@@ -2800,7 +2801,7 @@ def suggest_character_hairstyle_text(character_name: str, body: HairstyleItemReq
     return {"item_id": item_id, "text": text}
 
 
-@router.post("/{character_name}/hair/npc-from-picture")
+@router.post("/{character_name}/hair/npc-from-picture", dependencies=[Depends(active_character)])
 def fill_npc_hair_from_picture(character_name: str,
                                _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """The Base body tab's Hair sub-tab for a temporary NPC: its Hair field (``hair_appearance``) read off the
@@ -2918,7 +2919,7 @@ def set_character_hair_motion(character_name: str, body: HairMotionRequest,
     return hair_motion.settings(garment_hair.hairstyle_settings(get_item(item_id)))
 
 
-@router.post("/{character_name}/hair", status_code=202)
+@router.post("/{character_name}/hair", status_code=202, dependencies=[Depends(active_character)])
 def create_character_hair(character_name: str,
                           _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Make sure the character wears a hairstyle (its first one is made from
@@ -3065,7 +3066,7 @@ def character_garment_mesh_backends(character_name: str, item_id: str,
                          for b in listed.get("backends") or []]}
 
 
-@router.post("/{character_name}/garments/{item_id}/run", status_code=202)
+@router.post("/{character_name}/garments/{item_id}/run", status_code=202, dependencies=[Depends(active_character)])
 def run_character_garment(character_name: str, item_id: str, body: GarmentRunRequest,
                           _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """(Re-)run a garment's chain in a worker thread: from the first missing
@@ -3255,7 +3256,7 @@ def _fetch_garment_mesh_job(character_name: str, item_id: str, raw_job: str, *, 
     raise HTTPException(status_code=code, detail=res.get("error") or f"job {job_id}: {status}")
 
 
-@router.post("/{character_name}/garments/{item_id}/mesh/fetch")
+@router.post("/{character_name}/garments/{item_id}/mesh/fetch", dependencies=[Depends(active_character)])
 def fetch_character_garment_mesh_job(character_name: str, item_id: str, body: GarmentMeshFetchRequest,
                                      _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Collect a FINISHED gateway mesh job by its id as the garment's mesh step (clothing: ``mesh``; hair has
@@ -3681,7 +3682,7 @@ def get_character_footwear_insole(character_name: str, item_id: str, request: Re
     return etag_file_response(path, request, "application/json")
 
 
-@router.post("/{character_name}/garments/{item_id}/footwear/mesh/fetch")
+@router.post("/{character_name}/garments/{item_id}/footwear/mesh/fetch", dependencies=[Depends(active_character)])
 def fetch_character_footwear_mesh_job(character_name: str, item_id: str, body: GarmentMeshFetchRequest,
                                       _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Collect a FINISHED gateway ``mesh_footwear`` job by its id as the ``mesh`` step of the footwear piece's
@@ -4267,7 +4268,7 @@ def retexture_character_model3d(character_name: str) -> Dict[str, Any]:
     return res
 
 
-@router.post("/{character_name}/model3d/generate")
+@router.post("/{character_name}/model3d/generate", dependencies=[Depends(active_character)])
 def generate_character_model3d(character_name: str, request: Request, force: bool = False,
                                backend: str = "", face_num: int = 0,
                                texture_size: int = 0) -> Any:
@@ -4312,7 +4313,7 @@ def generate_character_model3d(character_name: str, request: Request, force: boo
     return {"status": "generating"}
 
 
-@router.post("/{character_name}/model3d/rerig")
+@router.post("/{character_name}/model3d/rerig", dependencies=[Depends(active_character)])
 def rerig_character_model3d(
         character_name: str, signature: str = "", backend: str = "",
         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
@@ -4353,7 +4354,7 @@ def rerig_character_model3d(
     return trigger_rerig(character_name, signature, backend_glob=pick)
 
 
-@router.post("/{character_name}/model3d/face-cleanup")
+@router.post("/{character_name}/model3d/face-cleanup", dependencies=[Depends(active_character)])
 def reapply_character_face_cleanup(
         character_name: str, signature: str = "",
         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
@@ -4501,7 +4502,7 @@ def preview_character_face_photo(character_name: str, signature: str = "",
         return Response(output.getvalue(), media_type='image/png', headers={
             'Cache-Control': 'no-store', **({'X-Face-Photo-Preview': preview_reason} if preview_reason else {})})
 
-@router.post("/{character_name}/model3d/face-retexture")
+@router.post("/{character_name}/model3d/face-retexture", dependencies=[Depends(active_character)])
 def start_character_face_retexture(character_name: str, signature: str = "",
                                    backend: str = "", strength: float = Query(1, ge=0, le=1),
                                    feather: float = Query(0.18, ge=0, le=0.5),
@@ -4595,7 +4596,7 @@ def compare_character_face_retexture(character_name: str, request: Request, sign
     return Response(contents, media_type="image/png", headers=headers)
 
 
-@router.post("/{character_name}/model3d/fetch-job")
+@router.post("/{character_name}/model3d/fetch-job", dependencies=[Depends(active_character)])
 def fetch_character_model3d_job(character_name: str, job: str = "",
                                 force: bool = False,
                                 _: Dict[str, Any] = Depends(require_admin)
@@ -4636,7 +4637,7 @@ def fetch_character_model3d_job(character_name: str, job: str = "",
                         detail=res.get("error") or f"job {job_id}: {status}")
 
 
-@router.post("/{character_name}/model3d/extension-rig")
+@router.post("/{character_name}/model3d/extension-rig", dependencies=[Depends(active_character)])
 def rebuild_character_model3d_extension_rig(
         character_name: str, signature: str = "", tier: str = "full",
         force: bool = False,
@@ -4870,7 +4871,7 @@ def _set_character_collision_scales_sync(character_name: str, body: Any) -> Dict
     return {"options": options, **collision.recompute_character(character_name)}
 
 
-@router.post("/{character_name}/model3d/extension-rig/batch")
+@router.post("/{character_name}/model3d/extension-rig/batch", dependencies=[Depends(active_character)])
 def queue_character_extension_rigs(
         character_name: str,
         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
@@ -5164,7 +5165,7 @@ async def estimate_character_outfit_batch(character_name: str,
     return {k: v for k, v in stats.items() if k != "error"}
 
 
-@router.post("/{character_name}/outfit-batch/start")
+@router.post("/{character_name}/outfit-batch/start", dependencies=[Depends(active_character)])
 async def start_character_outfit_batch(character_name: str,
                                        request: Request) -> Dict[str, Any]:
     """Queues the batch for the filtered combinations at low priority.
@@ -5494,13 +5495,13 @@ def _update_character_skill_config_route_sync(character_name: str,
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/{character_name}/images/{image_name}/detect-characters")
+@router.post("/{character_name}/images/{image_name}/detect-characters", dependencies=[Depends(active_character)])
 async def detect_image_characters(character_name: str, image_name: str, request: Request) -> Dict[str, Any]:
     """Detect depicted characters from reference_images metadata."""
     return await character_ops.detect_characters_core(character_name, image_name, request)
 
 
-@router.post("/{character_name}/images/{image_name}/regenerate")
+@router.post("/{character_name}/images/{image_name}/regenerate", dependencies=[Depends(active_character)])
 async def regenerate_character_image(character_name: str, image_name: str, request: Request) -> Dict[str, Any]:
     """Regenerates an image via the core image-service pipeline.
 
@@ -5585,7 +5586,7 @@ def _regenerate_character_image_sync(character_name: str, image_name: str,
     return {"status": "started", "image": image_name, "track_id": _track_id}
 
 
-@router.post("/{character_name}/images/{image_name}/animate")
+@router.post("/{character_name}/images/{image_name}/animate", dependencies=[Depends(active_character)])
 async def animate_character_image(character_name: str, image_name: str, request: Request,
                                   _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Animates a gallery still into a video (Game-Admin gallery, admin only).
@@ -5599,7 +5600,7 @@ async def animate_character_image(character_name: str, image_name: str, request:
                                    character_name, image_name, data or {})
 
 
-@router.post("/{character_name}/images/{image_name}/suggest-animate-prompt")
+@router.post("/{character_name}/images/{image_name}/suggest-animate-prompt", dependencies=[Depends(active_character)])
 async def suggest_character_animate_prompt(character_name: str, image_name: str,
                                            request: Request,
                                            _: Dict[str, Any] = Depends(require_admin)
@@ -5679,7 +5680,6 @@ async def import_character(
     overwrite=true, existing DB rows and the char dir are wiped first.
     """
     from app.core.character_io import import_character_from_zip
-    from app.core.variant_gate import AgeRefused
 
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only ZIP files are allowed")
@@ -5688,8 +5688,8 @@ async def import_character(
                                        what="Character ZIP")
     try:
         return import_character_from_zip(content, overwrite=overwrite)
-    except AgeRefused as e:
-        raise HTTPException(status_code=422, detail=str(e))
+    except AgeRefused:
+        raise       # 422 in the reader's language, app/server.py
     except FileExistsError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:

@@ -482,6 +482,7 @@ export function questErrorText(err: { code: string; message: string }, t: (s: st
 /** Fixed short English text per issue `code`, translated on display (`issueText`). */
 export const ISSUE_CODE_TEXTS: Record<string, string> = {
   unbound: 'This role is not bound.',
+  character_retired: 'This character is retired in this world.',
   unknown_role: 'No role of that name exists.',
   wrong_kind: 'This role has the wrong kind here.',
   wrong_role_kind: 'This role has the wrong kind here.',

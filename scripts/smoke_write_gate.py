@@ -331,10 +331,11 @@ async def http_waits() -> None:
 
         holder = Holder(16.5)
         start = time.monotonic()
-        answer = await http.post("/world/x")
+        answer, german = await asyncio.gather(http.post("/world/x"), http.post("/world/x", headers={"Accept-Language": "de"}))
         waited = time.monotonic() - start
         check("409 after 15 s", answer.status_code == 409 and 14.9 <= waited <= 16, (answer.status_code, waited))
         check("with the detail", answer.json() == {"detail": "The world is being synchronised. Try again."}, answer.text)
+        check("in the language of the page", german.json() == {"detail": "Die Welt wird gerade abgeglichen. Bitte noch einmal versuchen."}, german.text)
         check("and the CORS header", answer.headers.get("access-control-allow-origin") == "http://client.test", answer.headers)
         await asyncio.to_thread(holder.done)
 

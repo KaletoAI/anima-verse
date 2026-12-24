@@ -1221,7 +1221,7 @@ def run_chat_turn(
 
             _stat_collector = get_stat_source_collector()
             def _bg_after_reply():
-                if inactive_reason(responder):
+                if inactive_reason(responder) or inactive_reason(speaker):
                     return      # retired since the answer: no tools, no post-processing
                 with bind_stat_sources(_stat_collector):
                     _markers = (_caller_ctx.run(_run_tool_phase)
