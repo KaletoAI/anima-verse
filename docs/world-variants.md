@@ -133,7 +133,7 @@ too, with the decisions of the page. If it is refused (an open World Dev run, a 
 | own | was deleted in the base and belongs to this world now |
 
 A release is refused for a character the base does not accept (its age) or does not name, for one that is excluded, when this world has a character of
-its own of that name (neither capital letters nor the way an accent is stored count), and for another body of a character that is not released itself.
+its own of that name (neither capital letters nor the way an accent is stored count), and for another body of a character that is not released itself, or was deleted here: bring that one back first.
 The page then says so. The character of this world with that name is never touched, whatever is decided about the one of the base.
 
 - **What waits with them.** An item waits as long as nobody who has it is released, a rule or quest as long as one of the characters it names is
@@ -147,6 +147,7 @@ The page then says so. The character of this world with that name is never touch
   retired, so nobody meets half of one; a server that stopped in between finishes it at the next start. Then it stands where it belongs: at home, or
   where its schedule says. Of the places here it knows only these: its home and those of its daily schedule. What else it knew in the base does not come; it finds the others in play, or an
   admin adds them. An item, place or room that this world does not have is left out; every sync and the row of the character name it until an admin presses "Seen". No picture, model or fit is made for it.
+  A player sees it only once it is allowed for that player under Users.
 - **Undoing the sync that brought somebody** retires them ("release undone") with everything they have. A new release brings the same character back, with its
   chats. Undoing a later sync takes back what that one changed.
 - **The age is always the base's.** Nobody can change it here, not even to another accepted one. For the same reason an arrived character can be linked here
@@ -155,8 +156,11 @@ The page then says so. The character of this world with that name is never touch
 - **Deleted here.** It stays away, whatever the base changes. "Bring back" releases it anew: the next sync brings it like a new one, with everything that comes
   once. Its chats and what else it had here are gone.
 - **Nobody vouches any more.** When the base refuses or deletes an arrived character, or its release is taken back or it is excluded, it is
-  **retired** with its other bodies, also one you unlinked here, and nothing of it is deleted. It comes back when the base accepts it again, or with a new release.
-- **Continue as own** is for one deleted in the base: it is back at once and follows nobody any more. The age rule holds as ever. **Delete here** removes it for good,
+  **retired** with its other bodies, also one you unlinked here, and nothing of it is deleted. When the base refused its age and accepts it again, it comes back by itself, else with a new release.
+- **A deletion in the base ends the release.** If the base has somebody of that name again later, that may be another person: the character here stays retired ("in the base again: release it again").
+  A new release lets it follow the one the base has now, with its chats; the next sync brings that one's age, looks and texts. Of a released character that had not come yet the release is
+  gone too, and it waits for a decision again.
+- **Continue as own** is for one deleted in the base: it is back at once, where it belongs, and follows nobody any more. The age rule holds as ever. **Delete here** removes it for good,
   with its chats.
 - **A refused age outlives the deletion.** Had the base refused the age before it deleted the character, the row says both. "Continue as own" then removes the age it
   came with, because nobody vouches for that one: the character stays retired until an admin enters an accepted age. The same holds for its other bodies, and for a
@@ -366,8 +370,8 @@ the export is right about it, and fails on a new one.
 
 The last three exports stay, with the blobs they need. A reader calls `build_export.read_current(world_dir)` and finds the
 bytes of a file under its `sha256`. The call returns `None` when the world has no export, and raises `ValueError` for a
-format it does not know, also for an older one: then the world has to write a new export. The automatic does that by
-itself. An export that is interrupted leaves the previous one valid.
+format it does not know, `OlderFormat` for an older one: then the world has to write a new export. The automatic does that by
+itself, and until then the page and the variant say that an older version wrote it. An export that is interrupted leaves the previous one valid.
 
 Keys of `manifest.json`:
 

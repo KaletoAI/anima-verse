@@ -110,12 +110,12 @@ def _still_held(held: Sequence[Mapping[str, Any]], here: AbstractSet[str]) -> Li
 def overview() -> Dict[str, Any]:
     """The head of the page. ``problem`` is the Refusal a sync would end with, or None. Retired characters are in one list: ``blocked`` when they came from the
     base, ``retired`` when they are of this world. ``missing``: see variant_release.missing(), with names. ``to_decide``: how many characters an admin has to
-    look at, each once: who could be released, whom the base deleted, who came without something, who is of this world and has no accepted age."""
+    look at, each once: who could be released, whom the base deleted (and may have again), who came without something, who is of this world and has no accepted age."""
     said, base = variant_sync.status(), _read_base()
     arrived, everybody = set(said["arrived"]), variant_gate.retired()
     blocked, retired = ([one for one in everybody if (one["name"] in arrived) == of_base] for of_base in (True, False))
     missing = {name: named_missing(things) for name, things in variant_release.missing().items()}
-    to_decide = {*variant_release.undecided({"characters": base.characters}), *(one["name"] for one in blocked if one["reason"] == GONE), *missing, *(one["name"] for one in retired)}
+    to_decide = {*variant_release.undecided({"characters": base.characters}), *(one["name"] for one in blocked if one["reason"] in (GONE, variant_release.AGAIN)), *missing, *(one["name"] for one in retired)}
     return {**said, "problem": base.problem, "engine_matches": base.engine_matches, "blocked": blocked, "retired": retired, "missing": missing, "to_decide": len(to_decide),
             "homeless": variant_sync.homeless(), "parked": variant_parked.count()}
 

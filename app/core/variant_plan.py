@@ -71,7 +71,7 @@ _MODEL_SIDECAR = re.compile(r"^(?:props/[^/]+/model[^/]*|locations/[^/]+/model3d
 #: How an object is held back in an export, and its kind.
 _HELD = {"held_items": "item", "held_rules": "rule", "held_quests": "quest"}
 #: Why the base does not vouch for a character, beside the refusals of variant_age.
-GONE, LEADER_WAITS = "deleted in the base", "its leader is not released"
+GONE, LEADER_WAITS, LEADER_DELETED = "deleted in the base", "its leader is not released", "its leader was deleted here"
 #: The groups of a character's files (world_partition.CHARACTER_FILE_GROUPS) that are units, those that are carried, and those that only arrive.
 _LOOK, _CARRIED, _ONCE = "look", ("models", "shown"), "once"
 

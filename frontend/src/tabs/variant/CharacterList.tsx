@@ -9,6 +9,8 @@ type Asked = Exclude<CharacterStep, 'include' | 'seen'>
 
 const TITLES: Record<Asked, string> = { release: 'Release', withdraw: 'Take back', exclude: 'Exclude', own: 'Continue as own', delete: 'Delete here' }
 const NAMESAKE = 'This world has a character of its own with this name.'
+/** Reasons of the server: whose name the base has again after it deleted it, and a body that cannot come without its leader. */
+const AGAIN = 'in the base again: release it again', LEADER_DELETED = 'its leader was deleted here'
 /** It came and was deleted here: a release brings it once more. */
 const back = (one: BaseCharacter) => one.state === 'arrived' && !one.came
 const titleOf = (step: Asked, one: BaseCharacter) => step === 'release' && back(one) ? 'Bring back' : TITLES[step]
@@ -47,9 +49,10 @@ export function CharacterList({ state, given, blocked, onStep }: {
     if (one.state === 'own') return one.blocked ? `${t('Belongs to this world now, and is retired')}: ${reason}` : t('Belongs to this world now and does not follow the base.')
     if (one.state === 'excluded') return one.here && !one.came ? `${t('Excluded.')} ${t(NAMESAKE)}` : t(one.came ? 'Excluded. It is here and retired.' : 'Excluded')
     if (one.state === 'arrived') {
-      if (!one.came) return t(one.in_base ? 'Deleted in this variant. It stays away.' : 'Deleted here and in the base. Its name stays taken until you exclude it.')
+      if (!one.came) return one.in_base ? `${t('Deleted in this variant. It stays away.')}${one.can_release ? '' : ` ${one.why_not}`}` : t('Deleted here and in the base. Its name stays taken until you exclude it.')
       return one.blocked ? `${t('Here, but retired')}: ${reason}` : t('Here. It follows the base.')
     }
+    if (one.state === 'released' && one.blocked === LEADER_DELETED) return one.why_not
     if (one.state === 'released') return one.blocked ? `${t('Released, but cannot come')}: ${reason}` : t('Released. It comes with the next sync.')
     if (one.refusal) return `${t('Cannot be released')}: ${t(one.refusal)}`
     if (one.here && !one.came) return t(NAMESAKE)
@@ -64,6 +67,7 @@ export function CharacterList({ state, given, blocked, onStep }: {
     const chats = t('Its chats, memories and things stay.')
     if (step === 'release') {
       if (one.came) return fill('{name} is here already and takes part again at once, with its chats and everything it has.', one.name)
+        + (one.blocked === AGAIN ? ' ' + t('The base deleted this character and has one of this name again. The one here follows that one from now on: its age, looks and texts come with the next sync, also when it is somebody else.') : '')
       return [
         ...(back(one) ? [fill('{name} was deleted in this variant and comes like a new one. What it had here, its chats among it, does not come back.', one.name)] : []),
         t('Comes, and follows the base from then on: profile, personality, looks, pictures and models.'),

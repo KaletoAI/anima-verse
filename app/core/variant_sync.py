@@ -298,6 +298,8 @@ def read_export(base: Path, base_id: Optional[str] = None, released: Mapping[str
             return Export(int(manifest["number"]), manifest["world_id"], wanted(manifest, blobs, released.keys()), blobs, manifest["markers"], released)
         except FileNotFoundError:
             continue        # swept: there is a newer one
+        except build_export.OlderFormat as e:
+            raise BaseUnreachable(variant_release.OLDER_EXPORT) from e
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:      # anything may stand in a file of another world
             raise BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e)) from e
     raise BaseUnreachable("The build export of the base is not complete.")
@@ -476,7 +478,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
                 own.execute("DELETE FROM variant_syncs WHERE id=? AND was_frozen IS NULL", (sync_id,))
     seconds = round(time.monotonic() - begun, 3)
     logger.info("Variant %s %d (export %d): %s in %.2f s, the database was held for %.3f s", action, sync_id, number, work.counts(), seconds, held)
-    _note_number(number if action != "undo" else 0, released or {})
+    _note_number(number if action != "undo" else 0, released or {}, work.people.ages)
     return {"id": sync_id, "number": number, "written": action != "sync" or not work.only_notes or bool(settled), "counts": work.counts(),
             "seconds": seconds, "transaction_seconds": round(held, 3), **_about(work.people, missing),
             "stale_media": [list(one) for one in work.stale_media], "homeless": homeless() if live else [], **result, **work.answer}
@@ -484,8 +486,9 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
 
 def _about(people: characters.People, missing: Sequence[Mapping[str, str]]) -> Dict[str, Any]:
     """What an answer says about characters. ``missing``: what one brought along names and this world does not have, until an admin has seen it, or ``place`` when nothing says where
-    one of them belongs; {name, what, id}."""
-    return {"arrived": sorted(people.arriving), "blocked": [{"name": name, "reason": reason} for name, reason in people.blocked or ()], "missing": list(missing)}
+    one of them belongs; {name, what, id}. Who was deleted here is not ``blocked``."""
+    away = variant_release.deleted_here()
+    return {"arrived": sorted(people.arriving), "blocked": [{"name": name, "reason": reason} for name, reason in people.blocked or () if name not in away], "missing": list(missing)}
 
 
 class _Nothing(Exception):
@@ -878,7 +881,7 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
             raise BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e)) from e
         if result is None:
             variant_gate.finish(changes)
-            _note_number(export.number, export.released)
+            _note_number(export.number, export.released, export.wanted.ages)
             return {"number": export.number, "written": bool(changes), "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0, "open": left,
                     **_about(characters.People(blocked=blocked), characters.settle_arrivals() if live else [])}
         return result
@@ -901,9 +904,10 @@ def _note_blocks(export: Export, also: Callable[[sqlite3.Connection, Export], No
 _seen: Tuple[Optional[Path], int, Mapping[str, str]] = (None, 0, {})
 
 
-def _note_number(number: int, released: Mapping[str, str]) -> None:
+def _note_number(number: int, released: Mapping[str, str], named: Iterable[str]) -> None:
+    """``named``: whom the export names. The release of everybody else has ended with this comparison (variant_release.note_blocks)."""
     global _seen
-    _seen = (get_storage_dir(), number, released)
+    _seen = (get_storage_dir(), number, {name: decided for name, decided in released.items() if name in named})
 
 
 def _taken(conn: sqlite3.Connection) -> int:

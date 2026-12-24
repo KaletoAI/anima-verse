@@ -30,15 +30,20 @@ from app.core.i18n import t
 from app.core.timeutils import utc_now_iso
 from app.core.variant_apply import OF_A_FIGURE
 from app.core.variant_paths import check_characters
-from app.core.variant_plan import LEADER_WAITS
+from app.core.variant_plan import GONE, LEADER_DELETED, LEADER_WAITS
 
 RELEASED, EXCLUDED, OWN = "released", "excluded", "own"
 #: What an admin decided about one that is here; a sync does not end these. The last one: by undoing the sync that brought it.
 TAKEN_BACK, IS_EXCLUDED, UNDONE = "its release was taken back", "it is excluded", "release undone"
+#: The base deleted it, and has somebody of that name now: this one again or another one, nobody can tell. So that ended the release, like the ones above.
+AGAIN = "in the base again: release it again"
+_ENDED = (TAKEN_BACK, UNDONE, GONE, AGAIN)
 #: It is here, and what it brings along is not (core.variant_characters).
 ARRIVING = "it is still arriving"
 #: Released, and meanwhile somebody here got that name.
 NAME_TAKEN = "this world has a character of that name"
+#: What is said about an export of an older format, here and by a sync.
+OLDER_EXPORT = "The build export of the base was written by an older version of the program. Write a new one there."
 
 
 class NotReleasable(Refusal):
@@ -74,7 +79,7 @@ def _rows() -> Dict[str, Row]:
 
 
 def _is_released(row: Optional[Row]) -> bool:
-    return row is not None and row.state == RELEASED and row.blocked not in (TAKEN_BACK, UNDONE)
+    return row is not None and row.state == RELEASED and row.blocked not in _ENDED
 
 
 def released() -> Set[str]:
@@ -99,9 +104,16 @@ def name_taken() -> List[str]:
     return out
 
 
+def deleted_here() -> Set[str]:
+    """Who came from the base and was deleted in this world."""
+    return {name for name, in get_connection().execute("SELECT v.name FROM variant_characters v LEFT JOIN characters c ON c.name = v.name "
+                                                       "WHERE v.arrived AND v.state<>'own' AND c.name IS NULL").fetchall()}
+
+
 def blocked() -> List[Dict[str, str]]:
     """The characters of the base that are here and retired for another reason than their age, with it."""
-    return [{"name": name, "reason": row.reason} for name, row in _rows().items() if row.arrived and row.state != OWN and row.reason]
+    away = deleted_here()
+    return [{"name": name, "reason": row.reason} for name, row in _rows().items() if row.arrived and row.state != OWN and row.reason and name not in away]
 
 
 def missing() -> Dict[str, List[Dict[str, str]]]:
@@ -213,6 +225,8 @@ def _manifest() -> Dict[str, Any]:
             if not isinstance(manifest.get("characters"), list):
                 raise ValueError("it names no characters")
             check_characters(manifest)
+    except build_export.OlderFormat as e:
+        raise NotReleasable(OLDER_EXPORT) from e
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         raise NotReleasable("The build export of the base cannot be read: {error}", error=str(e)) from e
     if manifest is None:
@@ -243,8 +257,11 @@ def _why_not(name: str, manifest: Mapping[str, Any], rows: Mapping[str, Row], he
     reason = variant_plan.refusals(manifest)[name]
     if reason:
         return NotReleasable("{name} cannot be released: {reason}.", name=name, reason=reason)
-    if entry["linked_to"] and not _is_released(rows.get(entry["linked_to"])):
-        return NotReleasable("{name} is another body of {leader}. Release {leader} first.", name=name, leader=entry["linked_to"])
+    leader = entry["linked_to"]
+    if leader and not _is_released(rows.get(leader)):
+        return NotReleasable("{name} is another body of {leader}. Release {leader} first.", name=name, leader=leader)
+    if leader and rows[leader].arrived and here.get(name_key(leader)) != leader:
+        return NotReleasable("{name} is another body of {leader}, who was deleted here. Bring back {leader} first.", name=name, leader=leader)
     arrived_here = row is not None and row.arrived and here.get(name_key(name)) == name
     others = {**here, **{name_key(other): other for other, one in rows.items() if one.state == RELEASED and other != name}}
     if name_key(name) in others and not arrived_here:
@@ -265,13 +282,19 @@ def listed() -> List[Dict[str, Any]]:
         manifest = _manifest()
     except NotReleasable as e:
         problem = e
-    taken, left = name_taken(), missing()
+    taken, left, away = name_taken(), missing(), deleted_here()
     entries, refusals = _entries(manifest), variant_plan.refusals(manifest)
     blocks = dict(variant_plan.blocks(manifest, {name for name, row in rows.items() if _is_released(row)})) if problem is None else {}
     out = []
     for name in sorted({*entries, *rows}):
         row, entry = rows.get(name), entries.get(name) or {}
         reason = (row.reason if row else "") or (NAME_TAKEN if name in taken else "") or blocks.get(name, "")
+        if reason == GONE and entry:
+            reason = AGAIN
+        if name in away:
+            reason = ""         # nobody is here who could be retired
+        elif not reason and _is_released(row) and entry.get("linked_to") in away:
+            reason = LEADER_DELETED
         state = "waiting" if row is None else "arrived" if row.state == RELEASED and row.arrived else row.state
         why_not = problem or _why_not(name, manifest, rows, here)
         is_here = here.get(name_key(name)) == name
@@ -331,9 +354,14 @@ def release(name: str) -> None:
         raise problem
     _decide(name, RELEASED, anew=deleted)
     if row is not None and row.arrived and not deleted:
-        from app.core.variant_characters import place
-        for one in (name, *bodies_in_base(name)):      # a retired one stands nowhere
-            place(one)
+        _back_in_the_world(name)
+
+
+def _back_in_the_world(name: str) -> None:
+    """A retired one stands nowhere, and nor do its bodies: put who is active now where they belong."""
+    from app.core.variant_characters import place
+    for one in (name, *bodies_in_base(name)):
+        place(one)
 
 
 def withdraw(name: str) -> None:
@@ -363,7 +391,7 @@ def include(name: str) -> None:
 
 
 def continue_as_own(name: str) -> None:
-    """Keep a character the base deleted as one of this world: it follows nobody any more. Its age counts as ever; but one the base refused before leaves
+    """Keep a character the base deleted as one of this world, and put it where it belongs: it follows nobody any more. Its age counts as ever; but one the base refused before leaves
     it without an age, so it stays retired until an admin enters an accepted one."""
     from app.core.keyed_lock import keyed_lock
     row = _rows().get(name)
@@ -377,19 +405,30 @@ def continue_as_own(name: str) -> None:
     if refused:
         from app.core.variant_characters import refresh
         refresh([name], ())
+    _back_in_the_world(name)
 
 
 # --- what a sync finds out ---------------------------------------------------------------------------------------------
 
 def note_blocks(conn: Any, blocked: Iterable[Tuple[str, str]], ages: Mapping[str, str]) -> List[str]:
     """Write down for whom the base does not vouch (variant_plan.Plan.blocked) and end the blocks of all others, except what an admin took back.
-    And whose age it refuses (variant_plan.Wanted.ages), whatever an admin decided; only an export that names and accepts them ends that. Runs in the transaction of a sync. Whose row says something else now is the answer: the caller settles them (variant_gate.settle_on)."""
+    A deletion there ends the release: one that is here stays retired until an admin releases it anew, whoever has its name there later, and one that has not come
+    waits for a decision like everybody else. And whose age it refuses (variant_plan.Wanted.ages), whatever an admin decided; only an export that names and accepts them ends that. Runs in the transaction of a sync. Whose row says something else now is the answer: the caller settles them (variant_gate.settle_on)."""
     said = dict(blocked)
     conn.executemany("UPDATE variant_characters SET age_refused=? WHERE name=?", [
-        (ages[name], name) for name, row in _rows().items() if row.arrived and row.state != OWN and name in ages and row.age_refused != ages[name]])
-    changed = [name for name, row in _rows().items() if _is_released(row) and row.arrived and row.blocked != said.get(name, "")]
-    conn.executemany("UPDATE variant_characters SET blocked=? WHERE name=?", [(said.get(name, ""), name) for name in changed])
-    return changed
+        (ages[name], name) for name, row in _rows().items() if row.arrived and row.state != OWN and name in ages and row.age_refused != ages[name]
+        and (ages[name] or row.blocked not in (GONE, AGAIN))])          # who has the name there now says nothing for the one here
+    conn.executemany("DELETE FROM variant_characters WHERE name=?", [
+        (name,) for name, row in _rows().items() if _is_released(row) and not row.arrived and name not in ages])
+
+    def says(name: str, row: Row) -> str:
+        if row.blocked in (GONE, AGAIN):
+            return AGAIN if name in ages else GONE
+        return said.get(name, "") if _is_released(row) else row.blocked
+
+    changed = {name: now for name, row in _rows().items() if row.state == RELEASED and row.arrived and (now := says(name, row)) != row.blocked}
+    conn.executemany("UPDATE variant_characters SET blocked=? WHERE name=?", [(now, name) for name, now in changed.items()])
+    return list(changed)
 
 
 def undone(conn: Any, names: Iterable[str]) -> List[str]:

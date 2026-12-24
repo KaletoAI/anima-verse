@@ -152,6 +152,7 @@ export function VariantTab() {
         .replace('{deleted}', String(said.counts.deleted)) : t('There was nothing to take over.')
       if (said.written && said.counts.parked) text += ' ' + t('Own objects without a room now: {count}. They wait under “Parked”.').replace('{count}', String(said.counts.parked))
       if (said.arrived?.length) text += ' ' + t('Characters that have come: {names}.').replace('{names}', () => said.arrived!.join(', '))
+        + ' ' + t('A player sees them once they are allowed for that player under Users.')
       if (said.written && said.blocked?.length) text += ' ' + t('Retired here: {names}.').replace('{names}', () => said.blocked!.map((one) => `${one.name} (${t(one.reason)})`).join(', '))
       const lacks = (template: string, nowhere: boolean) => {
         const names = new Set((said.missing ?? []).filter((one) => (one.what === 'place' && !one.id) === nowhere).map((one) => one.name))

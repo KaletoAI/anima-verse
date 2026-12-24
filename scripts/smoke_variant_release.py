@@ -40,6 +40,13 @@ o) demo-far arrived and was deleted here: nobody creates or imports another one 
 p) 20, then 16 in the base, then deleted there: both reasons are said, for the body of it as well. "Continue as own" takes the age of 20 away, which nobody vouches for any
    more: retired ("no age") until an admin enters an accepted one, not 17. A body that goes on alone does not get the age of its leader, neither by a save nor by leaving it. 22 in
    between ends the refusal: active with 22. An excluded one is noted too.
+q) DELETED THERE ENDS A RELEASE. demo-back (20, home R, a chat) comes, is deleted there, and another one of 45 has the name there later: the one here stays retired, "in the base
+   again: release it again", nothing of it is written, it counts as one to decide about and can be released; it cannot go on as one of this world meanwhile. Released, it is active
+   at once, and the next sync makes it 45; the chat is there. Released and never come: once the base deleted it the release is gone, and the one that has the name there later waits. No export is read a second time for that.
+r) CONTINUED, AND PLACED. demo-stay and its body are continued as own: demo-stay stands at R at once, not after a restart.
+s) DELETED HERE. demo-gone, refused at 16, is named by the sync and by blocked(); deleted here it is named by neither.
+t) A LEADER DELETED HERE. demo-top and its body come, and both are deleted here: the body cannot be brought back before its leader. A second body, released before the leader was
+   deleted: does not come, and the answer and the list say "its leader was deleted here", not "profile not readable". Both come once the leader is back.
 """
 import copy
 import hashlib
@@ -301,7 +308,8 @@ def error(action, *args, **kwargs):
 
 
 def world(root, base):
-    from app.core import build_export, variant_gate, variant_release as release, variant_sync, world_dev_tools
+    from app.core import build_export, variant_gate, variant_page, variant_release as release, variant_sync, world_dev_tools
+    from app.core.i18n import t
     from app.core.db import get_connection, transaction
     from app.models import character, inventory
     base, calls, read = Path(base), worlds.no_jobs(), []
@@ -354,7 +362,8 @@ def world(root, base):
     path = max(export.glob("exports/*/manifest.json"))
     text = path.read_text()
     path.write_text(json.dumps({**json.loads(text), "format": 2}))
-    check("j) an export of format 2", refused(release.release, ONE).startswith("The build export of the base cannot be read: "))
+    older = "The build export of the base was written by an older version of the program. Write a new one there."
+    check("j) an export of format 2", (refused(release.release, ONE), error(variant_sync.read_export, base), str(variant_page.overview()["problem"])), (older,) * 3)
     for label, entry in (("no name", {"refusal": ""}), ("no refusal", {"name": "demo-bare"}), ("a name with a slash", {"name": "demo/bare", "refusal": "no age"}),
                          ("no profile", {"name": "demo-bare", "refusal": ""})):
         path.write_text(json.dumps({**json.loads(text), "characters": [*json.loads(text)["characters"], entry]}))
@@ -594,6 +603,66 @@ def world(root, base):
     after("aged", "demo-out", 16), after("leaves", "demo-out")
     release.continue_as_own("demo-out")
     check("p) noted for an excluded one too", (gate.status("demo-out"), stored("demo-out")), ("retired", None))
+
+    print("q) deleted there ends a release")
+    again, back = "in the base again: release it again", "demo-back"
+    comes((back, 20))
+    with transaction() as conn:
+        conn.execute("INSERT INTO chat_messages (character_name, partner, ts, role, content) VALUES (?, 'demo', '2026-01-01T00:00:00+00:00', 'user', 'hello')", (back,))
+
+    def stands(name):
+        return gate.status(name), (get_connection().execute("SELECT current_location FROM character_state WHERE character_name=?", (name,)).fetchone() or ("",))[0] or ""
+
+    def brief(name):
+        one = next((row for row in variant_page.characters() if row["name"] == name), {})
+        return {key: one.get(key) for key in ("state", "blocked", "can_release", "gone", "released")}
+    check("q) here", stands(back), ("", "R"))
+    gone_there = after("leaves", back)["blocked"]
+    check("q) deleted there", (gone_there, brief(back)), ([{"name": back, "reason": "deleted in the base"}], {"state": "arrived", "blocked": "deleted in the base", "can_release": False, "gone": True, "released": False}))
+    to_decide = variant_page.overview()["to_decide"]
+    check("q) another one there: not taken over", (after("joins", back, 45)["arrived"], stands(back), stored(back)), ([], ("retired", ""), 20))
+    check("q) the list offers it", (brief(back), variant_gate.inactive_reason(back)), ({"state": "arrived", "blocked": again, "can_release": True, "gone": False, "released": False}, again))
+    check("q) still one to decide about", variant_page.overview()["to_decide"], to_decide)
+    check("q) in German", t(again, "de"), "wieder in der Basis: bitte neu freigeben")
+    check("q) not as one of this world", refused(release.continue_as_own, back).startswith(f"{back} is still in the base."))
+    after("leaves", back)
+    check("q) deleted there once more", brief(back)["blocked"], "deleted in the base")
+    after("joins", back, 45)
+    release.release(back)
+    check("q) released: active at once", (stands(back), stored(back)), (("", "R"), 20))
+    variant_sync.sync()
+    check("q) and it follows again, with its chat", (stored(back), get_connection().execute("SELECT COUNT(*) FROM chat_messages WHERE character_name=?", (back,)).fetchone()[0]), (45, 1))
+    run(base, "joins", "demo-soon", 20)
+    release.release("demo-soon")
+    said_so = after("leaves", "demo-soon")["blocked"]
+    check("q) never came: the release is gone", (said_so, brief("demo-soon")["state"], tick()), ([{"name": "demo-soon", "reason": "deleted in the base"}], None, ("unchanged", 0)))
+    after("joins", "demo-soon", 45)
+    check("q) ... another one of that name waits", (gate.row("demo-soon"), brief("demo-soon")["state"], brief("demo-soon")["can_release"]), (None, "waiting", True))
+
+    print("r) continued as own, and placed")
+    comes(("demo-stay", 20), ("demo-stay-body", "", "demo-stay"))
+    after("leaves", "demo-stay", "demo-stay-body")
+    release.continue_as_own("demo-stay-body"), release.continue_as_own("demo-stay")
+    check("r) at home, without a restart", (stands("demo-stay"), stands("demo-stay-body")), (("", "R"), ("dormant", "")))
+
+    print("s) deleted here")
+    comes(("demo-gone", 20))
+    refusal = [{"name": "demo-gone", "reason": "under 18"}]
+    check("s) refused there: named", (after("aged", "demo-gone", 16)["blocked"], [b for b in release.blocked() if b["name"] == "demo-gone"]), (refusal, refusal))
+    character.delete_character("demo-gone")
+    check("s) deleted here: not a word", (variant_sync.sync()["blocked"], [b for b in release.blocked() if b["name"] == "demo-gone"], brief("demo-gone")["blocked"]), ([], [], ""))
+
+    print("t) a leader that was deleted here")
+    top, first, second = "demo-top", "demo-top-body", "demo-top-late"
+    comes((top, 20), (first, "", top))
+    run(base, "joins", second, "", top)
+    release.release(second)
+    assert character.delete_character(first) and character.delete_character(top)
+    wanted, reason = f"{first} is another body of {top}, who was deleted here. Bring back {top} first.", "its leader was deleted here"
+    check("t) not before its leader", (refused(release.release, first), brief(first)["can_release"], str(next(r["why_not"] for r in release.listed() if r["name"] == first))), (wanted, False, wanted))
+    check("t) one that was released already", (variant_sync.sync()["blocked"], brief(second)["blocked"], gate.row(second)), ([{"name": second, "reason": reason}], reason, None))
+    release.release(top), release.release(first), variant_sync.sync()
+    check("t) all of them come with the leader", [stands(name) for name in (top, first, second)], [("", "R"), ("dormant", ""), ("dormant", "")])
     check("nothing started a job", calls, [])
     return FAILURES
 

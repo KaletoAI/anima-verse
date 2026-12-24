@@ -109,11 +109,13 @@ def leader_of(units: Units, name: str) -> str:
 
 def _refusal(units: Units, name: str) -> str:
     """Why this character would not be accepted in this state, a body with its leader."""
+    from app.core.variant_plan import LEADER_DELETED
+    from app.core.variant_release import deleted_here
     age, leader = {"age": units.get((KIND, name, "age"))}, leader_of(units, name)
     if not leader:
         return variant_age.refusal(age)
     if (KIND, leader, PRESENT) not in units:        # not one of the base's
-        return variant_age.own_refusal(age) or variant_age.refusal_of(leader)
+        return variant_age.own_refusal(age) or (LEADER_DELETED if leader in deleted_here() else variant_age.refusal_of(leader))
     return variant_age.own_refusal(age) or (variant_age.UNREADABLE if leader_of(units, leader) else _refusal(units, leader))
 
 
