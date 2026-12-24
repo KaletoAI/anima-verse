@@ -13,11 +13,10 @@ step of the old model was given up; the step of a model already worked on is
 not offered again. A key of the older shape without a token still parses
 (``_split``).
 """
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 from app.core.improvements.base import Candidate, ImprovementType, ParamField
 from app.core.improvements.types import subjects
-from app.core.variant_units import object_id
 
 SUBJECTS = [
     {"value": "character", "label": "Character models"},
@@ -54,11 +53,6 @@ class ModelReplace(ImprovementType):
         ParamField("source_backend", "Replace models made by", "mesh_backend"),
         ParamField("target_backend", "Generate with", "mesh_backend"),
     ]
-
-    def build_objects(self, key: str) -> List[Tuple[str, str]]:
-        """A location's key names its building model, not the place itself."""
-        head, ident, *_ = f"{key}:".split(":")
-        return [("place_model", object_id(ident, "building"))] if head == "location" else super().build_objects(key)
 
     def validate(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """The base contract plus the one rule that makes this type mean

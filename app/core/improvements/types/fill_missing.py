@@ -24,7 +24,7 @@ until a scan saw it filled (``fulfilled``):
 
 A key of the older shape without a token still parses (``_ident``).
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from app.core import model3d
 from app.core.improvements.base import (Candidate, CandidateBusy,
@@ -194,6 +194,13 @@ class FillMissing(ImprovementType):
     def find_candidates(self, params: Dict[str, Any]) -> List[Candidate]:
         find, _has, _generate = _HANDLERS[params["subject"]]
         return sorted(find(), key=lambda c: (c.label.lower(), c.key))
+
+    def build_objects(self, key: str, params: Dict[str, Any]) -> List[Tuple[str, str]]:
+        """A product shot is made from the prop's name as well."""
+        objects = super().build_objects(key, params)
+        if params["subject"] == "prop_images":
+            objects.append(("prop", subjects.split_prop_ident(_ident(key))[0]))
+        return objects
 
     def is_done(self, candidate: Candidate, params: Dict[str, Any]) -> bool:
         _find, has, _generate = _HANDLERS[params["subject"]]

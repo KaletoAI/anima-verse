@@ -183,7 +183,6 @@ def read_world(conn: sqlite3.Connection, root: Path) -> World:
 
     built, config, setup, files, rows, kept, in_use = until_stable(attempt)
     if hashes.learned:
-        hashes.path.parent.mkdir(exist_ok=True)
         hashes.save(file.path for file in files)
     documents = {file.path: document for file in files
                  if file.leaves is not None and _is_document(file.path) and (document := _parsed(file.leaves)) is not None}

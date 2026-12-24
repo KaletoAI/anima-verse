@@ -618,7 +618,7 @@ def main():
         manifest.write_bytes(original)
         attempt("another world", "WrongBase", "another world", variant_json={"base_id": "somebody else"})
         attempt("no base", "BaseUnreachable", "no build export", variant_json={"base": str(folder / "nowhere")})
-        attempt("an open run", "SyncBusy", "World Dev", "run")
+        attempt("an open run", "RunOpen", "World Dev", "run")
         attempt("a full disk", "OSError", "No space left", "disk")
         attempt("a full disk at the backup", "OSError", "No space left", "backup")
         blob = base / "build_export/blobs" / value["files"]["props/bench/model.glb"]["sha256"]

@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import AbstractSet, Callable, FrozenSet, NamedTuple, Optional, Tuple
+from typing import AbstractSet, Callable, FrozenSet, Iterable, NamedTuple, Optional, Tuple
 
 from app.core import variant_apply as apply, write_gate
 from app.core.build_state import ExportUnstable
@@ -30,19 +30,26 @@ class Carried(NamedTuple):
     """The answer for a whole scan: ``(kind, object id) in carried_objects()``."""
     known: FrozenSet[Object] = frozenset()
     own: FrozenSet[Object] = frozenset()
+    around: FrozenSet[Object] = frozenset()     # props that only differ in a variant
     shared: Callable[[str], bool] = lambda ident: False
 
-    def __contains__(self, one: object) -> bool:
-        if one in self.own or not isinstance(one, tuple):
-            return False
+    def _of_base(self, one: Tuple[str, str]) -> bool:
         return one in self.known or one[0] == "item" and self.shared(one[1])
+
+    def __contains__(self, one: object) -> bool:
+        return isinstance(one, tuple) and one not in self.own and one not in self.around and self._of_base(one)
+
+    def covers(self, objects: Iterable[Tuple[str, str]]) -> bool:
+        """Whether something made from and for these objects is the base's to make: it has one of them, and none differs here."""
+        objects = list(objects)
+        return not any(one in self.own for one in objects) and any(self._of_base(one) for one in objects)
 
 
 def _carried(base: Units, now: Units, moving: AbstractSet[Object], shared: Callable[[str], bool]) -> Carried:
     """A prop is no more the base's than its variants are. ``moving``: objects whose files are still on their way."""
     own = {unit[:2] for unit in {**base, **now} if unit[:2] not in moving and not same(unit, now.get(unit), base.get(unit))}
-    own |= {above for one in own if one[0] == "prop_variant" and (above := parent_of(*one)) is not None}
-    return Carried(frozenset(unit[:2] for unit in base), frozenset(own), shared)
+    around = {above for one in own if one[0] == "prop_variant" and (above := parent_of(*one)) is not None}
+    return Carried(frozenset(unit[:2] for unit in base), frozenset(own), frozenset(around), shared)
 
 
 def carried_objects() -> Carried:
@@ -77,13 +84,14 @@ class _Kept(NamedTuple):
 
 
 _kept: Optional[_Kept] = None
+_told = ""
 _reading = threading.Lock()
 
 
 def carried(kind: str, object_id: str) -> bool:
     """Whether this one object is as the base built it; up to KEEP_S old, but never from before the last sync. For readers that notice a gap:
-    never waits for a sync. While one is at work, or when the database refuses, the answer is yes, and the next one asks again."""
-    global _kept
+    never waits for a sync. While one is at work, or when the database or a file refuses, the answer is yes, and the next one asks again."""
+    global _kept, _told
     if not write_gate.applies():
         return False
     with _reading:
@@ -94,8 +102,10 @@ def carried(kind: str, object_id: str) -> bool:
                     return True
                 try:
                     _kept = _Kept(root, syncs, time.monotonic() + KEEP_S, _read())
-                except sqlite3.Error as e:
-                    logger.warning("What the base built could not be read: %s", e)
+                except (sqlite3.Error, OSError, ValueError) as e:
+                    if str(e) != _told:
+                        _told = str(e)
+                        logger.warning("What the base built could not be read: %s", e)
                     return True
         return (kind, object_id) in _kept.objects
 

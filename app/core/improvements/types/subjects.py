@@ -370,8 +370,9 @@ def prop_ident(prop_id: str, variant: Optional[int] = None) -> str:
 
 
 def build_objects(key: str) -> List[Tuple[str, str]]:
-    """``ImprovementType.build_objects`` for the keys the types write: ``item:`` / ``footwear:<id>``, ``location:<id>`` (with an image's
-    file name: that image), ``room:<location>/<room>`` and ``prop:<ident>`` / ``prop:<id>/<variant index>``."""
+    """``ImprovementType.build_objects`` for the keys the types write: ``item:`` / ``footwear:<id>``, ``location:<id>:<file>`` (a gallery
+    image), ``location:<id>`` (the building model and the image it is made from), ``room:<location>/<room>`` and ``prop:<ident>`` /
+    ``prop:<id>/<variant index>``."""
     from app.core import props as props_module
     from app.core.variant_units import object_id
     head, _sep, rest = str(key or "").partition(":")
@@ -379,7 +380,10 @@ def build_objects(key: str) -> List[Tuple[str, str]]:
     if head in ("item", "footwear"):
         return [("item", ident)]
     if head == "location":
-        return [("gallery_image", object_id(ident, detail))] if "." in detail else [("place", ident)]
+        if "." in detail:
+            return [("gallery_image", object_id(ident, detail))]
+        source = building_source_image(ident)
+        return [("place_model", object_id(ident, "building")), *([("gallery_image", object_id(ident, source))] if source else [])]
     if head == "room":
         place, _sep, room = ident.partition("/")
         return [("place_model", object_id(place, room))]

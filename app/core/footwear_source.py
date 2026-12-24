@@ -1215,9 +1215,9 @@ def collect(*, dry_run: bool = False) -> Dict[str, Any]:
     character, dormant and pooled ones included) stays too; everything else under the root goes: the ssig folders
     nobody names, the whole folder of an item that no longer exists or is no footwear, and the dot entries of
     aborted writes (``.<name>.tmp``, ``.staging``) older than ``artefact_graph.TEMP_GRACE_S``. An item whose source
-    chain runs (its ``footwear_source`` lock held) is left for the next sweep, and one a variant carries unchanged is its base's. ``{dry_run, roots, removed: [paths],
-    deleted_files, freed_bytes, skipped: [item ids]}``; with ``dry_run`` nothing is deleted. Never raises on a
-    single entry."""
+    chain runs (its ``footwear_source`` lock held) is left for the next sweep, and one a variant carries unchanged
+    is its base's. ``{dry_run, roots, removed: [paths], deleted_files, freed_bytes, skipped: [item ids]}``; with
+    ``dry_run`` nothing is deleted. Never raises on a single entry."""
     import shutil
     import time
     from app.core import garment_set, garment_store

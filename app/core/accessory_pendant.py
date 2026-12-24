@@ -42,7 +42,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from app.core import write_gate
+from app.core import variant_base, write_gate
 from app.core.log import get_logger
 
 logger = get_logger("accessory_pendant")
@@ -428,8 +428,11 @@ def judge(d: Path) -> Tuple[bool, List[str], Dict[str, Any]]:
 def regate(item_id: str, psig: str) -> bool:
     """A record refused by the gates of another ``GATE_VERSION`` whose ``raw.glb`` is kept, judged again (``judge``)
     without a job and rewritten (accepted or refused, with this ``gate_version``); an accepted one drops the item's
-    other pendant folders. True when the record was rewritten. Any other record is left alone."""
+    other pendant folders. True when the record was rewritten. Any other record is left alone, and so is that of an
+    item a variant has unchanged from its base: the base judges it, and a verdict stored here would be a deviation."""
     from app.core.keyed_lock import keyed_lock
+    if variant_base.carried("item", item_id):
+        return False
     d = pendant_dir(item_id, psig)
     with keyed_lock("jewellery_pendant", item_id):
         rec = _read(d / "record.json")

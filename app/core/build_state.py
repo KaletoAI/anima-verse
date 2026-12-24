@@ -22,6 +22,7 @@ import os
 import sqlite3
 import stat
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import AbstractSet, Any, Callable, Dict, FrozenSet, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Set, Tuple
@@ -140,13 +141,17 @@ def sync_dir(folder: Path) -> None:
 
 
 def write_json(path: Path, value: Any) -> None:
-    """Write a file so that a reader sees the old content or the new one, also after a power cut."""
-    tmp = path.with_name(f".{path.name}.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(_dump(value))
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    """Write a file so that a reader sees the old content or the new one, also after a power cut. Two may write the same one."""
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(_dump(value))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     sync_dir(path.parent)
 
 
@@ -466,7 +471,12 @@ class HashCache:
         return digest.hexdigest()
 
     def save(self, files: Iterable[str]) -> None:
-        write_json(self.path, {p: self.known[p] for p in files if p in self.known})
+        """Best effort: whoever read the world has what it asked for, and without the cache the files are read once more."""
+        try:
+            self.path.parent.mkdir(exist_ok=True)
+            write_json(self.path, {p: self.known[p] for p in files if p in self.known})
+        except OSError as e:
+            logger.debug("%s could not be saved: %s", self.path, e)
 
 
 class ReadFile(NamedTuple):

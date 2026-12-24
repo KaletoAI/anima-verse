@@ -57,6 +57,8 @@ logger = get_logger("variant_sync")
 ROUNDS = 3
 #: How long it waits for the writers inside, and then for each lock.
 WAIT_S = 15.0
+#: So many failed syncs stay on record.
+KEEP_FAILED = 20
 AUTOMATIC = "variant.automatic"
 #: An item's text in pictures of who wears it. Whoever changes it makes those stale.
 _IN_PICTURES = ("prompt_fragment", "partially_covers", "jewellery")
@@ -81,6 +83,14 @@ class WrongBase(Refusal):
 
 class SyncBusy(Refusal):
     """Not now."""
+
+
+class SyncRunning(SyncBusy):
+    """Another one is at work; it ends by itself."""
+
+
+class RunOpen(SyncBusy):
+    """A World Dev run keeps the world."""
 
 
 class NothingToUndo(Refusal):
@@ -129,7 +139,7 @@ _active: Optional[int] = None       # the sync of this process that is at work
 def _one_at_a_time() -> Iterator[None]:
     global _active
     if not _running.acquire(blocking=False):
-        raise SyncBusy("Another sync is running.")
+        raise SyncRunning("Another sync is running.")
     try:
         yield
     finally:
@@ -140,7 +150,7 @@ def _one_at_a_time() -> Iterator[None]:
 def _refuse_open_run() -> None:
     from app.core import world_dev_runs
     if world_dev_runs.open_run() is not None:
-        raise SyncBusy("A World Dev run is open. Accept or discard it first.")
+        raise RunOpen("A World Dev run is open. Accept or discard it first.")
 
 
 @contextmanager
@@ -226,6 +236,8 @@ def _begin(action: str, number: int, live: bool) -> int:
     with _freeze_lock:
         was = int(is_world_frozen(strict=True)) if live else None
         with transaction() as conn:
+            conn.execute("DELETE FROM variant_syncs WHERE status='failed' AND was_frozen IS NULL AND id NOT IN "
+                         "(SELECT id FROM variant_syncs WHERE status='failed' ORDER BY id DESC LIMIT ?)", (KEEP_FAILED - 1,))
             _active = conn.execute("INSERT INTO variant_syncs (action, number, status, was_frozen, started_at) VALUES (?, ?, 'staging', ?, ?)",
                                    (action, number, was, utc_now_iso())).lastrowid
         if live:
@@ -374,6 +386,9 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
     work = _computed(compute, world)
     if work is None:
         return None
+    if live:        # who writes and does not leave is known before the world is frozen and copied
+        with _alone():
+            pass
     sync_id = _begin(action, number, live)
     committed = nothing = False
     staging = Staging(root, sync_id, lambda sha: find(sha) or _on_disk(root, world, sha))
@@ -670,9 +685,14 @@ def _finish() -> bool:
     return True
 
 
+#: What the last attempt to finish a sync could not find: of which world and sync, and the paths.
+_lost: Tuple[Optional[Path], int, List[str]] = (None, 0, [])
+
+
 def _fetch_lost(conn: sqlite3.Connection, root: Path, sync_id: int) -> None:
     """Before the files are placed: what of them is gone from the staging folder comes from the base's blobs again; for an undo from the
     copies it brings back. What cannot be found stays lost, place_files() says so, and :func:`status` names it."""
+    global _lost
     link = variant.link()
 
     def find(path: str, sha256: str) -> Iterator[Path]:
@@ -693,6 +713,7 @@ def _fetch_lost(conn: sqlite3.Connection, root: Path, sync_id: int) -> None:
                                                                    *_patched_file(root, world, WORLD_SETUP, old.world_setup, new.world_setup))}}
 
     lost = apply.stage_again(conn, root, sync_id, find, documents)
+    _lost = (root, sync_id, lost)
     if lost:
         logger.debug("Sync %d: nobody has these files any more: %s", sync_id, ", ".join(lost))
 
@@ -977,7 +998,7 @@ def status() -> Dict[str, Any]:
         row["counts"] = json.loads(row["counts"])
         row["stale_media"] = row["counts"].pop("stale_media", [])
     unfinished = apply.unfinished(conn)
-    lost = [path for path, _ in apply.lost_files(conn, get_storage_dir(), unfinished)] if unfinished is not None else []
+    lost = list(_lost[2]) if _lost[:2] == (get_storage_dir(), unfinished) else []       # the tick looks again; hashing files is not for here
     try:
         offered, problem = build_export.current_number(link.base), ""
         if not offered:
@@ -991,14 +1012,17 @@ def status() -> Dict[str, Any]:
 
 
 #: What status() says about files nobody has any more.
-LOST = ("New files of the last sync are lost, and the base has them no more: {files}. Either the base brings them back, or the server is stopped and "
-        "world.db is replaced with the newest copy in {folder}, which is the world before that sync.")
+LOST = ("New files of the last sync are lost, and the base has them no more: {files}. Best is that the base brings them back. Otherwise {folder} holds "
+        "the database as it was before that sync. Putting its newest copy in the place of world.db, with the server stopped, loses everything played "
+        "since, and files that are replaced already stay as they are now.")
 
 
 # --- following the base ------------------------------------------------------------------------------------------------
 
 #: How long the tick leaves an export alone that could not be taken over. An attempt freezes the world, closes the gate and drops caches.
 RETRY_S = 600.0
+#: The same when it did not come to an attempt, because somebody kept writing: only the gate was closed, for up to WAIT_S.
+BUSY_S = 120.0
 
 
 class _Refused(NamedTuple):
@@ -1019,9 +1043,9 @@ def tick() -> str:
     """Follow the base; every 30 s from periodic_jobs, also in a frozen world. Says what it did:
 
     "off" (no variant; nothing is asked), "paused" (the automatic is off), "run open" (World Dev), "unchanged" or "synced"; and when something
-    stood in the way "busy" (tried again by the next tick), "unreachable" (no export to be read), "refused" (one this world does not take)
-    or "failed", each told once until it changes. What a sync left is carried on with in any case: the freeze it owes, files on their way.
-    Only a number this world has not seen costs a comparison, and one that led to nothing is left alone for RETRY_S."""
+    stood in the way "busy" (somebody writes, or the world kept changing; without a word when another sync is at work), "unreachable" (no
+    export to be read), "refused" (one this world does not take) or "failed", each told once until it changes. What a sync left is carried on with in any case: the freeze it owes, files on their way.
+    Only a number this world has not seen costs a comparison, and one that led to nothing is left alone for RETRY_S (BUSY_S)."""
     global _told
     if not applies():
         return "off"
@@ -1030,9 +1054,12 @@ def tick() -> str:
     try:
         try:
             said = _follow()
-        except SyncBusy as e:
-            logger.debug("Variant: the next tick tries again: %s", e)
+        except SyncRunning:
             return "busy"
+        except RunOpen:         # one that was opened meanwhile
+            return "run open"
+        except SyncBusy as e:
+            said, error = "busy", e
         except BaseUnreachable as e:
             said, error = "unreachable", e
         except Refusal as e:
@@ -1056,7 +1083,7 @@ def _follow() -> str:
     global _refused
     from app.core import world_dev_runs
     if _running.locked():
-        raise SyncBusy("Another sync is running.")
+        raise SyncRunning("Another sync is running.")
     settle_freeze()
     root, conn, link = get_storage_dir(), get_connection(), variant.link()
     unfinished, on = apply.unfinished(conn), automatic()
@@ -1072,6 +1099,8 @@ def _follow() -> str:
         offered, problem = 0, BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e))
     if _refused is not None and _refused[:3] == (root, offered, unfinished) and time.monotonic() < _refused.until:
         return _refused.said
+    newest = "SELECT COALESCE(MAX(id), 0) FROM variant_syncs"
+    before = conn.execute(newest).fetchone()[0]
     try:
         if unfinished is not None:
             finish()
@@ -1083,10 +1112,11 @@ def _follow() -> str:
         if offered == _taken(conn):
             return "unchanged"
         return "synced" if sync()["written"] else "unchanged"
-    except SyncBusy:
+    except (SyncRunning, RunOpen):
         raise
     except Exception as e:
         if e is not problem:        # looking whether the base is back costs nothing
-            said = "unreachable" if isinstance(e, BaseUnreachable) else "refused" if isinstance(e, Refusal) else "failed"
-            _refused = _Refused(root, offered, apply.unfinished(conn), time.monotonic() + RETRY_S, said)
+            said = next((word for kind, word in ((SyncBusy, "busy"), (BaseUnreachable, "unreachable"), (Refusal, "refused")) if isinstance(e, kind)), "failed")
+            begun = said != "busy" or conn.execute(newest).fetchone()[0] != before
+            _refused = _Refused(root, offered, apply.unfinished(conn), time.monotonic() + (RETRY_S if begun else BUSY_S), said)
         raise
