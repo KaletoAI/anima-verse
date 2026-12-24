@@ -51,6 +51,10 @@ KNOWN = {
         "back into the pool: room '' and the point NULL in the same UPDATE",
     ("app/core/linked_characters.py", "place_at"):
         "_place_on_return: the centre, then stand_up in the arrival/leader's room (unplaced: no location, no room)",
+    ("app/core/variant_gate.py", "_take_away"):
+        "retired in a world variant: no place, room '' and the point NULL in the same UPDATE",
+    ("app/core/variant_sync.py", "_leave"):
+        "the place went with a sync: room '' and the point NULL in the same UPDATE; place_where_they_belong follows",
     ("app/core/character_ops.py", "build_profile_payload"):
         "a display copy (room id -> name) for a response, never stored",
 }

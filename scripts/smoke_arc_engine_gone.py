@@ -122,6 +122,7 @@ ALLOWED = {
     ("app/core/db.py", '"tasks/story_arc_resolve.md"))'),
     ("app/core/db.py", '_ARC_VAR = "arc_block"'),
     ("app/core/db.py", '"(\'story_arcs_dropped_v1\', \'1\')"'),
+    ("app/core/world_partition.py", '"rooms_composite_pk_v1", "map_icons_removed_v1", "story_arcs_dropped_v1",'),       # the marker travels with the build
 }
 SCAN_DIRS = ("app", "plugins", "shared/templates", "shared/prompt_filters", "static/admin")
 SKIP_DIRS = {"__pycache__", "node_modules", ".git"}

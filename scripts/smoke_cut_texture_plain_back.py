@@ -295,7 +295,7 @@ def section_generate(tmp: Path, plain: Path, printed: Path):
         name = "FakeCut"
         extra_params = {}
 
-    def routed(item_id, side, prompt_for, template_png, ref_png, seed):
+    def routed(item_id, side, prompt_for, template_png, ref_png, seed, character_name=""):
         renders.append(side)
         with Image.open(template_png) as t:
             arr = np.asarray(t.convert("RGB")).copy()
