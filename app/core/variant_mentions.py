@@ -69,16 +69,16 @@ def _short(value: Any) -> str:
 
 # --- searching ---------------------------------------------------------------------------------------------------------
 
-def _texts(value: Any, name: str = "") -> Iterator[str]:
-    """Every text in a value, but ids and names of files."""
+def _texts(value: Any, called: Mapping[str, str], name: str = "") -> Iterator[str]:
+    """Every text in a value, but ids and names of files. What is a searched name (``called``: folded) is none of a file, whatever it looks like."""
     if isinstance(value, dict):
         for key, inner in value.items():
             if key != FILES:
-                yield from _texts(inner, str(key))
+                yield from _texts(inner, called, str(key))
     elif isinstance(value, list):
         for inner in value:
-            yield from _texts(inner, name)
-    elif isinstance(value, str) and value and not _ID.search(name) and not _FILE_NAME.fullmatch(value):
+            yield from _texts(inner, called, name)
+    elif isinstance(value, str) and value and not _ID.search(name) and (not _FILE_NAME.fullmatch(value) or folded(value) in called):
         yield value
 
 
@@ -93,7 +93,7 @@ def mentions(units: Units, names: Iterable[str], here: Iterable[str] = ()) -> Li
             continue
         found: Dict[str, List[str]] = {}
         texts = []
-        for text in _texts(value, field.rpartition(".")[2]):
+        for text in _texts(value, called_so, field.rpartition(".")[2]):
             who = {name for name, _, _ in places(text)}
             for name in who:
                 found.setdefault(called_so[name], []).append(text)

@@ -9,6 +9,7 @@ PURE, by hand:
 a) "demo-far" is found in "Ask Demo-Far." and in "demo-far's", not in "demo-farm" and not in "demo-far stone" while somebody of that name is here. "demo-zoë" is
    found whether the ë is one letter or two, in the name and in the text.
 b) The person of a slot and the value of a condition count, wherever they lie; an id, a file name, a file, a door's model, an order and the owner of an item do not.
+   "Dr.Demo" looks like the name of a file: a value that is just that counts when somebody is called so, "Dr.Demo.png" does not.
 c) One per value, with every name in it. The mark of a name is that of the texts that name it: another text beside them changes nothing.
 d) The piece around a name: 70 letters before and after, cut with "…"; two names less than 140 apart are in one piece; at most 3 pieces. "ß" is two letters
    when it is folded, and the marked part is the name all the same.
@@ -63,6 +64,9 @@ def pure():
              ("item", "coat", "meta.owner"): FAR, ("place", "P", "rooms.#order"): [FAR], ("place", "P", "#files.a"): FAR, ("file", FAR, ""): FAR, ("door_model", FAR, "name"): FAR,
              ("item", "coat", "meta.text"): FAR}
     check("b) of nine, three", found(units, FAR), {("item", "coat", "meta.text"): (FAR,), ("placement", "P/a/t", "npc_slots"): (FAR,), ("rule", "r", "condition"): (FAR,)})
+
+    dotted = {("placement", "P/a/t", "npc_slots"): [{"npc": "Dr.Demo"}, {"npc": "dr.demo "}], ("rule", "r", "text"): "Dr.Demo", ("rule", "s", "x"): {"picture": "Dr.Demo.png", "id": "Dr.Demo"}}
+    check("b) a name with a dot is no file name", found(dotted, "Dr.Demo"), {("placement", "P/a/t", "npc_slots"): ("Dr.Demo",), ("rule", "r", "text"): ("Dr.Demo",)})
 
     print("c) one per value")
     first, = vm.mentions(text({"a": f"{FAR} and {YOUNG}", "b": f"only {YOUNG}", "c": "nobody"}), (YOUNG, FAR))
