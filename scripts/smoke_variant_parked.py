@@ -36,7 +36,7 @@ d) g9 into a room with 40 lights: refused, still parked, the 40 are the same. In
 e) Deleting: gone from the list, once.
 f) Undo right after the sync: every unit as before, no row left. After l9 was set down in the hall: shed and g9 are back, l9 stands in the hall only. After l9 was
    deleted, also when that happens while the undo is on its way: shed and g9 are back, l9 is not, and the undo names nothing as kept. After an
-   admin deleted P: nothing can come back, both still wait.
+   admin deleted P: nothing can come back, both still wait, and the undo names the shed and both as kept.
 g) The process of a sync ends after its commit, before the first file is renamed: recover() finishes it and both rows are there, whole. It ends before
    the commit: no row.
 h) The lamp has variants "one" and "two" in the base; in the variant, l1 in the hall and l9 in the shed show position 1, "two". One export of the base puts
@@ -55,6 +55,9 @@ j) In the shed table t9 at (1, 1), turned by 90; on it tray t8 at (0.2, 0), not 
 k) Setting something down writes that and nothing else. In the base table t1 stands at x 3.0999999999999996, and the hall has a door without a sill, both as an older program
    stored them; the editor would make 3.1 and a sill of 0 of it. Both sides rename the hall, the base deletes the shed. After l9 was set down in the hall the variant has no own version,
    the conflict has the mark it had, and door and table are stored as before. Then the base moves t1 to (2, 2), and the variant follows.
+l) The process ends as in i), after the world was written; the server starts (settle_recovered) and an admin deletes l9 in the floor plan: it is on no list, only g9 waits.
+m) The prop lamp is deleted while l9 waits: setting it down is refused, and l9 can still be deleted.
+n) The stored room does not have l9 under the id the units have (invented; no way there is known): the sync is refused with l9's name, nothing is written, and the next one parks it.
 """
 import json
 import os
@@ -263,6 +266,55 @@ def hall_now(root):
             [[r["id"], r["fields"], r["mark"]] for r in listed["conflict"]]]
 
 
+def boot(root):
+    """What a server does once its services are up."""
+    from app.core import variant_sync
+    variant_sync.settle_recovered()
+
+
+def take_away(root):
+    """An admin deletes l9 in the floor plan."""
+    from app.models import world
+    place = world.get_location_by_id("P")
+    for room in place["rooms"]:
+        if (room.get("layout") or {}).get("props"):
+            room["layout"]["props"] = [e for e in room["layout"]["props"] if e["id"] != "l9"]
+    assert worlds.save(place)
+
+
+def no_lamps(root):
+    """The prop lamp is deleted, with everything that shows it."""
+    from app.core import props
+    from app.models import world, world_props
+    place = world.get_location_by_id("P")
+    for room in place["rooms"]:
+        if (room.get("layout") or {}).get("props"):
+            room["layout"]["props"] = [e for e in room["layout"]["props"] if e["prop_id"] != "lamp"]
+    assert worlds.save(place)
+    for one in world_props.list_world_props():
+        if one["prop_id"] == "lamp":
+            world_props.delete_world_prop(one["id"])
+    props.delete_prop("lamp")
+    return props.get_prop("lamp")
+
+
+def sync_elsewhere(root):
+    """The rows say another id than the units."""
+    from app.core import variant_parked, variant_sync
+    from app.core.build_names import Refusal
+    read = variant_parked.details
+
+    def details(*args):
+        return json.loads(json.dumps(read(*args)).replace('"l9"', '"zz"'))
+    variant_parked.details = details
+    try:
+        return variant_sync.sync()["counts"]
+    except Refusal as e:
+        return str(e)
+    except Exception as e:  # noqa: BLE001 — what the smoke wants to see
+        return type(e).__name__
+
+
 def lamps(root, *numbers):
     worlds.lamp_variants(root, *numbers)
 
@@ -352,7 +404,7 @@ def undo(root, how=""):
     return variant_undo.undo()["kept"]
 
 
-ROLES = {**worlds.ROLES, **{f.__name__: f for f in (make_lofty, furnish, no_shed, take_over, waiting, set_down, discard, fill_room, rooms, composed, delete_place, undo, set_down_dies, set_down_fails, no_loft, edit_hall, hall_now, lamps, show_two, pile, shown_uids)},
+ROLES = {**worlds.ROLES, **{f.__name__: f for f in (make_lofty, furnish, no_shed, take_over, waiting, set_down, discard, fill_room, rooms, composed, delete_place, undo, set_down_dies, set_down_fails, no_loft, edit_hall, hall_now, boot, take_away, no_lamps, sync_elsewhere, lamps, show_two, pile, shown_uids)},
          "dies": crash.dies, "recover": crash.recover}
 
 
@@ -445,8 +497,10 @@ def the_world(folder):
     late = worlds.copy_world(mine, "late")
     check("f) one is deleted meanwhile: the same", (run(late, "undo", "discarding"), run(late, "rooms")[shed], [r[5] for r in stored(late)]), ([], [[], [LIGHT]], ["deleted"]))
     gone = worlds.copy_world(mine, "gone")
-    run(gone, "delete_place"), run(gone, "undo")
+    run(gone, "delete_place")
+    named = {one["id"] for one in run(gone, "undo")}
     check("f) the place is gone: both still wait", stored(gone), [lamp_row, light_row])
+    check("f) ... and they are named, with the shed", {f"P/{shed}", f"P/{shed}/l9", f"P/{shed}/g9"} <= named)
 
     print("g) a crash")
     dead = worlds.copy_world(ready, "dead")
@@ -502,6 +556,26 @@ def the_world(folder):
     dies(again, "loft", "set_down_dies"), run(base, "no_loft")
     check("i) its new room goes with the next sync: it waits once", (run(again, "take_over")["counts"]["parked"], [[r[1], r[5]] for r in stored(again)]),
           (1, [[f"P/{shed}/l9", "placed"], [f"P/{shed}/g9", "parked"], [f"P/{loft}/l9", "parked"]]))
+
+    print("l) deleted after a crash")
+    swept = worlds.copy_world(mine, "swept")
+    check("l) it ends before its row is written", dies(swept, "row", "set_down_dies"), crash.DEAD)
+    run(swept, "boot"), run(swept, "take_away")
+    check("l) it is not parked again", ([r["id"] for r in run(swept, "waiting")], [r[5] for r in stored(swept)]), ([2], ["placed", "parked"]))
+
+    print("m) its prop is gone")
+    bare = worlds.copy_world(mine, "bare")
+    check("m) no such prop", run(bare, "no_lamps"), None)
+    check("m) refused", (run(bare, "set_down", 1, "P", hall), [r[5] for r in stored(bare)]),
+          (["NoSpot", "Lamp cannot be set down: its prop lamp does not exist any more."], ["parked", "parked"]))
+    check("m) but it can be deleted", (run(bare, "discard", 1), [r[5] for r in stored(bare)]), (None, ["deleted", "parked"]))
+
+    print("n) a room that says something else")
+    odd = worlds.copy_world(ready, "odd")
+    check("n) refused by name", run(odd, "sync_elsewhere"),
+          "Place › Shed › Lamp (l9) cannot be parked, because the stored room does not have it under this id. Open the floor plan of the place and save it once.")
+    check("n) nothing is written", (stored(odd), shed in run(odd, "rooms")), ([], True))
+    check("n) the next one parks it", (run(odd, "take_over")["counts"]["parked"], stored(odd)), (2, [lamp_row, light_row]))
 
     print("j) undo when what it stood on is somewhere else")
     whole = folder / "whole"

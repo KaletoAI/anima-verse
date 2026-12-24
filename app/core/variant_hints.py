@@ -18,12 +18,13 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
-from app.core import furnish_findings, variant_apply as apply, variant_decide, variant_sync
+from app.core import furnish_findings, variant_apply as apply, variant_decide
 from app.core.build_names import Refusal
 from app.core.db import get_connection, transaction
 from app.core.furnish_findings import Body
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
+from app.core.variant_names import called, named
 from app.core.variant_plan import Wanted, World, read_world
 from app.core.variant_units import DIMS, FILES, ORDER, PRESENT, UNNAMED, Object, Unit, Units, object_id as id_of, parent_of, parts_of
 
@@ -80,7 +81,7 @@ def dismiss(kind: str, object_id: str, what: str, other: Optional[Sequence[str]]
     conn = get_connection()
     base, units = apply.read_base(conn), read_world(conn, get_storage_dir()).units
     seen = Hint(kind, object_id, what, (other[0], other[1]) if other else None, mark)
-    name = variant_sync.named([(*seen.about, PRESENT)], units, base)[0]["name"]
+    name = called(named([(*seen.about, PRESENT)], units, base)[0])
     if what == NOT_CHECKED:
         raise Refusal("It cannot be told how {name} stands, so there is nothing to dismiss.", name=name)
     if seen not in _all(base, units):

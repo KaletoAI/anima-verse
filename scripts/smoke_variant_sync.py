@@ -65,6 +65,8 @@ u) Undo brings back what the sync deleted from the props. A base of its own; the
 v) The server that syncs goes on with what the sync wrote. The lamp has the variants 1, 2, 3; an own lamp in Q's cell, an own world prop and the trees along an own area show position 2, so
    variant 3. The base puts them in the order 3, 2: variant 3 is at position 0. Nothing of those three objects is a change of the sync, and yet, in the same process:
    the cell's lamp is at 0, the world props and areas count as changed, and after Q was renamed the lamp still shows 3 and is no own version of anything.
+w) Somebody whose place went and who belongs nowhere (no home, no schedule, no bed in this world): demo-four stands in Q, the base deletes Q. The sync names them, and so does homeless()
+   until they stand somewhere; demo-two, who has a home, is not named.
 n) What a refusal says has one line in de.json, not two: json.load() would take the last one and hide the other.
 What an export may not contain: smoke_variant_paths.py. Writers at the same moment and what fails after the commit: smoke_variant_races.py.
 """
@@ -757,6 +759,23 @@ def edit_as_admin(root, kind, prop, changes):
     return light_of(root, kind, prop)
 
 
+def lodger(root):
+    from app.models import character
+    assert character.save_character_profile("demo-four", {"name": "demo-four", "age": 30, "template": "human-default"}, create_new=True)
+    character.save_character_current_location("demo-four", "Q")
+    character.save_character_current_room("demo-four", CELL)
+
+
+def evicted(root):
+    """Who is named by the sync, afterwards, and once they stand in R."""
+    from app.core import variant_sync
+    from app.models import character
+    said = variant_sync.sync().get("homeless")
+    after = variant_sync.homeless()
+    character.save_character_current_location("demo-four", "R")
+    return [said, after, variant_sync.homeless()]
+
+
 def light_of(root, kind, prop):
     from app.core import motion_props, props, sign_mesh, sign_props
     spec = sign_props.signs(prop)[0] if kind == "sign" else motion_props.of_prop(prop)[1]
@@ -802,7 +821,7 @@ def settle_badly(root):
     return variant_sync._settle_people(variant_sync._Settling({"Q"}, ["Demo"], set(), set())), placed
 
 
-ROLES = {f.__name__: f for f in (settle_badly, edit_as_admin, light_of, dim, make_sign, packed, make_lane, change_lane, lane_state, make_store, unused, clear_store, order_lamps, show_third, goes_on, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
+ROLES = {f.__name__: f for f in (lodger, evicted, settle_badly, edit_as_admin, light_of, dim, make_sign, packed, make_lane, change_lane, lane_state, make_store, unused, clear_store, order_lamps, show_third, goes_on, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
                                  hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base, build_these, built_state, set_size, conflicts_of_props, bytes_of_props,
                                  dev_build, dev_accept, follow, named_place)}
 
@@ -1179,6 +1198,14 @@ def main():
         before, changed, after, moved, later, own = run(ours, "goes_on")
         check("v) before and after the sync", (before, after, moved), ([2, "3"], [0, "3"], [True, True]))
         check("v) after the place was renamed", (later, own), ([0, "3"], [["place", "name"]]))
+
+        print("w) nowhere to go")
+        lost = folder / "lost"
+        lost.mkdir()
+        run(lost, "make_base")
+        inn = new_variant(folder, lost, "inn", json.loads((lost / "build_export/world.json").read_text())["id"])
+        run(inn, "fill"), run(inn, "play"), run(inn, "lodger"), run(lost, "change_base")
+        check("w) who has no place now", run(inn, "evicted"), [["demo-four"], ["demo-four"], []])
 
         print("l) a door to a hidden room")
         house = folder / "house"

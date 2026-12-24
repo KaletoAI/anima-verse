@@ -44,11 +44,11 @@ from app.core.db import get_connection, transaction
 from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
-from app.core.terrain_types import get_type
 from app.core.timeutils import utc_now_iso
 from app.core.variant_apply import CONFIG, WORLD_SETUP, FileOp, Journal, Staging, Swept
 from app.core.variant_decide import Decided, Decision, decide
 from app.core.variant_freeze import RunOpen, SyncBusy
+from app.core.variant_names import named
 from app.core.variant_paths import check_manifest, is_hash, is_safe, remove_tree, way_is_open
 from app.core.variant_plan import Plan, Wanted, World, make_plan, read_world, wanted
 from app.core.variant_things import PERSON, PIECES, Rooms, bring_back, move_things, of_play, pieces, stored_pieces
@@ -404,7 +404,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
     _note_number(number if action != "undo" else 0)
     return {"id": sync_id, "number": number, "written": action != "sync" or not work.only_notes, "counts": work.counts(),
             "seconds": seconds, "transaction_seconds": round(held, 3),
-            "stale_media": [list(one) for one in work.stale_media], **result, **work.answer}
+            "stale_media": [list(one) for one in work.stale_media], "homeless": homeless() if live else [], **result, **work.answer}
 
 
 class _Nothing(Exception):
@@ -630,6 +630,18 @@ def _settle_owed() -> List[int]:
     return out
 
 
+def homeless() -> List[str]:
+    """Whose place went with a sync or an undo, and who stands nowhere since: nothing says where they belong."""
+    from app.core.belonging import needs_placing
+    from app.models.character import list_available_characters
+    try:
+        gone = {name for name, in get_connection().execute("SELECT DISTINCT object_id FROM variant_undo WHERE kind=?", (PERSON,)).fetchall()}
+        return sorted(name for name in (gone & set(list_available_characters()) if gone else ()) if needs_placing(name))
+    except Exception as e:  # noqa: BLE001 — the sync that asks is done
+        logger.error("Who has no place since a sync could not be read: %s", e, exc_info=True)
+        return []
+
+
 def finish() -> bool:
     """Carry on with a sync whose files are not all in place; False without one. OSError when it still does not work."""
     with _one_at_a_time():
@@ -689,7 +701,8 @@ def _fetch_lost(conn: sqlite3.Connection, root: Path, sync_id: int) -> None:
 
 def settle_recovered() -> None:
     """At boot, once the services are up: a sync that variant_apply.recover() finished, or whose server stopped too early, did not come to
-    this. Nothing owed is one small read. When a sync runs already, that one does it."""
+    this, and nor did somebody who set down a parked object. Nothing owed is two small reads. When a sync runs already, that one does it."""
+    variant_parked.settle_placed()
     if not get_connection().execute("SELECT 1 FROM variant_syncs WHERE unsettled").fetchone():
         return
     try:
@@ -812,44 +825,6 @@ def carried_out(journal: Journal) -> Plan:
     """What a sync or an undo really changed of the build. Its plan may name more: an order that comes out as it was."""
     moved = [u for u in journal.units if not of_play(u) and not same(u, journal.before.get(u), journal.after.get(u))]
     return Plan({u: journal.after[u] for u in moved if u in journal.after}, {u for u in moved if u not in journal.after}, {}, [], [], [], [], [])
-
-
-def _name(one: Object, *states: Units) -> str:
-    kind, ident = one
-    for state in states:
-        for field in ("name", "label", "meta.name", "doc.name", "meta.label", "title", "text"):
-            value = state.get((kind, ident, field))
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-    if kind == "scenery":
-        return ""       # its type says what it is
-    if kind == "terrain_area":
-        ground = next((state[(kind, ident, "kind")] for state in states if state.get((kind, ident, "kind"))), "")
-        return next((state[("terrain_type", ground, "name")] for state in states if state.get(("terrain_type", ground, "name"))),
-                    None) or (get_type(ground) or {}).get("name") or ground or ident
-    shown = ("item", parts_of(kind, ident)[-1]) if kind == "room_item" else next(
-        (("prop", state[(kind, ident, "prop_id")]) for state in states if state.get((kind, ident, "prop_id"))), None)
-    return _name(shown, *states) if shown else parts_of(kind, ident)[-1]
-
-
-def named(units: Iterable[Unit], *states: Units) -> List[Dict[str, Any]]:
-    """One entry per object: {kind, id, name, inside, fields}. ``inside`` names what it lies in, from the outside in. Scenery adds its
-    ``type`` (viaduct, train_line, flight_path) and may have no name."""
-    fields: Dict[Object, List[str]] = {}
-    for kind, ident, field in units:
-        fields.setdefault((kind, ident), []).append(field)
-    out = []
-    for one, names in sorted(fields.items()):
-        inside = []
-        above = parent_of(*one)
-        while above is not None:
-            inside.insert(0, _name(above, *states))
-            above = parent_of(*above)
-        entry = {"kind": one[0], "id": one[1], "name": _name(one, *states), "inside": inside, "fields": sorted(names)}
-        if one[0] == "scenery":
-            entry["type"] = next((state[(*one, "kind")] for state in states if state.get((*one, "kind"))), "")
-        out.append(entry)
-    return out
 
 
 def items_of(plan: Plan, variant_units: Units, new: Units) -> List[Dict[str, Any]]:

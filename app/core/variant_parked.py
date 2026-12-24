@@ -21,6 +21,7 @@ from app.core.build_names import Refusal, details
 from app.core.db import get_connection, transaction
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
+from app.core.variant_names import called
 from app.core.variant_units import ID_LISTS, Object, Units, parts_of
 
 logger = get_logger("variant_parked")
@@ -31,6 +32,10 @@ _LISTS = {kind: path.removeprefix("layout.") for path, (kind, _) in ID_LISTS["ro
 
 class NotParked(Refusal):
     """It was set down or deleted already, or an undo brought it back."""
+
+
+class NotStored(Refusal):
+    """The room that goes does not say what stands in it."""
 
 
 class NoSpot(Refusal):
@@ -60,7 +65,7 @@ def rows(conn: sqlite3.Connection) -> Tuple[Row, ...]:
 
 
 def park(conn: sqlite3.Connection, sync_id: int, objects: Sequence[Mapping[str, Any]], stored: Mapping[str, List[Dict[str, Any]]], units: Units) -> None:
-    """In the transaction of the sync. ``objects`` as variant_sync.named() gives them; ``stored`` and ``units``: the rows and the units of the world
+    """In the transaction of the sync. ``objects`` as variant_names.named() gives them; ``stored`` and ``units``: the rows and the units of the world
     before the sync."""
     now = utc_now_iso()
     for one in objects:
@@ -68,13 +73,18 @@ def park(conn: sqlite3.Connection, sync_id: int, objects: Sequence[Mapping[str, 
         conn.execute("INSERT INTO variant_parked (sync_id, kind, object_id, name, was_in, entry, variant_uid, status, parked_at) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?, 'parked', ?)",
                      (sync_id, one["kind"], one["id"], one["name"], json.dumps(one["inside"], ensure_ascii=False),
-                      json.dumps(_entry(stored, one["kind"], one["id"]), ensure_ascii=False), shown if isinstance(shown, str) else None, now))
+                      json.dumps(_entry(stored, one), ensure_ascii=False), shown if isinstance(shown, str) else None, now))
 
 
-def _entry(stored: Mapping[str, List[Dict[str, Any]]], kind: str, ident: str) -> Dict[str, Any]:
-    place, room, own = parts_of(kind, ident)
-    row = next(row for row in stored["rooms"] if (row["location_id"], row["id"]) == (place, room))
-    return next(entry for entry in details("rooms", row)["layout"][_LISTS[kind]] if isinstance(entry, dict) and entry.get("id") == own)
+def _entry(stored: Mapping[str, List[Dict[str, Any]]], one: Mapping[str, Any]) -> Dict[str, Any]:
+    """As it is stored in its room. NotStored when it is not: without that nothing could bring it back."""
+    place, room, own = parts_of(one["kind"], one["id"])
+    row = next((row for row in stored["rooms"] if (row["location_id"], row["id"]) == (place, room)), None)
+    entry = _by_id((details("rooms", row).get("layout") or {}).get(_LISTS[one["kind"]]) or (), own) if row else None
+    if entry is None:
+        raise NotStored("{name} cannot be parked, because the stored room does not have it under this id. Open the floor plan of the place and save it once.",
+                        name=called(one))
+    return entry
 
 
 def unpark(conn: sqlite3.Connection, sync_id: int, objects: Sequence[Object]) -> None:
@@ -117,26 +127,29 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
     """Put a parked object into a room, on the floor in the middle of it; the admin moves it from there. Yaw, height and variant stay. What it stood
     on is not there, and it gets a new id when its own is taken in this place. When its variant cannot be shown any more, it has the default model
     of its prop, and the answer says ``other_variant``."""
-    from app.core import places, world_ops
+    from app.core import places, props, world_ops
     from app.models.world import get_location_by_id, upsert_location, world_write_lock
     with write_gate.writing(), world_write_lock:
         settle_placed()
         kind, name, entry, uid = _parked(parked_id)
+        prop = str(entry.get("prop_id") or "")
+        if prop and not props.read_sidecar(prop, read_only=True):
+            raise NoSpot("{name} cannot be set down: its prop {prop} does not exist any more.", name=name, prop=prop)
         there = get_location_by_id(place)
         target = _room(there, room)
         if there is None or target is None:
             raise NoSpot("This room is not there any more.")
-        called = str(target.get("name") or there.get("name") or room)
+        where = str(target.get("name") or there.get("name") or room)
         at = _middle(there, target)
         if at is None:
-            raise NoSpot("{room} has no floor plan, so nothing can be set down there.", room=called)
+            raise NoSpot("{room} has no floor plan, so nothing can be set down there.", room=where)
         taken = {str(e.get("id")) for r in there.get("rooms") or () for listed in ("props", "lights", "markers")
                  for e in (r.get("layout") or {}).get(listed) or () if isinstance(e, dict)}
         own = world_ops._place_id(entry.get("id"))
         while own in taken:
             own = world_ops._place_id(None)
         entry = {**{k: v for k, v in entry.items() if k not in ("on", "support_reason")}, "id": own, "at": list(at)}
-        position = _position(str(entry.get("prop_id") or ""), uid) if uid else None
+        position = _position(prop, uid) if uid else None
         other_variant = bool(uid) and position is None
         if position is not None:
             entry["variant"] = position
@@ -145,12 +158,12 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
         layout = target.setdefault("layout", {})
         listed = [*(layout.get(_LISTS[kind]) or ()), entry]
         if kind == "room_light" and len(listed) > world_ops.MAX_ROOM_LIGHTS:
-            raise NoSpot("{room} has {count} lights already, and more are not possible.", room=called, count=world_ops.MAX_ROOM_LIGHTS)
+            raise NoSpot("{room} has {count} lights already, and more are not possible.", room=where, count=world_ops.MAX_ROOM_LIGHTS)
         # The editor's rules, for this entry alone: with the others in its form as well they would be own versions. They cut off what is too much, without a word.
         cleaned = (world_ops.sanitize_room_lights if kind == "room_light" else world_ops._sanitize_props)(listed)
         fits = cleaned[-1] if cleaned and cleaned[-1]["id"] == own else None
         if fits is None or fits.get("scatter_count") != entry.get("scatter_count"):
-            raise NoSpot("{room} cannot take {name}: it holds as much as a room can.", room=called, name=name)
+            raise NoSpot("{room} cannot take {name}: it holds as much as a room can.", room=where, name=name)
         layout[_LISTS[kind]] = [*listed[:-1], fits]
         with transaction() as conn:
             conn.execute("UPDATE variant_parked SET target=? WHERE id=?", (json.dumps([place, room, own]), parked_id))
@@ -159,7 +172,7 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
             places.invalidate()
             now = _room(get_location_by_id(place), room) or {}
             if _by_id((now.get("layout") or {}).get(_LISTS[kind]) or (), own) is None:
-                raise NoSpot("{name} could not be stored in {room}.", name=name, room=called)
+                raise NoSpot("{name} could not be stored in {room}.", name=name, room=where)
             _settle(parked_id, "placed")
         except Exception:       # whatever comes later and is called the same is not this one
             settle_placed()

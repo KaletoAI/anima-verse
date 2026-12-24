@@ -41,7 +41,7 @@ m) One field. "" means all of it, as above; what goes together goes together all
 n) What contradicts itself is refused, and nothing is planned. All of r and its text. World prop w1 shows a table in the base and the lamp's variant "two" here, which the base
    switches off: prop and variant are own, and the variant is a conflict as well. Prop back to the base and the variant kept: they belong together, refused. "two" is off in the base and
    on here, w1 shows "one", "three" and here "two". To keep that pick and give up that "two" is on: refused, for w1 could not show it. Two fields of r, decided differently: fine; one field
-   decided both ways: refused.
+   decided both ways: refused. A refusal names the object as the page does, with its own id behind it: rule r is "ours (r)", w1 is "Lamp (w1)", and a lamp in a room "Place › Hall › Lamp (l1)".
    A field the list does not name, and one of an object that is only here: out of date. All own versions of r and one field of its conflicts are two lists, and
    nothing in both: category "a", text kept. A screen's own frames and model: model 7 was seen, and there is a model 8 by now: a decision about the frames
    would take that one, so it is out of date. A new size does not matter to it.
@@ -249,6 +249,7 @@ def main():
     one_field()
     print("n) contradictions")
     contradictions()
+    names()
     print("o) a size is whole")
     sizes()
     print("p) a number is a number")
@@ -359,12 +360,12 @@ def contradictions():
     text = ("rule", "r", "text")
     case = Case(obj("rule", "r", text="old", category="a"), obj("rule", "r", text="base", category="b"), obj("rule", "r", text="ours", category="c"))
     for take in ("base", "variant"):
-        refused(f"all of it and a field, {take}", lambda: case.after(("conflict", "rule", "r", "base"), ("conflict", "rule", "r", take, "text")), Contradiction, "single field")  # noqa: B023
+        refused(f"all of it and a field, {take}", lambda: case.after(("conflict", "rule", "r", "base"), ("conflict", "rule", "r", take, "text")), Contradiction, "ours (r): you decided about all of it")  # noqa: B023
     check("two fields, two answers", case.after(("conflict", "rule", "r", "base", "text"), ("conflict", "rule", "r", "variant", "category"))[0],
           {**case.v.units, text: "base"})
 
     both = [case.decision("conflict", "rule", "r", take, "text")._asdict() for take in ("base", "variant")]
-    refused("one field, two answers", lambda: decide(case.b, case.n, case.v, parse([{**d, "id": d["object_id"]} for d in both])), Contradiction, "belong together")
+    refused("one field, two answers", lambda: decide(case.b, case.n, case.v, parse([{**d, "id": d["object_id"]} for d in both])), Contradiction, "ours (r): you decided differently")
 
     def shows(prop, position, on=True, name="two"):
         def change(small):
@@ -374,7 +375,7 @@ def contradictions():
     case = Case(shows("table", 0), shows("table", 0, on=False), shows("lamp", 1))
     one = ("world_prop", "w1")
     check("own, and a conflict as well", (conflicts(case.plan), sorted(case.plan.own)), ([(*one, "variant")], [(*one, "prop_id"), (*one, "variant")]))
-    refused("a prop and its variant", lambda: case.after(("own", *one, "base", "prop_id"), ("conflict", *one, "variant", "variant")), Contradiction, "belong together")
+    refused("a prop and its variant", lambda: case.after(("own", *one, "base", "prop_id"), ("conflict", *one, "variant", "variant")), Contradiction, "Lamp (w1): you decided differently")
     v, _, done, following = case.after(("own", *one, "base", "prop_id"))
     check("the prop brings its variant", (v == case.n.units, done.open, following.own), (True, [], []))
     lamps = lambda position, on: plans.units(lambda w: (w["world_props"][0].update(variant=position), w["lamp"]["model_variants"][1].update(active=on)))  # noqa: E731
@@ -422,6 +423,14 @@ def sizes():
     there = board(width_m=4.0, depth_m=1.0, height_m=1.5)
     v, _, _, following = Case(base, there, board(**set_by_hand)).after(("conflict", *one, "base", "width_m"))
     check("set on both sides: one side of it", (size(v), conflicts(following)), ([4.0, 1.0, 2.0], [(*one, "height_m")]))
+
+
+def names():
+    """The base moved l1, the variant did too; the mark is of something else."""
+    moved = lambda *at: plans.units(lambda w: plans.room(w, "hall")["layout"]["props"][1].update(at=list(at)))  # noqa: E731
+    case = Case(plans.units(), moved(3, 3), moved(2, 2))
+    old = case.decision("conflict", "placement", "P/hall/l1", "base")._replace(mark="zz")
+    refused("out of date, by name", lambda: decide(case.b, case.n, case.v, [old]), words="Place › Hall › Lamp (l1) is not as it was")
 
 
 def numbers():

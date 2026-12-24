@@ -19,13 +19,14 @@ variant's own stays until somebody builds it anew (``stale_media``), and the dec
 
 What players laid into rooms is never part of a decision about the room or place around it.
 
-Pure: no database, no storage.
+Pure: no database, no storage; only a refusal about an area looks up what its ground is called (core.variant_names).
 """
 import hashlib
 import json
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core.build_names import Refusal
+from app.core.variant_names import called, named
 from app.core.variant_plan import IN_USE, PARKED, Plan, Wanted, World, describes_model, is_another_thing, keeps_model, make_plan, one_size
 from app.core.variant_units import CACHES, FILES, ID_LISTS, NOT_COMPARED, ORDER, PRESENT, Object, Unit, Units, object_id, parent_of, parts_of, same, showing
 
@@ -247,23 +248,23 @@ def outdated(plan: Plan, states: States, decisions: Sequence[Decision]) -> List[
     return [one for one in decisions if not fits(one)]
 
 
-def _refuse_contradictions(concerned: Sequence[Tuple[Decision, List[Unit]]]) -> None:
+def _refuse_contradictions(concerned: Sequence[Tuple[Decision, List[Unit]]], *states: Units) -> None:
     """Without a field in it a request means what its lists say: they are about different things."""
     whole = {(decision.change, decision.about) for decision, _ in concerned if not decision.field}
     takes: Dict[Unit, Set[str]] = {}
     for decision, units in concerned:
         if decision.field and (decision.change, decision.about) in whole:
             raise Contradiction("{name}: you decided about all of it and about a single field of it as well. Only one of the two can count.",
-                                name=_called(decision))
+                                name=_called(decision, *states))
         for unit in units:
             takes.setdefault(unit, set()).add(decision.take)
     for decision, units in concerned:
         if decision.field and any(len(takes[unit]) > 1 for unit in units):
-            raise Contradiction("{name}: you decided differently about things that belong together. Decide the same for all of them.", name=_called(decision))
+            raise Contradiction("{name}: you decided differently about things that belong together. Decide the same for all of them.", name=_called(decision, *states))
 
 
-def _called(decision: Decision) -> str:
-    return parts_of(*decision.about)[-1] or decision.kind
+def _called(decision: Decision, *states: Units) -> str:
+    return called(named([(*decision.about, PRESENT)], *states)[0])
 
 
 def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]) -> Decided:
@@ -272,14 +273,14 @@ def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]
     plan = make_plan(base, new, world.units, world.in_use, world.parked_props)
     if not decisions:
         return Decided(plan, base, [])
-    states = States(base, new, world.units)
+    states, names = States(base, new, world.units), (world.units, new.units, base)
     for decision in outdated(plan, states, decisions):
         raise DecisionOutdated("{name} is not as it was when you decided about it. Look at the preview again and decide anew.",
-                               name=_called(decision))
+                               name=_called(decision, *names))
     shifted = _Shifted(states)
-    named = [(decision, about(plan, decision.change, decision.about, decision.field)) for decision in decisions]
-    _refuse_contradictions([(decision, shifted.concerned(decision, units)) for decision, units in named])
-    for decision, units in named:
+    about_what = [(decision, about(plan, decision.change, decision.about, decision.field)) for decision in decisions]
+    _refuse_contradictions([(decision, shifted.concerned(decision, units)) for decision, units in about_what], *names)
+    for decision, units in about_what:
         shifted.apply(decision, units)
     shifted.settle_models()
     after = make_plan(shifted.base, Wanted(states.n, frozenset()), world.units, world.in_use, world.parked_props)

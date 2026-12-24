@@ -20,13 +20,13 @@ from app.core.build_names import Refusal
 from app.core.db import get_connection
 from app.core.paths import get_storage_dir
 from app.core.variant_decide import Decision, States
+from app.core.variant_names import cut, named
 from app.core.variant_plan import Plan, read_world
 from app.core.variant_units import AUTOMATIC, FILES, IMAGE, LOOSE_FILE, NO_LIGHT, PRESENT, Object, Unit, Units, automatic_text
 
 ROWS = 50
 #: How many comparisons are kept: one per open page, about.
 KEEP = 4
-_TEXT = 160
 _AHEAD = ("new", "changed", "deleted", "parked", "stale_media")
 #: Key of a manifest -> kind of the records it holds back, their table, and what names one.
 _HELD = (("held_items", "item", "items", ("name",)), ("held_rules", "rule", "rules", ("name", "text")), ("held_quests", "quest", "quest_templates", ("title", "name")))
@@ -96,18 +96,14 @@ def _held(manifest: Mapping[str, Any]) -> List[Dict[str, Any]]:
 def overview() -> Dict[str, Any]:
     """The head of the page. ``problem`` is the Refusal a sync would end with, or None."""
     said, base = variant_sync.status(), _read_base()
-    return {**said, "problem": base.problem, "engine_matches": base.engine_matches, "retired": variant_gate.retired(), "parked": variant_parked.count()}
+    return {**said, "problem": base.problem, "engine_matches": base.engine_matches, "retired": variant_gate.retired(), "homeless": variant_sync.homeless(), "parked": variant_parked.count()}
 
 
 # --- comparisons -------------------------------------------------------------------------------------------------------
 
-def _cut(text: str) -> str:
-    return text if len(text) <= _TEXT else text[:_TEXT - 1] + "…"
-
-
 def shortened(entries: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
     """For a page: a rule is named by its whole text."""
-    return [{**e, "name": _cut(e["name"]), "inside": [_cut(name) for name in e["inside"]]} for e in entries]
+    return [{**e, "name": cut(e["name"]), "inside": [cut(name) for name in e["inside"]]} for e in entries]
 
 
 def _shown(unit: Unit, side: Units) -> Optional[str]:
@@ -119,7 +115,7 @@ def _shown(unit: Unit, side: Units) -> Optional[str]:
         value = automatic_text(side, unit[:2])
     if unit[2] in (FILES, IMAGE) or unit[2].startswith(LOOSE_FILE):
         return "sha256 " + _digest(value)
-    return _cut(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str))
+    return cut(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str))
 
 
 def _digest(value: Any) -> str:
@@ -160,7 +156,7 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
     for change, objects in (("conflict", {c[:2] for c in plan.conflicts}), ("own", {u[:2] for u in plan.own}), ("only_here", set(plan.added)), ("hidden", set(plan.hidden))):
         for one in objects:
             about = variant_decide.about(plan, change, one)
-            entry = variant_sync.named(about, units, new, compared.base)[0]
+            entry = named(about, units, new, compared.base)[0]
             values = [{"field": unit[2], "base": _shown(unit, states.b), "new": _shown(unit, states.n), "variant": _shown(unit, states.v),
                        "reason": reasons.get(unit, "") if change == "conflict" else "",
                        **({"mark": variant_decide.mark(variant_decide.single(about, unit[2]), states)} if len(about) > 1 else {})} for unit in about]
@@ -176,7 +172,7 @@ def _position(hint: variant_hints.Hint, plan: Plan, states: States, compared: va
     """``other`` is None when it is about its own room or place. ``only_here_mark``: for the decision of the list only_here that gives the object up; "" when
     there is none, because the base has one with this id as well. ``mark``: "" when the hint cannot be dismissed (not checked)."""
     def called(one: Object) -> Dict[str, Any]:
-        return shortened(variant_sync.named([(*one, PRESENT)], compared.world.units, compared.export.wanted.units, compared.base))[0]
+        return shortened(named([(*one, PRESENT)], compared.world.units, compared.export.wanted.units, compared.base))[0]
 
     dropped = variant_decide.about(plan, "only_here", hint.about)
     return {**called(hint.about), "what": hint.what, "other": called(hint.other) if hint.other else None, "mark": hint.mark,
@@ -194,7 +190,7 @@ def look_back() -> Dict[str, Any]:
     plan = variant_sync.carried_out(journal)
     now = read_world(conn, get_storage_dir()).units
     stale = [(*one, PRESENT) for one in json.loads(row[4]).get("stale_media", ())]
-    lists: Dict[str, List[Dict[str, Any]]] = {"new": [], "changed": [], "deleted": [], "stale_media": variant_sync.named(stale, now)}
+    lists: Dict[str, List[Dict[str, Any]]] = {"new": [], "changed": [], "deleted": [], "stale_media": named(stale, now)}
     for entry in variant_sync.items_of(plan, {**now, **journal.before}, journal.after):
         lists[entry.pop("change")].append(entry)
     return {"action": row[1], "number": row[2], **_keep(lists)}

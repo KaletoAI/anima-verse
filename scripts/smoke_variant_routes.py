@@ -282,9 +282,9 @@ def variant(root, number):
             return out
 
         now = await state()
-        check("b) the state", {k: now[k] for k in ("variant", "name", "reachable", "engine_matches", "waiting", "base_number", "automatic", "can_undo", "error", "retired", "lost_hint")},
+        check("b) the state", {k: now[k] for k in ("variant", "name", "reachable", "engine_matches", "waiting", "base_number", "automatic", "can_undo", "error", "retired", "lost_hint", "homeless")},
               {"variant": True, "name": "Winter", "reachable": True, "engine_matches": True, "waiting": True, "base_number": newest, "automatic": True, "can_undo": False,
-               "error": "", "retired": [{"name": "demo-ageless", "reason": "no age"}], "lost_hint": ""})
+               "error": "", "retired": [{"name": "demo-ageless", "reason": "no age"}], "lost_hint": "", "homeless": []})
 
         status, look = await post("/preview")
         numbers = counts(look)
@@ -310,7 +310,7 @@ def variant(root, number):
               (200, [("conflict", "room", HALL, "Our hall")], 3))
 
         status, said = await post("/sync", {"decisions": [{**keep, "mark": "zz"}]})
-        check("d) a wrong mark", (status, "not as it was" in said["detail"], hall(), (await state())["number"] == newest), (409, True, ("Our hall", True), False))
+        check("d) a wrong mark", (status, said["detail"].split(" is ")[0], hall(), (await state())["number"] == newest), (409, f"Place › Our hall ({worlds.HALL})", ("Our hall", True), False))
         check("d) no such choice", (await post("/sync", {"decisions": [{**keep, "take": "both"}]}))[0], 422)
         status, said = await post("/sync", {"decisions": [keep, take]})
         check("d) sync", (status, said.get("written"), said.get("open"), said["counts"]["conflicts"], hall()), (200, True, [], 0, ("Our hall", False)))

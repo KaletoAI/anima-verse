@@ -76,7 +76,7 @@ def get_variant(lang: str = "en") -> Dict[str, Any]:
             "undo_hint": _said(now["undo_problem"], lang) if now["undo_problem"] else "",
             "running": now["running"], "run_open": world_dev_runs.open_run() is not None, "unfinished": now["unfinished"], "lost_files": lost,
             "lost_hint": t(variant_sync.LOST, lang).format(files=", ".join(lost[:5]), folder=f"{WORK_DIR}/{BACKUPS}") if lost else "",
-            "retired": now["retired"], "parked": now["parked"]}
+            "retired": now["retired"], "homeless": now["homeless"], "parked": now["parked"]}
     return _answer(state, lang)
 
 

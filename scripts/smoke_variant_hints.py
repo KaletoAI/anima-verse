@@ -503,7 +503,7 @@ def the_world(folder):
     check("e) the same again", short(second), short(first))
     check("e) said once for each place", len(log), 2)
     check("e) not to be dismissed", run(broken, "dismiss", json.dumps(of(first, "jetty", "not checked"))),
-          ["Refusal", "It cannot be told how Jetty stands, so there is nothing to dismiss."])
+          ["Refusal", "It cannot be told how Place › Jetty (jetty) stands, so there is nothing to dismiss."])
 
 
 def main():

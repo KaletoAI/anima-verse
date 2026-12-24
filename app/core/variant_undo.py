@@ -16,6 +16,7 @@ from app.core.db import get_connection
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 from app.core.variant_apply import FileOp, Journal, Swept
+from app.core.variant_names import named
 from app.core.variant_paths import is_safe
 from app.core.variant_plan import Plan, Wanted, World, make_plan
 from app.core.variant_references import references
@@ -68,8 +69,9 @@ def undo() -> Dict[str, Any]:
             target = plan.target(world.units)
             known = apply.read_base(get_connection())
             back = [unit for unit in journal.units if not of_play(unit) and unit[:2] not in settled]
-            kept = {unit for unit in back if unit[0] not in CACHES and not same(unit, target.get(unit), said.before.get(unit))}
-            answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": syncs.named(kept, world.units, target)}
+            kept = {unit for unit in back if unit[0] not in CACHES and not (same(unit, target.get(unit), said.before.get(unit))
+                                                                             and (unit not in said.before or _has_a_place(unit[:2], target)))}
+            answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": named(kept, world.units, target, said.before)}
             work = syncs._work(root, world, plan, base, known, {unit: journal.base_before.get(unit) for unit in back if unit not in kept},
                          hashes, said, answer)
             unparked[:] = [unit[:2] for unit, _, after, _ in work.journal if unit[2] == PRESENT and after is not None]
@@ -98,6 +100,14 @@ def undo() -> Dict[str, Any]:
             logger.warning("Undo of sync %d: %d paths lead out of the build folders and are left alone: %s", sync_id, len(strange), ", ".join(map(repr, strange[:5])))
             result["kept_files"] = [*result["kept_files"], *strange]
         return result
+
+
+def _has_a_place(one: Object, units: Units) -> bool:
+    """Whether all it lies in is there."""
+    while (one := parent_of(*one)) is not None:
+        if (*one, PRESENT) not in units:
+            return False
+    return True
 
 
 def _without_support(journal: Journal, settled: AbstractSet[Object]) -> Journal:
