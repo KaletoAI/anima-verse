@@ -85,12 +85,14 @@ def read_characters(conn: sqlite3.Connection, root: Path, names: Iterable[str], 
 # --- what a sync writes ------------------------------------------------------------------------------------------------
 
 class People(NamedTuple):
-    """What one sync does with characters, beside its files. ``blocked``: for whom nobody vouches, None when this step says nothing about that."""
+    """What one sync does with characters, beside its files. ``blocked``: for whom nobody vouches, None when this step says nothing about that;
+    ``ages``: see variant_plan.Wanted."""
     given: Dict[str, Dict[str, Any]] = {}               # name -> field -> value
     gone: Dict[str, Set[str]] = {}
     arriving: Dict[str, Mapping[str, Any]] = {}         # name -> what it brings along
     seen: Units = {}                                    # their units as the plan saw them
     blocked: Optional[Sequence[Tuple[str, str]]] = None
+    ages: Mapping[str, str] = {}
 
     @property
     def names(self) -> List[str]:

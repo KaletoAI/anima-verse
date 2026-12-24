@@ -81,7 +81,8 @@ export function CharacterList({ state, given, blocked, onStep }: {
       if (one.here) return `${fill('{name} of the base is not offered any more.', one.name)} ${t('The character of this world with that name stays as it is.')} ${t('“Include again” takes that back.')}`
       return `${fill('{name} is not offered any more, and the name is free for a character of this world.', one.name)} ${t('“Include again” takes that back.')}`
     }
-    if (step === 'own') return `${fill('{name} belongs to this world from now on and follows the base no more. With an accepted age it takes part again at once.', one.name)} ${chats}`
+    if (step === 'own') return `${fill(one.age_refused ? '{name} belongs to this world from now on and follows the base no more. The base refused the age before, so it is removed: {name} stays retired until you enter an accepted one.'
+      : '{name} belongs to this world from now on and follows the base no more. With an accepted age it takes part again at once.', one.name)} ${chats}`
     return fill('{name} is deleted in this variant for good, with chats, pictures and memories. This cannot be undone.', one.name)
   }
 
@@ -105,6 +106,7 @@ export function CharacterList({ state, given, blocked, onStep }: {
             <td className="ga-variant-name">{one.name}</td>
             <td className="ga-variant-what">
               <div>{stands(one)}</div>
+              {one.age_refused && one.age_refused !== one.blocked && <div className="ga-sched-muted">{t('The base refused the age')}: {t(one.age_refused)}</div>}
               {one.linked_to && (one.state !== 'waiting' || one.can_release || one.refusal) && <div className="ga-sched-muted">{t('Another body of {name}').replace('{name}', () => one.linked_to)}</div>}
               {one.secrets > 0 && one.state !== 'own' && !one.linked_to && <div className="ga-sched-muted">{one.secrets === 1 ? t('1 secret stays in the base') : t('{count} secrets stay in the base').replace('{count}', String(one.secrets))}</div>}
               {one.missing.length > 0 && <div className="ga-field-warn">

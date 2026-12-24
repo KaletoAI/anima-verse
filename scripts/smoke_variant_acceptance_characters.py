@@ -18,7 +18,7 @@ d) RELEASED. demo-one and ODD: only their own names in the URL, encoded. After t
    are here. What somebody came without (written by hand here, smoke_variant_characters.py makes it happen) has its name, until "seen". No secret came.
 e) 20 -> 16. demo-far comes and is active; the base says 16: retired, no takeover (409), in the list with "under 18", one call to the page counts it nowhere twice.
 f) TAKE BACK, EXCLUDE, INCLUDE, RELEASE, DELETED THERE, OWN. Each counts at once: retired, retired, retired, active, retired with "gone", active and not
-   the base's any more. A chat of demo-one is there all the time. "own" while the base has it: 422. In an open World Dev run a release counts and the sync is 409.
+   the base's any more. demo-far, refused at 16 and then deleted there, stays retired as "own" until an admin enters an accepted age. A chat of demo-one is there all the time. "own" while the base has it: 422. In an open World Dev run a release counts and the sync is 409.
 g) MENTIONS. Before demo-far is released the text of P is listed; not while it is active, and again when it is retired. Left alone over the route: gone.
 i) ITS OWN. demo-late is released, and an admin makes a demo-late of this world before a sync: nobody comes, and the list never says of the one here that it came
    or that the base deleted it: not released, taken back, excluded, nor after the base deleted its one. "own" is a 422, and it stays active.
@@ -210,6 +210,13 @@ def variant(root, base):
     worlds.run(base, "leaves", TWIN, script=__file__), worlds.run(base, "leaves", ONE, script=__file__), sync()
     check("f) deleted there", (gate.status(ONE), listed()[ONE]["blocked"], listed()[ONE]["gone"], listed()[ODD]["gone"], chats()), ("retired", "deleted in the base", True, False, 1))
     check("f) own", (post(ONE, "own"), gate.status(ONE), listed()[ONE]["state"], listed()[ONE]["gone"], chats()), ((200, ""), "", "own", False, 1))
+    worlds.run(base, "leaves", FAR, script=__file__), sync()
+    check("f) refused at 16, and deleted there: both reasons", (listed()[FAR]["blocked"], listed()[FAR].get("age_refused")), ("deleted in the base", "under 18"))
+
+    def enters(age):
+        return admin.post(f"/characters/{FAR}/profile", json={"fields": {"age": age}}).status_code, gate.status(FAR)
+    check("f) own, but not with the 20 it came with", (post(FAR, "own"), gate.status(FAR), listed()[FAR]["blocked"]), ((200, ""), "retired", "no age"))
+    check("f) an admin enters 17, then 21", (enters(17), enters(21)), ((422, "retired"), (200, "")))
     post(ODD, "exclude")
     check("f) deleted here, excluded, and still offered", (admin.delete(f"/characters/{quote(ODD, safe='')}").status_code, names(), listed()[ODD]["state"], listed()[ODD]["here"]),
           (200, sorted((ONE, FAR)), "excluded", False))

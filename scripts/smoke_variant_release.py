@@ -37,6 +37,9 @@ m) taken back / excluded / blocked by the base: retired at once with its body, t
 n) own: refused while the base has it; once deleted there it is back, B has nothing of it any more, 31 is stored, 17 is refused, and it cannot be released.
 o) demo-far arrived and was deleted here: nobody creates or imports another one of that name (route, in other letters too, import, World Dev, NPC, a body,
    the bare profile save). Excluded, the name is free: the new one of 50 is this world's, may become 51, and the base's cannot be released beside it.
+p) 20, then 16 in the base, then deleted there: both reasons are said, for the body of it as well. "Continue as own" takes the age of 20 away, which nobody vouches for any
+   more: retired ("no age") until an admin enters an accepted one, not 17. A body that goes on alone does not get the age of its leader, neither by a save nor by leaving it. 22 in
+   between ends the refusal: active with 22. An excluded one is noted too.
 """
 import copy
 import hashlib
@@ -259,6 +262,20 @@ def leaves(root, *names):
     return worlds.write_export(root)
 
 
+def joins(root, name, age, leader=""):
+    """Somebody whose home is R, another body when there is a leader."""
+    from app.core.db import transaction
+    assert gate.make(name, int(age) if age else None, "human-default", **({"linked_to": leader} if leader else {}))
+    with transaction() as conn:
+        conn.execute("UPDATE characters SET config_json=? WHERE name=?", (json.dumps({"home_location": "R"}), name))
+    return worlds.write_export(root)
+
+
+def aged(root, name, age):
+    gate.underneath(name, {"age": int(age)})
+    return worlds.write_export(root)
+
+
 def arrives(name):
     """The sync brings a released character."""
     from app.core import variant_sync
@@ -314,7 +331,7 @@ def world(root, base):
 
     print("j) who cannot be released")
     listed = {row.pop("name"): row for row in release.listed()}
-    blank = {"state": "waiting", "refusal": "", "blocked": "", "linked_to": "", "secrets": 0, "can_release": False, "missing": [], "here": False, "came": False, "in_base": True}
+    blank = {"state": "waiting", "refusal": "", "blocked": "", "age_refused": "", "linked_to": "", "secrets": 0, "can_release": False, "missing": [], "here": False, "came": False, "in_base": True}
     texts = {name: str(row.pop("why_not") or "") for name, row in listed.items()}
     check("j) the list", listed, {ONE: {**blank, "can_release": True}, TWIN: {**blank, "linked_to": ONE}, TWO: blank, FAR: {**blank, "can_release": True},
                                   YOUNG: {**blank, "refusal": "under 18"}, ZOE: blank})
@@ -446,7 +463,7 @@ def world(root, base):
 
     def base_says(*blocked):
         with transaction() as conn:
-            changed = release.note_blocks(conn, blocked)
+            changed = release.note_blocks(conn, blocked, {})
             changes = [c for name in changed for c in variant_gate.settle_on(conn, name)]
         variant_gate.finish(changes)
         return changed
@@ -527,11 +544,61 @@ def world(root, base):
         character.delete_character(name)
     release.release(ZOE), arrives(ZOE), release.exclude(ZOE), character.delete_character(ZOE)
     check("o) excluded and deleted: a new one by a plain save", (gate.make(ZOE, 44, "human-default"), gate.status(ZOE), release.block_of(ZOE)), (True, "", ""))
+
+    print("p) an age the base refused, and then the deletion there")
+
+    def comes(*people):
+        """They are made in the base, (name, age, leader), released here and brought by a sync."""
+        for one in people:
+            run(base, "joins", *one)
+        for one in people:
+            release.release(one[0])
+        variant_sync.sync()
+
+    def after(role, *args):
+        run(base, role, *args)
+        return variant_sync.sync()
+
+    def stored(name):
+        return json.loads(gate.row(name)[1]).get("age")
+
+    def gives(name, age):
+        return character.save_character_profile(name, {**character.get_character_profile(name), "age": age}), gate.status(name)
+    old, body = "demo-old", "demo-old-body"
+    comes((old, 20), (body, "", old))
+    after("aged", old, 16)
+    check("p) 16 there", (gate.status(old), gate.status(body), said(old).get("age_refused"), said(body).get("age_refused")), ("retired", "retired", "under 18", "under 18"))
+    after("leaves", old, body)
+    check("p) deleted there: both reasons", [(said(n)["blocked"], said(n).get("age_refused")) for n in (old, body)], [("deleted in the base", "under 18")] * 2)
+    release.continue_as_own(old)
+    check("p) goes on as one of this world, without the age that is refused", (gate.status(old), gate.status(body), stored(old), variant_gate.inactive_reason(old)), ("retired", "retired", None, "no age"))
+    check("p) an admin enters 17, then 25", (gives(old, 17), gives(old, 25)), ((False, "retired"), (True, "")))
+    check("p) its body still waits for its own decision, and follows it", (gate.status(body), release.continue_as_own(body), gate.status(body)), ("retired", None, "dormant"))
+    lead, alone = "demo-lead", "demo-alone"
+    comes((lead, 20), (alone, "", lead))
+    after("aged", lead, 16), after("leaves", lead, alone)
+    release.continue_as_own(alone)
+    check("p) the body alone", gate.status(alone), "retired")
+    check("p) no save gives it the age of its leader", (character.save_character_profile(alone, {**{k: v for k, v in character.get_character_profile(alone).items() if k != "linked_to"}, "age": 20}),
+                                                      gate.status(alone)), (False, "retired"))
+    check("p) nor does leaving it", (unlink(alone)["ok"], gate.status(alone), stored(alone)), (True, "retired", None))
+    check("p) an admin enters 30", gives(alone, 30), (True, ""))
+    comes(("demo-fine", 20))
+    after("aged", "demo-fine", 16), after("aged", "demo-fine", 22)
+    check("p) vouched for again", (gate.status("demo-fine"), said("demo-fine").get("age_refused")), ("", ""))
+    after("leaves", "demo-fine")
+    release.continue_as_own("demo-fine")
+    check("p) ... nothing is held against it", (gate.status("demo-fine"), stored("demo-fine")), ("", 22))
+    comes(("demo-out", 20))
+    release.exclude("demo-out")
+    after("aged", "demo-out", 16), after("leaves", "demo-out")
+    release.continue_as_own("demo-out")
+    check("p) noted for an excluded one too", (gate.status("demo-out"), stored("demo-out")), ("retired", None))
     check("nothing started a job", calls, [])
     return FAILURES
 
 
-ROLES = {f.__name__: f for f in (people, leaves, world)}
+ROLES = {f.__name__: f for f in (people, leaves, joins, aged, world)}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------

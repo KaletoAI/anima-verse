@@ -157,6 +157,9 @@ The page then says so. The character of this world with that name is never touch
   **retired** with its other bodies, also one you unlinked here, and nothing of it is deleted. It comes back when the base accepts it again, or with a new release.
 - **Continue as own** is for one deleted in the base: it is back at once and follows nobody any more. The age rule holds as ever. **Delete here** removes it for good,
   with its chats.
+- **A refused age outlives the deletion.** Had the base refused the age before it deleted the character, the row says both. "Continue as own" then removes the age it
+  came with, because nobody vouches for that one: the character stays retired until an admin enters an accepted age. The same holds for its other bodies, and for a
+  body that goes on alone. Only an export that names the character and accepts it ends the refusal.
 
 ### Mentions
 

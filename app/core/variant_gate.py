@@ -94,8 +94,14 @@ def _verdict(stored: Dict[str, Any]) -> str:
     """The refusal of a profile as it is stored: a body is judged by the age it states itself, then by its leader."""
     leader = leader_in(stored)
     if leader:
-        return variant_age.own_refusal(stored) or variant_age.refusal_of(leader)
+        return variant_age.own_refusal(stored) or variant_age.refusal_of(leader) or _refused_in_base(leader)
     return variant_age.refusal(stored)
+
+
+def _refused_in_base(name: str) -> str:
+    """Why nobody else may have the age this one shows, "" when there is no reason: the base refused it since."""
+    from app.core.variant_release import age_refused
+    return age_refused(name)
 
 
 def stored_profile(name: str) -> Optional[Dict[str, Any]]:
@@ -152,7 +158,7 @@ def refuses_change(name: str, old: Optional[Dict[str, Any]], profile: Dict[str, 
         return _verdict(old) or variant_age.refusal_of(leader) or ("" if may_follow(name, leader) else LINK_FOLLOWS)
     reason = variant_age.refusal(profile)
     if not reason:
-        own = variant_age.own_refusal(old) if old_leader else ""
+        own = variant_age.own_refusal(old) or _refused_in_base(old_leader) if old_leader else ""
         if own and profile.get("age") == (stored_profile(old_leader) or {}).get("age"):
             return own
         return AGE_FOLLOWS if _leaves_the_base(name, old, profile) else ""

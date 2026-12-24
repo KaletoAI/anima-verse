@@ -977,11 +977,12 @@ def unlink(body: str) -> Dict[str, Any]:
     it showed (the leader's gender/age, read while still linked) become its
     own stored values — an unlinked character needs its own. A body that is
     retired (``variant_gate``) can be unlinked too: it keeps the refused age it
-    states itself, else it takes no refused age along, and stays retired until
-    it is given an accepted one.
+    states itself, else it takes no age along that is refused, here or for its
+    leader in the base, and stays retired until it is given an accepted one.
     """
     from app.core import variant_age
     from app.core.variant_gate import is_retired, own_refused_age
+    from app.core.variant_release import age_refused
     from app.core.keyed_lock import keyed_lock
     from app.models.character import (DORMANT_STATUS, get_character_current_location,
                                       get_character_current_room, get_character_profile,
@@ -1001,7 +1002,7 @@ def unlink(body: str) -> Dict[str, Any]:
         own_age = own_refused_age(body)
         if own_age is not None:
             profile["age"] = own_age        # its own, never the leader's
-        elif retired and variant_age.refusal(profile):
+        elif retired and (variant_age.refusal(profile) or age_refused(leader)):
             profile.pop("age", None)
         stored = save_character_profile(body, profile)
     invalidate()

@@ -8995,6 +8995,8 @@
     "“Include again” takes that back.": "„Wieder aufnehmen“ nimmt das zurück.",
     "{name} is not offered any more, and the name is free for a character of this world.": "{name} wird nicht mehr angeboten, und der Name ist frei für einen Charakter dieser Welt.",
     "{name} belongs to this world from now on and follows the base no more. With an accepted age it takes part again at once.": "{name} gehört ab jetzt zu dieser Welt und folgt der Basis nicht mehr. Mit einem gültigen Alter nimmt der Charakter sofort wieder teil.",
+    "{name} belongs to this world from now on and follows the base no more. The base refused the age before, so it is removed: {name} stays retired until you enter an accepted one.": "{name} gehört ab jetzt zu dieser Welt und folgt der Basis nicht mehr. Die Basis hat das Alter vorher abgelehnt, deshalb wird es entfernt: {name} bleibt stillgelegt, bis du ein gültiges Alter einträgst.",
+    "The base refused the age": "Die Basis hat das Alter abgelehnt",
     "{name} is deleted in this variant for good, with chats, pictures and memories. This cannot be undone.": "{name} wird in dieser Variante endgültig gelöscht, mit Chats, Bildern und Erinnerungen. Das lässt sich nicht rückgängig machen.",
     "The base has no characters.": "Die Basis hat keine Charaktere.",
     "Another body of {name}": "Weiterer Körper von {name}",

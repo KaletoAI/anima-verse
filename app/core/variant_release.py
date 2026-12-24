@@ -58,6 +58,7 @@ class Row(NamedTuple):
     blocked: str
     arrived: bool
     arriving: bool = False
+    age_refused: str = ""
 
     @property
     def reason(self) -> str:
@@ -68,8 +69,8 @@ class Row(NamedTuple):
 # --- reading -----------------------------------------------------------------------------------------------------------
 
 def _rows() -> Dict[str, Row]:
-    return {name: Row(state, blocked, bool(arrived), bool(arriving)) for name, state, blocked, arrived, arriving in
-            get_connection().execute("SELECT name, state, blocked, arrived, equipment<>'' FROM variant_characters ORDER BY name").fetchall()}
+    return {name: Row(state, blocked, bool(arrived), bool(arriving), age_refused) for name, state, blocked, arrived, arriving, age_refused in
+            get_connection().execute("SELECT name, state, blocked, arrived, equipment<>'', age_refused FROM variant_characters ORDER BY name").fetchall()}
 
 
 def _is_released(row: Optional[Row]) -> bool:
@@ -167,6 +168,13 @@ def age_in_base(name: str) -> Any:
     return _in_base(leader, "age") if age is None and leader else age
 
 
+def age_refused(name: str) -> str:
+    """Why the base refused the age of this arrived character, "" when it did not or accepts it again. The age it has here is the one of before, for which
+    nobody vouches."""
+    row = _rows().get(name)
+    return row.age_refused if row is not None and row.arrived and row.state != OWN else ""
+
+
 def may_follow(name: str, leader: str) -> bool:
     """Whether this one may be linked to that one here: a character of the base only to the leader it has there."""
     return name not in arrived() or _leader_in_base(name) == leader
@@ -189,7 +197,7 @@ def free_name(conn: Any, name: str) -> None:
         if row.state in (EXCLUDED, OWN) and row.arrived and name_key(who) == name_key(name) and (who == name or variant_gate.stored_profile(who) is None):
             conn.execute("UPDATE variant_characters SET equipment='', missing='' WHERE name=?", (who,))
             if row.state == EXCLUDED:
-                conn.execute("UPDATE variant_characters SET arrived=0, blocked='' WHERE name=?", (who,))
+                conn.execute("UPDATE variant_characters SET arrived=0, blocked='', age_refused='' WHERE name=?", (who,))
                 _forget_base(conn, who)
 
 
@@ -245,9 +253,9 @@ def _why_not(name: str, manifest: Mapping[str, Any], rows: Mapping[str, Row], he
 
 
 def listed() -> List[Dict[str, Any]]:
-    """Every character the base names and every one an admin decided about, by name: ``{name, state, refusal, blocked, linked_to, secrets, can_release,
+    """Every character the base names and every one an admin decided about, by name: ``{name, state, refusal, blocked, age_refused, linked_to, secrets, can_release,
     why_not, missing, here, came, in_base}``. ``refusal``: why the base does not accept it. ``blocked``: why nobody vouches for a released one, also when the next sync finds that out.
-    ``why_not``: the NotReleasable a release would end with, or None; also when it is released already. ``here``: whether
+    ``age_refused``: see :func:`age_refused`, also when it is not the reason any more. ``why_not``: the NotReleasable a release would end with, or None; also when it is released already. ``here``: whether
     this world has a character of that name; ``came``: whether that is the base's one, or was until an admin kept it as one of this world; ``in_base``:
     whether the base names it."""
     rows, here = _rows(), _here()
@@ -268,7 +276,7 @@ def listed() -> List[Dict[str, Any]]:
         why_not = problem or _why_not(name, manifest, rows, here)
         is_here = here.get(name_key(name)) == name
         came = is_here and row is not None and row.arrived
-        out.append({"name": name, "state": state, "refusal": refusals.get(name, ""), "blocked": reason,
+        out.append({"name": name, "state": state, "refusal": refusals.get(name, ""), "blocked": reason, "age_refused": row.age_refused if came and state != OWN else "",
                     "linked_to": entry.get("linked_to") or "", "secrets": entry.get("secrets") or 0,
                     "can_release": why_not is None and (not _is_released(row) or state == "arrived" and not came), "why_not": why_not, "missing": left.get(name, []),
                     "here": is_here, "came": came, "in_base": name in entries})
@@ -289,8 +297,9 @@ def check_known(name: str) -> None:
 
 # --- deciding ----------------------------------------------------------------------------------------------------------
 
-def _decide(name: str, state: Optional[str], *, blocked: str = "", forget_base: bool = False, anew: bool = False) -> None:
-    """Write the row, None for no row, and let the character follow it at once: retired or back, with its bodies. ``anew``: as if it had never come."""
+def _decide(name: str, state: Optional[str], *, blocked: str = "", forget_base: bool = False, anew: bool = False, take_age: bool = False) -> None:
+    """Write the row, None for no row, and let the character follow it at once: retired or back, with its bodies. ``anew``: as if it had never come.
+    ``take_age``: without the age it has here; the caller holds the lock of its profile."""
     with transaction() as conn:
         if state is None:
             conn.execute("DELETE FROM variant_characters WHERE name=?", (name,))
@@ -299,6 +308,10 @@ def _decide(name: str, state: Optional[str], *, blocked: str = "", forget_base: 
                          "state=excluded.state, blocked=excluded.blocked, decided_at=excluded.decided_at", (name, state, blocked, utc_now_iso("microseconds")))
         if anew:
             conn.execute("UPDATE variant_characters SET arrived=0, equipment='', missing='' WHERE name=?", (name,))
+        if state in (RELEASED, OWN) and not blocked:        # the base vouches for it, or it has nothing to say any more
+            conn.execute("UPDATE variant_characters SET age_refused='' WHERE name=?", (name,))
+        if take_age:
+            conn.execute("UPDATE characters SET profile_json=json_remove(profile_json, '$.age'), updated_at=? WHERE name=? AND json_valid(profile_json)", (utc_now_iso(), name))
         if forget_base or anew:
             _forget_base(conn, name)
         changes = variant_gate.settle_on(conn, name)
@@ -350,21 +363,30 @@ def include(name: str) -> None:
 
 
 def continue_as_own(name: str) -> None:
-    """Keep a character the base deleted as one of this world: it follows nobody any more. Its age counts as ever."""
+    """Keep a character the base deleted as one of this world: it follows nobody any more. Its age counts as ever; but one the base refused before leaves
+    it without an age, so it stays retired until an admin enters an accepted one."""
+    from app.core.keyed_lock import keyed_lock
     row = _rows().get(name)
     if row is None or not row.arrived or row.state == OWN or variant_gate.stored_profile(name) is None:
         raise NotReleasable("{name} did not come from the base.", name=name)
     if name in _entries(_manifest()):
         raise NotReleasable("{name} is still in the base. Only a character that was deleted there can go on as one of this world.", name=name)
-    _decide(name, OWN, forget_base=True)
+    with keyed_lock("character_profile", name):
+        refused = bool(age_refused(name))
+        _decide(name, OWN, forget_base=True, take_age=refused)
+    if refused:
+        from app.core.variant_characters import refresh
+        refresh([name], ())
 
 
 # --- what a sync finds out ---------------------------------------------------------------------------------------------
 
-def note_blocks(conn: Any, blocked: Iterable[Tuple[str, str]]) -> List[str]:
+def note_blocks(conn: Any, blocked: Iterable[Tuple[str, str]], ages: Mapping[str, str]) -> List[str]:
     """Write down for whom the base does not vouch (variant_plan.Plan.blocked) and end the blocks of all others, except what an admin took back.
-    Runs in the transaction of a sync. Whose row says something else now is the answer: the caller settles them (variant_gate.settle_on)."""
+    And whose age it refuses (variant_plan.Wanted.ages), whatever an admin decided; only an export that names and accepts them ends that. Runs in the transaction of a sync. Whose row says something else now is the answer: the caller settles them (variant_gate.settle_on)."""
     said = dict(blocked)
+    conn.executemany("UPDATE variant_characters SET age_refused=? WHERE name=?", [
+        (ages[name], name) for name, row in _rows().items() if row.arrived and row.state != OWN and name in ages and row.age_refused != ages[name]])
     changed = [name for name, row in _rows().items() if _is_released(row) and row.arrived and row.blocked != said.get(name, "")]
     conn.executemany("UPDATE variant_characters SET blocked=? WHERE name=?", [(said.get(name, ""), name) for name in changed])
     return changed

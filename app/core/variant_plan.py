@@ -93,12 +93,14 @@ class Conflict(NamedTuple):
 class Wanted(NamedTuple):
     """N. ``held`` waits in the base until a character is released: it is not in ``units``, and that does not mean it was deleted. ``blocked``: who
     is released and not vouched for, and why; ``carried``: of the others the files that are no units, by their path below the character's folder;
-    ``once``: what each brings along when it arrives, as {"entry": see build_characters.entry, "files": the same way}."""
+    ``once``: what each brings along when it arrives, as {"entry": see build_characters.entry, "files": the same way}; ``ages``: everybody the
+    export names, with why the age is refused there, "" when it is not (:func:`refusals`)."""
     units: Units
     held: AbstractSet[Object]
     blocked: Tuple[Tuple[str, str], ...] = ()
     carried: Mapping[str, Files] = {}
     once: Mapping[str, Mapping[str, Any]] = {}
+    ages: Mapping[str, str] = {}
 
 
 @dataclass(frozen=True)
@@ -219,7 +221,7 @@ def wanted(manifest: Mapping[str, Any], blobs: Path, released: AbstractSet[str] 
                                          entry["soul"], groups.get(_LOOK) or {}))
             carried[entry["name"]] = {path: info for group in _CARRIED for path, info in (groups.get(group) or {}).items()}
             once[entry["name"]] = {"entry": entry.get("once") or {}, "files": groups.get(_ONCE) or {}}
-    return Wanted(units, held, tuple(blocked), carried, once)
+    return Wanted(units, held, tuple(blocked), carried, once, refusals(manifest))
 
 
 def as_the_base_has_it(base: Units, new: Wanted) -> Units:

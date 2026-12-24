@@ -557,7 +557,7 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             conn.execute("UPDATE variant_syncs SET action=?, status='committed', counts=?, unsettled=? WHERE id=?",
                          (action, json.dumps(counts), int(action in ("sync", "undo")), sync_id))
             written = characters.write(conn, get_storage_dir(), work.people, _hashes(), work.characters)
-            settled = [*_settle_people_of(conn, written, work.people.blocked), *(also(conn) or ())]
+            settled = [*_settle_people_of(conn, written, work.people), *(also(conn) or ())]
         return time.monotonic() - begun, settled
     finally:
         try:
@@ -566,9 +566,9 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             logger.warning("The database stays at synchronous=FULL: %s", e)
 
 
-def _settle_people_of(conn: sqlite3.Connection, written: Iterable[str], blocked: Optional[Iterable[Tuple[str, str]]]) -> List[variant_gate.Change]:
+def _settle_people_of(conn: sqlite3.Connection, written: Iterable[str], people: characters.People) -> List[variant_gate.Change]:
     """Give everybody who was written, and whose block came or went, the status the gate allows."""
-    names = [*written, *(variant_release.note_blocks(conn, blocked) if blocked is not None else ())]
+    names = [*written, *(variant_release.note_blocks(conn, people.blocked, people.ages) if people.blocked is not None else ())]
     return [change for name in dict.fromkeys(names) for change in variant_gate.settle_on(conn, name)]
 
 
@@ -855,7 +855,7 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
             plan, compared, in_the_way = decide(base, new, world, decisions)
             plan = characters.without_refused(plan, world.units)
             left[:], blocked[:] = named_decisions(in_the_way, world.units, new.units), plan.blocked
-            people = characters.people_of(plan, world, new.once)
+            people = characters.people_of(plan, world, new.once)._replace(ages=new.ages)
             files = characters.file_changes(plan, world, new, people, known, get_storage_dir(), hashes)          # noqa: B023
             if plan.empty and not files.ops and not files.base:
                 return None
@@ -893,7 +893,7 @@ def _note_blocks(export: Export, also: Callable[[sqlite3.Connection, Export], No
         if variant_release.coming() != export.released:
             raise _OthersReleased()
         also(conn, export)
-        return _settle_people_of(conn, (), blocked)
+        return _settle_people_of(conn, (), characters.People(blocked=blocked, ages=export.wanted.ages))
 
 
 #: The world, the export this process compared it with last, and who was released then. A comparison that changed nothing is written down

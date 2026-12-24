@@ -47,6 +47,8 @@ export interface BaseCharacter {
   state: 'waiting' | 'released' | 'arrived' | 'excluded' | 'own'
   refusal: string
   blocked: string
+  /** Why the base refused the age of one that is here, also when it has deleted the character since. */
+  age_refused: string
   linked_to: string
   secrets: number
   can_release: boolean
