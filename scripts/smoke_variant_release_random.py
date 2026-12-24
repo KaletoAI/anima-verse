@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""Smoke: whom an admin keeps as one of this world never is active with an age nobody vouches for (app/core/variant_release.py), against a model.
+"""Smoke: who came from the base is active exactly when somebody vouches for it, after any order of steps (app/core/variant_release.py), against a model.
 
 Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_release_random.py [first seed] [seeds]
 
 A base and a variant in temp folders, 50 families of four: a leader, a body that stays linked, a body that is unlinked and linked here at random, a single
 character: 200 characters. All are released and come with age 20. Then 25 steps; in each every family gets up to two changes in the base (another age, deleted, another person under the
-name, a body unlinked, deleted or made again) and up to three decisions here (exclude, include, withdraw, release, own, unlink, link, an age by the admin), before or after the sync. Every step
-exports and most steps sync; some undo the last sync. The seeds are fixed, 0 to 3, so a failure comes again.
+name, a body unlinked, deleted or made again) and up to three decisions here (exclude, include, withdraw, release, own, unlink, link, an age by the admin), before or after the export. Most
+exports are read by a sync, some are not, and some syncs are undone at once. The seeds are fixed, 0 to 3, so a failure comes again.
 
-The model keeps who is who: every person made in the base has a number, and says the age that the newest export a sync of this world read gives it (a body that of its leader, none
-without one). A character here is the person it came as, until it follows again, after a release, whoever has its name then. It follows in a sync when it is
-released, the export names and accepts it, and its leader is released too. Expected after every step, 0 failures each:
+The model knows the base, what was decided here, and these rules:
+  accepted   the export names it with an age of 18 or more, a body with that of its leader, which is there and leads nobody else's body
+  follows    it is released, was accepted by the last sync (or by the export at its release), and the leader it has in the base follows as well
+  own        an admin entered an age for it here; a body that is linked goes on while its leader does. Unlinked while that is so, it keeps the age it showed, else it has none
+Of the variant itself it asks only what is no decision: whose body one is here, and what is stored. Expected after every step, 0 failures each:
 
-  stale age    one that is of this world, not linked and not retired has an age that is neither what the base said last of this very person nor what
-               the admin entered here; a body that was unlinked may have what its leader could have
-  not retired  one of the base that does not follow, by the model, is active
-And the test says something: each kind of decision went through, and of those kept as own some were active at once and some were not.
+  active       one is active and neither follows nor is own with such an age
+  retired      the opposite error: one is retired although it does or is
+  another age  an own one that is no body has another age than the one entered or kept
+  no reason    one is retired, and the page does not say why
+  said         a release or an "own" is refused although the rules allow it, or the other way round; also an "own" without an accepted age
+And the test says something: in every seed at least 20 links, and each kind of decision went through.
 """
 import collections
 import json
@@ -30,7 +34,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import smoke_variant_gate as gate  # noqa: E402
 import smoke_variant_sync as worlds  # noqa: E402
 
-FAMILIES, STEPS, SEEDS = 50, 25, 4
+FAMILIES, STEPS, SEEDS, LINKS = 50, 25, 4, 20
 KINDS = ("lead", "body", "loose", "alone")
 RELEASED, EXCLUDED, BACK, ENDED, OWN = "released", "excluded", "taken back", "ended", "own"
 
@@ -62,46 +66,55 @@ def moves(root, listed):
 
 
 class Base:
-    """The people of the base as the test knows them: name -> [number, age, leader]."""
+    """The people of the base as the test knows them: name -> (age, leader); ``shown`` as the last export has them."""
 
     def __init__(self, dice):
-        self.dice, self.people, self.moves, self.count = dice, {}, [], 0
+        self.dice, self.people, self.shown, self.moves = dice, {}, {}, []
 
     def make(self, name, age, leader=""):
-        self.count += 1
-        self.people[name] = [self.count, age, leader]
+        self.people[name] = (age, leader)
         self.moves.append(["make", name, age, leader])
 
     def change(self, number):
         lead, body, loose, alone = names(number)
         name = self.dice.choice((lead, lead, alone, body, loose))
-        there = self.people.get(name)
-        if there is None:
+        if name not in self.people:
             if name in (lead, alone):
                 self.make(name, self.dice.choice((45, 20)))
             elif lead in self.people:
                 self.make(name, None, lead)
-        elif there[2] and lead in self.people and self.dice.random() < 0.3:
-            there[1:] = self.says(name), ""
-            self.moves.append(["unlink", name, there[1]])
-        elif not there[2] and self.dice.random() < 0.6:
-            there[1] = self.dice.choice((16, 16, 20, 22))
-            self.moves.append(["age", name, there[1]])
+            return
+        leader = self.people[name][1]
+        if leader and lead in self.people and self.dice.random() < 0.3:
+            self.people[name] = (self.people[lead][0], "")
+            self.moves.append(["unlink", name, self.people[name][0]])
+        elif not leader and self.dice.random() < 0.6:
+            self.people[name] = (self.dice.choice((16, 16, 20, 22)), "")
+            self.moves.append(["age", name, self.people[name][0]])
         else:
             del self.people[name]
             self.moves.append(["delete", name])
 
-    def says(self, name):
-        """The age of this one, None when there is none."""
-        _, age, leader = self.people[name]
-        return self.people.get(leader, (0, None))[1] if leader else age
+    def leader(self, name):
+        return self.shown[name][1]
+
+    def accepts(self, name):
+        """Whether the last export names this one with an accepted age."""
+        if name not in self.shown:
+            return False
+        age, leader = self.shown[name]
+        if leader:
+            age, above = self.shown.get(leader, (None, ""))
+            if above:
+                return False
+        return (age or 0) >= 18
 
 
 # --- the variant -------------------------------------------------------------------------------------------------------
 
 def world(root, base_root, seed):
     from app.core import linked_characters as linked
-    from app.core import variant_sync, variant_undo
+    from app.core import variant_page, variant_sync, variant_undo
     from app.core import variant_release as release
     from app.core.build_names import Refusal
     from app.core.db import get_connection
@@ -111,91 +124,125 @@ def world(root, base_root, seed):
     base, failures, done = Base(dice), [], collections.Counter()
     everybody = [name for number in range(FAMILIES) for name in names(number)]
     leader_of = {name: names(int(name[5:7]))[0] for name in everybody if name.endswith(("body", "loose"))}
-    decided, person, spoken = {}, {}, {}                    # name -> what an admin decided; name -> number; number -> the age the base said last
-    may, story = collections.defaultdict(set), collections.defaultdict(list)
+    decided = {}                                            # name -> what an admin decided, or that the base ended it
+    accepted, waits = set(), set()                          # by the last sync; of the others, who only waits for the leader
+    above = {}                                              # name -> its leader in the base, as far as this world knows it
+    relinked = set()                                        # linked by an admin of this world: when the base says something else, that is a conflict, and nobody decides it
+    has_age = {}                                            # own ones that are no body -> the age they have to have, None for none
+    story = collections.defaultdict(list)
 
     def linked_here(name):
         return linked.leader_of(name) or ""
 
+    def fail(kind, name, step, *what):
+        failures.append([kind, name, step, what, story[name][-14:], story[leader_of.get(name, name)][-14:]])
+
+    def vouched(name):
+        """Without the leaders."""
+        return decided[name] == RELEASED and name in accepted
+
+    def active(name):
+        here = linked_here(name)
+        if decided[name] == OWN:
+            return (decided[here] == OWN or vouched(here)) if here else has_age[name] is not None
+        return vouched(name) and (not above[name] or vouched(above[name])) and (not here or decided[here] == OWN or vouched(here))
+
     def export():
         listed, base.moves = base.moves, []
         worlds.run(Path(base_root), "moves", json.dumps(listed), script=__file__)
+        base.shown = dict(base.people)
         for what, name, *more in listed:
             story[name].append(f"base: {what} {more}")
 
-    def follows(name):
-        if decided.get(name) != RELEASED or name not in base.people or (base.says(name) or 0) < 18:
-            return False
-        leader = base.people[name][2]
-        return not leader or decided.get(leader) == RELEASED
-
-    following = set()
-
     def sync():
-        nonlocal following
-        export()
-        variant_sync.sync()
-        for name, (number, *_) in base.people.items():
-            spoken[number] = base.says(name)
+        """The id of the sync when it can be undone, and what it changed in ``above``."""
+        said = variant_sync.sync()
         for name in everybody:
-            if decided.get(name) == RELEASED and name not in base.people:
+            if decided[name] == RELEASED and name not in base.shown:
                 decided[name] = ENDED
-        following = {name for name in everybody if follows(name)}
-        for name in following:
-            person[name] = base.people[name][0]
+        accepted.clear(), waits.clear()
+        before = {}
         for name in everybody:
-            story[name].append(f"sync: {decided.get(name)}{', follows' if name in following else ''}")
+            if decided[name] == RELEASED and base.accepts(name):
+                leader = base.leader(name)
+                (accepted if not leader or decided[leader] == RELEASED else waits).add(name)
+            if name in accepted and above[name] != base.leader(name) and not (name in relinked and linked_here(name)):
+                before[name], above[name] = above[name], base.leader(name)
+            story[name].append(f"sync: {decided[name]}{', accepted' if name in accepted else ''}")
+        row = get_connection().execute("SELECT action FROM variant_syncs WHERE id=?", (said.get("id"),)).fetchone()
+        return row is not None and row[0] == "sync", before
 
-    def allowed(name):
-        return may[name] | {spoken.get(person.get(name))} - {None}
-
-    def act(name):
-        what = dice.choice(("exclude", "include", "withdraw", "release", "release", "own", "own", "own", "unlink", "unlink", "link", "link", "link", "age"))
-        leader = leader_of.get(name)
+    def goes(action, *args):
         try:
-            if what in ("exclude", "include", "withdraw", "release"):
-                if what == "release" and decided.get(name) == RELEASED:
-                    return
-                getattr(release, what)(name)
-                decided[name] = {"exclude": EXCLUDED, "include": BACK, "withdraw": BACK, "release": RELEASED}[what]
-            elif what == "own":
-                release.continue_as_own(name)
-                decided[name] = OWN
-                may[name].clear()
-                done["own, active" if gate.status(name) != "retired" else "own, retired"] += 1
-            elif what == "age":
-                if decided.get(name) != OWN or linked_here(name):
-                    return
-                age = dice.choice((17, 30, 31))
-                if not character.save_character_profile(name, {**character.get_character_profile(name), "age": age}):
-                    return
-                may[name].add(age)
-            elif not name.endswith("loose"):
-                return
-            elif what == "unlink":
-                if not linked_here(name) or not linked.unlink(name)["ok"]:
-                    return
-                if decided.get(name) == OWN:
-                    may[name] |= allowed(leader)
-            else:
-                if linked_here(name) or not linked.link(name, leader)["ok"]:
-                    return
+            action(*args)
         except Refusal:
+            return False
+        return True
+
+    def act(name, step, what):
+        leader = leader_of.get(name)
+        if what in ("exclude", "include", "withdraw"):
+            if not goes(getattr(release, what), name):
+                return
+            decided[name] = EXCLUDED if what == "exclude" else BACK
+        elif what == "release":
+            if decided[name] == RELEASED:
+                return
+            may = decided[name] in (BACK, ENDED) and base.accepts(name) and (not base.leader(name) or decided[base.leader(name)] == RELEASED)
+            if goes(release.release, name) != may:
+                fail("said", name, step, "release", decided[name], may)
+            if not may:
+                return
+            decided[name] = RELEASED
+            freed = {other for other in waits if other in base.shown and base.leader(other) == name and base.accepts(other)}
+            accepted.update({name}, freed)
+            waits.difference_update(freed)
+        elif what == "own":
+            here = linked_here(name)
+            age = None if here else dice.choice((30, 31, 32, "33", 17, None, "16-17"))
+            may = decided[name] != OWN and name not in base.shown and (bool(here) or age in (30, 31, 32, "33"))
+            if goes(release.continue_as_own, name, age) != may:
+                fail("said", name, step, "own", decided[name], age, may)
+            if not may:
+                return
+            decided[name], above[name], has_age[name] = OWN, "", int(age) if age else None
+        elif what == "age":
+            if decided[name] != OWN or linked_here(name):
+                return
+            age = dice.choice((17, 40, 41))
+            if not character.save_character_profile(name, {**character.get_character_profile(name), "age": age}):
+                return
+            has_age[name] = age
+        elif not name.endswith("loose"):
             return
+        elif what == "unlink":
+            if not linked_here(name):
+                return
+            was, shown = active(name), character.get_character_profile(name).get("age")
+            if not linked.unlink(name)["ok"]:
+                fail("said", name, step, "unlink")
+                return
+            if decided[name] == OWN:
+                has_age[name] = shown if was else None
+        elif linked_here(name) or not linked.link(name, leader)["ok"]:
+            return
+        if what == "link":
+            relinked.add(name)
+        elif what == "unlink":
+            relinked.discard(name)
         done[what] += 1
         story[name].append(what)
 
     def look(step):
+        reasons = {one["name"]: one["blocked"] for one in variant_page.characters()}
         for name, raw, status in get_connection().execute("SELECT name, profile_json, COALESCE(status,'') FROM characters").fetchall():
-            if status == "retired" or name not in decided:
-                continue
-            age, kind = json.loads(raw).get("age"), ""
-            if decided[name] != OWN:
-                kind = "" if decided[name] == RELEASED else "not retired"
-            elif not linked_here(name) and age not in allowed(name):
-                kind = "stale age"
-            if kind:
-                failures.append([kind, name, step, age, sorted(map(str, allowed(name))), story[name][-14:], story[leader_of.get(name, name)][-14:]])
+            should, age = active(name), json.loads(raw).get("age")
+            if (status != "retired") != should:
+                fail("retired" if should else "active", name, step, decided[name], reasons.get(name))
+            if decided[name] == OWN and not linked_here(name) and age != has_age[name]:
+                fail("another age", name, step, age, has_age[name])
+            if status == "retired" and not reasons.get(name):
+                fail("no reason", name, step, decided[name])
 
     for number in range(FAMILIES):
         lead, body, loose, alone = names(number)
@@ -206,9 +253,10 @@ def world(root, base_root, seed):
     export()
     for name in everybody:
         release.release(name)
-        decided[name] = RELEASED
+        decided[name], above[name] = RELEASED, ""
     sync()
-    assert following == set(everybody)
+    assert accepted == set(everybody)
+    look(-1)
     for step in range(STEPS):
         for number in range(FAMILIES):
             for _ in range(dice.randrange(3)):
@@ -218,20 +266,20 @@ def world(root, base_root, seed):
             if turn == first:
                 for number in range(FAMILIES):
                     for _ in range(dice.randrange(4)):
-                        act(dice.choice(names(number)))
+                        act(dice.choice(names(number)), step, dice.choice(("exclude", "include", "withdraw", "release", "release", "own", "own", "own", "age")))
+                    loose = names(number)[2]
+                    if dice.random() < 0.6:
+                        act(loose, step, "unlink" if linked_here(loose) else "link")
                 look(step)
-            elif dice.random() < 0.85:
-                sync()
+                continue
+            export()
+            if dice.random() < 0.8:
+                undoable, before = sync()
                 look(step)
-                if dice.random() < 0.4:
-                    before = set(release.released())
-                    try:
-                        variant_undo.undo()
-                    except Refusal:
-                        continue
+                if undoable and dice.random() < 0.4:
+                    variant_undo.undo()
+                    above.update(before)
                     done["undo"] += 1
-                    for name in before - set(release.released()):       # it came with that sync
-                        decided[name] = BACK
                     for name in everybody:
                         story[name].append("undo")
                     look(step)
@@ -243,7 +291,7 @@ ROLES = {f.__name__: f for f in (moves, world)}
 
 def main():
     first, seeds = int((sys.argv[1:2] or ["0"])[0]), int((sys.argv[2:3] or [SEEDS])[0])
-    bad, through = 0, collections.Counter()
+    bad = 0
     for seed in range(first, first + seeds):
         with tempfile.TemporaryDirectory(prefix="variant-release-random-") as folder:
             folder, begun = Path(folder), time.monotonic()
@@ -254,18 +302,15 @@ def main():
             worlds.run(mine, "fill")
             got = worlds.run(mine, "world", str(base), str(seed), script=__file__, noisy=True)
         kinds = collections.Counter(one[0] for one in got["failures"])
-        seen = {kind: got["done"].get(kind, 0) for kind in ("exclude", "include", "withdraw", "release", "own, active", "own, retired", "unlink", "link", "age", "undo")}
-        ok = not kinds
+        seen = {kind: got["done"].get(kind, 0) for kind in ("exclude", "include", "withdraw", "release", "own", "unlink", "link", "age", "undo")}
+        never = [kind for kind, count in seen.items() if count < (LINKS if kind == "link" else 1)]
+        ok = not kinds and not never
         bad += not ok
-        through.update(seen)
-        print(f"  {'ok  ' if ok else 'FAIL'} seed {seed}: {FAMILIES * len(KINDS)} characters, {STEPS} steps, {time.monotonic() - begun:.0f} s; went through: {seen}; failures: {dict(kinds)}", flush=True)
+        print(f"  {'ok  ' if ok else 'FAIL'} seed {seed}: {FAMILIES * len(KINDS)} characters, {STEPS} steps, {time.monotonic() - begun:.0f} s; went through: {seen}; failures: {dict(kinds)}"
+              + (f"; too rare: {never}" if never else ""), flush=True)
         for kind in kinds:
-            _, name, step, age, allowed, story, above = next(one for one in got["failures"] if one[0] == kind)
-            print(f"         {kind}: {name} at step {step} has {age}, allowed {allowed}\n         its story: {story}\n         of its leader: {above}")
-    never = [kind for kind, count in through.items() if not count]
-    if never:
-        print(f"  FAIL never went through: {never}")
-        return 1
+            _, name, step, what, story, above = next(one for one in got["failures"] if one[0] == kind)
+            print(f"         {kind}: {name} at step {step}: {what}\n         its story: {story}\n         of its leader: {above}")
     print(f"\n{bad} seeds failed" if bad else "\nall ok")
     return 1 if bad else 0
 
