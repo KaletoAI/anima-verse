@@ -826,6 +826,8 @@ def main():
         check("a) stale: pictures of who wears the item with the new text", out["result"]["stale_media"], [["item", key]])
         check("a) the preview said the same, but for an order that comes out as it was", (out["before"]["counts"], counts["changed"]), ({**counts, "changed": 6}, 5))
         check("a) [3] the variant's own stays", (state["rooms"]["P"].get(HALL), state["hall"]), ("Our hall", ["b1", "l1", "l9", "t1"]))
+        check("a) what has no name of its own is called by what it is", sorted((i["kind"], i["name"], i.get("type")) for i in out["before"]["items"]
+              if i["kind"] in ("scenery", "terrain_area")), [("scenery", "", "train_line"), ("scenery", "", "viaduct"), ("terrain_area", "Grass", None)])
         conflict = {"change": "conflict", "kind": "room", "id": f"P/{HALL}", "name": "Our hall", "fields": ["name"], "reason": "both changed",
                     "base": "Hall", "new": "Base hall", "variant": "Our hall"}
         for when in ("before", "after"):

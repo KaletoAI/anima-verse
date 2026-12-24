@@ -5,7 +5,7 @@ import { apiGet, apiPost } from '../../lib/api'
 import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { setUnsavedGuard } from '../../lib/unsavedGuard'
 import { VariantLists } from './VariantList'
-import { countOf, keyOf, type Decidable, type Decision, type Look, type Named, type Preview, type Row, type Take, type VariantState } from './types'
+import { countOf, keyOf, nameOf, type Decidable, type Decision, type Look, type Named, type Preview, type Row, type Take, type VariantState } from './types'
 
 const URL = '/admin/variant'
 const POLL_MS = 10_000
@@ -45,7 +45,7 @@ export function VariantTab() {
   const [previewError, setPreviewError] = useState('')
   const [last, setLast] = useState<Look | null>(null)
   const [decisions, setDecisions] = useState<ReadonlyMap<string, Decision>>(new Map())
-  const [outdated, setOutdated] = useState<Named[]>([])
+  const [outdated, setOutdated] = useState<Preview['outdated']>([])
   /** The decisions the shown preview was made with. */
   const [previewed, setPreviewed] = useState<ReadonlyMap<string, Decision>>(decisions)
   const [sub, setSub] = useState<Sub>('overview')
@@ -149,6 +149,7 @@ export function VariantTab() {
     if (take && row.mark) next.set(keyOf(change, row), { change, kind: row.kind, id: row.id, take, mark: row.mark })
     else next.delete(keyOf(change, row))
     setDecisions(next)
+    setOutdated((all) => all.filter((one) => keyOf(one.change, one) !== keyOf(change, row)))       // decided anew
   }
 
   const showPreview = async () => {
@@ -219,9 +220,10 @@ export function VariantTab() {
       </label>
       {decisions.size > 0 && <span className="ga-field-warn">
         {t('Decisions for the next sync: {count}').replace('{count}', String(decisions.size))}{' '}
-        <button type="button" className="ga-btn ga-btn-sm" onClick={() => setDecisions(new Map())}>{t('Drop decisions')}</button>
+        <button type="button" className="ga-btn ga-btn-sm" onClick={() => { setDecisions(new Map()); setOutdated([]) }}>{t('Drop decisions')}</button>
       </span>}
     </div>
+    {state.undo_hint && <p className="ga-form-hint">{state.undo_hint}</p>}
     {answer && <div role={answer.failed ? 'alert' : 'status'} className={answer.failed ? 'ga-status-danger' : 'ga-status-ok'}>
       {answer.text}
       {!!answer.names?.length && <Names names={answer.names} />}
@@ -283,7 +285,8 @@ const DONE = [
 ]
 
 function Names({ names }: { names: Named[] }) {
-  return <Files files={names.map((one) => [...one.inside, one.name || one.id].join(' › '))} />
+  const { t } = useI18n()
+  return <Files files={names.map((one) => [...one.inside, nameOf(one, t)].join(' › '))} />
 }
 
 /** A list that may be long: the first ones, and how many more there are. */

@@ -17,6 +17,8 @@ export interface VariantState {
   waiting: boolean
   automatic: boolean
   can_undo: boolean
+  /** Why a sync that is there cannot be undone any more, in the reader's language; "" otherwise. */
+  undo_hint: string
   running: boolean
   run_open: boolean
   /** The last sync counts, but not all of its files are in place. */
@@ -40,7 +42,10 @@ export interface Look {
 export interface Named {
   kind: string
   id: string
+  /** "" for a viaduct, train line or flight path without a label. */
   name: string
+  /** Which one it is, where one kind of objects has several. */
+  type?: 'viaduct' | 'train_line' | 'flight_path'
   /** What it lies in, from the outside in. */
   inside: string[]
 }
@@ -83,3 +88,9 @@ export const KINDS: Record<string, string> = {
   prop: 'Prop', prop_variant: 'Prop variant', config: 'World settings', world_setup: 'World setup', settings: 'World setting', ui_file: 'UI file',
   door_model: 'Door model', file: 'File',
 }
+
+const TYPES: Record<string, string> = { viaduct: 'Viaduct', train_line: 'Train line', flight_path: 'Flight path' }
+
+/** How the page calls an object. */
+export const nameOf = (one: Named, t: (en: string) => string) =>
+  one.type ? [t(TYPES[one.type] ?? one.type), one.name].filter(Boolean).join(': ') : one.name || one.id || '—'

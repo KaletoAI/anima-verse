@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
-import { KINDS, keyOf, type Change, type Decidable, type Decision, type Look, type Row, type Take } from './types'
+import { KINDS, keyOf, nameOf, type Change, type Decidable, type Decision, type Look, type Row, type Take } from './types'
 
 const ROWS = 50
 
@@ -66,7 +66,7 @@ export function VariantList({ look, change, decisions, onDecide }: {
         const decided = decisions?.get(keyOf(change, row))?.take
         return <tr key={keyOf(change, row)} data-object={`${row.kind}:${row.id}`}>
           <td>{t(KINDS[row.kind] ?? row.kind)}</td>
-          <td className="ga-variant-name" title={row.id}>{row.inside.length > 0 && <span className="ga-sched-muted">{row.inside.join(' › ')} › </span>}{row.name || row.id || '—'}</td>
+          <td className="ga-variant-name" title={row.id}>{row.inside.length > 0 && <span className="ga-sched-muted">{row.inside.join(' › ')} › </span>}{nameOf(row, t)}</td>
           <td className="ga-variant-what">{row.characters ? row.characters.join(', ')
             : row.values ? row.values.map((value) => <div key={value.field}>
               {value.reason && <div>{reasonOf(row, value.reason)}</div>}

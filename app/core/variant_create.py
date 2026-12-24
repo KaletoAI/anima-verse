@@ -104,7 +104,6 @@ def create(base: Union[str, Path], target: Union[str, Path], name: str, port: in
         raise
     try:
         _build(work, base, export.world_id, name.strip())
-        files = [p.stat().st_size for p in work.rglob("*") if p.is_file() and side_of_entry(p.relative_to(work).parts[0]) == BUILD]
         os.rename(work, target)     # onto an empty folder as well, and onto nothing else
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
@@ -115,6 +114,11 @@ def create(base: Union[str, Path], target: Union[str, Path], name: str, port: in
     except OSError as e:        # the world is there: only a power cut in the next seconds could still take its name away
         logger.warning("%s is created, but its folder could not be flushed to the disk: %s", target, e)
     paths.init(target)
+    return _made(target, port, begun)
+
+
+def _made(target: Path, port: int, begun: float) -> Dict[str, Any]:
+    files = [p.stat().st_size for p in target.rglob("*") if p.is_file() and side_of_entry(p.relative_to(target).parts[0]) == BUILD]
     return {"path": str(target), "files": len(files), "bytes": sum(files), "seconds": round(time.monotonic() - begun, 3),
             "commands": start_commands(target, port), "notes": list(NOTES)}
 
@@ -133,10 +137,14 @@ def create_apart(base: Union[str, Path], target: Union[str, Path], name: str, po
     above, foreign = [folder for folder in work.parents if not folder.exists()], os.path.lexists(work)
     env = {**os.environ, "PYTHONPATH": str(REPO), "INSTANCE_DIR": str(paths.get_instance_dir())}
     env.pop("STORAGE_DIR", None)
+    begun = time.monotonic()
     try:
         done = subprocess.run([sys.executable, "-c", "from app.core.variant_create import _answer; _answer()", json.dumps([str(base), str(target), name, port])],
                               cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=CREATE_TIMEOUT_S)
     except subprocess.TimeoutExpired as e:
+        if not foreign and os.path.lexists(target / variant.VARIANT_FILE):      # it has its name, so all of it is there
+            logger.warning("Creating the variant %s took longer than %.0f s, but it is complete", target, CREATE_TIMEOUT_S)
+            return _made(target, port, begun)
         logger.error("Creating the variant %s was stopped after %.0f s", target, CREATE_TIMEOUT_S)
         if not foreign:         # it was killed and could not clean up behind itself
             shutil.rmtree(work, ignore_errors=True)

@@ -16,6 +16,8 @@
  *            2b. The question whether this is a variant fails once: #/variant stays and it is asked again. The base renames the hall and exports while
  *               both are decided: the decision about the hall is dropped and named, that about the lamp stays. Once more, unseen, and Sync now at once:
  *               refused, and the same happens. After the sync "take the base" for the coin, which lies in rooms: named, and still pressed.
+ *            2c. What the page says about dropped decisions goes when the hall is decided anew, and with "Drop decisions".
+ *            2d. What came: the ground area is called "Grass", the scenery "Viaduct" and "Train line". Why an undo is not possible is said.
  *            5. No list is wider than the page, also at 900 px.
  *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
  *             14 pages of rules. "rule 77" finds rule 770 to 779 (77 itself is not new). A rule of 5000 characters is cut to 160.
@@ -136,6 +138,8 @@ ready = [more.run(main, "held"), str(main)]
   await hall.getByText('Great hall').waitFor()
   await hall.getByRole('button', { name: 'Keep the variant' }).click()
   await main.getByText('Decisions for the next sync: 2').waitFor()
+  const notice = main.getByText('These have changed since you decided about them.')
+  assert.equal(await notice.count(), 0, 'decided anew, and the page still asks for it')
   const quiet = url => url.pathname === '/admin/variant'
   await page.route(quiet, route => route.abort('aborted'))        // the page does not learn of the next export by itself
   newest = inBase(folder, 'rename', 'Greater hall')
@@ -145,12 +149,21 @@ ready = [more.run(main, "held"), str(main)]
   await main.getByText('Decisions for the next sync: 1').waitFor()
   await page.unroute(quiet)
   await hall.getByText('Greater hall').waitFor()
+  await notice.waitFor()
+  await press('Drop decisions')
+  assert.equal(await notice.count(), 0, 'no decision is left, and the page still asks for one')
+  await sub('Overrides').click()
+  await press('Only here (2)')
+  await lamp.getByRole('button', { name: 'Take the base' }).click()
+  await sub('Conflicts').click()
   await hall.getByRole('button', { name: 'Keep the variant' }).click()
   await main.getByText('Decisions for the next sync: 2').waitFor()
   step('decisions that are outdated are dropped and named, before a sync and after a refused one')
   await page.getByRole('tab', { name: 'Rules', exact: true }).click()
   await page.getByRole('button', { name: 'Stay' }).click()
   await press('Preview')
+  for (const [kind, name] of [['terrain_area', 'Grass'], ['scenery', 'Viaduct'], ['scenery', 'Train line']])
+    await main.locator(`tr[data-object^="${kind}:"]`).getByText(name, { exact: true }).waitFor()
   await press('Deleted (3)')
   await main.locator('tr[data-object="place:Q"]').waitFor()
   assert.equal(await main.locator('tr[data-object]').count(), 3)
@@ -195,12 +208,18 @@ ready = [more.run(main, "held"), str(main)]
   assert.equal(await main.getByRole('checkbox').isChecked(), false)
   await sub('Conflicts').click()
   await hall.waitFor()
+  const late = 'The program was updated since the last sync, so that sync cannot be undone any more.'
+  await page.route(quiet, async route => { const said = await route.fetch(); await route.fulfill({ response: said, json: { ...await said.json(), undo_hint: late } }) })
+  await main.getByText(late).waitFor({ timeout: 25_000 })
+  await page.unroute(quiet)
   await page.setViewportSize({ width: 900, height: 900 })
   await fits('narrow')
   await shot('variant-undone-narrow')
   step('undone')
   await page.setViewportSize({ width: 1500, height: 950 })
+  const german = page.waitForRequest(r => r.url().includes('/admin/variant') && r.headers()['accept-language'] === 'de')
   await page.locator('header select').selectOption('de')
+  await german
   await main.getByText('In beiden Welten geändert.').waitFor()
   await sub('Übersicht').click()
   await shot('variant-german')

@@ -9,7 +9,7 @@ own, no server. The worlds are those of smoke_variant_sync.py: base (places P wi
 THE BASE (role base): GET is {variant: false} and nothing else, preview, sync, undo, last and automatic are refused with 422. Create: a relative target, no
   name, a base inside: 422 and no export is written; an open run: 409. Then 200: 4 commands, the 4 notes in German, the folder is there with
   variant.json. The same target again: 422. So is one in static/ of the program, in the instance folder or in another world. A
-  creation that hangs is stopped: 504, in minutes, and nothing is left. Anonymous 401, player 403 everywhere, and they create nothing.
+  creation that hangs is stopped: 504, in minutes, and nothing is left. One stopped after the folder got its name is a success: 200, like any other. Anonymous 401, player 403 everywhere, and they create nothing.
 THE VARIANT is the one just created. Its players and its admin go on (smoke_variant_sync.play), a character without an age is retired. The base gets
   export 3 (change_base; creating wrote 2 if anything had changed, else it is 1 + 1 = 2) and a ring that only an adult character of the base holds.
 a) who: as above.
@@ -137,7 +137,15 @@ def base(root, target):
         variant_create.subprocess.run = hangs
         status, answer = await create("de")
         check("create: it hangs", (status, "60 Minuten" in answer["detail"], Path(target).exists(), Path(target + ".creating").exists()), (504, True, False, False))
+
+        def late(*args, **kwargs):
+            run_it(*args, **{**kwargs, "timeout": None})
+            raise variant_create.subprocess.TimeoutExpired("x", kwargs.get("timeout") or 1)
+        variant_create.subprocess.run = late
+        status, made = await create(target=target + "-late")
         variant_create.subprocess.run = run_it
+        check("create: stopped when it was there already", (status, made.get("path"), made.get("files", 0) > 0, len(made.get("commands", ())),
+              (Path(target + "-late") / "variant.json").exists()), (200, target + "-late", True, 4, True))
         status, made = await create("de")
         check("create", (status, made.get("path"), len(made.get("commands", ())), [n.split()[0] for n in made.get("notes", ())]),
               (200, target, 4, ["Die", "Der", "Ein", "Während"]))
