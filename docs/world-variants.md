@@ -160,14 +160,14 @@ The page then says so. The character of this world with that name is never touch
 - **A deletion in the base ends the release.** If the base has somebody of that name again later, that may be another person: the character here stays retired ("in the base again: release it again").
   A new release lets it follow the one the base has now, with its chats; the next sync brings that one's age, looks and texts. Of a released character that had not come yet the release is
   gone too, and it waits for a decision again.
-- **Continue as own** is for one deleted in the base: it is back at once, where it belongs, and follows nobody any more. The age rule holds as ever. **Delete here** removes it for good,
-  with its chats.
-- **A refused age outlives the deletion.** Had the base refused the age before it deleted the character, the row says both. "Continue as own" then removes the age it
-  came with, because nobody vouches for that one: the character stays retired until an admin enters an accepted age. The same holds for its other bodies, and for a
-  body that goes on alone. The refusal ends in one case: the character follows again, that is, a sync finds it released, accepted
-  and with no block, and it has the age the base says. As long as it is excluded, taken back, deleted there or waits for its leader, the base may mean somebody else by that name.
-  The same holds for an age that is only out of date: the base said another one while the character did not follow, or you undid the sync that brought it.
-  `scripts/smoke_variant_release_random.py` tries such sequences at random against a model.
+- **Continue as own** is for one deleted in the base: it is back at once, where it belongs, and follows nobody any more. **It always asks for the age**: a whole number of 18 or more.
+  The one the character came with does not count, for nobody vouches for it any more. A character that is linked to a leader here is not asked: it goes on with that one and has its age, and takes
+  part when the leader does. A body you unlinked here decides for itself: it does not come back with its former leader, and is asked for an age of its own.
+- **Unlinking** leaves an active body the age it has. A body of this world that is retired because of its leader takes no age along: it stays retired until you enter one.
+- **Delete here** removes the character for good, with its chats. When World Dev deleted it and you release it anew before that run is discarded, the discard does not bring the old one back; the
+  next sync brings it like a new one.
+
+`scripts/smoke_variant_release_random.py` tries such steps in any order against a model: active is exactly who follows the base and is accepted there, or has an age an admin entered here.
 
 ### Mentions
 
