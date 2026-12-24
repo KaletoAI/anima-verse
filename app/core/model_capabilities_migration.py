@@ -195,12 +195,14 @@ def find_world_capability_files() -> List[Path]:
     Covers ``worlds/*/`` under the project root plus the active storage
     directory, which a ``--storage`` start can put anywhere.
     """
+    from app.core import variant
     found: List[Path] = []
     worlds_dir = get_shared_dir().parent / "worlds"
     if worlds_dir.is_dir():
         found.extend(sorted(worlds_dir.glob("*/" + CAPS_FILENAME)))
     try:
         current = get_storage_dir() / CAPS_FILENAME
+        found = [p for p in found if not variant.in_base(p)]    # the base folds in its own; a variant never writes there
     except Exception:
         current = None
     if current is not None and current.is_file() and current not in found:

@@ -52,7 +52,7 @@ export function CreateVariant({ onCreated }: { onCreated: () => void }) {
       <Field label={t('Port of its server')}><input className="ga-input" type="number" min={1} max={65535} style={{ width: 110 }} value={port} disabled={busy}
         onChange={(e) => setPort(e.target.value)} /></Field>
     </div>
-    <p>{t('The folder is a full path. It must be missing or empty, and lie outside the program, the instance folder and every other world.')}</p>
+    <p>{t('The folder is a full path. It must be missing or empty, and lie outside the instance folder and every other world. In the program folder only a folder directly in worlds/ is possible.')}</p>
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
       <button type="button" className="ga-btn" disabled={busy || !name.trim() || !target.trim() || !Number(port)} onClick={() => void create()}>
         {busy ? t('Creating the variant…') : t('Create variant')}

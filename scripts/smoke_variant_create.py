@@ -34,9 +34,12 @@ f) What else B must not forget: a player took 1 of 2 keys and a migration gives 
    half fails: no exception, B as before. An ordinary world: not one query.
 g) Refused (2), with nothing left behind: a base that is a variant, without an export, with one of another engine, of an older format, with a
    damaged file; a target that is not empty, is a file, lies in the base, in the program or in another world, is above the base, is the base; relative paths; no name; no port; a creation at work,
+   In the program only <program>/worlds/<name> is right, where start.sh --world and Docker look: not worlds/ itself, nothing deeper, nothing beside it. git ignores
+   what is made there: the world, its "-run" folder with the copy of the instance, and one that is being created.
    whose folder stays; a "-run" folder that is there; a name that ends with ".creating". Failed (1): the disk is full; the folder beside it stays, the
    folders made above it go. Not failed: the last flush after the rename. No server starts on a folder that ends with ".creating".
-h) Texture folders of old worlds: a variant takes nothing out of the base beside it.
+h) What goes through all worlds beside each other. Texture folders of old worlds: a variant takes nothing out of the base beside it. The same for old files of
+   model capabilities, and for "Migrate items now (ALL worlds)": from the variant that is the variant and a third world, from the base all three.
 """
 import json
 import os
@@ -386,8 +389,32 @@ def textures(root):
     return worlds.list_dir(library)
 
 
+def in_program(root, base, program):
+    """Where in the program folder a variant may lie: what check() says, and one that is really made."""
+    from app.core import variant_create
+    from app.core.build_names import Refusal
+    variant_create.REPO = program = Path(program)
+    said = {}
+    for where in ("", "worlds", "worlds/deep/winter", "static/winter", "winter", "worlds/winter"):
+        try:
+            variant_create.check(base, program / where, "x", 8001)
+            said[where] = "yes"
+        except Refusal as e:
+            said[where] = "program folder" in str(e) or str(e)
+    variant_create.create(base, program / "worlds/winter", "x", 8001)
+    return [said, worlds.list_dir(program / "worlds")]
+
+
+def neighbours(root):
+    """What reads or rewrites files of all worlds in worlds/ goes into which of them."""
+    from app.core import image_postprocess, model_capabilities_migration as capabilities, paths
+    paths.get_shared_dir = capabilities.get_shared_dir = lambda: root.parent.parent / "shared"
+    return [sorted({path.relative_to(root.parent).parts[0] for path in found}) for found in (
+        image_postprocess._walk_targets("item", world_scope="all"), capabilities.find_world_capability_files())]
+
+
 ROLES = {f.__name__: f for f in (furnish, decided, commands, computed, preview, without_markers, frozen, five_items, migrate_base, set_new, mine, migrate, values, pieces,
-                                 hidden, older_tables, failing, ordinary, full_disk, no_folder, flush_fails, textures, rooms_counted, base_counts, says, recovered, lying_on)}
+                                 hidden, older_tables, failing, ordinary, full_disk, no_folder, flush_fails, textures, rooms_counted, base_counts, says, recovered, lying_on, in_program, neighbours)}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------
@@ -402,21 +429,26 @@ def free_port():
         return s.getsockname()[1]
 
 
+def launch(root, typed, log):
+    """Type the commands -> the process of the server, leader of its own group. The first ones only when the world has no "-run" folder yet."""
+    env = {**{k: v for k, v in os.environ.items() if k not in ("STORAGE_DIR", "PYTHONPATH", "LOG_LEVEL")}, "ANIMATION_CLIPS_DIR": str(root.parent / "clips"),
+           "HF_HUB_OFFLINE": "1", **{name: NOWHERE for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")}}
+    if not root.with_name(root.name + "-run").exists():
+        for command in typed[:-1]:
+            subprocess.run(["bash", "-c", command], check=True, env=env)
+    with open(log, "w") as out:
+        return subprocess.Popen(["bash", "-c", typed[-1]], stdout=out, stderr=subprocess.STDOUT, start_new_session=True, env=env)
+
+
 class Boot:
     """One start of a real server and its end. ``said`` is its log, ``line`` what the process table shows."""
 
     def __init__(self, root, typed=None, port=0, wait_for=""):
         port = port or free_port()
         typed = typed or run(root, "commands", port, os.environ["INSTANCE_DIR"])
-        env = {**{k: v for k, v in os.environ.items() if k not in ("STORAGE_DIR", "PYTHONPATH", "LOG_LEVEL")}, "ANIMATION_CLIPS_DIR": str(root.parent / "clips"),
-               "HF_HUB_OFFLINE": "1", **{name: NOWHERE for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY")}}
-        if not root.with_name(root.name + "-run").exists():
-            for command in typed[:-1]:
-                subprocess.run(["bash", "-c", command], check=True, env=env)
         log = root.with_name(root.name + ".log")
         begun, self.health, self.line = time.monotonic(), None, ""
-        with open(log, "w") as out:
-            server = subprocess.Popen(["bash", "-c", typed[-1]], stdout=out, stderr=subprocess.STDOUT, start_new_session=True, env=env)
+        server = launch(root, typed, log)
         ask = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         while server.poll() is None and time.monotonic() - begun < 180:
             try:
@@ -658,6 +690,14 @@ def main():
         refused("the base itself", "in each other", target=house)
         refused("in the program", "program folder", target=worlds.ROOT / "static/zz-never")
         refused("in another world", "is a world already", target=five / "deep/never")
+        program = folder / "program"
+        (program / "static").mkdir(parents=True)
+        (program / "worlds").mkdir()
+        check("g) where in the program", run(empty, "in_program", house, program),
+              [{"": True, "worlds": True, "worlds/deep/winter": True, "static/winter": True, "winter": True, "worlds/winter": "yes"}, ["winter"]])
+        ignored = [f"worlds/{name}" for name in ("zz-winter/variant.json", "zz-winter/world.db", "zz-winter/.variant/backups/1.db", "zz-winter-run/instance/config.json",
+                                                 "zz-winter-run/instance/secrets.json", "zz-winter.creating/variant.json")]
+        check("g) git ignores all of it", subprocess.run(["git", "check-ignore", *ignored], cwd=ROOT, capture_output=True, text=True).stdout.split(), ignored)
         current = json.loads((house / "build_export/current.json").read_text())["number"]
         path = house / f"build_export/exports/{current}/manifest.json"
         original = path.read_bytes()
@@ -703,6 +743,18 @@ def main():
             (world / "surface_textures" / f"zz-{world.name}.png").write_text("texture")
         check("h) a variant looks at itself only", (run(five, "textures"), worlds.list_dir(house / "surface_textures")), (["zz-five.png"], ["zz-house.png"]))
         check("h) an ordinary world as ever", run(house, "textures"), ["zz-five.png", "zz-house.png"])
+        beside = program / "worlds"
+        shutil.rmtree(beside)
+        shutil.copytree(house, beside / "house")
+        shutil.copytree(house, beside / "third")
+        shutil.copytree(five, beside / "five")
+        said = json.loads((five / "variant.json").read_text())
+        (beside / "five/variant.json").write_text(json.dumps({**said, "base": str(beside / "house")}))
+        for world in worlds.list_dir(beside):
+            worlds.put(beside / world, "items/item_zz/1.png", "picture")
+            worlds.put(beside / world, "model_capabilities.json", "{}")
+        for world, expected in (("five", ["five", "third"]), ("house", ["five", "house", "third"])):
+            check(f"h) pictures of items and old capabilities, from {world}", run(beside / world, "neighbours"), [expected, expected])
     print(f"\n{len(worlds.FAILURES)} failures" if worlds.FAILURES else "\nall ok")
     return 1 if worlds.FAILURES else 0
 

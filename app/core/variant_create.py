@@ -67,8 +67,9 @@ def check(base: Union[str, Path], target: Union[str, Path], name: str, port: int
         raise Refusal("The world at {path} is a variant itself. A variant needs a base that is none.", path=str(base))
     if target == base or base in target.parents or target in base.parents:
         raise Refusal("The base and the variant cannot lie in each other.")
-    if target == REPO or REPO in target.parents:
-        raise Refusal("The variant cannot lie in the program folder {path}. Parts of it are open to everybody, without a login.", path=str(REPO))
+    if target == REPO or REPO in target.parents and target.parent != REPO / "worlds":      # there start.sh --world and Docker keep them
+        raise Refusal("The variant cannot lie in the program folder {path}, except directly in worlds/. Parts of that folder are open to everybody, "
+                      "without a login.", path=str(REPO))
     if target == _instance() or _instance() in target.parents:
         raise Refusal("The variant cannot lie in the instance folder {path}.", path=str(_instance()))
     for folder in target.parents:       # a world IN the target is refused below: then it is not empty

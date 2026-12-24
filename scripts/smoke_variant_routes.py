@@ -119,6 +119,7 @@ def base(root, target):
         for label, said, body in (("a relative target", "no absolute path", {"target": "worlds/x"}), ("no name", "needs a name", {"name": " "}),
                                   ("no port", "no port", {"port": 0}), ("inside the base", "in each other", {"target": str(root / "x")}),
                                   ("in static/, which is served without a login", "program folder", {"target": str(ROOT / "static/zz-winter")}),
+                                  ("too deep in worlds/", "program folder", {"target": str(ROOT / "worlds/deep/zz-winter")}),
                                   ("in the instance folder", "instance folder", {"target": str(instance / "zz-winter")}),
                                   ("in another world", "is a world already", {"target": str(other / "deep/down")})):
             status, answer = await create(**body)

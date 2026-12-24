@@ -65,6 +65,12 @@ def is_variant() -> bool:
     return link() is not None
 
 
+def in_base(path: Path) -> bool:
+    """Whether this lies in the world this one follows, where it never writes. For whatever goes through all worlds of the installation."""
+    known = link()
+    return known is not None and path.resolve().is_relative_to(known.base.resolve())
+
+
 def _read(path: Path) -> Optional[VariantLink]:
     try:
         said: Any = json.loads(path.read_text(encoding="utf-8"))

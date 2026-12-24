@@ -144,8 +144,10 @@ def _walk_targets(use_case: str, *, world_scope: str = "current") -> Iterable[Pa
     ``world_scope``:
       * ``"current"`` (default) — only the active storage world (or
         ``shared/`` for the item case, which is cross-world by design)
-      * ``"all"`` — walk every sibling under ``<project>/worlds/``
+      * ``"all"`` — walk every sibling under ``<project>/worlds/``, in a
+        variant without its base (a variant never writes there)
     """
+    from app.core import variant
     from app.core.paths import get_shared_dir, get_storage_dir
     project_root = get_shared_dir().parent
     worlds_root = project_root / "worlds"
@@ -161,7 +163,8 @@ def _walk_targets(use_case: str, *, world_scope: str = "current") -> Iterable[Pa
                 yield png
         if world_scope == "all":
             for png in worlds_root.glob("*/items/item_*/[0-9]*.png"):
-                yield png
+                if not variant.in_base(png):
+                    yield png
         else:
             world_items = get_storage_dir() / "items"
             if world_items.exists():

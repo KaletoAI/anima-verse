@@ -53,6 +53,11 @@ worlds/*/*.db-shm
 worlds/*/*.db-wal
 worlds/*/secrets.json
 worlds/*/build_export/
+# A variant (docs/world-variants.md): what its syncs keep, one that is being created, and beside it the
+# folder of its server, with a copy of the instance and its keys
+worlds/*/.variant/
+worlds/*.creating/
+worlds/*-run/
 
 # Per-installation server config + secrets: the image gets its own instance
 # volume (/app/instance), never the host's.
