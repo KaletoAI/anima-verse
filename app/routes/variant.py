@@ -5,7 +5,7 @@ auth gate's admin list, the dependency is the second layer). Plain ``def`` route
 into a worker thread. An ordinary world answers {variant: false} and refuses the rest.
 """
 import errno
-from typing import Any, Callable, Dict, List, Literal
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -31,6 +31,11 @@ _NOT_NOW = (variant_sync.SyncBusy, DecisionOutdated, variant_page.LookGone, buil
 
 def _said(refusal: Refusal, lang: str) -> str:
     return t(refusal.template, lang).format(**refusal.params)
+
+
+def _error(stored: Optional[Sequence[Any]], lang: str) -> str:
+    """What went wrong with a sync, as core.variant_apply.error_text keeps it."""
+    return t(stored[0], lang).format(**stored[1]) if stored else ""
 
 
 def _answer(work: Callable[[], Dict[str, Any]], lang: str) -> Dict[str, Any]:
@@ -65,9 +70,10 @@ def get_variant(lang: str = "en") -> Dict[str, Any]:
         return {
             "variant": True, "name": now["name"], "base": now["base"], "reachable": not isinstance(problem, variant_sync.BaseUnreachable),
             "engine_matches": now["engine_matches"], "error": _said(problem, lang) if problem else "",
-            "last_sync": {k: last[k] for k in ("action", "number", "status", "finished_at", "error")} if last else None,
+            "last_sync": {**{k: last[k] for k in ("action", "number", "status", "finished_at")}, "error": _error(last["error"], lang)} if last else None,
             "counts": last["counts"] if last else {}, "number": now["number"], "base_number": now["base_number"],
-            "waiting": bool(now["base_number"]) and now["base_number"] != now["number"], "automatic": now["automatic"], "can_undo": now["undoable"],
+            "waiting": bool(now["base_number"]) and now["base_number"] != now["number"], "automatic": now["automatic"], "can_undo": now["undoable"] and not now["undo_problem"],
+            "undo_hint": _said(now["undo_problem"], lang) if now["undo_problem"] else "",
             "running": now["running"], "run_open": world_dev_runs.open_run() is not None, "unfinished": now["unfinished"], "lost_files": lost,
             "lost_hint": t(variant_sync.LOST, lang).format(files=", ".join(lost[:5]), folder=f"{WORK_DIR}/{BACKUPS}") if lost else "",
             "retired": now["retired"]}

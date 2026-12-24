@@ -50,6 +50,11 @@ q) Whoever keeps a model keeps motion, size, light and box computed with it. In 
 p) [2] World Dev builds in the base: a mill at (250, 0) with a loft, and a table in it. The model is a list of answers; the run, its tools and its journal are the real
    ones. While the run is open no export is written, and the variant has no mill. Accepted: written on the next tick, and the variant's next tick brings
    it with the ids of the place, the room and the table.
+r) Undo puts things back where they were. A base of its own: P has ground, hall, shed, loft; the lamp has the variants 1 and 2, in this order, so 1 is the default
+   model; world prop w1 shows 2. Its export 2: hall and lamp variant 1 are gone, variant 3 is new, w1 shows 3. After the sync the variant says so. The undo
+   keeps nothing back: four rooms with the hall in second place, the variants 1 and 2, w1 shows 2.
+s) A sync that another version of the program made (another engine stamp stands beside it) is not undone: refused, and status() says why before anybody asks.
+   With the own stamp it is undone.
 n) What a refusal says has one line in de.json, not two: json.load() would take the last one and hide the other.
 What an export may not contain: smoke_variant_paths.py. Writers at the same moment and what fails after the commit: smoke_variant_races.py.
 """
@@ -598,7 +603,64 @@ def named_place(root, name):
                  for p in world.list_locations() if p["name"] == name), None)
 
 
-ROLES = {f.__name__: f for f in (make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
+def lamp_variants(root, *numbers):
+    """The prop lamp with these variants, in this order; each has a model file of its own."""
+    path = root / "props/lamp/sidecar.json"
+    said = json.loads(path.read_text())
+    said["model_variants"] = [{"uid": f"{n * 8}-{n * 4}-4{n * 3}-8{n * 3}-{n * 12}", "stem": "model" if n == "1" else f"model-v{n}", "active": True} for n in numbers]
+    path.write_text(json.dumps(said))
+    for n in "123":
+        file = root / ("props/lamp/model.glb" if n == "1" else f"props/lamp/model-v{n}.glb")
+        put(root, file.relative_to(root), glb(f"lamp {n}")) if n in numbers else file.unlink(missing_ok=True)
+
+
+def make_lane(root):
+    from app.models import world, world_props
+    make_base(root)
+    lamp_variants(root, "1", "2")
+    place = world.get_location_by_id("P")
+    place["rooms"].append({"id": "p-loft-1", "name": "Loft", "layout": {"x": 9, "y": 0, "w": 3, "d": 3}})
+    assert save(place)
+    world_props.save_world_prop({"id": "w1", "prop_id": "lamp", "x": 20.0, "z": 5.0, "yaw_deg": 0.0, "offset_y": 0.0, "variant": 1})
+    return write_export(root)
+
+
+def change_lane(root):
+    from app.models import world, world_props
+    lamp_variants(root, "2", "3")
+    world_props.save_world_prop({"id": "w1", "prop_id": "lamp", "x": 20.0, "z": 5.0, "yaw_deg": 0.0, "offset_y": 0.0, "variant": 1})
+    place = world.get_location_by_id("P")
+    place["rooms"] = [r for r in place["rooms"] if r["id"] != HALL]
+    assert save(place)
+    return write_export(root)
+
+
+def lane_state(root):
+    """The rooms of P and the variants of the lamp, in their order, and which of them w1 shows."""
+    from app.models import world, world_props
+    variants = [v["uid"][0] for v in json.loads((root / "props/lamp/sidecar.json").read_text())["model_variants"]]
+    row = next(p for p in world_props.list_world_props() if p["id"] == "w1")
+    return [[r["id"] for r in world.get_location_by_id("P")["rooms"]], variants, variants[row["variant"]]]
+
+
+def undo_later(root):
+    """Undo a sync another version of the program made, then the same one as our own."""
+    from app.core import variant_sync
+    from app.core.db import get_connection, transaction
+    engine = get_connection().execute("SELECT engine FROM variant_syncs ORDER BY id DESC LIMIT 1").fetchone()[0]
+    out = []
+    for stamp in (json.dumps({"schema_version": 17, "fingerprint": "f" * 64}), engine):
+        with transaction() as conn:
+            conn.execute("UPDATE variant_syncs SET engine=? WHERE action='sync'", (stamp,))
+        problem = variant_sync.status()["undo_problem"]
+        try:
+            out.append([bool(problem), variant_sync.undo()["kept"]])
+        except variant_sync.NothingToUndo as e:
+            out.append([bool(problem), type(e).__name__])
+    return out
+
+
+ROLES = {f.__name__: f for f in (make_lane, change_lane, lane_state, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
                                  hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base, build_these, built_state, conflicts_of_props, bytes_of_props,
                                  dev_build, dev_accept, follow, named_place)}
 
@@ -902,6 +964,22 @@ def main():
         for prop in ("four", "five", "holo", "string"):
             run(night, "take_the_base", prop, "own")
         check("q) with every own version given up it is the base", run(night, "built_state"), theirs)
+
+        print("r) undo puts things back where they were")
+        lane = folder / "lane"
+        lane.mkdir()
+        run(lane, "make_lane")
+        side = new_variant(folder, lane, "side", json.loads((lane / "build_export/world.json").read_text())["id"])
+        run(side, "fill")
+        as_made = [["__ground__", HALL, SHED, "p-loft-1"], ["1", "2"], "2"]
+        check("r) taken over", run(side, "lane_state"), as_made)
+        run(lane, "change_lane"), run(side, "again")
+        check("r) synced", run(side, "lane_state"), [["__ground__", SHED, "p-loft-1"], ["2", "3"], "3"])
+        check("r) undone, and nothing is kept back", (run(side, "undo")["result"]["kept"], run(side, "lane_state")), ([], as_made))
+
+        print("s) undo after an update of the program")
+        run(side, "again")
+        check("s) refused, then undone", run(side, "undo_later"), [[True, "OtherEngine"], [False, []]])
 
         print("l) a door to a hidden room")
         house = folder / "house"

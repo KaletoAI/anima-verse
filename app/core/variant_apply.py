@@ -24,8 +24,9 @@ import shutil
 import sqlite3
 import stat
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple, Union
 
+from app.core.build_names import Refusal
 from app.core.build_state import CHUNK, Moved, HashCache, sync_dir, write_json
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
@@ -496,10 +497,17 @@ def _remove_empty(folder: Path, root: Path) -> None:
 
 # --- after a crash -----------------------------------------------------------------------------------------------------
 
+def error_text(error: Union[str, BaseException]) -> str:
+    """How ``variant_syncs`` keeps what went wrong: the English template and its values, so that a page can translate it."""
+    said = (error.template, error.params) if isinstance(error, Refusal) else (
+        (error, {}) if isinstance(error, str) else ("{error}", {"error": str(error) or type(error).__name__}))
+    return json.dumps(said, ensure_ascii=False, default=str)
+
+
 def drop_staged(conn: sqlite3.Connection, root: Path, error: str) -> int:
     """Forget every sync that never committed; how many there were."""
     count = conn.execute("UPDATE variant_syncs SET status='failed', error=?, finished_at=? WHERE status='staging'",
-                         (error, utc_now_iso())).rowcount
+                         (error_text(error), utc_now_iso())).rowcount
     conn.commit()
     return count
 
@@ -531,7 +539,7 @@ def recover(root: Path) -> str:
             place_files(conn, root, open_sync)
             set_done(conn, open_sync)
             return "finished"
-        dropped = drop_staged(conn, root, "the server stopped")
+        dropped = drop_staged(conn, root, "The server stopped during this sync. Nothing of it was taken over.")
         remove_tree(root, f"{WORK_DIR}/{STAGING}")
         return "dropped" if dropped else "nothing"
     except sqlite3.Error as e:

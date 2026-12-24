@@ -109,8 +109,9 @@ def pieces(entry: Mapping[str, Any]) -> int:
     return int(entry.get("quantity", 1) or 1)
 
 
-def move_things(world: World, base: Units, new: Joined, rooms: Rooms) -> List[Tuple[Unit, Any, Any, Any]]:
-    """What players laid into rooms that go, laid down elsewhere: everything beyond what the base put there. For the journal."""
+def move_things(world: World, base: Units, new: Joined, rooms: Rooms, taken: Mapping[str, int]) -> List[Tuple[Unit, Any, Any, Any]]:
+    """What players laid into rooms that go, laid down elsewhere: everything beyond what the base put there. For the journal. ``taken``:
+    what :func:`bring_back` has fetched from them."""
     stay = {(row["location_id"], row["id"]) for row in new.rows.get("rooms") or ()}
     items = [{row["id"] for row in rows.get("items") or ()} for rows in (world.stored.rows, new.rows)]
     places = {row["id"]: row for row in world.stored.rows["locations"]}
@@ -124,8 +125,13 @@ def move_things(world: World, base: Units, new: Joined, rooms: Rooms) -> List[Tu
             if not item or item in items[0] - items[1]:
                 continue
             one = object_id(place, room, item)
+            if one in taken:
+                entry = {**entry, "quantity": pieces(entry) - taken[one]}
+                take_units(entry, taken[one])
+                if isinstance(entry.get("anchors"), list):
+                    entry["anchors"] = entry["anchors"][:entry["quantity"]]
             built = int(base.get(("room_item", one, "quantity")) or 1) if ("room_item", one, PRESENT) in base else 0
-            laid = pieces(entry) - built
+            laid = (pieces(entry) if one not in taken else entry["quantity"]) - built
             unit = (PIECES, one, "")
             if laid <= 0 or unit in moved:
                 continue
@@ -142,13 +148,17 @@ def move_things(world: World, base: Units, new: Joined, rooms: Rooms) -> List[Tu
 
 
 def stored_pieces(world: World, ident: str) -> int:
+    """How many lie there; 0 without such an entry, or without the room."""
     place, room, item = parts_of("room_item", ident)
-    row = next(row for row in world.stored.rows["rooms"] if (row["location_id"], row["id"]) == (place, room))
-    return next(pieces(e) for e in details("rooms", row)["items"] if isinstance(e, dict) and e.get("item_id") == item)
+    row = next((row for row in world.stored.rows["rooms"] if (row["location_id"], row["id"]) == (place, room)), None)
+    lying = details("rooms", row).get("items") or () if row else ()
+    return next((pieces(e) for e in lying if isinstance(e, dict) and e.get("item_id") == item), 0)
 
 
-def bring_back(journal: Journal, rooms: Rooms) -> None:
-    """The other way round, as far as the things still lie where they were laid."""
+def bring_back(journal: Journal, world: World, rooms: Rooms) -> Dict[str, int]:
+    """The other way round, as far as the things still lie where they were laid. That may be a room this undo removes, because the sync had
+    brought it: what was fetched from such rooms, by the id of the entry."""
+    taken: Dict[str, int] = {}
     for unit in reversed(journal.units):        # last laid, first taken: "there" counts what the earlier ones brought
         if unit[0] != PIECES:
             continue
@@ -157,7 +167,11 @@ def bring_back(journal: Journal, rooms: Rooms) -> None:
         if rooms.get(place, room) is None:
             continue
         count = pieces(things)
-        if after:
+        if after and rooms.get(after["place"], after["room"]) is None:
+            lies = object_id(after["place"], after["room"], item)
+            count = min(count, max(0, stored_pieces(world, lies) - taken.get(lies, 0) - after["there"]))
+            taken[lies] = taken.get(lies, 0) + count
+        elif after:
             count = rooms.take(after["place"], after["room"], item, count, after["there"])
         if count:
             back = {**things, "quantity": count}
@@ -166,3 +180,4 @@ def bring_back(journal: Journal, rooms: Rooms) -> None:
             if "anchors" in back:
                 back["anchors"] = back["anchors"][:count]
             rooms.lay(place, room, back)
+    return {one: count for one, count in taken.items() if count}

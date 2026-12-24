@@ -1132,6 +1132,8 @@ SCHEMA_STATEMENTS = [
     ) WITHOUT ROWID""",
     # action: create | sync | undo. was_frozen: the freeze state the world gets back, NULL once it has it. unsettled: 1 from the commit until
     # who stood in what went, and what lay there, has a place again. forgotten: 1 once its values in variant_undo are gone.
+    # action "follow": a sync that found the world as the base has it and only noted that; it never stands in the way of an undo.
+    # engine: the engine stamp (core.engine_stamp) of the code that wrote the values, as JSON. error: [English template, values] as JSON.
     """CREATE TABLE IF NOT EXISTS variant_syncs (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
         action      TEXT NOT NULL,
@@ -1142,10 +1144,12 @@ SCHEMA_STATEMENTS = [
         forgotten   INTEGER NOT NULL DEFAULT 0,
         counts      TEXT NOT NULL DEFAULT '{}',
         error       TEXT NOT NULL DEFAULT '',
+        engine      TEXT NOT NULL DEFAULT '',
         started_at  TEXT NOT NULL,
         finished_at TEXT
     )""",
-    # The values a sync wrote, as JSON; NULL = there was or is none. Kind play.item: pieces of an item it had to move.
+    # The values a sync wrote, as JSON; NULL = there was or is none. Two kinds are no units of the build. play.item: pieces of an item that
+    # lay in a room which went, and where they lie since. play.person: who stood in a place that went.
     """CREATE TABLE IF NOT EXISTS variant_undo (
         sync_id     INTEGER NOT NULL,
         kind        TEXT NOT NULL,

@@ -710,6 +710,7 @@ class RunManager:
         run (EFFORT_LEVELS, '' = the model's default), `media_enabled` is the
         run's media switch (world_dev_media), `building_models` is 'hull' or
         'mesh', `role` the role of turn 1 ('' = general, world_dev_roles)."""
+        from app.core import variant_sync
         from app.models.world import is_world_frozen, set_world_frozen
         task = (task or "").strip()
         if not task:
@@ -726,30 +727,39 @@ class RunManager:
         await self._prepare_turn(prepared, the_role, {
             "model": model, "provider": provider or "", "effort": effort,
             "max_tokens": max_tokens}, bm)
-        run_id = await asyncio.to_thread(
-            wr.create_run, task, model, provider, user_id,
-            int(max_steps or DEFAULT_MAX_STEPS),
-            int(max_tokens_total or DEFAULT_MAX_TOKENS_TOTAL), max_tokens, effort,
-            bool(media_enabled), bm)
+
+        def open_frozen() -> Tuple[str, bool, Optional[Exception]]:
+            """The run, whether was_frozen holds the world's real pre-run
+            state, and what went wrong after the run was there."""
+            recorded = False
+            with variant_sync.freeze_order():
+                run_id = wr.create_run(
+                    task, model, provider, user_id,
+                    int(max_steps or DEFAULT_MAX_STEPS),
+                    int(max_tokens_total or DEFAULT_MAX_TOKENS_TOTAL), max_tokens, effort,
+                    bool(media_enabled), bm)
+                try:
+                    wr.set_was_frozen(run_id, is_world_frozen())
+                    recorded = True
+                    set_world_frozen(True)
+                except Exception as e:  # noqa: BLE001 — the caller closes the run
+                    return run_id, recorded, e
+            return run_id, recorded, None
+
+        run_id, recorded, failed = await asyncio.to_thread(open_frozen)
         st = self._states[run_id] = prepared
         async with st.lock:
-            recorded = False  # was_frozen holds the world's real pre-run state
-            try:
-                was = await asyncio.to_thread(is_world_frozen)
-                await asyncio.to_thread(wr.set_was_frozen, run_id, was)
-                recorded = True
-                await asyncio.to_thread(set_world_frozen, True)
-            except Exception as e:
+            if failed is not None:
                 # No write exists yet: close the run so it does not block
                 # every new run until a restart, then report the error.
-                logger.error("world-dev %s: start failed: %s", run_id, e, exc_info=True)
+                logger.error("world-dev %s: start failed: %s", run_id, failed, exc_info=failed)
                 try:
-                    await self._close(run_id, "rolled_back", f"start failed: {e}",
+                    await self._close(run_id, "rolled_back", f"start failed: {failed}",
                                       restore_freeze=recorded)
                 except Exception as e2:  # noqa: BLE001 — the original error wins
                     logger.error("world-dev %s: closing the failed start failed: %s",
                                  run_id, e2, exc_info=True)
-                raise
+                raise failed
             await self._emit(st, {"type": "status", "status": "running", "note": ""})
             self._spawn(run_id, st, task)
         return run_id

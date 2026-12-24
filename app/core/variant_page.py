@@ -172,7 +172,7 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
 def look_back() -> Dict[str, Any]:
     """What the last sync or undo changed. Without lists when that is not stored any more."""
     conn = get_connection()
-    row = conn.execute("SELECT id, action, number, forgotten, counts FROM variant_syncs WHERE status IN ('committed', 'done', 'undone') AND action != 'create' "
+    row = conn.execute("SELECT id, action, number, forgotten, counts FROM variant_syncs WHERE status IN ('committed', 'done', 'undone') AND action IN ('sync', 'undo') "
                        "ORDER BY id DESC LIMIT 1").fetchone()
     if row is None or row[3]:
         return {"action": "", "number": 0, **_keep({})}

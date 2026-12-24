@@ -19,8 +19,9 @@ c) A world that was frozen stays frozen and is synced. A freeze a dead sync owes
 d) Files on their way. A sync died after its commit and its whole staging folder is gone: the tick fetches everything again, also with the automatic
    off, and the world is the one an undisturbed sync makes, to the last byte. One blob is gone as well: "failed" once, status() names that one file and
    .variant/backups. The blob is back and the time has come: done.
-e) Undo of a sync that only moved B (the same name on both sides) and whose rows hold no value at all, though nobody forgot them (written into the journal by
-   hand): undone, not refused. That forgotten values are refused is in smoke_variant_crash.py.
+e) After an ordinary sync (export 2) both sides give R the name "Hill". The next sync only moves B: it says that nothing was written, the page still shows the
+   sync before as the last step, and "undo" takes that one back: P is called "Place" again, R stays "Hill". The number is the one of the first sync, 1.
+   That forgotten values are refused is in smoke_variant_crash.py.
 f) carried(): R is; renamed it is not. table is; with a changed variant the variant and the prop are not, lamp is. Own and unknown objects are not.
    An ordinary world carries nothing and is not asked. A full disk (the hashes cannot be saved) and three threads that read at once disturb nobody; a
    database or file that cannot be read is a yes. status() hashes no file while a sync is unfinished; it goes by what the last attempt found.
@@ -272,12 +273,11 @@ def lost(root, how=""):
 
 def only_b(root):
     from app.core import variant_sync
-    written = variant_sync.sync()["written"]
-    from app.core.db import get_connection, transaction
-    differ = get_connection().execute("SELECT COUNT(*) FROM variant_undo WHERE before IS NOT after").fetchone()[0]
-    with transaction() as conn:
-        conn.execute("UPDATE variant_undo SET before=NULL, after=NULL, base_before=NULL")
-    return [written, differ, variant_sync.undo()["written"], get_connection().execute("SELECT status FROM variant_syncs WHERE action='sync'").fetchone()[0]]
+    from app.models import world
+    written, state = variant_sync.sync()["written"], variant_sync.status()
+    said = [written, state["undoable"], state["last"]["number"], state["number"], variant_sync.sync()["written"]]
+    undone = variant_sync.undo()
+    return [said, undone["written"], undone["kept"], [world.get_location_by_id(place)["name"] for place in ("P", "R")], variant_sync.status()["number"]]
 
 
 def fresh():
@@ -568,12 +568,13 @@ def main():
             check("  the world of an undisturbed sync", {k: v for k, v in state.items() if v != wanted[k]}, {})
             check("  the bench's surface is valid", worlds.run(world, "surface_time", "bench"), worlds.run(whole, "surface_time", "bench"))
 
-        print("e) undo of a sync that only moved B")
+        print("e) a sync that only moved B")
         mine, own = pair("only-b")
+        worlds.run(own, "change_base"), worlds.run(mine, "again")
         for root in (mine, own):
             run(root, "same_name")
         worlds.run(own, "write_export")
-        check("written, values that differ, undone", run(mine, "only_b"), [True, 0, True, "undone"])
+        check("nothing written, and the one before can still be undone", run(mine, "only_b"), [[False, True, 2, 3, False], True, [], ["Place", "Hill"], 1])
 
         print("f) carried")
         mine, own = pair("carried")

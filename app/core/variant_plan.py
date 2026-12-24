@@ -411,9 +411,9 @@ class _Comparison:
         known = {*b} & {*n} & {*v}
         old, now, here = ([one for one in ids if one in known] for ids in (b, n, v))
         named = not {*n} <= {*b}
+        if (here in (old, now) or now == old) and (now != old or {*n} != {*b}):       # an entry that is gone may come again, at another place
+            self.base[unit] = self.n.get(unit)
         if here in (old, now):
-            if named or now != old:
-                self.base[unit] = n
             wanted_order = self._with_own_entries(unit, n)
             if wanted_order != v and (named or now != here):
                 self.set[unit] = wanted_order

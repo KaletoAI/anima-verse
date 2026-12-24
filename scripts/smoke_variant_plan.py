@@ -35,6 +35,7 @@ g) Picks. V shows B at w1, the base switches B off: the prop waits as a whole ("
    The base lets w1 show C and switches A off; V has C off: w1 keeps A, so A stays on (l1 follows the base to B). A larger screen that waits
    with the lamp makes no model stale. After every case, a pick nobody can show is one of a new object or was already lost. A new world prop that shows C: comes without the pick.
 h) Orders: the base inserts a room between two; V, which added one of its own, gets the base's order. Its own room stays behind the room it was behind, or first.
+   A room the base deleted, and has again in the next export at another place, is put there, although nobody told that place before.
 i) Held things: a rule and an item held back come neither in, nor go when V has them. In a prop the picture slot of a held character is
    empty, another one stays. wanted() says both in one value, so nobody can forget it.
 j) A door model is a cache: a new one is taken, a missing one is neither hidden nor taken again, one gone in the base drops nothing.
@@ -235,7 +236,7 @@ def objects_come_and_hide():
                                            ("placement", "P/shed/t5", "prop_id"): "table", ("placement", "P/shed/t5", "#position"): {"at": [1, 1]}})
     forgotten = plan_of("hidden, then deleted", variant=without_room("shed"), new=without_room("shed"))
     says("hidden, then deleted", forgotten)
-    check("... B forgets it", (objects(forgotten.base), set(forgotten.base.values())), ([("room", "P/shed")], {None}))
+    check("... B forgets it, and with one room left there is no order", (objects(forgotten.base), set(forgotten.base.values())), ([("place", "P"), ("room", "P/shed")], {None}))
     says("a whole hidden place is one", plan_of("hidden place", variant=every(no_place, no_rule)), hidden=[("place", "P"), ("rule", "r1")])
 
 
@@ -456,6 +457,16 @@ def orders():
     for label, position, want in (("behind the hall", 1, ["hall", "attic", "middle", "shed"]), ("first", 0, ["attic", "hall", "middle", "shed"])):
         says(f"an own room {label} stays there", plan_of(f"own room {label}", new=between, variant=attic_at(position)), added=[("room", "P/attic")],
              set={**{u: v for u, v in units(between).items() if u[1] == "P/middle"}, rooms: want})
+
+
+    b, v = (units(attic_at(0)) for _ in range(2))
+    for label, n, want in (("the attic goes", units(), None), ("... and is there again behind the hall", units(attic_at(1)), ["hall", "attic", "shed"])):
+        plan = vp.make_plan(b, vp.Wanted(n, set()), v, set())
+        b, v = carried_out(plan, b, v)
+        again = vp.make_plan(b, vp.Wanted(n, set()), v, set())
+        check(f"{label}: nobody changed the order here, so it is no conflict, and settled", (plan.conflicts, again.conflicts, again.empty), ([], [], True))
+        if want:
+            check("... it is where the base has it", v[rooms], want)
 
 
 def held_things(tmp):

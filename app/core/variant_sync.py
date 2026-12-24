@@ -31,6 +31,7 @@ import os
 import sqlite3
 import threading
 import time
+from collections import Counter
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
@@ -49,7 +50,7 @@ from app.core.variant_paths import check_manifest, is_hash, is_safe, remove_tree
 from app.core.variant_plan import Plan, Wanted, World, make_plan, read_world, wanted
 from app.core.variant_references import references
 from app.core.variant_things import PERSON, PIECES, Rooms, bring_back, move_things, of_play, pieces, stored_pieces
-from app.core.variant_units import (CACHES, FILES, IMAGE, LOOSE_FILE, PRESENT, Joined, Object, Unit, Units, join, parent_of,
+from app.core.variant_units import (CACHES, FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, Joined, Object, Unit, Units, join, parent_of,
                                     parts_of, same, split)
 from app.core.write_gate import GateBusy, applies, exclusive, writing
 
@@ -99,6 +100,13 @@ class NothingToUndo(Refusal):
     """There is no sync that could be undone."""
 
 
+class OtherEngine(NothingToUndo):
+    """Another version of the program wrote what an undo would write back, and a migration may have changed how that is stored."""
+
+    def __init__(self) -> None:
+        super().__init__("The program was updated since the last sync, so that sync cannot be undone any more.")
+
+
 class _Changed(Exception):
     """The world is not the one the plan saw."""
 
@@ -115,6 +123,7 @@ class _Work(NamedTuple):
     journal: List[Tuple[Unit, Any, Any, Any]]
     stale_media: List[Object]
     answer: Dict[str, Any]                              # what undo() says beside the numbers
+    decided: bool = False                               # an admin decided something for it
 
     def counts(self) -> Dict[str, int]:
         """What changes, as the journal says it, and beside it what the plan leaves alone."""
@@ -122,6 +131,12 @@ class _Work(NamedTuple):
                        {}, [u for u, *_ in self.journal])
         done = carried_out(said).counts()
         return {**self.plan.counts(), **{name: done[name] for name in ("new", "changed", "deleted")}}
+
+    @property
+    def only_notes(self) -> bool:
+        """Whether the world is as the base has it already, and only B has to learn that."""
+        return not (self.decided or self.ops or any(self.rows.values()) or _settings(self.old) != _settings(self.new)
+                    or any(before != after for _, before, after, _ in self.journal))
 
     @property
     def touched(self) -> Set[Unit]:
@@ -209,6 +224,11 @@ def admin_freezes(frozen: bool) -> None:
             conn.execute("UPDATE variant_syncs SET was_frozen=? WHERE was_frozen IS NOT NULL", (int(frozen),))
 
 
+def freeze_order() -> Any:
+    """Around opening a World Dev run and its freeze: a sync that starts or ends sees both or neither. An ordinary world waits for nobody."""
+    return _freeze_lock if applies() else nullcontext()
+
+
 def _owed() -> List[Tuple[int, int]]:
     return [tuple(row) for row in get_connection().execute(
         "SELECT id, was_frozen FROM variant_syncs WHERE was_frozen IS NOT NULL AND id IS NOT ? ORDER BY id", (_active,)).fetchall()]
@@ -238,17 +258,23 @@ def settle_freeze() -> bool:
     return True
 
 
+def _engine() -> str:
+    return json.dumps(engine_stamp(), sort_keys=True)
+
+
 def _begin(action: str, number: int, live: bool) -> int:
     """The row of the sync, then the freeze: a crash in between owes a state the world still has."""
     global _active
     from app.models.world import is_world_frozen, set_world_frozen
     with _freeze_lock:
+        if live:
+            _refuse_open_run()      # its freeze is not the one the world had
         was = int(is_world_frozen(strict=True)) if live else None
         with transaction() as conn:
             conn.execute("DELETE FROM variant_syncs WHERE status='failed' AND was_frozen IS NULL AND id NOT IN "
                          "(SELECT id FROM variant_syncs WHERE status='failed' ORDER BY id DESC LIMIT ?)", (KEEP_FAILED - 1,))
-            _active = conn.execute("INSERT INTO variant_syncs (action, number, status, was_frozen, started_at) VALUES (?, ?, 'staging', ?, ?)",
-                                   (action, number, was, utc_now_iso())).lastrowid
+            _active = conn.execute("INSERT INTO variant_syncs (action, number, status, was_frozen, engine, started_at) VALUES (?, ?, 'staging', ?, ?, ?)",
+                                   (action, number, was, _engine(), utc_now_iso())).lastrowid
         if live:
             set_world_frozen(True)
     return _active
@@ -357,17 +383,20 @@ def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, 
     units, target = world.units, plan.target(world.units)
     old, new = (join(state, world.stored, known=units) for state in (units, target))
     rooms = Rooms(new.rows)
-    if undo:
-        bring_back(undo, rooms)
-    journal = move_things(world, base, new, rooms)
-    things = {unit[1]: pieces(before) for unit, before, *_ in journal}
+    taken = bring_back(undo, world, rooms) if undo else {}
+    journal = move_things(world, base, new, rooms, taken)
+    things = Counter(taken)
+    things.update({unit[1]: pieces(before) for unit, before, *_ in journal})
     rooms.save()
     ops = apply.file_changes(old, new, world.on_disk)
     ops += _patched_file(root, world, CONFIG, old.config, new.config) + _patched_file(root, world, WORLD_SETUP, old.world_setup, new.world_setup)
     ops += _left_behind(root, plan, new, ops, hashes)
     said = split(new.rows, new.config, new.world_setup, new.walk_bounds, new.settings, {**world.stored.documents, **new.documents},
                  {**new.files, **{path: {"size": 0, "sha256": ""} for path in new.documents}})
-    for unit in {*plan.set, *plan.drop, *after}:        # as it is stored: a pick may have got lost, an order completed
+    # An order says where an undo puts what goes from it, although the sync does not change it.
+    above = {parent_of(*unit[:2]) for unit in plan.drop if unit[2] == PRESENT}
+    orders = {unit for unit in units if unit[2].endswith(ORDER) and unit[:2] in above and (*unit[:2], PRESENT) not in plan.drop}
+    for unit in {*plan.set, *plan.drop, *after, *orders}:       # as it is stored: a pick may have got lost, an order completed
         value, before = (target if unit[2].startswith(_FILE_FIELDS) else said).get(unit), units.get(unit)
         if unit[0] == "room_item" and unit[1] in things:        # the units count them as well; they come back once
             left = stored_pieces(world, unit[1]) - things[unit[1]]
@@ -453,7 +482,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
     seconds = round(time.monotonic() - begun, 3)
     logger.info("Variant %s %d (export %d): %s in %.2f s, the database was held for %.3f s", action, sync_id, number, work.counts(), seconds, held)
     _note_number(number if action != "undo" else 0)
-    return {"id": sync_id, "number": number, "written": True, "counts": work.counts(), "seconds": seconds, "transaction_seconds": round(held, 3),
+    return {"id": sync_id, "number": number, "written": action != "sync" or not work.only_notes, "counts": work.counts(), "seconds": seconds, "transaction_seconds": round(held, 3),
             "stale_media": [list(one) for one in work.stale_media], **result, **work.answer}
 
 
@@ -493,7 +522,7 @@ def _fail(conn: sqlite3.Connection, sync_id: int, error: BaseException) -> None:
     try:
         with transaction() as own:
             own.execute("UPDATE variant_syncs SET status='failed', error=?, finished_at=? WHERE id=?",
-                        (str(error) or type(error).__name__, utc_now_iso(), sync_id))
+                        (apply.error_text(error), utc_now_iso(), sync_id))
     except sqlite3.Error as e:      # the row stays "staging": the next sync or boot drops it
         logger.error("Sync %d failed, and that could not be written: %s", sync_id, e)
 
@@ -515,9 +544,12 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             apply.write_settings(conn, _settings(work.old), _settings(work.new))
             apply.write_base(conn, work.base)
             action = conn.execute("SELECT action FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()[0]
-            apply.write_journal(conn, sync_id, (*work.journal, *people) if action != "create" else (), work.ops, staged)
+            if action == "sync" and work.only_notes:
+                action = "follow"
+            apply.write_journal(conn, sync_id, (*work.journal, *people) if action in ("sync", "undo") else (), work.ops, staged)
             counts = {**work.counts(), "stale_media": work.stale_media}
-            conn.execute("UPDATE variant_syncs SET status='committed', counts=?, unsettled=? WHERE id=?", (json.dumps(counts), int(action != "create"), sync_id))
+            conn.execute("UPDATE variant_syncs SET action=?, status='committed', counts=?, unsettled=? WHERE id=?",
+                         (action, json.dumps(counts), int(action in ("sync", "undo")), sync_id))
             also(conn)
         return time.monotonic() - begun
     finally:
@@ -567,7 +599,7 @@ def _finish_files(conn: sqlite3.Connection, root: Path, sync_id: int, units: Ite
         try:
             kept = apply.kept_files(conn, sync_id)
             with transaction() as own:
-                own.execute("UPDATE variant_syncs SET error=? WHERE id=?", (error, sync_id))
+                own.execute("UPDATE variant_syncs SET error=? WHERE id=?", (apply.error_text(e), sync_id))
         except sqlite3.Error as again:
             logger.error("Sync %d: and that could not be written: %s", sync_id, again)
         return {"kept_files": kept, "unfinished": error}
@@ -583,7 +615,7 @@ def _forget_older(conn: sqlite3.Connection, root: Path) -> None:
     replaced or moved away stays until the next sync, although nothing brings it back by itself: some of it is in no export."""
     with transaction() as own:
         _forget_values(own)
-    newest = conn.execute("SELECT MAX(id) FROM variant_syncs WHERE status IN ('committed', 'done')").fetchone()[0]
+    newest = conn.execute("SELECT MAX(id) FROM variant_syncs WHERE status IN ('committed', 'done') AND action != 'follow'").fetchone()[0]
     folder = f"{variant.WORK_DIR}/{apply.UNDO}"
     if not way_is_open(root, f"{folder}/x"):
         logger.warning("%s stays: it is no folder of its own", folder)
@@ -602,7 +634,9 @@ def _forget_values(own: sqlite3.Connection) -> None:
 
 
 def _undoable(conn: sqlite3.Connection) -> Optional[int]:
-    row = conn.execute("SELECT id, action, status FROM variant_syncs WHERE status IN ('committed', 'done', 'undone') ORDER BY id DESC LIMIT 1").fetchone()
+    """The newest step that changed the world, when it is a sync."""
+    row = conn.execute("SELECT id, action, status FROM variant_syncs WHERE status IN ('committed', 'done', 'undone') AND action != 'follow' "
+                       "ORDER BY id DESC LIMIT 1").fetchone()
     return row[0] if row and tuple(row[1:]) == ("sync", "done") else None
 
 
@@ -748,7 +782,7 @@ def _clear_the_way() -> None:
     except OSError as e:
         raise SyncBusy("The files of the last sync are not all in place yet: {error}", error=str(e)) from e
     _settle_owed()
-    if apply.drop_staged(get_connection(), get_storage_dir(), "broken off"):
+    if apply.drop_staged(get_connection(), get_storage_dir(), "This sync was broken off. Nothing of it was taken over."):
         remove_tree(get_storage_dir(), f"{variant.WORK_DIR}/{apply.STAGING}")
     settle_freeze()
 
@@ -772,7 +806,10 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
             base = apply.read_base(get_connection())
             plan, compared, in_the_way = decide(base, export.wanted, world, decisions)     # noqa: B023 — called in this round
             left[:] = named_decisions(in_the_way, world.units, export.wanted.units)       # noqa: B023
-            return None if plan.empty else _work(get_storage_dir(), world, plan, compared, base, plan.base, hashes, answer={"open": list(left)})      # noqa: B023
+            if plan.empty:
+                return None
+            work = _work(get_storage_dir(), world, plan, compared, base, plan.base, hashes, answer={"open": list(left)})      # noqa: B023
+            return work._replace(decided=len(decisions) > len(left))
 
         def find(sha256: str) -> Optional[Path]:
             blob = export.blobs / sha256         # noqa: B023
@@ -861,9 +898,12 @@ def undo() -> Dict[str, Any]:
         sync_id = _undoable(conn)
         if sync_id is None:
             raise NothingToUndo("There is no sync that could be undone.")
-        journal, hashes = apply.read_journal(conn, sync_id), _hashes()
-        if conn.execute("SELECT forgotten FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()[0]:
+        forgotten, engine = conn.execute("SELECT forgotten, engine FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()
+        if forgotten:
             raise NothingToUndo("What the last sync replaced is not stored any more, so it cannot be undone.")
+        if engine != _engine():
+            raise OtherEngine()
+        journal, hashes = apply.read_journal(conn, sync_id), _hashes()
         files = conn.execute("SELECT path, sha256, before_sha256 FROM variant_files WHERE sync_id=? AND state='done'", (sync_id,)).fetchall()
         strange = [row[0] for row in files if not is_safe(row[0])]
         files = [tuple(row) for row in files if is_safe(row[0])]
@@ -923,6 +963,10 @@ def _undo_plan(journal: Journal, world: World) -> Tuple[Plan, Units]:
     came = {unit[:2] for unit in journal.units if unit[2] == PRESENT and unit in journal.after and unit not in journal.before}
     known = set(journal.units)
 
+    def picks_anew(unit: Unit) -> bool:
+        """The prop stays the same, and which of its variants is shown came with the sync: that goes back, and is nobody's own."""
+        return unit[2] == "prop_id" and (*unit[:2], "variant") in known
+
     def in_what_came(one: Optional[Object]) -> bool:
         while one is not None:
             if one in came:
@@ -933,7 +977,7 @@ def _undo_plan(journal: Journal, world: World) -> Tuple[Plan, Units]:
     if came:
         points = {source for target, sources in references(world.units).items() if in_what_came(target) for source in sources}
         for unit in world.units:
-            if unit not in known and (in_what_came(unit[:2]) or unit[:2] in points and unit[2] != PRESENT):
+            if unit not in known and not picks_anew(unit) and (in_what_came(unit[:2]) or unit[:2] in points and unit[2] != PRESENT):
                 base.pop(unit, None)
                 new.pop(unit, None)
     return make_plan(base, Wanted(new, frozenset()), world.units, world.in_use), base
@@ -1042,16 +1086,19 @@ def set_automatic(on: bool) -> None:
 
 
 def status() -> Dict[str, Any]:
-    """Where this variant stands; cheap enough to ask every few seconds, and it never raises because of the base."""
+    """Where this variant stands; cheap enough to ask every few seconds, and it never raises because of the base. ``last``: the newest step but
+    a "follow", its ``error`` as [template, values] or None. ``undo_problem``: the Refusal an undo of what is ``undoable`` would end with, or None."""
     link, conn = variant.link(), get_connection()
     if link is None:
         raise NoVariant("This world is no variant.")
     rows = [dict(zip(("id", "action", "number", "status", "counts", "error", "started_at", "finished_at"), tuple(row))) for row in conn.execute(
-        "SELECT id, action, number, status, counts, error, started_at, finished_at FROM variant_syncs ORDER BY id DESC LIMIT 1").fetchall()]
+        "SELECT id, action, number, status, counts, error, started_at, finished_at FROM variant_syncs WHERE action != 'follow' ORDER BY id DESC LIMIT 1").fetchall()]
     for row in rows:
+        row["error"] = json.loads(row["error"]) if row["error"] else None
         row["counts"] = json.loads(row["counts"])
         row["stale_media"] = row["counts"].pop("stale_media", [])
-    unfinished = apply.unfinished(conn)
+    undoable, unfinished = _undoable(conn), apply.unfinished(conn)
+    writer = conn.execute("SELECT engine FROM variant_syncs WHERE id=?", (undoable,)).fetchone()
     lost = list(_lost[2]) if _lost[:2] == (get_storage_dir(), unfinished) else []       # the tick looks again; hashing files is not for here
     try:
         offered, problem = build_export.current_number(link.base), ""
@@ -1061,7 +1108,7 @@ def status() -> Dict[str, Any]:
         offered, problem = 0, str(e)
     return {"base": str(link.base), "base_id": link.base_id, "name": link.name, "created_at": link.created_at, "automatic": automatic(),
             "running": _running.locked(), "last": rows[0] if rows else None, "number": _taken(conn),
-            "base_number": offered, "base_problem": problem, "undoable": _undoable(conn) is not None, "unfinished": unfinished is not None,
+            "base_number": offered, "base_problem": problem, "undoable": undoable is not None, "undo_problem": OtherEngine() if writer and writer[0] != _engine() else None, "unfinished": unfinished is not None,
             "lost_files": lost, "lost_hint": LOST.format(files=", ".join(lost[:5]), folder=f"{variant.WORK_DIR}/{apply.BACKUPS}") if lost else ""}
 
 

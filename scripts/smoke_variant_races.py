@@ -18,6 +18,9 @@ e) A freeze state that could not be paid back is still owed; settle_freeze() pay
 f) Four threads write through the normal writers while sync and undo take turns, five in all: rooms own-1, own-2, … into P, a new name for the prop lamp, coins
    into the hall, lines of a chat. At the end every room that was acknowledged is there, the lamp has the last acknowledged name, there are as many coins as
    were there before (3 + 2) and laid down since, and every acknowledged line. Each thread got something acknowledged while syncs ran.
+g) A World Dev run that opens at the worst moment in a world that is not frozen: "before", after the sync has seen that none is open and before it notes the
+   freeze state; "during", while the sync has the world frozen, and the run writes down what it found only after the sync has paid. Both times the sync is
+   refused, the world is frozen while the run is open, and not frozen after "Accept".
 """
 import json
 import os
@@ -193,7 +196,53 @@ def crowd(root):
             "coins": [lying, 5 + len(done["coins"])], "lines lost": [n for n in done["lines"] if f"line {n}" not in said], "counts": {k: len(v) for k, v in done.items()}}
 
 
-ROLES = {f.__name__: f for f in (admin_in_between, broken_after_the_commit, finish, originals, unpaid, crowd)}
+def run_opens(root, how):
+    """[what the sync says, frozen while the run is open, frozen after it]."""
+    import asyncio
+    from app.core import variant_apply, variant_sync, world_dev_runs
+    from app.models.world import is_world_frozen
+    begin, backup, note = variant_sync._begin, variant_apply.backup, world_dev_runs.set_was_frozen
+    opened, over = [], threading.Event()
+
+    async def turn():
+        manager = worlds.dev_manager(['<tool name="read_manual">{}</tool>', "Nothing to do."])
+        run_id = await manager.start("look around", "a model", "a provider", "u1", media_enabled=False)
+        opened.append(run_id)
+        while manager.is_busy(run_id):
+            await asyncio.sleep(0.02)
+    opening = threading.Thread(target=lambda: asyncio.run(turn()))
+
+    def begin_after(*args):
+        opening.start()
+        opening.join()
+        return begin(*args)
+
+    def copy_meanwhile(*args):
+        opening.start()
+        while world_dev_runs.open_run() is None:
+            time.sleep(0.02)
+        return backup(*args)
+
+    def note_late(run_id, was_frozen):
+        if threading.current_thread() is not threading.main_thread():
+            over.wait(2)
+        note(run_id, was_frozen)
+    if how == "before":
+        variant_sync._begin = begin_after
+    else:
+        variant_apply.backup, world_dev_runs.set_was_frozen = copy_meanwhile, note_late
+    try:
+        said = str(variant_sync.sync()["written"])
+    except variant_sync.RunOpen as e:
+        said = type(e).__name__
+    over.set()
+    opening.join()
+    open_and = is_world_frozen()
+    asyncio.run(worlds.dev_manager([]).accept(opened[0]))
+    return [said, open_and, is_world_frozen()]
+
+
+ROLES = {f.__name__: f for f in (admin_in_between, broken_after_the_commit, finish, originals, unpaid, crowd, run_opens)}
 
 
 def run(root, role, *args, noisy=False):
@@ -241,6 +290,10 @@ def main():
         print(f"       {out['counts']}, refused {len(out['refused'])} times")
         check("f) all five turns, everybody wrote, nobody met an error", (out["turns"], out["busy"], out["errors"]), (5, [], []))
         check("f) every acknowledged write is there", (out["rooms lost"], out["lines lost"], out["lamp"][0], out["coins"][0]), ([], [], out["lamp"][1], out["coins"][1]))
+
+        print("g) a World Dev run opens")
+        for how in ("before", "during"):
+            check(f"g) {how}", run(copy(f"run-{how}"), "run_opens", how), ["RunOpen", True, False])
     print(f"\n{len(worlds.FAILURES)} failures" if worlds.FAILURES else "\nall ok")
     return 1 if worlds.FAILURES else 0
 
