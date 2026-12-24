@@ -116,6 +116,13 @@ class _Work(NamedTuple):
     stale_media: List[Object]
     answer: Dict[str, Any]                              # what undo() says beside the numbers
 
+    def counts(self) -> Dict[str, int]:
+        """What changes, as the journal says it, and beside it what the plan leaves alone."""
+        said = Journal({u: before for u, before, *_ in self.journal if before is not None}, {u: after for u, _, after, _ in self.journal if after is not None},
+                       {}, [u for u, *_ in self.journal])
+        done = carried_out(said).counts()
+        return {**self.plan.counts(), **{name: done[name] for name in ("new", "changed", "deleted")}}
+
     @property
     def touched(self) -> Set[Unit]:
         return {*self.plan.set, *self.plan.drop}
@@ -444,9 +451,9 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
             with transaction() as own:
                 own.execute("DELETE FROM variant_syncs WHERE id=? AND was_frozen IS NULL", (sync_id,))
     seconds = round(time.monotonic() - begun, 3)
-    logger.info("Variant %s %d (export %d): %s in %.2f s, the database was held for %.3f s", action, sync_id, number, work.plan.counts(), seconds, held)
+    logger.info("Variant %s %d (export %d): %s in %.2f s, the database was held for %.3f s", action, sync_id, number, work.counts(), seconds, held)
     _note_number(number if action != "undo" else 0)
-    return {"id": sync_id, "number": number, "written": True, "counts": work.plan.counts(), "seconds": seconds, "transaction_seconds": round(held, 3),
+    return {"id": sync_id, "number": number, "written": True, "counts": work.counts(), "seconds": seconds, "transaction_seconds": round(held, 3),
             "stale_media": [list(one) for one in work.stale_media], **result, **work.answer}
 
 
@@ -509,7 +516,7 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             apply.write_base(conn, work.base)
             action = conn.execute("SELECT action FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()[0]
             apply.write_journal(conn, sync_id, (*work.journal, *people) if action != "create" else (), work.ops, staged)
-            counts = {**work.plan.counts(), "stale_media": work.stale_media}
+            counts = {**work.counts(), "stale_media": work.stale_media}
             conn.execute("UPDATE variant_syncs SET status='committed', counts=?, unsettled=? WHERE id=?", (json.dumps(counts), int(action != "create"), sync_id))
             also(conn)
         return time.monotonic() - begun
@@ -756,14 +763,16 @@ def _hashes() -> HashCache:
 def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Export], None] = lambda conn, export: None,
                decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
     """``also`` writes in the same transaction."""
+    left: List[Dict[str, Any]] = []         # decisions that did not go through, also when nothing is written because of that
+
     for _ in range(ROUNDS):
         export, hashes = _read_export(), _hashes()
 
         def compute(world: World) -> Optional[_Work]:
             base = apply.read_base(get_connection())
             plan, compared, in_the_way = decide(base, export.wanted, world, decisions)     # noqa: B023 — called in this round
-            answer = {"open": named_decisions(in_the_way, world.units, export.wanted.units)}       # noqa: B023
-            return None if plan.empty else _work(get_storage_dir(), world, plan, compared, base, plan.base, hashes, answer=answer)      # noqa: B023
+            left[:] = named_decisions(in_the_way, world.units, export.wanted.units)       # noqa: B023
+            return None if plan.empty else _work(get_storage_dir(), world, plan, compared, base, plan.base, hashes, answer={"open": list(left)})      # noqa: B023
 
         def find(sha256: str) -> Optional[Path]:
             blob = export.blobs / sha256         # noqa: B023
@@ -779,7 +788,7 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
             with transaction() as conn:
                 also(conn, export)
             _note_number(export.number)
-            return {"number": export.number, "written": False, "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0, "open": []}
+            return {"number": export.number, "written": False, "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0, "open": left}
         return result
     raise BaseUnreachable("The build export of the base is not complete.")
 
@@ -927,6 +936,12 @@ def _owner_is_there(path: str, new: Joined) -> bool:
 
 # --- saying it ---------------------------------------------------------------------------------------------------------
 
+def carried_out(journal: Journal) -> Plan:
+    """What a sync or an undo really changed of the build. Its plan may name more: an order that comes out as it was."""
+    moved = [u for u in journal.units if not of_play(u) and not same(u, journal.before.get(u), journal.after.get(u))]
+    return Plan({u: journal.after[u] for u in moved if u in journal.after}, {u for u in moved if u not in journal.after}, {}, [], [], [], [], [])
+
+
 def _name(one: Object, *states: Units) -> str:
     kind, ident = one
     for state in states:
@@ -934,7 +949,9 @@ def _name(one: Object, *states: Units) -> str:
             value = state.get((kind, ident, field))
             if isinstance(value, str) and value.strip():
                 return value.strip()
-    return parts_of(kind, ident)[-1]
+    shown = ("item", parts_of(kind, ident)[-1]) if kind == "room_item" else next(
+        (("prop", state[(kind, ident, "prop_id")]) for state in states if state.get((kind, ident, "prop_id"))), None)
+    return _name(shown, *states) if shown else parts_of(kind, ident)[-1]
 
 
 def named(units: Iterable[Unit], *states: Units) -> List[Dict[str, Any]]:

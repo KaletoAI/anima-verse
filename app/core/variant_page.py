@@ -19,9 +19,8 @@ from app.core.build_names import Refusal
 from app.core.db import get_connection
 from app.core.paths import get_storage_dir
 from app.core.variant_decide import Decision, States
-from app.core.variant_plan import Plan, read_world
-from app.core.variant_things import of_play
-from app.core.variant_units import FILES, IMAGE, LOOSE_FILE, PRESENT, Unit, same
+from app.core.variant_plan import read_world
+from app.core.variant_units import FILES, IMAGE, LOOSE_FILE, PRESENT, Unit
 
 ROWS = 50
 #: How many comparisons are kept: one per open page, about.
@@ -88,7 +87,7 @@ def _held(manifest: Mapping[str, Any]) -> List[Dict[str, Any]]:
         rows = {row["id"]: row for row in manifest["tables"].get(table, ())}
         for ident, characters in manifest[key].items():
             name = next((str(rows[ident][f]) for f in fields if ident in rows and rows[ident].get(f)), ident)
-            out.append({"kind": kind, "id": ident, "name": _cut(name), "inside": [], "characters": sorted(characters)})
+            out.append({"kind": kind, "id": ident, "name": name, "inside": [], "characters": sorted(characters)})
     out += [{"kind": "prop", "id": ident, "name": ident, "inside": [], "characters": sorted(characters)} for ident, characters in manifest["held_props"].items()]
     return out
 
@@ -103,6 +102,11 @@ def overview() -> Dict[str, Any]:
 
 def _cut(text: str) -> str:
     return text if len(text) <= _TEXT else text[:_TEXT - 1] + "…"
+
+
+def shortened(entries: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """For a page: a rule is named by its whole text."""
+    return [{**e, "name": _cut(e["name"]), "inside": [_cut(name) for name in e["inside"]]} for e in entries]
 
 
 def _shown(unit: Unit, value: Any) -> Optional[str]:
@@ -137,11 +141,13 @@ def _keep(lists: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
 
 
 def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
-    """What a sync with these decisions would do, and everything that can be decided. ``open`` names the decisions that would not go through."""
+    """What a sync with these decisions would do, and everything that can be decided. ``open`` names the decisions that would not go through,
+    ``outdated`` those about something that has changed since: it is computed without them, while a sync refuses them."""
     compared = variant_sync.compare()
     plan, units, new = compared.plan, compared.world.units, compared.export.wanted.units
     states = States(compared.base, compared.export.wanted, units)
-    decided = compared.with_decisions(decisions)
+    old = variant_decide.outdated(plan, states, decisions)
+    decided = compared.with_decisions([one for one in decisions if one not in old])
     lists: Dict[str, List[Dict[str, Any]]] = {change: [] for change in (*_AHEAD, *variant_decide.CHOICES)}
     for entry in variant_sync.items_of(decided.plan, units, new):
         if entry["change"] in _AHEAD:
@@ -156,7 +162,8 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
             lists[change].append({**entry, "values": values, "mark": variant_decide.mark(about, states), "choices": list(variant_decide.choices(plan, change, one))})
         lists[change].sort(key=lambda e: (e["kind"], e["id"]))
     lists["held"] = _read_base().held
-    return {"number": compared.export.number, "open": variant_sync.named_decisions(decided.open, units, new), **_keep(lists)}
+    return {"number": compared.export.number, "open": shortened(variant_sync.named_decisions(decided.open, units, new)),
+            "outdated": shortened(variant_sync.named_decisions(old, units, new, compared.base)), **_keep(lists)}
 
 
 def look_back() -> Dict[str, Any]:
@@ -167,8 +174,7 @@ def look_back() -> Dict[str, Any]:
     if row is None or row[3]:
         return {"action": "", "number": 0, **_keep({})}
     journal = apply.read_journal(conn, row[0])
-    moved = [u for u in journal.units if not of_play(u) and not same(u, journal.before.get(u), journal.after.get(u))]
-    plan = Plan({u: journal.after[u] for u in moved if u in journal.after}, {u for u in moved if u not in journal.after}, {}, [], [], [], [], [])
+    plan = variant_sync.carried_out(journal)
     now = read_world(conn, get_storage_dir()).units
     stale = [(*one, PRESENT) for one in json.loads(row[4]).get("stale_media", ())]
     lists: Dict[str, List[Dict[str, Any]]] = {"new": [], "changed": [], "deleted": [], "stale_media": variant_sync.named(stale, now)}
@@ -188,7 +194,7 @@ def rows(token: str, change: str, kind: str = "", text: str = "", offset: int = 
     wanted = text.strip().casefold()
     found = [e for e in look.lists.get(change, ()) if (not kind or e["kind"] == kind)
              and (not wanted or any(wanted in part.casefold() for part in (e["name"], e["id"], *e["inside"])))]
-    return {"total": len(found), "rows": found[offset:offset + ROWS]}
+    return {"total": len(found), "rows": shortened(found[offset:offset + ROWS])}
 
 
 def forget() -> None:

@@ -40,19 +40,19 @@ export function CreateVariant({ onCreated }: { onCreated: () => void }) {
     } catch { /* marked */ }
   }
 
-  return <section className="ga-fieldset">
+  return <section className="ga-fieldset ga-variant-create">
     <div className="ga-fieldset-title">{t('Create variant')}</div>
-    <p className="ga-form-hint">
+    <p>
       {t('A variant is a second world with its own server. It takes over what is built here and keeps its own changes and its own play. It starts without users and characters. This world does not change.')}
     </p>
-    <div className="ga-atm-grid">
+    <div className="ga-variant-create-fields">
       <Field label={t('Name of the variant')}><input className="ga-input" value={name} disabled={busy} onChange={(e) => setName(e.target.value)} /></Field>
-      <Field label={t('Folder on the server')}><input className="ga-input" value={target} placeholder="/srv/worlds/winter" spellCheck={false} disabled={busy}
+      <Field label={t('Folder on the server')}><input className="ga-input" style={{ width: '60ch', maxWidth: '100%' }} value={target} placeholder="/srv/worlds/winter" spellCheck={false} disabled={busy}
         onChange={(e) => setTarget(e.target.value)} /></Field>
-      <Field label={t('Port of its server')}><input className="ga-input" type="number" min={1} max={65535} style={{ maxWidth: 110 }} value={port} disabled={busy}
+      <Field label={t('Port of its server')}><input className="ga-input" type="number" min={1} max={65535} style={{ width: 110 }} value={port} disabled={busy}
         onChange={(e) => setPort(e.target.value)} /></Field>
-      <p className="ga-hint">{t('The folder is a full path. It must be missing or empty.')}</p>
     </div>
+    <p>{t('The folder is a full path. It must be missing or empty, and lie outside the program, the instance folder and every other world.')}</p>
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
       <button type="button" className="ga-btn" disabled={busy || !name.trim() || !target.trim() || !Number(port)} onClick={() => void create()}>
         {busy ? t('Creating the variant…') : t('Create variant')}

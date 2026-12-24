@@ -28,7 +28,7 @@ export function VariantList({ look, change, decisions, onDecide }: {
   const [kind, setKind] = useState('')
   const [text, setText] = useState('')
   const [offset, setOffset] = useState(0)
-  const [page, setPage] = useState<{ total: number; rows: Row[] } | null>(null)
+  const [page, setPage] = useState<{ offset: number; total: number; rows: Row[] } | null>(null)
   const [error, setError] = useState('')
 
   const groups = look.groups.filter((group) => group.change === change)
@@ -40,7 +40,7 @@ export function VariantList({ look, change, decisions, onDecide }: {
     const query = new URLSearchParams({ token: look.token, change, kind: shownKind, text, offset: String(offset), lang })
     const later = setTimeout(() => {
       apiGet<{ total: number; rows: Row[] }>(`/admin/variant/rows?${query}`, { signal: abort.signal })
-        .then((said) => { setPage(said); setError('') })
+        .then((said) => { setPage({ ...said, offset }); setError('') })
         .catch((e: Error) => { if (!abort.signal.aborted) setError(e.message) })
     }, text ? 250 : 0)
     return () => { clearTimeout(later); abort.abort() }
@@ -66,7 +66,7 @@ export function VariantList({ look, change, decisions, onDecide }: {
         const decided = decisions?.get(keyOf(change, row))?.take
         return <tr key={keyOf(change, row)} data-object={`${row.kind}:${row.id}`}>
           <td>{t(KINDS[row.kind] ?? row.kind)}</td>
-          <td title={row.id}>{row.inside.length > 0 && <span className="ga-sched-muted">{row.inside.join(' › ')} › </span>}{row.name || row.id || '—'}</td>
+          <td className="ga-variant-name" title={row.id}>{row.inside.length > 0 && <span className="ga-sched-muted">{row.inside.join(' › ')} › </span>}{row.name || row.id || '—'}</td>
           <td className="ga-variant-what">{row.characters ? row.characters.join(', ')
             : row.values ? row.values.map((value) => <div key={value.field}>
               {value.reason && <div>{reasonOf(row, value.reason)}</div>}
@@ -92,7 +92,7 @@ export function VariantList({ look, change, decisions, onDecide }: {
     {page && page.total === 0 && <p className="ga-hint">{t('Nothing matches.')}</p>}
     {page && page.total > ROWS && <div className="ga-variant-filter">
       <button type="button" className="ga-btn ga-btn-sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - ROWS))}>{t('Previous page')}</button>
-      <span className="ga-sched-muted">{offset + 1}–{Math.min(offset + ROWS, page.total)} / {page.total}</span>
+      <span className="ga-sched-muted">{page.offset + 1}–{Math.min(page.offset + ROWS, page.total)} / {page.total}</span>
       <button type="button" className="ga-btn ga-btn-sm" disabled={offset + ROWS >= page.total} onClick={() => setOffset(offset + ROWS)}>{t('Next page')}</button>
     </div>}
   </div>

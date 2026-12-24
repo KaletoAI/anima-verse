@@ -33,6 +33,8 @@ REPO = Path(__file__).resolve().parents[2]
 _SHARED_FOLDERS = ("static", "models", "voices")
 #: Ends the name of the folder beside the world for what is the server's own.
 _RUN = "-run"
+#: How long the process of :func:`create_apart` may take. A world of some gigabytes takes minutes.
+CREATE_TIMEOUT_S = 3600.0
 
 NOTES = (
     "The copy of the instance folder contains the API keys and passwords of this installation. Two servers cannot share one instance.",
@@ -41,6 +43,14 @@ NOTES = (
     "second browser profile helps.",
     "While a variant is being created its folder is called <target>.creating. Nobody may start a server on that folder; one that is tried refuses to start.",
 )
+
+
+class TookTooLong(Refusal):
+    """The creation was stopped."""
+
+
+def _instance() -> Path:
+    return Path(os.environ.get("INSTANCE_DIR", "").strip() or REPO / "instance").resolve()
 
 
 def check(base: Union[str, Path], target: Union[str, Path], name: str, port: int) -> Tuple[Path, Path, variant_sync.Export]:
@@ -57,6 +67,13 @@ def check(base: Union[str, Path], target: Union[str, Path], name: str, port: int
         raise Refusal("The world at {path} is a variant itself. A variant needs a base that is none.", path=str(base))
     if target == base or base in target.parents or target in base.parents:
         raise Refusal("The base and the variant cannot lie in each other.")
+    if target == REPO or REPO in target.parents:
+        raise Refusal("The variant cannot lie in the program folder {path}. Parts of it are open to everybody, without a login.", path=str(REPO))
+    if target == _instance() or _instance() in target.parents:
+        raise Refusal("The variant cannot lie in the instance folder {path}.", path=str(_instance()))
+    for folder in target.parents:       # a world IN the target is refused below: then it is not empty
+        if os.path.lexists(folder / "world.db"):
+            raise Refusal("{path} is a world already. The variant cannot lie in it.", path=str(folder))
     if target.name.endswith(variant.CREATING):
         raise Refusal("The name of a world cannot end with {ending}.", ending=variant.CREATING)
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
@@ -110,11 +127,21 @@ def create_apart(base: Union[str, Path], target: Union[str, Path], name: str, po
     except (variant_sync.BaseUnreachable, variant_sync.EngineDiffers):
         pass        # the export that is written next is a good one; everything else is asked before anything is written
     write_export()
-    check(base, target, name, port)
+    target = check(base, target, name, port)[1]
+    work = target.with_name(target.name + variant.CREATING)
+    above, foreign = [folder for folder in work.parents if not folder.exists()], os.path.lexists(work)
     env = {**os.environ, "PYTHONPATH": str(REPO), "INSTANCE_DIR": str(paths.get_instance_dir())}
     env.pop("STORAGE_DIR", None)
-    done = subprocess.run([sys.executable, "-c", "from app.core.variant_create import _answer; _answer()", json.dumps([str(base), str(target), name, port])],
-                          cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        done = subprocess.run([sys.executable, "-c", "from app.core.variant_create import _answer; _answer()", json.dumps([str(base), str(target), name, port])],
+                              cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=CREATE_TIMEOUT_S)
+    except subprocess.TimeoutExpired as e:
+        logger.error("Creating the variant %s was stopped after %.0f s", target, CREATE_TIMEOUT_S)
+        if not foreign:         # it was killed and could not clean up behind itself
+            shutil.rmtree(work, ignore_errors=True)
+            _remove_empty(above)
+        raise TookTooLong("Creating the variant took longer than {minutes} minutes and was stopped. Look at the disk of the target folder and try again.",
+                          minutes=round(CREATE_TIMEOUT_S / 60)) from e
     line = next((text for text in reversed(done.stdout.splitlines()) if text.startswith(_ANSWER)), "")
     if not line:
         logger.error("Creating the variant %s ended with %s:\n%s", target, done.returncode, done.stderr[-4000:])
@@ -171,7 +198,6 @@ def start_commands(target: Path, port: int) -> List[str]:
     """What an admin types, once, and the last one for every start. One folder beside the world takes what is the server's own.
     ``--app-dir`` stands before the application: start.sh takes any process with "uvicorn app.server:app" for the server it may stop."""
     run = target.with_name(target.name + _RUN)
-    instance = Path(os.environ.get("INSTANCE_DIR", "").strip() or REPO / "instance").resolve()
 
     def line(*words: Any) -> str:
         return shlex.join(map(str, words))
@@ -179,6 +205,6 @@ def start_commands(target: Path, port: int) -> List[str]:
     links = [REPO / folder for folder in _SHARED_FOLDERS if (REPO / folder).exists()]
     server = line(sys.executable, "-m", "uvicorn", "--app-dir", REPO, "app.server:app", "--host", "0.0.0.0", "--port", port)
     return [line("mkdir", "-p", run / "logs"),
-            line("cp", "-a", instance, run / "instance"),
+            line("cp", "-a", _instance(), run / "instance"),
             line("ln", "-s", *links, f"{run}/"),
             f"cd {shlex.quote(str(run))} && STORAGE_DIR={shlex.quote(str(target))} INSTANCE_DIR={shlex.quote(str(run / 'instance'))} {server}"]

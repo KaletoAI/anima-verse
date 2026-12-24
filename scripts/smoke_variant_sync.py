@@ -17,6 +17,7 @@ THE BASE, export 2: P is called "New place"; the hall is called "Base hall"; new
 
 a) [2] After the sync the variant has: "New place", bench, area, viaduct, train, w1, the table's new model, both pictures; no shed, no Q.
    counts: new 6 (bench, placement of it, area, viaduct, train, w1) + picture 2.png = 7; deleted 2 (shed, Q); conflicts 1 (the hall's name).
+   changed 5 (config, the place's name, 1.png, the table's model, the key's text); the plan also names the order of the hall's props: 6.
    [3] "Our hall" and l9 stay. [4] The conflict is in the preview before and after the sync, with its three values. A second sync writes nothing [11].
 b) [6] All play tables say the same but for whom and what stood in what is gone: the one in shed stands on P's ground, 3 coins lie there, and what was
    said in shed was said there; nobody knows Q any more; the one in Q is put into their home, on R's ground, and Q's 2 coins lie on the ground of P, which is nearer than R (100 m against 400 m). 1 of them counts as play's.
@@ -541,7 +542,7 @@ def main():
         check("a) and it is the one in use", out["top_p"], 0.7)
         check("a) the counts", {k: counts[k] for k in ("new", "deleted", "conflicts", "only_here")}, {"new": 7, "deleted": 2, "conflicts": 1, "only_here": 2})
         check("a) stale: pictures of who wears the item with the new text", out["result"]["stale_media"], [["item", key]])
-        check("a) the preview said the same", out["before"]["counts"], counts)
+        check("a) the preview said the same, but for an order that comes out as it was", (out["before"]["counts"], counts["changed"]), ({**counts, "changed": 6}, 5))
         check("a) [3] the variant's own stays", (state["rooms"]["P"].get(HALL), state["hall"]), ("Our hall", ["b1", "l1", "l9", "t1"]))
         conflict = {"change": "conflict", "kind": "room", "id": f"P/{HALL}", "name": "Our hall", "fields": ["name"], "reason": "both changed",
                     "base": "Hall", "new": "Base hall", "variant": "Our hall"}

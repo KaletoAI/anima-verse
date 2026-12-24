@@ -39,6 +39,8 @@ def _answer(work: Callable[[], Dict[str, Any]], lang: str) -> Dict[str, Any]:
         return work()
     except ExportUnstable as e:
         raise HTTPException(503, _said(e, lang)) from e
+    except variant_create.TookTooLong as e:
+        raise HTTPException(504, _said(e, lang)) from e
     except Refusal as e:
         raise HTTPException(409 if isinstance(e, _NOT_NOW) else 422, _said(e, lang)) from e
     except Exception as e:  # noqa: BLE001
@@ -116,7 +118,7 @@ def post_undo(lang: str = "en") -> Dict[str, Any]:
 
 def _and_forget(result: Dict[str, Any]) -> Dict[str, Any]:
     variant_page.forget()
-    return result
+    return {**result, **{key: variant_page.shortened(result[key]) for key in ("open", "kept") if key in result}}
 
 
 def _in_variant(work: Callable[[], Dict[str, Any]]) -> Callable[[], Dict[str, Any]]:

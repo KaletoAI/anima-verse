@@ -8,16 +8,20 @@ own, no server. The worlds are those of smoke_variant_sync.py: base (places P wi
 
 THE BASE (role base): GET is {variant: false} and nothing else, preview, sync, undo, last and automatic are refused with 422. Create: a relative target, no
   name, a base inside: 422 and no export is written; an open run: 409. Then 200: 4 commands, the 4 notes in German, the folder is there with
-  variant.json. The same target again: 422. Anonymous 401, player 403 everywhere, and they create nothing.
+  variant.json. The same target again: 422. So is one in static/ of the program, in the instance folder or in another world. A
+  creation that hangs is stopped: 504, in minutes, and nothing is left. Anonymous 401, player 403 everywhere, and they create nothing.
 THE VARIANT is the one just created. Its players and its admin go on (smoke_variant_sync.play), a character without an age is retired. The base gets
   export 3 (change_base; creating wrote 2 if anything had changed, else it is 1 + 1 = 2) and a ring that only an adult character of the base holds.
 a) who: as above.
 b) GET: the number it stands at, the newer one is waiting, automatic on, nothing to undo, the retired character "no age".
 c) Preview: what smoke_variant_sync.py expects: new 7, deleted 2 (shed, Q); 1 conflict (the hall's name: "Hall", "Base hall", "Our hall"); only here
    2 (item coin, placement l9); the ring is held for demo-holder. Rows: by kind, by text, a page behind the end is empty, an old token is 409.
-   With "take the base" for l9 it says 1 deletion more (3); it still writes nothing.
+   With "take the base" for l9 it says 1 deletion more (3); it still writes nothing. l9 is called by its prop, "Lamp". A decision with a wrong mark beside
+   it is named as outdated, and the numbers are those without it (3).
 d) A decision with a wrong mark, 409. A sync with: the hall's name keeps the variant, l9 takes the base. Afterwards: "Our hall", no l9, no conflict, the
-   hall is an own version, nothing is waiting. "last": new 7, deleted 3. The old token is gone.
+   hall is an own version, nothing is waiting. "last": new 7, deleted 3, changed 5: top_p, picture 1.png, the key's text, the place's name, the table's model;
+   the state says the same. (The plan also names the order of the hall's props, which comes out as it was.) The old token is gone.
+   Then "take the base" for the item coin, which lies in rooms: nothing is written, and the decision is named as open.
 e) Undo: l9 is there again and the conflict too (B is as before), the automatic is off; a second undo 422. Automatic on again.
 f) Not now: another sync 409, an open run 409 (and run_open), in German.
 g) The base runs other code: GET engine_matches false with both stamps, preview and sync 422. The base is away: reachable false, 422, and GET is still 200.
@@ -103,19 +107,36 @@ def base(root, target):
                    await admin.post(URL + "/automatic", json={"on": True})]
         check("base: everything else", {(a.status_code, a.json()["detail"]) for a in refused}, {(422, "This world is no variant.")})
         pointer = root / "build_export/current.json"
+        os.environ["INSTANCE_DIR"] = tempfile.mkdtemp(prefix="elsewhere-", dir=root.parent)
+        instance, other = Path(os.environ["INSTANCE_DIR"]), root.parent / "other"
+        other.mkdir()
+        (other / "world.db").write_bytes(b"")
         before = pointer.read_bytes()
 
         async def create(lang="en", **body):
             answer = await admin.post(URL + "/create", params={"lang": lang}, json={"name": "Winter", "target": target, "port": 8123, **body})
             return answer.status_code, answer.json()
         for label, said, body in (("a relative target", "no absolute path", {"target": "worlds/x"}), ("no name", "needs a name", {"name": " "}),
-                                  ("no port", "no port", {"port": 0}), ("inside the base", "in each other", {"target": str(root / "x")})):
+                                  ("no port", "no port", {"port": 0}), ("inside the base", "in each other", {"target": str(root / "x")}),
+                                  ("in static/, which is served without a login", "program folder", {"target": str(ROOT / "static/zz-winter")}),
+                                  ("in the instance folder", "instance folder", {"target": str(instance / "zz-winter")}),
+                                  ("in another world", "is a world already", {"target": str(other / "deep/down")})):
             status, answer = await create(**body)
-            check(f"create: {label}", (status, said in answer["detail"]), (422, True))
+            check(f"create: {label}", (status, said in answer.get("detail", "")), (422, True))
         open_run()
         check("create: an open run", (await create())[0], 409)
         close_run()
         check("create: none of them wrote an export", pointer.read_bytes(), before)
+        from app.core import variant_create
+        run_it = variant_create.subprocess.run
+
+        def hangs(*args, timeout=None, **kwargs):
+            Path(target + ".creating").mkdir()
+            raise variant_create.subprocess.TimeoutExpired("x", timeout or 1)
+        variant_create.subprocess.run = hangs
+        status, answer = await create("de")
+        check("create: it hangs", (status, "60 Minuten" in answer["detail"], Path(target).exists(), Path(target + ".creating").exists()), (504, True, False, False))
+        variant_create.subprocess.run = run_it
         status, made = await create("de")
         check("create", (status, made.get("path"), len(made.get("commands", ())), [n.split()[0] for n in made.get("notes", ())]),
               (200, target, 4, ["Die", "Der", "Ein", "Während"]))
@@ -138,6 +159,35 @@ def held(root):
 def ageless(root):
     from app.models import character
     character.save_character_profile("demo-ageless", {"name": "demo-ageless", "template": "human-default"}, create_new=True)
+
+
+LONG = "A long rule. " * 400
+
+
+def large(root, start, stop):
+    """Rules start..stop, and a place with 4 rooms of 6 props for every tenth of them."""
+    from app.models import rules
+    for i in range(int(start), int(stop)):
+        rules.add_rule({"id": f"big{i:04}", "type": "custom", "text": LONG if i == int(start) else f"rule {i}", "category": "world"})
+        if i % 10 == 0:
+            assert worlds.save({"id": f"B{i}", "name": f"House {i}", "pos_x": 1000.0 + 50 * i, "pos_z": 900.0, "rooms": [
+                {"id": f"B{i}-{r}", "name": f"Room {r}", "layout": {"x": 7 * r, "y": 0, "w": 6, "d": 4, "props": [
+                    worlds.placed(f"q{i}-{r}-{p}", "table", (0.5 + 0.8 * p, 2)) for p in range(6)]}} for r in range(4)]})
+
+
+def own_rules(root, start, stop):
+    from app.models import rules
+    for i in range(int(start), int(stop)):
+        rules.update_rule(f"big{i:04}", {"text": f"our rule {i}"})
+
+
+def rename(root, name):
+    """The base calls the hall something else, and exports."""
+    from app.models import world
+    place = world.get_location_by_id("P")
+    next(r for r in place["rooms"] if r["id"] == worlds.HALL)["name"] = name
+    assert worlds.save(place)
+    return worlds.write_export(root)
 
 
 def variant(root, number):
@@ -186,7 +236,7 @@ def variant(root, number):
         ring = (await rows(look, "held")).json()["rows"]
         check("c) what waits", [(r["kind"], r["name"], r["characters"]) for r in ring], [("item", "Ring", ["demo-holder"])])
         own_lamp = (await rows(look, "only_here", kind="placement")).json()["rows"]
-        check("c) by kind", [r["id"] for r in own_lamp], [f"{HALL}/l9"])
+        check("c) by kind", [(r["id"], r["name"]) for r in own_lamp], [(f"{HALL}/l9", "Lamp")])
         check("c) by text", [(await rows(look, "deleted", text=t)).json()["total"] for t in ("QUARR", "", "zz")], [1, 2, 0])
         check("c) a page behind the end", (await rows(look, "new", offset=50)).json(), {"total": 7, "rows": []})
         check("c) an unknown token", (await rows({"token": "zz"}, "new")).status_code, 409)
@@ -194,6 +244,10 @@ def variant(root, number):
         take = {"change": "only_here", "kind": "placement", "id": f"{HALL}/l9", "take": "base", "mark": own_lamp[0]["mark"]}
         status, decided = await post("/preview", {"decisions": [take]})
         check("c) with a decision", (status, counts(decided)["deleted"], decided["open"], hall()), (200, 3, [], ("Our hall", True)))
+        check("c) nothing is outdated", decided.get("outdated"), [])
+        status, decided = await post("/preview", {"decisions": [{**keep, "mark": "zz"}, take]})
+        check("c) with an outdated one", (status, [(o["change"], o["kind"], o["id"], o["name"]) for o in decided.get("outdated", ())], decided.get("groups") and counts(decided)["deleted"]),
+              (200, [("conflict", "room", HALL, "Our hall")], 3))
 
         status, said = await post("/sync", {"decisions": [{**keep, "mark": "zz"}]})
         check("d) a wrong mark", (status, "not as it was" in said["detail"], hall(), (await state())["number"] == newest), (409, True, ("Our hall", True), False))
@@ -207,6 +261,11 @@ def variant(root, number):
         check("d) now it is an own version", {k: v for k, v in counts(look).items() if k in ("new", "changed", "deleted", "conflict", "own", "only_here")}, {"own": 1, "only_here": 1})
         last = (await admin.get(URL + "/last")).json()
         check("d) what the last one did", (last["action"], last["number"], counts(last)["new"], counts(last)["deleted"]), ("sync", newest, 7, 3))
+        check("d) the numbers are those of the list", (said["counts"]["changed"], now["counts"]["changed"], counts(last)["changed"]), (5, 5, 5))
+        coin = (await rows(look, "only_here", kind="item")).json()["rows"][0]
+        status, said = await post("/sync", {"decisions": [{"change": "only_here", "kind": "item", "id": coin["id"], "take": "base", "mark": coin["mark"]}]})
+        check("d) nothing to write, and the decision is named", (status, said["written"], [(o["change"], o["kind"], o["id"], o["name"]) for o in said["open"]]),
+              (200, False, [("only_here", "item", coin["id"], "Coin")]))
 
         status, said = await post("/undo")
         check("e) undo", (status, said["kept"], hall()), (200, [], ("Our hall", True)))
@@ -274,11 +333,11 @@ def variant(root, number):
     return FAILURES
 
 
-ROLES = {**worlds.ROLES, "base": base, "variant": variant, "held": held, "ageless": ageless}
+ROLES = {**worlds.ROLES, "base": base, "variant": variant, "held": held, "ageless": ageless, "large": large, "own_rules": own_rules, "rename": rename}
 
 
 def run(root, role, *args):
-    return worlds.run(root, role, *args, script=__file__, noisy=True)
+    return worlds.run(root, role, *map(str, args), script=__file__, noisy=True)
 
 
 def main():

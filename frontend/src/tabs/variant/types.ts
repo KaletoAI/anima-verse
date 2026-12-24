@@ -48,6 +48,8 @@ export interface Named {
 export interface Preview extends Look {
   /** Decisions for the base that something stands in the way of. */
   open: Array<Named & { change: Decidable }>
+  /** Decisions about something that has changed since. The comparison was made without them. */
+  outdated: Array<Named & { change: Decidable }>
 }
 
 export interface Row extends Named {

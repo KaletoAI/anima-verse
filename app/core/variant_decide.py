@@ -176,19 +176,26 @@ class _Shifted:
                 self.base[order] = [ident for ident in self.base[order] if ident != parts_of(*one)[-1]]
 
 
+def outdated(plan: Plan, states: States, decisions: Sequence[Decision]) -> List[Decision]:
+    """Those about something else than what is there. ``plan`` is the one without decisions."""
+    def fits(one: Decision) -> bool:
+        units = about(plan, one.change, one.about)
+        return bool(units) and one.take in choices(plan, one.change, one.about) and mark(units, states) == one.mark
+    return [one for one in decisions if not fits(one)]
+
+
 def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]) -> Decided:
     """The plan of a sync with these decisions in it. DecisionOutdated when one is about something else than what is there."""
     plan = make_plan(base, new, world.units, world.in_use)
     if not decisions:
         return Decided(plan, base, [])
     states = States(base, new, world.units)
+    for decision in outdated(plan, states, decisions):
+        raise DecisionOutdated("{name} is not as it was when you decided about it. Look at the preview again and decide anew.",
+                               name=parts_of(*decision.about)[-1] or decision.kind)
     shifted = _Shifted(states)
     for decision in decisions:
-        units = about(plan, decision.change, decision.about)
-        if not units or decision.take not in choices(plan, decision.change, decision.about) or mark(units, states) != decision.mark:
-            raise DecisionOutdated("{name} is not as it was when you decided about it. Look at the preview again and decide anew.",
-                                   name=parts_of(*decision.about)[-1] or decision.kind)
-        shifted.apply(decision, units)
+        shifted.apply(decision, about(plan, decision.change, decision.about))
     after = make_plan(shifted.base, Wanted(states.n, frozenset()), world.units, world.in_use)
     target, said = after.target(world.units), dict(after.base)
 

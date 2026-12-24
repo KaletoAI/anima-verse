@@ -33,7 +33,7 @@ f) What else B must not forget: a player took 1 of 2 keys and a migration gives 
    the migration adds to a hidden object is not in B. Columns that this code adds are missing before the migrations: no deviation. Either
    half fails: no exception, B as before. An ordinary world: not one query.
 g) Refused (2), with nothing left behind: a base that is a variant, without an export, with one of another engine, of an older format, with a
-   damaged file; a target that is not empty, is a file, lies in the base, is above it, is the base; relative paths; no name; no port; a creation at work,
+   damaged file; a target that is not empty, is a file, lies in the base, in the program or in another world, is above the base, is the base; relative paths; no name; no port; a creation at work,
    whose folder stays; a "-run" folder that is there; a name that ends with ".creating". Failed (1): the disk is full; the folder beside it stays, the
    folders made above it go. Not failed: the last flush after the rename. No server starts on a folder that ends with ".creating".
 h) Texture folders of old worlds: a variant takes nothing out of the base beside it.
@@ -656,6 +656,8 @@ def main():
         refused("inside the base", "in each other", target=house / "new")
         refused("above the base", "in each other", target=folder)
         refused("the base itself", "in each other", target=house)
+        refused("in the program", "program folder", target=worlds.ROOT / "static/zz-never")
+        refused("in another world", "is a world already", target=five / "deep/never")
         current = json.loads((house / "build_export/current.json").read_text())["number"]
         path = house / f"build_export/exports/{current}/manifest.json"
         original = path.read_bytes()

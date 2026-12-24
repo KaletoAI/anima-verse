@@ -45,6 +45,7 @@ export function VariantTab() {
   const [previewError, setPreviewError] = useState('')
   const [last, setLast] = useState<Look | null>(null)
   const [decisions, setDecisions] = useState<ReadonlyMap<string, Decision>>(new Map())
+  const [outdated, setOutdated] = useState<Named[]>([])
   /** The decisions the shown preview was made with. */
   const [previewed, setPreviewed] = useState<ReadonlyMap<string, Decision>>(decisions)
   const [sub, setSub] = useState<Sub>('overview')
@@ -70,8 +71,17 @@ export function VariantTab() {
 
   const look = useCallback(async (chosen: ReadonlyMap<string, Decision>) => {
     try {
-      setPreview(await apiPost<Preview>(`${URL}/preview${inLang}`, { decisions: [...chosen.values()] }))
-      setPreviewed(chosen)
+      const said = await apiPost<Preview>(`${URL}/preview${inLang}`, { decisions: [...chosen.values()] })
+      const without = (all: ReadonlyMap<string, Decision>) => {
+        const old = said.outdated.map((one) => keyOf(one.change, one)).filter((key) => all.has(key) && all.get(key) === chosen.get(key))
+        return old.length ? new Map([...all].filter(([key]) => !old.includes(key))) : all
+      }
+      const left = without(chosen)
+      decided.current = decided.current === chosen ? left : without(decided.current)
+      setDecisions(decided.current)
+      setPreview(said)
+      setPreviewed(left)
+      if (said.outdated.length) setOutdated(said.outdated)
       setPreviewError('')
     } catch (e) {
       setPreviewError((e as Error).message)
@@ -86,15 +96,21 @@ export function VariantTab() {
 
   // Another export, or a sync that was not started here: the shown comparison is no longer the right one.
   const stands = state && !state.running ? `${state.number}/${state.base_number}/${state.last_sync?.finished_at}/${state.reachable}/${state.engine_matches}` : ''
-  useEffect(() => { if (stands) void look(decided.current) }, [stands, look])
+  useEffect(() => {
+    if (!stands) return
+    setLast(null)
+    void look(decided.current)
+  }, [stands, look])
 
   const act = async (kind: 'sync' | 'undo' | 'automatic', work: () => Promise<Answer | null>) => {
     setBusy(kind)
     setAnswer(null)
+    setOutdated([])
     try {
       setAnswer(await work())
     } catch (e) {
       setAnswer({ failed: true, text: (e as Error).message })
+      if (kind === 'sync') await look(decided.current)     // a refused decision is taken out and named there
     }
     setLast(null)
     await load()
@@ -102,9 +118,10 @@ export function VariantTab() {
   }
 
   const sync = () => act('sync', async () => {
-    const said = await apiPost<{ number: number; written: boolean; counts: Record<string, number>; open: Named[]; kept_files?: string[]; unfinished?: string }>(
+    const said = await apiPost<{ number: number; written: boolean; counts: Record<string, number>; open: Preview['open']; kept_files?: string[]; unfinished?: string }>(
       `${URL}/sync${inLang}`, { decisions: [...decisions.values()] })
-    decided.current = new Map()
+    const open = new Set(said.open.map((one) => keyOf(one.change, one)))         // these are still to be carried out
+    decided.current = new Map([...decisions].filter(([key]) => open.has(key)))
     setDecisions(decided.current)
     await look(decided.current)
     if (said.unfinished) return { failed: true, text: t('The sync counts, but not all of its files are in place yet: {error}').replace('{error}', said.unfinished), files: said.kept_files }
@@ -136,6 +153,7 @@ export function VariantTab() {
 
   const showPreview = async () => {
     setBusy('preview')
+    setOutdated([])
     await look(decisions)
     setSub('changes')
     setBusy('')
@@ -164,6 +182,7 @@ export function VariantTab() {
   ]
   const blocked = busy !== '' || state.running || state.run_open
   const lastSync = state.last_sync
+  const wasDone = lastSync !== null && ['committed', 'done'].includes(lastSync.status)
 
   return <div className="ga-page-scroll ga-variant">
     <ConfirmDialog open={asking === 'undo'} danger title={t('Undo last sync')} confirmLabel={t('Undo last sync')}
@@ -209,6 +228,10 @@ export function VariantTab() {
       {!!answer.files?.length && <div>{t('These files were changed meanwhile and stay as they are:')}<Files files={answer.files} /></div>}
     </div>}
 
+    {outdated.length > 0 && <div role="alert" className="ga-field-warn">
+      {t('These have changed since you decided about them. Your decisions about them are dropped; decide anew:')}<Names names={outdated} />
+    </div>}
+
     <nav className="ga-subtabs" aria-label={t('Variant')}>
       {subs.map((one) => <button key={one.id} type="button" aria-pressed={sub === one.id} onClick={() => setSub(one.id)}
         className={`ga-btn ga-btn-sm${sub === one.id ? ' ga-btn-primary' : ''}`}>{t(one.label)}{one.count ? ` (${one.count})` : ''}</button>)}
@@ -228,11 +251,11 @@ export function VariantTab() {
       {lastSync && <section className="ga-fieldset">
         <div className="ga-fieldset-title">{t(lastSync.action === 'undo' ? 'Last step: undo' : lastSync.action === 'create' ? 'Last step: created' : 'Last step: sync')}</div>
         <p>{lastSync.finished_at && formatDateTime(lastSync.finished_at, clock)}{' '}
-          {t('{new} new, {changed} changed, {deleted} deleted').replace('{new}', String(state.counts.new ?? 0))
+          {wasDone && t('{new} new, {changed} changed, {deleted} deleted').replace('{new}', String(state.counts.new ?? 0))
             .replace('{changed}', String(state.counts.changed ?? 0)).replace('{deleted}', String(state.counts.deleted ?? 0))}</p>
         {lastSync.error && <p className="ga-status-danger">{lastSync.error}</p>}
-        {lastSync.action !== 'create' && !last && <button type="button" className="ga-btn ga-btn-sm" onClick={() => void showLast()}>{t('Show what changed')}</button>}
-        {last && <VariantLists look={last} lists={DONE} />}
+        {wasDone && lastSync.action !== 'create' && !last && <button type="button" className="ga-btn ga-btn-sm" onClick={() => void showLast()}>{t('Show what changed')}</button>}
+        {wasDone && last && <VariantLists look={last} lists={DONE} />}
       </section>}
     </>}
     {sub === 'changes' && preview && <>

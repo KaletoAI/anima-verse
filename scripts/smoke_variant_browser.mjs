@@ -13,12 +13,31 @@
  *               Both are counted, the tab asks before it is left. Preview: Changes lists 3 deleted (shed, quarry, the lamp).
  *            3. Sync now asks, because one decision is for the base. Then: "Export … is taken over", no conflict, no decision left, 1 own version.
  *            4. Undo last sync asks, and says that Automatic goes off; afterwards it is off and the conflict is back.
+ *            2b. The question whether this is a variant fails once: #/variant stays and it is asked again. The base renames the hall and exports while
+ *               both are decided: the decision about the hall is dropped and named, that about the lamp stays. Once more, unseen, and Sync now at once:
+ *               refused, and the same happens. After the sync "take the base" for the coin, which lies in rooms: named, and still pressed.
  *            5. No list is wider than the page, also at 900 px.
+ *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
+ *             14 pages of rules. "rule 77" finds rule 770 to 779 (77 itself is not new). A rule of 5000 characters is cut to 160.
  */
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { withAdminBrowser } from './admin_browser.mjs'
 
 const shots = process.argv[2]
+const root = fileURLToPath(new URL('../', import.meta.url))
+/** Something happens in the world of the base, in a process of its own; its answer. */
+const inBase = (folder, role, ...args) => {
+  const done = spawnSync(process.env.PYTHON ?? root + '.venv/bin/python', ['-c', `
+import json, sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+import smoke_variant_routes as more
+print("=> " + json.dumps(more.run(Path(sys.argv[1]), *sys.argv[2:])))`, folder, role, ...args.map(String)], { cwd: root, env: { ...process.env, PYTHONPATH: root }, encoding: 'utf8' })
+  assert.equal(done.status, 0, done.stderr)
+  return JSON.parse(done.stdout.split('\n').filter(line => line.startsWith('=> ')).pop().slice(3))
+}
 const worlds = `
 import json, os, sys
 from pathlib import Path
@@ -64,8 +83,15 @@ for where, role in ((root, "fill"), (root, "play"), (main, "change_base")):
     worlds.run(where, role, script=worlds.__file__)
 import smoke_variant_routes as more
 more.run(root, "ageless")
-ready = more.run(main, "held")
-` }, async ({ page, base, ready: newest, openSetup, shot, step }) => {
+ready = [more.run(main, "held"), str(main)]
+` }, async ({ page, base, ready: [first, folder], openSetup, shot, step }) => {
+  let newest = first, refused = 0
+  await page.route(url => url.pathname === '/admin/variant', route => refused++ ? route.continue() : route.fulfill({ status: 409, json: { detail: 'not now' } }))
+  await page.goto(base + '/game-admin#/variant')
+  await page.waitForTimeout(1500)
+  assert.deepEqual([refused, await page.evaluate(() => location.hash)], [1, '#/variant'], 'a failed question is no answer')
+  await page.locator('.ga-variant').waitFor({ timeout: 15_000 })
+  step('the question failed once: no other tab opens, and it is asked again')
   await openSetup({ 'ga-setup-subtab': 'build_export' })
   await page.getByText('This world is a variant.').waitFor()
   assert.equal(await page.getByRole('button', { name: 'Write build export' }).count(), 0)
@@ -100,6 +126,28 @@ ready = more.run(main, "held")
   await lamp.getByRole('button', { name: 'Take the base' }).click()
   await main.getByText('Decisions for the next sync: 2').waitFor()
   await shot('variant-overrides')
+
+  newest = inBase(folder, 'rename', 'Great hall')
+  await main.getByText('These have changed since you decided about them.').waitFor({ timeout: 25_000 })
+  await main.getByText('Decisions for the next sync: 1').waitFor()
+  await main.getByRole('alert').getByText('Our hall').waitFor()
+  await shot('variant-outdated')
+  await sub('Conflicts').click()
+  await hall.getByText('Great hall').waitFor()
+  await hall.getByRole('button', { name: 'Keep the variant' }).click()
+  await main.getByText('Decisions for the next sync: 2').waitFor()
+  const quiet = url => url.pathname === '/admin/variant'
+  await page.route(quiet, route => route.abort('aborted'))        // the page does not learn of the next export by itself
+  newest = inBase(folder, 'rename', 'Greater hall')
+  await press('Sync now')
+  await page.getByRole('dialog', { name: 'Sync now' }).getByRole('button', { name: 'Sync now' }).click()
+  await main.getByText('is not as it was when you decided about it').waitFor()
+  await main.getByText('Decisions for the next sync: 1').waitFor()
+  await page.unroute(quiet)
+  await hall.getByText('Greater hall').waitFor()
+  await hall.getByRole('button', { name: 'Keep the variant' }).click()
+  await main.getByText('Decisions for the next sync: 2').waitFor()
+  step('decisions that are outdated are dropped and named, before a sync and after a refused one')
   await page.getByRole('tab', { name: 'Rules', exact: true }).click()
   await page.getByRole('button', { name: 'Stay' }).click()
   await press('Preview')
@@ -125,6 +173,16 @@ ready = more.run(main, "held")
   await shot('variant-synced')
   await sub('Overrides').click()
   await press('Own version (1)')
+  await press('Only here (1)')
+  const coin = main.locator('tr[data-object^="item:"]')
+  await coin.getByRole('button', { name: 'Take the base' }).click()
+  await press('Sync now')
+  await page.getByRole('dialog', { name: 'Sync now' }).getByRole('button', { name: 'Sync now' }).click()
+  await main.getByRole('alert').getByText('Coin').waitFor()
+  await main.getByText('Decisions for the next sync: 1').waitFor()
+  assert.equal(await coin.getByRole('button', { name: 'Take the base' }).getAttribute('aria-pressed'), 'true')
+  await shot('variant-not-carried-out')
+  await press('Drop decisions')
   step('synced')
 
   await press('Undo last sync')
@@ -148,5 +206,52 @@ ready = more.run(main, "held")
   await shot('variant-german')
   assert.ok(page.url().startsWith(base))
   step('in German')
+})
+
+console.log('a large variant')
+await withAdminBrowser({ name: 'variant-large', shots, prepare: worlds + `
+import smoke_variant_routes as more
+main = root.parent / "main"
+main.mkdir()
+worlds.run(main, "make_base", script=worlds.__file__)
+more.run(main, "large", 0, 100)
+worlds.run(main, "write_export", script=worlds.__file__)
+said = {"base": str(main), "base_id": json.loads((main / "build_export/world.json").read_text())["id"], "name": "Winter", "created_at": "2026-01-01T00:00:00+00:00"}
+(root / "variant.json").write_text(json.dumps(said))
+worlds.run(root, "fill", script=worlds.__file__)
+more.run(root, "own_rules", 10, 70)
+more.run(main, "large", 100, 780)
+worlds.run(main, "write_export", script=worlds.__file__)
+` }, async ({ page, base, shot, step }) => {
+  const main = page.locator('.ga-variant'), rows = main.locator('tr[data-object]')
+  await page.goto(base + '/game-admin#/variant')
+  await main.locator('.ga-subtabs button', { hasText: 'Changes (748)' }).click({ timeout: 60_000 })
+  await main.getByText('1–50 / 748').waitFor()
+  await shot('variant-large')
+  assert.equal(await rows.count(), 50)
+  await main.getByLabel('Object type').selectOption('rule')
+  await main.getByText('1–50 / 680').waitFor()
+  assert.ok((await rows.first().locator('td').nth(1).innerText()).length <= 160, 'a rule is not named by its whole text')
+  const last = main.getByRole('button', { name: 'Next page' })
+  for (let i = 1; i < 14; i++) { await last.click(); await main.getByText(`${50 * i + 1}–`).waitFor() }
+  await main.getByText('651–680 / 680').waitFor()
+  assert.deepEqual([await rows.count(), await last.isDisabled()], [30, true])
+  await main.getByPlaceholder('Search name or id').fill('rule 77')
+  await main.getByText('/ 680').waitFor({ state: 'detached' })
+  assert.equal(await rows.count(), 10)
+  await main.locator('.ga-subtabs button', { hasText: 'Overrides (60)' }).click()
+  await main.getByText('1–50 / 60').waitFor()
+  await main.getByRole('button', { name: 'Next page' }).click()
+  await main.getByText('51–60 / 60').waitFor()
+  assert.equal(await rows.count(), 10)
+  assert.ok(await main.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'wider than the page')
+  await shot('variant-large-overrides')
+  const timed = async (work) => { const from = Date.now(); const said = await (await work()).json(); return [Date.now() - from, said] }
+  const [preview, look] = await timed(() => page.request.post(base + '/admin/variant/preview', { data: {} }))
+  const [again] = await timed(() => page.request.post(base + '/admin/variant/preview', { data: {} }))
+  const [some, said] = await timed(() => page.request.get(base + `/admin/variant/rows?token=${look.token}&change=new&offset=700`))
+  const [state] = await timed(() => page.request.get(base + '/admin/variant'))
+  assert.equal(said.rows.length, 48)
+  step(`paged through; preview ${preview} and ${again} ms, rows ${some} ms, state ${state} ms`)
 })
 console.log('PASS smoke_variant_browser')
