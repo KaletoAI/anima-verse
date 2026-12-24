@@ -137,7 +137,9 @@ GROUPS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     # a sign: what it says and in which letters; and the build, whose parts allow only some of each other (sign_props.check_spec)
     # and the mode of a screen with what only that mode has
     "prop_variant": {"#text": ("sign.text", "sign.glyphs", "sign.style"), "#form": ("sign.form", "sign.backplate", "sign.mount"),
-                     "#mode": ("screen.mode", "screen.scroll", "screen.ticker")},
+                     "#mode": ("screen.mode", "screen.scroll", "screen.ticker"),
+                     # the light of any other prop: a rest of it without its colour would be none ("#light": the one of a built prop)
+                     "#lamp": tuple("light." + key for key in (*light_spec.FIELD_KEYS, "lamps", "points"))},
     "world_light": {"#position": ("x", "z", "height_m")},
     "terrain_area": {"#shape": ("polygon", "meta.stroke")},
     # what decides the base body, with the pictures it is made from; and whose body it is
@@ -690,6 +692,19 @@ def _split_object(units: Units, kind: str, parts: Tuple[str, ...], record: Dict[
             units[(kind, ident, path)] = value
     for path, value in _leaves(record, "", LEVELS.get(kind, -1)):
         units[(kind, ident, path)] = value
+
+
+def regrouped(units: Units) -> Units:
+    """What has to change in units that were stored before some of their fields became one value (:data:`GROUPS`); None: this unit goes."""
+    out: Units = {}
+    for kind, groups in GROUPS.items():
+        member_of = {field: name for name, fields in groups.items() for field in fields}
+        for (one, ident, field), value in units.items():
+            if one == kind and field in member_of:
+                group = (kind, ident, member_of[field])
+                out.setdefault(group, dict(units.get(group) or {})).setdefault(field, value)
+                out[(kind, ident, field)] = None
+    return out
 
 
 def split_character(name: str, profile: Mapping[str, Any], soul: Mapping[str, str], look: Mapping[str, Dict[str, Any]]) -> Units:

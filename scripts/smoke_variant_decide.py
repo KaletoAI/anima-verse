@@ -47,7 +47,8 @@ n) What contradicts itself is refused, and nothing is planned. All of r and its 
    would take that one, so it is out of date. A new size does not matter to it.
 o) A size is whole or not there. The table is a screen of 2 x 1 m, in the base with the size it was built with, here 5 x 1 x 2 by hand. Width given up, or all of it: it has the
    base's three sides again, and nothing is left. With a spec of 3 x 2 m of its own as well, and a model for it: the size that this gives. A light by hand is
-   given up the same way. As built in the base once, set on both sides now: width and height are two decisions.
+   given up the same way. The light of any other prop is one value as well: the table has none in the base and a red one here. Its colour and brightness are one row, and given up nothing of it is left.
+   As built in the base once, set on both sides now: width and height are two decisions.
 p) A number is a number. The admin decided about lamp l1 at [3, 2]; the editor stores the same as [3.0, 2.0]: still good. 3.5 is another number: out of date. The same in the
    choice of a model that goes with what describes it. true is no 1.
 """
@@ -420,6 +421,14 @@ def sizes():
     for label, light in (("dimmed", lambda light: {**light, "intensity": 0.5}), ("off", None)):
         v, _, done, following = Case(base, base, board(light=light)).after(("own", *one, "base"))
         check(f"a light {label}", (v[(*one, FILES)]["built"].get("light"), done.open, following.own, following.empty), (base[(*one, FILES)]["built"]["light"], [], [], True))
+    dark, lit = plans.units(), plans.units(lambda small: small["props"]["table"]["model_variants"][0].update(light={"color": "#ff0000", "intensity": 3.0, "points": [[0.5, 0.9, 0.5]]}))
+    case = Case(dark, dark, lit)
+    check("the light of a prop is one value", case.plan.own, [(*one, "#lamp")])
+    for field in ("", "#lamp"):
+        v, _, done, following = case.after(("own", *one, "base", field))
+        check(f"... given up by {field!r}, nothing is left", (v == dark, done.open, following.own, following.empty), (True, [], [], True))
+    dimmed = plans.units(lambda small: small["props"]["table"]["model_variants"][0].update(light={"color": "#ff0000", "intensity": 3.0, "flicker": "none", "when": "always"}))
+    check("... its defaults say nothing", Case(lit, lit, dimmed).plan.own, [])
     there = board(width_m=4.0, depth_m=1.0, height_m=1.5)
     v, _, _, following = Case(base, there, board(**set_by_hand)).after(("conflict", *one, "base", "width_m"))
     check("set on both sides: one side of it", (size(v), conflicts(following)), ([4.0, 1.0, 2.0], [(*one, "height_m")]))

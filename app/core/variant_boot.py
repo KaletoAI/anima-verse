@@ -13,7 +13,7 @@ from app.core.db import get_connection, transaction
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 from app.core.variant_plan import current
-from app.core.variant_units import NOT_COMPARED, PRESENT, Object, Unit, Units, parent_of, same
+from app.core.variant_units import NOT_COMPARED, PRESENT, Object, Unit, Units, parent_of, regrouped, same
 
 logger = get_logger("variant_boot")
 
@@ -27,7 +27,7 @@ _unmigrated: Optional[_Unmigrated] = None
 
 
 def before_migrations() -> None:
-    """Remember what the variant says before the migrations of this boot change it. Its tables may not have what this code adds to them.
+    """Remember what the variant says before the migrations of this boot change it. What B says is brought into the units of this code first. Its tables may not have what this code adds to them.
     Does nothing in an ordinary world, and never stops the boot."""
     global _unmigrated
     _unmigrated = None
@@ -36,6 +36,9 @@ def before_migrations() -> None:
     try:
         conn = get_connection()
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='variant_base'").fetchone():
+            if changes := regrouped(apply.read_base(conn)):
+                with transaction() as writing:
+                    apply.write_base(writing, changes)
             _unmigrated = _Unmigrated(apply.read_base(conn), current(conn, get_storage_dir()))
     except Exception as e:  # noqa: BLE001 — then what they change counts as changed here: too many deviations, never too few
         logger.error("What the migrations change could not be prepared, it will count as changed in this variant: %s", e, exc_info=True)

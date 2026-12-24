@@ -60,8 +60,9 @@ BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE, PARKED = "both changed", "d
 #: Kinds that make sense in another room than the one they are in.
 PARKABLE = ("placement", "room_light")
 
-#: What the model of a prop variant is made from. A sign's own groups belong to it.
+#: What the model of a prop variant is made from. The groups of a sign and a screen belong to it.
 _MODEL_KEYS = ("screen", "hologram", "effect", "sign", "house", "building")
+_MODEL_GROUPS = tuple(name for name, fields in GROUPS["prop_variant"].items() if fields[0].split(".")[0] in _MODEL_KEYS)
 #: Kinds that are a file or a set of files and nothing else.
 _FILE_KINDS = ("gallery_image", "place_model", "ui_file", "file")
 #: Kinds that show a prop variant by its position, or have the variants.
@@ -368,7 +369,7 @@ def carry(base: Files, new: Files, variant: Files) -> Carried:
 
 def describes_model(unit: Unit) -> bool:
     """Whether the model of a prop variant is made from this."""
-    return unit[0] == "prop_variant" and (unit[2].split(".")[0] in _MODEL_KEYS or unit[2] in GROUPS["prop_variant"])
+    return unit[0] == "prop_variant" and (unit[2].split(".")[0] in _MODEL_KEYS or unit[2] in _MODEL_GROUPS)
 
 
 def keeps_model(described: Iterable[Unit], base: Units, new: Units, variant: Units) -> bool:

@@ -256,6 +256,7 @@ the base its description, both stay. These belong together and are compared as a
 | A viaduct, train line or flight path | its whole `spec` |
 | Frames of a screen | the list |
 | Mode of a screen | the mode with its scrolling and ticker settings |
+| Light of a prop | colour, brightness, range, kind with its angles, flicker, points: given up as a whole |
 | Model of a sign, screen, hologram or effect | its files and what was computed with them: what the client is told about its motion, size, light |
 | A sign's text with its lettering; its form with plate and mount | the whole value |
 | A quest | each of its lists (roles, steps, setup effects, rewards) |

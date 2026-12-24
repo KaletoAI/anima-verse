@@ -158,7 +158,7 @@ export const nameOf = (one: Named, t: (en: string) => string) =>
 /** What belongs together is one value for the server, under a name of its own. */
 const GROUPS: Record<string, string> = {
   '#position': 'Position', '#plan': 'Floor plan', '#text': 'Text and lettering', '#form': 'Shape of the sign', '#mode': 'Mode of the screen', '#shape': 'Outline of the area',
-  '#light': 'Light of the prop', '#files': 'Files', '#image': 'Picture', '#look': 'Looks', '#links': 'Linked characters',
+  '#light': 'Light of the prop', '#lamp': 'Light of the prop', '#files': 'Files', '#image': 'Picture', '#look': 'Looks', '#links': 'Linked characters',
 }
 
 /** The lists whose entries are objects of their own. */

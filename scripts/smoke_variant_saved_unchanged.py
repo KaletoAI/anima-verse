@@ -11,7 +11,7 @@ A hologram, an effect, a stack and a backdrop building in their rough box are am
 World Dev: poses, place types, transitions of clips, rules of stats, templates. Not saved here: the expressions, the other axis of the poses.
 Then what does differ: each default changed to another value is an own version of that one field.
 A MODEL THE SERVER BUILT is what it shows, not when it was built: each build gives its files new names. A sign, screen, hologram and effect changed and changed back (above), a run that did so and is discarded, and
-one whose turn failed: the lists are empty; and when the base changes these texts afterwards, all four change and none is a conflict. B from before the variant noted what a model was built from: empty as well. By hand,
+one whose turn failed: the lists are empty; and when the base changes these texts afterwards, all four change and none is a conflict. B from before the variant noted what a model was built from, and with each field of a prop's light by itself, as it was stored once: empty as well after a start. By hand,
 what does count: the sign turned by 90 degrees, the model of the lamp uploaded anew with the same bytes under another name: two own versions, of the files alone.
 """
 import json
@@ -232,6 +232,13 @@ def from_before(root):
             for entry in said.get("files", {}).values():
                 entry.pop("made", None)
             conn.execute("UPDATE variant_base SET value=? WHERE kind=? AND object_id=? AND field='#files'", (json.dumps(said), kind, ident))
+        lamps = conn.execute("SELECT object_id, value FROM variant_base WHERE kind='prop_variant' AND field='#lamp'").fetchall()
+        assert lamps
+        conn.execute("DELETE FROM variant_base WHERE kind='prop_variant' AND field='#lamp'")
+        conn.executemany("INSERT INTO variant_base (kind, object_id, field, value) VALUES ('prop_variant', ?, ?, ?)",
+                         [(ident, field, json.dumps(value)) for ident, text in lamps for field, value in json.loads(text).items()])
+    from app.core import variant_boot
+    variant_boot.before_migrations(), variant_boot.after_migrations()
     return apart()
 
 
