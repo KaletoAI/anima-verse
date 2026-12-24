@@ -3450,6 +3450,7 @@ def assign_gallery_image_room(location_name: str, image_name: str,
         raise HTTPException(status_code=404, detail="Bild nicht gefunden")
 
     before = variant_pictures.kind_here(loc_id, image_name)
+    variant_pictures.said_by_hand(loc_id, image_name)
     set_gallery_image_room(loc_id, image_name, room_id)
     variant_pictures.show_own(loc_id, image_name, before)
     return {"status": "success", "image": image_name, "room": room_id}
@@ -3475,6 +3476,7 @@ def assign_gallery_image_type(location_name: str, image_name: str,
         raise HTTPException(status_code=404, detail="Bild nicht gefunden")
 
     before = variant_pictures.kind_here(loc_id, image_name)
+    variant_pictures.said_by_hand(loc_id, image_name)
     set_gallery_image_type(loc_id, image_name, image_type)
     variant_pictures.show_own(loc_id, image_name, before)
     return {"status": "success", "image": image_name, "type": image_type}
@@ -3743,6 +3745,7 @@ def clear_location_backgrounds(location_name: str) -> Dict[str, Any]:
     # Remove all background markers
     for img in get_background_images(loc_id):
         toggle_background_image(loc_id, img)
+    variant_pictures.said_by_hand(loc_id)
     return {"status": "success", "location": location_name}
 
 

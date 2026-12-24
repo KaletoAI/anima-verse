@@ -167,6 +167,7 @@ WHOLE: Dict[str, Tuple[str, ...]] = {
 
 #: Kind -> fields that come with a new object and are never compared: written by the machine, moved by play, or a cache.
 NOT_COMPARED: Dict[str, Tuple[str, ...]] = {
+    "place": ("pictures_aside",),       # the variant's own note (core.variant_pictures)
     "prop": ("slots_auto", "mount_suggested"),
     "prop_variant": ("dims_estimated", "stem"),
     "quest": ("revision",),

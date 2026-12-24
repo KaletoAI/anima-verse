@@ -2662,8 +2662,8 @@ def move_orphan_gallery_files() -> Dict[str, int]:
     """Move unreferenced gallery images to a backup directory, never delete them.
 
     Orphans are PNG/JPG/WebP files under world_gallery/<owner>/ that are not
-    referenced by location backgrounds, gallery metadata or saved prompts.
-    Move them to world_gallery_backup/<owner>/<filename>, adding a timestamp
+    referenced by location backgrounds, gallery metadata or saved prompts,
+    nor put aside in a variant (core.variant_pictures). Move them to world_gallery_backup/<owner>/<filename>, adding a timestamp
     suffix on collision.
 
     Run after cleanup_orphan_backgrounds so obsolete DB references are
@@ -2691,6 +2691,8 @@ def move_orphan_gallery_files() -> Dict[str, int]:
         for img in (loc.get("background_images") or []):
             if isinstance(img, str) and img:
                 bucket.add(img)
+        # What a variant put aside for its own pictures comes back.
+        bucket.update(mark.get("name") for mark in loc.get("pictures_aside") or [])
 
     moved_total = 0
     owners_touched = 0
@@ -3229,10 +3231,12 @@ def toggle_background_image(location_id: str, image_name: str) -> bool:
 
     Return True when selected, False when removed.
     """
+    from app.core import variant_pictures
     with world_write_lock:
         data = _load_world_data()
         for loc in data.get("locations", []):
             if loc.get("id") == location_id:
+                variant_pictures.by_hand(loc, image_name)
                 bg_images = loc.get("background_images", [])
                 # Migrate the old single-image field.
                 if "background_image" in loc:
@@ -3599,8 +3603,10 @@ def move_gallery_image(src_location: str, target_location: str, image_name: str)
     Resolve destination ownership and transfer the prompt, type and generation
     metadata. Clear source-only room and background assignments. Return the
     destination filename, renamed on collision, or None on failure.
+    In a variant of a world both places then show what belongs there.
     """
     import shutil
+    from app.core import variant_pictures
     if not image_name or "/" in image_name or ".." in image_name:
         return None
     src = resolve_location(src_location)
@@ -3621,11 +3627,13 @@ def move_gallery_image(src_location: str, target_location: str, image_name: str)
     imeta = get_gallery_image_metas(src_id).get(image_name, {})
 
     # Clear assignments that apply only to the source location.
+    before = variant_pictures.kind_here(src_id, image_name)
     remove_background_image(src_id, image_name)
     remove_gallery_image_room(src_id, image_name)
 
     # Source and target are the same directory -> the file stays put.
     if src_dir.resolve() == target_dir.resolve():
+        variant_pictures.show_own(src_id, image_name, before)
         return image_name
 
     # Move the file without overwriting an existing destination.
@@ -3660,6 +3668,8 @@ def move_gallery_image(src_location: str, target_location: str, image_name: str)
         _m["image_metas"] = _im
         _save_gallery_meta(src_id, _m)
 
+    variant_pictures.show_own(src_id, image_name, before)
+    variant_pictures.show_own(target_id, new_name)
     return new_name
 
 

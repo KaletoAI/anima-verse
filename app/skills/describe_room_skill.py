@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional
 
 from .base import BaseSkill, ToolSpec
 
-from app.core import write_gate
+from app.core import variant_pictures, write_gate
 from app.core.log import get_logger
 from app.core.play_origin import PLAY_ORIGIN
 from app.core.tool_formats import format_example
@@ -443,6 +443,7 @@ class DescribeRoomSkill(BaseSkill):
                         "loras": [],
                         **route_meta(route),
                     })
+                variant_pictures.show_own(loc_id, image_name)
 
                 logger.info(
                     "Room image generated: %s/%s -> %s",

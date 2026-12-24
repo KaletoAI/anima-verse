@@ -1299,8 +1299,9 @@ def import_location_from_zip(content: bytes) -> Dict[str, Any]:
             loc["prompt_changed"] = True
         # Placement is reset — the import lands unplaced (pos_x IS NULL); the
         # user places it in the map editor. Without this the copy sits exactly
-        # ON the original.
-        for key in ("pos_x", "pos_z", "yaw_deg"):
+        # ON the original. What a variant put aside for its own pictures
+        # (core.variant_pictures) says nothing about a copy.
+        for key in ("pos_x", "pos_z", "yaw_deg", "pictures_aside"):
             loc.pop(key, None)
         upsert_location(loc, sync_world=True)
 

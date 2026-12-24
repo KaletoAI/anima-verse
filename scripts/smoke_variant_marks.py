@@ -32,6 +32,12 @@ g) SEEN. The base shows of P one picture by day and one from the front (its mode
    no picture is listed any more; the 3D model is made from the own front, by its row and by Improvements. Given back to the base in a sync: the three of the base are seen again, nothing of them is own.
    Made and then changed in the base as well: a conflict of that picture, and the own one stays. Uploaded and then deleted, or given another type: the base's is seen again at once. With the text of the base an own picture is seen beside the
    base's, as in any world. An ordinary world: shown side by side, and nothing is asked.
+   Moved to Q, which has a front of the base and other words for its building: P, hall and ground show the base's again, the ground of Q the own front alone. Moved back: a move takes a picture out of the backgrounds and its room,
+   so only the front, which has its type, is the own one again; by night P then has the base's picture by day alone, for its front is put aside.
+   By hand: day.png switched off and front.png without a type stay so when an own picture of their kind comes and goes; with every background switched off nothing comes back.
+   Beside an uploaded picture by day the base changes the file of its own: no conflict, and with the uploaded one deleted the new file is seen. The base has day2.png instead of day.png by then: that one is. A view of the building is
+   a conflict there, for it lost its type here. A sync that gives own pictures back, undone: the files, their types and rooms, the backgrounds and what was put aside are as before it. A room picture of the skill that describes rooms
+   is settled too. The start of a server, which moves pictures nothing names to a backup, leaves the front that was put aside. A run of World Dev that made the picture by day of P, discarded: the base's is seen, everything as before.
 """
 import asyncio
 import json
@@ -256,19 +262,26 @@ def pictured(root):
     return worlds.write_export(root)
 
 
+def in_q(root):
+    """Q has a picture from the front as well."""
+    worlds.put(root, "world_gallery/Q/q.png", "the base's q.png")
+    worlds.put(root, "world_gallery/Q/gallery_meta.json", json.dumps({"image_types": {"q.png": "building-front"}}))
+    return worlds.write_export(root)
+
+
 def other_day(root):
     worlds.put(root, "world_gallery/P/day.png", "the base's new day.png")
     return worlds.write_export(root)
 
 
-def picks():
+def picks(where="P"):
     """What is seen of P, its hall and its ground: the stable pick, and the set of 20 random ones."""
     from types import SimpleNamespace
     from app.models import world
     world.game_time = lambda: SimpleNamespace(is_day=lambda: True)
 
     def said(**more):
-        path = world.get_background_path("P", **more)
+        path = world.get_background_path(where, **more)
         return path.read_text() if path else None
     out = {name: [said(room=room, stable=True), sorted({said(room=room) for _ in range(20)})] for name, room in (("place", ""), ("hall", HALL), ("ground", "__ground__"))}
     world.game_time = lambda: SimpleNamespace(is_day=lambda: False)
@@ -347,6 +360,174 @@ def deleted(root):
     world_ops.assign_gallery_image_room("P", own_picture("upload", "day.png"), SHED)
     out["shed"] = picks()["place"]
     return out
+
+
+def exactly():
+    """Everything that says what is seen of P."""
+    from app.core.paths import get_storage_dir
+    from app.models import world
+    place = world.get_location_by_id("P")
+    folder = get_storage_dir() / "world_gallery/P"
+    return {**{path.name: json.loads(path.read_text()) if path.suffix == ".json" else path.read_text() for path in sorted(folder.iterdir())},
+            **{key: place.get(key) for key in ("background_images", "pictures_aside")}}
+
+
+def moved(root):
+    from app.models import world
+    tell()
+    quarry = world.get_location_by_id("Q")
+    assert worlds.save({**quarry, "image_prompt_building": "a flooded quarry"})
+    ground_of_q = lambda: picks("Q")["ground"]  # noqa: E731
+    out = {"q": [ground_of_q()]}
+    there = {name: world.move_gallery_image("P", "Q", own_picture("upload", name)) for name in SEEN}
+    out["away"] = picks()
+    out["q"].append(ground_of_q())
+    for name in there.values():
+        assert world.move_gallery_image("Q", "P", name)
+    out["back"] = picks()
+    out["q"].append(ground_of_q())
+    return out
+
+
+def by_hand(root):
+    from app.core import world_ops
+    from app.models import world
+    tell()
+    out = {}
+    assert not world.toggle_background_image("P", "day.png")
+    world_ops.assign_gallery_image_type("P", "front.png", "")
+    for name in ("day.png", "front.png"):
+        world_ops.delete_gallery_image("P", own_picture("upload", name))
+    out["the base's off"] = [exactly()["background_images"], exactly()["gallery_meta.json"]["image_types"]]
+    mine = own_picture("upload", "hall.png")
+    world_ops.clear_location_backgrounds("P")
+    world_ops.delete_gallery_image("P", mine)
+    out["all off"] = exactly()["background_images"]
+    return out
+
+
+def other_front(root):
+    worlds.put(root, "world_gallery/P/front.png", "the base's new front.png")
+    return worlds.write_export(root)
+
+
+def own_front(root):
+    tell()
+    return own_picture("upload", "front.png")
+
+
+def started(root):
+    """What a start of the server does to the galleries."""
+    from app.models import world
+    before = exactly()
+    world.cleanup_orphan_backgrounds()
+    world.move_orphan_gallery_files()
+    return exactly() == before
+
+
+def two_days(root, step):
+    """An own picture by day of P; the base changes the file of its own one, and later has another picture instead."""
+    from app.core import variant_sync, variant_undo, world_ops
+    from app.core.variant_decide import parse
+    if step == "own":
+        tell()
+        return own_picture("upload", "day.png")
+    if step == "undone":
+        before = exactly()
+        variant_sync.sync()
+        variant_undo.undo()
+        return exactly() == before
+    if step == "conflicts":
+        variant_sync.sync()
+        return [[row["id"] for row in deviations()["conflict"]], picks()["place"]]
+    if step == "keep":
+        variant_sync.sync(parse([{"change": "conflict", "kind": row["kind"], "id": row["id"], "take": "variant", "mark": row["mark"]} for row in deviations()["conflict"]]))
+        return [[row["id"] for row in deviations()["conflict"]], picks()["place"]]
+    world_ops.delete_gallery_image("P", step)
+    return picks()["place"]
+
+
+def new_day(root):
+    from app.core import world_ops
+    from app.models import world
+    world_ops.delete_gallery_image("P", "day.png")
+    worlds.put(root, "world_gallery/P/day2.png", "the base's day2.png")
+    world_ops.assign_gallery_image_type("P", "day2.png", "day")
+    world.toggle_background_image("P", "day2.png")
+    return worlds.write_export(root)
+
+
+def described(root):
+    """The room picture of the skill that describes a room, in the hall and without a type; the base has one like that as well."""
+    import threading
+    from types import SimpleNamespace
+    from app.core import world_ops
+    from app.imagegen import routing, service
+    from app.skills.describe_room_skill import DescribeRoomSkill
+    service.get_image_service = lambda: SimpleNamespace(enabled=True, pool=None)
+    routing.run_routed = lambda *a, **k: (([b"own hall.png"], SimpleNamespace(name="none", api_type="none", model=""), "a prompt"), None)
+    routing.route_meta = lambda *a: {}
+    before = set(exactly()["prompts.json"]) if "prompts.json" in exactly() else set()
+    tell()
+    DescribeRoomSkill._trigger_room_image("P", HALL)
+    for thread in threading.enumerate():
+        if thread.name.endswith("(_generate)"):
+            thread.join(30)
+    out = [picks()["hall"]]
+    for name in set(exactly()["prompts.json"]) - before:
+        world_ops.delete_gallery_image("P", name)
+    return [*out, picks()["hall"]]
+
+
+def plain_hall(root):
+    from app.core import world_ops
+    world_ops.assign_gallery_image_type("P", "hall.png", "")
+    return worlds.write_export(root)
+
+
+def undone(root, how):
+    """Own pictures given back in a sync, and that sync undone: what is different."""
+    from app.core import variant_sync, variant_undo
+    from app.core.variant_decide import parse
+    tell()
+    mine = [own_picture(how, name) for name in SEEN]
+    before, shown = exactly(), picks()
+    rows = [(change, row) for change in ("own", "only_here") for row in deviations()[change] if row["kind"] == "gallery_image" and row["id"].split("/")[1] in mine]
+    variant_sync.sync(parse([{"change": change, "kind": row["kind"], "id": row["id"], "take": "base", "mark": row["mark"]} for change, row in rows]))
+    back = picks()
+    variant_undo.undo()
+    after = exactly()
+    return [back, {key: [before.get(key), after.get(key)] for key in {*before, *after} if before.get(key) != after.get(key)}, picks() == shown]
+
+
+def dev_run(root):
+    """A run of World Dev that gives P another text and makes its pictures anew, and is discarded: [the discard, what is seen before it and after it, what is different]."""
+    from types import SimpleNamespace
+    from app.core import task_queue, world_dev_media as media, world_dev_runs as runs
+    from app.imagegen import routing, service
+    service.get_image_service = lambda: SimpleNamespace(enabled=True, pool=None)
+    routing.run_routed = lambda *a, **k: ({"images": [b"own picture"], "backend": SimpleNamespace(name="none", api_type="none", model=""), "full_prompt": "a prompt", "params": {}, "warnings": []}, None)
+    media.route_check = lambda *a, **k: None
+    media.PRODUCERS["location_mesh"] = lambda *a: ("", [])
+    queue = task_queue.get_task_queue()
+    queue._started = True
+    queue.submit = lambda task, payload=None, *a, **k: (media.run_lane(payload or {}) if task == media.TASK_TYPE else None) or "fake"
+    before, was = exactly(), picks()
+    patch = {"image_prompt_day": "a house in the rain", "image_prompt_building": "a ruin"}
+    manager = worlds.dev_manager([f'<tool name="update_location">{json.dumps({"id": "P", "patch": patch})}</tool>', "Done."])
+
+    async def play():
+        run = await manager.start("a task", "a model", "a provider", "u1", media_enabled=True)
+        for _ in range(3000):
+            if runs.get_run(run)["status"] != "running" and not manager.is_busy(run):
+                break
+            await asyncio.sleep(0.02)
+        between = picks()
+        steps = [[row["kind"], [[step["id"], step["status"], step.get("note")] for step in row["steps"]]] for row in runs.media_rows(run)]
+        return steps, between, await manager.discard(run)
+    steps, between, complete = asyncio.run(play())
+    after = exactly()
+    return {"steps": steps, "between": between, "complete": complete, "was": was == picks(), "different": {key: [before.get(key), after.get(key)] for key in {*before, *after} if before.get(key) != after.get(key)}}
 
 
 def made_day(root):
@@ -532,7 +713,7 @@ def by_the_queue(root, cup):
     return [*out, renders.wait(30), ended(step)]
 
 
-ROLES = {**worlds.ROLES, **first.ROLES, **{f.__name__: f for f in (marked, ask, asked, big, timed, furnish, describe, views, media, by_the_queue, pictured, other_day, seen, deleted, made_day, after_that, side_by_side)}}
+ROLES = {**worlds.ROLES, **first.ROLES, **{f.__name__: f for f in (marked, ask, asked, big, timed, furnish, describe, views, media, by_the_queue, pictured, other_day, seen, deleted, moved, by_hand, two_days, new_day, other_front, own_front, started, in_q, described, plain_hall, undone, dev_run, made_day, after_that, side_by_side)}}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------
@@ -729,6 +910,44 @@ def main():
         check("another type, another room: the base's by day at once", (said["day"], said["night"], said["shed"]), (ours["place"], theirs["place"], theirs["place"]))
         both_ways = follower(town, "both-ways")
         ordinary = worlds.copy_world(town, "ordinary")
+        for how in ("make", "upload"):
+            check(f"{how}: given back and undone, all is as before", run(follower(town, f"undone-{how}"), "undone", how), [theirs, {}, True])
+        said = run(follower(town, "dev"), "dev_run")
+        check("World Dev makes the picture by day of P: its own one is seen", (said["steps"][0][1][0][:2], said["between"]["place"]), (["day:", "done"], ["own picture", ["own picture"]]))
+        check("the run discarded: as before", (said["was"], {key: value for key, value in said["different"].items() if key != "gallery_meta.json"}), (True, {}))
+        check("... and the types and rooms", *([{key: value for key, value in one.items() if value} for one in said["different"].get("gallery_meta.json", [{}, {}])]))
+        alone = worlds.copy_world(town, "dev-ordinary")
+        check("what is skipped is what an ordinary world skips as well: the note that a text changed", [[row["keys"] for row in one["complete"]["skipped"]] for one in (said, run(alone, "dev_run"))], [[["prompt_changed"]]] * 2)
+        said = run(follower(town, "hands"), "by_hand")
+        check("what was taken out by hand stays out", said["the base's off"], [["front.png", "hall.png"], {"day.png": "day", "hall.png": "day"}])
+        check("all switched off: all stays off", said["all off"], [])
+        quarry = worlds.copy_world(town, "quarry")
+        run(quarry, "in_q")
+        said = run(follower(quarry, "moves"), "moved")
+        check("moved to Q: the base's of P are seen", said["away"], theirs)
+        check("moved back: the front is the own one; those by day are no backgrounds any more", said["back"],
+              {**theirs, "ground": ours["ground"], "at night": [theirs["place"][0], [theirs["place"][0]]]})
+        check("the ground of Q meanwhile", said["q"], [["the base's q.png", ["the base's q.png"]], ["own front.png", ["own front.png"]], ["the base's q.png", ["the base's q.png"]]])
+        plain = worlds.copy_world(town, "plain")
+        run(plain, "plain_hall")
+        check("the picture of a described room as well, and gone the base's", run(follower(plain, "describes"), "described"), [ours["hall"], theirs["hall"]])
+        days = worlds.copy_world(town, "days")
+        follows = follower(days, "follows")
+        mine = run(follows, "two_days", "own")
+        run(days, "other_day")
+        check("the undo of a sync leaves it as it was", run(follows, "two_days", "undone"), True)
+        check("the base changes its picture beside an uploaded one: no conflict", run(follows, "two_days", "conflicts"), [[], ours["place"]])
+        changed = worlds.copy_world(follows, "changed")
+        check("gone: the new one of the base", run(changed, "two_days", mine), ["the base's new day.png", ["the base's new day.png"]])
+        views = follower(days, "views")
+        run(views, "own_front")
+        check("a start of the server takes nothing away that is put aside", run(views, "started"), True)
+        run(days, "other_front")
+        check("a view of the building beside an uploaded one lost its type, so there it is a conflict", run(views, "two_days", "conflicts")[0], ["P/front.png"])
+        run(days, "new_day")
+        run(follows, "two_days", "conflicts")
+        check("another picture in the base: kept", run(follows, "two_days", "keep"), [[], ours["place"]])
+        check("gone: the one the base has now", run(follows, "two_days", mine), ["the base's day2.png", ["the base's day2.png"]])
         check("made", run(both_ways, "made_day"), "day.png")
         run(town, "other_day")
         check("changed in the base as well: a conflict, the own one stays", run(both_ways, "after_that"), [["P/day.png"], ours["place"]])

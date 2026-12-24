@@ -17,7 +17,7 @@ variant's own stays until somebody builds it anew (``stale_media``), and the dec
 
 "Take the base" about a deleted room lets the variant's additions in it go with it: nothing of them is parked.
 
-An own picture of a place that goes is taken out of the backgrounds, and the base's of its kind are seen again (core.variant_pictures).
+An own picture of a place that goes is taken out of the backgrounds, and what was put aside for it is seen again (core.variant_pictures).
 
 What players laid into rooms is never part of a decision about the room or place around it.
 
@@ -287,8 +287,8 @@ def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]
         shifted.apply(decision, units)
     shifted.settle_models()
     decided = {unit for _, units in shifted.taken for unit in units} | set(shifted.kept)
-    seen = {unit: value for unit, value in given_up([parts_of(*one.about) for one in decisions if one.change == "only_here" and one.kind == "gallery_image"], base, world.units).items()
-            if unit not in decided}
+    pictures = [parts_of(*one.about) for one in decisions if one.kind == "gallery_image" and one.take == BASE]
+    seen = {unit: value for unit, value in given_up(pictures, base, states.n, world.units).items() if unit not in decided}
     after = make_plan(shifted.base, Wanted(states.n, frozenset(), new.blocked), {**world.units, **seen}, world.in_use, world.parked_props)
     after = replace(after, set={**{unit: value for unit, value in seen.items() if unit not in after.drop}, **after.set})
     target, said = after.target(world.units), dict(after.base)

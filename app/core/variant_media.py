@@ -175,13 +175,13 @@ def _places(base: Units, now: Units) -> Iterator[_Row]:
             continue
         types: Dict[str, List[str]] = {}
         for name, (where, kind) in of_place.get(place, {}).items():
-            if where == room and not seen.put_aside(place, name, base, now):
+            if where == room and not seen.put_aside(place, name, now):
                 types.setdefault(kind, []).append(name)
         own = {kind: max((name for name in found if not seen.from_base(place, name, base, now)), default="") for kind, found in types.items()}      # the newest: its name has the time
 
         def of_the_base(kind: str) -> List[str]:
             """The base's pictures of this kind that are seen; when none of the kind is, all there are."""
-            return [name for name in seen.shown(place, (room, kind), base, now) or sorted(types.get(kind, ())) if seen.from_base(place, name, base, now)]
+            return [name for name in seen.shown(place, (room, kind), now) or sorted(types.get(kind, ())) if seen.from_base(place, name, base, now)]
 
         def differs(kind: str) -> bool:
             return seen.own_text(place, (room, kind), base, now)
@@ -192,7 +192,7 @@ def _places(base: Units, now: Units) -> Iterator[_Row]:
         for kind in lacks:
             if kind in _SIDES and _FRONT in lacks:      # made to match the front, so that one comes first
                 continue
-            replaced = next((name for name in of_the_base(kind) if name in seen.shown(place, (room, kind), base, now)), "")
+            replaced = next((name for name in of_the_base(kind) if name in seen.shown(place, (room, kind), now)), "")
             body = {"room_id": room, "prompt_type": kind, "once": True, **({"reference_image": replaced, "replace_source": True} if replaced else {}),
                     **({"front_reference": front} if front and kind in _SIDES else {})}
             yield _Row(about, kind or "picture", MISSING, 1, ("gallery", place, room, kind), _request(_url("world", "locations", place, "gallery"), body))
