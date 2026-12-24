@@ -68,6 +68,7 @@ export function CharacterList({ state, given, blocked, onStep }: {
         ...(back(one) ? [fill('{name} was deleted in this variant and comes like a new one. What it had here, its chats among it, does not come back.', one.name)] : []),
         t('Comes, and follows the base from then on: profile, personality, looks, pictures and models.'),
         t('Comes once and belongs to this world then: clothes, inventory, outfits, home, daily schedule, goals, voice and settings.'),
+        t('Of the places here it knows only its home and those of its daily schedule.'),
         t('Does not come: chats, memories, relationships, diaries and secrets. Nothing of this world goes back to the base.'),
         ...(sync ? [t('The sync takes over everything else that is new in the base too.')] : [t('It comes with the next sync.')]),
         ...(sync && given ? [t('For {count} objects you chose “Take the base”. What this variant has of its own there is replaced or deleted. “Undo last sync” brings it back until the next sync.').replace('{count}', String(given))] : []),

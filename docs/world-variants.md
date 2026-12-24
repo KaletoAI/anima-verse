@@ -145,7 +145,8 @@ The page then says so. The character of this world with that name is never touch
 - **Arriving.** The next sync brings the profile, the soul and all files. Clothes, inventory, outfits, daily schedule, home, goals and settings come **once**
   and belong to this world from then on; no later sync, undo or new release gives any of it again, but for one that was deleted here and is brought back. Until all of that is there the character is
   retired, so nobody meets half of one; a server that stopped in between finishes it at the next start. Then it stands where it belongs: at home, or
-  where its schedule says. An item, place or room that this world does not have is left out; every sync and the row of the character name it until an admin presses "Seen". No picture, model or fit is made for it.
+  where its schedule says. Of the places here it knows only these: its home and those of its daily schedule. What else it knew in the base does not come; it finds the others in play, or an
+  admin adds them. An item, place or room that this world does not have is left out; every sync and the row of the character name it until an admin presses "Seen". No picture, model or fit is made for it.
 - **Undoing the sync that brought somebody** retires them ("release undone") with everything they have. A new release brings the same character back, with its
   chats. Undoing a later sync takes back what that one changed.
 - **The age is always the base's.** Nobody can change it here, not even to another accepted one. For the same reason an arrived character can be linked here

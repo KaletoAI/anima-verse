@@ -5,13 +5,14 @@ Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_characters.py
 
 Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md, stage 4, and the plan of that stage. A real base and real variants in temp folders. The base:
   demo-one   30  text "short", height 170, language "low" voice, look image images/me.png, a T-pose, a model of the worn outfit and one of the body, soul personality "calm" and
-                 presence "quiet", goals "rest"; wears coat (top) and bob (hair); has coat 1, bob 1, ring 2; outfit s1 of the coat; a day with one slot at Q; home R
+                 presence "quiet", goals "rest"; wears coat (top) and bob (hair); has coat 1, bob 1, ring 2; outfit s1 of the coat; a day at Q, then R, then asleep; home R
   demo-twin      a body of demo-one, no age of its own
   demo-two   20  nothing but a home at R
 Expected, by the rules of that stage:
 a) ARRIVAL. After release and sync everything listed above is in the variant what it is in the base, and so are the files; the model served is that of the body, as
    in the base (nobody has built the outfit on it); chats and memories are empty; demo-one and demo-two are active and stand at R, demo-twin is dormant; the answer names all three, nothing blocked
-   and nothing missing. While it arrives (after the transaction, before the equipment) each is retired. The next sync writes nothing, no row of any
+   and nothing missing. Their base forgets what they knew: here they know home and schedule, demo-one R and Q, the others R, and a journey of demo-one to Q is not
+   refused as "unknown_target". While it arrives (after the transaction, before the equipment) each is retired. The next sync writes nothing, no row of any
    table differs. No job; the base's files are the same bytes. For the improvements and the refit it is the base's.
 b) FOLLOWING. Base: text "tall", personality "loud", another model, a new T-pose. Here meanwhile: presence "mine", a mood, a journey, an order, a goal text
    -> all of these stay and all of the base's comes. The ring that was given away does not come again.
@@ -111,12 +112,18 @@ def people(root):
         for item, count in (("coat", 1), ("bob", 1), ("ring", 2)):
             conn.execute("INSERT INTO inventory_items (character_name, item_id, quantity, acquired_at, meta) VALUES (?, ?, ?, '', '{}')", (ONE, item, count))
         conn.execute("INSERT INTO outfits_sets (id, character_name, name, pieces, image, meta, created_at) VALUES ('s1', ?, 'Walk', '[\"coat\"]', '', '{}', '')", (ONE,))
-        conn.execute("INSERT INTO daily_schedules (character_name, enabled, slots, meta) VALUES (?, 1, ?, '{}')", (ONE, json.dumps([{"hour": 8, "location": "Q"}])))
+        conn.execute("INSERT INTO daily_schedules (character_name, enabled, slots, meta) VALUES (?, 1, ?, '{}')", (ONE, json.dumps([{"hour": 8, "location": "Q"}, {"hour": 20, "location": "R"}, {"hour": 22, "location": "__sleep__"}])))
     folder = f"characters/{ONE}"
     for path, text in (("soul/personality.md", "calm"), ("soul/presence.md", "quiet"), ("soul/goals.md", "rest"), ("images/me.png", "a face")):
         worlds.put(root, f"{folder}/{path}", text)
     models(root, "first")
     return worlds.write_export(root)
+
+
+def goes(root, target):
+    """Why demo-one cannot start for a place, "" when it is on its way."""
+    from app.core import travel_engine
+    return travel_engine.start_journey(ONE, target)[1]
 
 
 def models(root, text):
@@ -175,7 +182,7 @@ def picture(root):
             "worn": {k: v for k, v in json.loads(state[0][0] or "{}").items() if k.startswith("equipped_") and v} if state else {},
             "has": rows("SELECT item_id, quantity FROM inventory_items WHERE character_name=? ORDER BY item_id", name),
             "outfits": rows("SELECT id, name, pieces FROM outfits_sets WHERE character_name=? ORDER BY name", name),
-            "day": [[on, json.loads(slots)] for on, slots in rows("SELECT enabled, slots FROM daily_schedules WHERE character_name=?", name)],
+            "knows": config.get("known_locations") or [], "day": [[on, json.loads(slots)] for on, slots in rows("SELECT enabled, slots FROM daily_schedules WHERE character_name=?", name)],
             "soul": {p.stem: p.read_text() for p in sorted((folder / "soul").glob("*.md")) if p.stem in ("personality", "presence", "goals")},
             "files": {str(p.relative_to(folder)): worlds.meaning(folder, str(p.relative_to(folder))) for d in ("images", "model3d", "model_refs") for p in sorted((folder / d).glob("*.*"))},
             "model": [model.name if model else "", match]}
@@ -617,7 +624,7 @@ def gone_meanwhile(root):
 
 ROLES = {f.__name__: f for f in (people, change, leaves, lie, picture, stands, comes, releases, again, lives, talk, own_text, of_two, undo, own_model, dies, boots, saves, waits,
                                  dies_undo, withdrawn, name_taken, without, deletes, models, new_place, drop_place, visits, syncs, dies_before_place, place_all,
-                                 removes, ghosts, another, no_ring, seen, said_missing, another_file, gone, gone_meanwhile, dresses, takes_back, returns)}
+                                 removes, ghosts, another, no_ring, seen, said_missing, another_file, gone, gone_meanwhile, dresses, takes_back, returns, goes)}
 ROLES["recover"] = crash.recover
 
 
@@ -674,7 +681,9 @@ def main():
         check("a) then they are where they belong", came["stands"], home)
         here = run(mine, "picture")
         for name in ALL:
-            check(f"a) {name} is as in the base", {k: [here[name][k], v] for k, v in there[name].items() if here[name][k] != v}, {})
+            check(f"a) {name} is as in the base", {k: [here[name][k], v] for k, v in there[name].items() if here[name][k] != v and k != "knows"}, {})
+        check("a) they know their home and where their day takes them, once each", {name: here[name]["knows"] for name in ALL}, {ONE: ["R", "Q"], TWIN: ["R"], TWO: ["R"]})
+        check("a) so demo-one can go to Q, and still not to P", (run(worlds.copy_world(mine, "goes"), "goes", "Q") != "unknown_target", run(worlds.copy_world(mine, "stays"), "goes", "P")), (True, "unknown_target"))
         check("a) (the base has it all)", (there[ONE]["voice"], there[ONE]["has"], there[ONE]["model"][1], len(there[ONE]["files"]), there[ONE]["soul"], there[ONE]["worn"]["equipped_pieces"]),
               ("low", [["bob", 1], ["coat", 1], ["ring", 2]], "base", 5, {"goals": "rest", "personality": "calm", "presence": "quiet"}, {"top": "coat", "hair": "bob"}))
         check("a) no chat, no memory, no job", (came["chats"], came["calls"]), (0, []))
@@ -762,8 +771,9 @@ def main():
         full, missing, one = run(less, "deletes")
         check("g) no room on the disk", full, ["The disk has no room for this sync", ["failed"], False, []])
         check("g) named", missing, [{"name": ONE, "what": "item", "id": "ring"}, {"name": ONE, "what": "place", "id": "Q"}])
+        check("g) a place that is not here is not known", one["knows"], ["R"])
         check("g) left out", (one["has"], one["day"], [o[1:] for o in one["outfits"]], one["outfits"][0][0] != "s1"),
-              ([["bob", 1], ["coat", 1]], [[1, [{"hour": 8, "location": ""}]]], [["Walk", '["coat"]']], True))
+              ([["bob", 1], ["coat", 1]], [[1, [{"hour": 8, "location": ""}, {"hour": 20, "location": "R"}, {"hour": 22, "location": "__sleep__"}]]], [["Walk", '["coat"]']], True))
 
         print("i) nothing is rendered because somebody is put somewhere")
         run(base, "new_place")

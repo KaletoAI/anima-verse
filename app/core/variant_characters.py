@@ -406,7 +406,7 @@ def arrive(name: str) -> None:
 def _hand_out(conn: sqlite3.Connection, name: str, profile_json: str, config_json: str, brings: Mapping[str, Any]) -> List[Dict[str, str]]:
     from app.models.character import OFFMAP_SLEEP_SENTINEL
     from app.models.inventory import get_item
-    now = utc_now_iso()
+    now, no_place = utc_now_iso(), ("", "__sleep__", OFFMAP_SLEEP_SENTINEL)
     missing: List[Dict[str, str]] = []
 
     def without(what: str, ident: str) -> bool:
@@ -418,7 +418,7 @@ def _hand_out(conn: sqlite3.Connection, name: str, profile_json: str, config_jso
         return get_item(ident) is not None or without("item", ident)
 
     def location(ident: str) -> bool:
-        return ident in ("", "__sleep__", OFFMAP_SLEEP_SENTINEL) or bool(conn.execute("SELECT 1 FROM locations WHERE id=?", (ident,)).fetchone()) or without("place", ident)
+        return ident in no_place or bool(conn.execute("SELECT 1 FROM locations WHERE id=?", (ident,)).fetchone()) or without("place", ident)
 
     profile, config = as_object(profile_json), as_object(config_json)
     if profile is None or config is None:
@@ -429,8 +429,6 @@ def _hand_out(conn: sqlite3.Connection, name: str, profile_json: str, config_jso
         room = brings["home"].get("room", "")
         if room and (conn.execute("SELECT 1 FROM rooms WHERE location_id=? AND id=?", (place_id, room)).fetchone() or without("room", room)):
             home["home_room"] = room
-    conn.execute("UPDATE characters SET profile_json=?, config_json=?, updated_at=? WHERE name=?", (
-        json.dumps({**profile, **brings["profile"]}, ensure_ascii=False), json.dumps({**config, **brings["config"], **home}, ensure_ascii=False), now, name))
 
     worn = brings["worn"]
     row = conn.execute("SELECT meta FROM character_state WHERE character_name=?", (name,)).fetchone()
@@ -448,12 +446,17 @@ def _hand_out(conn: sqlite3.Connection, name: str, profile_json: str, config_jso
         conn.execute("INSERT INTO outfits_sets (id, character_name, name, pieces, image, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (
             uuid.uuid4().hex[:8] if taken else outfit["id"], name, outfit["name"], json.dumps([i for i in outfit["pieces"] if item(i)], ensure_ascii=False),
             outfit["image"], json.dumps({k: v for k, v in outfit["meta"].items() if k != "hairstyle" or not v or item(str(v))}, ensure_ascii=False), now))
-    schedule = brings["schedule"]
+    schedule, slots = brings["schedule"], []
     if schedule is not None:
         slots = [slot if location(str(slot.get("location") or "")) else {**slot, "location": ""} for slot in schedule["slots"]]
         meta = {**schedule["meta"], **({"slots": slots} if "slots" in schedule["meta"] else {}), **({"character": name} if "character" in schedule["meta"] else {})}
         conn.execute("INSERT INTO daily_schedules (character_name, enabled, slots, meta) VALUES (?, ?, ?, ?) ON CONFLICT(character_name) DO NOTHING",
                      (name, int(schedule["enabled"]), json.dumps(slots, ensure_ascii=False), json.dumps(meta, ensure_ascii=False)))
+    # Who does not know a place cannot go there: home and every place of the day are known, as world_dev_apply does it.
+    known = dict.fromkeys(ident for ident in (home.get("home_location", ""), *(str(slot.get("location") or "") for slot in slots)) if ident not in no_place)
+    conn.execute("UPDATE characters SET profile_json=?, config_json=?, updated_at=? WHERE name=?", (
+        json.dumps({**profile, **brings["profile"]}, ensure_ascii=False),
+        json.dumps({**config, **brings["config"], **home, "known_locations": list(known)}, ensure_ascii=False), now, name))
     return missing
 
 
