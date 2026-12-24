@@ -13,7 +13,8 @@ THE BASE (role base): GET is {variant: false} and nothing else, preview, sync, u
 THE VARIANT is the one just created. Its players and its admin go on (smoke_variant_sync.play), a character without an age is retired. The base gets
   export 3 (change_base; creating wrote 2 if anything had changed, else it is 1 + 1 = 2) and a ring that only an adult character of the base holds.
 a) who: as above.
-b) GET: the number it stands at, the newer one is waiting, automatic on, nothing to undo, the retired character "no age".
+b) GET: the number it stands at, the newer one is waiting, automatic on, nothing to undo, the retired character "no age". The routes for the characters of the base:
+   smoke_variant_acceptance_characters.py.
 c) Preview: what smoke_variant_sync.py expects: new 7, deleted 2 (shed, Q); 1 conflict (the hall's name: "Hall", "Base hall", "Our hall"); only here
    2 (item coin, placement l9); the ring is held for demo-holder. Rows: by kind, by text, a page behind the end is empty, an old token is 409.
    With "take the base" for l9 it says 1 deletion more (3); it still writes nothing. l9 is called by its prop, "Lamp". A decision with a wrong mark beside
@@ -91,11 +92,11 @@ def clients():
 
 async def who_may(anonymous, player):
     async def statuses(c):
-        gets = [await c.get(URL), await c.get(URL + "/last"), await c.get(URL + "/rows", params={"token": "x", "change": "new"}), await c.get(URL + "/parked"),
+        gets = [await c.get(URL), await c.get(URL + "/last"), await c.get(URL + "/rows", params={"token": "x", "change": "new"}), await c.get(URL + "/parked"), await c.get(URL + "/characters"),
                 await c.delete(URL + "/parked/1")]
         posts = [await c.post(URL + path, json=body) for path, body in (
             ("/preview", {}), ("/sync", {}), ("/undo", {}), ("/automatic", {"on": False}), ("/create", {"name": "x", "target": "/tmp/zz-never"}),
-            ("/parked/1/place", SPOT), ("/hints/dismiss", HINT))]
+            ("/parked/1/place", SPOT), ("/hints/dismiss", HINT), *((f"/characters/demo-holder/{step}", {}) for step in ("release", "withdraw", "exclude", "include", "own", "seen")))]
         return {answer.status_code for answer in (*gets, *posts)}
     check("who: anonymous", await statuses(anonymous), {401})
     check("who: player", await statuses(player), {403})
@@ -157,7 +158,8 @@ def base(root, target):
         check("base: state", (await admin.get(URL)).json(), {"variant": False})
         refused = [await admin.post(URL + "/preview", json={}), await admin.post(URL + "/sync", json={}), await admin.post(URL + "/undo"), await admin.get(URL + "/last"),
                    await admin.post(URL + "/automatic", json={"on": True}), await admin.get(URL + "/parked"), await admin.post(URL + "/parked/1/place", json=SPOT),
-                   await admin.delete(URL + "/parked/1"), await admin.post(URL + "/hints/dismiss", json=HINT)]
+                   await admin.delete(URL + "/parked/1"), await admin.post(URL + "/hints/dismiss", json=HINT),
+                   await admin.get(URL + "/characters"), await admin.post(URL + "/characters/demo-holder/release")]
         check("base: everything else", {(a.status_code, a.json()["detail"]) for a in refused}, {(422, "This world is no variant.")})
         pointer = root / "build_export/current.json"
         os.environ["INSTANCE_DIR"] = tempfile.mkdtemp(prefix="elsewhere-", dir=root.parent)

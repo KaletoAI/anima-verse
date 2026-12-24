@@ -8,7 +8,8 @@
  *   ORDINARY WORLD  no tab Variant, #/variant opens Characters, GET /admin/variant is asked once and no other route of it. Setup -> Build
  *      export has the form; a created variant shows 4 commands and 4 notes.
  *   VARIANT  1. The tab is there; Setup -> Build export says one line. The head: export 1 taken over, and the newest one.
- *               Waiting: the ring, for demo-holder (smoke_variant_routes.py). Characters: the one without an age.
+ *               Waiting: the ring, for demo-holder (smoke_variant_routes.py). Characters (2): demo-holder can be released, and the one
+ *               without an age is of this world.
  *            2. Conflicts (1): "Hall", "Base hall", "Our hall". Keep the variant is pressed; Overrides, Only here: Take the base for the lamp l9.
  *               Both are counted, the tab asks before it is left. Preview: Changes lists 3 deleted (shed, quarry, the lamp).
  *            3. Sync now asks, because one decision is for the base. Then: "Export … is taken over", no conflict, no decision left, 1 own version.
@@ -32,6 +33,13 @@
  *            d. Sync now asks about 2 objects (the rule and the lamp). While it runs the shed is kept as well: that decision is still there afterwards. The answer of the
  *               state names a person without a place (invented), and so does the page. Then the rule is an own version with its category alone, beside t1, and two conflicts are left (the shed and t1).
  *            e. The question of Undo names what was parked.
+ *   CHARACTERS  (the worlds of smoke_variant_acceptance_characters.py) Characters (4) of nine: four can be released, each refused one says why in words, demo-one keeps 2 secrets.
+ *            a. Release demo-one asks: what comes, what comes once, what does not, and that everything else comes along. Without "Sync right away" the button says "Release". It arrives.
+ *            b. Conflicts → Mentions (1): the text of the place about demo-far, the name marked, and where to change it. "Leave it": gone.
+ *            c. Released in an open World Dev run (invented): the sync is refused, the page says that the release stands. Then Take back, which does not leave the world, as it is not here.
+ *            d. Exclude demo-one says that it leaves at once and that chats stay; Include again, Release: back without a sync.
+ *            e. The base has 16 for demo-far, who was here: "Here, but retired: under 18". The base deletes demo-one: Continue as own and Delete here; own, then it belongs to this world.
+ *            f. In German and at 900 px nothing is wider than the page.
  *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
  *             14 pages of rules. "rule 77" finds rule 770 to 779 (77 itself is not new). A rule of 5000 characters is cut to 160.
  */
@@ -43,13 +51,15 @@ import { withAdminBrowser } from './admin_browser.mjs'
 const shots = process.argv[2]
 const root = fileURLToPath(new URL('../', import.meta.url))
 /** Something happens in the world of the base, in a process of its own; its answer. */
-const inBase = (folder, role, ...args) => {
+const inBase = (folder, role, ...args) => inWorld('import smoke_variant_routes as more\nsaid = more.run(Path(sys.argv[1]), *sys.argv[2:])', folder, role, ...args)
+const amongPeople = (folder, role, ...args) => inWorld('import smoke_variant_sync as worlds\nsaid = worlds.run(Path(sys.argv[1]), *sys.argv[2:], script="scripts/smoke_variant_acceptance_characters.py")', folder, role, ...args)
+const inWorld = (code, folder, role, ...args) => {
   const done = spawnSync(process.env.PYTHON ?? root + '.venv/bin/python', ['-c', `
 import json, sys
 from pathlib import Path
 sys.path.insert(0, "scripts")
-import smoke_variant_routes as more
-print("=> " + json.dumps(more.run(Path(sys.argv[1]), *sys.argv[2:])))`, folder, role, ...args.map(String)], { cwd: root, env: { ...process.env, PYTHONPATH: root }, encoding: 'utf8' })
+${code}
+print("=> " + json.dumps(said))`, folder, role, ...args.map(String)], { cwd: root, env: { ...process.env, PYTHONPATH: root }, encoding: 'utf8' })
   assert.equal(done.status, 0, done.stderr)
   return JSON.parse(done.stdout.split('\n').filter(line => line.startsWith('=> ')).pop().slice(3))
 }
@@ -123,8 +133,9 @@ ready = [more.run(main, "held"), str(main)]
   await sub('Waiting (1)').click()
   assert.ok((await main.locator('tr[data-object^="item:"]').innerText()).includes('demo-holder'))
   await shot('variant-waiting')
-  await sub('Characters (1)').click()
-  assert.equal(await main.locator('tbody tr').count(), 1)
+  await sub('Characters (2)').click()
+  await main.locator('tr[data-character="demo-holder"]').getByRole('button', { name: 'Release' }).waitFor()
+  assert.deepEqual([await main.locator('tr[data-character]').count(), await main.locator('tbody tr').count()], [1, 2])
   await shot('variant-characters')
   step('what waits, and who is retired')
 
@@ -452,6 +463,126 @@ cases.run(main, "rebuild", "more")
   await main.getByText('Es überschneidet sich mit diesem Objekt der Basis:').waitFor()
   await shot('own-german-narrow')
   step('synced, undone, in German')
+})
+
+console.log('the characters of the base')
+await withAdminBrowser({ name: 'variant-characters', shots, prepare: worlds + `
+import smoke_variant_acceptance_characters as people
+main = root.parent / "main"
+main.mkdir()
+worlds.run(main, "people", script=people.__file__)
+said = {"base": str(main), "base_id": json.loads((main / "build_export/world.json").read_text())["id"], "name": "Winter", "created_at": "2026-01-01T00:00:00+00:00"}
+(root / "variant.json").write_text(json.dumps(said))
+worlds.run(root, "fill", script=worlds.__file__)
+ready = str(main)
+` }, async ({ page, base, ready: folder, shot, step }) => {
+  const main = page.locator('.ga-variant'), dialog = page.getByRole('dialog')
+  const sub = (name) => main.locator('.ga-subtabs button', { hasText: name })
+  const one = (name) => main.locator(`tr[data-character="${name}"]`)
+  const press = (name, label) => one(name).getByRole('button', { name: label, exact: true }).click()
+  const sure = async (label, ...words) => { const said = await dialog.innerText(); for (const word of words) assert.ok(said.includes(word), `${word}: ${said}`); await dialog.getByRole('button', { name: label, exact: true }).click() }
+  const fits = async (where) => assert.ok(await main.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), where + ': wider than the page')
+  await page.goto(base + '/game-admin#/variant')
+  await sub('Characters (4)').click()
+  await one('demo-one').waitFor()
+  assert.equal(await main.locator('tr[data-character]').count(), 9)
+  for (const [name, words] of Object.entries({ 'demo-one': 'Waits for your decision', 'demo-young': 'Cannot be released: under 18', 'demo-none': 'Cannot be released: no age', 'demo-range': 'Cannot be released: age is not a plain number',
+    'demo-broken': 'Cannot be released: profile not readable', 'demo-twin': 'demo-twin is another body of demo-one. Release demo-one first.' })) {
+    assert.ok((await one(name).innerText()).includes(words), name)
+    assert.equal(await one(name).getByRole('button', { name: 'Release' }).count(), name === 'demo-one' ? 1 : 0, name)
+  }
+  assert.ok((await one('demo-one').innerText()).includes('2 secrets stay in the base'))
+  await shot('characters-list')
+  await fits('the list')
+  step('who there is, and why not')
+
+  await press('demo-one', 'Release')
+  await dialog.waitFor()
+  await shot('characters-release-asks')
+  await dialog.getByLabel('Sync right away').uncheck()
+  assert.equal(await dialog.getByRole('button', { name: 'Release', exact: true }).count(), 1)
+  await dialog.getByLabel('Sync right away').check()
+  await sure('Release and sync', 'Comes, and follows the base', 'Comes once', 'Does not come: chats, memories, relationships, diaries and secrets.', 'The sync takes over everything else')
+  await main.getByText('Characters that have come: demo-one.').waitFor({ timeout: 60_000 })
+  await main.getByText('No home or schedule says where these belong, so they stand nowhere: demo-one.').waitFor()
+  await one('demo-one').getByText('Here. It follows the base.').waitFor()
+  await sub('Characters (4)').waitFor()          // demo-one is decided, and its other body can be released now
+  await shot('characters-arrived')
+  step('released, and here')
+
+  await sub('Waiting').click()
+  await main.getByText('Release the characters they wait for').waitFor()
+  await sub('Conflicts (1)').click()
+  const place = main.locator('tr[data-object="place:P"]')
+  await place.locator('mark', { hasText: 'demo-far' }).waitFor()
+  assert.ok((await place.innerText()).includes('was born here.') && (await place.innerText()).includes('To change it: tab “Locations”'))
+  assert.equal(await main.locator('.ga-variant-group').innerText(), 'demo-far')
+  await shot('characters-mentions')
+  await fits('mentions')
+  await place.getByRole('button', { name: 'Leave it' }).click()
+  await main.getByText('The texts of Place stay as they are.').waitFor()
+  await place.waitFor({ state: 'detached' })
+  step('a text that names somebody')
+
+  await sub('Characters').click()
+  const syncing = url => url.pathname === '/admin/variant/sync'
+  await page.route(syncing, route => route.fulfill({ status: 409, json: { detail: 'A World Dev run is open. Accept or discard it first.' } }))
+  await press('demo-far', 'Release')
+  await sure('Release and sync')
+  await main.getByText('demo-far is released, but the sync did not run. It comes with the next one.').waitFor()
+  await one('demo-far').getByText('Released. It comes with the next sync.').waitFor()
+  await shot('characters-released-only')
+  await page.unroute(syncing)
+  await press('demo-far', 'Take back')
+  await sure('Take back', 'does not come with the next sync')
+  await one('demo-far').getByText('Waits for your decision').waitFor()
+  await press('demo-far', 'Release')
+  await sure('Release and sync')
+  await one('demo-far').getByText('Here. It follows the base.').waitFor({ timeout: 60_000 })
+  step('a sync that is refused leaves the release')
+
+  await press('demo-one', 'Exclude')
+  await dialog.waitFor()
+  await shot('characters-exclude-asks')
+  await sure('Exclude', 'demo-one leaves this world at once', 'Its chats, memories and things stay.')
+  await one('demo-one').getByText('Excluded. It is here and retired.').waitFor()
+  await press('demo-one', 'Include again')
+  await one('demo-one').getByText('Here, but retired: its release was taken back').waitFor()
+  await press('demo-one', 'Release')
+  assert.equal(await dialog.getByLabel('Sync right away').count(), 0)
+  await sure('Release', 'is here already and takes part again at once')
+  await one('demo-one').getByText('Here. It follows the base.').waitFor()
+  step('excluded, and back')
+
+  amongPeople(folder, 'aged', 'demo-far', 16)
+  amongPeople(folder, 'leaves', 'demo-twin')
+  amongPeople(folder, 'leaves', 'demo-one')
+  await main.getByText('Sync now', { exact: true }).click()
+  await main.getByText('Retired here: ').waitFor({ timeout: 60_000 })
+  await one('demo-far').getByText('Here, but retired: under 18').waitFor()
+  await one('demo-one').getByText('Here, but retired: deleted in the base').waitFor()
+  assert.equal(await one('demo-one').getByRole('button', { name: 'Delete here' }).count(), 1)
+  await shot('characters-blocked')
+  await press('demo-one', 'Delete here')
+  assert.ok((await dialog.innerText()).includes('for good, with chats'))
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await press('demo-one', 'Continue as own')
+  await sure('Continue as own', 'belongs to this world from now on')
+  await one('demo-one').getByText('Belongs to this world now and does not follow the base.').waitFor()
+  step('retired by the base, and one goes on as its own')
+
+  await page.setViewportSize({ width: 900, height: 900 })
+  await fits('narrow')
+  await shot('characters-narrow')
+  await page.locator('header select').selectOption('de')
+  await one('demo-far').getByText('Hier, aber stillgelegt: unter 18').waitFor()
+  await fits('German')
+  await shot('characters-german-narrow')
+  await page.setViewportSize({ width: 1500, height: 950 })
+  await one(`demo-late`).getByRole('button', { name: 'Freigeben' }).click()
+  await dialog.waitFor()
+  await shot('characters-german-asks')
+  step('in German, and narrow')
 })
 
 console.log('a large variant')

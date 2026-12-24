@@ -5,7 +5,8 @@ rows it shows: :func:`look_ahead` / :func:`look_back` answer with numbers per li
 
 Lists: new, changed, deleted, parked (what a sync does, decisions included) · conflict, own, only_here, hidden (what an admin can decide about,
 core.variant_decide; a row with several values has a mark for each, to decide about that one alone) · position (own objects that stand wrongly now,
-core.variant_hints) · stale_media · held (what the base holds back until a character is released, with the characters).
+core.variant_hints) · mention (texts that name somebody of the base who is not here, core.variant_mentions) · stale_media · held (what the base holds back until
+a character is released, with those it waits for). Hints and mentions cost a look at the world, so only a comparison has them.
 """
 import hashlib
 import json
@@ -13,16 +14,16 @@ import secrets
 import threading
 from collections import Counter, OrderedDict
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import AbstractSet, Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
-from app.core import build_export, variant, variant_apply as apply, variant_decide, variant_gate, variant_hints, variant_parked, variant_sync
+from app.core import build_export, variant, variant_apply as apply, variant_decide, variant_gate, variant_hints, variant_mentions, variant_parked, variant_release, variant_sync
 from app.core.build_names import Refusal
 from app.core.db import get_connection
 from app.core.paths import get_storage_dir
 from app.core.variant_decide import Decision, States
 from app.core.variant_names import cut, named
-from app.core.variant_plan import Plan, read_world
-from app.core.variant_units import AUTOMATIC, FILES, IMAGE, LOOSE_FILE, NO_LIGHT, PRESENT, Object, Unit, Units, automatic_text, parts_of
+from app.core.variant_plan import GONE, Plan, read_world
+from app.core.variant_units import AUTOMATIC, FILES, IMAGE, LOOSE_FILE, NO_LIGHT, PRESENT, Object, Unit, Units, automatic_text, object_id, parts_of
 
 ROWS = 50
 #: How many comparisons are kept: one per open page, about.
@@ -52,6 +53,7 @@ class _Base(NamedTuple):
     problem: Optional[Refusal]
     engine_matches: bool
     held: List[Dict[str, Any]]
+    characters: List[Dict[str, Any]] = []       # what variant_release needs to know of the entries: they hold whole characters
 
 
 _base: Optional[Tuple[Tuple[Path, int], _Base]] = None
@@ -70,7 +72,9 @@ def _read_base() -> _Base:
         return known[1]
     try:
         variant_sync.read_export(link.base, link.base_id)
-        found = _Base(None, True, _held(build_export.read_current(link.base) or {}))
+        manifest = build_export.read_current(link.base) or {}
+        found = _Base(None, True, _held(manifest), [{"name": e["name"], "refusal": e["refusal"], "linked_to": e.get("linked_to"),
+                                                     "profile": {"age": (e.get("profile") or {}).get("age")}} for e in manifest.get("characters") or ()])
     except variant_sync.EngineDiffers as e:
         return _Base(e, False, [])
     except Refusal as e:
@@ -93,10 +97,55 @@ def _held(manifest: Mapping[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
+def _still_held(held: Sequence[Mapping[str, Any]], here: AbstractSet[str]) -> List[Dict[str, Any]]:
+    """What waits although these are released, with those it waits for (variant_plan.wanted). ``any``: one of them is enough."""
+    out = []
+    for entry in held:
+        waits_for = [name for name in entry["characters"] if name not in here]
+        if waits_for and not (entry["kind"] == "item" and len(waits_for) < len(entry["characters"])):
+            out.append({**entry, "characters": waits_for, "any": entry["kind"] == "item" and len(waits_for) > 1})
+    return out
+
+
 def overview() -> Dict[str, Any]:
-    """The head of the page. ``problem`` is the Refusal a sync would end with, or None."""
+    """The head of the page. ``problem`` is the Refusal a sync would end with, or None. Retired characters are in one list: ``blocked`` when they came from the
+    base, ``retired`` when they are of this world. ``missing``: see variant_release.missing(), with names. ``to_decide``: how many characters an admin has to
+    look at, each once: who could be released, whom the base deleted, who came without something, who is of this world and has no accepted age."""
     said, base = variant_sync.status(), _read_base()
-    return {**said, "problem": base.problem, "engine_matches": base.engine_matches, "retired": variant_gate.retired(), "homeless": variant_sync.homeless(), "parked": variant_parked.count()}
+    arrived, everybody = set(said["arrived"]), variant_gate.retired()
+    blocked, retired = ([one for one in everybody if (one["name"] in arrived) == of_base] for of_base in (True, False))
+    missing = {name: named_missing(things) for name, things in variant_release.missing().items()}
+    to_decide = {*variant_release.undecided({"characters": base.characters}), *(one["name"] for one in blocked if one["reason"] == GONE), *missing, *(one["name"] for one in retired)}
+    return {**said, "problem": base.problem, "engine_matches": base.engine_matches, "blocked": blocked, "retired": retired, "missing": missing, "to_decide": len(to_decide),
+            "homeless": variant_sync.homeless(), "parked": variant_parked.count()}
+
+
+def named_missing(things: Sequence[Mapping[str, str]]) -> List[Dict[str, str]]:
+    """What somebody came without, by the name the base has for it: {what, id, name}. A room says only its own id."""
+    conn = get_connection()
+
+    def name(what: str, ident: str) -> str:
+        own = object_id("x", ident)[1:]
+        for one, field, value in conn.execute("SELECT object_id, field, value FROM variant_base WHERE kind=? AND field IN ('name', 'meta.name') AND (object_id=? OR ? AND "
+                                              "substr(object_id, -length(?))=?)", (what, ident, what == "room", own, own)).fetchall():
+            if (said := json.loads(value)) and isinstance(said, str):
+                return cut(said)
+        return ident
+    return [{**one, "name": name(one["what"], one["id"])} for one in things]
+
+
+def characters() -> List[Dict[str, Any]]:
+    """variant_release.listed() for the page, without those that are nowhere any more and whose name is free. ``blocked`` also says why somebody is retired because of
+    a leader or of its age; ``released``: an admin wants it here; ``gone``: it is here, and the base has deleted it."""
+    problem, wanted = _read_base().problem, variant_release.released()
+    reasons = {one["name"]: one["reason"] for one in variant_gate.retired()}
+    out = []
+    for one in variant_release.listed():
+        name, came = one["name"], one["state"] not in ("waiting", variant_release.RELEASED)
+        if one["in_base"] or one["here"] or one["state"] in (variant_release.RELEASED, "arrived"):
+            out.append({**one, "missing": named_missing(one["missing"]), "released": name in wanted, "blocked": one["blocked"] or (reasons.get(name, "") if came else ""),
+                        "gone": one["here"] and came and one["state"] != variant_release.OWN and (one["blocked"] == GONE or problem is None and not one["in_base"])})
+    return out
 
 
 # --- comparisons -------------------------------------------------------------------------------------------------------
@@ -177,9 +226,20 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
             lists[change].append({**entry, "values": values, "mark": variant_decide.mark(about, states), "choices": list(variant_decide.choices(plan, change, one))})
         lists[change].sort(key=lambda e: (e["kind"], e["id"]))
     lists["position"] = [_position(hint, plan, states, compared) for hint in variant_hints.hints(compared.base, compared.world)]
-    lists["held"] = _read_base().held
+    said = _read_base()
+    lists["mention"] = variant_mentions.rows(units, _names(said), new, compared.base)
+    lists["held"] = _still_held(said.held, compared.export.wanted.carried.keys())
     return {"number": compared.export.number, "open": shortened(variant_sync.named_decisions(decided.open, units, new)),
             "outdated": shortened(variant_sync.named_decisions(old, units, new, compared.base)), **_keep(lists)}
+
+
+def _names(base: _Base) -> Set[str]:
+    return {entry["name"] for entry in base.characters}
+
+
+def dismiss_mention(kind: str, ident: str, mark: str) -> None:
+    """variant_mentions.dismiss() in the world as it is now."""
+    variant_mentions.dismiss(read_world(get_connection(), get_storage_dir()).units, _names(_read_base()), kind, ident, mark)
 
 
 def _position(hint: variant_hints.Hint, plan: Plan, states: States, compared: variant_sync.Compared) -> Dict[str, Any]:
@@ -220,7 +280,7 @@ def rows(token: str, change: str, kind: str = "", text: str = "", offset: int = 
         raise LookGone("This comparison is not kept any more. Load the preview again.")
     wanted = text.strip().casefold()
     found = [e for e in look.lists.get(change, ()) if (not kind or e["kind"] == kind)
-             and (not wanted or any(wanted in part.casefold() for part in (e["name"], e["id"], *e["inside"])))]
+             and (not wanted or any(wanted in part.casefold() for part in (e["name"], e["id"], *e["inside"], *e.get("names", ()), *e.get("characters", ()))))]
     return {"total": len(found), "rows": shortened(found[offset:offset + ROWS])}
 
 

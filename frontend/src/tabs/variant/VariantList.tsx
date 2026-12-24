@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { KINDS, fieldOf, keyOf, nameOf, ownId, type Change, type Decidable, type Decision, type Look, type Row, type Take, type Value } from './types'
@@ -41,8 +41,27 @@ function FieldName({ kind, field }: { kind: string; field: string }) {
   return grouped ? <strong>{words}</strong> : <code>{words}</code>
 }
 
+/** The tab where the texts of such an object are written. */
+const WHERE: Record<string, string> = {
+  place: 'Locations', room: 'Locations', placement: 'Locations', marker: 'Locations', room_light: 'Locations', facade_sign: 'Locations', npc_slot: 'Locations',
+  rule: 'Rules', quest: 'Quests', item: 'Items', prop: 'Props', prop_variant: 'Props', character: 'Characters', pose: 'Poses', world_prop: 'Map', scenery: 'Map',
+}
+
 /** Whether the column beside the name has something for this row; a new, deleted or parked object is named and that is all. */
-const saysMore = (row: Row) => !!row.what || !!row.characters?.length || !!row.values?.some((value) => value.reason || value.field) || !!row.fields?.some(Boolean)
+const saysMore = (row: Row) => !!row.texts?.length || !!row.what || !!row.characters?.length || !!row.values?.some((value) => value.reason || value.field) || !!row.fields?.some(Boolean)
+
+/** Texts that name somebody who is not here, with the names marked. */
+function Texts({ row }: { row: Row }) {
+  const { t } = useI18n()
+  return <>
+    {row.texts!.map(({ field, pieces, more }) => <div key={field} data-field={field}>
+      <FieldName kind={row.kind} field={field} />
+      {pieces.map((text, i) => <div key={i} className="ga-variant-text">{text.map(([said, isName], j) => isName ? <mark key={j}>{said}</mark> : said)}</div>)}
+      {more > 0 && <div className="ga-sched-muted">{t('and {count} more').replace('{count}', String(more))}</div>}
+    </div>)}
+    {WHERE[row.kind] && <div className="ga-sched-muted">{t('To change it: tab “{tab}”').replace('{tab}', () => t(WHERE[row.kind]))}</div>}
+  </>
+}
 
 /** "Keep the variant" and "Take the base", as far as they are offered. */
 function Choice({ label, takes, decided, onTake }: { label: string; takes: Take[]; decided?: Take; onTake: (take: Take | null) => void }) {
@@ -108,19 +127,23 @@ export function VariantList({ look, change, decisions, onDecide, onDismiss, bloc
     {error && <p role="alert" className="ga-status-danger">{error}</p>}
     {page && <table className="ga-sched-table">
       <thead><tr><th>{t('Object type')}</th><th>{t('Name')}</th>{more && <th>{t(change === 'held' ? 'Waits for' : 'What')}</th>}{onDecide && <th>{t('Decision')}</th>}</tr></thead>
-      <tbody>{page.rows.map((row) => {
+      <tbody>{page.rows.map((row, at) => {
         const isHint = change === 'position'
+        const group = row.names?.join(', ')
         const decided = decisions?.get(keyOf(isHint ? 'only_here' : change, row))?.take
         const takes = (row.choices ?? []).slice().reverse()
         const several = (row.values?.length ?? 0) > 1
-        return <tr key={keyOf(change, row) + (isHint ? JSON.stringify([row.what, row.other?.kind, row.other?.id]) : '')} data-object={`${row.kind}:${row.id}`}>
+        return <Fragment key={keyOf(change, row) + (isHint ? JSON.stringify([row.what, row.other?.kind, row.other?.id]) : '')}>
+        {group && group !== page.rows[at - 1]?.names?.join(', ') && <tr className="ga-variant-group"><th colSpan={4} scope="colgroup">{group}</th></tr>}
+        <tr data-object={`${row.kind}:${row.id}`}>
           <td>{t(KINDS[row.kind] ?? row.kind)}</td>
           <td className="ga-variant-name" title={row.id}>{row.inside.length > 0 && <span className="ga-sched-muted">{row.inside.join(' › ')} › </span>}{nameOf(row, t)}
             {(change === 'parked' || row.apart) && <span className="ga-sched-muted"> {row.apart ?? ownId(row.id)}</span>}</td>
-          {more && <td className="ga-variant-what">{isHint ? <>{t(whatIsWrong(row))}{row.other && <>{' '}{t(KINDS[row.other.kind] ?? row.other.kind)}{' '}
+          {more && <td className="ga-variant-what">{row.texts ? <Texts row={row} />
+            : isHint ? <>{t(whatIsWrong(row))}{row.other && <>{' '}{t(KINDS[row.other.kind] ?? row.other.kind)}{' '}
             <strong title={row.other.id}>{[...row.other.inside, nameOf(row.other, t)].join(' › ')}</strong>
             {row.other.apart && <span className="ga-sched-muted"> {row.other.apart}</span>}</>}</>
-            : row.characters ? row.characters.join(', ')
+            : row.characters ? (row.any ? t('One of these: {names}').replace('{names}', () => row.characters!.join(', ')) : row.characters.join(', '))
             : row.values ? row.values.map((value) => <div key={value.field} className="ga-variant-value" data-field={value.field}><div>
               {value.reason && <div>{reasonOf(row, value.reason)}</div>}
               {value.field && <>
@@ -136,14 +159,16 @@ export function VariantList({ look, change, decisions, onDecide, onDismiss, bloc
               decided={decisions?.get(keyOf(change, { ...row, field: value.field }))?.take} onTake={(take) => onDecide(row, take, value)} />}
             </div>)
               : (row.fields ?? []).filter(Boolean).map((field) => <FieldName key={field} kind={row.kind} field={field} />)}</td>}
-          {onDecide && <td>{isHint ? <div className="ga-variant-choice" role="group" aria-label={t('Decision')}>
+          {onDecide && <td>{change === 'mention'
+            ? <button type="button" className="ga-btn ga-btn-sm" disabled={blocked} onClick={() => onDismiss?.(row)}>{t('Leave it')}</button>
+            : isHint ? <div className="ga-variant-choice" role="group" aria-label={t('Decision')}>
             {row.mark && <button type="button" className="ga-btn ga-btn-sm" disabled={blocked} onClick={() => onDismiss?.(row)}>{t('Keep the variant')}</button>}
             {row.only_here_mark && <Choice label={t('Decision')} takes={['base']} decided={decided} onTake={(take) => onDecide(row, take)} />}
           </div> : <>
             {several && <div className="ga-sched-muted">{t('All of it:')}</div>}
             <Choice label={t('Decision')} takes={takes} decided={decided} onTake={(take) => onDecide(row, take)} />
           </>}</td>}
-        </tr>
+        </tr></Fragment>
       })}</tbody>
     </table>}
     {page && page.total === 0 && <p className="ga-hint">{t('Nothing matches.')}</p>}

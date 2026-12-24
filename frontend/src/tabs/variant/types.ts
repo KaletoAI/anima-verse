@@ -25,15 +25,43 @@ export interface VariantState {
   unfinished: boolean
   lost_files: string[]
   lost_hint: string
+  /** Characters of this world without an accepted age. */
   retired: Array<{ name: string; reason: string }>
+  /** Who came from the base; of these, who is retired and why; and what they came without. */
+  arrived: string[]
+  blocked: Array<{ name: string; reason: string }>
+  missing: Record<string, Missing[]>
+  /** How many characters an admin has to look at, each once. */
+  to_decide: number
   /** Whose place was deleted by a sync or an undo, and who belongs nowhere since. */
   homeless: string[]
   /** How many objects are parked. */
   parked: number
 }
 
+export interface Missing { what: string; id: string; name: string }
+
+/** GET /admin/variant/characters. `refusal` and `blocked` are English names of a reason, for t(); `why_not` is a sentence in the reader's language. */
+export interface BaseCharacter {
+  name: string
+  state: 'waiting' | 'released' | 'arrived' | 'excluded' | 'own'
+  refusal: string
+  blocked: string
+  linked_to: string
+  secrets: number
+  can_release: boolean
+  why_not: string
+  missing: Missing[]
+  /** This world has it. */
+  here: boolean
+  in_base: boolean
+  released: boolean
+  /** It is here, and the base has deleted it. */
+  gone: boolean
+}
+
 export type Decidable = 'conflict' | 'own' | 'only_here' | 'hidden'
-export type Change = Decidable | 'new' | 'changed' | 'deleted' | 'parked' | 'position' | 'stale_media' | 'held'
+export type Change = Decidable | 'new' | 'changed' | 'deleted' | 'parked' | 'position' | 'mention' | 'stale_media' | 'held'
 export type Take = 'base' | 'variant'
 
 /** A comparison the server keeps under a token; the rows are fetched page by page. */
@@ -74,7 +102,12 @@ export interface Row extends Named {
   values?: Value[]
   mark?: string
   choices?: Take[]
+  /** List "held": who it waits for. `any`: one of them is enough. */
   characters?: string[]
+  any?: boolean
+  /** List "mention": whom these texts name. Of each value some pieces of [text, whether it is the name], and how many texts more there are. */
+  names?: string[]
+  texts?: Array<{ field: string; pieces: Array<Array<[string, boolean]>>; more: number }>
   /** List "position": what is wrong, the object of the base it is about, and the mark of the decision that gives the own object up. A hint that
    *  cannot be dismissed has no mark. */
   what?: string
@@ -109,7 +142,7 @@ export const KINDS: Record<string, string> = {
   scenery: 'Viaduct, train or flight', building_style: 'Building style', rule: 'Rule', prompt_filter: 'Prompt filter', template_override: 'Prompt template',
   item: 'Item', activity: 'Activity', pose: 'Pose', clip_transition: 'Clip transition', stat_override: 'Stat setting', quest: 'Quest',
   prop: 'Prop', prop_variant: 'Prop variant', config: 'World settings', world_setup: 'World setup', settings: 'World setting', ui_file: 'UI file',
-  door_model: 'Door model', file: 'File',
+  door_model: 'Door model', file: 'File', character: 'Character',
 }
 
 const TYPES: Record<string, string> = { viaduct: 'Viaduct', train_line: 'Train line', flight_path: 'Flight path' }
@@ -121,7 +154,7 @@ export const nameOf = (one: Named, t: (en: string) => string) =>
 /** What belongs together is one value for the server, under a name of its own. */
 const GROUPS: Record<string, string> = {
   '#position': 'Position', '#plan': 'Floor plan', '#text': 'Text and lettering', '#form': 'Shape of the sign', '#mode': 'Mode of the screen', '#shape': 'Outline of the area',
-  '#light': 'Light of the prop', '#files': 'Files', '#image': 'Picture',
+  '#light': 'Light of the prop', '#files': 'Files', '#image': 'Picture', '#look': 'Looks', '#links': 'Linked characters',
 }
 
 /** The lists whose entries are objects of their own. */

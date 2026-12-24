@@ -31,7 +31,7 @@ from typing import AbstractSet, Any, Callable, Dict, FrozenSet, Iterable, Iterat
 from app.core import play_origin
 from app.core import world_partition as partition
 from app.core.build_files import RoomsMade, cleaned, pictures_in
-from app.core.build_names import Refusal, details, name_finder, release_names
+from app.core.build_names import Refusal, details, folded, name_finder, release_names
 from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
@@ -658,22 +658,22 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
         return _file_choice(seen, tables, made.props, rooms_made, left_out)
 
     from app.models.inventory import is_shared_item
-    behind, known = {n.strip().casefold() for n in staying}, {n.strip().casefold(): n for n in adults}
+    behind, known = {folded(n.strip()) for n in staying}, {folded(n.strip()): n for n in adults}
     mentions = name_finder(adults, staying, letter=r"[^\W_]")      # a file name goes on with an underscore
     files: Dict[str, Dict[str, Any]] = {}
     rewritten: Dict[str, bytes] = {}
     held_props: Dict[str, Set[str]] = {}
     pictures: Dict[str, Set[str]] = {}
-    for file in read_files(root, before, choice(before), hashes, lambda name: name.strip().casefold() in behind, mentions, rooms_made):
+    for file in read_files(root, before, choice(before), hashes, lambda name: folded(name.strip()) in behind, mentions, rooms_made):
         files[file.path] = file.info
         if file.rewritten:
             rewritten[file.path] = file.leaves
         folder, record = _record_of(file.path)
-        if folder == "props" and (names := {known[n.casefold()] for n in file.shown if n.casefold() in known}):
+        if folder == "props" and (names := {known[folded(n)] for n in file.shown if folded(n) in known}):
             held_props.setdefault(record, set()).update(names)
             for name, picture in pictures_in(file.leaves):
-                if name.casefold() in known:
-                    pictures.setdefault(known[name.casefold()], set()).add(picture)
+                if folded(name) in known:
+                    pictures.setdefault(known[folded(name)], set()).add(picture)
     exported = {row["id"] for row in tables["items"]} | {i for f, i in map(_record_of, files) if f in _ITEM_FOLDERS}
 
     def leaves(item_id: str) -> bool:

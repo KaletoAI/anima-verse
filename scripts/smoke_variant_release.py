@@ -314,7 +314,7 @@ def world(root, base):
 
     print("j) who cannot be released")
     listed = {row.pop("name"): row for row in release.listed()}
-    blank = {"state": "waiting", "refusal": "", "blocked": "", "linked_to": "", "secrets": 0, "can_release": False, "missing": []}
+    blank = {"state": "waiting", "refusal": "", "blocked": "", "linked_to": "", "secrets": 0, "can_release": False, "missing": [], "here": False, "in_base": True}
     texts = {name: str(row.pop("why_not") or "") for name, row in listed.items()}
     check("j) the list", listed, {ONE: {**blank, "can_release": True}, TWIN: {**blank, "linked_to": ONE}, TWO: blank, FAR: {**blank, "can_release": True},
                                   YOUNG: {**blank, "refusal": "under 18"}, ZOE: blank})

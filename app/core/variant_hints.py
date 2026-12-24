@@ -33,6 +33,8 @@ logger = get_logger("variant_hints")
 OUTSIDE_ROOM, OFF_WALL, IN_DOORWAY, IN_ELEVATOR = "outside room", "off wall", "in doorway", "in elevator"
 OVERLAPS, IN_BUILDING, OUTSIDE_PLACE, NOT_CHECKED = "overlaps", "in building", "outside place", "not checked"
 KINDS = ("placement", "room", "world_prop", "place")
+#: Dismissed in the same table, and no hint of this module: core.variant_mentions.
+MENTIONED = "names somebody"
 #: What the composer finds about a placement -> what is said here.
 _FINDINGS = {"prop_outside_room": OUTSIDE_ROOM, "wall_prop_off_wall": OFF_WALL, "wall_prop_facing_wall": OFF_WALL, "prop_in_doorway": IN_DOORWAY,
              "prop_in_elevator": IN_ELEVATOR}
@@ -89,8 +91,8 @@ def dismiss(kind: str, object_id: str, what: str, other: Optional[Sequence[str]]
     with transaction() as conn:
         conn.execute("INSERT INTO variant_dismissed (kind, object_id, what, other, mark) VALUES (?, ?, ?, ?, ?) "
                      "ON CONFLICT(kind, object_id, what, other) DO UPDATE SET mark=excluded.mark", (*seen.key, mark))
-        gone = [row for row in conn.execute("SELECT DISTINCT kind, object_id FROM variant_dismissed").fetchall() if (row[0], row[1], PRESENT) not in units]
-        conn.executemany("DELETE FROM variant_dismissed WHERE kind=? AND object_id=?", [tuple(row) for row in gone])
+        gone = [row for row in conn.execute("SELECT DISTINCT kind, object_id FROM variant_dismissed WHERE what<>?", (MENTIONED,)).fetchall() if (row[0], row[1], PRESENT) not in units]
+        conn.executemany("DELETE FROM variant_dismissed WHERE kind=? AND object_id=? AND what<>?", [(*row, MENTIONED) for row in gone])
 
 
 def _all(base: Units, units: Units) -> List[Hint]:

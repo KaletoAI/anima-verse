@@ -3669,6 +3669,12 @@ fieldset:disabled .ga-atm-map { pointer-events: none; }
 .ga-variant-list td .ga-variant-filter { margin: 0; }
 .ga-variant-list td .ga-variant-filter > .ga-input { max-width: 340px; }
 .ga-variant-choice { display: flex; gap: 6px; white-space: nowrap; }
+.ga-variant-steps { flex-wrap: wrap; }
+.ga-variant-what > div.ga-sched-muted, .ga-variant-what > div .ga-sched-muted { margin: 0; }
+.ga-variant h3 { margin: 12px 0 0; font-size: 14px; }
+.ga-variant-group th { padding-top: 12px; text-align: left; color: var(--text, #c9d1d9); }
+.ga-variant-text { overflow-wrap: anywhere; white-space: pre-line; }
+.ga-variant-text mark { padding: 0 2px; border-radius: 3px; background: rgba(224, 163, 86, 0.3); color: inherit; }
 .ga-variant-counts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0; }
 .ga-variant-counts dt { color: var(--text-muted, #8b949e); font-size: 12px; }
 .ga-variant-counts dd { margin: 0; font-size: 18px; }

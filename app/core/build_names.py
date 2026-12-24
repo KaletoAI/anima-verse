@@ -15,11 +15,14 @@ A name that belongs to no character of this world, a deleted one say, means nobo
 """
 import json
 import re
+import unicodedata
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Set, Tuple
 
 Row = Dict[str, Any]
 #: Finds in a text the names that must not leave (:func:`name_finder`).
 Finder = Callable[[str], List[str]]
+#: The same with where they are: (name, begin, end) in the :func:`folded` text.
+Places = Callable[[str], List[Tuple[str, int, int]]]
 
 _CHARACTER_ATOMS = ("present", "relationship", "romantic")
 #: ``<profile field> = <value>`` of a condition: the value may be a name.
@@ -38,15 +41,26 @@ class RecordUnreadable(Refusal):
     """A record of the world is damaged: what it holds, and whom it names, cannot be told."""
 
 
-def name_finder(accepted: Iterable[str], barred: Iterable[str], letter: str = r"\w") -> Finder:
-    """What finds the ``barred`` names in a text as whole words, casefolded. An accepted name that contains one is not taken
+def folded(text: str) -> str:
+    """How names are compared, and texts searched for them: neither capital letters nor the way an accent is stored count."""
+    return unicodedata.normalize("NFC", text).casefold()
+
+
+def name_places(accepted: Iterable[str], barred: Iterable[str], letter: str = r"\w") -> Places:
+    """What finds the ``barred`` names in a text as whole words, :func:`folded`, and where. An accepted name that contains one is not taken
     for it: "Mia Stone" is not "Mia". ``letter`` is what a word goes on with."""
-    stay = {n.strip().casefold() for n in barred} - {""}
-    known = sorted(stay | {n.strip().casefold() for n in accepted} - {""}, key=len, reverse=True)
+    stay = {folded(n.strip()) for n in barred} - {""}
+    known = sorted(stay | {folded(n.strip()) for n in accepted} - {""}, key=len, reverse=True)
     if not stay:
         return lambda text: []
     pattern = re.compile(rf"(?<!{letter})(?:{'|'.join(map(re.escape, known))})(?!{letter})")
-    return lambda text: [name for name in pattern.findall(text.casefold()) if name in stay]
+    return lambda text: [(found.group(), *found.span()) for found in pattern.finditer(folded(text)) if found.group() in stay]
+
+
+def name_finder(accepted: Iterable[str], barred: Iterable[str], letter: str = r"\w") -> Finder:
+    """:func:`name_places` without the places."""
+    places = name_places(accepted, barred, letter)
+    return lambda text: [name for name, _, _ in places(text)]
 
 
 def details(table: str, row: Row, column: str = "meta") -> Dict[str, Any]:
@@ -120,12 +134,12 @@ def release_names(tables: Dict[str, List[Row]], accepted: Iterable[str],
     quest names, ``{location_id, conditions}`` with the number of conditions each place lost (a room has none of its own), and
     how many rules were left out."""
     accepted, staying = list(accepted), list(staying)
-    known = {name.strip().casefold(): name for name in accepted}
-    behind = {name.strip().casefold() for name in staying}
+    known = {folded(name.strip()): name for name in accepted}
+    behind = {folded(name.strip()) for name in staying}
     barred = name_finder(accepted, staying)
 
     def stays(names: Iterable[Any]) -> bool:
-        return any(str(name or "").strip().casefold() in behind for name in names)
+        return any(folded(str(name or "").strip()) in behind for name in names)
 
     def hold(table: str, names_of: Any) -> Held:
         held: Held = {}
@@ -135,7 +149,7 @@ def release_names(tables: Dict[str, List[Row]], accepted: Iterable[str],
             if stays(names):
                 continue
             kept.append(row)
-            found: Set[str] = {known[n.strip().casefold()] for n in names if n.strip().casefold() in known}
+            found: Set[str] = {known[folded(n.strip())] for n in names if folded(n.strip()) in known}
             if found:
                 held[row["id"]] = sorted(found)
         tables[table] = kept

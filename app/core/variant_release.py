@@ -48,6 +48,10 @@ class NotReleasable(Refusal):
         return t(self.template, lang).format(**{k: t(v, lang) if k == "reason" else v for k, v in self.params.items()})
 
 
+class UnknownCharacter(NotReleasable):
+    """Neither this world nor the base has anybody of that name."""
+
+
 class Row(NamedTuple):
     state: str
     blocked: str
@@ -239,8 +243,9 @@ def _why_not(name: str, manifest: Mapping[str, Any], rows: Mapping[str, Row], he
 
 def listed() -> List[Dict[str, Any]]:
     """Every character the base names and every one an admin decided about, by name: ``{name, state, refusal, blocked, linked_to, secrets, can_release,
-    why_not, missing}``. ``refusal``: why the base does not accept it. ``blocked``: why nobody vouches for a released one, also when the next sync finds that out.
-    ``why_not``: the NotReleasable a release would end with, or None; also when it is released already."""
+    why_not, missing, here, in_base}``. ``refusal``: why the base does not accept it. ``blocked``: why nobody vouches for a released one, also when the next sync finds that out.
+    ``why_not``: the NotReleasable a release would end with, or None; also when it is released already. ``here``: whether
+    this world has it; ``in_base``: whether the base names it."""
     rows, here = _rows(), _here()
     manifest: Dict[str, Any] = {"characters": []}
     problem: Optional[NotReleasable] = None
@@ -259,8 +264,21 @@ def listed() -> List[Dict[str, Any]]:
         why_not = problem or _why_not(name, manifest, rows, here)
         out.append({"name": name, "state": state, "refusal": refusals.get(name, ""), "blocked": reason,
                     "linked_to": entry.get("linked_to") or "", "secrets": entry.get("secrets") or 0,
-                    "can_release": why_not is None and not _is_released(row), "why_not": why_not, "missing": left.get(name, [])})
+                    "can_release": why_not is None and not _is_released(row), "why_not": why_not, "missing": left.get(name, []),
+                    "here": here.get(name_key(name)) == name, "in_base": name in entries})
     return out
+
+
+def undecided(manifest: Mapping[str, Any]) -> List[str]:
+    """Who could be released, and no admin has decided about. Of the export only the characters are read."""
+    rows, here = _rows(), _here()
+    return [name for name in _entries(manifest) if name not in rows and _why_not(name, manifest, rows, here) is None]
+
+
+def check_known(name: str) -> None:
+    """UnknownCharacter when neither this world nor the base has this one."""
+    if name not in _rows() and _here().get(name_key(name)) != name and name not in _entries(_manifest()):
+        raise UnknownCharacter("There is no character called {name}, neither in this world nor in the base.", name=name)
 
 
 # --- deciding ----------------------------------------------------------------------------------------------------------

@@ -4,16 +4,17 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { setUnsavedGuard } from '../../lib/unsavedGuard'
+import { CharacterList, type CharacterStep } from './CharacterList'
 import { ParkedList } from './ParkedList'
 import { VariantLists } from './VariantList'
-import { countOf, fieldOf, keyOf, nameOf, type Decidable, type Decision, type Look, type Named, type Parked, type Preview, type Row, type Spot, type Take, type Value,
+import { countOf, fieldOf, keyOf, nameOf, type BaseCharacter, type Decidable, type Decision, type Look, type Named, type Parked, type Preview, type Row, type Spot, type Take, type Value,
   type VariantState } from './types'
 
 const URL = '/admin/variant'
 const POLL_MS = 10_000
 
 type Sub = 'overview' | 'changes' | 'conflicts' | 'parked' | 'overrides' | 'waiting' | 'characters'
-type Act = 'sync' | 'undo' | 'automatic' | 'dismiss' | 'parked'
+type Act = 'sync' | 'undo' | 'automatic' | 'dismiss' | 'parked' | 'character'
 interface Answer { failed: boolean; text: string; names?: Array<Named & { field?: string }>; files?: string[] }
 
 const CHANGES = [
@@ -26,6 +27,7 @@ const CHANGES = [
 const CONFLICTS = [
   { change: 'conflict' as const, label: 'Conflicts', hint: 'Base and variant say different things here. Until you decide, this variant stays as it is. “Keep the variant” makes it an own version.' },
   { change: 'position' as const, label: 'Position', hint: 'Your own objects that stand wrongly now, because the base has built or changed something there. “Keep the variant” leaves an object where it is and removes the hint at once; it comes back when the base changes something there again. “Take the base” deletes the object with the next sync. You can also move it, in the floor plan of its place or on the map.' },
+  { change: 'mention' as const, label: 'Mentions', hint: 'Texts here that name a character of the base who is not active in this variant. Nothing is rewritten: change the text, release the character, or leave it. “Leave it” removes the row at once; it comes back when the text changes. A name that is also an ordinary word can be meant as that word.' },
 ]
 const OVERRIDES = [
   { change: 'own' as const, label: 'Own version', hint: 'Changed in this variant and not in the base. They stay. “Take the base” gives up the own version. If you give up only the model of an object, your own values it is made from, such as its text or its size, go with it.' },
@@ -33,7 +35,7 @@ const OVERRIDES = [
   { change: 'hidden' as const, label: 'Hidden', hint: 'Deleted in this variant, but still in the base. They stay hidden. “Take the base” brings them back.' },
 ]
 const WAITING = [
-  { change: 'held' as const, label: 'Waiting', hint: 'These belong to characters of the base or name them. Characters are not taken over yet, so these wait and are not in this variant. Of a prop only the pictures of these characters wait.' },
+  { change: 'held' as const, label: 'Waiting', hint: 'These belong to characters of the base or name them, so they are not in this variant. Release the characters they wait for under “Characters”, and the next sync brings them. Of a prop only the pictures of these characters wait.' },
 ]
 
 /**
@@ -133,8 +135,9 @@ export function VariantTab() {
     setBusy('')
   }
 
-  const sync = () => act('sync', async () => {
-    const said = await apiPost<{ number: number; written: boolean; counts: Record<string, number>; open: Preview['open']; kept_files?: string[]; unfinished?: string }>(
+  const runSync = async (): Promise<Answer> => {
+    const said = await apiPost<{ number: number; written: boolean; counts: Record<string, number>; open: Preview['open']; kept_files?: string[]; unfinished?: string
+      arrived?: string[]; blocked?: VariantState['blocked']; missing?: Array<{ name: string; what: string; id: string }> }>(
       `${URL}/sync${inLang}`, { decisions: [...decisions.values()] })
     const open = new Set(said.open.map((one) => keyOf(one.change, one)))         // these are still to be carried out, as is what was decided meanwhile
     decided.current = new Map([...decided.current].filter(([key, one]) => open.has(key) || decisions.get(key) !== one))
@@ -145,8 +148,39 @@ export function VariantTab() {
       .replace('{number}', String(said.number)).replace('{new}', String(said.counts.new)).replace('{changed}', String(said.counts.changed))
       .replace('{deleted}', String(said.counts.deleted)) : t('There was nothing to take over.')
     if (said.written && said.counts.parked) text += ' ' + t('Own objects without a room now: {count}. They wait under “Parked”.').replace('{count}', String(said.counts.parked))
+    if (said.arrived?.length) text += ' ' + t('Characters that have come: {names}.').replace('{names}', () => said.arrived!.join(', '))
+    if (said.written && said.blocked?.length) text += ' ' + t('Retired here: {names}.').replace('{names}', () => said.blocked!.map((one) => `${one.name} (${t(one.reason)})`).join(', '))
+    const lacks = (words: string, nowhere: boolean) => {
+      const names = new Set((said.missing ?? []).filter((one) => (one.what === 'place' && !one.id) === nowhere).map((one) => one.name))
+      if (names.size) text += ' ' + t(words).replace('{names}', () => [...names].join(', '))
+    }
+    lacks('Not everything of {names} could come, see “Characters”.', false)
+    lacks('No home or schedule says where these belong, so they stand nowhere: {names}.', true)
     return said.open.length ? { failed: true, text: `${text} ${t('Not carried out, because something else here needs them:')}`, names: said.open, files: said.kept_files }
       : { failed: false, text, files: said.kept_files }
+  }
+  const sync = () => act('sync', runSync)
+
+  /** What an admin decides about a character counts at once; the lists change with it. */
+  const step = (what: CharacterStep, one: BaseCharacter, alsoSync: boolean) => act('character', async () => {
+    const path = `/characters/${encodeURIComponent(one.name)}`
+    if (what === 'delete') await apiDelete(path)
+    else await apiPost(`${URL}${path}/${what}${inLang}`, {})
+    const said = (text: string): Answer => ({ failed: false, text: t(text).replace('{name}', () => one.name) })
+    if (alsoSync) {
+      try {
+        return await runSync()
+      } catch (e) {
+        await look(decided.current)
+        return { failed: true, text: `${said('{name} is released, but the sync did not run. It comes with the next one.').text} ${(e as Error).message}` }
+      }
+    }
+    await look(decided.current)
+    if (what === 'seen') return null
+    return said({
+      release: one.here ? '{name} is back.' : '{name} is released and comes with the next sync.', withdraw: one.here ? '{name} is retired.' : '{name} is not released any more.',
+      exclude: '{name} is excluded.', include: '{name} is not excluded any more.', own: '{name} belongs to this world now.', delete: '{name} is deleted.',
+    }[what])
   })
 
   const undo = () => act('undo', async () => {
@@ -183,10 +217,10 @@ export function VariantTab() {
   const dismiss = (row: Row) => act('dismiss', async () => {
     const { kind, id, what, other, mark } = row
     await apiPost(`${URL}/hints/dismiss${inLang}`, { kind, id, what, other: other ? { kind: other.kind, id: other.id } : null, mark })
-    decided.current = new Map([...decided.current].filter(([key]) => key !== keyOf('only_here', row)))      // it stays
+    if (!row.texts) decided.current = new Map([...decided.current].filter(([key]) => key !== keyOf('only_here', row)))      // it stays
     setDecisions(decided.current)
     await look(decided.current)
-    return { failed: false, text: t('{name} stays where it is.').replace('{name}', () => nameOf(row, t)) }
+    return { failed: false, text: t(row.texts ? 'The texts of {name} stay as they are.' : '{name} stays where it is.').replace('{name}', () => nameOf(row, t)) }
   })
 
   const setDown = (one: Parked, spot: Spot, where: string) => act('parked', async () => {
@@ -226,11 +260,11 @@ export function VariantTab() {
   const subs: Array<{ id: Sub; label: string; count?: number }> = [
     { id: 'overview', label: 'Overview' },
     { id: 'changes', label: 'Changes', count: countOf(preview, 'new', 'changed', 'deleted', 'parked') },
-    { id: 'conflicts', label: 'Conflicts', count: countOf(preview, 'conflict', 'position') },
+    { id: 'conflicts', label: 'Conflicts', count: countOf(preview, 'conflict', 'position', 'mention') },
     ...(state.parked || sub === 'parked' ? [{ id: 'parked' as const, label: 'Parked', count: state.parked }] : []),
     { id: 'overrides', label: 'Overrides', count: countOf(preview, 'own', 'only_here', 'hidden') },
     { id: 'waiting', label: 'Waiting', count: countOf(preview, 'held') },
-    { id: 'characters', label: 'Characters', count: state.retired.length },
+    { id: 'characters', label: 'Characters', count: state.to_decide },
   ]
   const blocked = busy !== '' || state.running || state.run_open
   const lastSync = state.last_sync
@@ -325,8 +359,11 @@ export function VariantTab() {
     {sub === 'overrides' && preview && <VariantLists look={preview} lists={OVERRIDES} decisions={decisions} onDecide={decide} />}
     {sub === 'waiting' && preview && <VariantLists look={preview} lists={WAITING} />}
     {sub === 'characters' && <>
+      <p className="ga-form-hint">{t('No character of the base comes by itself: release each one you want here. It then follows the base, and its chats and memories belong to this world. A character the base deletes or does not accept any more is retired here, and nothing of it is deleted.')}</p>
+      <CharacterList state={`${stands}/${state.to_decide}/${state.arrived.length}/${state.blocked.length}/${done}`} given={given} blocked={busy !== ''} onStep={(what, one, alsoSync) => void step(what, one, alsoSync)} />
+      <h3>{t('Characters of this world without an accepted age')}</h3>
       <p className="ga-form-hint">{t('In a variant a character is active only when its age is a plain number of 18 or more. This holds for animals and temporary NPCs too and cannot be switched off. The characters below take no part until you enter such an age under Characters; then they come back by themselves.')}</p>
-      {state.retired.length === 0 ? <p className="ga-hint">{t('Every character has an accepted age.')}</p>
+      {state.retired.length === 0 ? <p className="ga-hint">{t('Every character of this world has an accepted age.')}</p>
         : <table className="ga-sched-table"><thead><tr><th>{t('Name')}</th><th>{t('Reason')}</th></tr></thead>
           <tbody>{state.retired.map((one) => <tr key={one.name}><td>{one.name}</td><td>{t(one.reason)}</td></tr>)}</tbody></table>}
     </>}

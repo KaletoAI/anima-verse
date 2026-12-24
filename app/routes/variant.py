@@ -1,6 +1,7 @@
 """Game-Admin -> Variant, and "Create variant" of a base (Setup -> Build export).
 
-The work is core.variant_sync, core.variant_undo, core.variant_page, core.variant_parked, core.variant_hints and core.variant_create; this module maps it to HTTP. Admin-only (prefix /admin is on the
+The work is core.variant_sync, core.variant_undo, core.variant_page, core.variant_release, core.variant_parked, core.variant_hints and core.variant_create; this module maps
+it to HTTP. Admin-only (prefix /admin is on the
 auth gate's admin list, the dependency is the second layer). Plain ``def`` routes: all of it reads a world or copies files, which belongs
 into a worker thread. An ordinary world answers {variant: false} and refuses the rest.
 """
@@ -10,7 +11,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.core import build_export, variant_create, variant_freeze, variant_hints, variant_page, variant_parked, variant_sync, variant_undo, world_dev_runs, write_gate
+from app.core import build_export, variant_create, variant_freeze, variant_hints, variant_page, variant_parked, variant_release, variant_sync, variant_undo, world_dev_runs, write_gate
 from app.core.auth_dependency import require_admin
 from app.core.build_names import Refusal
 from app.core.build_state import ExportUnstable
@@ -30,6 +31,8 @@ _NOT_NOW = (variant_sync.SyncBusy, DecisionOutdated, variant_page.LookGone, buil
 
 
 def _said(refusal: Refusal, lang: str) -> str:
+    if isinstance(refusal, variant_release.NotReleasable):
+        return refusal.said(lang)
     return t(refusal.template, lang).format(**refusal.params)
 
 
@@ -46,6 +49,8 @@ def _answer(work: Callable[[], Dict[str, Any]], lang: str) -> Dict[str, Any]:
         raise HTTPException(503, _said(e, lang)) from e
     except variant_create.TookTooLong as e:
         raise HTTPException(504, _said(e, lang)) from e
+    except variant_release.UnknownCharacter as e:
+        raise HTTPException(404, _said(e, lang)) from e
     except Refusal as e:
         raise HTTPException(409 if isinstance(e, _NOT_NOW) else 422, _said(e, lang)) from e
     except Exception as e:  # noqa: BLE001
@@ -76,7 +81,7 @@ def get_variant(lang: str = "en") -> Dict[str, Any]:
             "undo_hint": _said(now["undo_problem"], lang) if now["undo_problem"] else "",
             "running": now["running"], "run_open": world_dev_runs.open_run() is not None, "unfinished": now["unfinished"], "lost_files": lost,
             "lost_hint": t(variant_sync.LOST, lang).format(files=", ".join(lost[:5]), folder=f"{WORK_DIR}/{BACKUPS}") if lost else "",
-            "retired": now["retired"], "homeless": now["homeless"], "parked": now["parked"]}
+            **{key: now[key] for key in ("retired", "arrived", "blocked", "missing", "to_decide")}, "homeless": now["homeless"], "parked": now["parked"]}
     return _answer(state, lang)
 
 
@@ -175,6 +180,56 @@ def delete_parked(parked_id: int, lang: str = "en") -> Dict[str, Any]:
     return _answer(_at_once(discard), lang)
 
 
+@router.get("/characters")
+def get_characters(lang: str = "en") -> Dict[str, Any]:
+    """Every character of the base and what an admin decided about it."""
+    def rows() -> Dict[str, Any]:
+        return {"characters": [{**one, "why_not": _said(one["why_not"], lang) if one["why_not"] else ""} for one in variant_page.characters()]}
+    return _answer(_in_variant(rows), lang)
+
+
+def _decide(name: str, action: Callable[[str], None], lang: str) -> Dict[str, Any]:
+    """Also beside a sync and in an open World Dev run: a sync asks again before it writes, and whoever takes somebody out of the world does not wait."""
+    def decide() -> Dict[str, Any]:
+        with write_gate.writing():
+            variant_release.check_known(name)
+            action(name)
+        return _and_forget({"name": name})
+    return _answer(_in_variant(decide), lang)
+
+
+@router.post("/characters/{name}/release")
+def post_release(name: str, lang: str = "en") -> Dict[str, Any]:
+    """The only way a character of the base gets into this world: it comes with the next sync."""
+    return _decide(name, variant_release.release, lang)
+
+
+@router.post("/characters/{name}/withdraw")
+def post_withdraw(name: str, lang: str = "en") -> Dict[str, Any]:
+    return _decide(name, variant_release.withdraw, lang)
+
+
+@router.post("/characters/{name}/exclude")
+def post_exclude(name: str, lang: str = "en") -> Dict[str, Any]:
+    return _decide(name, variant_release.exclude, lang)
+
+
+@router.post("/characters/{name}/include")
+def post_include(name: str, lang: str = "en") -> Dict[str, Any]:
+    return _decide(name, variant_release.include, lang)
+
+
+@router.post("/characters/{name}/own")
+def post_own(name: str, lang: str = "en") -> Dict[str, Any]:
+    return _decide(name, variant_release.continue_as_own, lang)
+
+
+@router.post("/characters/{name}/seen")
+def post_seen(name: str, lang: str = "en") -> Dict[str, Any]:
+    """The admin knows what this one came without."""
+    return _decide(name, variant_release.seen, lang)
+
+
 class ObjectBody(BaseModel):
     kind: str
     id: str
@@ -188,9 +243,12 @@ class HintBody(ObjectBody):
 
 @router.post("/hints/dismiss")
 def post_dismiss(body: HintBody, lang: str = "en") -> Dict[str, Any]:
-    """The object stays where it is; the hint comes back when the base changes something about it."""
+    """The object stays where it is; the hint comes back when the base changes something about it. For a mention: the texts stay, until one changes."""
     def dismiss() -> Dict[str, Any]:
-        variant_hints.dismiss(body.kind, body.id, body.what, (body.other.kind, body.other.id) if body.other else None, body.mark)
+        if body.what == variant_hints.MENTIONED:
+            variant_page.dismiss_mention(body.kind, body.id, body.mark)
+        else:
+            variant_hints.dismiss(body.kind, body.id, body.what, (body.other.kind, body.other.id) if body.other else None, body.mark)
         return {"dismissed": True}
     return _answer(_at_once(dismiss), lang)
 

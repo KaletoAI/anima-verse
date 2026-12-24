@@ -58,7 +58,7 @@ They make the folder `<target>-run` with a **copy of the instance folder** and s
 ### The Variant tab
 
 Game-Admin of a variant has the tab **Variant**: the export it stands at and the newest one, "Preview", "Sync now",
-"Undo last sync", the switch "Automatic", and the characters without an accepted age. The preview writes nothing. It
+"Undo last sync", the switch "Automatic", the [characters of the base](#characters-of-the-base), and this world's own ones without an accepted age. The preview writes nothing. It
 lists what is new, changed and deleted, the conflicts, and what is this variant's own; for conflicts and own versions
 you can choose "Keep the variant" or "Take the base", and the next sync carries it out.
 
@@ -67,7 +67,9 @@ you can choose "Keep the variant" or "Take the base", and the next sync carries 
   width set by hand with depth and height. If you give up only the model of an object, your own values it is made from (text, frames, size) go with
   it. Two decisions that cannot both be carried out are refused, and the object is named; until you
   take one back the lists are those of the comparison before.
-- **Conflicts → Position** lists your own objects that stand wrongly now, see [Position hints](#position-hints).
+- **Conflicts → Position** lists your own objects that stand wrongly now, see [Position hints](#position-hints), **Mentions** the texts that name somebody who is not
+  here, see [Mentions](#mentions).
+- **Waiting** names what does not come because of a character, and which one. Releasing it brings that with the next sync.
 - **Parked** is there only while something is parked: choose a room and "Set down", or "Delete". An object is set down in the middle of
   the room; move it from there in the floor plan of the place. A room needs a floor plan for that, the ground of a place a boundary, and the object its prop: when that
   is gone, the object can only be deleted.
@@ -114,7 +116,13 @@ export is damaged.
 
 A character of the base never comes by itself. **An admin releases them one by one**; no automatic and no tool does.
 
-> Not in the program yet: the buttons for it. The routes are there (`POST /admin/variant/characters/{name}/release` and its neighbours).
+The list is under Variant → **Characters**, with every character of the base, what stands in the way of a release, whose body it is and how many secrets stay in the
+base. Each decision counts at once; a character that is not here yet comes with the next sync. "Release and sync" starts that sync, which takes over everything else
+too, with the decisions of the page. If it is refused (an open World Dev run, a sync that is running), the release stands. A number at the tab counts who needs a decision.
+
+| Comes and follows the base | Comes once, then belongs to this world | Never comes |
+|---|---|---|
+| profile, personality and other soul texts of the admin, looks, pictures, models | clothes, inventory, outfits, home, daily schedule, goals, beliefs, lessons, voice and settings | chats, memories, relationships, diaries, secrets, state and place |
 
 | State | What it means |
 |---|---|
@@ -136,7 +144,7 @@ its own of that name (neither capital letters nor the way an accent is stored co
 - **Arriving.** The next sync brings the profile, the soul and all files. Clothes, inventory, outfits, daily schedule, home, goals and settings come **once**
   and belong to this world from then on; no later sync, undo or new release gives any of it again. Until all of that is there the character is
   retired, so nobody meets half of one; a server that stopped in between finishes it at the next start. Then it stands where it belongs: at home, or
-  where its schedule says. An item, place or room that this world does not have is left out, and every sync names it until an admin has seen it. No picture, model or fit is made for it.
+  where its schedule says. An item, place or room that this world does not have is left out; every sync and the row of the character name it until an admin presses "Seen". No picture, model or fit is made for it.
 - **Undoing the sync that brought somebody** retires them ("release undone") with everything they have. A new release brings the same character back, with its
   chats. Undoing a later sync takes back what that one changed.
 - **The age is always the base's.** Nobody can change it here, not even to another accepted one. For the same reason an arrived character can be linked here
@@ -144,7 +152,20 @@ its own of that name (neither capital letters nor the way an accent is stored co
   Exclude it first: then the name is free, and who gets it belongs to this world.
 - **Nobody vouches any more.** When the base refuses or deletes an arrived character, or its release is taken back or it is excluded, it is
   **retired** with its other bodies, also one you unlinked here, and nothing of it is deleted. It comes back when the base accepts it again, or with a new release.
-- **Continue as own** is for one deleted in the base: it is back at once and follows nobody any more. The age rule holds as ever.
+- **Continue as own** is for one deleted in the base: it is back at once and follows nobody any more. The age rule holds as ever. **Delete here** removes it for good,
+  with its chats.
+
+### Mentions
+
+A text can name a character of the base who is not active here: one that waits, is refused, excluded, retired or deleted here. Conflicts → **Mentions** lists these texts,
+by the character they name, with the name marked and the tab to change them in. **Nothing is rewritten.** Change the text, release the character, or press "Leave it":
+the row goes and comes back when that text changes or names somebody else who is not here.
+
+- Searched are all build data here, taken over or own, and the profile and the soul texts an admin writes of the characters that are active here. A name in a structured
+  field counts too (who stands in an NPC slot, a condition, a filter). Ids and file names do not, and chats, memories and other play are never searched.
+- Only the whole name counts, in any capital letters and however its accents are stored. A first name alone is not found, and a name that is also a word is found
+  where the word is meant.
+- The list is made by a comparison, not stored. A place of the base whose text names somebody is taken over as it is.
 
 ### Position hints
 
@@ -243,7 +264,7 @@ threads, files in the disk cache. "Held" is how long build writes had to wait:
 | Sync of 118 changed pictures, 136 MB | 0.9 | 0.15 | 0.014 |
 | Undo of that | 0.8 | 0.28 | 0.012 |
 
-The state of the page takes 3 ms, a page of its list 2 ms. A normal write takes as long as in the base (median, base and
+The state of the page takes 3 ms, a page of its list 2 ms. Searching the texts of 16 places, 160 props and 30 rules for 20 names adds about 5 ms to a preview. A normal write takes as long as in the base (median, base and
 variant in turn): moving a prop 1.7 and 1.6 ms, moving a place 10.4 and 10.0 ms, saving a place with 17 rooms 20.2 and
 19.7 ms.
 
@@ -269,10 +290,10 @@ next sync.
   instead of 3 changes nothing. Setting a parked object down writes that object and nothing else in its place.
 - **What is hidden is quiet**: there is no message when the base changes it. If something new in the base refers to it,
   a door into a hidden room for example, that is taken over and leads nowhere.
-- **Characters do not come over**, nor do the items only they hold, and rules and quests that name them. They wait for a
-  later stage; the preview counts them.
-- **A key somebody named after a character stays**, for example an expression in the pose catalog. Free text is not
-  searched.
+- **A character comes only with an admin's release**, and until then neither do the items only they hold, nor rules and quests that name them. Relationships between
+  released characters start anew.
+- **A key somebody named after a character stays**, for example an expression in the pose catalog. Texts that name
+  somebody are listed, never changed, see [Mentions](#mentions).
 - **A linked folder inside the world**: a build file below a symbolic link is not replaced. It stays and is reported.
 - **A prop without a distance mesh or walking surface**, because the base's server has no Blender, stays without in the
   variant until an admin asks for it there.
@@ -302,7 +323,7 @@ entry of the storage folder to a side:
 | Side | Meaning | In the export |
 |---|---|---|
 | `build` | what somebody built | yes |
-| `character` | who a character is: profile, outfits, media | no, only the list described under "The age rule" |
+| `character` | who a character is: profile, outfits, media | of an accepted one, what "What an accepted character takes along" lists; of a refused one the name and the reason |
 | `play` | what happened in this world: chats, memories, inventories, users, queues, logs | no |
 | `derived` | recomputed from the rest: grids, caches, the export folder itself | no |
 
@@ -496,7 +517,7 @@ A character is accepted only when its age is a plain number of 18 or more. "16-1
 unreadable profile are refused. A linked body counts with the age of its leader, unless its own stored profile states a
 refused age: then it is refused, whatever the leader's age is. The export lists a refused character with
 its name and the reason and nothing else. There is no switch and no parameter for this. Temporary NPCs are not listed at
-all. Accepted characters are listed by name only too; the export holds no profile and no media of anybody.
+all. Of an accepted character it holds the build side: profile, soul texts, equipment and files, and never play.
 
 **In a variant nobody without such an age is active** (`app/core/variant_gate.py`; animals and temporary NPCs included). A write
 that gives a refused age, or takes an accepted one away, is refused (422). A character without an accepted age has the status
@@ -516,5 +537,5 @@ import (a run that is open goes on). A world that is no variant has none of this
 `scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`,
 `scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_parked.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_hints.py`, `scripts/smoke_variant_conflicts.py`, `scripts/smoke_variant_paths.py`,
 `scripts/smoke_variant_sync.py`, `scripts/smoke_variant_crash.py`, `scripts/smoke_variant_races.py`, `scripts/smoke_variant_create.py`,
-`scripts/smoke_variant_release.py`, `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs` and, with two real servers,
+`scripts/smoke_variant_release.py`, `scripts/smoke_variant_characters.py`, `scripts/smoke_variant_acceptance_characters.py`, `scripts/smoke_variant_mentions.py`, `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs` and, with two real servers,
 `scripts/smoke_variant_two_servers.py`.
