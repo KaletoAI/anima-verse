@@ -25,13 +25,15 @@ export function CharacterList({ state, given, blocked, onStep }: {
   /** For how many objects the next sync takes the base, which "Release and sync" does too. */
   given: number
   blocked: boolean
-  onStep: (step: CharacterStep, one: BaseCharacter, sync: boolean) => void
+  /** `age`: only for "own" of one that is no other body here. */
+  onStep: (step: CharacterStep, one: BaseCharacter, sync: boolean, age?: number) => void
 }) {
   const { t, lang } = useI18n()
   const [rows, setRows] = useState<BaseCharacter[] | null>(null)
   const [error, setError] = useState('')
   const [asking, setAsking] = useState<{ step: Asked; one: BaseCharacter } | null>(null)
   const [sync, setSync] = useState(true)
+  const [age, setAge] = useState('')
 
   useEffect(() => {
     const abort = new AbortController()
@@ -59,7 +61,10 @@ export function CharacterList({ state, given, blocked, onStep }: {
     return one.can_release ? t('Waits for your decision') : one.why_not
   }
 
-  const askFor = (step: Asked, one: BaseCharacter) => { setSync(true); setAsking({ step, one }) }
+  const askFor = (step: Asked, one: BaseCharacter) => { setSync(true); setAge(''); setAsking({ step, one }) }
+  /** Nobody but the admin can say how old one of this world is; the server judges it again. */
+  const asksAge = asking?.step === 'own' && !asking.one.body_of
+  const isAge = /^\d+$/.test(age.trim()) && Number(age) >= 18
 
   const message = ({ step, one }: { step: Asked; one: BaseCharacter }): string => {
     const others = one.came && (rows ?? []).some((other) => other.linked_to === one.name && other.came)
@@ -86,8 +91,9 @@ export function CharacterList({ state, given, blocked, onStep }: {
       if (one.here) return `${fill('{name} of the base is not offered any more.', one.name)} ${t('The character of this world with that name stays as it is.')} ${t('“Include again” takes that back.')}`
       return `${fill('{name} is not offered any more, and the name is free for a character of this world.', one.name)} ${t('“Include again” takes that back.')}`
     }
-    if (step === 'own') return `${fill(one.age_refused ? '{name} belongs to this world from now on and follows the base no more. Nobody vouches for its age any more, so it is removed: {name} stays retired until you enter an accepted one.'
-      : '{name} belongs to this world from now on and follows the base no more. With an accepted age it takes part again at once.', one.name)} ${chats}`
+    if (step === 'own') return one.body_of
+      ? `${fill('{name} belongs to this world from now on and follows the base no more. It stays another body of {leader}: it has the age of that one and takes part when that one does.', one.name).replace('{leader}', () => one.body_of)} ${chats}`
+      : `${fill('{name} belongs to this world from now on, follows the base no more and takes part again at once.', one.name)} ${chats}\n\n${t('Nobody vouches for the age any more once the character no longer follows the base.')} ${t('So say how old it is in this world.')}`
     return fill('{name} is deleted in this variant for good, with chats, pictures and memories. This cannot be undone.', one.name)
   }
 
@@ -95,9 +101,12 @@ export function CharacterList({ state, given, blocked, onStep }: {
   return <div className="ga-variant-list">
     <ConfirmDialog open={asking !== null} danger={asking?.step !== 'release' && asking?.step !== 'own'} title={asking ? `${t(titleOf(asking.step, asking.one))}: ${asking.one.name}` : ''}
       confirmLabel={asking ? t(asking.step === 'release' && !asking.one.came && sync ? back(asking.one) ? 'Bring back and sync' : 'Release and sync' : titleOf(asking.step, asking.one)) : ''} message={asking ? message(asking) : ''}
-      onConfirm={() => { if (asking) onStep(asking.step, asking.one, asking.step === 'release' && !asking.one.came && sync); setAsking(null) }} onClose={() => setAsking(null)}>
+      confirmDisabled={asksAge && !isAge}
+      onConfirm={() => { if (asking) onStep(asking.step, asking.one, asking.step === 'release' && !asking.one.came && sync, asksAge ? Number(age) : undefined); setAsking(null) }} onClose={() => setAsking(null)}>
       {asking?.step === 'release' && !asking.one.came && <label className="ga-check-row" style={{ marginTop: 10 }}>
         <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} />{t('Sync right away')}</label>}
+      {asksAge && <label className="ga-check-row" style={{ marginTop: 10 }}>
+        {t('Age (18 or more)')}<input className="ga-input" style={{ width: '6em' }} type="text" inputMode="numeric" autoComplete="off" value={age} onChange={(e) => setAge(e.target.value)} /></label>}
     </ConfirmDialog>
     {error && <p role="alert" className="ga-status-danger">{error}</p>}
     {rows.length === 0 ? <p className="ga-hint">{t('The base has no characters.')}</p>
@@ -111,7 +120,6 @@ export function CharacterList({ state, given, blocked, onStep }: {
             <td className="ga-variant-name">{one.name}</td>
             <td className="ga-variant-what">
               <div>{stands(one)}</div>
-              {one.age_refused && one.age_refused !== one.blocked && <div className="ga-sched-muted">{t('Nobody vouches for the age')}: {t(one.age_refused)}</div>}
               {one.linked_to && (one.state !== 'waiting' || one.can_release || one.refusal) && <div className="ga-sched-muted">{t('Another body of {name}').replace('{name}', () => one.linked_to)}</div>}
               {one.secrets > 0 && one.state !== 'own' && !one.linked_to && <div className="ga-sched-muted">{one.secrets === 1 ? t('1 secret stays in the base') : t('{count} secrets stay in the base').replace('{count}', String(one.secrets))}</div>}
               {one.missing.length > 0 && <div className="ga-field-warn">

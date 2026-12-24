@@ -41,8 +41,9 @@
  *            d2. demo-late is excluded and an admin makes a demo-late of this world: the page says that this is one of its own, offers neither "Continue as own" nor "Delete here"
  *               nor a release, and excluding again does not say that it leaves. demo-far is deleted here: "Bring back" asks like a release, and it comes. In German the answer
  *               of that sync is German, and English again afterwards.
- *            e. The base has 16 for demo-far, who was here: "Here, but retired: under 18". The base deletes demo-one: Continue as own and Delete here; own, then it belongs to this world. The base deletes demo-late too: no row, for the one here is of this world.
- *            e2. The base deletes demo-far, whose age it had refused: both reasons are said, and "Continue as own" says that the age goes. Then the base has a demo-far of 45: "in the base again:
+ *            e. The base has 16 for demo-far, who was here: "Here, but retired: under 18". The base deletes demo-one: Continue as own and Delete here; own asks for the age in an empty field,
+ *               and its button is off for nothing, 17, 16-17 and 20.5; with 30 it belongs to this world. The base deletes demo-late too: no row, for the one here is of this world.
+ *            e2. The base deletes demo-far, whose age it had refused: "deleted in the base", and "Continue as own" asks with an empty field again. Then the base has a demo-far of 45: "in the base again:
  *               release it again", with Release, which says that it follows the one the base has now.
  *            f. In German and at 900 px nothing is wider than the page.
  *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
@@ -625,7 +626,15 @@ ready = str(main)
   assert.ok((await dialog.innerText()).includes('for good, with chats'))
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await press('demo-one', 'Continue as own')
-  await sure('Continue as own', 'belongs to this world from now on')
+  await dialog.waitFor()
+  const goesOn = dialog.getByRole('button', { name: 'Continue as own' }), howOld = dialog.getByLabel('Age (18 or more)')
+  assert.deepEqual([await howOld.inputValue(), await goesOn.isDisabled()], ['', true])
+  for (const [said, refused] of [['17', true], ['16-17', true], ['20.5', true], ['30', false]]) {
+    await howOld.fill(said)
+    assert.equal(await goesOn.isDisabled(), refused, said)
+    if (said === '17') await shot('characters-own-asks-age')
+  }
+  await sure('Continue as own', 'belongs to this world from now on', 'Nobody vouches for the age any more once the character no longer follows the base.')
   await one('demo-one').getByText('Belongs to this world now and does not follow the base.').waitFor()
   step('retired by the base, and one goes on as its own')
 
@@ -633,10 +642,9 @@ ready = str(main)
   amongPeople(folder, 'leaves', 'demo-far')
   await syncAgain('Here, but retired: deleted in the base')
   await main.getByText('There was nothing to take over. Retired here: demo-far (deleted in the base).').waitFor()
-  assert.ok((await one('demo-far').innerText()).includes('Nobody vouches for the age: under 18'), await one('demo-far').innerText())
   await press('demo-far', 'Continue as own')
   await dialog.waitFor()
-  await shot('characters-own-without-age')
+  assert.equal(await dialog.getByLabel('Age (18 or more)').inputValue(), '')        // not the one entered for demo-one
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   joinsBase(folder, 'demo-far', 45)
   await syncAgain('Here, but retired: in the base again: release it again')

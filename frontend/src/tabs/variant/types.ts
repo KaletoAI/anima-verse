@@ -47,9 +47,9 @@ export interface BaseCharacter {
   state: 'waiting' | 'released' | 'arrived' | 'excluded' | 'own'
   refusal: string
   blocked: string
-  /** Why nobody vouches for the age a retired one has here, itself or its leader: the base refused it, or said another one since; also when it has deleted the character. */
-  age_refused: string
+  /** Its leader in the base, and that of the one here. */
   linked_to: string
+  body_of: string
   secrets: number
   can_release: boolean
   why_not: string

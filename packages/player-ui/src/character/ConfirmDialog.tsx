@@ -19,6 +19,7 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
+  confirmDisabled,
   danger,
   onConfirm,
   onClose,
@@ -30,6 +31,8 @@ export function ConfirmDialog({
   message: string
   /** Defaults to "OK"; name the action instead ("Delete") where you can. */
   confirmLabel?: string
+  /** While a control in `children` still needs an answer. */
+  confirmDisabled?: boolean
   /** Paints the confirming button as destructive. */
   danger?: boolean
   onConfirm: () => void
@@ -94,6 +97,8 @@ export function ConfirmDialog({
             type="button"
             className={'ga-btn ga-btn-sm '
               + (danger ? 'ga-btn-danger' : 'ga-btn-primary')}
+            disabled={confirmDisabled}
+            style={confirmDisabled ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
             onClick={onConfirm}
           >
             {confirmLabel || t('OK')}

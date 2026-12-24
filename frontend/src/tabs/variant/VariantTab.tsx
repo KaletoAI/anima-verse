@@ -172,10 +172,10 @@ export function VariantTab() {
   const sync = () => act('sync', runSync)
 
   /** What an admin decides about a character counts at once; the lists change with it. */
-  const step = (what: CharacterStep, one: BaseCharacter, alsoSync: boolean) => act('character', async () => {
+  const step = (what: CharacterStep, one: BaseCharacter, alsoSync: boolean, age?: number) => act('character', async () => {
     const path = `/characters/${encodeURIComponent(one.name)}`
     if (what === 'delete') await apiDelete(path)
-    else await apiPost(`${URL}${path}/${what}${inLang}`, {})
+    else await apiPost(`${URL}${path}/${what}${inLang}`, what === 'own' ? { age } : {})
     const said = (text: string): Answer => ({ failed: false, text: (t) => t(text).replace('{name}', () => one.name) })
     if (alsoSync) {
       try {
@@ -370,7 +370,7 @@ export function VariantTab() {
     {sub === 'waiting' && preview && <VariantLists look={preview} lists={WAITING} />}
     {sub === 'characters' && <>
       <p className="ga-form-hint">{t('No character of the base comes by itself: release each one you want here. It then follows the base, and its chats and memories belong to this world. A character the base deletes or does not accept any more is retired here, and nothing of it is deleted.')}</p>
-      <CharacterList state={`${stands}/${state.to_decide}/${state.arrived.length}/${state.blocked.length}/${done}`} given={given} blocked={busy !== ''} onStep={(what, one, alsoSync) => void step(what, one, alsoSync)} />
+      <CharacterList state={`${stands}/${state.to_decide}/${state.arrived.length}/${state.blocked.length}/${done}`} given={given} blocked={busy !== ''} onStep={(...asked) => void step(...asked)} />
       <h3>{t('Characters of this world without an accepted age')}</h3>
       <p className="ga-form-hint">{t('In a variant a character is active only when its age is a plain number of 18 or more. This holds for animals and temporary NPCs too and cannot be switched off. The characters below take no part until you enter such an age under Characters; then they come back by themselves.')}</p>
       {state.retired.length === 0 ? <p className="ga-hint">{t('Every character of this world has an accepted age.')}</p>
