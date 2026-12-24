@@ -541,6 +541,8 @@ export interface PlacementLayerProps {
   onSelect: (id: string) => void
   /** Commit of a finished move, in world metres (already snapped). */
   onMove: (id: string, x: number, z: number) => void
+  /** What a variant has of its own, as a word per location id; drawn behind the name. */
+  marks?: Readonly<Record<string, string>>
   /** Snap the moved centre onto the 10 m grid. */
   snapM: number
   /** Rendered roof view per location id, when the map's roof toggle is on.
@@ -573,7 +575,7 @@ export interface PlacementLayerProps {
 export function PlacementLayer({
   locations, selectedId, onSelect, onMove, snapM, roofUrl,
   locView = null, surfaceColors, ghost, ghostPt,
-  boundaryEdit, onBoundary,
+  boundaryEdit, onBoundary, marks,
 }: PlacementLayerProps) {
   const { view, w, h } = useMapView()
   const [drag, setDrag] = useState<{ id: string; x: number; z: number } | null>(null)
@@ -740,6 +742,7 @@ export function PlacementLayer({
                 fill={selected ? COL_SELECTED : '#c9d1d9'} pointerEvents="none"
                 style={{ paintOrder: 'stroke', stroke: '#0d1117', strokeWidth: 3 }}>
                 {loc.name}
+                {marks?.[loc.id] ? <tspan fontSize={9} fontStyle="italic">{` · ${marks[loc.id]}`}</tspan> : null}
               </text>
             ) : null}
           </g>

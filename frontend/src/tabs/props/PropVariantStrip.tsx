@@ -8,6 +8,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { VariantMark } from '../../components/VariantMark'
+import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import type { PropVariant } from './propTypes'
 import type { PreparePropVariantOperation } from './propOperations'
 
@@ -51,6 +53,7 @@ export function PropVariantStrip({ propId, variants, max, selected,
   const { t } = useI18n()
   const { toast } = useToast()
   const enc = encodeURIComponent(propId)
+  const marks = useVariantMarks()
   // Two-step delete like the mesh rows: the first click arms the chip, the
   // second one deletes. Same reason as everywhere in this admin — no
   // window.confirm.
@@ -137,7 +140,7 @@ export function PropVariantStrip({ propId, variants, max, selected,
               key={v.uid}
               className="prop-selected-variant-fields"
             >
-              <strong>{v.primary ? '★ ' : ''}{t('Variant')} {v.index + 1}</strong>
+              <strong>{v.primary ? '★ ' : ''}{t('Variant')} {v.index + 1} <VariantMark mark={markOf(marks, 'prop_variant', propId, v.uid)} /></strong>
               <div style={{ display: 'flex', gap: 3, alignItems: 'center', flexWrap: 'wrap' }}>
                 {/* The spinner belongs on the chip the server names, and on no
                     other one — this is the whole point of the store index. */}

@@ -6,6 +6,8 @@ import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { ImportButton } from '../../components/ImportExport'
 import { PromptDialog } from '../../components/PromptDialog'
+import { HiddenHere, VariantMark } from '../../components/VariantMark'
+import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import { loadItems, type ItemRef } from '../../lib/refs'
 import { STYLE_HINT_OPTIONS } from '../../lib/styleHints'
 import { DANGER_LEVELS, GROUND_ROOM_ID, floorRoomLevel, isFloorRoom, roomLabel, type Location, type Selection } from './worldTypes'
@@ -171,6 +173,7 @@ export function WorldTab() {
             />
           }
         />
+        <HiddenHere kinds={HIDDEN_KINDS} />
         <ul className="ga-list">
           {locations.length === 0 ? (
             <li className="ga-list-empty">{t('No places yet')}</li>
@@ -270,11 +273,15 @@ function entryRoomId(loc: Location): string {
   return ''
 }
 
+/** What lies in a place and has no row when a variant has deleted it. */
+const HIDDEN_KINDS = ['place', 'room', 'placement', 'marker', 'room_light', 'room_item', 'facade_sign', 'npc_slot', 'gallery_image', 'place_model']
+
 // Danger-level color (0 = no display, 1..5 increasingly red).
 const DANGER_COLORS = ['', '#6cc24a', '#d9c200', '#e0930b', '#e0560b', '#d62828']
 
 function LocationTreeRow({ location, selection, onSelect }: LocationTreeRowProps) {
   const { t } = useI18n()
+  const marks = useVariantMarks()
   const isLocSelected = selection?.kind === 'location' && selection.locationId === location.id
   const isExpanded = isLocSelected || selection?.locationId === location.id
 
@@ -309,9 +316,13 @@ function LocationTreeRow({ location, selection, onSelect }: LocationTreeRowProps
         <span className="ga-list-row-main" style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
           <span style={{ width: '1.2em', flex: '0 0 auto', textAlign: 'center' }}
             title={io.title || undefined} aria-label={io.title || undefined}>{io.icon}</span>
-          <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {location.name}
-          </strong>
+          {/* A mark that finds no room beside the name goes below it. */}
+          <span style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 6px', minWidth: 0 }}>
+            <strong style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {location.name}
+            </strong>
+            <VariantMark mark={markOf(marks, 'place', location.id)} />
+          </span>
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '0 0 auto', marginLeft: 8 }}>
           {danger > 0 ? (
@@ -351,6 +362,7 @@ function LocationTreeRow({ location, selection, onSelect }: LocationTreeRowProps
                 >
                   <span className="ga-list-row-main">
                     {isEntry ? '🚪' : isGround ? '🌐' : isFloor ? '🚶' : '↳'} {label}
+                    <VariantMark mark={markOf(marks, 'room', location.id, r.id || '')} />
                   </span>
                   {r.decency ? <span className="ga-source ga-source-world">{r.decency}</span> : null}
                 </button>

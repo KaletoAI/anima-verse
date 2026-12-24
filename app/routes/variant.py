@@ -8,13 +8,15 @@ into a worker thread. An ordinary world answers {variant: false} and refuses the
 import errno
 from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app.core import build_export, variant_create, variant_freeze, variant_hints, variant_page, variant_parked, variant_release, variant_sync, variant_undo, world_dev_runs, write_gate
+from app.core import build_export, variant_create, variant_freeze, variant_hints, variant_marks, variant_media, variant_page, variant_parked, variant_release, variant_sync, variant_undo, world_dev_runs, write_gate
 from app.core.auth_dependency import require_admin
 from app.core.build_names import Refusal
 from app.core.build_state import ExportUnstable
+from app.core.http_files import etag_matches
 from app.core.i18n import t
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
@@ -83,6 +85,22 @@ def get_variant(lang: str = "en") -> Dict[str, Any]:
             "lost_hint": t(variant_sync.LOST, lang).format(files=", ".join(lost[:5]), folder=f"{WORK_DIR}/{BACKUPS}") if lost else "",
             **{key: now[key] for key in ("retired", "arrived", "blocked", "missing", "to_decide")}, "homeless": now["homeless"], "parked": now["parked"]}
     return _answer(state, lang)
+
+
+@router.get("/marks")
+def get_marks(request: Request, lang: str = "en") -> Response:
+    """Which objects of this world are not as the base has them, for the views of the Game-Admin. 304 when that is what the page has already."""
+    found = _answer(_in_variant(variant_marks.marks), lang)
+    headers = {"ETag": f'"{found["revision"]}"', "Cache-Control": "private, no-cache"}
+    if etag_matches(request.headers.get("if-none-match"), headers["ETag"]):
+        return Response(status_code=304, headers=headers)
+    return JSONResponse(found, headers=headers)
+
+
+@router.get("/media")
+def get_media(lang: str = "en") -> Dict[str, Any]:
+    """Pictures and models that do not fit what this world says of an object, with the request that makes each. Makes none."""
+    return _answer(_in_variant(variant_media.rows), lang)
 
 
 class DecisionBody(BaseModel):

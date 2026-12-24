@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { KINDS, fieldOf, keyOf, nameOf, ownId, type Change, type Decidable, type Decision, type Look, type Row, type Take, type Value } from './types'
@@ -180,10 +180,16 @@ export function VariantList({ look, change, decisions, onDecide, onDismiss, bloc
   </div>
 }
 
+const EXTRA = 'extra'
+
 /** Buttons that switch between lists of one comparison, each with its number, and the chosen list. */
-export function VariantLists({ look, lists, decisions, onDecide, onDismiss, blocked }: {
+export function VariantLists({ look, lists, first, extra, decisions, onDecide, onDismiss, blocked }: {
   look: Look
   lists: Array<{ change: Change; label: string; hint: string }>
+  /** The list to open with; without it the first that holds something. */
+  first?: string | null
+  /** One more list, which does not come from the comparison. */
+  extra?: { label: string; hint: string; count: number | null; body: ReactNode }
   decisions?: ReadonlyMap<string, Decision>
   onDecide?: (change: Decidable, row: Row, take: Take | null, value?: Value) => void
   onDismiss?: (row: Row) => void
@@ -191,17 +197,20 @@ export function VariantLists({ look, lists, decisions, onDecide, onDismiss, bloc
 }) {
   const { t } = useI18n()
   const count = (change: Change) => look.groups.reduce((sum, group) => sum + (group.change === change ? group.count : 0), 0)
-  const [chosen, setChosen] = useState<Change | null>(null)
+  const [chosen, setChosen] = useState<string | null>(first ?? null)
+  const other = chosen === EXTRA && extra
   const open = lists.find((list) => list.change === chosen) ?? lists.find((list) => count(list.change) > 0) ?? lists[0]
   return <>
     {lists.length > 1 && <nav className="ga-variant-filter">
-      {lists.map((list) => <button key={list.change} type="button" aria-pressed={list === open} onClick={() => setChosen(list.change)}
-        className={`ga-btn ga-btn-sm${list === open ? ' ga-btn-primary' : ''}`}>{t(list.label)} ({count(list.change)})</button>)}
+      {lists.map((list) => <button key={list.change} type="button" aria-pressed={!other && list === open} onClick={() => setChosen(list.change)}
+        className={`ga-btn ga-btn-sm${!other && list === open ? ' ga-btn-primary' : ''}`}>{t(list.label)} ({count(list.change)})</button>)}
+      {extra && <button type="button" aria-pressed={!!other} onClick={() => setChosen(EXTRA)}
+        className={`ga-btn ga-btn-sm${other ? ' ga-btn-primary' : ''}`}>{t(extra.label)}{extra.count === null ? '' : ` (${extra.count})`}</button>}
     </nav>}
-    <p className="ga-form-hint">{t(open.hint)}</p>
-    <VariantList key={open.change} look={look} change={open.change} decisions={decisions} onDismiss={onDismiss} blocked={blocked}
+    <p className="ga-form-hint">{t(other ? other.hint : open.hint)}</p>
+    {other ? other.body : <VariantList key={open.change} look={look} change={open.change} decisions={decisions} onDismiss={onDismiss} blocked={blocked}
       onDecide={onDecide && ((row, take, value) => open.change === 'position'
         ? onDecide('only_here', { ...row, mark: row.only_here_mark }, take)     // to give the own object up is the decision of that list
-        : onDecide(open.change as Decidable, row, take, value))} />
+        : onDecide(open.change as Decidable, row, take, value))} />}
   </>
 }

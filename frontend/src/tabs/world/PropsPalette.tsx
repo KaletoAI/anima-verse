@@ -16,7 +16,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
+import { HiddenHere, VariantMark } from '../../components/VariantMark'
 import { ZoomButton } from '../../components/ZoomButton'
+import { markOf, propWord, useVariantMarks } from '../../lib/variantMarks'
 import type { PropFull } from '../props/propTypes'
 import { PropVariantPicker } from './PropVariantPicker'
 
@@ -37,6 +39,7 @@ export function PropsPalette({
   onPick, armedPropId, armedVariant, onArmedVariant,
 }: PropsPaletteProps) {
   const { t } = useI18n()
+  const marks = useVariantMarks()
   const [props, setProps] = useState<PropFull[]>([])
   const [loaded, setLoaded] = useState(false)
   const [query, setQuery] = useState('')
@@ -71,6 +74,7 @@ export function PropsPalette({
   return (
     <>
       <div className="ga-plan-panel-title">{t('Props')}</div>
+      <HiddenHere kinds={['prop', 'prop_variant']} />
       <div style={{ display: 'flex', gap: 4 }}>
         <input
           className="ga-input"
@@ -150,6 +154,7 @@ export function PropsPalette({
                 <span className="ga-props-palette-thumb" style={{ fontSize: 22 }}>📦</span>
               )}
               <span className="ga-props-palette-name">{p.name}</span>
+              <VariantMark mark={markOf(marks, 'prop', p.id)} word={propWord(marks, p.id, t)} />
               <span className="ga-props-palette-dims">
                 {`${p.width_m}×${p.depth_m}×${p.height_m} m`}
               </span>

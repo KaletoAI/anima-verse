@@ -11,14 +11,14 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import AbstractSet, Callable, FrozenSet, Iterable, NamedTuple, Optional, Tuple
+from typing import AbstractSet, Callable, Dict, FrozenSet, Iterable, NamedTuple, Optional, Set, Tuple
 
 from app.core import variant_apply as apply, write_gate
 from app.core.build_state import ExportUnstable
 from app.core.db import get_connection
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
-from app.core.variant_units import PRESENT, Object, Units, parent_of, same
+from app.core.variant_units import CACHES, OF_THE_BASE, PRESENT, Object, Units, parent_of, same
 
 logger = get_logger("variant_base")
 
@@ -73,6 +73,36 @@ def base_and_now() -> Tuple[Units, Units]:
         base, now = apply.read_base(conn), {**read_world(conn, get_storage_dir()).units, **{(KIND, name, PRESENT): True for name in own_here(conn)}}
         moving = _moving(conn)
     return base, {**{unit: value for unit, value in now.items() if unit[:2] not in moving}, **{unit: value for unit, value in base.items() if unit[:2] in moving}}
+
+
+OWN, ONLY_HERE, HIDDEN = "own", "only_here", "hidden"
+#: What lies in a room changes with play, and a cache is nobody's.
+_NOBODYS = ("room_item", *CACHES)
+
+
+def differences(base: Units, now: Units) -> Dict[Object, str]:
+    """Every object that is not as the base built it -> OWN, ONLY_HERE or HIDDEN. Marks of a page and of World Dev say this."""
+    out: Dict[Object, str] = {}
+    for unit in {**base, **now}:
+        one = unit[:2]
+        if one in out or one[0] in _NOBODYS:
+            continue
+        in_base, here = (*one, PRESENT) in base, (*one, PRESENT) in now
+        if in_base != here:
+            out[one] = ONLY_HERE if here else HIDDEN
+        elif unit[2] not in OF_THE_BASE.get(one[0], ()) and not same(unit, now.get(unit), base.get(unit)):
+            out[one] = OWN
+    return out
+
+
+def around(objects: Iterable[Object]) -> Set[Object]:
+    """Everything one of these lies in."""
+    out: Set[Object] = set()
+    for one in objects:
+        while (above := parent_of(*one)) is not None:
+            out.add(above)
+            one = above
+    return out
 
 
 def object_base(kind: str, object_id: str) -> Units:

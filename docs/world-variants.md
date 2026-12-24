@@ -78,6 +78,36 @@ you can choose "Keep the variant" or "Take the base", and the next sync carries 
 Setting down, deleting a parked object and keeping an object in spite of a hint take effect **at once**, not with the next sync. They are refused while a
 World Dev run is open or a sync is running.
 
+### Marks in the other views
+
+What a variant has of its own carries a small word behind its name: in the lists of places, rooms, props and characters, at the variants of a prop, and on the map at places, painted and
+raised ground, props, railways and air traffic.
+
+| Word | Meaning |
+|---|---|
+| own version | changed here, and not as in the base |
+| only here | added here |
+| partly own | as in the base, but something in it is not: a room of a place, something that lies in a room |
+| one variant is own | the same for a prop: the prop is the base's, and one of its variants is not |
+
+What is deleted here has no row anywhere. A view says "1 hidden here" instead, with a button to Variant → Overrides → Hidden, where it can be brought back.
+`GET /admin/variant/marks` compares once more for every question (0.05–0.25 s with 16 places and 160 props); a view asks when it opens and after something was saved on the page, never in
+between. What a sync changes while a view is open shows there the next time it asks. An ordinary world is not asked at all.
+
+### Own media
+
+**Variant → Overrides → Own media** lists the pictures and models that do not fit what this variant says:
+
+- **Model out of date**: a sign, screen, hologram, effect or house is described differently here and still shows the base's model.
+- **Own medium missing**: the text a picture is made from differs from the base's, and the picture is still the base's. A place or room has a row per type of picture (day, night, each view of
+  the building), an item first its picture and then its model, any other prop variant its picture with the model.
+
+Each row says what making it costs in jobs and has a button "Make", which sends the same request as the button of the object's own editor, for exactly this medium. While it is made the
+row says so, and it goes as soon as the medium fits. The back and the sides of a building are offered once the front is an own one, because they are made to match it. While
+media generation is switched off nothing that takes a job is started. There is no button for all of them, and no sync starts one.
+
+Not listed: the 3D model of a place or room after its pictures became own ones, and the pictures of characters who wear an item that was changed here.
+
 ### What a sync does
 
 A variant remembers the state of the base at its last sync. Each unit is compared three ways, with **B** = the base
@@ -224,7 +254,7 @@ list is `app/core/variant_units.py`.
 The description a sign, screen, hologram or effect gives itself is no own version either: it is made anew from what the
 sync leaves. As long as the variant has frames, a text or a size of its own, it keeps its own model with all that was
 computed with it. What the base changed in the description is taken over all the same; the prop is then listed under "Model
-out of date" until somebody builds it anew. "Take the base" brings the base's model as soon as nothing in the variant
+out of date" until somebody builds it anew, see [Own media](#own-media). "Take the base" brings the base's model as soon as nothing in the variant
 describes the model differently any more. If the base makes a hologram of a screen, all of it is one decision.
 
 Not compared at all: time stamps, computed values, and how many pieces of an item lie in a room and where. Picking
@@ -575,6 +605,6 @@ import (a run that is open goes on). A world that is no variant has none of this
 `scripts/smoke_build_export.py`, `scripts/smoke_build_export_triggers.py`, `scripts/smoke_build_export_routes.py`,
 `scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`,
 `scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_parked.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_hints.py`, `scripts/smoke_variant_conflicts.py`, `scripts/smoke_variant_paths.py`,
-`scripts/smoke_variant_sync.py`, `scripts/smoke_variant_crash.py`, `scripts/smoke_variant_races.py`, `scripts/smoke_variant_create.py`,
+`scripts/smoke_variant_marks.py`, `scripts/smoke_variant_sync.py`, `scripts/smoke_variant_crash.py`, `scripts/smoke_variant_races.py`, `scripts/smoke_variant_create.py`,
 `scripts/smoke_variant_release.py`, `scripts/smoke_variant_characters.py`, `scripts/smoke_variant_acceptance_characters.py`, `scripts/smoke_variant_mentions.py`, `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs`, `scripts/smoke_world_dev_variant.py`, `scripts/smoke_world_dev_variant_sync.py`, `scripts/smoke_variant_saved_unchanged.py` and, with two real servers,
 `scripts/smoke_variant_two_servers.py`.

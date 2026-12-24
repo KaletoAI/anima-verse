@@ -26,6 +26,8 @@ import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { Field } from '@anima/player-ui'
 import { SliderInput } from '../../components/SliderInput'
+import { HiddenHere, VariantMark } from '../../components/VariantMark'
+import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import type { PropRef } from '../../lib/refs'
 import { NpcSlotsEditor } from '../world/NpcSlotsEditor'
 import type { NpcSlot } from '../world/worldTypes'
@@ -2388,9 +2390,11 @@ export function TerrainAreaList({
   areas, types, selectedId, onSelect,
 }: TerrainAreaListProps) {
   const { t } = useI18n()
+  const marks = useVariantMarks()
   return (
     <div className="ga-map-tray-section">
       <div className="ga-map-tray-title">{t('Terrain areas')}</div>
+      <HiddenHere kinds={['terrain_area']} />
       {areas.length === 0 ? (
         <div className="ga-map-tray-empty">{t('No areas in view')}</div>
       ) : (
@@ -2409,6 +2413,7 @@ export function TerrainAreaList({
               <span className="ga-map-tray-name">
                 {types[a.kind]?.name || a.kind}
               </span>
+              <VariantMark mark={markOf(marks, 'terrain_area', a.id)} />
               <span className="ga-map-tray-stamp">
                 {t('layer {n}').replace('{n}', String(a.z_order))}
               </span>
@@ -2446,9 +2451,11 @@ export function HeightAreaList({
   areas, selectedId, onSelect, maxSlopeDeg, maxStepM,
 }: HeightAreaListProps) {
   const { t } = useI18n()
+  const marks = useVariantMarks()
   return (
     <div className="ga-map-tray-section">
       <div className="ga-map-tray-title">{t('Height areas')}</div>
+      <HiddenHere kinds={['height_area']} />
       {areas.length === 0 ? (
         <div className="ga-map-tray-empty">{t('No height areas in view')}</div>
       ) : (
@@ -2473,6 +2480,7 @@ export function HeightAreaList({
                 <span className="ga-map-tray-name">
                   {(steep ? '⚠ ' : '') + fmtHeight(a.height_m)}
                 </span>
+                <VariantMark mark={markOf(marks, 'height_area', a.id)} />
                 <span className="ga-map-tray-stamp">
                   {(shape === 'plateau' ? '' : shapeLabel(t, shape) + ' · ')
                     + t('ramp {n} m').replace('{n}', String(a.falloff_m))}

@@ -3,7 +3,7 @@ import { useModelWater } from './WaterPanel'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEnlarge } from '../../components/ZoomButton'
 import { useI18n } from '../../i18n/I18nProvider'
-import { ApiError, apiDelete, apiGet, apiPost } from '../../lib/api'
+import { ApiError, announceWrite, apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { setUnsavedGuard } from '../../lib/unsavedGuard'
 import {
@@ -778,6 +778,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
         { method: 'POST', body: fd, credentials: 'same-origin' })
       const body = await res.json().catch(() => null)
       if (!res.ok) throw new Error(body?.detail?.toString?.() || `HTTP ${res.status}`)
+      announceWrite(`/world/props/${enc}`)
       await meshesChanged()
       toast(t('Saved'))
     } catch (e) {

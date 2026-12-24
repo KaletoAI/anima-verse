@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
+import { VariantMark } from '../../components/VariantMark'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import { PropOverview } from './PropOverview'
 import { PropActionsPanel } from './PropActionsPanel'
 import { PropPlaces } from './PropPlaces'
@@ -31,6 +33,7 @@ const GENERATOR_TAB_LABEL: Record<PropVariantGenerator, string> = {
 /** Layout owns no second form or viewer: every area consumes this workspace. */
 export function PropDetail(props: PropDetailProps) {
   const workspace = usePropWorkspace(props)
+  const marks = useVariantMarks()
   const { toast } = useToast()
   const [addingVariant, setAddingVariant] = useState(false)
   const { t, prop, enc, nameNow, area, navigate, mobilePane, setMobilePane,
@@ -152,6 +155,7 @@ export function PropDetail(props: PropDetailProps) {
             aria-pressed={variant === v.index} disabled={saving}
             onClick={() => setVariant(v.index)}>
             {v.label || `${t('Variant')} ${v.index + 1}`}{v.primary ? ` · ${t('Primary')}` : ''}{` · ${t(GENERATOR_TAB_LABEL[gen])}`}{!v.active ? ` · ${t("inactive")}` : ''}
+            {' '}<VariantMark mark={markOf(marks, 'prop_variant', prop.id, v.uid)} />
           </button>
         })}
         <button

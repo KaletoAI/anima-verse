@@ -3678,3 +3678,8 @@ fieldset:disabled .ga-atm-map { pointer-events: none; }
 .ga-variant-counts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0; }
 .ga-variant-counts dt { color: var(--text-muted, #8b949e); font-size: 12px; }
 .ga-variant-counts dd { margin: 0; font-size: 18px; }
+/* What a variant has of its own, as a word behind a name in any view: the word says it, the frame only sets it apart. */
+.ga-variant-mark { flex: none; align-self: center; padding: 0 5px; border: 1px solid var(--text-muted, #8b949e); border-radius: 8px; color: var(--text, #c9d1d9); font-size: 10px; font-weight: 400; font-style: normal; line-height: 1.5; white-space: nowrap; }
+.prop-library-content .ga-variant-mark { align-self: flex-start; }
+.ga-props-palette-card .ga-variant-mark { max-width: 100%; white-space: normal; }
+.ga-variant-hidden { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px; font-size: 12px; color: var(--text-muted, #8b949e); }

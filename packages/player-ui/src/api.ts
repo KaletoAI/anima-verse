@@ -70,6 +70,18 @@ async function parseJsonOrThrow(res: Response): Promise<unknown> {
   return body
 }
 
+/** Tells the page that something was saved (`api:written` on window, the path as its detail): who shows more than its own answer asks again.
+ *  The writing calls below say it themselves; an upload that uses `fetch` directly calls this. */
+export function announceWrite(path: string): void {
+  window.dispatchEvent(new CustomEvent<string>('api:written', { detail: path }))
+}
+
+async function written<T>(path: string, res: Response): Promise<T> {
+  const body = await parseJsonOrThrow(res) as T
+  announceWrite(path)
+  return body
+}
+
 /** What every request has in common. The language is the one of the page, which need not be the browser's: the server writes some refusals in it. */
 function common(json = false): RequestInit {
   return { credentials: 'same-origin', headers: { 'Accept-Language': uiLang(), ...(json ? { 'Content-Type': 'application/json' } : {}) } }
@@ -98,7 +110,7 @@ export async function apiPut<T = unknown>(path: string, body: unknown): Promise<
     method: 'PUT',
     body: JSON.stringify(body),
   })
-  return parseJsonOrThrow(res) as Promise<T>
+  return written<T>(path, res)
 }
 
 export async function apiPost<T = unknown>(path: string, body: unknown): Promise<T> {
@@ -107,7 +119,7 @@ export async function apiPost<T = unknown>(path: string, body: unknown): Promise
     method: 'POST',
     body: JSON.stringify(body),
   })
-  return parseJsonOrThrow(res) as Promise<T>
+  return written<T>(path, res)
 }
 
 export async function apiPostForm<T = unknown>(
@@ -121,7 +133,7 @@ export async function apiPostForm<T = unknown>(
     body: formData,
     signal: opts?.signal,
   })
-  return parseJsonOrThrow(res) as Promise<T>
+  return written<T>(path, res)
 }
 
 export async function apiPatch<T = unknown>(path: string, body: unknown): Promise<T> {
@@ -130,12 +142,12 @@ export async function apiPatch<T = unknown>(path: string, body: unknown): Promis
     method: 'PATCH',
     body: JSON.stringify(body),
   })
-  return parseJsonOrThrow(res) as Promise<T>
+  return written<T>(path, res)
 }
 
 export async function apiDelete<T = unknown>(path: string): Promise<T> {
   const res = await fetch(path, { ...common(), method: 'DELETE' })
-  return parseJsonOrThrow(res) as Promise<T>
+  return written<T>(path, res)
 }
 
 /**
@@ -164,5 +176,5 @@ export async function apiUpload<T = unknown>(
   fd.append(field, file)
   for (const [k, v] of Object.entries(extra || {})) fd.append(k, v)
   const res = await fetch(path, { ...common(), method: 'POST', body: fd })
-  return parseJsonOrThrow(res) as Promise<T>
+  return written<T>(path, res)
 }

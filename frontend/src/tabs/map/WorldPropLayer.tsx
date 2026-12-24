@@ -71,6 +71,8 @@ interface WorldPropLayerProps {
   onSelect: (id: string) => void
   /** Commits ONE finished drag in world metres. */
   onMove: (id: string, x: number, z: number) => void
+  /** What a variant has of its own, as a word per placement id; drawn behind the name. */
+  marks?: Readonly<Record<string, string>>
   /** Metre grid the drag snaps to AND the layer draws; 0 = off (centimetres).
    *  The caller zeroes it outside the props tool, so nothing is drawn and
    *  nothing snaps where props are not being edited. */
@@ -99,7 +101,7 @@ interface WorldPropLayerProps {
 
 export function WorldPropLayer({ worldProps, selectedId, onSelect, onMove,
                                 snapM, ghostPt, boxes,
-                                showBoxes, sprites }: WorldPropLayerProps) {
+                                showBoxes, sprites, marks }: WorldPropLayerProps) {
   const { view, w, h } = useMapView()
   const [drag, setDrag] = useState<{ id: string; x: number; z: number } | null>(null)
   /** The placement under the pointer — its name is drawn while it rests there. */
@@ -288,6 +290,7 @@ export function WorldPropLayer({ worldProps, selectedId, onSelect, onMove,
             fill={wp.id === selectedId ? COL_SELECTED : '#e6edf3'} pointerEvents="none"
             style={{ paintOrder: 'stroke', stroke: '#0d1117', strokeWidth: 3 }}>
             {wp.name || wp.prop_id}
+            {marks?.[wp.id] ? <tspan fontSize={9} fontStyle="italic">{` · ${marks[wp.id]}`}</tspan> : null}
           </text>
         )
       })()}

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiDelete, apiGet, apiPost } from '../../lib/api'
+import { announceWrite, apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { ImageGenDialog, type ImageGenSubmit, type ImageView } from '../../components/ImageGenDialog'
 import { snapResolution } from '../../lib/imageSize'
@@ -527,6 +527,7 @@ export function LocationGallery({
       await fetch(`/world/locations/${encodeURIComponent(locationId)}/background/upload`, {
         method: 'POST', body: fd, credentials: 'same-origin',
       })
+      announceWrite(`/world/locations/${locationId}`)
       await reload()
       toast(t('Saved'))
     } catch (e) {

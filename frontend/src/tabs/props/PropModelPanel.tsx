@@ -27,7 +27,7 @@ import {
   type BlenderStatus, type GalleryModel, type ModelTier,
 } from '../../components/ModelGallery'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiDelete, apiGet, apiPost } from '../../lib/api'
+import { announceWrite, apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { FACE_FIELDS, FACE_TARGET_MAX, FACE_TARGET_MIN } from './variantFields'
 import type { PreparePropVariantOperation } from './propOperations'
@@ -162,6 +162,7 @@ export function PropModelPanel({ propId, variant, variantUid, reloadKey, preview
         throw new Error(errs.length ? errs.join(' · ')
           : (body?.detail?.toString?.() || `HTTP ${res.status}`))
       }
+      announceWrite(targetBase)
       onPreview('')
       await onChanged()
       toast(t('Saved'))

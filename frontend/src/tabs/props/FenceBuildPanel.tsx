@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet, apiPost } from '../../lib/api'
+import { announceWrite, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { buildFenceMesh, FENCE_STYLES, type FenceStyle } from './fenceGenerator'
 import type { PropDims } from './propTypes'
@@ -38,6 +38,7 @@ async function uploadGlb(targetBase: string, tier: 'full' | 'low', filename: str
     const errs: string[] = Array.isArray(body?.detail?.errors) ? body.detail.errors : []
     throw new Error(errs.length ? errs.join(' · ') : (body?.detail?.toString?.() || `HTTP ${res.status}`))
   }
+  announceWrite(targetBase)
 }
 
 export function FenceBuildPanel({ propId, propHint, variantUid, initialDims, prepareBase, onBuilt }: {

@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiDelete, apiGet, apiPost } from '../../lib/api'
+import { announceWrite, apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import {
   MeshBackendDialog,
@@ -467,6 +467,7 @@ export function BuildingModelPanel({
         const errs: string[] = Array.isArray(body?.detail?.errors) ? body.detail.errors : []
         throw new Error(errs.length ? errs.join(' · ') : (body?.detail?.toString?.() || `HTTP ${res.status}`))
       }
+      announceWrite(`/world/locations/${enc}`)
       setPreview('')
       await load()
       notifyModel3dChanged(roomId ? { roomId } : { locationId })

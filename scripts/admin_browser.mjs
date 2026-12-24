@@ -3,6 +3,7 @@
  *   PYTHON=/path/to/python       (default ./.venv/bin/python)
  *   PLAYWRIGHT=/path/to/playwright-core   (default: the newest one npx has cached)
  *   CHROME_BIN=/path/to/chrome   (default: the newest under ~/.cache/ms-playwright)
+ *   BUNDLE=/path/to/folder       a Game-Admin built there (`vite build --outDir`) instead of the one in static/game_admin
  *
  * A temp world and instance on a free port (never 8000), without the lifespan: no agent loop, no queue, no LLM.
  */
@@ -69,6 +70,11 @@ print("READY " + json.dumps(ready))
 
     browser = await chromium.launch({ executablePath: chrome })
     const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 }, locale: 'en-US' })).newPage()
+    if (process.env.BUNDLE) {
+      const built = path => ({ path: join(process.env.BUNDLE, path) })
+      await page.route(url => url.pathname === '/game-admin', route => route.fulfill(built('index.html')))
+      await page.route(url => url.pathname.startsWith('/static/game_admin/'), route => route.fulfill(built(new URL(route.request().url()).pathname.slice('/static/game_admin/'.length))))
+    }
     const errors = []
     page.on('pageerror', e => errors.push(String(e)))
     page.on('console', m => { if (m.type() === 'error' && !/status of (400|409|422)/.test(m.text())) errors.push(m.text()) })

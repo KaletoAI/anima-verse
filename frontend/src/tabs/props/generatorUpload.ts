@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from '../../lib/api'
+import { announceWrite, apiGet, apiPost } from '../../lib/api'
 
 /**
  * Upload + bookkeeping shared by the procedural Plant and Rock panels
@@ -31,6 +31,7 @@ export async function uploadGlb(targetBase: string, tier: 'full' | 'low', filena
     const errs: string[] = Array.isArray(body?.detail?.errors) ? body.detail.errors : []
     throw new Error(errs.length ? errs.join(' · ') : (body?.detail?.toString?.() || `HTTP ${res.status}`))
   }
+  announceWrite(targetBase)
 }
 
 /** The variant index a `/world/props/<id>/variants/<index>` base names. */

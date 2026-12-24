@@ -44,6 +44,8 @@ import type { PropSpriteBudget } from './TerrainLayer'
 import { PropsPalette } from '../world/PropsPalette'
 import type { PropFull } from '../props/propTypes'
 import { ZoomButton } from '../../components/ZoomButton'
+import { HiddenHere, VariantMark } from '../../components/VariantMark'
+import { markOf, markWord, useVariantMarks, type VariantMarks } from '../../lib/variantMarks'
 import {
   isBarrierKind, isOverlay, readAlong, readAreaLabel, readNpcSlots, readRelief, readScatter,
   readWater, readWaterProfile, stripScatterEnrichment, withHeightShape,
@@ -318,6 +320,29 @@ function loadPropGrid(): PropGridPref {
       stepM: cleanGridStep(Number(p.stepM)),
     }
   } catch { return PROP_GRID_DEFAULT }
+}
+
+/** The props on the map that a variant has changed or added: the map names a prop only under the pointer. Nothing in an ordinary world. */
+function OwnWorldProps({ worldProps, marks, selectedId, onSelect }: {
+  worldProps: readonly WorldProp[]; marks: VariantMarks | null; selectedId: string; onSelect: (wp: WorldProp) => void
+}) {
+  const { t } = useI18n()
+  const own = worldProps.filter((wp) => markOf(marks, 'world_prop', wp.id))
+  if (!own.length) return null
+  return (
+    <>
+      <div className="ga-map-tray-title">{t('Own props on the map')}</div>
+      <div className="ga-map-tray-items ga-map-tray-areas">
+        {own.map((wp) => (
+          <button key={wp.id} type="button" className={'ga-map-tray-item' + (wp.id === selectedId ? ' selected' : '')}
+            onClick={() => onSelect(wp)} title={t('Select this prop and show it on the map')}>
+            <span className="ga-map-tray-name">{wp.name || wp.prop_id}</span>
+            <VariantMark mark={markOf(marks, 'world_prop', wp.id)} />
+          </button>
+        ))}
+      </div>
+    </>
+  )
 }
 
 function savePropGrid(pref: PropGridPref): void {
@@ -625,6 +650,12 @@ const variantLabel = (wp: WorldProp, pos: number,
 export function MapTab() {
   const { t } = useI18n()
   const { toast } = useToast()
+  const marks = useVariantMarks()
+  /** The marks of one kind as words by id, for the layers, which translate nothing. */
+  const markWords = useMemo(() => {
+    const words = (kind: string) => Object.fromEntries(Object.entries(marks?.marks?.[kind] ?? {}).map(([id, mark]) => [id, markWord(mark, t)]))
+    return { place: words('place'), worldProp: words('world_prop') }
+  }, [marks, t])
 
   const [locations, setLocations] = useState<EditorLocation[] | null>(null)
   const [bounds, setBounds] = useState<MapBounds | null>(null)
@@ -2902,6 +2933,7 @@ export function MapTab() {
         title={t('Click, then click the map to place it')}
       >
         <span className="ga-map-tray-name">{loc.name}</span>
+        <VariantMark mark={markOf(marks, 'place', loc.id)} />
         <span className="ga-map-tray-stamp">
           {anchor ? fmtM(anchor) + ' m' : '?'}
         </span>
@@ -2927,6 +2959,7 @@ export function MapTab() {
         ) : null}
         {primary === 'location' ? (
           <div className="ga-map-tray-section">
+            <HiddenHere kinds={['place']} />
             <div className="ga-map-tray-title">{t('Unplaced')}</div>
             {unplaced.length === 0 ? (
               <div className="ga-map-tray-empty">{t('None')}</div>
@@ -2943,6 +2976,9 @@ export function MapTab() {
             step with the library. */}
         {primary === 'props' ? (
           <div className="ga-map-tray-section">
+            <HiddenHere kinds={['world_prop', 'world_light']} />
+            <OwnWorldProps worldProps={worldProps} marks={marks} selectedId={selWp}
+              onSelect={(wp) => { setSelWp(wp.id); setView((v) => ({ ...v, cx: wp.x, cz: wp.z })) }} />
             <PropsPalette onPick={armProp} armedPropId={armedProp?.id || ''} />
           </div>
         ) : null}
@@ -3241,6 +3277,7 @@ export function MapTab() {
               <g pointerEvents={mode === 'select' ? undefined : 'none'}>
                 <PlacementLayer
                   locations={placed}
+                  marks={markWords.place}
                   selectedId={selId}
                   onSelect={setSelId}
                   onMove={(id, x, z) => { void commitMove(id, x, z) }}
@@ -3275,6 +3312,7 @@ export function MapTab() {
             <g pointerEvents={mode === 'props' ? undefined : 'none'}>
               <WorldPropLayer
                 worldProps={worldProps}
+                marks={markWords.worldProp}
                 selectedId={selWp}
                 onSelect={setSelWp}
                 onMove={(id, x, z) => { commitWorldProp(id, { x, z }) }}
@@ -3370,6 +3408,7 @@ export function MapTab() {
             <div className="ga-map-chip">
               <div className="ga-map-chip-head">
                 <strong>{selectedWp.name || selectedWp.prop_id}</strong>
+                <VariantMark mark={markOf(marks, 'world_prop', selectedWp.id)} />
                 {selectedWp.missing ? (
                   <span className="ga-map-chip-tag">{t('prop deleted')}</span>
                 ) : null}
@@ -3548,6 +3587,7 @@ export function MapTab() {
             <div className="ga-map-chip">
               <div className="ga-map-chip-head">
                 <strong>{selected.name}</strong>
+                <VariantMark mark={markOf(marks, 'place', selected.id)} />
                 <button type="button" className="ga-modal-close"
                   title={t('Clear selection')} onClick={() => setSelId('')}>×</button>
               </div>

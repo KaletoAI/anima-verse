@@ -112,7 +112,7 @@
 }
 .ga-wd-free-skipped ul,
 .ga-wd-free-preview { margin: 2px 0 0 16px; padding: 0; font-size: 12px; }
-.ga-wd-free-skipped { color: #d29922; }
+.ga-wd-free-skipped { color: #d29922; font-size: 12px; }
 
 .ga-wd-free-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .ga-wd-free-table th,

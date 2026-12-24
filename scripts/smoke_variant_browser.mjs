@@ -46,6 +46,18 @@
  *            e2. The base deletes demo-far, whose age it had refused: "deleted in the base", and "Continue as own" asks with an empty field again. Then the base has a demo-far of 45: "in the base again:
  *               release it again", with Release, which says that it follows the one the base has now.
  *            f. In German and at 900 px nothing is wider than the page.
+ *   MARKS  (the world of smoke_variant_marks.py, role "views"; nothing here is polled, and an ordinary world is asked for no mark in any of these views)
+ *            a. Locations: Place and Mill partly own, Kiosk only here; in Place the hall and the shed partly own. 1 hidden (the lamp l1). One question for the view; Save of a new name of the Mill asks once more
+ *               and it is an "own version". The button beside "1 hidden here" opens Variant, Overrides, Hidden, with the lamp. The Variant tab opens as always the next time.
+ *            b. Map: the same words behind the names on the canvas. Terrain: 1 hidden, the new area only here. Heights: the hill own. Props: 1 hidden (the light), two lamps on the map (own, only here), the palette with
+ *               "one variant is own" for the board and the sign and "only here" for the new sign. Railways: viaduct and train only here. Air traffic: the drone own.
+ *            c. Props: as in the palette, and the variant of the board itself is own. Characters: demo-new only here.
+ *            d. A question that fails (invented): the marks shown stay, a line says so, and "Try again" asks.
+ *   OWN MEDIA  (its worlds "furnish" and "describe"; the requests that take a job are answered by this file) Six rows: four of 1 job, the stool 2, the sign none.
+ *            a. The sign is built by the server and its row goes. The stool: one request, variant 0 by its uid; "Is being made…" while it runs, and the row goes when it fits.
+ *            b. The cup: accepted, but nothing comes of it: after two looks that is said, and it can be made again. A refusal of the server is said on the row.
+ *            c. Media are off: said above the list; a click sends nothing and says why.
+ *   DISCARD AGAIN  (invented answers of World Dev) The panel of a discarded run whose sync stayed has the button; it asks, and sends one discard.
  *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
  *             14 pages of rules. "rule 77" finds rule 770 to 779 (77 itself is not new). A rule of 5000 characters is cut to 160.
  */
@@ -112,6 +124,16 @@ ready = str(root.parent / "winter")
   await commands.scrollIntoViewIfNeeded()
   await shot('base-created')
   step('a variant is created, its commands are shown')
+  for (const view of ['world', 'props', 'map', 'characters']) {
+    await page.goto(base + '/game-admin#/' + view)
+    await page.locator('.ga-body .ga-list, .ga-map-tray').first().waitFor()
+    await page.waitForLoadState('networkidle')
+    if (view === 'map') for (const what of ['Terrain', 'Heights', 'Props', 'Railways', 'Air traffic']) await page.locator('.ga-terrain-modes').getByRole('button', { name: what }).click()
+    assert.equal(await page.locator('.ga-variant-mark, .ga-variant-hidden').count(), 0, view)
+    if (view === 'world') await shot('marks-ordinary-world')
+  }
+  assert.ok(!asked.some(one => /marks|media/.test(one)), String(asked))
+  step('no mark, and no question for one')
 })
 
 console.log('a variant')
@@ -646,7 +668,8 @@ ready = str(main)
   const syncAgain = async (words) => { await main.getByText('Sync now', { exact: true }).click(); await one('demo-far').getByText(words).waitFor({ timeout: 60_000 }) }
   amongPeople(folder, 'leaves', 'demo-far')
   await syncAgain('Here, but retired: deleted in the base')
-  await main.getByText('There was nothing to take over. Retired here: demo-far (deleted in the base).').waitFor()
+  await main.getByText('Retired here: demo-far (deleted in the base).').waitFor()
+  assert.equal(await main.getByText('There was nothing to take over.').count(), 0, 'somebody was retired')
   await press('demo-far', 'Continue as own')
   await dialog.waitFor()
   assert.equal(await dialog.getByLabel('Age (18 or more)').inputValue(), '')        // not the one entered for demo-one
@@ -722,4 +745,216 @@ worlds.run(main, "write_export", script=worlds.__file__)
   assert.equal(said.rows.length, 48)
   step(`paged through; preview ${preview} and ${again} ms, rows ${some} ms, state ${state} ms`)
 })
+const followed = (furnish, then) => worlds + `
+import smoke_variant_marks as marks
+main = root.parent / "main"
+main.mkdir()
+made = marks.run(main, "${furnish}")
+said = {"base": str(main), "base_id": json.loads((main / "build_export/world.json").read_text())["id"], "name": "Winter", "created_at": "2026-01-01T00:00:00+00:00"}
+(root / "variant.json").write_text(json.dumps(said))
+marks.run(root, "fill")
+${then}
+`
+
+console.log('marks')
+await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town', 'ready = marks.run(root, "views")') }, async ({ page, base, ready: ids, shot, step }) => {
+  await page.route(url => url.pathname === '/assets/props/lamp/source', route => route.fulfill({ status: 204 }))      // the lamp has no picture; the chip asks for it anyway
+  const asked = []
+  page.on('request', (r) => { if (r.url().includes('/admin/variant/marks')) asked.push(r.url()) })
+  const marksIn = async (rows, name) => (await rows.filter({ hasText: name }).locator('.ga-variant-mark').allInnerTexts())
+  const hidden = page.locator('.ga-variant-hidden')
+  const list = page.locator('.ga-list-row')
+  await page.goto(base + '/game-admin#/world')
+  await list.locator('.ga-variant-mark').first().waitFor()
+  assert.deepEqual([await marksIn(list, 'Place'), await marksIn(list, 'Mill'), await marksIn(list, 'Kiosk'), await marksIn(list, 'Quarry')], [['partly own'], ['partly own'], ['only here'], []])
+  assert.match(await hidden.innerText(), /^1 hidden here/)
+  await list.filter({ hasText: 'Place' }).click()
+  const rooms = page.locator('.ga-list-row-nested')
+  assert.deepEqual([await marksIn(rooms, 'Hall'), await marksIn(rooms, 'Shed')], [['partly own'], ['partly own']])
+  await shot('marks-locations')
+  await page.waitForTimeout(11_000)
+  assert.equal(asked.length, 1, 'one question for the view')
+  await list.filter({ hasText: 'Mill' }).click()
+  await page.locator('.ga-field', { hasText: 'Name' }).locator('input').first().fill('Old mill')
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+  await list.filter({ hasText: 'Old mill' }).locator('.ga-variant-mark', { hasText: 'own version' }).waitFor()
+  await page.waitForTimeout(1000)
+  assert.ok(asked.length >= 2 && asked.length <= 3, 'after a save: ' + asked.length)
+  step('places and rooms, and at once after a save')
+
+  await hidden.getByRole('button', { name: 'Show in Variant' }).click()
+  await page.locator('.ga-variant tr[data-object="placement:P/hall/l1"], .ga-variant tr[data-object^="placement:P/"]').first().waitFor({ timeout: 30_000 })
+  assert.equal(await page.locator('.ga-variant button[aria-pressed="true"]', { hasText: 'Hidden (3)' }).count(), 1)
+  await shot('marks-to-hidden')
+  await page.goto(base + '/game-admin#/world')
+  await list.first().waitFor()
+  await page.goto(base + '/game-admin#/variant')
+  await page.locator('.ga-variant-counts').waitFor({ timeout: 30_000 })
+  step('from the hidden ones to where they are brought back')
+
+  const before = asked.length
+  await page.goto(base + '/game-admin#/map')
+  const canvas = page.locator('.ga-map-main svg')
+  await canvas.locator('text', { hasText: 'Kiosk · only here' }).waitFor()
+  assert.equal(asked.length, before + 1, 'the map asks when it opens')
+  assert.equal(await canvas.locator('text', { hasText: 'Place · partly own' }).count(), 1)
+  await shot('marks-map-places')
+  const mode = (name) => page.locator('.ga-terrain-modes').getByRole('button', { name }).click()
+  const tray = page.locator('.ga-map-tray'), items = tray.locator('.ga-map-tray-item')
+  await mode('Terrain')
+  await items.locator('.ga-variant-mark').first().waitFor()
+  assert.deepEqual([await items.locator('.ga-variant-mark').allInnerTexts(), (await hidden.innerText()).startsWith('1 hidden here')], [['only here'], true])
+  await shot('marks-map-terrain')
+  await mode('Heights')
+  assert.deepEqual(await items.locator('.ga-variant-mark').allInnerTexts(), ['own version'])
+  await shot('marks-map-heights')
+  await mode('Props')
+  await tray.locator('.ga-props-palette-card').first().waitFor()
+  assert.deepEqual((await items.allInnerTexts()).map(one => one.replace(/\s+/g, ' ')).sort(), ['Lamp only here', 'Lamp own version'])
+  const cards = tray.locator('.ga-props-palette-card')
+  assert.deepEqual([await marksIn(cards, 'Board'), await marksIn(cards, 'Open sign'), await marksIn(cards, 'New sign'), await marksIn(cards, 'Table')], [['one variant is own'], ['one variant is own'], ['only here'], []])
+  await items.filter({ hasText: 'own version' }).click()
+  await page.locator('.ga-map-chip .ga-variant-mark', { hasText: 'own version' }).waitFor()
+  await shot('marks-map-props')
+  await mode('Railways')
+  await tray.getByText('High line').waitFor()
+  assert.deepEqual(await tray.locator('.ga-variant-mark').allInnerTexts(), ['only here', 'only here'])
+  await shot('marks-map-railways')
+  await mode('Air traffic')
+  assert.deepEqual([await tray.locator('.ga-variant-mark').allInnerTexts(), await hidden.count()], [['own version'], 0])
+  await shot('marks-map-flights')
+  step('the map')
+
+  await page.goto(base + '/game-admin#/props')
+  await list.filter({ hasText: 'Board' }).locator('.ga-variant-mark').waitFor()
+  assert.deepEqual([await marksIn(list, 'Board'), await marksIn(list, 'New sign'), await marksIn(list, 'Table')], [['one variant is own'], ['only here'], []])
+  await list.filter({ hasText: 'Board' }).click()
+  await page.locator('.prop-workspace-container .ga-variant-mark', { hasText: 'own version' }).first().waitFor()
+  await shot('marks-props')
+  await page.goto(base + '/game-admin#/characters')
+  await list.filter({ hasText: 'demo-new' }).locator('.ga-variant-mark', { hasText: 'only here' }).waitFor()
+  await shot('marks-characters')
+  step('props and characters')
+
+  const route = url => url.pathname === '/admin/variant/marks'
+  await page.route(route, one => one.fulfill({ status: 409, json: { detail: 'not now' } }))
+  await page.goto(base + '/game-admin#/world')
+  await page.getByText('What is own here could not be asked.').waitFor()
+  assert.deepEqual(await marksIn(list, 'Kiosk'), ['only here'])
+  await shot('marks-failed')
+  await page.unroute(route)
+  await hidden.getByRole('button', { name: 'Try again' }).click()
+  await page.getByText('1 hidden here').waitFor()
+  await page.setViewportSize({ width: 900, height: 900 })
+  assert.ok(await list.locator('strong').evaluateAll(all => all.every(one => one.scrollWidth <= one.clientWidth + 1)), 'a name has no room beside its mark')
+  await shot('marks-locations-narrow')
+  await page.goto(base + '/game-admin#/map')
+  await mode('Props')
+  await cards.locator('.ga-variant-mark').first().waitFor()
+  await shot('marks-map-narrow')
+  await page.setViewportSize({ width: 1500, height: 950 })
+  await page.locator('header select').selectOption('de')
+  await page.goto(base + '/game-admin#/world')
+  await list.filter({ hasText: 'Kiosk' }).locator('.ga-variant-mark', { hasText: 'nur hier' }).waitFor()
+  await page.getByText('1 hier versteckt').waitFor()
+  await shot('marks-german')
+  await page.goto(base + '/game-admin#/map')
+  await mode('Props')
+  await cards.locator('.ga-variant-mark', { hasText: 'eine Variante ist eigen' }).first().waitFor()
+  await shot('marks-map-german')
+  assert.equal(typeof ids.mill, 'string')
+  step('failed once, narrow, and in German')
+})
+
+console.log('own media')
+await withAdminBrowser({ name: 'variant-media', shots, prepare: followed('furnish', 'marks.run(root, "describe", made[1])\nready = made[1]') }, async ({ page, base, ready: cup, shot, step }) => {
+  const main = page.locator('.ga-variant')
+  const media = url => url.pathname === '/admin/variant/media'
+  let change = said => said
+  await page.route(media, async route => { const answer = await route.fetch(); await route.fulfill({ response: answer, json: change(await answer.json()) }) })
+  const sent = []
+  let answers = { status: 200, json: {} }
+  await page.route(url => /\/(generate|generate-image|gallery)$/.test(url.pathname), route => {
+    if (route.request().method() === 'GET') return route.continue()
+    sent.push([route.request().method(), new URL(route.request().url()).pathname, route.request().postDataJSON()])
+    return route.fulfill(answers)
+  })
+  const row = (key) => main.locator(`tr[data-media^="${key}"]`)
+  const make = (key) => row(key).getByRole('button', { name: /^Make/ })
+  await page.goto(base + '/game-admin#/variant')
+  await main.locator('.ga-subtabs button', { hasText: 'Overrides' }).click()
+  await main.getByRole('button', { name: 'Own media (6)' }).click()
+  await row('prop_variant:stool').waitFor()
+  assert.deepEqual((await main.locator('tr[data-media] td:nth-child(3)').allInnerTexts()).sort(), ['1 job', '1 job', '1 job', '1 job', '2 jobs', 'no job, the server builds it'])
+  assert.deepEqual((await row('prop_variant:stool').locator('td').first().innerText()).split(/\n+/), ['Stool', 'Variant 1', 'Prop variant'])
+  await shot('media-list')
+  await make('prop_variant:neon').click()
+  await row('prop_variant:neon').waitFor({ state: 'detached', timeout: 20_000 })
+  assert.deepEqual(sent, [], 'the sign takes no job')
+  step('a sign is built at once')
+
+  let runs = true, there = true
+  change = said => ({ ...said, rows: said.rows.filter(one => there || one.id.split('/')[0] !== 'stool').map(one => one.id.split('/')[0] === 'stool' && sent.length ? { ...one, running: runs } : one) })
+  await make('prop_variant:stool').click()
+  await row('prop_variant:stool').getByText('Is being made…').waitFor()
+  assert.equal(sent.length, 1)
+  assert.deepEqual([sent[0].slice(0, 2), Object.keys(sent[0][2])], [['POST', '/world/props/stool/variants/0/generate'], ['variant_uid']])
+  await shot('media-running')
+  runs = there = false
+  await row('prop_variant:stool').waitFor({ state: 'detached', timeout: 15_000 })
+  step('one request for one medium; the row goes when it fits')
+
+  await make('item:' + cup).click()
+  await row('item:' + cup).getByText('It has ended, and the medium still does not fit.').waitFor({ timeout: 20_000 })
+  assert.equal(await make('item:' + cup).isEnabled(), true)
+  answers = { status: 409, json: { detail: 'The queue is paused.' } }
+  await make('item:' + cup).click()
+  await row('item:' + cup).getByRole('alert').getByText('The queue is paused.').waitFor()
+  await shot('media-ended')
+  step('what comes to nothing is said')
+
+  const count = sent.length
+  change = said => ({ ...said, media_enabled: false })
+  await make('room:').click()
+  await row('room:').getByRole('alert').getByText('switched off on this server, so nothing was started').waitFor()
+  assert.equal(sent.length, count, 'media are off')
+  await main.getByText('What takes a job cannot be made now.').waitFor()
+  await page.setViewportSize({ width: 900, height: 900 })
+  assert.ok(await main.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'wider than the page')
+  await shot('media-off-narrow')
+  await page.setViewportSize({ width: 1500, height: 950 })
+  await page.locator('header select').selectOption('de')
+  await main.getByText('Eigenes Medium fehlt').first().waitFor()
+  await row('room:').getByRole('alert').getByText('deshalb wurde nichts gestartet').waitFor()
+  await shot('media-german')
+  step('media are off')
+})
+
+console.log('discard again')
+await withAdminBrowser({ name: 'variant-discard', shots, prepare: followed('make_base', 'ready = None') }, async ({ page, base, shot, step }) => {
+  const run = { id: 'run1', task: 'Build a pier', model: 'fake', provider: 'fake', status: 'discarded', turn: 1, steps: 2, created_at: '2026-01-01T00:00:00+00:00', ended_at: '2026-01-01T00:10:00+00:00' }
+  let again = true, discards = 0
+  await page.route(url => url.pathname === '/world-dev/free/runs', route => route.fulfill({ json: { runs: [run] } }))
+  await page.route(url => url.pathname.startsWith('/world-dev/free/run1'), route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/discard')) { discards++; again = false; return route.fulfill({ json: { ok: true, report: { skipped: [] } } }) }
+    if (path.endsWith('/media')) return route.fulfill({ json: { enabled: false, state: 'closed', elements: [], waiting: [] } })
+    return route.fulfill({ json: { run, steps: [], skipped: [], discard_preview: [], turns: [], remaining_writes: 0, turn_usage: null, discard_again: again, busy: false } })
+  })
+  await page.goto(base + '/game-admin#/world-dev')
+  await page.getByText('Build a pier').first().click()
+  const button = page.getByRole('button', { name: 'Discard again' })
+  await button.waitFor()
+  await button.scrollIntoViewIfNeeded()
+  await shot('discard-again')
+  await button.click()
+  const dialog = page.getByRole('dialog')
+  await dialog.waitFor()
+  await shot('discard-again-asks')
+  await dialog.getByRole('button', { name: /Discard/ }).click()
+  await button.waitFor({ state: 'detached' })
+  assert.equal(discards, 1)
+  step('asks, discards once, and is gone')
+})
+
 console.log('PASS smoke_variant_browser')

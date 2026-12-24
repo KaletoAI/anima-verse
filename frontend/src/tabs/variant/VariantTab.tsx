@@ -4,8 +4,10 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { setUnsavedGuard } from '../../lib/unsavedGuard'
+import { takeWantedList } from '../../lib/variantMarks'
 import { CharacterList, type CharacterStep } from './CharacterList'
 import { ParkedList } from './ParkedList'
+import { Overrides } from './OwnMedia'
 import { VariantLists } from './VariantList'
 import { countOf, fieldOf, keyOf, nameOf, type BaseCharacter, type Decidable, type Decision, type Look, type Named, type Parked, type Preview, type Row, type Spot, type Take, type Value,
   type VariantState } from './types'
@@ -24,7 +26,7 @@ const CHANGES = [
   { change: 'changed' as const, label: 'Changed', hint: 'The base has changed these and this variant has not. A sync takes the changes over.' },
   { change: 'deleted' as const, label: 'Deleted', hint: 'A sync removes these, with everything of the base in them. Props and lights of your own that stand there are parked. People who stand there are moved, and things players laid there go to the nearest place.' },
   { change: 'parked' as const, label: 'Parked', hint: 'Your own objects in rooms or places the base has deleted. A sync takes them out and keeps them under “Parked”, until you set them down in another room or delete them.' },
-  { change: 'stale_media' as const, label: 'Model out of date', hint: 'After the sync these still show a model that was made for another description. No sync makes a model or a picture; start it where the object is edited.' },
+  { change: 'stale_media' as const, label: 'Model out of date', hint: 'After the sync these still show a model that was made for another description. No sync makes a model or a picture; you start it under “Overrides”, “Own media”.' },
 ]
 const CONFLICTS = [
   { change: 'conflict' as const, label: 'Conflicts', hint: 'Base and variant say different things here. Until you decide, this variant stays as it is. “Keep the variant” makes it an own version.' },
@@ -60,6 +62,14 @@ export function VariantTab() {
   /** The decisions the shown preview was made with. */
   const [previewed, setPreviewed] = useState<ReadonlyMap<string, Decision>>(decisions)
   const [sub, setSub] = useState<Sub>('overview')
+  /** Another view leads here and names the list it means. */
+  const [wanted, setWanted] = useState<string | null>(null)
+  useEffect(() => {
+    const list = takeWantedList()
+    if (!list) return
+    setWanted(list)
+    setSub('overrides')
+  }, [])
   const [busy, setBusy] = useState<'' | 'preview' | Act>('')
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [asking, setAsking] = useState<'' | 'sync' | 'undo'>('')
@@ -149,7 +159,7 @@ export function VariantTab() {
     const words: Words = (t) => {
       let text = said.written ? t('Export {number} is taken over: {new} new, {changed} changed, {deleted} deleted.')
         .replace('{number}', String(said.number)).replace('{new}', String(said.counts.new)).replace('{changed}', String(said.counts.changed))
-        .replace('{deleted}', String(said.counts.deleted)) : t('There was nothing to take over.')
+        .replace('{deleted}', String(said.counts.deleted)) : said.blocked?.some((one) => !said.not_here?.includes(one.name)) ? '' : t('There was nothing to take over.')
       if (said.written && said.counts.parked) text += ' ' + t('Own objects without a room now: {count}. They wait under “Parked”.').replace('{count}', String(said.counts.parked))
       if (said.arrived?.length) text += ' ' + t('Characters that have come: {names}.').replace('{names}', () => said.arrived!.join(', '))
         + ' ' + t('A player sees them once they are allowed for that player under Users.')
@@ -165,6 +175,7 @@ export function VariantTab() {
       }
       lacks('Not everything of {names} could come, see “Characters”.', false)
       lacks('No home or schedule says where these belong, so they stand nowhere: {names}.', true)
+      text = text.trim()
       return said.open.length ? `${text} ${t('Not carried out, because something else here needs them:')}` : text
     }
     return { failed: said.open.length > 0, text: words, names: said.open, files: said.kept_files }
@@ -331,7 +342,7 @@ export function VariantTab() {
     </div>}
 
     <nav className="ga-subtabs" aria-label={t('Variant')}>
-      {subs.map((one) => <button key={one.id} type="button" aria-pressed={sub === one.id} onClick={() => setSub(one.id)}
+      {subs.map((one) => <button key={one.id} type="button" aria-pressed={sub === one.id} onClick={() => { setSub(one.id); setWanted(null) }}
         className={`ga-btn ga-btn-sm${sub === one.id ? ' ga-btn-primary' : ''}`}>{t(one.label)}{one.count ? ` (${one.count})` : ''}</button>)}
     </nav>
     {previewError && previewError !== answer?.text(t) && <p role="alert" className="ga-status-danger">{previewError}</p>}
@@ -366,7 +377,7 @@ export function VariantTab() {
     {sub === 'conflicts' && preview && <VariantLists look={preview} lists={CONFLICTS} decisions={decisions} onDecide={decide} onDismiss={(row) => void dismiss(row)} blocked={blocked} />}
     {sub === 'parked' && <ParkedList state={`${stands}/${state.parked}/${done}`} blocked={blocked} onSetDown={(one, spot, where) => void setDown(one, spot, where)}
       onDelete={(one) => void deleteParked(one)} />}
-    {sub === 'overrides' && preview && <VariantLists look={preview} lists={OVERRIDES} decisions={decisions} onDecide={decide} />}
+    {sub === 'overrides' && preview && <Overrides lists={OVERRIDES} state={`${stands}/${done}`} look={preview} first={wanted} decisions={decisions} onDecide={decide} blocked={blocked} />}
     {sub === 'waiting' && preview && <VariantLists look={preview} lists={WAITING} />}
     {sub === 'characters' && <>
       <p className="ga-form-hint">{t('No character of the base comes by itself: release each one you want here. It then follows the base, and its chats and memories belong to this world. A character the base deletes or does not accept any more is retired here, and nothing of it is deleted.')}</p>
@@ -384,7 +395,7 @@ const DONE = [
   { change: 'new' as const, label: 'New', hint: 'These have come.' },
   { change: 'changed' as const, label: 'Changed', hint: 'These were changed.' },
   { change: 'deleted' as const, label: 'Deleted', hint: 'These are gone.' },
-  { change: 'stale_media' as const, label: 'Out of date', hint: 'Pictures or models of these were made for another description than the one they have since this sync. Start new ones where the object is edited.' },
+  { change: 'stale_media' as const, label: 'Out of date', hint: 'Pictures or models of these were made for another description than the one they have since this sync. Start new ones under “Overrides”, “Own media”.' },
 ]
 
 function Names({ names }: { names: Array<Named & { field?: string }> }) {

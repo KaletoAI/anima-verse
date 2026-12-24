@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useI18n } from '../../i18n/I18nProvider'
+import { HiddenHere, VariantMark } from '../../components/VariantMark'
+import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import { useMapView } from './MapCanvas'
 import { worldPolyToPath, worldToScreen } from './mapMath'
 import { PolygonHandles } from './PolygonHandles'
@@ -289,6 +291,7 @@ export function FlightPanel({ air, onFocus }: {
   onFocus: (x: number, z: number) => void
 }) {
   const { t } = useI18n()
+  const marks = useVariantMarks()
   const [screens, setScreens] = useState<Array<{ id: string; name?: string }>>([])
   const blimp = air.draft?.spec.kind === 'blimp'
   useEffect(() => {
@@ -414,13 +417,14 @@ export function FlightPanel({ air, onFocus }: {
   return (
     <div className="ga-map-tray-section">
       <div className="ga-map-tray-title">{t('Air traffic')}</div>
+      <HiddenHere kinds={['flight_path']} />
       <div className="ga-map-tray-hint">
         {air.rows.length ? null : t('Nothing flies here yet. Draw a way for drones, flying cars or a blimp.') + ' '}
         {t('Far traffic over the skyline: Setup → Gameplay → Game.')}
       </div>
       {air.rows.map((row) => (
         <div key={row.id} style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 8, borderBottom: '1px solid var(--border, #30363d)' }}>
-          <strong style={{ fontSize: 12 }}>{row.label || row.id}</strong>
+          <strong style={{ fontSize: 12 }}>{row.label || row.id} <VariantMark mark={markOf(marks, 'scenery', row.id)} /></strong>
           <div className="ga-map-tray-hint">{row.text}</div>
           <div className="ga-map-chip-actions">
             {air.confirmDelete === row.id ? (

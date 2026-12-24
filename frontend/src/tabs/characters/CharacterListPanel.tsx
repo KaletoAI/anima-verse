@@ -3,8 +3,10 @@ import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ImportButton } from '../../components/ImportExport'
 import { ListPane } from '../../components/ListPane'
+import { HiddenHere, VariantMark } from '../../components/VariantMark'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import type { CharacterRef } from '../../lib/refs'
+import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import { BuildAllOpenButton } from './BuildAllOpenButton'
 import { HairstyleCleanupButton } from './HairstyleCleanup'
 import { OpenStepsBadges } from './OpenStepsBadges'
@@ -90,6 +92,7 @@ export function CharacterListPanel({
   onImported: () => void
 }) {
   const { t } = useI18n()
+  const marks = useVariantMarks()
   const regular = useMemo(() => characters.filter((c) => !c.temporary), [characters])
   const npcs = useMemo(() => characters.filter((c) => c.temporary), [characters])
   const [pooled, setPooled] = useState<PooledNpc[]>([])
@@ -209,6 +212,7 @@ export function CharacterListPanel({
                 {t('retired')}{c.reason ? `: ${t(c.reason)}` : ''}
               </span>
             ) : null}
+            <VariantMark mark={markOf(marks, 'character', c.name)} />
             <OpenStepsBadges info={openSteps[c.name]} />
           </span>
         </button>
@@ -231,6 +235,7 @@ export function CharacterListPanel({
       </div>
       <BuildAllOpenButton onRunning={onBatchRunning} />
       <HairstyleCleanupButton rosterKey={characters.map((c) => c.name).join('\n')} />
+      <HiddenHere kinds={['character']} />
       <ul className="ga-list">
         {regular.length === 0 ? (
           <li className="ga-list-empty">{t('No characters')}</li>
@@ -278,6 +283,7 @@ export function CharacterListPanel({
                       list needs the span, and the server words it (game
                       clock, see `npc_ops.remaining_span`). */}
                   {ttl(c.name)}
+                  <VariantMark mark={markOf(marks, 'character', c.name)} />
                   <OpenStepsBadges info={openSteps[c.name]} />
                 </span>
               </button>

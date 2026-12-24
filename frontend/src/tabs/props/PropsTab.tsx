@@ -13,10 +13,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BulkPublishButton, ImportButton } from '../../components/ImportExport'
 import { ListPane } from '../../components/ListPane'
+import { HiddenHere, VariantMark } from '../../components/VariantMark'
 import { MeshBackendDialog } from '../../components/MeshBackendDialog'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { askMarks, markOf, propWord, useVariantMarks } from '../../lib/variantMarks'
 import { PropCreateForm } from './PropCreateForm'
 import { PropDetail } from './PropDetail'
 import { PropImageDialog } from './PropImageDialog'
@@ -32,6 +34,7 @@ export type { ImageBackendInfo, MeshBackendInfo, PropFull, PropMarker } from './
 export function PropsTab() {
   const { t } = useI18n()
   const { toast } = useToast()
+  const marks = useVariantMarks()
   const [props, setProps] = useState<PropFull[]>([])
   const [pending, setPending] = useState<string[]>([])
   // WHICH variant of a pending prop is running, by STORE index — the same
@@ -195,6 +198,7 @@ export function PropsTab() {
         if (pollRef.current) clearInterval(pollRef.current)
         pollRef.current = null
         setCacheBump((b) => b + 1)
+        askMarks()
         return
       }
       // Meshing takes minutes — slow the poll down after ~2 min, never give up.
@@ -355,6 +359,7 @@ export function PropsTab() {
           <label title={t("Has actions")}><input type="checkbox" checked={actionsOnly} onChange={(event) => setActionsOnly(event.target.checked)} /> {t("With actions")}</label>
           <label title={t("No matching action places")}><input type="checkbox" checked={unmatchedPlacesOnly} onChange={(event) => setUnmatchedPlacesOnly(event.target.checked)} /> {t("No matching places")}</label>
         </div>
+        <HiddenHere kinds={['prop', 'prop_variant']} />
         <ul className="ga-list">
           {!loaded ? (
             <li className="ga-list-empty">{t('Loading…')}</li>
@@ -393,6 +398,7 @@ export function PropsTab() {
                       : <span aria-hidden className="prop-library-icon">📦</span>}
                     <span className="ga-list-row-main">
                       <span className="prop-library-name" title={p.name}>{p.name}</span>
+                      <VariantMark mark={markOf(marks, 'prop', p.id)} word={propWord(marks, p.id, t)} />
                       <span className="ga-list-row-sub" title={secondary}>{secondary}</span>
                     </span>
                   </button>

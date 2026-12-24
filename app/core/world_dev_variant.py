@@ -23,7 +23,7 @@ from typing import AbstractSet, Any, Callable, Dict, Iterable, Iterator, List, M
 from app.core import world_dev_runs as wr, world_dev_tools as wt, world_dev_undo as wu, write_gate
 from app.core.build_names import Refusal
 from app.core.log import get_logger
-from app.core.variant_units import CACHES, GROUPS, OF_THE_BASE, ORDER, PARENTS, PRESENT, RECORDS, Object, Units, lies_in, object_id, parent_of, parts_of, same
+from app.core.variant_units import GROUPS, OF_THE_BASE, ORDER, PARENTS, PRESENT, RECORDS, Object, Units, lies_in, object_id, parent_of, parts_of, same
 
 logger = get_logger("world_dev_variant")
 
@@ -33,8 +33,6 @@ UNIT_KINDS = {"location": "place", "terrain": "terrain_area", "height": "height_
               **{kind: kind for kind in ("character", "world_prop", "prop", "terrain_type", "item", "rule", "world_light", "scenery", "building_style")}}
 #: Kinds that are no object but a bag of values: only the values themselves are told apart.
 _BAGS = ("config", "world_setup", "settings")
-#: What lies in a room changes with play, and a cache is nobody's.
-_SILENT = ("room_item", *CACHES)
 KINDS = tuple(sorted({*(record.kind for record in RECORDS.values()), *PARENTS, *_BAGS, "prop", "ui_file", "door_model", "file", "character"}))
 _ZONES = ("config", "", "atmosphere.zones")
 _LINE_CHARS = 300
@@ -117,17 +115,9 @@ def _zone_mark(ident: str, base: Units, now: Units) -> str:
 
 def _states(base: Units, now: Units) -> Dict[Object, str]:
     """Every object that is not as the base built it -> its mark; "" for one that is hidden here."""
-    out: Dict[Object, str] = {}
-    for unit in {**base, **now}:
-        one = unit[:2]
-        if one in out or one[0] in _SILENT:
-            continue
-        in_base, here = (*one, PRESENT) in base, (*one, PRESENT) in now
-        if in_base != here:
-            out[one] = ONLY_HERE if here else ""
-        elif unit[2] not in OF_THE_BASE.get(one[0], ()) and not same(unit, now.get(unit), base.get(unit)):
-            out[one] = OWN
-    return out
+    from app.core import variant_base
+    words = {variant_base.OWN: OWN, variant_base.ONLY_HERE: ONLY_HERE, variant_base.HIDDEN: ""}
+    return {one: words[said] for one, said in variant_base.differences(base, now).items()}
 
 
 def strongest(said: Iterable[str]) -> str:
@@ -174,13 +164,8 @@ def marks() -> Marks:
 def _all_marks() -> Marks:
     from app.core import variant_base
     base, now = variant_base.base_and_now()
-    states, around = _states(base, now), set()
-    for one in states:
-        above = parent_of(*one)
-        while above is not None:
-            around.add(above)
-            above = parent_of(*above)
-    return Marks(base, now, states, around)
+    states = _states(base, now)
+    return Marks(base, now, states, variant_base.around(states))
 
 
 # --- lines -------------------------------------------------------------------------------------------------------------

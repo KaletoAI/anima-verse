@@ -12,6 +12,8 @@ import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useI18n } from '../../i18n/I18nProvider'
+import { HiddenHere, VariantMark } from '../../components/VariantMark'
+import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import { useMapView } from './MapCanvas'
 import { blockerBoxCorners, worldPolyToPath, worldToScreen } from './mapMath'
 import { PolygonHandles } from './PolygonHandles'
@@ -302,6 +304,7 @@ export function RailwayPanel({ rail, onFocus }: {
 }) {
   const { t } = useI18n()
   const { draft, train } = rail
+  const marks = useVariantMarks()
   const viaducts = rail.rows.filter((r) => r.kind === 'viaduct')
   const linesOf = (id: string) => rail.rows.filter((r) => r.kind === 'train_line' && (r.spec as TrainSpec).viaduct_id === id)
 
@@ -432,6 +435,7 @@ export function RailwayPanel({ rail, onFocus }: {
   return (
     <div className="ga-map-tray-section">
       <div className="ga-map-tray-title">{t('Railways')}</div>
+      <HiddenHere kinds={['viaduct', 'train_line']} />
       {viaducts.length === 0 ? (
         <div className="ga-map-tray-hint">{t('No viaduct yet. Draw one: pillars that block walkers, a deck nobody can step on, and trains on the beat.')}</div>
       ) : null}
@@ -439,12 +443,12 @@ export function RailwayPanel({ rail, onFocus }: {
         const lines = linesOf(v.id)
         return (
           <div key={v.id} style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 8, borderBottom: '1px solid var(--border, #30363d)' }}>
-            <strong style={{ fontSize: 12 }}>{v.label || v.id}</strong>
+            <strong style={{ fontSize: 12 }}>{v.label || v.id} <VariantMark mark={markOf(marks, 'scenery', v.id)} /></strong>
             <div className="ga-map-tray-hint">{v.text}</div>
             <div className="ga-map-chip-actions">{actions(v)}</div>
             {lines.map((l) => (
               <div key={l.id} style={{ paddingLeft: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <div className="ga-map-tray-hint">{(l.label ? l.label + ': ' : '') + l.text}</div>
+                <div className="ga-map-tray-hint">{(l.label ? l.label + ': ' : '') + l.text} <VariantMark mark={markOf(marks, 'scenery', l.id)} /></div>
                 <div className="ga-map-chip-actions">{actions(l)}</div>
               </div>
             ))}
