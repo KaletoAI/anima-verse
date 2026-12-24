@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict, deque
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 WALL_HALF_M = 0.035          # half the room wall thickness (walls straddle the edge)
 OUTSIDE_TOL_M2 = 0.02
@@ -65,6 +65,8 @@ DOOR_ZONE_M = 1.0
 DOOR_ZONE_TOL_M2 = 0.03
 ELEVATOR_TOL_M2 = 0.02
 FLAT_M = 0.1                 # rugs and mats: walked over, never "in the way"
+IN_EACH_OTHER_TOL_M2 = 0.02
+ON_TOP_TOL_M = 0.01          # a lamp that stands exactly on a table is not in it
 FLOOR_ON_PURPOSE = {"fireplace", "door", "curtain"}
 
 MESSAGES = {
@@ -203,6 +205,69 @@ def _dims(placement: Dict[str, Any]) -> Tuple[float, float, float]:
     except (TypeError, ValueError):
         pass
     return w, d, h
+
+
+# ── what stands in each other ────────────────────────────────────────────
+
+class Body(NamedTuple):
+    """The room something takes up: its ring on the ground, and from where to
+    where it reaches over the floor."""
+    ring: List[List[float]]
+    bottom: float
+    top: float
+
+    @property
+    def flat(self) -> bool:
+        return self.top - self.bottom < FLAT_M
+
+
+def body_of(placement: Dict[str, Any]) -> Optional[Body]:
+    """The body of a composed placement (``at``, ``yaw``, ``offset_y``, ``dims``,
+    ``variant_tiers``); ``None`` when nothing says where it is."""
+    at = _pt(placement.get("at"))
+    if at is None or placement.get("missing"):
+        return None
+    w, d, h = _dims(placement)
+    bottom = _f(placement.get("offset_y")) + _f(placement.get("ground_offset_m"))
+    return Body(footprint(*at, w, d, _f(placement.get("yaw"))), bottom, bottom + h)
+
+
+def overlap_area(a: List[List[float]], b: List[List[float]]) -> float:
+    """The area two simple polygons share, both of any shape: the signed fan of
+    ``a`` from its first corner covers every point inside ``a`` once and every
+    other point zero times, and its triangles are convex clippers."""
+    if len(a) < 3 or len(b) < 3 or any(
+            max(p[i] for p in one) <= min(p[i] for p in two)
+            for one, two in ((a, b), (b, a)) for i in (0, 1)):
+        return 0.0
+    fan = ([a[0], p, q] for p, q in zip(a[1:], a[2:]))
+    return abs(sum(math.copysign(_overlap(tri, b), _signed(tri))
+                   for tri in fan if abs(_signed(tri)) > 1e-9))
+
+
+def in_each_other(a: Body, b: Body) -> bool:
+    return (min(a.top, b.top) - max(a.bottom, b.bottom) > ON_TOP_TOL_M
+            and overlap_area(a.ring, b.ring) > IN_EACH_OTHER_TOL_M2)
+
+
+def placements_in_each_other(recipe: Dict[str, Any], ids: Set[str]) -> List[Tuple[str, str]]:
+    """``(one of ids, another placement of this room)`` for all that stand in
+    each other. Not one that stands on the other, directly or on something
+    between, and nothing flat; scattered copies are nobody's placement."""
+    placed = {str(p["id"]): p for p in recipe.get("placements") or []
+              if p.get("id") and not p.get("scattered")}
+    bodies = {ident: body for ident, p in placed.items()
+              if (body := body_of(p)) is not None and not body.flat}
+
+    def stands_on(ident: str) -> Set[str]:
+        under: Set[str] = set()
+        while (ident := str(placed.get(ident, {}).get("on") or "")) and ident not in under:
+            under.add(ident)
+        return under
+
+    return [(one, other) for one in sorted(ids & bodies.keys()) for other in sorted(bodies)
+            if other != one and other not in stands_on(one) and one not in stands_on(other)
+            and in_each_other(bodies[one], bodies[other])]
 
 
 class _Collector:

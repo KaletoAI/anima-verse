@@ -4,7 +4,8 @@ A world has thousands of units and an export hundreds of objects. So a compariso
 rows it shows: :func:`look_ahead` / :func:`look_back` answer with numbers per list and kind, :func:`rows` with one page of one list.
 
 Lists: new, changed, deleted, parked (what a sync does, decisions included) · conflict, own, only_here, hidden (what an admin can decide about,
-core.variant_decide; a row with several values has a mark for each, to decide about that one alone) · stale_media · held (what the base holds back until a character is released, with the characters).
+core.variant_decide; a row with several values has a mark for each, to decide about that one alone) · position (own objects that stand wrongly now,
+core.variant_hints) · stale_media · held (what the base holds back until a character is released, with the characters).
 """
 import hashlib
 import json
@@ -14,13 +15,13 @@ from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from app.core import build_export, variant, variant_apply as apply, variant_decide, variant_gate, variant_sync
+from app.core import build_export, variant, variant_apply as apply, variant_decide, variant_gate, variant_hints, variant_sync
 from app.core.build_names import Refusal
 from app.core.db import get_connection
 from app.core.paths import get_storage_dir
 from app.core.variant_decide import Decision, States
-from app.core.variant_plan import read_world
-from app.core.variant_units import AUTOMATIC, FILES, IMAGE, LOOSE_FILE, NO_LIGHT, PRESENT, Unit, Units, automatic_text
+from app.core.variant_plan import Plan, read_world
+from app.core.variant_units import AUTOMATIC, FILES, IMAGE, LOOSE_FILE, NO_LIGHT, PRESENT, Object, Unit, Units, automatic_text
 
 ROWS = 50
 #: How many comparisons are kept: one per open page, about.
@@ -165,9 +166,21 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
                        **({"mark": variant_decide.mark(variant_decide.single(about, unit[2]), states)} if len(about) > 1 else {})} for unit in about]
             lists[change].append({**entry, "values": values, "mark": variant_decide.mark(about, states), "choices": list(variant_decide.choices(plan, change, one))})
         lists[change].sort(key=lambda e: (e["kind"], e["id"]))
+    lists["position"] = [_position(hint, plan, states, compared) for hint in variant_hints.hints(compared.base, compared.world)]
     lists["held"] = _read_base().held
     return {"number": compared.export.number, "open": shortened(variant_sync.named_decisions(decided.open, units, new)),
             "outdated": shortened(variant_sync.named_decisions(old, units, new, compared.base)), **_keep(lists)}
+
+
+def _position(hint: variant_hints.Hint, plan: Plan, states: States, compared: variant_sync.Compared) -> Dict[str, Any]:
+    """``other`` is None when it is about its own room or place. ``only_here_mark``: for the decision of the list only_here that gives the object up; "" when
+    there is none, because the base has one with this id as well."""
+    def called(one: Object) -> Dict[str, Any]:
+        return shortened(variant_sync.named([(*one, PRESENT)], compared.world.units, compared.export.wanted.units, compared.base))[0]
+
+    dropped = variant_decide.about(plan, "only_here", hint.about)
+    return {**called(hint.about), "what": hint.what, "other": called(hint.other) if hint.other else None, "mark": hint.mark,
+            "only_here_mark": variant_decide.mark(dropped, states) if dropped else ""}
 
 
 def look_back() -> Dict[str, Any]:
