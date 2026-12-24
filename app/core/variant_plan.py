@@ -408,6 +408,7 @@ class _Comparison:
             (self.added if root in kept else parked).extend(additions)
         self._forget_dropped_in_orders()
         self._complete()
+        self._keep_ages()
         return Plan(self.set, self.drop, self.base, self.own, self.added, self.hidden, self.conflicts,
                     [one for one in self.own_models if self._is_stale(one)], parked)
 
@@ -592,6 +593,14 @@ class _Comparison:
                 if whole != after.get(files):
                     self.set[files] = whole
                     self.drop.discard(files)
+
+    def _keep_ages(self) -> None:
+        """The base made it another body, which needs no age of its own. Who stays without a leader here needs the one it has."""
+        for unit in [unit for unit in self.drop if unit[0] == "character" and unit[2] == "age"]:
+            links = (*unit[:2], "#links")
+            here = self.set.get(links, None if links in self.drop else self.v.get(links)) or {}
+            if (*unit[:2], PRESENT) not in self.drop and not here.get("linked_to"):
+                self.drop.discard(unit)
 
     def _field(self, unit: Unit) -> None:
         if unit[2].endswith(ORDER):

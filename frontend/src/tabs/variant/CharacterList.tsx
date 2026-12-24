@@ -106,7 +106,7 @@ export function CharacterList({ state, given, blocked, onStep }: {
       {asking?.step === 'release' && !asking.one.came && <label className="ga-check-row" style={{ marginTop: 10 }}>
         <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} />{t('Sync right away')}</label>}
       {asksAge && <label className="ga-check-row" style={{ marginTop: 10 }}>
-        {t('Age (18 or more)')}<input className="ga-input" style={{ width: '6em' }} type="text" inputMode="numeric" autoComplete="off" value={age} onChange={(e) => setAge(e.target.value)} /></label>}
+        {t('Age (18 or more)')}<input className="ga-input" style={{ width: '6em' }} type="text" inputMode="numeric" maxLength={6} autoComplete="off" value={age} onChange={(e) => setAge(e.target.value)} /></label>}
     </ConfirmDialog>
     {error && <p role="alert" className="ga-status-danger">{error}</p>}
     {rows.length === 0 ? <p className="ga-hint">{t('The base has no characters.')}</p>

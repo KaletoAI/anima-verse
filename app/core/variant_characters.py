@@ -98,6 +98,11 @@ class People(NamedTuple):
     def names(self) -> List[str]:
         return sorted({*self.given, *self.gone, *self.arriving})
 
+    @property
+    def leaders_before(self) -> Dict[str, str]:
+        """Whose body each of them was that is here already, "" for nobody's."""
+        return {name: leader_of(self.seen, name) for name in self.names if name not in self.arriving}
+
 
 def names_in(units: Iterable[Unit]) -> Set[str]:
     return {ident for kind, ident, _ in units if kind == KIND}
@@ -469,10 +474,10 @@ def place(name: str) -> bool:
     return stored_profile(name) is None or not needs_placing(name) or bool(place_quietly(name))
 
 
-def place_quietly(name: str) -> str:
+def place_quietly(name: str, where: Tuple[str, str] = ("", "")) -> str:
     """belonging.place_where_they_belong without a picture or a figure being made for it: for what a sync does, and for whom only the variant carries.
-    Nothing for somebody who was deleted."""
-    from app.core import belonging, expression_regen, world_dev_media
+    Nothing for somebody who was deleted. ``where``: (location, room) to put it instead."""
+    from app.core import belonging, expression_regen, linked_characters, world_dev_media
     from app.core.variant_gate import stored_profile
     if stored_profile(name) is None:
         return ""
@@ -482,6 +487,8 @@ def place_quietly(name: str) -> str:
         world_dev_media.defer(name, held)
     try:
         with expression_regen.nothing_automatic():
+            if where[0]:
+                return "family" if linked_characters.place_at(name, *where) else ""
             return belonging.place_where_they_belong(name)
     finally:
         if mine:

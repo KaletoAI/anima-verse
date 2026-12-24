@@ -563,6 +563,7 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
                          (action, json.dumps(counts), int(action in ("sync", "undo")), sync_id))
             written = characters.write(conn, get_storage_dir(), work.people, _hashes(), work.characters)
             settled = [*_settle_people_of(conn, written, work.people), *(also(conn) or ())]
+            settled += variant_gate.one_stands(conn, sorted({*written, *variant_release.arrived()}), settled, work.people.leaders_before)
         return time.monotonic() - begun, settled
     finally:
         try:
@@ -901,7 +902,8 @@ def _note_blocks(export: Export, also: Callable[[sqlite3.Connection, Export], No
         if variant_release.coming() != export.released:
             raise _OthersReleased()
         also(conn, export)
-        return _settle_people_of(conn, (), characters.People(blocked=blocked, named=export.wanted.named))
+        settled = _settle_people_of(conn, (), characters.People(blocked=blocked, named=export.wanted.named))
+        return [*settled, *variant_gate.one_stands(conn, sorted(variant_release.arrived()), settled)]
 
 
 #: The world, the export this process compared it with last, and who was released then. A comparison that changed nothing is written down

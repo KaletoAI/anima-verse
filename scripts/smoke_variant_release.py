@@ -14,7 +14,8 @@ c) one released: its 9 units are new; coat and r1 come, scarf, r2 and q1 wait; t
    Files: images/me.png is in #look, model3d/ and the shown picture are carried, skills/ is neither.
 d) three-way per field: text here and there -> conflict on that text alone; height there and face here -> one conflict, #look; hands there and feet
    here -> hands are taken, feet are own. "Keep the variant" and "take the base" work on #look and #links like on any group.
-e) age: there 20 -> 25 and here 22: 25 is set, no conflict. Here 22 and there still 20: 20 is set. A body without one: nothing.
+e) age: there 20 -> 25 and here 22: 25 is set, no conflict. Here 22 and there still 20: 20 is set. A body without one: nothing. One that had 22 of its own there and is linked there
+   again loses that here only when it is linked here as well: unlinked here it would be left without any age.
 f) age 17, "refused" and deleted: blocked with the reason; nothing of the character set, dropped or forgotten; what differs here stays own; the coat
    stays. Only its picture leaves the frame (1 unit), as in b); in the export without it nobody says whose picture that is. Vouched again: no block,
    and what the base changed meanwhile comes. Taken back (not in the released set): no block in the plan, and nothing of it goes either.
@@ -38,7 +39,7 @@ n) own: refused while the base has it; once deleted there it is back, B has noth
 o) demo-far arrived and was deleted here: nobody creates or imports another one of that name (route, in other letters too, import, World Dev, NPC, a body,
    the bare profile save). Excluded, the name is free: the new one of 50 is this world's, may become 51, and the base's cannot be released beside it.
 p) CONTINUE AS OWN ASKS FOR THE AGE. demo-old (20) and its body: 16 in the base, then both deleted there. No age, 17, "16-17", true and 20.5 are refused, each with a sentence, and
-   nothing changes. With 25 it is active at R, and has 25. Its body goes on with it, without an age: one given for it is refused. A body unlinked here is asked for its own (21), and does not come back
+   nothing changes. 100001 and thirty nines are refused as too old, a number of 400 digits as none; with a profile that cannot be read ("{", "[]", nothing, a NaN in it) nothing is decided. With 25 it is active at R, and has 25. Its body goes on with it, without an age: one given for it is refused. A body unlinked here is asked for its own (21), and does not come back
    with the "own" of the leader it had, not even before a sync has seen that both are gone. A body kept as own while its leader follows has the age of that one; that leader excluded, both are
    retired, and the body cannot take the 20 along, neither by a save nor by leaving it: "no age" until an admin enters 30. The same for a body that was made here.
 u) UNLINKED WHILE ACTIVE. Leader and body come with 20, the base says 22, a sync, its undo: 20 again. The body is unlinked: it stays active, with 20.
@@ -46,6 +47,8 @@ v) TAKEN OFF ITS LEADER THERE. The release of the leader is taken back; the base
    against it. That sync (which gave somebody else an age) undone, its leader in the base is not released again: retired, and the reason says so.
    A body linked here again (that is a value of this world, so the base's change is a conflict) and taken off its leader there, with 22: it can be unlinked here, and is active with 22.
    A leader taken back, and a sync: its body is retired too, and noted. The leader released again: both are back at once.
+x) ONE OF EACH FAMILY STANDS IN THE WORLD. A leader at R and its dormant body, neither with a home of its own. The base makes the body one of its own: both stand at R. Undone: one, the leader. The base links it
+   again: one, undone: both. Whoever played the body plays its leader then. The body stands for its leader (a swap) and is unlinked there: both stand; undone: one. It stands for its leader and is excluded: the leader stands at R.
 w) DELETED HERE BY WORLD DEV, and the run discarded: excluded, it comes back and stays retired. Released anew meanwhile, it does not come back: the next sync brings it like a new one.
 q) DELETED THERE ENDS A RELEASE. demo-back (20, home R, a chat) comes, is deleted there, and another one of 45 has the name there later: the one here stays retired, "in the base
    again: release it again", nothing of it is written, it counts as one to decide about and can be released; it cannot go on as one of this world meanwhile. Released, it is active
@@ -207,6 +210,11 @@ def pure(tmp):
     pair = wanted({ONE, TWIN})
     check("e) a body has none", vp.make_plan(pair.units, pair, {**pair.units, ("character", TWIN, "age"): 44}, set()).set, {})
 
+    link, years = ("character", TWIN, "#links"), ("character", TWIN, "age")
+    aged_there = {**pair.units, years: 22}
+    check("e) linked there again, on its own here: it keeps its age", vp.make_plan(aged_there, pair, {**aged_there, link: {"linked_to": ""}}, set()).drop, set())
+    check("e) ... linked here too: it needs none", vp.make_plan(aged_there, pair, aged_there, set()).drop, {years})
+
     print("f) nobody vouches for it")
     in_frame = {u for u in base.units.keys() - waiting.units.keys() if u[0] == "prop_variant"}
     check("f) (its picture in the frame)", len(in_frame), 1)
@@ -294,6 +302,12 @@ def aged(root, name, age):
 def unlinks(root, name, age):
     """The body goes on alone there, with an age of its own."""
     gate.underneath(name, {"linked_to": "", "age": int(age)})
+    return worlds.write_export(root)
+
+
+def links(root, name, leader):
+    """That one becomes another body of the leader there."""
+    gate.underneath(name, {"linked_to": leader, "age": None})
     return worlds.write_export(root)
 
 
@@ -607,6 +621,15 @@ def world(root, base):
     check("p) no age, or one that is not accepted", [owns(old, *age) for age in ((), (None,), (17,), ("16-17",), (True,), (20.5,))],
           [needs.format(why) for why in ("no age", "no age", "under 18", *["age is not a plain number"] * 3)])
     check("p) ... and nothing changed", (rows(), of(old, body)), before)
+    check("p) nobody is older than 100000", [owns(old, age) for age in (100001, "9" * 30, 10 ** 400)],
+          [*[f"{old} cannot be older than 100000 years in this world."] * 2, needs.format("age is not a plain number")])
+    kept = gate.row(old)[1]
+    for broken in ("{", "[]", "", '{"height": NaN}'):
+        with transaction() as conn:
+            conn.execute("UPDATE characters SET profile_json=? WHERE name=?", (broken, old))
+        check(f"p) a profile that is {broken or 'empty'}: nothing is decided", (owns(old, 25), rows(), gate.row(old)[1]), (f"{old} cannot go on as one of this world: profile not readable.", before[0], broken))
+    with transaction() as conn:
+        conn.execute("UPDATE characters SET profile_json=? WHERE name=?", (kept, old))
     check("p) with 25", (owns(old, 25), of(old, body)), ("", [("", 25), ("retired", None)]))
     check("p) ... and stands where it belongs", get_connection().execute("SELECT current_location FROM character_state WHERE character_name=?", (old,)).fetchone()[0], "R")
     check("p) its body has the age of it", (said(body).get("body_of"), owns(body, 30)), (old, f"{body} is another body of {old} and has the age of that one."))
@@ -691,6 +714,51 @@ def world(root, base):
     variant_sync.sync()
     check("w) ... it comes like a new one", of("demo-wd-two"), [("", 20)])
 
+    print("x) one of each family stands in the world")
+    from app.core.users import create_user, get_user_by_username, update_user
+
+    def spot(name):
+        found = get_connection().execute("SELECT current_location FROM character_state WHERE character_name=?", (name,)).fetchone()
+        return gate.status(name), (found[0] if found else "") or ""
+    in_it, out_of_it = ("", "R"), ("dormant", "")
+
+    def homeless(*names):
+        """Nothing but the family says where they belong."""
+        with transaction() as conn:
+            conn.executemany("UPDATE characters SET config_json='{}' WHERE name=?", [(name,) for name in names])
+
+    def spots(*names):
+        return [spot(name) for name in names]
+    lead, body = "demo-kin", "demo-kin-body"
+    comes((lead, 20), (body, "", lead)), homeless(lead, body)
+    check("x) (a leader and its body)", spots(lead, body), [in_it, out_of_it])
+    after("unlinks", body, 22)
+    check("x) unlinked there: it stands where its leader stands", (spots(lead, body), stored(body)), ([in_it, in_it], 22))
+    variant_undo.undo()
+    check("x) ... undone", spots(lead, body), [in_it, out_of_it])
+    variant_sync.sync()
+    check("x) ... and once more", spots(lead, body), [in_it, in_it])
+    after("links", body, lead)
+    check("x) linked there: one of the two stands", spots(lead, body), [in_it, out_of_it])
+    variant_undo.undo()
+    check("x) ... undone", (spots(lead, body), stored(body)), ([in_it, in_it], 22))
+    create_user("demo", "demo-password")
+    update_user(get_user_by_username("demo")["id"], settings={"active_character": body, "current_character": body})
+    variant_sync.sync()
+    check("x) ... and once more: who played it plays its leader", (spots(lead, body), get_user_by_username("demo")["settings"]["active_character"]), ([in_it, out_of_it], lead))
+
+    assert swap_presence(lead, body)["ok"]
+    after("unlinks", body, 23)
+    check("x) unlinked there while it stands for its leader: both stand", spots(lead, body), [in_it, in_it])
+    variant_undo.undo()
+    check("x) ... undone: one of them", spots(lead, body), [in_it, out_of_it])
+    assert swap_presence(lead, body)["ok"]
+    release.exclude(body)
+    check("x) excluded while it stands for its leader", spots(lead, body), [in_it, ("retired", "")])
+    release.include(body), release.release(body)
+    check("x) ... and back", spots(lead, body), [in_it, out_of_it])
+    variant_sync.set_automatic(True)
+
     print("q) deleted there ends a release")
     again, back = "in the base again: release it again", "demo-back"
     comes((back, 20))
@@ -765,7 +833,7 @@ def world(root, base):
     return FAILURES
 
 
-ROLES = {f.__name__: f for f in (people, leaves, joins, aged, unlinks, world)}
+ROLES = {f.__name__: f for f in (people, leaves, joins, aged, unlinks, links, world)}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------

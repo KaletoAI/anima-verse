@@ -25,7 +25,8 @@ from __future__ import annotations
 import json
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Set
+from types import MappingProxyType
+from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from app.core import read_scope, variant_age
 from app.core.i18n import t
@@ -78,7 +79,7 @@ class CharacterRetired(_Reasoned, RuntimeError):
 class Change(NamedTuple):
     """What a settle did to one row, for the follow-ups after the commit."""
     name: str
-    what: str           # "retired" | "restored"
+    what: str           # "retired" | "restored"; of a linked family also "stands" | "dormant" (one_stands)
     location: str
     room: str
 
@@ -332,6 +333,47 @@ def settle_on(conn, name: str) -> List[Change]:
         read_scope.clear()
 
 
+def one_stands(conn, names: Iterable[str], changes: Iterable[Change] = (), leaders_before: Mapping[str, str] = MappingProxyType({})) -> List[Change]:
+    """Let exactly one member of each family of ``names`` stand in the world, of those who are not retired: who has no leader and no bodies is a family of one, and
+    never dormant. For who writes links or retires somebody in the same transaction, after settle_on; ``changes`` is what that said, ``leaders_before`` whose
+    body somebody was before ("" for nobody's). A body that is new to a family steps back like one linked by hand; who stands up does so where the family stood."""
+    if not is_variant():
+        return []
+    rows = {name: (status, leader or "") for name, status, leader in conn.execute(
+        "SELECT name, COALESCE(status,''), CASE WHEN json_valid(profile_json) THEN TRIM(json_extract(profile_json, '$.linked_to')) END FROM characters ORDER BY name").fetchall()}
+    names = [name for name in names if name in rows]
+    heads = dict.fromkeys(head for name in names for head in (rows[name][1] or name, leaders_before.get(name)) if head in rows)
+    left = {change.name: (change.location, change.room) for change in changes if change.what == "retired"}
+    out: List[Change] = []
+
+    def spot(name: str) -> Tuple[str, str]:
+        state = _state_on(conn, name)
+        return (state[0], state[1]) if state and state[0] else left.get(name, ("", ""))
+
+    for head in heads:
+        family = [head, *(name for name, (_, leader) in rows.items() if leader == head)]
+        active = [name for name in family if rows[name][0] in ("", DORMANT_STATUS)]
+        standing = [name for name in active if rows[name][0] == ""]
+        if active and not standing:
+            who = active[0]         # the leader, unless it is retired
+            kin = [*family, leaders_before.get(who, ""), *(name for name, leader in leaders_before.items() if leader == head)]
+            where = next((found for name in kin if name in rows and (found := spot(name))[0]), ("", ""))
+            _set_status(conn, who, "")
+            out.append(Change(who, "stands", *where))
+        elif len(standing) > 1:
+            known = [name for name in standing if leaders_before.get(name, rows[name][1]) == rows[name][1]] or standing
+            for name in standing:
+                if name != known[0]:
+                    where = spot(name)
+                    _set_status(conn, name, DORMANT_STATUS)
+                    _take_away(conn, name, None)
+                    out.append(Change(name, "dormant", *where))
+    if out:
+        read_scope.clear()
+        logger.info("Linked families: %s", ", ".join(f"{change.name} {change.what}" for change in out))
+    return out
+
+
 def status_on(conn, name: str) -> Optional[str]:
     """The stored status before a profile save, None for a new row. Outside a variant nobody asks."""
     if not is_variant():
@@ -410,18 +452,20 @@ def finish(changes: List[Change], *, quiet: bool = False, place: bool = True) ->
         return
     from app.core.keyed_lock import _after_locks
     for change in changes:
-        if change.what == "retired":
+        if change.what in ("retired", "dormant"):
             _after_locks(lambda change=change: _leave(change))
         elif place:
-            _after_locks(lambda change=change: _come_back(change.name, quiet))
+            _after_locks(lambda change=change: _come_back(change.name, quiet, (change.location, change.room)))
 
 
-def _come_back(name: str, quiet: bool) -> None:
-    """As belonging.place_unplaced_characters does it at a start."""
+def _come_back(name: str, quiet: bool, where: Tuple[str, str]) -> None:
+    """``where`` its family stood, else as belonging.place_unplaced_characters does it at a start."""
     from app.core.belonging import needs_placing, place_where_they_belong
     from app.core.variant_base import carried
     from app.core.variant_characters import place_quietly
     try:
+        if where[0] and needs_placing(name):
+            place_quietly(name, where)
         if needs_placing(name):
             (place_quietly if quiet or carried("character", name) else place_where_they_belong)(name)
     except Exception as e:  # noqa: BLE001 — the row counts; the next start looks again
@@ -453,6 +497,13 @@ def _release_players(name: str) -> None:
         sync_topics.rebind_user(user_id)
 
 
+def _hand_players_on(name: str) -> None:
+    from app.core.linked_characters import _switch_avatars, present_member
+    present = present_member(name)
+    if present:
+        _switch_avatars(name, present)
+
+
 def _drop_seat(name: str) -> None:
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
@@ -466,8 +517,8 @@ def _drop_seat(name: str) -> None:
 
 
 def _leave(change: Change) -> None:
-    """Out of everything that assumes a present character, like ``npc_pool.pool_npc``. The row is retired already: a step
-    that fails leaves something lying about, never an active character."""
+    """Out of everything that assumes a present character, like ``npc_pool.pool_npc``. The row is retired or dormant already: a step
+    that fails leaves something lying about, never an active character. Who played one that is dormant now plays the member of its family that stands."""
     from app.core import npc_pool
     from app.core.interaction_engine import clear_invites_for
     from app.core.linked_characters import _publish_presence
@@ -475,13 +526,13 @@ def _leave(change: Change) -> None:
     name = change.name
     for step in (lambda: _interrupt_prop_action(name, "pooled"), lambda: npc_pool._end_party(name),
                  lambda: npc_pool._end_journey(name), lambda: npc_pool._end_interaction(name),
-                 lambda: clear_invites_for(name), lambda: _drop_seat(name), lambda: _release_players(name),
+                 lambda: clear_invites_for(name), lambda: _drop_seat(name), lambda: _hand_players_on(name) if change.what == "dormant" else _release_players(name),
                  lambda: _notify_prop_presence(change.location, change.room),
                  lambda: _publish_presence(name, change.location, "", "")):
         try:
             step()
         except Exception as e:  # noqa: BLE001
-            logger.warning("Retiring %s: a step failed: %s", name, e, exc_info=True)
+            logger.warning("%s leaves the world: a step failed: %s", name, e, exc_info=True)
 
 
 def settle(name: str) -> str:

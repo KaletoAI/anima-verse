@@ -9006,6 +9006,8 @@
     "Nobody vouches for the age any more once the character no longer follows the base.": "Für das Alter bürgt niemand mehr, sobald der Charakter der Basis nicht mehr folgt.",
     "So say how old it is in this world.": "Gib deshalb an, wie alt der Charakter in dieser Welt ist.",
     "Age (18 or more)": "Alter (ab 18)",
+    "{name} cannot be older than {most} years in this world.": "{name} kann in dieser Welt nicht älter als {most} Jahre sein.",
+    "{name} cannot go on as one of this world: {reason}.": "{name} kann nicht als Charakter dieser Welt weitergeführt werden: {reason}.",
     "{name} is another body of {leader} and has the age of that one.": "{name} ist ein weiterer Körper von {leader} und hat dessen Alter.",
     "{name} is deleted in this variant for good, with chats, pictures and memories. This cannot be undone.": "{name} wird in dieser Variante endgültig gelöscht, mit Chats, Bildern und Erinnerungen. Das lässt sich nicht rückgängig machen.",
     "The base has no characters.": "Die Basis hat keine Charaktere.",

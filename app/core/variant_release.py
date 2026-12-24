@@ -43,6 +43,8 @@ _ENDED = (TAKEN_BACK, UNDONE, GONE, AGAIN)
 ARRIVING = "it is still arriving"
 #: Released, and meanwhile somebody here got that name.
 NAME_TAKEN = "this world has a character of that name"
+#: An age an admin may enter: old enough for every being of a fantasy world, and no endless number.
+MOST_YEARS = 100_000
 #: What is said about an export of an older format, here and by a sync.
 OLDER_EXPORT = "The build export of the base was written by an older version of the program. Write a new one there."
 
@@ -315,7 +317,7 @@ def check_known(name: str) -> None:
 def _decide(name: str, state: Optional[str], *, blocked: str = "", forget_base: bool = False, anew: bool = False, age: Optional[int] = None,
             waited: Iterable[str] = ()) -> None:
     """Write the row, None for no row, and let the character follow it at once: retired or back, with its bodies. ``anew``: as if it had never come.
-    ``age``: what it is from now on; the caller holds the lock of its profile. ``waited``: whom nothing but its release was missing."""
+    ``age``: what it is from now on, NotReleasable when its profile cannot take that; the caller holds the lock of its profile. ``waited``: whom nothing but its release was missing."""
     with transaction() as conn:
         if state is None:
             conn.execute("DELETE FROM variant_characters WHERE name=?", (name,))
@@ -325,11 +327,15 @@ def _decide(name: str, state: Optional[str], *, blocked: str = "", forget_base: 
         if anew:
             conn.execute("UPDATE variant_characters SET arrived=0, equipment='', missing='' WHERE name=?", (name,))
         if age is not None:
-            conn.execute("UPDATE characters SET profile_json=json_set(profile_json, '$.age', json(?)), updated_at=? WHERE name=? AND json_valid(profile_json)", (str(age), utc_now_iso(), name))
+            written = conn.execute("UPDATE characters SET profile_json=json_set(profile_json, '$.age', json(?)), updated_at=? "
+                                   "WHERE name=? AND CASE WHEN json_valid(profile_json) THEN json_type(profile_json)='object' END", (str(age), utc_now_iso(), name))
+            if written.rowcount != 1:       # nothing of this counts
+                raise NotReleasable("{name} cannot go on as one of this world: {reason}.", name=name, reason=variant_age.UNREADABLE)
         if forget_base or anew:
             _forget_base(conn, name)
         conn.executemany("UPDATE variant_characters SET blocked='' WHERE name=?", [(other,) for other in waited])
         changes = [change for one in (name, *waited) for change in variant_gate.settle_on(conn, one)]
+        changes += variant_gate.one_stands(conn, [other for one in (name, *waited) for other in variant_gate.family_on(conn, one)], changes)
     variant_gate.finish(changes, quiet=True)
 
 
@@ -386,11 +392,13 @@ def include(name: str) -> None:
 
 
 def _own_age(name: str, age: Any) -> int:
-    """The age an admin gives for one that goes on as one of this world. NotReleasable when it is not accepted (core.variant_age), or no whole number."""
+    """The age an admin gives for one that goes on as one of this world. NotReleasable when it is not accepted (core.variant_age), no whole number or more than MOST_YEARS."""
     years = variant_age.years_of(age)
     reason = variant_age.refusal({"age": age}) or ("" if years == int(years) else variant_age.NOT_PLAIN)
     if reason:
         raise NotReleasable(variant_gate.AGE_REFUSED_TEXT, name=name, reason=reason)
+    if years > MOST_YEARS:
+        raise NotReleasable("{name} cannot be older than {most} years in this world.", name=name, most=MOST_YEARS)
     return int(years)
 
 
