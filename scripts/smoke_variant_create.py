@@ -338,14 +338,14 @@ def ordinary(root):
     return asked
 
 
-def created(base, target):
-    """In this process, with the instance folder it has."""
-    from app.core import paths, variant_create
-    os.environ["INSTANCE_DIR"] = str(paths.get_instance_dir())
+def created(base, target, instance):
+    """In this process, which has no INSTANCE_DIR."""
+    from app.core import variant_create
+    os.environ["INSTANCE_DIR"] = instance
     return variant_create.create(base, target, "x", 8001)
 
 
-def full_disk(root, base, target):
+def full_disk(root, base, target, instance):
     from app.core import variant_apply
     copy, count = variant_apply.copy_checked, []
 
@@ -356,12 +356,12 @@ def full_disk(root, base, target):
         return copy(source, to, sha256)
     variant_apply.copy_checked = full
     try:
-        created(base, target)
+        created(base, target, instance)
     except OSError as e:
         return [e.strerror, len(count)]
 
 
-def no_folder(root, base, target):
+def no_folder(root, base, target, instance):
     """The folders above can be made, the one for the world itself cannot."""
     mkdir = Path.mkdir
 
@@ -371,19 +371,19 @@ def no_folder(root, base, target):
         return mkdir(self, *args, **kwargs)
     Path.mkdir = failing
     try:
-        created(base, target)
+        created(base, target, instance)
     except OSError as e:
         return e.strerror
 
 
-def flush_fails(root, base, target):
+def flush_fails(root, base, target, instance):
     from app.core import variant_create
 
     def fail(folder):
         raise OSError(5, "Input/output error")
     variant_create.sync_dir = fail
     try:
-        return [created(base, target)["path"], (Path(target) / "world.db").is_file()]
+        return [created(base, target, instance)["path"], (Path(target) / "world.db").is_file()]
     except OSError as e:
         return e.strerror
 
@@ -737,16 +737,16 @@ def main():
         refused("a name for what is half made", "cannot end with .creating", target=folder / "never.creating")
         refused("a file in the way", "Failed", target=folder / "file" / "new", code=1)
         neighbours = worlds.list_dir(folder)
-        check("g) a full disk", run(empty, "full_disk", house, folder / "never", noisy=True), ["No space left on device", 2])
+        check("g) a full disk", run(empty, "full_disk", house, folder / "never", instance, noisy=True), ["No space left on device", 2])
         check("g) a full disk: nothing is left, everything else is", worlds.list_dir(folder), neighbours)
 
         (folder / "there").mkdir()
-        check("g) a full disk, far down", run(empty, "full_disk", house, folder / "there/far/down/never", noisy=True), ["No space left on device", 2])
+        check("g) a full disk, far down", run(empty, "full_disk", house, folder / "there/far/down/never", instance, noisy=True), ["No space left on device", 2])
         check("g) a full disk, far down: the folders that were made go, the one that was there stays", worlds.list_dir(folder / "there"), [])
-        check("g) no folder for the world itself", run(empty, "no_folder", house, folder / "there/far/down/never", noisy=True), "Permission denied")
+        check("g) no folder for the world itself", run(empty, "no_folder", house, folder / "there/far/down/never", instance, noisy=True), "Permission denied")
         check("g) no folder for the world itself: those above go as well", worlds.list_dir(folder / "there"), [])
         flushed = folder / "there/new/flushed"
-        check("g) the last flush fails: the world is there, and that is what is said", run(empty, "flush_fails", house, flushed, noisy=True), [str(flushed), True])
+        check("g) the last flush fails: the world is there, and that is what is said", run(empty, "flush_fails", house, flushed, instance, noisy=True), [str(flushed), True])
         half = worlds.copy_world(fresh, "fresh.creating")
         boot = Boot(half)
         check("g) no server starts on a half-made world", (boot.health, f"VariantUnfinished: {half} is a variant that is being created" in boot.said), (None, True))

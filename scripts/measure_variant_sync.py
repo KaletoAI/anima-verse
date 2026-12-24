@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Measure what a variant costs a world: its export, a new variant, syncs, preview, undo, marks and hints, on a COPY of the world.
 
-Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/measure_variant_sync.py --world <copy of a world folder> --work <empty folder>
+Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/measure_variant_sync.py --world <copy of a world folder> --work <empty folder> [--release-all]
 
   --world  the copy, made while no server had the world open (cp -a). It is written to: an export goes into its build_export/, and the name of one place and the position of one
            prop change for a moment. At the end both are put back, and every row and file is compared with what was there before.
   --work   where the variant and a server folder without keys are made: empty or missing, on a disk with room for the world.
+  --release-all  besides: release every character that may come, sync, and undo it again. Afterwards it says who came, and who did not and why.
 
-Refused, before anything is written: a world a server has open, or that lies in worlds/ of a program folder, where the real ones are; a variant; a work folder that is not empty,
+Refused, before anything is written: a world a server has open, or that lies in worlds/ of a program folder, where the real ones are; a database that is a symbolic
+link or has a second hard link, because writing it writes another world; a variant; a work folder that is not empty,
 not writable, or in the world; too little space. Afterwards what this script made is gone: the variant, and the export unless the copy had one before.
 
-Nothing is started but this script itself: no server, no scheduler; what starts a job is replaced, and no connection leaves the process.
+Nothing is started but this script itself: no server, no scheduler; what starts a job is replaced, and no connection leaves a process of it, that of the creation included. When a step fails, or the process that has the
+base open dies, the name and the position are put back all the same, by another process if need be, and everything is compared; what could not be put back is said.
 
 The columns: seconds of the call; MB and files this step added to the export or the variant (with the backup of the database); what it said. Files the machine has read before come out of memory: a step on a
 world nobody has read lately takes longer the first time. The snapshot at the beginning reads the database, but of the files only size and times.
@@ -80,6 +83,11 @@ def users_of(world):
 def check_world(world):
     if not (world / "world.db").is_file():
         raise Refused(f"{world} is no world: it has no world.db.")
+    for name in ("world.db", "world.db-wal"):
+        if (world / name).is_symlink():
+            raise Refused(f"{world / name} is a symbolic link: writing it writes the world it leads to. Make a real copy (cp -aL).")
+        if (world / name).exists() and (links := (world / name).stat().st_nlink) > 1:
+            raise Refused(f"{world / name} has {links} hard links: writing it writes the other one too. Make a real copy (cp -a).")
     if world.parent.name == "worlds" and (world.parent.parent / "app" / "server.py").is_file():
         raise Refused(f"{world} is one of the worlds of a program folder. Make a copy somewhere else.")
     if os.path.lexists(world / "variant.json"):
@@ -169,11 +177,9 @@ def differing(one, other):
 
 # --- in a world: a process that has it open, asked line by line -----------------------------------------------------------
 
-def open_world(root, work):
-    """With a server folder of its own that knows no backend, no provider and no key."""
-    instance = Path(tempfile.mkdtemp(prefix="instance-", dir=work))
+def frame(instance):
+    """No connection, no job, and in this folder an instance that knows no backend, no provider and no key."""
     (instance / "config.json").write_text(json.dumps(INSTANCE))
-    os.environ["STORAGE_DIR"] = str(root)
     os.environ["INSTANCE_DIR"] = str(instance)
     import socket
 
@@ -182,6 +188,12 @@ def open_world(root, work):
     socket.socket.connect = socket.socket.connect_ex = nobody
     from smoke_variant_sync import no_jobs
     no_jobs()
+
+
+def open_world(root, work):
+    os.environ["STORAGE_DIR"] = str(root)
+    instance = Path(tempfile.mkdtemp(prefix="instance-", dir=work))
+    frame(instance)
     from app.core import config, db, paths
     paths.init(root), paths.init_instance(instance)
     db.init_schema()
@@ -277,6 +289,26 @@ def media(root):
     return f"{len(variant_media.rows()['rows'])} rows"
 
 
+def release_all(root):
+    """Every character that may come, a leader before its bodies."""
+    from app.core import variant_release
+    done, tried = [], set()
+    while ready := [row["name"] for row in variant_release.listed() if row["can_release"] and row["name"] not in tried]:
+        tried.update(ready)
+        for name in ready:
+            variant_release.release(name)
+            done.append(name)
+    return f"{len(done)} released"
+
+
+def who_came(root):
+    """[who is here, [who is not, why]]"""
+    from app.core import variant_release
+    rows = variant_release.listed()
+    came = [row["name"] for row in rows if row["came"] and not row["blocked"]]
+    return [came, [[row["name"], row["refusal"] or row["blocked"] or str(row["why_not"] or "no reason given")] for row in rows if row["name"] not in came]]
+
+
 def hints(root):
     from app.core import variant_apply, variant_hints
     from app.core.db import get_connection
@@ -291,7 +323,7 @@ def close(root):
     return ""
 
 
-ROLES = {role.__name__: role for role in (opened, export, look, change, put, own_things, preview, sync, undo, marks, media, hints, close)}
+ROLES = {role.__name__: role for role in (opened, export, look, change, put, own_things, preview, sync, undo, marks, media, hints, release_all, who_came, close)}
 
 
 def serve(root, work):
@@ -335,7 +367,7 @@ class World:
 
 class Table:
     def __init__(self):
-        self.rows = []
+        self.rows, self.notes = [], []
 
     def step(self, name, folder, call):
         """folder: whose size the step changes, None when it only reads."""
@@ -354,19 +386,45 @@ class Table:
         print()
         for row in rows:
             print(f"{row[0]:<{wide[0]}}  {row[1]:>{wide[1]}}  {row[2]:>{wide[2]}}  {row[3]:>{wide[3]}}  {row[4]}")
-        print()
+        print("\n".join(["", *self.notes]))
 
 
 def create(world, target, log):
-    env = {**{key: value for key, value in os.environ.items() if key != "STORAGE_DIR"}, "INSTANCE_DIR": str(target.with_name("no-instance")), "PYTHONPATH": str(ROOT)}
+    env = {**{key: value for key, value in os.environ.items() if key not in ("STORAGE_DIR", "INSTANCE_DIR")}, "PYTHONPATH": str(ROOT)}
     with log.open("a") as out:
-        done = subprocess.run([sys.executable, "scripts/create_variant.py", "--base", str(world), "--target", str(target), "--name", "Measured"], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=out, text=True)
-    if done.returncode:
+        done = subprocess.run([sys.executable, __file__, "--create", str(world), str(target)], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=out, text=True)
+    said = next((line[3:] for line in done.stdout.splitlines() if line.startswith("=> ")), "")
+    if done.returncode or not said:
         raise RuntimeError(f"creating the variant failed:\n{log.read_text()[-3000:]}")
-    return None, done.stdout.splitlines()[0].partition(": ")[2]
+    return None, json.loads(said)
 
 
-def measure(world, work, table):
+def create_here(world, target):
+    """The other side of create(): scripts/create_variant.py without its arguments, in the frame of the other steps."""
+    instance = Path(tempfile.mkdtemp(prefix="instance-", dir=target.parent))
+    frame(instance)
+    from app.core.variant_create import create as build
+    made = build(world, target, "Measured")
+    print("=> " + json.dumps(f"{made['files']} files, {mb(made['bytes'])}, {made['seconds']} s"), flush=True)
+
+
+def put_back(base, changed, run, world):
+    """The values that were there, by the process that has the base open, or by a new one -> what could not be put back."""
+    try:
+        try:
+            base.ask("put", changed)
+        except (OSError, RuntimeError, ValueError):     # it has died
+            base.end()
+            base = run(world)
+            base.ask("put", changed)
+        base.ask("close")
+        return []
+    except Exception as e:  # noqa: BLE001 — the comparison follows, and what is left is said
+        print(f"Failed: what was changed could not be put back: {type(e).__name__}: {e}", file=sys.stderr)
+        return changed
+
+
+def measure(world, work, table, release_all=False):
     """-> whether all of it went well and the world is as it was."""
     target, log = work / "variant", work / "log.txt"
     blobs, had_export = world / EXPORT, (world / EXPORT).exists()
@@ -402,15 +460,20 @@ def measure(world, work, table):
             table.step(name, None, lambda: variant.ask(role))
             table.step(f"{name}, again", None, lambda: variant.ask(role))
         table.step("sync with own versions", target, lambda: variant.ask("sync"))
+        if release_all:
+            table.step("release every character", None, lambda: variant.ask("release_all"))
+            table.step("sync that brings them", target, lambda: variant.ask("sync"))
+            came, others = variant.ask("who_came")[1]
+            table.step("undo of the characters", target, lambda: variant.ask("undo"))
+            table.notes += [f"Came: {', '.join(came) or 'nobody'}", *(f"Did not come: {name}: {why}" for name, why in others)]
         variant.ask("close")
     except Exception as e:  # noqa: BLE001 — what failed is told, and the copy is put back and compared all the same
         print(f"Failed: {type(e).__name__}: {e}", file=sys.stderr)
         failed = True
     finally:
         try:
-            if changed:
-                base.ask("put", changed)
-            if base and base.process.poll() is None:
+            stays = put_back(base, changed, run, world) if changed else []
+            if not changed and base and base.process.poll() is None:
                 base.ask("close")
         finally:
             for one in running:
@@ -421,6 +484,8 @@ def measure(world, work, table):
     now_rows, now_files = rows_of(world), files_of(world)
     if by_opening := [*differing(rows, opened_rows), *differing(files, opened_files)]:
         print(f"\nOnly opening the world with this program changed: {', '.join(by_opening[:20])}. A server does the same at its start.")
+    for row in stays:
+        print(f"  still changed: {row[0]}.{row[1]} of {row[2]}; it was {str(row[3])[:200]}")
     left = [*differing(opened_rows, now_rows), *differing(opened_files, now_files)]
     print(f"\nNOT as it was: {', '.join(left[:20])}" if left else f"\nEvery row and every file of the copy is as it was, apart from {EXPORT}/ ({'three newer exports at most' if had_export else 'removed again'}).")
     return not left and not failed
@@ -430,6 +495,7 @@ def main():
     parser = argparse.ArgumentParser(description="Measure what a variant costs, on a copy of a world.")
     parser.add_argument("--world", required=True, type=Path, help="copy of a world folder")
     parser.add_argument("--work", required=True, type=Path, help="empty folder")
+    parser.add_argument("--release-all", action="store_true", help="release every character that may come, sync, undo")
     args = parser.parse_args()
     world, work = args.world.resolve(), args.work.resolve()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))       # so that the copy is put back and what was made is removed
@@ -444,7 +510,7 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     own = Path(tempfile.mkdtemp(prefix="measured-", dir=work))
     try:
-        same = measure(world, own, table)
+        same = measure(world, own, table, args.release_all)
     except Exception as e:  # noqa: BLE001 — the exit code says it, the text says what
         print(f"Failed: {type(e).__name__}: {e}", file=sys.stderr)
         same = False
@@ -459,5 +525,8 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--in"]:
         serve(Path(sys.argv[2]), Path(sys.argv[3]))
+        os._exit(0)
+    if sys.argv[1:2] == ["--create"]:
+        create_here(Path(sys.argv[2]), Path(sys.argv[3]))
         os._exit(0)
     sys.exit(main())

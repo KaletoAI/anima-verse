@@ -380,7 +380,8 @@ next sync.
 PYTHONPATH=$PWD ./.venv/bin/python scripts/measure_variant_sync.py --world <the copy> --work <empty folder>
 ```
 
-It says how much space it needs and refuses when that is not there, starts no job and calls no model, and prints a table like this one. It refuses a world that a server has open and one in `worlds/`. At the end it removes what it made and
+It says how much space it needs and refuses when that is not there, starts no job and calls no model, and prints a table like this one. It refuses a world that a server has open, one in `worlds/`, and one
+whose `world.db` is a link to another. With `--release-all` it also releases every character that may come, syncs, says who came and who did not and why, and undoes that. At the end it removes what it made and
 says whether every row and file of the copy is as it was.
 
 ### Limits of a variant

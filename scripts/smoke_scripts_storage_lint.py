@@ -187,6 +187,8 @@ INTENTIONAL_REAL_INSTANCE = {
     "migrate_expression_exposure.py":
         "one-time migration CLI (server stopped): the expression render contract "
         "reads the instance's image size; --instance, default <repo>/instance",
+    "create_variant.py":
+        "CLI tool: prints the commands that copy the installation's instance folder and only looks whether it is there; --instance, default INSTANCE_DIR, else <repo>/instance",
     "e2e_cut_texture.py":
         "end-to-end harness of the texture from cut in the Build: loads the installation's "
         "instance READ-ONLY (every config writer replaced by a recorder) on a COPY of one "
