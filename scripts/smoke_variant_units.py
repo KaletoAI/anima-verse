@@ -58,6 +58,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -549,6 +550,16 @@ def repairs(vu, split, state):
     check("a wider hall keeps the door and the view", (hall["layout"]["w"], hall["layout"]["openings"]), (5, [window, door]))
     check("a moved vase still stands on p1", hall["layout"]["props"][1], {"id": "v1", "prop_id": "vase", "at": [2, 2], "on": "p1"})
     check("the cellar's picture stays in the list", json.loads(vu.join(moved, stored, known).rows["locations"][0]["meta"])["background_images"], ["b.png", "c.png"])
+
+    def said_by(units, before, known):
+        said = []
+        with patch.object(vu.logger, "warning", lambda text, *values: said.append(text % values)):
+            vu.join(units, before, known)
+        return said
+    check("nothing is dropped, nothing is said", said_by(moved, stored, known), [])
+    without = {unit: value for unit, value in known.items() if unit != ("place", "P", "background_images")}
+    check("a list that goes takes the cellar's picture along, and that is said", said_by(without, stored, known),
+          ['background_images of place P changed, and what play had put there goes: ["c.png"]'])
     bare_place = copy.deepcopy(place)
     del bare_place["rooms"][1], bare_place["rooms"][0]["layout"]["props"][0]
     hall = placed(vu.join(moved, state({**rows, "locations": [row_of(bare_place)]}), known))
@@ -666,6 +677,8 @@ def repairs(vu, split, state):
     units = split(odd_state.rows)
     check("no marks in entries without an id", [units["room", "P/hall", "layout.props.#unnamed"], units["room", "P/hall", "items.#unnamed"], units["place", "P", "rooms.#unnamed"]],
           [[{"prop_id": "table", "at": [2, 2]}], [{"quantity": 1}], ["text", {"name": "Second", "items": []}]])
+    said = said_by({**units, ("room", "P/hall", "layout.props.#unnamed"): [{"prop_id": "table", "at": [1, 1]}]}, odd_state, units)
+    check("play's among them goes when the list changes, and that is said", (len(said), '"at": [3, 3]' in "".join(said), "[2, 2]" in "".join(said)), (1, True, False))
     check("they are all stored again", bare(json.loads(vu.join(units, odd_state).rows["locations"][0]["meta"])), bare(place))
     check("a new place too", bare(json.loads(vu.join(units).rows["locations"][0]["meta"])["map3d"]), {"plan_width_m": 12.5})
     check("an empty key", [units["place", "P", "~3.~3"], units["place", "P", "~3.a"]], [1, 2])

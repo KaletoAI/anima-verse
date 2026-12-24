@@ -9,12 +9,9 @@ Never from here: anything that queues a render. What a changed item makes stale 
 from typing import Callable, Iterable, List, Set, Tuple
 
 from app.core.log import get_logger
-from app.core.variant_units import PARENTS, Unit, parts_of
+from app.core.variant_units import IN_A_PLACE, Unit, parts_of
 
 logger = get_logger("variant_refresh")
-
-#: Kinds that are a place or lie in one.
-IN_A_PLACE = {"place", *(kind for kind in PARENTS if kind != "prop_variant")}
 
 
 def places_in(units: Iterable[Unit]) -> Set[str]:

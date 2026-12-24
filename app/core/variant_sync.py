@@ -672,9 +672,13 @@ def _settle_people(settling: _Settling) -> bool:
             if there and repair_anchors(there):         # a table with something on it may be gone
                 upsert_location(there, sync_world=False)
 
-    steps: List[Tuple[Callable[[Any], Any], Any]] = [(place_where_they_belong, name) for name in settling.people]
-    if gone := {ident for ident in settling.gone if get_location_by_id(ident) is None}:
-        steps.insert(0, (purge_location_references, gone))
+    def forget(places: Set[str]) -> None:
+        gone = {ident for ident in places if get_location_by_id(ident) is None}
+        if gone:
+            purge_location_references(gone)
+
+    steps: List[Tuple[Callable[[Any], Any], Any]] = [(forget, set(settling.gone))] if settling.gone else []
+    steps += [(place_where_they_belong, name) for name in settling.people]
     steps += [(anchors, ident) for ident in sorted(settling.touched)] + [(backfill_anchors, item) for item in sorted(settling.items)]
     done = True
     for step, about in steps:
@@ -1119,7 +1123,8 @@ def status() -> Dict[str, Any]:
         offered, problem = 0, str(e)
     return {"base": str(link.base), "base_id": link.base_id, "name": link.name, "created_at": link.created_at, "automatic": automatic(),
             "running": _running.locked(), "last": rows[0] if rows else None, "number": _taken(conn),
-            "base_number": offered, "base_problem": problem, "undoable": undoable is not None, "undo_problem": OtherEngine() if writer and writer[0] != _engine() else None, "unfinished": unfinished is not None,
+            "base_number": offered, "base_problem": problem, "undoable": undoable is not None,
+            "undo_problem": OtherEngine() if writer and writer[0] != _engine() else None, "unfinished": unfinished is not None,
             "lost_files": lost, "lost_hint": LOST.format(files=", ".join(lost[:5]), folder=f"{variant.WORK_DIR}/{apply.BACKUPS}") if lost else ""}
 
 
@@ -1156,8 +1161,9 @@ def tick() -> str:
 
     "off" (no variant; nothing is asked), "paused" (the automatic is off), "run open" (World Dev), "unchanged" or "synced"; and when something
     stood in the way "busy" (somebody writes, or the world kept changing; without a word when another sync is at work), "unreachable" (no
-    export to be read), "refused" (one this world does not take) or "failed", each told once until it changes. What a sync left is carried on with in any case: the freeze it owes, files on their way.
-    Only a number this world has not seen costs a comparison, and one that led to nothing is left alone for RETRY_S (BUSY_S)."""
+    export to be read), "refused" (one this world does not take) or "failed", each told once until it changes. What a sync left is carried
+    on with in any case: the freeze it owes, files on their way. Only a number this world has not seen costs a comparison, and one that led
+    to nothing is left alone for RETRY_S (BUSY_S)."""
     global _told
     if not applies():
         return "off"

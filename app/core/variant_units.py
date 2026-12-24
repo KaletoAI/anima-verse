@@ -34,8 +34,9 @@ has no position in the joined state keeps the stored number or goes; either way 
 
 The model of a sign, screen, hologram or effect is computed from its spec, and so are "motion" (what the client is told about the model),
 the size and the light. These are ``built`` in the unit of the model's files: they stay and go with it. A size somebody set is a field as
-ever, a light somebody set or switched off is ``#light``; either is not in ``built`` then, and the files are compared without it. The description it gives itself is :data:`AUTOMATIC`, whatever it says. So is the
-``bbox`` of a prop with the files of its first variant, but never compared.
+ever, a light somebody set or switched off is ``#light``; either is not in ``built`` then, and the files are compared without it. The
+description it gives itself is :data:`AUTOMATIC`, whatever it says. The ``bbox`` of a prop stays and goes with the files of its first
+variant as well, but is never compared.
 
 No unit holds what play or a clock wrote (:data:`NOT_UNITS`); :func:`join` takes that from the stored state.
 
@@ -197,6 +198,8 @@ PARENTS = {**{child: parent for parent, lists in ID_LISTS.items() for child, _ i
 _TABLE_OF = {record.kind: table for table, record in RECORDS.items()}
 #: Kinds whose object id has more than one part.
 _COMPOSITE = {*PARENTS, *(record.kind for record in RECORDS.values() if len(record.keys) > 1)}
+#: Kinds that are a place or lie in one.
+IN_A_PLACE = {"place", *(kind for kind in PARENTS if kind != "prop_variant")}
 _BUILDING = "building"
 #: What the entry of a file in a unit says beyond size and hash.
 _BESIDE_THE_FILE = ("path", "content", "variants", "source_created")
@@ -1069,6 +1072,31 @@ def _keep_stored(merged: Units, units: Units, before: Units, known: Units) -> No
                 merged[unit] = {**value, "on": stored["on"]}
         elif (kind, field) == ("place", "background_images") and isinstance(value, list) and isinstance(stored, list):
             merged[unit] = [*value, *(i for i in stored if i not in value and plays("gallery_image", ident, str(i)))]
+        elif field.endswith(UNNAMED):
+            _say_dropped(unit, _of_play(unit, stored))
+    for unit, stored in before.items():         # the target has nothing there that it could be put into
+        kind, ident, field = unit
+        if unit in units or unit not in known or (kind, ident, PRESENT) not in units:
+            continue
+        if (kind, field) == ("place", "background_images") and isinstance(stored, list):
+            _say_dropped(unit, [i for i in stored if plays("gallery_image", ident, str(i))])
+        elif (kind, field) == ("room", "#plan"):
+            doors = stored.get("layout.openings")
+            _say_dropped(unit, [o for o in doors if isinstance(o, dict) and plays("room", parts_of(kind, ident)[0], str(o.get("to") or ""))] if isinstance(doors, list) else [])
+        elif field.endswith(UNNAMED):
+            _say_dropped(unit, _of_play(unit, stored))
+
+
+def _of_play(unit: Unit, entries: Any) -> List[Any]:
+    """The entries without an id that play made: nothing says where they would belong in a list that changed."""
+    kind = ID_LISTS[unit[0]][unit[2].removesuffix(UNNAMED)][0]
+    return [entry for entry in entries if not _built_entries(kind, [entry])] if isinstance(entries, list) else []
+
+
+def _say_dropped(unit: Unit, dropped: List[Any]) -> None:
+    if dropped:
+        logger.warning("%s of %s %s changed, and what play had put there goes: %s", unit[2].removesuffix(UNNAMED), unit[0], unit[1],
+                       json.dumps(dropped, ensure_ascii=False, default=str)[:500])
 
 
 def _keep_pieces(merged: Units, units: Units, before: Units, known: Units) -> None:

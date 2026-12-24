@@ -711,7 +711,20 @@ def packed(root, prop):
         return ["model_facts" in entry for entry in json.loads(pack.read("files/sidecar.json"))["model_variants"]]
 
 
-ROLES = {f.__name__: f for f in (edit_as_admin, light_of, dim, make_sign, packed, make_lane, change_lane, lane_state, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
+def settle_badly(root):
+    """The places cannot be read: that is one step, and the others are done."""
+    from app.core import belonging, variant_sync
+    from app.models import world
+    placed = []
+    belonging.place_where_they_belong = placed.append
+
+    def broken(ident):
+        raise OSError("demo")
+    world.get_location_by_id = broken
+    return variant_sync._settle_people(variant_sync._Settling({"Q"}, ["Demo"], set(), set())), placed
+
+
+ROLES = {f.__name__: f for f in (settle_badly, edit_as_admin, light_of, dim, make_sign, packed, make_lane, change_lane, lane_state, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
                                  hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base, build_these, built_state, conflicts_of_props, bytes_of_props,
                                  dev_build, dev_accept, follow, named_place)}
 
@@ -797,6 +810,7 @@ def main():
         print("the new variant")
         mine = new_variant(folder, base, "mine", world_id)
         filled = run(mine, "fill")
+        check("b) one step of the settling fails, the others are done", run(mine, "settle_badly", noisy=True), [False, ["Demo"]])
         first, there = run(mine, "world_state"), run(base, "world_state")
         check("the same units as the base", first["units"], there["units"])
         check("the same files; JSON may be laid out otherwise", {p: meaning(mine, p) for p in first["files"]}, {p: meaning(base, p) for p in there["files"]})

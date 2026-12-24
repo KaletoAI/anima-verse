@@ -68,8 +68,8 @@ def fingerprint(path: Path) -> str:
 
 def watch(read: Callable[[], Any]) -> Callable[[], bool]:
     """For long work whose result replaces something: ``changed = watch(read)`` before it, ``changed()`` inside the gate.
-    True when a sync has held the gate since, or held it at that moment, and ``read()`` gives something else now. What this world itself changed
-    meanwhile does not count: there the later writer wins, as in a world without a gate."""
+    True when a sync has held the gate since, or held it at that moment, and ``read()`` gives something else now. What this world
+    itself changed meanwhile does not count: there the later writer wins, as in a world without a gate."""
     started, before = _syncs, read() if applies() else None
     return lambda: _syncs != started and read() != before
 

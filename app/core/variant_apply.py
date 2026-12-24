@@ -32,7 +32,7 @@ from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
 from app.core.variant import WORK_DIR
 from app.core.variant_paths import checked, is_safe, make_way, remove_tree, up_to, way_is_open
-from app.core.variant_units import PARENTS, RECORDS, Unit, Units, parts_of
+from app.core.variant_units import IN_A_PLACE, RECORDS, Unit, Units, parts_of
 
 logger = get_logger("variant_apply")
 
@@ -307,9 +307,6 @@ def read_journal(conn: sqlite3.Connection, sync_id: int) -> Journal:
     return Journal(before, after, base, units)
 
 
-_IN_A_PLACE = {"place", *(kind for kind in PARENTS if kind != "prop_variant")}
-
-
 def _belongs(path: str, kind: str, ident: str) -> bool:
     """Whether a file is one of this object or of what it lies in; coarse on purpose (:func:`place_files`)."""
     folder, _, rest = path.partition("/")
@@ -317,7 +314,7 @@ def _belongs(path: str, kind: str, ident: str) -> bool:
     if folder == "props":
         return kind in ("prop", "prop_variant") and parts_of(kind, ident)[0] == owner
     if folder in ("locations", "world_gallery"):
-        return kind in _IN_A_PLACE and parts_of(kind, ident)[0] == owner
+        return kind in IN_A_PLACE and parts_of(kind, ident)[0] == owner
     if folder in ("items", "footwear", "jewellery"):
         return (kind, ident) == ("item", owner)
     if folder in ("door_models", "ui"):

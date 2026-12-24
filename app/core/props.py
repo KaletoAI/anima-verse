@@ -7767,7 +7767,8 @@ def _mesh_stages(op) -> Dict[str, Any]:
         _retexture_stages(op, op.result("mesh").get("stages") or [])
     published = _publish_generated_mesh(prop_id, variant, op, changed)
     if published is None:
-        return {"ok": False, "error": "target variant removed or replaced"}
+        return {"ok": False, "error": "a sync brought another model meanwhile" if _generation_identity_matches(prop_id, variant, uid)
+                else "target variant removed or replaced"}
     path, primary = published
     res = op.result("mesh")
     # The picture-area split of the mesh that just landed (when the prop

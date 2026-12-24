@@ -866,6 +866,10 @@ def section_survives() -> None:
     check("the re-encoded one is stored, the delivered one under raw/",
           low is not None and (low.read_bytes(), refine.raw_backup_path(low).is_file()
                                and refine.raw_backup_path(low).read_bytes()) == (b"re-encoded", b"delivered"), low)
+    with (patch("app.imagegen.service.get_image_service", Meshes), patch.object(refine, "auto_retexture_enabled", lambda: False),
+          patch.object(props.hub_ops, "watch", lambda *_, **__: lambda: True)):
+        made = props._generate(prop, "", "", "", "", mesh_only=True)
+    check("a mesh dropped for a sync's is called that", (made.get("ok"), made.get("error")) == (False, "a sync brought another model meanwhile"), made)
 
     for file, functions in RECHECKED.items():
         found = list(calls_of(ast.parse((REPO / file).read_text(encoding="utf-8"))))
