@@ -191,6 +191,10 @@ stops acting autonomously).
   and the finished run is **Accept**ed or **Discard**ed (Discard undoes every write, skipping anything
   someone else changed in the meantime). A safety backup per run can be restored offline with
   `scripts/world_dev_restore.py` while the server is stopped.
+- **World variants:** a second world that follows a first one, its base. You build in the base, and the variant takes over
+  every change by itself under the same ids, while it keeps its own changes, its own play and its own characters; nothing goes
+  back. Conflicts wait for an admin (Game-Admin → **Variant**: preview, sync, undo, own versions, characters to release). Create one under
+  Setup → **Create variant** ([guide](docs/world-variants.md)).
 - **A cross-location move is a journey, not a jump:** the path is walked in metres over the painted
   terrain and the position is a pure function of the game clock, so a frozen world freezes every
   journey and all clients derive the same position.

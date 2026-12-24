@@ -55,6 +55,11 @@ They make the folder `<target>-run` with a **copy of the instance folder** and s
 - Both servers must run the same version, see "Refused" below. After an update start the **base** first, so that its own
   migrations are in the export the variant reads.
 
+### Move the base, or give a variant up
+
+- **The base's folder moved:** stop the variant's server, change `base` in its `variant.json` to the new absolute path, start it again. The id in that file has to stay: a world with another one is refused.
+- **Delete a variant:** stop its server and delete its folder and `<target>-run`. The base keeps no list of its variants, so nothing else has to be done.
+
 ### The Variant tab
 
 Game-Admin of a variant has the tab **Variant**: the export it stands at and the newest one, "Preview", "Sync now",
@@ -62,6 +67,8 @@ Game-Admin of a variant has the tab **Variant**: the export it stands at and the
 lists what is new, changed and deleted, the conflicts, and what is this variant's own; for conflicts and own versions
 you can choose "Keep the variant" or "Take the base", and the next sync carries it out.
 
+- **The pages:** Overview; Changes (new, changed, deleted, and what will be parked); Conflicts; Parked; Overrides (what is this variant's own: own version, only here, hidden, own media);
+  Waiting; Characters.
 - **For all of an object, or for one value.** Where a row names several values, each has buttons of its own; those at the end of the
   row decide about all of it. The later choice replaces the earlier one. What you decide while a sync runs is kept for the next one. What only makes sense together goes together: a prop and its variant, a
   width set by hand with depth and height. If you give up only the model of an object, your own values it is made from (text, frames, size) go with
@@ -344,6 +351,31 @@ variant in turn): moving a prop 1.7 and 1.6 ms, moving a place 10.4 and 10.0 ms,
 of the database (3 to 6 MB each here) and the files the last sync replaced (136 MB after the 118 pictures), until the
 next sync.
 
+**With many files and placements:** on the same day, `scripts/measure_variant_sync.py` on a made-up world of 16 places with 3,840 placed props in 80 rooms, 160 props on the map and 40 characters with
+20,000 files (257 MB; the variant itself has 320 files, for no character was released):
+
+| Step | Seconds |
+|---|---|
+| First export | 6.5 |
+| Export with nothing changed, or with one place and one prop changed | 1.0–1.2 |
+| Automatic check of the base, the first and the next ones | 0.9, 0.5 |
+| Create the variant | 1.3 |
+| Sync with nothing new | 0.6 |
+| Preview | 0.7–0.8 |
+| Sync of one changed place and one moved prop; undo of that | 0.9; 0.8 |
+| Marks | 0.2 |
+| Hints: the first time, then with nothing changed | 0.8, 0.3 |
+| Own media (none to list) | 0.1–0.2 |
+
+**Measure your own world:** copy its folder while its server is stopped (`cp -a`), then
+
+```bash
+PYTHONPATH=$PWD ./.venv/bin/python scripts/measure_variant_sync.py --world <the copy> --work <empty folder>
+```
+
+It says how much space it needs and refuses when that is not there, starts no job and calls no model, and prints a table like this one. It refuses a world that a server has open and one in `worlds/`. At the end it removes what it made and
+says whether every row and file of the copy is as it was.
+
 ### Limits of a variant
 
 - **The program's `shared/` folder is common to all worlds of an installation**: the library of surface textures, shared
@@ -608,10 +640,12 @@ import (a run that is open goes on). A world that is no variant has none of this
 
 ## Checks
 
+`scripts/smoke_variant_acceptance.py` goes through the 13 acceptance points in their order, over the routes of a base and its variant, and names the smoke of a point that has its own. The others:
+
 `scripts/smoke_world_partition.py`, `scripts/smoke_variant_age.py`, `scripts/smoke_play_origin.py`,
-`scripts/smoke_build_export.py`, `scripts/smoke_build_export_triggers.py`, `scripts/smoke_build_export_routes.py`,
+`scripts/smoke_build_export.py`, `scripts/smoke_build_export_characters.py`, `scripts/smoke_build_export_triggers.py`, `scripts/smoke_build_export_routes.py`,
 `scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`,
 `scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_parked.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_hints.py`, `scripts/smoke_variant_conflicts.py`, `scripts/smoke_variant_paths.py`,
 `scripts/smoke_variant_marks.py`, `scripts/smoke_variant_sync.py`, `scripts/smoke_variant_crash.py`, `scripts/smoke_variant_races.py`, `scripts/smoke_variant_create.py`,
-`scripts/smoke_variant_release.py`, `scripts/smoke_variant_characters.py`, `scripts/smoke_variant_acceptance_characters.py`, `scripts/smoke_variant_mentions.py`, `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs`, `scripts/smoke_world_dev_variant.py`, `scripts/smoke_world_dev_variant_sync.py`, `scripts/smoke_variant_saved_unchanged.py` and, with two real servers,
+`scripts/smoke_variant_release.py`, `scripts/smoke_variant_characters.py`, `scripts/smoke_variant_acceptance_characters.py`, `scripts/smoke_variant_mentions.py`, `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs`, `scripts/smoke_world_dev_variant.py`, `scripts/smoke_world_dev_variant_sync.py`, `scripts/smoke_variant_saved_unchanged.py`, `scripts/smoke_variant_random.py` and, with two real servers,
 `scripts/smoke_variant_two_servers.py`.
