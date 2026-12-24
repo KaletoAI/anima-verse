@@ -212,15 +212,16 @@ class _Look:
 
     def on_map(self, places: Sequence[Dict[str, Any]]) -> Iterator[_Found]:
         """World props, what stands in the open around them, the rooms they stand in, and places."""
-        from app.core.map_layout_apply import boundaries_overlap
+        from app.core.world_geometry import boundary_world_points
         from app.models.world_props import list_world_props
         named = {("place", str(place.get("id") or "")): place for place in places}
         in_the_open = [pair for one, place in named.items() if self.of_base(one) for pair in self._in_the_open(one, place)]
         if not in_the_open and all(one[0] == "placement" for one in self.own):
             return
+        rings = {one: [list(p) for p in boundary_world_points(place) or ()] for one, place in named.items()} if self.own & named.keys() else {}
         for one in self.own & named.keys():
-            for other, place in named.items():
-                if self.of_base(other) and boundaries_overlap(_entry(named[one]), _entry(place)):
+            for other, ring in rings.items():       # neighbours may touch
+                if self.of_base(other) and furnish_findings.overlap_area(rings[one], ring) > furnish_findings.IN_EACH_OTHER_TOL_M2:
                     yield one, OVERLAPS, other
         rows = [(("world_prop", str(row["id"])), row) for row in list_world_props()]
         props = [(one, self._prop_body(one, row)) for one, row in rows if one in self.own or self.of_base(one)]
@@ -364,10 +365,6 @@ def _meeting(one: Object, body: Any, what: str, other: Object, other_body: Any, 
             yield one, NOT_CHECKED, other
     elif (flat or not (body.flat or other_body.flat)) and furnish_findings.in_each_other(body, other_body):
         yield one, what, other
-
-
-def _entry(place: Mapping[str, Any]) -> Dict[str, Any]:
-    return {**{key: place.get(key) for key in ("pos_x", "pos_z", "yaw_deg")}, "boundary": (place.get("map3d") or {}).get("boundary")}
 
 
 def _is_ground(room: Mapping[str, Any]) -> bool:

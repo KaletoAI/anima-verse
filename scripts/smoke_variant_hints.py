@@ -47,6 +47,9 @@ THE VARIANT adds what follows. None of it stands wrongly yet: no hint. THEN THE 
   lamp v5 at (1, 7.5)                             room annex, x 0..3, z 6..9       v5 is in it                     in building, v5
   place N at (319, 0), 20 x 20: x from 309        place M, 20 x 20: x to 310       1 m                             overlaps N
   place L at (421, 0), 20 x 20: x from 411        place K at (400, 0): x to 410    1 m apart                       -
+                                                  place E at (441, 0): x from 431  the edge of L                   -
+                                                  place C at (441, 20): from       the corner of L                 -
+                                                    (431, 10)
   lamp v9 at (306.5, 6.5)                         M: a room x 5..8, z 5..8, that   no addition                     -
                                                     play made
 
@@ -187,6 +190,8 @@ def add_own(root):
     burrow = world.add_room("M", "Burrow", sync_world=False, origin="play")["id"]
     edit_place(lambda place, rooms: rooms[burrow].update(x=5, y=5, w=3, d=3), "M")
     assert worlds.save({"id": "K", "name": "Kiln", "pos_x": 400.0, "pos_z": 0.0, "map3d": {"boundary": square(-10, 10)}, "rooms": [ground()]})
+    for ident, z in (("E", 0.0), ("C", 20.0)):
+        assert worlds.save({"id": ident, "name": ident, "pos_x": 441.0, "pos_z": z, "map3d": {"boundary": square(-10, 10)}, "rooms": [ground()]})
     put_on_map(ON_MAP)
 
 
