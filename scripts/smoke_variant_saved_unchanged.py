@@ -7,6 +7,8 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4. A writer 
 left them: only what an object cannot do without. The variant is made from that, and each kind is saved unchanged, once as its editor saves it (load, send all of it back) and once through World Dev
 (one value changed and changed back, so that something is written). By hand: after every single save the lists of the tab Variant are empty - no own version, no conflict, nothing only here, nothing hidden.
 Then the other way round: the base saves its rows, spelled out now, and the variant, bare, waits for nothing but takes nothing for a conflict.
+A hologram, an effect, a stack and a backdrop building in their rough box are among them (the full hull is a job of Blender, and never one of a save that changes nothing), and what has no tool of
+World Dev: poses, place types, transitions of clips, rules of stats, templates. Not saved here: the expressions, the other axis of the poses.
 Last what does differ: each default changed to another value is an own version of that one field.
 """
 import json
@@ -30,7 +32,7 @@ NOTHING = {"conflict": [], "own": [], "only_here": [], "hidden": []}
 def bare(root):
     """The town, and one more place whose rows hold nothing that is a default."""
     from app.core.db import transaction
-    from app.core import build_export, props, viaduct
+    from app.core import build_export, paths, pose_catalog, props, template_preview, viaduct
     from app.models import inventory, quests, rules, scenery, terrain, world
     run = first.Run()
     said = [run("add_terrain_type", kind="moss", name="Moss", color="#335533"),
@@ -41,7 +43,11 @@ def bare(root):
             run("place_light", light={"color": "#ffcc88"}, x=600, z=70),
             run("add_terrain_area", kind="grass", polygon=[[600, 0], [610, 0], [610, 10], [600, 10]]),
             run("add_terrain_area", kind="path", stroke={"points": [[620, 0], [640, 0]], "width_m": 2}),
-            run("add_height_area", polygon=[[650, 0], [660, 0], [660, 10], [650, 10]], height_m=2)]
+            run("add_height_area", polygon=[[650, 0], [660, 0], [660, 10], [650, 10]], height_m=2),
+            run("create_hologram", name="Ghost", source={"text": "HI"}, size_m=[1, 1]),
+            run("create_effect", name="Line", effect="cable"),
+            run("place_stack", x=600, z=200, columns=2, rows=1, levels=2, module="container20"),
+            run("place_building", x=650, z=200, footprint=[8, 8], storeys=3, style="modern")]
     run.close()
     assert all(one[1] for one in said), [one for one in said if not one[1]]
     via = scenery.save_scenery({"kind": "viaduct", "spec": {"path": [[0, 90], [200, 90]], "deck_height_m": 6, "width_m": 5, "pillar_spacing_m": 20, "pillar_size_m": 1, "style": sorted(viaduct.STYLES)[0]}})["id"]
@@ -59,7 +65,14 @@ def bare(root):
                       "lights": [{"id": "l1", "at": [1, 1], "color": "#ffcc88"}, {"id": "l2", "at": [2, 1], "color": "#ffcc88", "kind": "spot"}]}}]})
     rules.add_rule({"id": "bare1", "type": "custom", "text": "be kind", "category": "world"})
     inventory.add_item("Bare thing"), quests.create_template(title="Bare quest")
+    (paths.get_animation_clips_dir() / "sit_down.fbx").write_bytes(b"a clip")       # a transition needs the clip it plays
+    pose_catalog.replace_world_entries("pose", {"demo_rest": {"prompt": "resting", "animation": "idle", "group": "stand"}, "demo_pair": {
+        "prompt": "standing together", "animation": "idle", "group": "stand", "participants": 2, "places": 2}})
+    pose_catalog.replace_world_groups({"demo_spot": {"label": "Spot"}})
+    template_preview.save_template("tasks/consolidation_daily.md", template_preview.read_template("tasks/consolidation_daily.md")["content"] + "\nBe brief.")
     with transaction() as conn:
+        conn.execute("INSERT INTO clip_transitions_world (from_pose, to_pose, kind, updated_at) VALUES ('walking', '@seat', 'sit_down', '')")
+        conn.execute("INSERT INTO stat_overrides (scope, key, data, updated_at) VALUES ('stat', 'calm', ?, '')", (json.dumps({"key": "calm", "per_hour": 1, "rates": [{"condition": "stamina<10"}], "thresholds": [{"min": 5}]}),))
         for table, column in (("terrain_areas", "meta"), ("height_areas", "meta"), ("world_lights", "light"), ("items", "meta")):
             for ident, text in conn.execute(f"SELECT id, {column} FROM {table}").fetchall():
                 kept = {key: value for key, value in json.loads(text or "{}").items() if key in ("color", "stroke", "label")}
@@ -103,9 +116,11 @@ def one_by_one(root, steps):
 
 def editor_steps():
     """What each editor sends when nothing was changed: all it loaded."""
-    from app.core import config_admin, config_scope, hull_styles, motion_props, props, sign_props, terrain_types, walk_blockers, world_ops
+    from app.core import (animation_clips, building_props, config_admin, config_scope, hull_styles, motion_props, pose_catalog, props, sign_props, stat_rules, template_preview, terrain_types,
+                          walk_blockers, world_ops)
     from app.models import heightfield, inventory, quests, rules, scenery, terrain, world, world_lights, world_props
-    from app.routes import admin_settings
+    from app.routes import admin_settings, poses
+    building_props.request_full = lambda *args, **kwargs: []
     plain = lambda value: json.loads(json.dumps(value))  # noqa: E731 — over the wire
     steps = []
 
@@ -137,7 +152,21 @@ def editor_steps():
     each("prop", props.list_props(read_only=True), prop)
     known = first.ids()
     steps.append(("a sign", lambda: sign_props.store(known["sign"], 0, sign_props.check_spec(plain(sign_props.signs(known["sign"])[0])))))
-    steps.append(("a screen", lambda: motion_props.store(known["board"], "screen", motion_props.CHECK["screen"](plain(motion_props.of_prop(known["board"])[1])))))
+    for kind in ("screen", "hologram", "effect"):
+        ident = next(prop["id"] for prop in props.list_props(read_only=True) if (motion_props.of_prop(prop["id"]) or [""])[0] == kind)
+        steps.append((f"a {kind}", lambda kind=kind, ident=ident: motion_props.store(ident, kind, motion_props.CHECK[kind](plain(motion_props.of_prop(ident)[1])))))
+    for found in building_props.placed():
+        row = found["row"]
+        shown = {**{key: row.get(key) for key in ("x", "z", "yaw_deg", "blocks")}, **(row.get("building") or {}), "spec": found["spec"]}
+        steps.append((f"building {found['spec']['kind']}", lambda row=row, shown=shown: building_props.save(plain(shown), row["id"])))
+    for row in poses.list_entries("pose", {})["entries"]:
+        if row["store"] == "world":
+            steps.append((f"pose {row['key']}", lambda row=row: poses._update_entry_sync(row["key"], "pose", {}, plain(row))))
+    steps.append(("place types", lambda: pose_catalog.replace_world_groups({key: poses._normalize_group(group) for key, group in pose_catalog.world_groups().items()})))
+    steps.append(("transitions", lambda: animation_clips.replace_world_transitions(plain(animation_clips.world_transitions()))))
+    each("stat", stat_rules.world_stat_overrides().values(), lambda row: stat_rules.save_stat_override(row["key"], row), "key")
+    shown = template_preview.read_template("tasks/consolidation_daily.md")["content"]
+    steps.append(("template", lambda: template_preview.save_template("tasks/consolidation_daily.md", shown)))
 
     def settings():
         view = config_admin.layer_view(config_scope.WORLD)
@@ -160,7 +189,7 @@ def spelled_out(root):
 
 def world_dev(root):
     """The same through the tools: a value is changed and changed back."""
-    from app.core import walk_blockers
+    from app.core import building_props, props, walk_blockers
     from app.models import heightfield, quests, rules, scenery, terrain, world, world_lights, world_props
     run = first.Run()
     known = first.ids()
@@ -199,6 +228,8 @@ def world_dev(root):
     for one in heightfield.list_height_areas():
         there_and_back(one["id"], "update_height_area", {"height_m": 5}, id=one["id"], height_m=one["height_m"])
     for one in world_props.list_world_props():
+        if one["prop_id"].startswith("bld-"):
+            continue
         patch(one["id"], "update_world_prop", {"x": one["x"]}, {"x": one["x"] + 1}, id=one["id"])
     for one in world_lights.list_world_lights():
         patch(one["id"], "update_light", {"x": one["x"], "light": {"color": one["light"]["color"]}}, {"x": one["x"] + 1, "light": {"color": "#112233"}}, id=one["id"])
@@ -213,6 +244,14 @@ def world_dev(root):
     there_and_back("sign", "set_prop_motion", {"kind": "sway"}, prop_id=known["sign"], kind="none")
     as_it_is("sign", "update_sign", prop_id=known["sign"], text="OPEN")
     as_it_is("board", "update_screen", prop_id=known["board"], frames=[{"text": "OPEN"}])
+    named = {prop["name"]: prop["id"] for prop in props.list_props(read_only=True)}
+    as_it_is("ghost", "update_hologram", prop_id=named["Ghost"], source={"text": "HI"})
+    as_it_is("line", "update_effect", prop_id=named["Line"], length_m=6)
+    for found in building_props.placed():
+        key, before = ("levels", 2) if found["spec"]["kind"] == "stack" else ("storeys", 3)
+        patch(found["spec"]["kind"], "update_building", {key: before}, {key: before + 1}, id=found["row"]["id"])
+        name, work = steps.pop()        # the other model stays for an undo until somebody sweeps
+        steps.append((name, lambda work=work: (work(), building_props.sweep())))
     there_and_back("mill", "attach_sign", {"at": 0.4}, location_id=known["mill"], id=first.one_sign(known["mill"]), at=0.5)
     there_and_back("", "set_building_style", {"changes": {"name": "Other"}}, style_id="demo_style", changes={"name": "Demo"})
     square = walk_blockers.get_walk_bounds()
@@ -259,6 +298,7 @@ ROLES = {f.__name__: f for f in (bare, editors, spelled_out, world_dev, waiting,
 def main():
     with tempfile.TemporaryDirectory(prefix="variant-unchanged-") as folder:
         os.environ["ANIMATION_CLIPS_DIR"] = str(Path(folder) / "clips")
+        (Path(folder) / "clips").mkdir()
         folder = Path(folder)
         go = lambda root, role: worlds.run(root, role, script=__file__)  # noqa: E731
         base = folder / "base"

@@ -65,6 +65,10 @@ class StagedMissing(OSError):
     """New files of a committed sync are gone: neither in the staging folder nor in the world."""
 
 
+class Damaged(ValueError):
+    """A file that is there does not have the content its name promises."""
+
+
 class Swept(Exception):
     """A blob is not there any more: the base has a newer export."""
 
@@ -205,7 +209,7 @@ def sha_of(path: Path) -> str:
 
 
 def copy_checked(source: Path, target: Path, sha256: str) -> None:
-    """A real copy, on the disk, with the content its name promises. ValueError otherwise."""
+    """A real copy, on the disk, with the content its name promises. Damaged otherwise."""
     digest = hashlib.sha256()
     with open(source, "rb") as reader, open(target, "wb") as writer:
         while chunk := reader.read(CHUNK):
@@ -214,7 +218,7 @@ def copy_checked(source: Path, target: Path, sha256: str) -> None:
         writer.flush()
         os.fsync(writer.fileno())
     if digest.hexdigest() != sha256:
-        raise ValueError(f"{source} is damaged")
+        raise Damaged(f"{source} is damaged")
 
 
 def write_document(path: Path, document: Any) -> None:

@@ -104,7 +104,8 @@ every other code (including room_overlap) refuses.
       openings [5] -> "must be an object" (_coerce_opening drops a non-dict
       before the drop count); open "false" -> "must be true or false" (a
       truthy string set always_visible/no_walls); props on a room -> "not
-      written by a floor plan"; a NEW room named 121 x "a" -> "121 characters
+      written by a floor plan"; lights -> the same, with the three tools that
+      write lights; a NEW room named 121 x "a" -> "121 characters
       long" (MAX_NAME_CHARS 120). storey_height_m 3.333 -> ok, stored 3.33
       (round(.., 2), within _LAYOUT_TOL 0.006 = centimetre rounding).
   (k) reach warnings (turn 4, kept, written): only Kitchen sent at x -3
@@ -327,6 +328,8 @@ for label, rooms_or_layout, needle in [
      "'rooms[0].open' must be true or false"),
     ("(j) props on a room", [dict(TAP_RECT, props=[{"prop_id": "nope", "at": [1, 1]}])],
      "not written by a floor plan"),
+    ("(j) lights on a room", [dict(TAP_RECT, lights=[{"at": [1, 1], "color": "#ffcc88"}])],
+     "a named room keeps its stored lights; leave it out and use place_light / update_light / delete_light"),
     ("(j) new room name 121", [{"name": "a" * 121, "x": 0, "y": 0, "w": 2, "d": 2}],
      "121 characters long"),
     ("(j) no rooms", {"entry_room": TAP}, "carries no rooms"),

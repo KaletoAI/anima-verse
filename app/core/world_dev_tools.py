@@ -4264,6 +4264,8 @@ _LAYOUT_ROOM_META = ("id", "name", "description", "open", "room_type")
 #: keeps its stored ones (_carry_room_content) — moving a door never takes
 #: the furniture away.
 _LAYOUT_ROOM_CONTENT = ("props", "markers", "lights", "model_at", "model_offset_y")
+#: Which tools write such a key, for the refusal.
+_LAYOUT_CONTENT_TOOLS = {"lights": "place_light / update_light / delete_light"}
 #: The plan writers round metres to the centimetre and an opening's "at" to
 #: 1e-4; a sent number within this of the stored one is that rounding, any
 #: larger difference is a clamp and refuses.
@@ -4418,8 +4420,10 @@ def _layout_shapes(layout: Dict[str, Any]) -> None:
         where = f"rooms[{i}]"
         for key in _LAYOUT_ROOM_CONTENT:
             if key in raw:
+                tools = _LAYOUT_CONTENT_TOOLS.get(key)
                 raise ToolRefusal(f"'{where}.{key}' is not written by a floor plan — "
-                                  f"a named room keeps its stored {key}; leave it out")
+                                  f"a named room keeps its stored {key}; leave it out"
+                                  + (f" and use {tools}" if tools else ""))
         if "openings" in raw:
             ops = raw["openings"]
             if not isinstance(ops, list):

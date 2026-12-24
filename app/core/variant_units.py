@@ -197,6 +197,8 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
     "world_prop": {"yaw_deg": 0, "offset_y": 0},
     "room_item": {"hidden": False},
     "item": {"meta.rarity": "common", "meta.world_placeable": False},
+    "pose": {"doc.yaw_offset": 0, "doc.root_drop": 0, "doc.needs_place": True},
+    "stat_override": {"data.per_hour": 0, "data.pull": 0, "data.rates": [], "data.thresholds": []},
     "prop_variant": {"active": True, **_in_light({**light_spec.field_defaults(light_spec.GLOW_DEFAULT_PROP), "points": [list(light_spec.POINT_DEFAULT)]})},
 }
 
@@ -206,6 +208,7 @@ INNER_DEFAULTS: Dict[str, Dict[str, Any]] = {
     "room": {"layout.openings": [{"sill_m": 0}]},
     "terrain_area": {"meta.stroke": {"along": [{"spacing_m": 20, "offset_m": 0}]}, "meta.scatter": [{"density_per_100m2": 0}], "meta.npc_slots": [_NPC_SLOT]},
     "prop_variant": {"markers": [_MARKER]},
+    "stat_override": {"data.rates": [{"condition": "", "per_hour": 0, "label": ""}], "data.thresholds": [{"label": "", "text": ""}]},
 }
 
 #: Kind -> fields that are no unit: marks of play, time stamps, what follows from other fields. "#created_at" and

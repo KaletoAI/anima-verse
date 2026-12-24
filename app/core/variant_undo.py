@@ -19,7 +19,7 @@ from app.core import build_export, variant, variant_apply as apply, variant_char
 from app.core.db import get_connection
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
-from app.core.variant_apply import OF_A_FIGURE, FileOp, Journal, Swept
+from app.core.variant_apply import OF_A_FIGURE, Damaged, FileOp, Journal, Swept
 from app.core.variant_names import named
 from app.core.variant_paths import CHARACTERS, is_safe
 from app.core.variant_plan import Plan, Wanted, World, make_plan
@@ -135,7 +135,7 @@ def undo(sync_id: Optional[int] = None, run_id: Optional[str] = None) -> Dict[st
 
         try:
             result = syncs._carry_out("undo", before[0] if before else 0, compute, find, also=also, run_id=run_id)
-        except (Swept, ValueError) as e:
+        except (Swept, Damaged) as e:
             # The base may hold them, when it can be reached again.
             reached = link is None or (link.base / build_export.EXPORT_DIR / "blobs").is_dir()
             raise (FilesGone if reached else BaseUnreachable)("The files from before the sync are not there any more: {error}", error=str(e)) from e

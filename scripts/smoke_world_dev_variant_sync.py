@@ -23,7 +23,7 @@ d) DECISIONS. Whatever is not in the lists, ambiguous, about a character, or not
    written, the sync works without it. Nothing to take over: no write in the journal, and a later sync is possible. The preview counts the decisions in.
 e) EVERY REFUSAL of the variant modules, raised below each of the nine tools: an answer to the model, no exception.
 f) THE UNDO THAT DOES NOT WORK. rollback_incomplete, what the run did before the sync stays too, freeze as before the run, automatic off. Not while another run is open.
-   After "busy" discarded again: rolled back. Undone on the tab meanwhile: the discard does the rest. What never works again (another program version, the files of the export gone): closed with its reason, no second discard.
+   After "busy", and after an error that says nothing about the files, discarded again: rolled back. Undone on the tab meanwhile: the discard does the rest. What never works again (another program version, the files of the export gone or damaged): closed with its reason, no second discard.
 g) CRASH in the sync, before its commit and after it: after the restart the discard gives the old world, an accept keeps the sync. Nobody owes the world a freeze.
 h) FREEZE. Before the run on or off, clicked in the run or not, accepted or discarded: on when it was on or was clicked.
 i) While the run is open: the tab's sync and undo, one of another run, and the automatic are refused.
@@ -104,9 +104,9 @@ def dev(root, spec):
     if spec.get("dies") == "late":
         variant_apply.place_files = lambda *args: os._exit(DEAD)
     if spec.get("no_files"):
-        def gone(*args):
-            raise FileNotFoundError
-        variant_apply.copy_checked = gone
+        def fails(*args):
+            raise {"files": FileNotFoundError, "damaged": variant_apply.Damaged, "odd": ValueError}[spec["no_files"]]("this one")
+        variant_apply.copy_checked = fails
     left, undo = [spec.get("busy", 0)], variant_undo.undo
 
     def busy(*args, **kwargs):
@@ -547,12 +547,12 @@ def the_world(folder):
 
     print("f) an undo that does not work")
     ordinary = [[KIOSK, rename("Crest")], [["reset_to_base", {"kind": "place", "id": "R"}], SYNC, ["update_location", {"id": "P", "patch": {"name": "Mine"}}]]]
-    for how in ("engine", "files"):
+    for how in ("engine", "files", "damaged"):
         run = copy(f"never-{how}")
         said = go(run, "dev", {"turns": ordinary})
         if how == "engine":
             go(run, "engine")
-        said = go(run, "dev", {"run": said["run"], "end": "discard", "no_files": how == "files"}, noisy=True)
+        said = go(run, "dev", {"run": said["run"], "end": "discard", "no_files": how if how != "engine" else ""}, noisy=True)
         check(f"{how}: it stays for good", (said["status"], said["again"], said["frozen"], said["automatic"], said["owed"]), ("rollback_incomplete", False, False, False, 0))
         reasons = [one["reason"] for one in said["report"]["skipped"]]
         check("... with its reason, and what came before it", ("".join(reasons[:1]).startswith("undo failed: "), reasons[1:]), (True, ["the sync of this run stays for good, and so does what the run did before it"] * 2))
@@ -563,10 +563,10 @@ def the_world(folder):
             print("         " + said["preview"][0])
         said = go(run, "dev", {"run": said["run"], "end": "discard"})
         check("... not discarded again", said["report"], "RunStateError: run is rollback_incomplete, cannot discard")
-    for how in ("busy", "tab"):
+    for how in ("busy", "tab", "odd"):
         run = copy(f"undo-{how}")
         said = go(run, "dev", {"turns": ordinary})
-        said = go(run, "dev", {"run": said["run"], "end": "discard", "busy": 1}, noisy=True)
+        said = go(run, "dev", {"run": said["run"], "end": "discard", "busy": how != "odd", "no_files": how if how == "odd" else ""}, noisy=True)
         check(f"{how}: it stays", (said["status"], said["again"], said["frozen"], said["automatic"], said["owed"]), ("rollback_incomplete", True, False, False, 0))
         check("... with what came before it", [one["reason"].partition(" — ")[0][:41] for one in said["report"]["skipped"]],
               [said["report"]["skipped"][0]["reason"].partition(" — ")[0][:41]] + ["waits for the sync of this run, which is "] * 2)
