@@ -119,8 +119,10 @@ between. A request that only checks, proposes or previews is no save (the list `
 
 **What is seen.** A picture that "Make" renders for a place or room takes the place of the base's: an own version of that picture. "Take the base" for it brings the base's back, and when the base changes its picture
 too, that is an ordinary conflict. A picture you upload, or render in the gallery, and give the type and room of one of the base stands beside it as a file of its own; while the text of that picture is an own one, only yours is shown: the
-base's is taken out of the backgrounds, and as a view of the building it loses its type. It is shown again as soon as yours is deleted, has another type or room, or is given up with "Take the base". The row goes
-only when nothing of the base is shown for that type any more. Switching a picture on or off as a background by hand always counts.
+base's is taken out of the backgrounds, and as a view of the building it loses its type. It is shown again, as the base has it then, as soon as yours is deleted, moved to another place, has another type or room, or is given up
+with "Take the base". Unlike with "Make", an uploaded day or night picture gives no conflict when the base later changes its own: yours stays shown, and the base's new one comes when yours goes. (A view of the building does
+give one, because it lost its type here.) The row goes only when nothing of the base is shown for that type any more. What you take out of the backgrounds, or give another type or room, by hand always counts: only what was
+put aside for your picture comes back (noted in the place, `pictures_aside`; no sync touches it).
 
 Each row says what making it costs in jobs and has a button "Make", which sends the same request as the button of the object's own editor, for exactly this medium. While it is made the
 row says so, and it goes as soon as the medium fits. The back and the sides of a building are offered once the front is an own one, because they are made to match it. While
