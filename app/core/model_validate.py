@@ -605,8 +605,12 @@ def rig_frames_preserved(before: bytes, after: bytes,
         if qa is None:
             errors.append(f"joint '{name}' disappeared")
             continue
-        dot = abs(sum(x * y for x, y in zip(qa, qb)))
-        ang = math.degrees(2 * math.acos(min(1.0, dot)))
+        # from the turn itself, not from acos(dot): near 1 that makes 0.05° out of a float32 rounding of 1e-7
+        ax, ay, az, aw = qa
+        bx, by, bz, bw = qb
+        turn = math.hypot(bw * ax - aw * bx - (ay * bz - az * by), bw * ay - aw * by - (az * bx - ax * bz),
+                          bw * az - aw * bz - (ax * by - ay * bx))
+        ang = math.degrees(2 * math.atan2(turn, abs(sum(x * y for x, y in zip(qa, qb)))))
         limit = tol_deg
         if allowed_deg:
             from app.core.rig_contract import norm_bone_name

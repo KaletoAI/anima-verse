@@ -144,8 +144,8 @@ def _jacobian(preview: sb.ShapePreview, columns: List[_Column], details: Mapping
         gain = float(g[3 * top + 2] - g[3 * bottom + 2])
         # the height is held by the height value itself; at its end the whole body is scaled instead
         move = (g - (gain / grows) * taller if solvable else g - (gain / height_m) * raw.ravel()).reshape(-1, 3)
-        at, of, share = preview.plain
-        move[at] = share @ move[of]
+        for at, of, share in preview.plain:
+            move[at] = share @ move[of]
         out[:, j] = move.ravel()
     return out
 

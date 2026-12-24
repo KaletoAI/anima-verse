@@ -341,7 +341,75 @@ def plain_chest(arrays: Mapping[str, np.ndarray], breast: np.ndarray) -> Plain:
     x = base[local].copy()
     x[free] = np.linalg.solve(even[np.ix_(free, free)], -even[np.ix_(free, held)] @ x[held])
     # then the surface of least bending: the cotangent Laplacian squared over the area, the slope at the rim goes on
-    lap, area = np.zeros_like(even), np.zeros(len(local))
+    lap, area = _cotangents(x, faces)
+    whole = inside[local] | (lap[:, free] != 0.0).any(axis=1)   # rows whose whole ring is here
+    bend = lap[whole].T @ (lap[whole] / area[whole, None])
+    return local[free], local[held], np.linalg.solve(bend[np.ix_(free, free)], -bend[np.ix_(free, held)])
+
+
+#: The flank from the waist to the thigh: where the smoothing sets in and holds fully, as shares of the height (from
+#: below, up to above), and the length below which it evens out a bend, on the base shape (metres).
+FLANK_Z, FLANK_M = (0.37, 0.45, 0.60, 0.66), 0.045
+
+
+def round_flanks(arrays: Mapping[str, np.ndarray]) -> Plain:
+    """The outline from the waist over the hip into the thigh in one flow: the template's own shape runs straight down from
+    the waist and turns at a corner, and the hip and buttocks shapes sharpen it. The skin of the flanks becomes the surface
+    of least bending that stays near the shape, so a bend shorter than ``FLANK_M`` goes and the width stays."""
+    base = np.asarray(arrays["V_cage_base"], dtype=np.float64).reshape(-1, 3)
+    tris = np.asarray(arrays["body_v_idx"])[np.asarray(arrays["body_tris_local"], dtype=np.int64)]
+    bones = [str(b) for b in arrays["bone_labels"]]
+    weights = sp.csr_matrix((arrays["cage_w_data"], arrays["cage_w_indices"], arrays["cage_w_indptr"]),
+                            shape=tuple(int(n) for n in arrays["cage_w_shape"]))
+    trunk = [i for i, b in enumerate(bones) if b.split(".")[0] in ("root", "pelvis", "upperleg01", "upperleg02", "spine05",
+                                                                 "spine04", "spine03", "spine02")]
+    on_trunk = np.asarray(weights[:, trunk].sum(axis=1)).ravel()
+    normal = np.zeros_like(base)
+    face = np.cross(base[tris[:, 1]] - base[tris[:, 0]], base[tris[:, 2]] - base[tris[:, 0]])
+    for k in range(3):
+        np.add.at(normal, tris[:, k], face)
+    sideways = np.abs(normal[:, 0]) / np.maximum(np.linalg.norm(normal, axis=1), 1e-12)
+    skin = np.unique(tris)
+    z = (base[:, 2] - base[skin, 2].min()) / np.ptp(base[skin, 2])
+    a, b, c, d = FLANK_Z
+    reach = (_smooth((z - a) / (b - a)) * _smooth((d - z) / (d - c)) * _smooth((sideways - 0.25) / 0.45)
+             * (on_trunk > 0.98) * (np.abs(base[:, 0]) > 0.05))
+    outside = np.ones(len(base), dtype=bool)
+    outside[skin] = False
+    reach[outside] = 0.0
+    free = np.flatnonzero(reach > 0.0)
+    near = np.zeros(len(base), dtype=bool)
+    near[free] = True
+    for _ in range(2):
+        near[tris[near[tris].any(axis=1)]] = True
+    local = np.flatnonzero(near)
+    number = np.full(len(base), -1)
+    number[local] = np.arange(len(local))
+    lap, area = _cotangents(base[local], number[tris[near[tris].all(axis=1)]])
+    at, whole = number[free], np.zeros(len(local), dtype=bool)
+    whole[at] = True
+    whole |= (lap[:, at] != 0.0).any(axis=1)
+    bend = FLANK_M ** 4 * lap[whole].T @ (lap[whole] / area[whole, None])
+    keep = np.diag(area)
+    held = np.setdiff1d(np.arange(len(local)), at)
+    share = np.zeros((len(at), len(local)))
+    solved = np.linalg.solve((bend + keep)[np.ix_(at, at)], np.hstack([keep[np.ix_(at, at)], -bend[np.ix_(at, held)]]))
+    share[:, at], share[:, held] = solved[:, :len(at)], solved[:, len(at):]
+    w = reach[free][:, None]
+    whole = np.eye(len(local))
+    whole[at] = w * share + (1.0 - w) * whole[at]
+    # once more what it took away, or a wide hip would lose up to 2 cm
+    return free, local, (2.0 * whole - whole @ whole)[at]
+
+
+def smoothings(arrays: Mapping[str, np.ndarray], breast: np.ndarray) -> Tuple[Plain, ...]:
+    """What every slider body gets, in cage numbers."""
+    return plain_chest(arrays, breast), round_flanks(arrays)
+
+
+def _cotangents(x: np.ndarray, faces: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """``(cotangent Laplacian, vertex areas)`` of a small patch."""
+    lap, area = np.zeros((len(x), len(x))), np.zeros(len(x))
     for k in range(3):
         i, j, o = faces[:, k], faces[:, (k + 1) % 3], faces[:, (k + 2) % 3]
         a, b = x[i] - x[o], x[j] - x[o]
@@ -350,9 +418,7 @@ def plain_chest(arrays: Mapping[str, np.ndarray], breast: np.ndarray) -> Plain:
         for p, q, sign in ((i, j, -1.0), (j, i, -1.0), (i, i, 1.0), (j, j, 1.0)):
             np.add.at(lap, (p, q), sign * cot)
         np.add.at(area, i, double / 6.0)
-    whole = inside[local] | (lap[:, free] != 0.0).any(axis=1)   # rows whose whole ring is here
-    bend = lap[whole].T @ (lap[whole] / area[whole, None])
-    return local[free], local[held], np.linalg.solve(bend[np.ix_(free, free)], -bend[np.ix_(free, held)])
+    return lap, area
 
 
 def _smooth(t: np.ndarray) -> np.ndarray:
@@ -360,13 +426,13 @@ def _smooth(t: np.ndarray) -> np.ndarray:
     return t * t * (3.0 - 2.0 * t)
 
 
-def own_shapes(v: np.ndarray, masks: Mapping[str, np.ndarray], details: Mapping[str, float], plain: Plain) -> np.ndarray:
-    """``v`` (the shaped body, z up, facing -y) with a plain chest and the shapes the space lacks. Each side is one mound over the body
+def own_shapes(v: np.ndarray, masks: Mapping[str, np.ndarray], details: Mapping[str, float], plain: Tuple[Plain, ...]) -> np.ndarray:
+    """``v`` (the shaped body, z up, facing -y) with a plain chest, round flanks (``plain``, see ``smoothings``) and the shapes the space lacks. Each side is one mound over the body
     wall: its centre lies in the wall, ``out`` runs from 0 there to 1 at its tip. Measured on the body itself, so the same
     value fits a small and a large one."""
     v = np.array(v, dtype=np.float64)
-    at, of, share = plain
-    v[at] = share @ v[of]
+    for at, of, share in plain:
+        v[at] = share @ v[of]
     if not any(details.get(k) for k in OWN_SHAPES):
         return v
     area = masks["area"]
@@ -428,7 +494,7 @@ class _SliderBasis(NumpyAnnyBasis):
     def __init__(self, basis: Dict[str, np.ndarray], subdiv: Dict[str, np.ndarray], own: Mapping[str, float]) -> None:
         super().__init__(basis, subdiv)
         self._own, self._masks = dict(own), own_masks(basis)
-        self._plain = plain_chest(basis, self._masks["breast"])
+        self._plain = smoothings(basis, self._masks["breast"])
 
     def eval_rest_cage_and_bones(self, ph: np.ndarray, lc_g: np.ndarray):  # noqa: D102 — see the base class
         labels = self.phenotype_labels
@@ -493,10 +559,9 @@ class ShapePreview:
                 tpl, "subdiv.npz"))]).astype(np.uint16)
             masks = own_masks(z)
             self.masks = {k: m[verts] for k, m in masks.items()}
-            at, of, share = plain_chest(z, masks["breast"])
             local = np.full(len(z["V_cage_base"]), -1)
             local[verts] = np.arange(len(verts))
-            self.plain: Plain = (local[at], local[of], share)
+            self.plain = tuple((local[at], local[of], share) for at, of, share in smoothings(z, masks["breast"]))
             self.eyes = {k: np.concatenate([z[f"eye_{s}_{k}"] for s in ("l", "r")], axis=-2).astype(np.float32)
                          for k in ("base", "pheno_deltas", "local_pos", "local_neg")}
 
