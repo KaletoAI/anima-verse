@@ -26,11 +26,18 @@ f) RACES. A thread that saves the profile all the time: its last count is there,
    gate: both end. Withdrawn after the export was read: nothing of it is written. A name that came up here meanwhile: blocked with that reason.
 g) WHAT IS NOT HERE. Ring deleted, place Q deleted, an own outfit "s1": the ring is left out and named, the slot has no place, the set gets another id.
    No room on the disk: refused before anything is written.
+i) QUIET. Every character here has a template with expression pictures. Play that puts demo-two into N starts one. A sync that takes N away, and the boot that
+   finishes an arrival, start none; for a character of this world the boot starts one, as ever.
+j) DELETED HERE: no sync reports it as without a place, and no state row or folder of it comes up. The equipment of demo-two is owed (crash): excluded,
+   deleted and made anew it is not handed out; "continue as own" gets it, for it is the same one; deleted after that and made anew: not.
+k) The ring is gone when a boot or the next sync hands out what was owed: every sync names it, and so does the list, until an admin has seen it.
+l) A sync that only brings a model file for demo-two, who is deleted right before its transaction, or before its files are in place: no folder.
 h) An export that says "accepted" of a 17-year-old brings nobody. One that brings along an age or a leader does not get it into the profile.
 """
 import copy
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -48,6 +55,8 @@ import smoke_variant_sync as worlds  # noqa: E402
 check, FAILURES = worlds.check, worlds.FAILURES
 ONE, TWIN, TWO = "demo-one", "demo-twin", "demo-two"
 ALL = (ONE, TWIN, TWO)
+#: Its characters get an expression picture whenever somebody puts them somewhere (expression_variants_enabled).
+TEMPLATE = "human-roleplay"
 FOLLOW = ("age", "height", "character_appearance", "profile_image", "language", "linked_to", "template")
 
 
@@ -56,6 +65,19 @@ FOLLOW = ("age", "height", "character_appearance", "profile_image", "language", 
 def rows(query, *values):
     from app.core.db import get_connection
     return [tuple(r) for r in get_connection().execute(query, values).fetchall()]
+
+
+def no_jobs():
+    """worlds.no_jobs(), and every expression picture that would start."""
+    from app.core import expression_regen
+    called, allowed = worlds.no_jobs(), expression_regen._allowed
+
+    def noted(request, ignore_feature_gate):
+        if allowed(request, ignore_feature_gate):
+            called.append(f"expression of {request.character}")
+        return False
+    expression_regen._allowed = noted
+    return called
 
 
 def underneath(name, **values):
@@ -72,7 +94,7 @@ def people(root):
     from app.models import inventory
     worlds.make_base(root)
     for name, age, more in ((ONE, 30, {"height": 170, "character_appearance": "short", "profile_image": "me.png", "language": "de"}), (TWIN, None, {"linked_to": ONE}), (TWO, 20, {})):
-        assert gate.make(name, age, "human-default", **more)
+        assert gate.make(name, age, TEMPLATE, **more)
     for item, category in (("coat", "outfit_piece"), ("bob", "outfit_piece"), ("ring", "tool")):
         inventory.add_item(item.title(), item_id=item, category=category)
     with transaction() as conn:
@@ -162,15 +184,12 @@ def stands(root=None):
 def comes(root, *names):
     """Release and sync."""
     from app.core import variant_characters, variant_release, variant_sync
-    calls, between, hand_out = worlds.no_jobs(), {}, variant_characters.settle_arrivals
+    calls, between, hand_out = no_jobs(), {}, variant_characters.settle_arrivals
 
     def noted():
         between.update(stands())
         return hand_out()
     variant_characters.settle_arrivals = noted
-    from app.core import expression_regen
-    trigger, started = expression_regen.trigger_expression_generation, []
-    expression_regen.trigger_expression_generation = lambda *args, **kwargs: started.append(trigger(*args, **kwargs))
     for name in names or ALL:
         variant_release.release(name)
     result = variant_sync.sync()
@@ -180,7 +199,7 @@ def comes(root, *names):
     assert step.build_objects(step(), f"{ONE}:sig:token", {}) == [("character", ONE)]
     carried = [variant_base.carried("character", name) for name in names or ALL]
     return {"result": {k: result.get(k) for k in ("written", "arrived", "blocked", "missing", "open", "unfinished", "kept_files")}, "between": between, "stands": stands(),
-            "carried": carried, "refit": garment_refit._not_of_the_base(), "calls": [*calls, *(one for one in started if one)],
+            "carried": carried, "refit": garment_refit._not_of_the_base(), "calls": calls,
             "chats": rows("SELECT (SELECT COUNT(*) FROM chat_messages) + (SELECT COUNT(*) FROM memories)")[0][0]}
 
 
@@ -191,7 +210,9 @@ def releases(root, name):
 
 def again(root):
     from app.core import variant_sync
+    calls = no_jobs()
     result = variant_sync.sync()
+    assert not calls, calls
     return {k: result.get(k) for k in ("written", "arrived", "blocked", "missing", "unfinished", "kept_files")} | {"open": variant_sync.preview()["counts"]["conflicts"]}
 
 
@@ -199,7 +220,7 @@ def lives(root):
     """What happens in the variant between two syncs, then a sync."""
     from app.core import motion_orders
     from app.core.db import transaction
-    worlds.no_jobs()
+    no_jobs()
     journey = {"target": "Q", "waypoints": [[500, 0], [100, 0]], "started_at_s": 5.0, "speed_m_s": 1.0}
     from app.models import character
     assert character.save_character_profile(ONE, {**character.get_character_profile(ONE), "current_feeling": "glad", "journey": journey})
@@ -241,7 +262,7 @@ def of_two(root):
 
 def undo(root):
     from app.core import variant_release, variant_undo
-    calls = worlds.no_jobs()
+    calls = no_jobs()
     result = variant_undo.undo()
     return {"stands": stands(), "blocked": {b["name"]: b["reason"] for b in variant_release.blocked()}, "released": sorted(variant_release.released()),
             "kept": result["kept"], "calls": calls, "kept_files": result["kept_files"]}
@@ -253,13 +274,13 @@ def own_model(root):
 
 
 def dies_undo(root):
-    worlds.no_jobs()
+    no_jobs()
     return crash.dies(root, "commit", "undo")
 
 
 def dies(root, where):
     from app.core import variant_characters, variant_release
-    worlds.no_jobs()
+    no_jobs()
     for name in ALL:
         variant_release.release(name)
     if where == "equipment":
@@ -271,7 +292,7 @@ def dies(root, where):
 def boots(root):
     """What a server does once it is up."""
     from app.core import variant_sync
-    calls, before = worlds.no_jobs(), stands()
+    calls, before = no_jobs(), stands()
     variant_sync.settle_recovered()
     return [before, stands(), calls]
 
@@ -281,7 +302,7 @@ def saves(root):
     from app.core.keyed_lock import keyed_lock
     from app.core import variant_sync
     from app.models import character
-    worlds.no_jobs()
+    no_jobs()
     count, stop = [0], threading.Event()
 
     def busy():
@@ -308,7 +329,7 @@ def waits(root):
     """Somebody holds the profile and wants to write: they wait at the gate, and the sync for them."""
     from app.core import variant_sync, write_gate
     from app.core.keyed_lock import keyed_lock
-    worlds.no_jobs()
+    no_jobs()
     variant_sync.CHARACTER_S = 0.5
     alone, closed, done = variant_sync._alone, threading.Event(), []
 
@@ -337,7 +358,7 @@ def waits(root):
 def withdrawn(root):
     """An admin takes the release back while the sync copies."""
     from app.core import variant_apply, variant_release, variant_sync
-    worlds.no_jobs()
+    no_jobs()
     variant_release.release(TWO), variant_release.release(ONE)
     backup = variant_apply.backup
 
@@ -353,7 +374,7 @@ def withdrawn(root):
 def name_taken(root):
     from app.core import variant_release, variant_sync
     from app.core.db import transaction
-    worlds.no_jobs()
+    no_jobs()
     variant_release.release(TWO)
     with transaction() as conn:
         conn.execute("INSERT INTO characters (name, template, profile_json, created_at, updated_at) VALUES ('Demo-Two', 'human-default', '{\"age\": 50}', '', '')")
@@ -365,8 +386,8 @@ def without(root):
     """The variant has not all of what demo-one names."""
     from app.core.db import transaction
     from app.core import variant_sync
-    worlds.no_jobs()
-    gate.make("demo-own", 40, "human-default")
+    no_jobs()
+    gate.make("demo-own", 40, TEMPLATE)
     variant_sync.sync()
     with transaction() as conn:
         conn.execute("INSERT INTO outfits_sets (id, character_name, name, pieces, image, meta, created_at) VALUES ('s1', 'demo-own', 'Mine', '[]', '', '{}', '')")
@@ -377,7 +398,7 @@ def without(root):
 def deletes(root):
     from app.core import variant_apply, variant_characters, variant_release, variant_sync
     from app.models import inventory, world
-    worlds.no_jobs()
+    no_jobs()
     variant_release.release(ONE)
     hand_out = variant_characters.settle_arrivals
 
@@ -399,8 +420,127 @@ def deletes(root):
     return [full, result["missing"], picture(root)[ONE]]
 
 
+def new_place(root):
+    assert worlds.save({"id": "N", "name": "New", "pos_x": 560.0, "pos_z": 0.0, "rooms": [{"id": "__ground__", "name": ""}]})
+    return worlds.write_export(root)
+
+
+def drop_place(root):
+    from app.models import world
+    assert world.delete_location("N")
+    return worlds.write_export(root)
+
+
+def visits(root):
+    from app.models import character
+    calls = no_jobs()
+    character.save_character_current_location(TWO, "N")
+    return [stands()[TWO], calls]
+
+
+def syncs(root):
+    from app.core import variant_sync
+    calls = no_jobs()
+    variant_sync.sync()
+    return [stands()[TWO], calls]
+
+
+def dies_before_place(root):
+    from app.core import variant_characters, variant_release, variant_sync
+    no_jobs()
+    for name in ALL:
+        variant_release.release(name)
+    variant_characters.place = lambda name: os._exit(crash.DEAD)
+    variant_sync.sync()
+
+
+def place_all(root):
+    """The repair of every boot, with somebody of this world who stands nowhere as well."""
+    from app.core.db import transaction
+    calls = no_jobs()
+    gate.make("demo-own", 40, TEMPLATE)
+    with transaction() as conn:
+        conn.execute("UPDATE characters SET config_json=? WHERE name='demo-own'", (json.dumps({"home_location": "R"}),))
+    calls.clear()
+    crash.boot(root)
+    return [stands(), calls]
+
+
+def removes(root, name):
+    from app.models import character
+    no_jobs()
+    return character.delete_character(name)
+
+
+def ghosts(root, name):
+    return [rows("SELECT COUNT(*) FROM character_state WHERE character_name=?", name)[0][0], (root / "characters" / name).exists()]
+
+
+def another(root, how):
+    """Somebody new gets the name of demo-two, which has not got what it brought along."""
+    from app.core import variant_release, variant_sync
+    from app.models import character
+    no_jobs()
+    variant_release.exclude(TWO) if how == "excluded" else variant_release.continue_as_own(TWO)
+    if how != "own":
+        assert character.delete_character(TWO)
+        assert gate.make(TWO, 50, TEMPLATE)
+    variant_sync.settle_recovered()
+    return [json.loads(rows("SELECT config_json FROM characters WHERE name=?", TWO)[0][0]).get("home_location") or "", rows("SELECT equipment FROM variant_characters WHERE name=?", TWO)[0][0]]
+
+
+def no_ring(root):
+    from app.models import inventory
+    assert inventory.delete_item("ring")
+
+
+def seen(root):
+    from app.core import variant_release
+    if hasattr(variant_release, "seen"):
+        variant_release.seen(ONE)
+
+
+def said_missing(root):
+    from app.core import variant_release
+    return {row["name"]: row["missing"] for row in variant_release.listed() if row.get("missing")}
+
+
+def another_file(root, text):
+    worlds.put(root, f"characters/{TWO}/model3d/extra.glb", worlds.glb(text))
+    return worlds.write_export(root)
+
+
+def gone(root, name):
+    """What deleting somebody leaves, at a moment when nobody else could."""
+    import shutil
+    from app.core.db import get_connection, transaction
+    conn = get_connection()
+    if conn.in_transaction:
+        conn.execute("DELETE FROM characters WHERE name=?", (name,))
+    else:
+        with transaction() as own:
+            own.execute("DELETE FROM characters WHERE name=?", (name,))
+    shutil.rmtree(root / "characters" / name, ignore_errors=True)
+
+
+def gone_meanwhile(root):
+    """demo-two is deleted between the last look and the transaction of a sync that only brings a file for it."""
+    from app.core import variant_sync
+    no_jobs()
+    commit, first = variant_sync._commit, []
+
+    def late(*args):
+        if not first:
+            first.append(gone(root, TWO))
+        return commit(*args)
+    variant_sync._commit = late
+    variant_sync.sync()
+    return [len(first), (root / "characters" / TWO).exists()]
+
+
 ROLES = {f.__name__: f for f in (people, change, leaves, lie, picture, stands, comes, releases, again, lives, talk, own_text, of_two, undo, own_model, dies, boots, saves, waits,
-                                 dies_undo, withdrawn, name_taken, without, deletes, models)}
+                                 dies_undo, withdrawn, name_taken, without, deletes, models, new_place, drop_place, visits, syncs, dies_before_place, place_all,
+                                 removes, ghosts, another, no_ring, seen, said_missing, another_file, gone, gone_meanwhile)}
 ROLES["recover"] = crash.recover
 
 
@@ -426,6 +566,11 @@ def column(root, query):
         return conn.execute(query).fetchall()
     finally:
         conn.close()
+
+
+def every_row(root):
+    """crash.all_rows() without the random id of a notification (somebody arrives without trousers)."""
+    return {table: sorted(re.sub(r'"str_id": "\w+"', "", row) for row in found) for table, found in crash.all_rows(root).items()}
 
 
 def all_files(root):
@@ -457,9 +602,9 @@ def main():
               ("low", [["bob", 1], ["coat", 1], ["ring", 2]], "base", 5, {"goals": "rest", "personality": "calm", "presence": "quiet"}, {"top": "coat", "hair": "bob"}))
         check("a) no chat, no memory, no job", (came["chats"], came["calls"]), (0, []))
         check("a) for every automatic they are the base's", (came["carried"], came["refit"]), ([True] * 3, []))
-        tables = crash.all_rows(mine)
+        tables = every_row(mine)
         check("a) the next sync", run(mine, "again"), {"written": False, "arrived": [], "blocked": [], "missing": [], "unfinished": None, "kept_files": None, "open": 0})
-        check("a) wrote nothing", crash.all_rows(mine) == tables, True)
+        check("a) wrote nothing", every_row(mine) == tables, True)
         check("a) the base is untouched", all_files(base) == before, True)
 
         print("e) a crash at each point")
@@ -473,7 +618,7 @@ def main():
             check(f"e) {where}: until the boot nobody is awake", first, nobody if said == "dropped" else {name: ["retired", ""] for name in ALL})
             check(f"e) {where}: the boot", (then, calls), (nobody if said == "dropped" else home, []))
             check(f"e) {where}: the next sync", run(root, "again")["written"], said == "dropped")
-            now = crash.all_rows(root)
+            now = every_row(root)
             check(f"e) {where}: every row", {t: [sorted(set(now[t]) ^ set(whole["rows"][t]))][0] for t in now if now[t] != whole["rows"][t]}, {})
             check(f"e) {where}: every file", {p: worlds.meaning(root, p) for p in all_files(root) if p.startswith("characters/")} == whole["files"], True)
 
@@ -543,6 +688,47 @@ def main():
         check("g) left out", (one["has"], one["day"], [o[1:] for o in one["outfits"]], one["outfits"][0][0] != "s1"),
               ([["bob", 1], ["coat", 1]], [[1, [{"hour": 8, "location": ""}]]], [["Walk", '["coat"]']], True))
 
+        print("i) nothing is rendered because somebody is put somewhere")
+        run(base, "new_place")
+        moved = worlds.copy_world(empty, "moved")
+        run(moved, "comes")
+        check("i) (it is, when play does it)", run(moved, "visits"), [["", "N"], [f"expression of {TWO}"]])
+        run(base, "drop_place")
+        check("i) the place goes with a sync", run(moved, "syncs"), [["", "R"], []])
+        root = worlds.copy_world(empty, "nowhere")
+        check("i) dies before they are placed", run(root, "dies_before_place", dead=True), crash.DEAD)
+        check("i) the boot places them, and renders for the one of this world only", run(root, "place_all"), [{**home, "demo-own": ["", "R"]}, ["expression of demo-own"]])
+
+        print("j) deleted here, and a new one of that name")
+        root = worlds.copy_world(mine, "deleted")
+        check("j) deleted", run(root, "removes", TWO), True)
+        check("j) no sync misses it", [run(root, "again")["missing"] for _ in range(2)], [[], []])
+        check("j) and nothing of it comes up", run(root, "ghosts", TWO), [0, False])
+        owes = worlds.copy_world(empty, "owes")
+        run(owes, "dies", "equipment", dead=True)
+        check("j) a new one gets nothing that was owed", run(worlds.copy_world(owes, "renewed"), "another", "excluded"), ["", ""])
+
+        print("k) what was not here is said until it was seen")
+        for name, first in (("boot", "boots"), ("next-sync", "")):
+            root = worlds.copy_world(owes, "ring-" + name)
+            run(root, "no_ring")
+            if first:
+                run(root, first)
+            ring = [{"name": ONE, "what": "item", "id": "ring"}]
+            check(f"k) {name}: a sync names it", [run(root, "again")["missing"] for _ in range(2)], [ring, ring])
+            check(f"k) {name}: the list, too", run(root, "said_missing"), {ONE: [{"what": "item", "id": "ring"}]})
+            run(root, "seen")
+            check(f"k) {name}: seen", (run(root, "again")["missing"], run(root, "said_missing")), ([], {}))
+
+        print("l) no file without a character")
+        ready = worlds.copy_world(empty, "ready")
+        run(ready, "comes")
+        run(base, "another_file", "one")
+        check("l) deleted right before the transaction", run(worlds.copy_world(ready, "late"), "gone_meanwhile"), [1, False])
+        root = worlds.copy_world(ready, "later")
+        check("l) deleted while the files are on their way", (run(root, "dies", "commit", dead=True), run(root, "gone", TWO), crash.run(root, "recover")[0], run(root, "ghosts", TWO)[1]),
+              (crash.DEAD, None, "finished", False))
+
         print("c) a conflict and a block")
         third = worlds.copy_world(empty, "third")
         run(third, "comes"), run(third, "talk"), run(third, "own_text", "round")
@@ -575,6 +761,8 @@ def main():
 
         print("c) and then")
         run(base, "leaves", TWO)
+        check("j) who goes on as one of this world gets what was owed", run(worlds.copy_world(owes, "own"), "another", "own"), ["R", ""])
+        check("j) a new one after it does not", run(worlds.copy_world(owes, "own-renewed"), "another", "own-renewed"), ["", ""])
         reason = run(third, "again")["blocked"][0]["reason"]
         check("c) deleted in the base", run(third, "of_two"), {"status": ["retired", ""], "roster": False, "act": True, "retired": reason, "said": reason, "chats": 1})
     print(f"\n{len(FAILURES)} failures" if FAILURES else "\nall ok")

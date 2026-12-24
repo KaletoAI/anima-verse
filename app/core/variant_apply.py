@@ -393,8 +393,9 @@ def place_files(conn: sqlite3.Connection, root: Path, sync_id: int) -> List[str]
     removed: List[Path] = []
     rows = conn.execute("SELECT path, sha256, before_sha256 FROM variant_files WHERE sync_id=? AND state='staged' ORDER BY rowid",
                         (sync_id,)).fetchall()
+    nobody = _without_a_character(conn, [row[0] for row in rows])
     for path, sha256, before in rows:
-        if not is_safe(path) or not all(way_is_open(root, way) for way in (path, f"{staging}/{path}", f"{undo}/{path}")):
+        if path in nobody or not is_safe(path) or not all(way_is_open(root, way) for way in (path, f"{staging}/{path}", f"{undo}/{path}")):
             kept.append(path)
             continue
         now, saved = lies(path), (root / undo / path).is_file()
@@ -433,20 +434,30 @@ def place_files(conn: sqlite3.Connection, root: Path, sync_id: int) -> List[str]
         conn.rollback()
         raise
     if kept:
-        logger.warning("Sync %s: %d files changed meanwhile or lie behind a link, and stay as they are: %s", sync_id, len(kept), ", ".join(kept[:5]))
+        logger.warning("Sync %s: %d files changed meanwhile, lie behind a link or are of a character that is gone, and stay as they are: %s", sync_id, len(kept), ", ".join(kept[:5]))
     if missing:
         raise StagedMissing(f"{len(missing)} new files are lost: {', '.join(missing[:5])}")
     remove_tree(root, staging)
     return kept_files(conn, sync_id)
 
 
+def _without_a_character(conn: sqlite3.Connection, paths: Iterable[str]) -> Set[str]:
+    """Those of these files that are of a character of the base which is not here any more; one of this world may have its name by now."""
+    people = {path: path.split("/")[1] for path in paths if path.startswith(f"{CHARACTERS}/")}
+    if not people:
+        return set()
+    here = {name for name, in conn.execute("SELECT c.name FROM characters c JOIN variant_characters v ON v.name = c.name WHERE v.arrived").fetchall()}
+    return {path for path, name in people.items() if name not in here}
+
+
 def lost_files(conn: sqlite3.Connection, root: Path, sync_id: int) -> List[Tuple[str, str]]:
     """(path, hash) of the new files of a committed sync that are neither staged nor in place, and that nothing else keeps from it."""
     staging = f"{WORK_DIR}/{STAGING}/{sync_id}"
     out = []
-    for path, sha256 in conn.execute("SELECT path, sha256 FROM variant_files WHERE sync_id=? AND state='staged' AND sha256<>'' ORDER BY rowid",
-                                     (sync_id,)).fetchall():
-        if is_safe(path) and way_is_open(root, path) and way_is_open(root, f"{staging}/{path}") and not _is_file(root / staging / path) \
+    rows = conn.execute("SELECT path, sha256 FROM variant_files WHERE sync_id=? AND state='staged' AND sha256<>'' ORDER BY rowid", (sync_id,)).fetchall()
+    nobody = _without_a_character(conn, [row[0] for row in rows])
+    for path, sha256 in rows:
+        if path not in nobody and is_safe(path) and way_is_open(root, path) and way_is_open(root, f"{staging}/{path}") and not _is_file(root / staging / path) \
                 and not (_is_file(root / path) and sha_of(root / path) == sha256):
             out.append((path, sha256))
     return out

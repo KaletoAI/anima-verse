@@ -810,10 +810,10 @@ def packed(root, prop):
 
 def settle_badly(root):
     """The places cannot be read: that is one step, and the others are done."""
-    from app.core import belonging, variant_sync
+    from app.core import variant_characters, variant_sync
     from app.models import world
     placed = []
-    belonging.place_where_they_belong = placed.append
+    variant_characters.place_quietly = placed.append
 
     def broken(ident):
         raise OSError("demo")

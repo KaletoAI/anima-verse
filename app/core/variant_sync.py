@@ -483,7 +483,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
 
 
 def _about(people: characters.People, missing: Sequence[Mapping[str, str]]) -> Dict[str, Any]:
-    """What an answer says about characters. ``missing``: what one brought along names and this world does not have, or ``place`` when nothing says where
+    """What an answer says about characters. ``missing``: what one brought along names and this world does not have, until an admin has seen it, or ``place`` when nothing says where
     one of them belongs; {name, what, id}."""
     return {"arrived": sorted(people.arriving), "blocked": [{"name": name, "reason": reason} for name, reason in people.blocked or ()], "missing": list(missing)}
 
@@ -556,7 +556,7 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             counts = {**work.counts(), "stale_media": work.stale_media}
             conn.execute("UPDATE variant_syncs SET action=?, status='committed', counts=?, unsettled=? WHERE id=?",
                          (action, json.dumps(counts), int(action in ("sync", "undo")), sync_id))
-            written = characters.write(conn, get_storage_dir(), work.people, _hashes())
+            written = characters.write(conn, get_storage_dir(), work.people, _hashes(), work.characters)
             settled = [*_settle_people_of(conn, written, work.people.blocked), *(also(conn) or ())]
         return time.monotonic() - begun, settled
     finally:
@@ -674,7 +674,6 @@ def _settle_people(settling: _Settling) -> bool:
     """What deleting a place by hand does to who knew it or stood there; and spots for things that lie elsewhere now. The gate is open
     again, so all of it looks at the world as it is by now, and may be done twice: only who stands nowhere is moved, only a place that is
     not there is forgotten. The sync is done: whatever fails here is logged, and False."""
-    from app.core.belonging import place_where_they_belong
     from app.core.item_placement import backfill_anchors, repair_anchors
     from app.models.world import get_location_by_id, purge_location_references, upsert_location, world_write_lock
 
@@ -690,7 +689,7 @@ def _settle_people(settling: _Settling) -> bool:
             purge_location_references(gone)
 
     steps: List[Tuple[Callable[[Any], Any], Any]] = [(forget, set(settling.gone))] if settling.gone else []
-    steps += [(place_where_they_belong, name) for name in settling.people]
+    steps += [(characters.place_quietly, name) for name in settling.people]
     steps += [(anchors, ident) for ident in sorted(settling.touched)] + [(backfill_anchors, item) for item in sorted(settling.items)]
     done = True
     for step, about in steps:

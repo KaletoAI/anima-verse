@@ -97,6 +97,18 @@ def blocked() -> List[Dict[str, str]]:
     return [{"name": name, "reason": row.reason} for name, row in _rows().items() if row.arrived and row.state != OWN and row.reason]
 
 
+def missing() -> Dict[str, List[Dict[str, str]]]:
+    """What characters that are here brought along and did not get, because this world does not have it: {what, id} by name. Until :func:`seen`."""
+    return {name: json.loads(left) for name, left in get_connection().execute(
+        "SELECT v.name, v.missing FROM variant_characters v JOIN characters c ON c.name = v.name WHERE v.missing<>'' ORDER BY v.name").fetchall()}
+
+
+def seen(name: str) -> None:
+    """An admin knows what is :func:`missing` with this one."""
+    with transaction() as conn:
+        conn.execute("UPDATE variant_characters SET missing='' WHERE name=?", (name,))
+
+
 def arrived() -> Set[str]:
     """Who came from the base and still belongs to it."""
     return {name for name, row in _rows().items() if row.arrived and row.state != OWN}
@@ -165,11 +177,14 @@ def _forget_base(conn: Any, name: str) -> None:
 
 def free_name(conn: Any, name: str) -> None:
     """A new character of this name was made, and belongs to this world: nothing here speaks of the excluded one any more, unless that is still here
-    under a name of other letters. In the transaction that makes it."""
+    under a name of other letters. What the old one had not got yet is for nobody any more, also when that had gone on as one of this world. In the
+    transaction that makes it."""
     for who, row in _rows().items():
-        if row.state == EXCLUDED and row.arrived and name_key(who) == name_key(name) and (who == name or variant_gate.stored_profile(who) is None):
-            conn.execute("UPDATE variant_characters SET arrived=0, blocked='' WHERE name=?", (who,))
-            _forget_base(conn, who)
+        if row.state in (EXCLUDED, OWN) and row.arrived and name_key(who) == name_key(name) and (who == name or variant_gate.stored_profile(who) is None):
+            conn.execute("UPDATE variant_characters SET equipment='', missing='' WHERE name=?", (who,))
+            if row.state == EXCLUDED:
+                conn.execute("UPDATE variant_characters SET arrived=0, blocked='' WHERE name=?", (who,))
+                _forget_base(conn, who)
 
 
 def _manifest() -> Dict[str, Any]:
@@ -224,7 +239,7 @@ def _why_not(name: str, manifest: Mapping[str, Any], rows: Mapping[str, Row], he
 
 def listed() -> List[Dict[str, Any]]:
     """Every character the base names and every one an admin decided about, by name: ``{name, state, refusal, blocked, linked_to, secrets, can_release,
-    why_not}``. ``refusal``: why the base does not accept it. ``blocked``: why nobody vouches for a released one, also when the next sync finds that out.
+    why_not, missing}``. ``refusal``: why the base does not accept it. ``blocked``: why nobody vouches for a released one, also when the next sync finds that out.
     ``why_not``: the NotReleasable a release would end with, or None; also when it is released already."""
     rows, here = _rows(), _here()
     manifest: Dict[str, Any] = {"characters": []}
@@ -233,7 +248,7 @@ def listed() -> List[Dict[str, Any]]:
         manifest = _manifest()
     except NotReleasable as e:
         problem = e
-    taken = name_taken()
+    taken, left = name_taken(), missing()
     entries, refusals = _entries(manifest), variant_plan.refusals(manifest)
     blocks = dict(variant_plan.blocks(manifest, {name for name, row in rows.items() if _is_released(row)})) if problem is None else {}
     out = []
@@ -244,7 +259,7 @@ def listed() -> List[Dict[str, Any]]:
         why_not = problem or _why_not(name, manifest, rows, here)
         out.append({"name": name, "state": state, "refusal": refusals.get(name, ""), "blocked": reason,
                     "linked_to": entry.get("linked_to") or "", "secrets": entry.get("secrets") or 0,
-                    "can_release": why_not is None and not _is_released(row), "why_not": why_not})
+                    "can_release": why_not is None and not _is_released(row), "why_not": why_not, "missing": left.get(name, [])})
     return out
 
 

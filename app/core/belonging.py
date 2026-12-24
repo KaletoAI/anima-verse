@@ -259,11 +259,16 @@ def place_where_they_belong(name: str) -> str:
 
 def place_unplaced_characters() -> Dict[str, str]:
     """Start-up repair: :func:`place_where_they_belong` for the whole roster.
-    Returns ``{name: how}`` for everyone it placed."""
+    Returns ``{name: how}`` for everyone it placed. In a variant no picture is made
+    of a character that is as the base built it."""
+    from app.core.variant_base import carried
+    from app.core.variant_characters import place_quietly
     from app.models.character import list_available_characters
     placed: Dict[str, str] = {}
     for name in list_available_characters():
-        how = place_where_they_belong(name)
+        if not needs_placing(name):
+            continue
+        how = place_quietly(name) if carried("character", name) else place_where_they_belong(name)
         if how:
             placed[name] = how
     return placed

@@ -278,11 +278,12 @@ def files_back(plan: Any, world: Any, rows: Iterable[Tuple[str, str, str]], base
     their carried files before it. A file goes back while everything the sync put under its name is as it put it, and nothing that stays names it."""
     lying = _Lying(root, hashes)
     ops = _unit_files(plan, world, known, lying)
+    there = names_in(unit for unit in plan.target(world.units) if unit[2] == PRESENT)
     named = {path_of(name, below) for (kind, name, field), value in plan.target(world.units).items() if (kind, field) == (KIND, LOOK) for below in value.get(FILES) or {}}
     stems: Dict[Tuple[str, str], List[Tuple[str, str, str]]] = {}
     for path, put, was in rows:
         name, below = path.split("/", 2)[1:]
-        if not below.startswith("soul/"):
+        if name in there and not below.startswith("soul/"):
             stems.setdefault((name, _stem(below)), []).append((path, put, was))
     base: Dict[Unit, Optional[Files]] = {}
     for (name, stem), files in sorted(stems.items()):
@@ -299,9 +300,12 @@ def files_back(plan: Any, world: Any, rows: Iterable[Tuple[str, str, str]], base
 
 # --- into the rows -----------------------------------------------------------------------------------------------------
 
-def write(conn: sqlite3.Connection, root: Path, people: People, hashes: HashCache) -> List[str]:
+def write(conn: sqlite3.Connection, root: Path, people: People, hashes: HashCache, touched: Iterable[str]) -> List[str]:
     """In the transaction of a sync, which holds the locks of these characters: their rows, leaders first; who it wrote, for the caller to settle
-    (variant_gate.settle_on). Moved when a row is not what the plan saw, or would be left without an accepted age."""
+    (variant_gate.settle_on). ``touched``: everybody it writes something of, a file too. Moved when one of them is not here any more, when a row is
+    not what the plan saw, or would be left without an accepted age."""
+    if set(touched) - people.arriving.keys() - set(arrived_here(conn)):
+        raise Moved("a character went")
     if not people.names:
         return []
     old = [name for name in people.names if name not in people.arriving]
@@ -357,44 +361,44 @@ def texts_owed(conn: sqlite3.Connection) -> Dict[str, str]:
 
 
 def settle_arrivals() -> List[Dict[str, str]]:
-    """Hand out what is owed and put everybody of the base who stands nowhere where they belong. The gate is open. Says what could not be handed out:
-    {name, what, id}. Whatever fails is logged and stays owed: until the next sync or boot nobody sees that character."""
+    """Hand out what is owed and put everybody of the base who stands nowhere where they belong. The gate is open. Says {name, what, id}: what could not be
+    handed out, now or earlier, as long as no admin has seen it, and who still has no place. Whatever fails is logged and stays owed: until the next
+    sync or boot nobody sees that character."""
     from app.core.variant_apply import unfinished
-    from app.core.variant_release import arrived
-    missing: List[Dict[str, str]] = []
+    from app.core.variant_release import arrived, missing
+    homeless: List[Dict[str, str]] = []
     conn = get_connection()
-    if unfinished(conn) is not None:
-        return missing      # its files are on their way
-    for step, names in ((arrive, owed(conn)), (place, sorted(arrived()))):
-        for name in names:
-            try:
-                missing += step(name)
-            except Exception as e:  # noqa: BLE001 — one of them must not keep the others
-                logger.error("After the sync: %s could not be settled: %s", name, e, exc_info=True)
-    return missing
+    if unfinished(conn) is None:        # else its files are on their way
+        for step, names in ((arrive, owed(conn)), (place, sorted(arrived()))):
+            for name in names:
+                try:
+                    if step(name) is False:
+                        homeless.append({"name": name, "what": "place", "id": ""})
+                except Exception as e:  # noqa: BLE001 — one of them must not keep the others
+                    logger.error("After the sync: %s could not be settled: %s", name, e, exc_info=True)
+    return [*({"name": name, **one} for name, left in missing().items() for one in left), *homeless]
 
 
-def arrive(name: str) -> List[Dict[str, str]]:
+def arrive(name: str) -> None:
     """Hand out what a character brings along, and let it into the world with the status the gate allows. One transaction: a second call finds nothing.
-    What it names and this world does not have (a hidden item, a deleted room) is left out and said."""
+    What it names and this world does not have (a hidden item, a deleted room) is left out and noted (variant_release.missing)."""
     from app.core import figure, variant_gate
     from app.core.keyed_lock import keyed_lock
     missing: List[Dict[str, str]] = []
     with keyed_lock("character_profile", name), transaction() as conn:
         row = conn.execute("SELECT equipment FROM variant_characters WHERE name=?", (name,)).fetchone()
         if row is None or not row[0]:
-            return missing
+            return
         stored = conn.execute("SELECT profile_json, config_json FROM characters WHERE name=?", (name,)).fetchone()
         if stored is not None:
             missing = _hand_out(conn, name, stored[0], stored[1], json.loads(row[0]))
-        conn.execute("UPDATE variant_characters SET equipment='' WHERE name=?", (name,))
+        conn.execute("UPDATE variant_characters SET equipment='', missing=? WHERE name=?", (json.dumps(missing, ensure_ascii=False) if missing else "", name))
         changes = variant_gate.settle_on(conn, name)
     figure.invalidate()     # with the reads of this scope
     variant_gate.finish(changes)
     for one in missing:
         logger.warning("%s arrived without %s %s, which is not in this world", name, one["what"], one["id"])
     logger.info("%s has arrived", name)
-    return missing
 
 
 def _hand_out(conn: sqlite3.Connection, name: str, profile_json: str, config_json: str, brings: Mapping[str, Any]) -> List[Dict[str, str]]:
@@ -404,8 +408,8 @@ def _hand_out(conn: sqlite3.Connection, name: str, profile_json: str, config_jso
     missing: List[Dict[str, str]] = []
 
     def without(what: str, ident: str) -> bool:
-        if {"name": name, "what": what, "id": ident} not in missing:
-            missing.append({"name": name, "what": what, "id": ident})
+        if {"what": what, "id": ident} not in missing:
+            missing.append({"what": what, "id": ident})
         return False
 
     def item(ident: str) -> bool:
@@ -451,22 +455,30 @@ def _hand_out(conn: sqlite3.Connection, name: str, profile_json: str, config_jso
     return missing
 
 
-def place(name: str) -> List[Dict[str, str]]:
-    """Put a character of the base where it belongs when it stands nowhere, without a picture or a figure being made for that: it brought its own."""
-    from app.core import expression_regen, world_dev_media
-    from app.core.belonging import needs_placing, place_where_they_belong
-    if not needs_placing(name):
-        return []
-    world_dev_media.defer(name, _QUIET)
+def place(name: str) -> bool:
+    """Put a character of the base where it belongs; False when it stands nowhere and nothing says where that is."""
+    from app.core.belonging import needs_placing
+    from app.core.variant_gate import stored_profile
+    return stored_profile(name) is None or not needs_placing(name) or bool(place_quietly(name))
+
+
+def place_quietly(name: str) -> str:
+    """belonging.place_where_they_belong without a picture or a figure being made for it: for what a sync does, and for whom only the variant carries.
+    Nothing for somebody who was deleted."""
+    from app.core import belonging, expression_regen, world_dev_media
+    from app.core.variant_gate import stored_profile
+    if stored_profile(name) is None:
+        return ""
+    held = f"variant:{name}"        # no World Dev run has this id
+    mine = not world_dev_media.is_deferred(name)
+    if mine:
+        world_dev_media.defer(name, held)
     try:
         with expression_regen.nothing_automatic():
-            return [] if place_where_they_belong(name) else [{"name": name, "what": "place", "id": ""}]
+            return belonging.place_where_they_belong(name)
     finally:
-        world_dev_media.release_turn(_QUIET)
-
-
-#: Who holds back the automatic renders while somebody is placed (world_dev_media.defer); no run has this id.
-_QUIET = "variant-arrival"
+        if mine:
+            world_dev_media.release_turn(held)
 
 
 # --- afterwards --------------------------------------------------------------------------------------------------------

@@ -136,7 +136,7 @@ its own of that name (neither capital letters nor the way an accent is stored co
 - **Arriving.** The next sync brings the profile, the soul and all files. Clothes, inventory, outfits, daily schedule, home, goals and settings come **once**
   and belong to this world from then on; no later sync, undo or new release gives any of it again. Until all of that is there the character is
   retired, so nobody meets half of one; a server that stopped in between finishes it at the next start. Then it stands where it belongs: at home, or
-  where its schedule says. An item, place or room that this world does not have is left out and named in the answer. No picture, model or fit is made for it.
+  where its schedule says. An item, place or room that this world does not have is left out, and every sync names it until an admin has seen it. No picture, model or fit is made for it.
 - **Undoing the sync that brought somebody** retires them ("release undone") with everything they have. A new release brings the same character back, with its
   chats. Undoing a later sync takes back what that one changed.
 - **The age is always the base's.** Nobody can change it here, not even to another accepted one. For the same reason an arrived character can be linked here
