@@ -92,7 +92,7 @@ class People(NamedTuple):
     arriving: Dict[str, Mapping[str, Any]] = {}         # name -> what it brings along
     seen: Units = {}                                    # their units as the plan saw them
     blocked: Optional[Sequence[Tuple[str, str]]] = None
-    ages: Mapping[str, str] = {}
+    ages: Mapping[str, Any] = {}
 
     @property
     def names(self) -> List[str]:

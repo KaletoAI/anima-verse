@@ -40,7 +40,8 @@ o) demo-far arrived and was deleted here: nobody creates or imports another one 
 p) 20, then 16 in the base, then deleted there: both reasons are said, for the body of it as well. "Continue as own" takes the age of 20 away, which nobody vouches for any
    more: retired ("no age") until an admin enters an accepted one, not 17. A body that goes on alone does not get the age of its leader, neither by a save nor by leaving it. 22 in
    between ends the refusal: active with 22. An excluded one is noted too. Refused, then excluded or taken back, deleted, another one of 45 under that name, deleted: the refusal is
-   still known, so "Continue as own" takes the 20 away. Taken back and accepted again with 22: known until it is released, then not any more. With 25 demo-old stands at R at once.
+   still known, so "Continue as own" takes the 20 away. The same for a body unlinked here, which is blocked while another one has the name of its leader (smoke_variant_release_random.py
+   tries such sequences at random). Taken back and accepted again with 22: known until it is released, then not any more. With 25 demo-old stands at R at once.
 q) DELETED THERE ENDS A RELEASE. demo-back (20, home R, a chat) comes, is deleted there, and another one of 45 has the name there later: the one here stays retired, "in the base
    again: release it again", nothing of it is written, it counts as one to decide about and can be released; it cannot go on as one of this world meanwhile. Released, it is active
    at once, and the next sync makes it 45; the chat is there. Released and never come: once the base deleted it the release is gone, and the one that has the name there later waits. No export is read a second time for that.
@@ -624,6 +625,15 @@ def world(root, base):
     known = said("demo-again").get("age_refused")
     release.release("demo-again")
     check("p) taken back and accepted: known until it is released", (known, said("demo-again").get("age_refused"), gate.status("demo-again")), ("under 18", "", ""))
+
+    lead, body = "demo-name", "demo-name-body"
+    comes((lead, 20), (body, "", lead))
+    assert unlink(body)["ok"]
+    after("aged", lead, 16), after("leaves", lead), after("joins", lead, 45)
+    known = said(body)["blocked"], said(body)["age_refused"]
+    after("leaves", lead, body)
+    release.continue_as_own(body)
+    check("p) a body unlinked here, and another one with the name of its leader", (known, gate.status(body), stored(body)), (("its leader is not released", "profile not readable"), "retired", None))
 
     print("q) deleted there ends a release")
     again, back = "in the base again: release it again", "demo-back"

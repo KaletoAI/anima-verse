@@ -1002,7 +1002,7 @@ def unlink(body: str) -> Dict[str, Any]:
         own_age = own_refused_age(body)
         if own_age is not None:
             profile["age"] = own_age        # its own, never the leader's
-        elif retired and (variant_age.refusal(profile) or age_refused(leader)):
+        elif retired and variant_age.refusal(profile) or age_refused(leader):
             profile.pop("age", None)
         stored = save_character_profile(body, profile)
     invalidate()

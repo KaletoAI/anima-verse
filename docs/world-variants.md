@@ -164,8 +164,10 @@ The page then says so. The character of this world with that name is never touch
   with its chats.
 - **A refused age outlives the deletion.** Had the base refused the age before it deleted the character, the row says both. "Continue as own" then removes the age it
   came with, because nobody vouches for that one: the character stays retired until an admin enters an accepted age. The same holds for its other bodies, and for a
-  body that goes on alone. While the character is released and here, an export that accepts its age ends the refusal. Once it is excluded, its release is taken back or the
-  base deleted it, the base may mean somebody else by that name: then only a new release ends it.
+  body that goes on alone. The refusal ends in one case: the character follows again, that is, a sync finds it released, accepted
+  and with no block, and it has the age the base says. As long as it is excluded, taken back, deleted there or waits for its leader, the base may mean somebody else by that name.
+  The same holds for an age that is only out of date: the base said another one while the character did not follow, or you undid the sync that brought it.
+  `scripts/smoke_variant_release_random.py` tries such sequences at random against a model.
 
 ### Mentions
 

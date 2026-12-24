@@ -1201,8 +1201,8 @@ SCHEMA_STATEMENTS = [
     # What an admin decided about the characters of the base (core.variant_release); one without a row waits. blocked: why one that has
     # arrived is retired although its age is accepted, "" when it is not. arrived: 1 once it came into this world. equipment: what it brought
     # along, as JSON, from the sync that brought it until it has all of that; "" from then on.
-    # missing: what of that this world did not have, as JSON, until an admin has seen it. age_refused: why the base refused the age of one that has
-    # arrived, "" when it did not or accepts it again; it outlives a deletion there.
+    # missing: what of that this world did not have, as JSON, until an admin has seen it. age_refused: why nobody vouches for the age one that has
+    # arrived has here, "" when the base does; it outlives a deletion there (variant_release.note_blocks).
     """CREATE TABLE IF NOT EXISTS variant_characters (
         name       TEXT PRIMARY KEY,
         state      TEXT NOT NULL CHECK(state IN ('released', 'excluded', 'own')),

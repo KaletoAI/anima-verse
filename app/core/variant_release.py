@@ -22,7 +22,7 @@ it like a new one.
 import json
 from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple
 
-from app.core import variant, variant_gate, variant_plan
+from app.core import variant, variant_age, variant_gate, variant_plan
 from app.core.build_names import Refusal
 from app.core.character_name import name_key
 from app.core.db import get_connection, transaction
@@ -37,6 +37,8 @@ RELEASED, EXCLUDED, OWN = "released", "excluded", "own"
 TAKEN_BACK, IS_EXCLUDED, UNDONE = "its release was taken back", "it is excluded", "release undone"
 #: The base deleted it, and has somebody of that name now: this one again or another one, nobody can tell. So that ended the release, like the ones above.
 AGAIN = "in the base again: release it again"
+#: Kept like a refusal of the base (Row.age_refused): the age here is not the one the base said last, because this one did not follow, or a sync was undone.
+OTHER_AGE = "the base has said another one since"
 _ENDED = (TAKEN_BACK, UNDONE, GONE, AGAIN)
 #: It is here, and what it brings along is not (core.variant_characters).
 ARRIVING = "it is still arriving"
@@ -181,10 +183,15 @@ def age_in_base(name: str) -> Any:
 
 
 def age_refused(name: str) -> str:
-    """Why the base refused the age of this arrived character, "" when it did not or accepts it again. The age it has here is the one of before, for which
-    nobody vouches."""
+    """Why nobody vouches for the age this arrived character has here, "" when the base does: the base refused it since, or said another one
+    (:func:`note_blocks`)."""
     row = _rows().get(name)
     return row.age_refused if row is not None and row.arrived and row.state != OWN else ""
+
+
+def _unvouched(name: str) -> str:
+    """:func:`age_refused` of this one or of who leads it, here or in the base: a body has the age of its leader, also one that was unlinked here."""
+    return age_refused(name) or next(filter(None, map(age_refused, sorted(_leaders(name)))), "")
 
 
 def may_follow(name: str, leader: str) -> bool:
@@ -272,7 +279,7 @@ def _why_not(name: str, manifest: Mapping[str, Any], rows: Mapping[str, Row], he
 def listed() -> List[Dict[str, Any]]:
     """Every character the base names and every one an admin decided about, by name: ``{name, state, refusal, blocked, age_refused, linked_to, secrets, can_release,
     why_not, missing, here, came, in_base}``. ``refusal``: why the base does not accept it. ``blocked``: why nobody vouches for a released one, also when the next sync finds that out.
-    ``age_refused``: see :func:`age_refused`, also when it is not the reason any more. ``why_not``: the NotReleasable a release would end with, or None; also when it is released already. ``here``: whether
+    ``age_refused``: of a retired one, why "own" would take its age away (:func:`_unvouched`), also when it is not the reason it is retired. ``why_not``: the NotReleasable a release would end with, or None; also when it is released already. ``here``: whether
     this world has a character of that name; ``came``: whether that is the base's one, or was until an admin kept it as one of this world; ``in_base``:
     whether the base names it."""
     rows, here = _rows(), _here()
@@ -299,7 +306,7 @@ def listed() -> List[Dict[str, Any]]:
         why_not = problem or _why_not(name, manifest, rows, here)
         is_here = here.get(name_key(name)) == name
         came = is_here and row is not None and row.arrived
-        out.append({"name": name, "state": state, "refusal": refusals.get(name, ""), "blocked": reason, "age_refused": row.age_refused if came and state != OWN else "",
+        out.append({"name": name, "state": state, "refusal": refusals.get(name, ""), "blocked": reason, "age_refused": _unvouched(name) if came and state != OWN and reason else "",
                     "linked_to": entry.get("linked_to") or "", "secrets": entry.get("secrets") or 0,
                     "can_release": why_not is None and (not _is_released(row) or state == "arrived" and not came), "why_not": why_not, "missing": left.get(name, []),
                     "here": is_here, "came": came, "in_base": name in entries})
@@ -331,7 +338,7 @@ def _decide(name: str, state: Optional[str], *, blocked: str = "", forget_base: 
                          "state=excluded.state, blocked=excluded.blocked, decided_at=excluded.decided_at", (name, state, blocked, utc_now_iso("microseconds")))
         if anew:
             conn.execute("UPDATE variant_characters SET arrived=0, equipment='', missing='' WHERE name=?", (name,))
-        if state in (RELEASED, OWN) and not blocked:        # the base vouches for it, or it has nothing to say any more
+        if state == OWN or anew:        # the base has nothing to say any more, or it comes with the age it has there; else the next sync finds out (note_blocks)
             conn.execute("UPDATE variant_characters SET age_refused='' WHERE name=?", (name,))
         if take_age:
             conn.execute("UPDATE characters SET profile_json=json_remove(profile_json, '$.age'), updated_at=? WHERE name=? AND json_valid(profile_json)", (utc_now_iso(), name))
@@ -391,7 +398,7 @@ def include(name: str) -> None:
 
 
 def continue_as_own(name: str) -> None:
-    """Keep a character the base deleted as one of this world, and put it where it belongs: it follows nobody any more. Its age counts as ever; but one the base refused before leaves
+    """Keep a character the base deleted as one of this world, and put it where it belongs: it follows nobody any more. Its age counts as ever; but one nobody vouches for (:func:`_unvouched`) leaves
     it without an age, so it stays retired until an admin enters an accepted one."""
     from app.core.keyed_lock import keyed_lock
     row = _rows().get(name)
@@ -400,7 +407,7 @@ def continue_as_own(name: str) -> None:
     if name in _entries(_manifest()):
         raise NotReleasable("{name} is still in the base. Only a character that was deleted there can go on as one of this world.", name=name)
     with keyed_lock("character_profile", name):
-        refused = bool(age_refused(name))
+        refused = bool(_unvouched(name))
         _decide(name, OWN, forget_base=True, take_age=refused)
     if refused:
         from app.core.variant_characters import refresh
@@ -410,16 +417,31 @@ def continue_as_own(name: str) -> None:
 
 # --- what a sync finds out ---------------------------------------------------------------------------------------------
 
-def note_blocks(conn: Any, blocked: Iterable[Tuple[str, str]], ages: Mapping[str, str]) -> List[str]:
+def note_blocks(conn: Any, blocked: Iterable[Tuple[str, str]], ages: Mapping[str, variant_plan.Said]) -> List[str]:
     """Write down for whom the base does not vouch (variant_plan.Plan.blocked) and end the blocks of all others, except what an admin took back.
     A deletion there ends the release: one that is here stays retired until an admin releases it anew, whoever has its name there later, and one that has not come
-    waits for a decision like everybody else. And whose age it refuses (variant_plan.Wanted.ages), whatever an admin decided; an export that accepts them ends that only as long as their release holds, afterwards only a new release does. Runs in the transaction of a sync. Whose row says something else now is the answer: the caller settles them (variant_gate.settle_on)."""
-    said = dict(blocked)
-    conn.executemany("UPDATE variant_characters SET age_refused=? WHERE name=?", [
-        (ages[name], name) for name, row in _rows().items() if row.arrived and row.state != OWN and name in ages and row.age_refused != ages[name]
-        and (ages[name] or _is_released(row))])         # else nobody knows whether the one there now is still this one: only a release ends it
+    waits for a decision like everybody else. Runs in the transaction of a sync, after its rows. Whose row says something else now is the answer: the caller
+    settles them (variant_gate.settle_on).
+
+    And why nobody vouches for an age. That ends in one case only: the character follows in this very sync (released, named and not blocked) and has the
+    age the base says. Everybody else keeps what was noted, for the one of that name there may be another person by now; what the base refuses is
+    noted for all, and another age for those who may still be meant."""
+    said, rows = dict(blocked), _rows()
+    for name, row in rows.items():
+        if not row.arrived or row.state == OWN or name not in ages:
+            continue
+        refusal, age = ages[name]
+        ended, same = row.blocked in (GONE, AGAIN), _has_age(name, age)
+        if refusal or same is False and not ended:
+            now = refusal or row.age_refused or OTHER_AGE
+        elif same and _is_released(row) and name not in said:
+            now = ""
+        else:
+            continue
+        if now != row.age_refused:
+            conn.execute("UPDATE variant_characters SET age_refused=? WHERE name=?", (now, name))
     conn.executemany("DELETE FROM variant_characters WHERE name=?", [
-        (name,) for name, row in _rows().items() if _is_released(row) and not row.arrived and name not in ages])
+        (name,) for name, row in rows.items() if _is_released(row) and not row.arrived and name not in ages])
 
     def says(name: str, row: Row) -> str:
         if row.blocked in (GONE, AGAIN):
@@ -429,6 +451,23 @@ def note_blocks(conn: Any, blocked: Iterable[Tuple[str, str]], ages: Mapping[str
     changed = {name: now for name, row in _rows().items() if row.state == RELEASED and row.arrived and (now := says(name, row)) != row.blocked}
     conn.executemany("UPDATE variant_characters SET blocked=? WHERE name=?", [(now, name) for name, now in changed.items()])
     return list(changed)
+
+
+def _has_age(name: str, age: Any) -> Optional[bool]:
+    """Whether this one has that age here, one that is linked here by its leader; None when it is not here."""
+    profile = variant_gate.stored_profile(name)
+    if profile is None:
+        return None
+    if variant_gate.leader_in(profile):
+        profile = variant_gate.stored_profile(variant_gate.leader_in(profile)) or {}
+    return variant_age.years_of(profile.get("age")) == variant_age.years_of(age)
+
+
+def note_new_ages(conn: Any, names: Iterable[str]) -> None:
+    """A sync or its undo gave these another age, and with them their bodies: nobody has said yet that the base means it for each of them. For who follows in a sync,
+    :func:`note_blocks` says so right after; not for a body the base deleted, and nobody does after an undo, which brings an age of before back."""
+    for name in {one for name in names for one in variant_gate.family_on(conn, name)}:
+        conn.execute("UPDATE variant_characters SET age_refused=? WHERE name=? AND arrived AND state<>? AND age_refused=''", (OTHER_AGE, name, OWN))
 
 
 def undone(conn: Any, names: Iterable[str]) -> List[str]:

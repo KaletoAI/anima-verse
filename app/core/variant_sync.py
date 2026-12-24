@@ -573,6 +573,7 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
 
 def _settle_people_of(conn: sqlite3.Connection, written: Iterable[str], people: characters.People) -> List[variant_gate.Change]:
     """Give everybody who was written, and whose block came or went, the status the gate allows."""
+    variant_release.note_new_ages(conn, [name for name in people.names if "age" in people.given.get(name, {}) or "age" in people.gone.get(name, ())])
     names = [*written, *(variant_release.note_blocks(conn, people.blocked, people.ages) if people.blocked is not None else ())]
     return [change for name in dict.fromkeys(names) for change in variant_gate.settle_on(conn, name)]
 
