@@ -9020,6 +9020,7 @@
     "Characters that have come: {names}.": "Angekommene Charaktere: {names}.",
     "A player sees them once they are allowed for that player under Users.": "Ein Spieler sieht sie erst, wenn sie ihm unter „Users“ erlaubt sind.",
     "Retired here: {names}.": "Hier stillgelegt: {names}.",
+    "Released, but could not come: {names}.": "Freigegeben, konnten aber nicht kommen: {names}.",
     "Not everything of {names} could come, see “Characters”.": "Nicht alles von {names} konnte kommen, siehe „Charaktere“.",
     "No home or schedule says where these belong, so they stand nowhere: {names}.": "Kein Zuhause und kein Tagesplan sagt, wohin sie gehören, deshalb stehen sie nirgends: {names}.",
     "{name} is released, but the sync did not run. It comes with the next one.": "{name} ist freigegeben, aber der Abgleich lief nicht. Der Charakter kommt mit dem nächsten.",

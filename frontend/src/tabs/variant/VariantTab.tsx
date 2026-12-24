@@ -139,7 +139,7 @@ export function VariantTab() {
 
   const runSync = async (): Promise<Answer> => {
     const said = await apiPost<{ number: number; written: boolean; counts: Record<string, number>; open: Preview['open']; kept_files?: string[]; unfinished?: string
-      arrived?: string[]; blocked?: VariantState['blocked']; missing?: Array<{ name: string; what: string; id: string }> }>(
+      arrived?: string[]; blocked?: VariantState['blocked']; not_here?: string[]; missing?: Array<{ name: string; what: string; id: string }> }>(
       `${URL}/sync${inLang}`, { decisions: [...decisions.values()] })
     const open = new Set(said.open.map((one) => keyOf(one.change, one)))         // these are still to be carried out, as is what was decided meanwhile
     decided.current = new Map([...decided.current].filter(([key, one]) => open.has(key) || decisions.get(key) !== one))
@@ -153,7 +153,12 @@ export function VariantTab() {
       if (said.written && said.counts.parked) text += ' ' + t('Own objects without a room now: {count}. They wait under “Parked”.').replace('{count}', String(said.counts.parked))
       if (said.arrived?.length) text += ' ' + t('Characters that have come: {names}.').replace('{names}', () => said.arrived!.join(', '))
         + ' ' + t('A player sees them once they are allowed for that player under Users.')
-      if (said.written && said.blocked?.length) text += ' ' + t('Retired here: {names}.').replace('{names}', () => said.blocked!.map((one) => `${one.name} (${t(one.reason)})`).join(', '))
+      const refused = (template: string, here: boolean) => {
+        const rows = (said.blocked ?? []).filter((one) => !said.not_here?.includes(one.name) === here)
+        if (rows.length) text += ' ' + t(template).replace('{names}', () => rows.map((one) => `${one.name} (${t(one.reason)})`).join(', '))
+      }
+      refused('Retired here: {names}.', true)
+      refused('Released, but could not come: {names}.', false)
       const lacks = (template: string, nowhere: boolean) => {
         const names = new Set((said.missing ?? []).filter((one) => (one.what === 'place' && !one.id) === nowhere).map((one) => one.name))
         if (names.size) text += ' ' + t(template).replace('{names}', () => [...names].join(', '))

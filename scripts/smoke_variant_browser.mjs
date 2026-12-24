@@ -591,6 +591,7 @@ ready = str(main)
   assert.ok(!(await dialog.innerText()).includes('leaves this world'), await dialog.innerText())
   await sure('Exclude', 'The character of this world with that name stays as it is.')
   await main.getByText('demo-late is excluded.').waitFor()
+  await one('demo-late').getByRole('button', { name: 'Include again' }).waitFor()        // the list is loaded after the answer is shown
   assert.deepEqual(await one('demo-late').getByRole('button').allInnerTexts(), ['Include again'])
   step('one of this world with the name of one of the base')
 
@@ -631,6 +632,7 @@ ready = str(main)
   const syncAgain = async (words) => { await main.getByText('Sync now', { exact: true }).click(); await one('demo-far').getByText(words).waitFor({ timeout: 60_000 }) }
   amongPeople(folder, 'leaves', 'demo-far')
   await syncAgain('Here, but retired: deleted in the base')
+  await main.getByText('There was nothing to take over. Retired here: demo-far (deleted in the base).').waitFor()
   assert.ok((await one('demo-far').innerText()).includes('The base refused the age: under 18'), await one('demo-far').innerText())
   await press('demo-far', 'Continue as own')
   await dialog.waitFor()
