@@ -52,6 +52,9 @@ i) The process ends between the write of the world and that of the row: l9 stand
 j) In the shed table t9 at (1, 1), turned by 90; on it tray t8 at (0.2, 0), not turned; on that cup c9 at (0.1, 0.1), turned by 10. A turn by 90 takes (x, z)
    to (z, -x). The tray is set down in the hall, then the undo: c9 on t9 at (0.2 + 0.1, 0 + 0.1) = (0.3, 0.1), turned by 10. Table deleted and tray set down, then
    the undo: c9 on nothing at (1 + 0.1, 1 - 0.3) = (1.1, 0.7), turned by 100. The undo names nothing as kept, and no row waits.
+k) Setting something down writes that and nothing else. In the base table t1 stands at x 3.0999999999999996, and the hall has a door without a sill, both as an older program
+   stored them; the editor would make 3.1 and a sill of 0 of it. Both sides rename the hall, the base deletes the shed. After l9 was set down in the hall the variant has no own version,
+   the conflict has the mark it had, and door and table are stored as before. Then the base moves t1 to (2, 2), and the variant follows.
 """
 import json
 import os
@@ -196,9 +199,10 @@ def set_down(root, ident, place, room):
 
 def set_down_dies(root, before):
     """l9 into the hall, by a process that ends ``before`` "world" or "row" is written; "loft": the row, and into the loft."""
-    from app.core import variant_parked, world_ops
+    from app.core import variant_parked
+    from app.models import world
     if before == "world":
-        world_ops.update_location_with_extras = lambda *args, **more: os._exit(crash.DEAD)
+        world.upsert_location = lambda *args, **more: os._exit(crash.DEAD)
     else:
         variant_parked._settle = lambda *args: os._exit(crash.DEAD)
     variant_parked.set_down(1, "P", "p-loft-1" if before == "loft" else worlds.HALL)
@@ -207,15 +211,16 @@ def set_down_dies(root, before):
 
 def set_down_fails(root, how):
     """l9 into the hall, while the writer of the world "raises", "loses" the object without a word, or raises "after" it wrote."""
-    from app.core import variant_parked, world_ops
-    write = world_ops.update_location_with_extras
+    from app.core import variant_parked
+    from app.models import world
+    write = world.upsert_location
 
     def fails(*args, **more):
         if how == "after":
             write(*args, **more)
         if how != "loses":
             raise OSError("no space")
-    world_ops.update_location_with_extras = fails
+    world.upsert_location = fails
     try:
         variant_parked.set_down(1, "P", worlds.HALL)
     except (OSError, variant_parked.NoSpot) as e:
@@ -228,6 +233,34 @@ def no_loft(root):
     place["rooms"] = [r for r in place["rooms"] if r["id"] != "p-loft-1"]
     assert worlds.save(place)
     return worlds.write_export(root)
+
+
+def edit_hall(root, what, export=""):
+    """Store something in the hall as it is said here, past the editor. "raw": as an older program did."""
+    from app.models import world
+    place = world.get_location_by_id("P")
+    hall = next(r for r in place["rooms"] if r["id"] == worlds.HALL)
+    table = next(e for e in hall["layout"]["props"] if e["id"] == "t1")
+    if what == "raw":
+        table["at"] = [3.0999999999999996, 1.0]
+        hall["layout"]["openings"] = [{"edge": 0, "at": 0.5, "type": "door", "width_m": 0.9, "height_m": 2.0}]
+    elif what == "move":
+        table["at"] = [2, 2]
+    else:
+        hall["name"] = what
+    assert worlds.save(place)
+    return worlds.write_export(root) if export else None
+
+
+def hall_now(root):
+    """Table t1 and the doors as they are stored; the own versions; the conflicts with their marks."""
+    from app.core import variant_page
+    from app.models import world
+    hall = next(r for r in world.get_location_by_id("P")["rooms"] if r["id"] == worlds.HALL)
+    look = variant_page.look_ahead()
+    listed = {change: variant_page.rows(look["token"], change)["rows"] for change in ("own", "conflict")}
+    return [next(e["at"] for e in hall["layout"]["props"] if e["id"] == "t1"), hall["layout"].get("openings"), [r["id"] for r in listed["own"]],
+            [[r["id"], r["fields"], r["mark"]] for r in listed["conflict"]]]
 
 
 def lamps(root, *numbers):
@@ -319,7 +352,7 @@ def undo(root, how=""):
     return variant_undo.undo()["kept"]
 
 
-ROLES = {**worlds.ROLES, **{f.__name__: f for f in (make_lofty, furnish, no_shed, take_over, waiting, set_down, discard, fill_room, rooms, composed, delete_place, undo, set_down_dies, set_down_fails, no_loft, lamps, show_two, pile, shown_uids)},
+ROLES = {**worlds.ROLES, **{f.__name__: f for f in (make_lofty, furnish, no_shed, take_over, waiting, set_down, discard, fill_room, rooms, composed, delete_place, undo, set_down_dies, set_down_fails, no_loft, edit_hall, hall_now, lamps, show_two, pile, shown_uids)},
          "dies": crash.dies, "recover": crash.recover}
 
 
@@ -485,6 +518,20 @@ def the_world(folder):
     run(both, "discard", 3), run(both, "set_down", 2, "P", hall)
     check("j) without both", (run(both, "undo"), cup(both), run(both, "composed", "c9")[shed][0], [r[5] for r in stored(both)]),
           ([], {"id": "c9", "prop_id": "lamp", "at": [1.1, 0.7], "yaw": 100}, [7.1, 0.7], ["placed", "deleted"]))
+
+    print("k) nothing else is written")
+    old = folder / "old"
+    old.mkdir()
+    run(old, "make_lofty"), run(old, "edit_hall", "raw", "export")
+    raw = worlds.new_variant(folder, old, "raw", json.loads((old / "build_export/world.json").read_text())["id"])
+    run(raw, "fill"), run(raw, "furnish"), run(raw, "edit_hall", "Our hall")
+    run(old, "edit_hall", "Base hall"), run(old, "no_shed"), run(raw, "take_over")
+    before = run(raw, "hall_now")
+    check("k) one conflict, no own version", (before[0], before[2], [c[:2] for c in before[3]]), ([3.0999999999999996, 1.0], [], [[f"P/{hall}", ["name"]]]))
+    check("k) set down: all of it is as before", (run(raw, "set_down", 1, "P", hall)["object_id"], run(raw, "hall_now")), ("l9", before))
+    run(old, "edit_hall", "move", "export"), run(raw, "take_over")
+    after = run(raw, "hall_now")
+    check("k) the base moves the table: the variant follows", (after[0], after[2], where(raw, "l9")), ([2, 2], [], [hall]))
 
 
 def main():

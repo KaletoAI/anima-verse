@@ -223,8 +223,8 @@ next sync.
   of a parked object.
 - **A parked object remembers its room, not its spot**: it is set down in the middle of the new one. After an undo it stands where it was.
 - **A decision counts only for what you saw.** If the base or somebody here changes the object before the sync, it is dropped and named, and you decide anew. Saving
-  a place that was stored by an older version can have the same effect: a value that was missing is filled in, an empty list is left out. A number written as 3.0
-  instead of 3 changes nothing.
+  a place in the floor plan that was stored by an older version can have the same effect: a value that was missing is filled in, an empty list is left out. A number written as 3.0
+  instead of 3 changes nothing. Setting a parked object down writes that object and nothing else in its place.
 - **What is hidden is quiet**: there is no message when the base changes it. If something new in the base refers to it,
   a door into a hidden room for example, that is taken over and leads nowhere.
 - **Characters do not come over**, nor do the items only they hold, and rules and quests that name them. They wait for a

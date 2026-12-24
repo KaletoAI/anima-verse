@@ -9,7 +9,7 @@ A row keeps the entry as it was stored in the room, with everything no unit know
 may change; so the row says which one it is as well. ``status``: parked | placed | deleted; only "parked" waits for somebody. The world and the row are
 written one after the other, so the row says first where the object will be: one that stands there is not parked any more, and one that does not
 never got there (:func:`settle_placed`).
-Setting down and deleting take effect at once. They wait at the write gate, because a sync looks at these rows: not on the
+Setting down writes the one entry and leaves everything else in the place as it is stored. Setting down and deleting take effect at once. They wait at the write gate, because a sync looks at these rows: not on the
 event loop.
 """
 import json
@@ -118,7 +118,7 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
     on is not there, and it gets a new id when its own is taken in this place. When its variant cannot be shown any more, it has the default model
     of its prop, and the answer says ``other_variant``."""
     from app.core import places, world_ops
-    from app.models.world import get_location_by_id, world_write_lock
+    from app.models.world import get_location_by_id, upsert_location, world_write_lock
     with write_gate.writing(), world_write_lock:
         settle_placed()
         kind, name, entry, uid = _parked(parked_id)
@@ -146,15 +146,16 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
         listed = [*(layout.get(_LISTS[kind]) or ()), entry]
         if kind == "room_light" and len(listed) > world_ops.MAX_ROOM_LIGHTS:
             raise NoSpot("{room} has {count} lights already, and more are not possible.", room=called, count=world_ops.MAX_ROOM_LIGHTS)
-        # the writer cuts off what is too much, without a word
-        fits = _by_id((world_ops.sanitize_room_lights if kind == "room_light" else world_ops._sanitize_props)(listed), own)
+        # The editor's rules, for this entry alone: with the others in its form as well they would be own versions. They cut off what is too much, without a word.
+        cleaned = (world_ops.sanitize_room_lights if kind == "room_light" else world_ops._sanitize_props)(listed)
+        fits = cleaned[-1] if cleaned and cleaned[-1]["id"] == own else None
         if fits is None or fits.get("scatter_count") != entry.get("scatter_count"):
             raise NoSpot("{room} cannot take {name}: it holds as much as a room can.", room=called, name=name)
-        layout[_LISTS[kind]] = listed
+        layout[_LISTS[kind]] = [*listed[:-1], fits]
         with transaction() as conn:
             conn.execute("UPDATE variant_parked SET target=? WHERE id=?", (json.dumps([place, room, own]), parked_id))
         try:
-            world_ops.update_location_with_extras(place, {"rooms": there["rooms"]})
+            upsert_location(there, sync_world=True)
             places.invalidate()
             now = _room(get_location_by_id(place), room) or {}
             if _by_id((now.get("layout") or {}).get(_LISTS[kind]) or (), own) is None:
