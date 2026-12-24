@@ -23,9 +23,9 @@ logger = get_logger("build_export_route")
 
 router = APIRouter(prefix="/admin/build-export", tags=["build-export"], dependencies=[Depends(require_admin)])
 
-#: What the page shows while there is no export.
+#: What the page shows while there is no export. ``older``: there is one, but an older version of the program wrote it.
 _NO_EXPORT: Dict[str, Any] = {"number": None, "created_at": "", "files": 0, "bytes": 0, "characters": [],
-                              "dropped_conditions": [], "dropped_rules": 0}
+                              "dropped_conditions": [], "dropped_rules": 0, "older": False}
 #: The last answer of :func:`_current` and the current.json it was read for: a manifest lists every file of the world.
 _read: Optional[Tuple[Tuple[Path, int], Dict[str, Any]]] = None
 
@@ -41,7 +41,7 @@ def _summary(manifest: Dict[str, Any]) -> Dict[str, Any]:
         "characters": [{"name": c["name"], "refusal": c["refusal"]} for c in manifest["characters"]],
         "dropped_conditions": [{"id": d["location_id"], "name": names.get(d["location_id"]) or d["location_id"],
                                 "conditions": d["conditions"]} for d in manifest["dropped_conditions"]],
-        "dropped_rules": manifest["dropped_rules"],
+        "dropped_rules": manifest["dropped_rules"], "older": False,
     }
 
 
@@ -56,7 +56,10 @@ def _current() -> Dict[str, Any]:
         return _NO_EXPORT
     known = _read
     if known is None or known[0] != key:
-        manifest = build_export.read_current(root)
+        try:
+            manifest = build_export.read_current(root)
+        except build_export.OlderFormat:
+            return {**_NO_EXPORT, "older": True}
         if manifest is None:
             return _NO_EXPORT
         known = _read = (key, _summary(manifest))

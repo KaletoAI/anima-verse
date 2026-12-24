@@ -23,9 +23,12 @@ docs/superpowers/specs/2026-12-23-world-variants-design.md § 2. The world, and 
   g  obstacles    each with a text in detail, the export stays: open run 409 (and run_open true), a world that never holds still 503,
                   a damaged room 422 naming it, a full disk 507, another OSError 500, anything else 500
                   with lang=de each of these texts, and the one of (h), is German; what fills it (an id, an error) stays
+  i  older        an export of format 2, an older version wrote it -> GET 200, older true, number null, enabled false; after a new export 5 older is false.
+                  One of format 99 is not older: GET 500, as for any that cannot be read
   h  switched off world.json enabled false -> enabled false, number still there; an unreadable manifest -> GET 500 with a text
 """
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -71,7 +74,6 @@ def picture(text):
 
 
 def seed():
-    import json
     from app.core.db import transaction
     from app.models import character, inventory, world
     with transaction() as conn:
@@ -123,7 +125,7 @@ async def run():
         print("b) No export yet")
         old, quill = {"id": "item_q_0123456789ab", "name": "Old token"}, {"id": "item_quill", "name": "Quill"}
         nothing = {"enabled": False, "number": None, "created_at": "", "files": 0, "bytes": 0, "characters": [],
-                   "dropped_conditions": [], "dropped_rules": 0, "suspects": [old, quill], "run_open": False}
+                   "dropped_conditions": [], "dropped_rules": 0, "older": False, "suspects": [old, quill], "run_open": False}
         check("state", await state(), nothing)
         check("reading creates nothing", export.exists(), False)
         write_json = build_export.write_json
@@ -154,7 +156,7 @@ async def run():
         now = await state()
         check("created_at is a time", now.pop("created_at", "")[:2], "20")
         check("state", now, {
-            "enabled": True, "number": 1, "files": 1, "bytes": 3, "run_open": False, "suspects": [old, quill],
+            "enabled": True, "number": 1, "files": 1, "bytes": 3, "run_open": False, "older": False, "suspects": [old, quill],
             "characters": [{"name": "demo-adult", "refusal": ""}, {"name": "demo-minor", "refusal": "age is not a plain number"},
                            {"name": "demo-none", "refusal": "no age"}],
             "dropped_conditions": [{"id": "L1", "name": "Wood", "conditions": 1}], "dropped_rules": 2})
@@ -268,8 +270,21 @@ async def run():
         now = await state()
         check("switched off", (now["enabled"], now["number"]), (False, 4))
         world_file.write_text(text, encoding="utf-8")
-        (export / "exports/4/manifest.json").write_text("{broken", encoding="utf-8")
-        os.utime(export / "current.json", ns=(1, 1))     # not the file the page has read already
+
+        print("i) Written by an older version")
+
+        def formatted(number):
+            path = export / "exports/4/manifest.json"
+            path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "format": number}), encoding="utf-8")
+            os.utime(export / "current.json", ns=(number, number))     # not the file the page has read already
+        formatted(99)
+        check("a format nobody knows", (await admin.get(URL)).status_code, 500)
+        formatted(2)
+        answer = await admin.get(URL)
+        check("a state of the page", (answer.status_code, *(answer.json().get(key) for key in ("older", "number", "enabled", "characters"))), (200, True, None, False, []))
+        check("a new one", ((await admin.post(URL)).json().get("number"), [(await state()).get(key) for key in ("older", "number", "enabled")]), (5, [False, 5, True]))
+        (export / "exports/5/manifest.json").write_text("{broken", encoding="utf-8")
+        os.utime(export / "current.json", ns=(1, 1))
         answer = await admin.get(URL)
         check("a damaged export", (answer.status_code, "cannot be read" in str(answer.json().get("detail"))), (500, True))
         answer = await admin.get(URL, params={"lang": "de"})

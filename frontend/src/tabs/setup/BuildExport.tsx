@@ -21,6 +21,8 @@ interface BuildExportState {
   dropped_conditions: Array<{ id: string; name: string; conditions: number }>
   /** How many rules were left out because they name a character that is not exported. */
   dropped_rules: number
+  /** There is an export, but an older version of the program wrote it: nothing of it can be shown. */
+  older: boolean
   /** Items that look like a quest made them although nothing proves it. */
   suspects: Array<{ id: string; name: string }>
   run_open: boolean
@@ -98,7 +100,8 @@ export function BuildExport() {
       <p className="ga-hint">
         {t('A build export is a copy of what has been built in this world: places, props, items, rules, quests and world settings. It contains no play progress, no users and no passwords.')}
       </p>
-      {state && (state.number === null ? <p>{t('No build export has been written yet.')}</p> : <>
+      {state?.older && <p className="ga-field-warn">{t('The last build export was written by an older version of the program. Write a new one.')}</p>}
+      {state && !state.older && (state.number === null ? <p>{t('No build export has been written yet.')}</p> : <>
         <div className="ga-atm-grid">
           <Field label={t('Last export')}><span>{t('No. {number}').replace('{number}', String(state.number))}</span></Field>
           <Field label={t('Written at')}><span>{formatDateTime(state.created_at, clock)}</span></Field>

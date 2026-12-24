@@ -36,13 +36,17 @@ from app.core.paths import get_storage_dir
 from app.core.timeutils import utc_now_iso
 from app.core.variant import is_variant
 
-__all__ = ["EXPORT_DIR", "FORMAT", "KEEP", "BuildState", "ExportBusy", "ExportUnstable", "RecordUnreadable", "Refusal",
+__all__ = ["EXPORT_DIR", "FORMAT", "KEEP", "BuildState", "ExportBusy", "ExportUnstable", "OlderFormat", "RecordUnreadable", "Refusal",
            "collect_state", "enabled", "engine_stamp", "read_current", "request", "tick", "write_export"]
 
 logger = get_logger("build_export")
 
 #: So many exports stay; a reader of an older one has that long to finish.
 KEEP = 3
+
+
+class OlderFormat(ValueError):
+    """An older version of the program wrote this export: nothing is damaged, a new one is all it takes."""
 
 
 class ExportBusy(Refusal):
@@ -378,7 +382,8 @@ def _write_now() -> str:
 
 def read_current(world_dir: Path) -> Optional[Dict[str, Any]]:
     """The manifest of the valid export of the world in ``world_dir``, None when it never wrote one. The bytes of a file
-    are ``build_export/blobs/<sha256>``. ValueError for a format this code does not know."""
+    are ``build_export/blobs/<sha256>``. ValueError for a format this code does not know, OlderFormat when that is an
+    older one."""
     export = Path(world_dir) / EXPORT_DIR
     pointer = _pointer(export)
     while pointer is not None:
@@ -390,7 +395,9 @@ def read_current(world_dir: Path) -> Optional[Dict[str, Any]]:
                 raise
             pointer = newer
             continue
-        if manifest.get("format") != FORMAT:
-            raise ValueError(f"build export format {manifest.get('format')!r} is not {FORMAT}: write a new build export")
+        written = manifest.get("format")
+        if written != FORMAT:
+            kind = OlderFormat if type(written) is int and written < FORMAT else ValueError
+            raise kind(f"build export format {written!r} is not {FORMAT}: write a new build export")
         return manifest
     return None
