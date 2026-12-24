@@ -46,8 +46,10 @@ class Carried(NamedTuple):
 
 
 def _carried(base: Units, now: Units, moving: AbstractSet[Object], shared: Callable[[str], bool]) -> Carried:
-    """A prop is no more the base's than its variants are. ``moving``: objects whose files are still on their way."""
-    own = {unit[:2] for unit in {**base, **now} if unit[:2] not in moving and not same(unit, now.get(unit), base.get(unit))}
+    """A prop is no more the base's than its variants are. ``moving``: objects whose files are still on their way. Asked is who makes pictures, models and
+    garments, so what a character says of itself in words makes it no other one."""
+    own = {unit[:2] for unit in {**base, **now} if unit[:2] not in moving and not (unit[0] == "character" and unit[2].startswith("soul."))
+           and not same(unit, now.get(unit), base.get(unit))}
     around = {above for one in own if one[0] == "prop_variant" and (above := parent_of(*one)) is not None}
     return Carried(frozenset(unit[:2] for unit in base), frozenset(own), frozenset(around), shared)
 

@@ -1137,6 +1137,17 @@ def sweep(characters: Optional[Iterable[str]] = None, *, pause: float = SWEEP_PA
     return out
 
 
+def _not_of_the_base() -> Optional[List[str]]:
+    """In a variant, everybody but the characters that are as the base built them: their fits come from there, and a refit here would end that.
+    None = everybody, in an ordinary world."""
+    from app.core import variant_base, write_gate
+    if not write_gate.applies():
+        return None
+    from app.models.character import list_available_characters
+    carried = variant_base.carried_objects()
+    return [name for name in list_available_characters(include_pooled=True, include_dormant=True) if ("character", name) not in carried]
+
+
 def _run_sweep(delay: float) -> None:
     _nice_thread()
     time.sleep(delay)
@@ -1144,7 +1155,7 @@ def _run_sweep(delay: float) -> None:
     # sweep refits the body shapes from the fit the user accepted.
     from app.core import fit_attempts
     fit_attempts.recover_voided_acceptances()
-    done = sweep()
+    done = sweep(_not_of_the_base())
     if done:
         logger.info("Garment refit sweep: %s fit(s) refitted for %s", sum(map(len, done.values())),
                     ", ".join(sorted(done)))

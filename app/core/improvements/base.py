@@ -125,11 +125,11 @@ class ImprovementType:
         return rest.split(":", 1)[0] if head in self.CHARACTER_KEY_HEADS and rest else ""
 
     def build_objects(self, key: str, params: Dict[str, Any]) -> List[Tuple[str, str]]:
-        """What of the build a candidate would change and what that is made from, as (kind, object id) of ``variant_units``; [] for a
-        character's. Asked in a variant only: the scan leaves a candidate out when the base has one of them and none differs here,
+        """What of the build a candidate would change and what that is made from, as (kind, object id) of ``variant_units``. Asked in a variant only: the scan leaves a candidate out when the base has one of them and none differs here,
         for then it is the base's to improve. A type whose keys mean something else overrides this."""
         from app.core.improvements.types.subjects import build_objects
-        return build_objects(key)
+        name = self.subject_character(key)
+        return [("character", name)] if name else build_objects(key)
 
     def apply(self, candidate: Candidate, params: Dict[str, Any], task_id: str) -> Optional[str]:
         """Synchronous; returns only after the asset is persisted.  May raise
