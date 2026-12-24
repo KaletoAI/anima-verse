@@ -17,14 +17,17 @@ all and who waits for whom.
   What players laid there goes along: to the ground, or into the nearest place that stays. Undo brings it back. The commit owes this too
   (``variant_syncs.unsettled``), until all of it is done: at the end of the sync, else at the next boot or sync (:func:`_settle_owed`). As long
   as files are missing it stays owed: with them in place it is done once more.
+* **Characters** (core.variant_characters). What an admin released comes with it, and who is not vouched for any more is retired in the same transaction, also
+  when there is nothing else to write. Whoever holds the lock of a profile may wait at the gate. So the gate opens again when one of those locks is
+  not free, and all of it is tried anew. What somebody brings along is handed out after the gate, like the rest of what is owed.
 * **What is parked** (core.variant_parked) is noted in the same transaction that takes its room away.
 * **Undo** is a sync as well (core.variant_undo).
 * **Decisions** of an admin about conflicts and deviations come with the sync that carries them out, and go with its undo (core.variant_decide).
 * **A new world** (:func:`fill`) goes the same way with nothing on both other sides, in a process without a server: no freeze, no gate.
 * **The migrations of a boot** change what is stored without anybody having decided anything: core.variant_boot.
 
-Locks, in this order: gate → world_write_lock → rules.layer_lock → item_write_lock → the author mutex of every prop touched, sorted →
-config._LOCK → stat_rules → transaction. While the gate is held none of the locks of the media builders is taken (core.write_gate).
+Locks, in this order: gate → world_write_lock → rules.layer_lock → item_write_lock → the profiles of the characters touched, sorted, then their soul files
+(for a moment only, all or none) → the author mutex of every prop touched, sorted → config._LOCK → stat_rules → transaction. While the gate is held none of the locks of the media builders is taken (core.write_gate).
 """
 import hashlib
 import json
@@ -35,11 +38,13 @@ import time
 from collections import Counter
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
+from types import MappingProxyType
 from typing import AbstractSet, Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
-from app.core import build_export, variant, variant_apply as apply, variant_freeze, variant_parked, variant_refresh, variant_release, world_partition as partition
+from app.core import (build_export, variant, variant_apply as apply, variant_characters as characters, variant_freeze, variant_gate, variant_parked, variant_refresh,
+                      variant_release, world_partition as partition)
 from app.core.build_names import Refusal
-from app.core.build_state import HashCache, holders, read_rows, read_settings
+from app.core.build_state import HashCache, Moved, holders, read_rows, read_settings
 from app.core.db import get_connection, transaction
 from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
@@ -62,6 +67,8 @@ logger = get_logger("variant_sync")
 ROUNDS = 3
 #: How long it waits for the writers inside, and then for each lock.
 WAIT_S = 15.0
+#: How long, with the gate closed, for the lock of a character. Who holds it may be waiting at the gate.
+CHARACTER_S = 2.0
 AUTOMATIC = "variant.automatic"
 #: An item's text in pictures of who wears it. Whoever changes it makes those stale.
 _IN_PICTURES = ("prompt_fragment", "partially_covers", "jewellery")
@@ -103,6 +110,14 @@ class _Changed(Exception):
     """The world is not the one the plan saw."""
 
 
+class _Held(Exception):
+    """Somebody has the lock of a character and may be waiting for the gate."""
+
+
+class _OthersReleased(Swept):
+    """An admin released or took back a character since the export was read."""
+
+
 class _Work(NamedTuple):
     """Everything one sync writes, computed for the world it was computed from."""
     world: World
@@ -116,6 +131,7 @@ class _Work(NamedTuple):
     stale_media: List[Object]
     answer: Dict[str, Any]                              # what undo() says beside the numbers
     decided: bool = False                               # an admin decided something for it
+    people: characters.People = characters.People()
 
     def counts(self) -> Dict[str, int]:
         """What changes, as the journal says it, and beside it what the plan leaves alone."""
@@ -148,6 +164,11 @@ class _Work(NamedTuple):
     def props(self) -> List[str]:
         return sorted({parts_of(kind, ident)[0] for kind, ident, _ in self.touched if kind in ("prop", "prop_variant")}
                       | {op.path.split("/")[1] for op in self.ops if op.path.startswith("props/")})
+
+    @property
+    def characters(self) -> Set[str]:
+        """Of whom something is written: a row or a file."""
+        return {*self.people.names, *variant_refresh.characters_in((), [op.path for op in self.ops])}
 
     def gone(self, table: str) -> List[Tuple]:
         return self.rows.get(table, ((), []))[1]
@@ -205,6 +226,34 @@ def _records(props: Iterable[str]) -> Any:
     return _locks(*(_author_mutex(prop) for prop in sorted(props)), config._LOCK, stat_rules._snapshot_lock)
 
 
+@contextmanager
+def _of_characters(names: Iterable[str]) -> Iterator[None]:
+    """The locks of these profiles and of their soul files, all or none; inside :func:`_alone`. _Held when one is not free in a moment."""
+    from app.core.keyed_lock import keyed_lock
+    from app.core.soul_sections import SECTION_FILE_MAP
+    from app.models.character import get_character_dir
+    names = sorted(names)
+    texts = {str(path) for name in names for below in SECTION_FILE_MAP.values() for path in (get_character_dir(name) / below, (get_character_dir(name) / below).resolve())}
+    with ExitStack() as stack:
+        for lock in (*(keyed_lock("character_profile", name) for name in names), *(keyed_lock("soul_file", path) for path in sorted(texts))):
+            if not lock.acquire(timeout=CHARACTER_S):
+                raise _Held()
+            stack.callback(lock.release)
+        yield
+
+
+def _with_the_gate_closed(step: Callable[[], Any], live: bool = True) -> Any:
+    """``step()`` inside :func:`_alone`; once more, after the gate was open for a moment, when somebody holds a character."""
+    for left in reversed(range(ROUNDS)):
+        try:
+            with _alone() if live else nullcontext():
+                return step()
+        except _Held:
+            if left:
+                time.sleep(0.2)
+    raise SyncBusy("The world is being written to. Try again in a moment.")
+
+
 def _engine() -> str:
     return json.dumps(engine_stamp(), sort_keys=True)
 
@@ -212,7 +261,7 @@ def _engine() -> str:
 # --- the base ----------------------------------------------------------------------------------------------------------
 
 class Export(NamedTuple):
-    """``released``: whose release it was read with."""
+    """``released``: whose release it was read with (variant_release.coming)."""
     number: int
     world_id: str
     wanted: Wanted
@@ -225,10 +274,9 @@ def _read_export() -> Export:
     link = variant.link()
     if link is None:
         raise NoVariant("This world is no variant.")
-    export = read_export(link.base, link.base_id, variant_release.released())
-    # Nothing writes a character yet: what waits for one comes, the character itself is left alone.
-    units = {unit: value for unit, value in export.wanted.units.items() if unit[0] != "character"}
-    return export._replace(wanted=export.wanted._replace(units=units))
+    export = read_export(link.base, link.base_id, variant_release.coming())
+    taken = tuple((name, variant_release.NAME_TAKEN) for name in variant_release.name_taken())
+    return export._replace(wanted=export.wanted._replace(blocked=(*export.wanted.blocked, *taken)))
 
 
 def read_export(base: Path, base_id: Optional[str] = None, released: AbstractSet[str] = frozenset()) -> Export:
@@ -302,11 +350,18 @@ def _left_behind(root: Path, plan: Plan, new: Joined, ops: List[FileOp], hashes:
     return out
 
 
-def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, after: Dict[Unit, Any],
-          hashes: HashCache, undo: Optional[Journal] = None, answer: Optional[Dict[str, Any]] = None) -> _Work:
-    """``base`` is what the plan compared with, ``known_base`` what is stored as B, ``after`` what that says afterwards."""
+def _built(units: Units) -> Units:
+    """Without the characters, who lie in no table and file of the build."""
+    return {unit: value for unit, value in units.items() if unit[0] != characters.KIND}
+
+
+def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, after: Dict[Unit, Any], hashes: HashCache, undo: Optional[Journal] = None,
+          answer: Optional[Dict[str, Any]] = None, *, people: characters.People = characters.People(), files: characters.Changes = characters.Changes([], {}),
+          known_files: Mapping[str, Any] = MappingProxyType({})) -> _Work:
+    """``base`` is what the plan compared with, ``known_base`` what is stored as B, ``after`` what that says afterwards; ``files`` those of characters,
+    ``known_files`` what is stored about the carried ones."""
     units, target = world.units, plan.target(world.units)
-    old, new = (join(state, world.stored, known=units) for state in (units, target))
+    old, new = (join(_built(state), world.stored, known=_built(units)) for state in (units, target))
     rooms = Rooms(new.rows)
     taken = bring_back(undo, world, rooms) if undo else {}
     journal = move_things(world, base, new, rooms, taken)
@@ -323,7 +378,7 @@ def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, 
     above = {parent_of(*unit[:2]) for unit in plan.drop if unit[2] == PRESENT}
     orders = {unit for unit in units if unit[2].endswith(ORDER) and unit[:2] in above and (*unit[:2], PRESENT) not in plan.drop}
     for unit in {*plan.set, *plan.drop, *after, *orders}:       # as it is stored: a pick may have got lost, an order completed
-        value, before = (target if unit[2].startswith(_FILE_FIELDS) else said).get(unit), units.get(unit)
+        value, before = (target if unit[0] == characters.KIND or unit[2].startswith(_FILE_FIELDS) else said).get(unit), units.get(unit)
         if unit[0] == "room_item" and unit[1] in things:        # the units count them as well; they come back once
             left = stored_pieces(world, unit[1]) - things[unit[1]]
             if left <= 0:
@@ -336,15 +391,17 @@ def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, 
     stale = plan.stale_media + sorted({("item", ident) for kind, ident, field in (*plan.set, *plan.drop) if kind == "item"
                                        and (kind, ident, PRESENT) in units and (kind, ident, PRESENT) in target
                                        and any(name in _IN_PICTURES for name in field.split("."))})
-    return _Work(world, plan, new, old, apply.row_changes(old.rows, new.rows), ops, after, journal, stale, answer or {})
+    journal += [(unit, None, None, known_files.get(unit[1])) for unit in files.base]
+    return _Work(world, plan, new, old, apply.row_changes(old.rows, new.rows), [*ops, *files.ops], {**after, **files.base}, journal, stale, answer or {}, people=people)
 
 
 # --- carrying it out ---------------------------------------------------------------------------------------------------
 
 def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Work]], find: Callable[[str], Optional[Path]],
-               *, live: bool = True, also: Callable[[sqlite3.Connection], None] = lambda conn: None,
-               released: AbstractSet[str] = frozenset()) -> Optional[Dict[str, Any]]:
-    """The steps of the module docstring. None when there is nothing to write."""
+               *, live: bool = True, also: Callable[[sqlite3.Connection], Optional[List[variant_gate.Change]]] = lambda conn: None,
+               released: Optional[AbstractSet[str]] = None) -> Optional[Dict[str, Any]]:
+    """The steps of the module docstring. None when there is nothing to write. ``released``: whose release the work was computed with, None when it asks
+    for none. ``also`` writes in the same transaction, and says who was retired or came back by that."""
     begun = time.monotonic()
     root, conn = get_storage_dir(), get_connection()
     world = read_world(conn, root)
@@ -356,34 +413,43 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
             pass
     sync_id = variant_freeze.begin(action, number, _engine(), live)
     committed = nothing = False
-    staging = Staging(root, sync_id, lambda sha: find(sha) or _on_disk(root, world, sha))
+    settled: List[variant_gate.Change] = []
+    missing: List[Dict[str, str]] = []
+
+    def look_for(sha256: str) -> Optional[Path]:
+        return find(sha256) or _on_disk(root, world, sha256)
+
+    def exchange() -> Tuple[float, Dict[str, Any]]:
+        nonlocal world, work, committed
+        for _ in range(ROUNDS):
+            if live:
+                variant_freeze.refuse_open_run()
+            now = read_world(conn, root)
+            if now != world or work is _AGAIN:
+                world, work = now, _computed(compute, now)
+            if work is None:
+                raise _Nothing()
+            if work is _AGAIN:
+                continue
+            staged = staging.stage(work.ops)
+            with _of_characters(work.characters) if live else nullcontext(), _records(work.props) if live else nullcontext():
+                try:
+                    held, settled[:] = _commit(sync_id, work, staged, also, released)
+                except (_Changed, Moved):
+                    continue
+                committed = True
+                return held, _finish_files(conn, root, sync_id, work.touched | work.rewritten, [op.path for op in work.ops], live)
+        raise SyncBusy("The world kept changing. Try again in a moment.")
+
+    staging = Staging(root, sync_id, look_for)
     try:
+        if work is not _AGAIN:
+            apply.check_space(root, work.ops, look_for)
         if live:
             apply.backup(root, sync_id)
         if work is not _AGAIN:
             staging.stage(work.ops)
-        with _alone() if live else nullcontext():
-            for _ in range(ROUNDS):
-                if live:
-                    variant_freeze.refuse_open_run()
-                now = read_world(conn, root)
-                if now != world or work is _AGAIN:
-                    world, work = now, _computed(compute, now)
-                if work is None:
-                    raise _Nothing()
-                if work is _AGAIN:
-                    continue
-                staged = staging.stage(work.ops)
-                with _records(work.props) if live else nullcontext():
-                    try:
-                        held = _commit(sync_id, work, staged, also)
-                    except _Changed:
-                        continue
-                    committed = True
-                    result = _finish_files(conn, root, sync_id, work.touched | work.rewritten, [op.path for op in work.ops], live)
-                break
-            else:
-                raise SyncBusy("The world kept changing. Try again in a moment.")
+        held, result = _with_the_gate_closed(exchange, live)
     except _Nothing:
         nothing = True
         return None
@@ -399,7 +465,9 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
             if live:
                 apply.sweep_backups(root, sync_id, committed)
             if live and committed:      # without the gate: this takes the profile locks of characters, and who holds one may wait at the gate
-                _settle_owed()
+                variant_gate.finish(settled)
+                characters.forget_expressions(work.characters)
+                missing = _settle_all()
         finally:
             if live:
                 variant_freeze.pay()
@@ -408,10 +476,16 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
                 own.execute("DELETE FROM variant_syncs WHERE id=? AND was_frozen IS NULL", (sync_id,))
     seconds = round(time.monotonic() - begun, 3)
     logger.info("Variant %s %d (export %d): %s in %.2f s, the database was held for %.3f s", action, sync_id, number, work.counts(), seconds, held)
-    _note_number(number if action != "undo" else 0, released)
-    return {"id": sync_id, "number": number, "written": action != "sync" or not work.only_notes, "counts": work.counts(),
-            "seconds": seconds, "transaction_seconds": round(held, 3),
+    _note_number(number if action != "undo" else 0, released or frozenset())
+    return {"id": sync_id, "number": number, "written": action != "sync" or not work.only_notes or bool(settled), "counts": work.counts(),
+            "seconds": seconds, "transaction_seconds": round(held, 3), **_about(work.people, missing),
             "stale_media": [list(one) for one in work.stale_media], "homeless": homeless() if live else [], **result, **work.answer}
+
+
+def _about(people: characters.People, missing: Sequence[Mapping[str, str]]) -> Dict[str, Any]:
+    """What an answer says about characters. ``missing``: what one brought along names and this world does not have, or ``place`` when nothing says where
+    one of them belongs; {name, what, id}."""
+    return {"arrived": sorted(people.arriving), "blocked": [{"name": name, "reason": reason} for name, reason in people.blocked or ()], "missing": list(missing)}
 
 
 class _Nothing(Exception):
@@ -424,7 +498,7 @@ _AGAIN = object()       # the world changed while the work was computed
 def _computed(compute: Callable[[World], Optional[_Work]], world: World) -> Any:
     try:
         return compute(world)
-    except (_Changed, FileNotFoundError):
+    except (_Changed, Moved, FileNotFoundError):
         return _AGAIN
 
 
@@ -455,8 +529,9 @@ def _fail(conn: sqlite3.Connection, sync_id: int, error: BaseException) -> None:
         logger.error("Sync %d failed, and that could not be written: %s", sync_id, e)
 
 
-def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable[[sqlite3.Connection], None]) -> float:
-    """The one transaction; how long the database was held."""
+def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable[[sqlite3.Connection], Optional[List[variant_gate.Change]]],
+            released: Optional[AbstractSet[str]]) -> Tuple[float, List[variant_gate.Change]]:
+    """The one transaction; how long the database was held, and what variant_gate.finish() has to do."""
     conn, stored = get_connection(), work.world.stored
     items = {ident for kind, ident, field in work.plan.drop if (kind, field) == ("item", PRESENT)}
     conn.execute("PRAGMA synchronous=FULL")     # the renames must not outlive the rows
@@ -467,6 +542,8 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             rows = read_rows(conn)
             if rows != stored.rows or read_settings(conn) != _settings(stored) or items and items & holders(conn, rows["items"]).keys():
                 raise _Changed()
+            if released is not None and variant_release.coming() != released:
+                raise _OthersReleased()
             people = _leave(conn, work)
             apply.write_rows(conn, work.rows)
             apply.write_settings(conn, _settings(work.old), _settings(work.new))
@@ -479,13 +556,20 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             counts = {**work.counts(), "stale_media": work.stale_media}
             conn.execute("UPDATE variant_syncs SET action=?, status='committed', counts=?, unsettled=? WHERE id=?",
                          (action, json.dumps(counts), int(action in ("sync", "undo")), sync_id))
-            also(conn)
-        return time.monotonic() - begun
+            written = characters.write(conn, get_storage_dir(), work.people, _hashes())
+            settled = [*_settle_people_of(conn, written, work.people.blocked), *(also(conn) or ())]
+        return time.monotonic() - begun, settled
     finally:
         try:
             conn.execute("PRAGMA synchronous=NORMAL")
         except sqlite3.Error as e:      # slower from now on, and no reason to call a committed sync a failed one
             logger.warning("The database stays at synchronous=FULL: %s", e)
+
+
+def _settle_people_of(conn: sqlite3.Connection, written: Iterable[str], blocked: Optional[Iterable[Tuple[str, str]]]) -> List[variant_gate.Change]:
+    """Give everybody who was written, and whose block came or went, the status the gate allows."""
+    names = [*written, *(variant_release.note_blocks(conn, blocked) if blocked is not None else ())]
+    return [change for name in dict.fromkeys(names) for change in variant_gate.settle_on(conn, name)]
 
 
 def _settings(state: Joined) -> Dict[str, str]:
@@ -637,6 +721,12 @@ def _settle_owed() -> List[int]:
     return out
 
 
+def _settle_all() -> List[Dict[str, str]]:
+    """What is owed to places, people and things, then to the characters that came; what these did not find here (:func:`_about`)."""
+    _settle_owed()
+    return characters.settle_arrivals()
+
+
 def homeless() -> List[str]:
     """Whose place went with a sync or an undo, and who stands nowhere since: nothing says where they belong."""
     from app.core.belonging import needs_placing
@@ -663,11 +753,16 @@ def _finish() -> bool:
     _fetch_lost(conn, root, sync_id)
     units = [unit for unit in apply.read_journal(conn, sync_id).units if not of_play(unit)]
     paths = [path for path, in conn.execute("SELECT path FROM variant_files WHERE sync_id=?", (sync_id,)).fetchall() if is_safe(path)]
+    people = variant_refresh.characters_in(units, paths)
+
+    def place() -> str:
+        with _of_characters(people), _records({path.split("/")[1] for path in paths if path.startswith("props/")}):
+            return _finish_files(conn, root, sync_id, units, paths, live=True)["unfinished"]
     try:
-        with _alone(), _records({path.split("/")[1] for path in paths if path.startswith("props/")}):
-            error = _finish_files(conn, root, sync_id, units, paths, live=True)["unfinished"]
+        error = _with_the_gate_closed(place)
     finally:        # whoever committed it may not have come to this
-        _settle_owed()
+        characters.forget_expressions(people)
+        _settle_all()
     if error:
         raise OSError(error)
     return True
@@ -696,8 +791,10 @@ def _fetch_lost(conn: sqlite3.Connection, root: Path, sync_id: int) -> None:
         world, journal = read_world(conn, root), apply.read_journal(conn, sync_id)
         target = {unit: value for unit, value in world.units.items() if unit not in set(journal.units)}
         target.update((unit, value) for unit, value in journal.after.items() if not of_play(unit))
-        old, new = join(world.units, world.stored, known=world.units), join(target, world.stored, known=world.units)
-        return {**new.documents, **{op.path: op.document for op in (*_patched_file(root, world, CONFIG, old.config, new.config),
+        built = _built(world.units)
+        old, new = join(built, world.stored, known=built), join(_built(target), world.stored, known=built)
+        texts = {**characters.texts_in(target), **characters.texts_owed(conn)}
+        return {**new.documents, **texts, **{op.path: op.document for op in (*_patched_file(root, world, CONFIG, old.config, new.config),
                                                                    *_patched_file(root, world, WORLD_SETUP, old.world_setup, new.world_setup))}}
 
     lost = apply.stage_again(conn, root, sync_id, find, documents)
@@ -710,12 +807,14 @@ def settle_recovered() -> None:
     """At boot, once the services are up: a sync that variant_apply.recover() finished, or whose server stopped too early, did not come to
     this, and nor did somebody who set down a parked object. Nothing owed is two small reads. When a sync runs already, that one does it."""
     variant_parked.settle_placed()
-    if not get_connection().execute("SELECT 1 FROM variant_syncs WHERE unsettled").fetchone():
+    conn = get_connection()
+    if not conn.execute("SELECT 1 FROM variant_syncs WHERE unsettled").fetchone() and not characters.owed(conn):
         return
     try:
         with _one_at_a_time():
             for sync_id in _settle_owed():
                 logger.info("Variant: who and what stood in the way of the recovered sync %d has a place again", sync_id)
+            characters.settle_arrivals()
     except SyncBusy:
         pass
 
@@ -727,7 +826,7 @@ def _clear_the_way() -> None:
         _finish()
     except OSError as e:
         raise SyncBusy("The files of the last sync are not all in place yet: {error}", error=str(e)) from e
-    _settle_owed()
+    _settle_all()
     variant_parked.settle_placed()
     if apply.drop_staged(get_connection(), get_storage_dir(), "This sync was broken off. Nothing of it was taken over."):
         remove_tree(get_storage_dir(), f"{variant.WORK_DIR}/{apply.STAGING}")
@@ -745,17 +844,24 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
                decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
     """``also`` writes in the same transaction."""
     left: List[Dict[str, Any]] = []         # decisions that did not go through, also when nothing is written because of that
+    blocked: List[Tuple[str, str]] = []
+    others = False
 
     for _ in range(ROUNDS):
         export, hashes = _read_export(), _hashes()
 
         def compute(world: World) -> Optional[_Work]:
-            base = apply.read_base(get_connection())
-            plan, compared, in_the_way = decide(base, export.wanted, world, decisions)     # noqa: B023 — called in this round
-            left[:] = named_decisions(in_the_way, world.units, export.wanted.units)       # noqa: B023
-            if plan.empty:
+            conn = get_connection()
+            base, known, new = apply.read_base(conn), characters.known_files(conn), export.wanted     # noqa: B023 — called in this round
+            plan, compared, in_the_way = decide(base, new, world, decisions)
+            plan = characters.without_refused(plan, world.units)
+            left[:], blocked[:] = named_decisions(in_the_way, world.units, new.units), plan.blocked
+            people = characters.people_of(plan, world, new.once)
+            files = characters.file_changes(plan, world, new, people, known, get_storage_dir(), hashes)          # noqa: B023
+            if plan.empty and not files.ops and not files.base:
                 return None
-            work = _work(get_storage_dir(), world, plan, compared, base, plan.base, hashes, answer={"open": list(left)})      # noqa: B023
+            work = _work(get_storage_dir(), world, plan, compared, base, plan.base, hashes, answer={"open": list(left)},      # noqa: B023
+                         people=people, files=files, known_files=known)
             return work._replace(decided=len(decisions) > len(left))
 
         def find(sha256: str) -> Optional[Path]:
@@ -764,17 +870,31 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
 
         try:
             result = _carry_out(action, export.number, compute, find, live=live, also=lambda conn: also(conn, export), released=export.released)      # noqa: B023
-        except Swept:
+            if result is None:
+                changes = _note_blocks(export, also, blocked)
+        except Swept as e:
+            others = isinstance(e, _OthersReleased)
             continue
         except ValueError as e:         # a blob that is not what its name says
             raise BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e)) from e
         if result is None:
-            with transaction() as conn:
-                also(conn, export)
+            variant_gate.finish(changes)
             _note_number(export.number, export.released)
-            return {"number": export.number, "written": False, "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0, "open": left}
+            return {"number": export.number, "written": bool(changes), "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0, "open": left,
+                    **_about(characters.People(blocked=blocked), characters.settle_arrivals() if live else [])}
         return result
+    if others:
+        raise SyncBusy("The world kept changing. Try again in a moment.")
     raise BaseUnreachable("The build export of the base is not complete.")
+
+
+def _note_blocks(export: Export, also: Callable[[sqlite3.Connection, Export], None], blocked: Sequence[Tuple[str, str]]) -> List[variant_gate.Change]:
+    """A comparison that finds nothing to write still says for whom the base does not vouch."""
+    with transaction() as conn:
+        if variant_release.coming() != export.released:
+            raise _OthersReleased()
+        also(conn, export)
+        return _settle_people_of(conn, (), blocked)
 
 
 #: The world, the export this process compared it with last, and who was released then. A comparison that changed nothing is written down
@@ -881,7 +1001,8 @@ def compare() -> Compared:
     """Writes nothing but the hash cache."""
     export, base = _read_export(), apply.read_base(get_connection())
     world = read_world(get_connection(), get_storage_dir())
-    return Compared(export, base, world, make_plan(base, export.wanted, world.units, world.in_use, world.parked_props))
+    plan = make_plan(base, export.wanted, world.units, world.in_use, world.parked_props)
+    return Compared(export, base, world, characters.without_refused(plan, world.units))
 
 
 def preview() -> Dict[str, Any]:
@@ -923,7 +1044,7 @@ def status() -> Dict[str, Any]:
     except (OSError, ValueError, TypeError) as e:
         offered, problem = 0, str(e)
     return {"base": str(link.base), "base_id": link.base_id, "name": link.name, "created_at": link.created_at, "automatic": automatic(),
-            "running": _running.locked(), "last": rows[0] if rows else None, "number": _taken(conn),
+            "arrived": sorted(variant_release.arrived()), "blocked": variant_release.blocked(), "running": _running.locked(), "last": rows[0] if rows else None, "number": _taken(conn),
             "base_number": offered, "base_problem": problem, "undoable": undoable is not None,
             "undo_problem": OtherEngine() if writer and writer[0] != _engine() else None, "unfinished": unfinished is not None,
             "lost_files": lost, "lost_hint": LOST.format(files=", ".join(lost[:5]), folder=f"{variant.WORK_DIR}/{apply.BACKUPS}") if lost else ""}
@@ -1017,7 +1138,7 @@ def _follow() -> str:
             problem = BaseUnreachable("The base has no build export at {path}.", path=str(link.base))
     except (OSError, ValueError, TypeError, AttributeError) as e:
         offered, problem = 0, BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e))
-    released = variant_release.released()
+    released = variant_release.coming()
     if _refused is not None and _refused[:4] == (root, offered, unfinished, released) and time.monotonic() < _refused.until:
         return _refused.said
     newest = "SELECT COALESCE(MAX(id), 0) FROM variant_syncs"

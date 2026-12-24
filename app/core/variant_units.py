@@ -627,6 +627,23 @@ def split_character(name: str, profile: Mapping[str, Any], soul: Mapping[str, st
     return units
 
 
+def join_character(profile: Mapping[str, Any], given: Mapping[str, Any], gone: Iterable[str] = ()) -> Dict[str, Any]:
+    """The other way round, into the profile that is stored: ``given`` (field -> value) is set, ``gone`` is taken out, every other key stays as it is.
+    The soul and the files are in no profile and are left out."""
+    out = deepcopy(dict(profile))
+    groups = GROUPS["character"]
+    fields = {field: value for field, value in given.items() if field != PRESENT and not field.startswith("soul.")}
+    for field in (*(f for f in gone if f != PRESENT and not f.startswith("soul.")), *(f for f in fields if f in groups)):
+        for path in groups.get(field, (field,)):
+            if path != FILES:
+                _take(out, path)
+    for field, value in sorted(fields.items(), key=lambda one: one[0].count(".")):
+        for path, inner in value.items() if field in groups else ((field, value),):
+            if path != FILES and (path != "linked_to" or inner):
+                _set(out, path, inner)
+    return out
+
+
 def _load(text: Any) -> Any:
     """What a JSON column holds; a text that is no JSON stays one value."""
     try:

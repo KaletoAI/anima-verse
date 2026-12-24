@@ -195,7 +195,7 @@ def choose(person: Person, seen: Iterable[str], shown: AbstractSet[str]) -> Chos
     return {group: sorted(paths & seen) for group, paths in groups.items()}
 
 
-def _soul_files(person: Person, seen: Iterable[str]) -> Dict[str, str]:
+def soul_files(person: Person, seen: Iterable[str]) -> Dict[str, str]:
     """Section -> file, for the sections that lie in the character's own folder; a shared one lies in its leader's."""
     from app.core.linked_characters import DEFAULT_SHARED_SOUL
     shared = person.profile.get("shared_soul_sections")
@@ -206,7 +206,7 @@ def _soul_files(person: Person, seen: Iterable[str]) -> Dict[str, str]:
 
 def compared(person: Person, seen: Mapping[str, Look], shown: AbstractSet[str]) -> Dict[str, Look]:
     """What has to look the same before and after a round: the files that leave, and the soul."""
-    paths = {p for found in choose(person, seen, shown).values() for p in found} | set(_soul_files(person, seen).values())
+    paths = {p for found in choose(person, seen, shown).values() for p in found} | set(soul_files(person, seen).values())
     return {path: seen[path] for path in paths}
 
 
@@ -281,7 +281,7 @@ def read_files(root: Path, people: Mapping[str, Person], seen: Mapping[str, Mapp
 
 # --- the entry ---------------------------------------------------------------------------------------------------------
 
-def _sorted_out(person: Person, template: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+def sorted_out(person: Person, template: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """The profile that follows, the profile and the config that arrive once."""
     follow: Dict[str, Any] = {}
     once: Dict[str, Any] = {}
@@ -313,12 +313,12 @@ def entry(root: Path, person: Person, seen: Mapping[str, Look], leaves: Callable
     """What the manifest says about an accepted character. ``leaves``: whether an item is in the export; ``rooms_made``: the
     rooms play made, as (place, room)."""
     from app.models.character_template import get_template
-    follow, once, config = _sorted_out(person, get_template(person.template) or {})
+    follow, once, config = sorted_out(person, get_template(person.template) or {})
     home = {"location": str(config.pop("home_location", "") or ""), "room": str(config.pop("home_room", "") or "")}
     if tuple(home.values()) in rooms_made:
         home["room"] = ""
     soul: Dict[str, Dict[str, str]] = {partition.FOLLOW: {}, partition.ONCE: {}}
-    for section, path in _soul_files(person, seen).items():
+    for section, path in soul_files(person, seen).items():
         text = read_small_file(root, f"{folder_of(root, person.name)}/{path}", seen[path])
         soul[partition.CHARACTER_SOUL[section]][section] = text.decode("utf-8", "replace")
 

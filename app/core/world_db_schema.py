@@ -1149,8 +1149,9 @@ SCHEMA_STATEMENTS = [
         started_at  TEXT NOT NULL,
         finished_at TEXT
     )""",
-    # The values a sync wrote, as JSON; NULL = there was or is none. Two kinds are no units of the build. play.item: pieces of an item that
-    # lay in a room which went, and where they lie since. play.person: who stood in a place that went.
+    # The values a sync wrote, as JSON; NULL = there was or is none. Three kinds are no units of the build. play.item: pieces of an item that
+    # lay in a room which went, and where they lie since. play.person: who stood in a place that went. play.figure (also in variant_base): what
+    # the base said about the files made for a character.
     """CREATE TABLE IF NOT EXISTS variant_undo (
         sync_id     INTEGER NOT NULL,
         kind        TEXT NOT NULL,
@@ -1198,12 +1199,14 @@ SCHEMA_STATEMENTS = [
         PRIMARY KEY (kind, object_id, what, other)
     )""",
     # What an admin decided about the characters of the base (core.variant_release); one without a row waits. blocked: why one that has
-    # arrived is retired although its age is accepted, "" when it is not. arrived: 1 once it came into this world.
+    # arrived is retired although its age is accepted, "" when it is not. arrived: 1 once it came into this world. equipment: what it brought
+    # along, as JSON, from the sync that brought it until it has all of that; "" from then on.
     """CREATE TABLE IF NOT EXISTS variant_characters (
         name       TEXT PRIMARY KEY,
         state      TEXT NOT NULL CHECK(state IN ('released', 'excluded', 'own')),
         blocked    TEXT NOT NULL DEFAULT '',
         arrived    INTEGER NOT NULL DEFAULT 0,
+        equipment  TEXT NOT NULL DEFAULT '',
         decided_at TEXT NOT NULL
     )""",
     # Two-phase journal: a write step is inserted 'pending' BEFORE the write

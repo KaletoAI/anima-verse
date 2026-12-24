@@ -12,7 +12,8 @@ both have in common is the program's `shared/` folder, see [Limits](#limits-of-a
 ## Variants
 
 Code: `app/core/variant_create.py` (a new variant), `app/core/variant_sync.py` (the order of a sync, the
-automatic), `app/core/variant_undo.py` (undo), `app/core/variant_freeze.py` (the freeze during a sync), `app/core/variant_units.py` (what is one unit), `app/core/variant_plan.py` (the comparison),
+automatic), `app/core/variant_undo.py` (undo), `app/core/variant_freeze.py` (the freeze during a sync), `app/core/variant_units.py` (what is one unit), `app/core/variant_plan.py` (the comparison), `app/core/variant_release.py` and
+`app/core/variant_characters.py` (who may come from the base; how they arrive and are written),
 `app/core/variant_apply.py` (staging, transaction, renames, recovery), `app/core/variant_boot.py` (migrations are no
 deviations), `app/core/write_gate.py` (who waits for whom), `app/core/variant_gate.py` (the age rule). Every module
 begins with the reasons for what it does.
@@ -105,16 +106,15 @@ stood still for a minute, so a change arrives after about one to three minutes. 
 "Automatic" switched off, stops this. After a refused or failed attempt the variant leaves the same export alone for 10
 minutes, for 2 when the world was busy; "Sync now" does not wait.
 
-**Refused**, with nothing changed: the base cannot be reached; another world lies at its path; the two servers run
-different code (schema, side table or a boot migration; both versions are named); a World Dev run is open; the disk is
-full; a file of the export is damaged.
+**Refused**, with nothing changed: the disk has no room for the copy of the database and the new files; the base cannot be reached; another world lies at its path; the two servers run
+different code (schema, side table or a boot migration; both versions are named); a World Dev run is open; a file of the
+export is damaged.
 
 ### Characters of the base
 
 A character of the base never comes by itself. **An admin releases them one by one**; no automatic and no tool does.
 
-> Not in the program yet: the buttons for it, and the step that brings a released character here. A sync leaves characters alone until then;
-> what only waited for one that is released (an item, a rule) comes already.
+> Not in the program yet: the buttons for it. The routes are there (`POST /admin/variant/characters/{name}/release` and its neighbours).
 
 | State | What it means |
 |---|---|
@@ -133,6 +133,12 @@ its own of that name (neither capital letters nor the way an accent is stored co
   (appearance, face, height, gender, species, breed, body shape, the pictures) and whose body it is with the shared sections.
   Models, garments and shown pictures are never a conflict: new ones are added, those you still have as they came are replaced, everything
   else stays.
+- **Arriving.** The next sync brings the profile, the soul and all files. Clothes, inventory, outfits, daily schedule, home, goals and settings come **once**
+  and belong to this world from then on; no later sync, undo or new release gives any of it again. Until all of that is there the character is
+  retired, so nobody meets half of one; a server that stopped in between finishes it at the next start. Then it stands where it belongs: at home, or
+  where its schedule says. An item, place or room that this world does not have is left out and named in the answer. No picture, model or fit is made for it.
+- **Undoing the sync that brought somebody** retires them ("release undone") with everything they have. A new release brings the same character back, with its
+  chats. Undoing a later sync takes back what that one changed.
 - **The age is always the base's.** Nobody can change it here, not even to another accepted one. For the same reason an arrived character can be linked here
   only to the leader it has in the base (unlinking is allowed), and nobody creates or imports another one of its name, also after you deleted it here.
   Exclude it first: then the name is free, and who gets it belongs to this world.

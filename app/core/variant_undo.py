@@ -5,6 +5,8 @@ after the last sync, its new state the world before it. So a unit somebody chang
 is not there any more.
 What the sync parked stands in its room again, but for what an admin has set down or deleted since: it would be there twice, or against their will.
 What stood on such a one lies where it stood, on the floor or on what is under it.
+A character the sync brought stays, with its chats and all it has: it is retired, and its release is gone (variant_release.undone). A new one lets
+the same character back in, and brings nothing twice. No undo ends a block, and none gives anybody back an age that is refused.
 """
 import hashlib
 import json
@@ -12,13 +14,13 @@ import sqlite3
 from pathlib import Path
 from typing import AbstractSet, Any, Dict, List, Optional, Tuple
 
-from app.core import build_export, variant, variant_apply as apply, variant_parked, variant_sync as syncs
+from app.core import build_export, variant, variant_apply as apply, variant_characters as characters, variant_gate, variant_parked, variant_release, variant_sync as syncs
 from app.core.db import get_connection
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
-from app.core.variant_apply import FileOp, Journal, Swept
+from app.core.variant_apply import OF_A_FIGURE, FileOp, Journal, Swept
 from app.core.variant_names import named
-from app.core.variant_paths import is_safe
+from app.core.variant_paths import CHARACTERS, is_safe
 from app.core.variant_plan import Plan, Wanted, World, make_plan
 from app.core.variant_references import references
 from app.core.variant_sync import BaseUnreachable, NothingToUndo, OtherEngine
@@ -29,10 +31,10 @@ logger = get_logger("variant_undo")
 
 
 def _as_it_was(op: FileOp, saved: Optional[Path]) -> FileOp:
-    """A JSON file that shall say what it said before the sync comes back as the file it was, down to the order of its keys."""
+    """A JSON file or a text that shall say what it said before the sync comes back as the file it was, down to the order of its keys."""
     try:
         data = saved.read_bytes() if op.document is not None and saved else b""
-        if data and json.loads(data) == op.document:
+        if data and (data.decode("utf-8", "replace") if isinstance(op.document, str) else json.loads(data)) == op.document:
             return FileOp(op.path, hashlib.sha256(data).hexdigest(), op.before)
     except (OSError, ValueError):
         pass
@@ -62,23 +64,29 @@ def undo() -> Dict[str, Any]:
         before = conn.execute("SELECT number FROM variant_syncs WHERE id<? AND status='done' ORDER BY id DESC LIMIT 1",
                               (sync_id,)).fetchone()
         unparked: List[Object] = []         # what stands in its room again
+        came = {unit[1] for unit in journal.units if (unit[0], unit[2]) == (characters.KIND, PRESENT) and unit in journal.after and unit not in journal.before}
+        known_before = {unit[1]: said or {} for unit in journal.units if unit[0] == OF_A_FIGURE for said in (journal.base_before.get(unit),)}
+        of_others = [row for row in files if row[0].startswith(f"{CHARACTERS}/") and row[0].split("/")[1] not in came]
 
         def compute(world: World) -> syncs._Work:
-            settled = {row.about for row in world.put_aside if row.sync_id == sync_id and row.status != "parked"}
+            settled = {row.about for row in world.put_aside if row.sync_id == sync_id and row.status != "parked"} | {(characters.KIND, name) for name in came}
             said = _without_support(journal, settled)
             plan, base = _undo_plan(said, world, settled)
+            plan = characters.without_refused(plan, world.units)
             target = plan.target(world.units)
-            known = apply.read_base(get_connection())
+            known, known_files = apply.read_base(get_connection()), characters.known_files(get_connection())
             back = [unit for unit in journal.units if not of_play(unit) and unit[:2] not in settled]
             kept = {unit for unit in back if unit[0] not in CACHES and not (same(unit, target.get(unit), said.before.get(unit))
                                                                              and (unit not in said.before or _has_a_place(unit[:2], target)))}
             answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": named(kept, world.units, target, said.before)}
+            people = characters.people_of(plan, world, {}, blocks=False)
+            of_people = characters.files_back(plan, world, of_others, known_before, known_files, root, hashes)
             work = syncs._work(root, world, plan, base, known, {unit: journal.base_before.get(unit) for unit in back if unit not in kept},
-                         hashes, said, answer)
+                         hashes, said, answer, people=people, files=of_people, known_files=known_files)
             unparked[:] = [unit[:2] for unit, _, after, _ in work.journal if unit[2] == PRESENT and after is not None]
             there = {op.path for op in work.ops} | work.new.files.keys() | work.new.documents.keys()
             lost = [FileOp(path, was, "") for path, now, was in files if not now and was and path not in there and not (root / path).exists()
-                    and _owner_is_there(path, work.new)]
+                    and not path.startswith(f"{CHARACTERS}/") and _owner_is_there(path, work.new)]
             was_there = {path: saved[before] for path, _, before in files if before}
             return work._replace(ops=[*(_as_it_was(op, was_there.get(op.path)) for op in work.ops), *lost])
 
@@ -88,10 +96,11 @@ def undo() -> Dict[str, Any]:
                     return file
             return None
 
-        def also(own: sqlite3.Connection) -> None:
+        def also(own: sqlite3.Connection) -> List[variant_gate.Change]:
             own.execute("UPDATE variant_syncs SET status='undone' WHERE id=?", (sync_id,))
             variant_parked.unpark(own, sync_id, unparked)
             own.execute("INSERT INTO world_kv (key, value) VALUES (?, '0') ON CONFLICT(key) DO UPDATE SET value='0'", (syncs.AUTOMATIC,))
+            return [change for name in variant_release.undone(own, sorted(came)) for change in variant_gate.settle_on(own, name)]
 
         try:
             result = syncs._carry_out("undo", before[0] if before else 0, compute, find, also=also)
@@ -142,7 +151,7 @@ def _undo_plan(journal: Journal, world: World, settled: AbstractSet[Object] = fr
             else:
                 side.pop(unit, None)
     # What came with the sync goes again, unless somebody put something of their own to it: then that is no part of B' and N'.
-    came = {unit[:2] for unit in journal.units if unit[2] == PRESENT and unit in journal.after and unit not in journal.before}
+    came = {unit[:2] for unit in journal.units if unit[2] == PRESENT and unit in journal.after and unit not in journal.before and unit[:2] not in settled}
     known = set(journal.units)
 
     def picks_anew(unit: Unit) -> bool:

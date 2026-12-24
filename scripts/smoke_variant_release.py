@@ -23,11 +23,11 @@ h) Deleted here: hidden, and stays hidden when the base changes it.
 i) carry(): new stem -> added; as it came -> replaced, all of the stem; changed or swept here -> left alone; an own file under the same stem -> left
    alone; not in the base any more -> stays, still known; equal by now -> only known; half copied -> the rest.
 
-WORLD. A real base (demo-one 30 with a key, its body demo-twin, demo-two 20, demo-far 40, demo-young 17) and a real variant with an own "Demo-Two". A sync that
-writes characters does not exist here: arrives() puts the rows there as one will. Expected:
+WORLD. A real base (demo-one 30 with a key, its body demo-twin, demo-two 20, demo-far 40, demo-young 17) and a real variant with an own "Demo-Two". What a
+sync does with who is released: smoke_variant_characters.py. Expected:
 j) every NotReleasable; none of them writes a row.
-k) tick: "unchanged" without reading; released -> it compares, the key comes (nobody else holds it), no character does; then "unchanged" again without
-   reading. Taken back before the arrival -> the row is gone, one comparison. After a restart one comparison because somebody has not arrived.
+k) tick: "unchanged" without reading; released -> it compares, the ring comes and its owner, nobody else; then "unchanged" again without reading.
+   Released and taken back between two ticks -> the row is gone, nothing is read. After a restart one comparison because somebody has not arrived.
 l) demo-one of 30 has arrived: 31 is refused by the profile save, the routes (422, in German) and World Dev, any import under its name too, and nothing is written; the same
    age with another height is stored. A character that is not from the base may become 31.
 m) taken back / excluded / blocked by the base: retired at once with its body, the reason is said (route 409); a profile save, a status write, a boot
@@ -260,18 +260,10 @@ def leaves(root, *names):
 
 
 def arrives(name):
-    """What a sync will do with a released character, as far as it matters here."""
-    from app.core import build_export, variant, variant_apply, variant_plan, variant_release
-    from app.core.db import transaction
-    from app.models.character import save_character_profile
-    base = variant.link().base
-    manifest = build_export.read_current(base)
-    entry = next(e for e in manifest["characters"] if e["name"] == name)
-    assert save_character_profile(name, {"character_name": name, "template": entry["template"], "linked_to": entry["linked_to"], **entry["profile"]}, create_new=True)
-    units = variant_plan.wanted(manifest, base / "build_export/blobs", variant_release.released()).units
-    with transaction() as conn:
-        conn.execute("UPDATE variant_characters SET arrived=1 WHERE name=?", (name,))
-        variant_apply.write_base(conn, {u: v for u, v in units.items() if u[:2] == ("character", name)})
+    """The sync brings a released character."""
+    from app.core import variant_sync
+    variant_sync.sync()
+    assert gate.row(name) is not None
 
 
 def refused(action, *args):
@@ -365,17 +357,15 @@ def world(root, base):
     release.release(ONE)
     release.release(ONE)
     check("k) released", (rows(), said(ONE)["state"], said(ONE)["can_release"]), ([(ONE, "released", "", 0)], "released", False))
-    check("k) the ring comes, nobody else", (tick(), inventory.get_item("ring") is not None, gate.row(ONE)), (("synced", 1), True, None))
-    check("k) no unit of a character is noted", get_connection().execute("SELECT COUNT(*) FROM variant_base WHERE kind='character'").fetchone()[0], 0)
+    check("k) the ring comes, and the one who has it", (tick(), inventory.get_item("ring") is not None, gate.status(ONE), gate.row(TWIN), rows()),
+          (("synced", 1), True, "", None, [(ONE, "released", "", 1)]))
+    check("k) of the characters only this one is noted", [n for n, in get_connection().execute("SELECT DISTINCT object_id FROM variant_base WHERE kind='character'").fetchall()], [ONE])
     check("k) once", tick(), ("unchanged", 0))
-    release.withdraw(ONE)
-    check("k) taken back before it came", (rows(), tick(), tick()), ([], ("unchanged", 1), ("unchanged", 0)))
-    check("k) the ring stays", inventory.get_item("ring") is not None)
-    release.release(ONE), release.release(TWIN)
+    release.release(FAR), release.withdraw(FAR)
+    check("k) taken back before it came", (rows(), tick()), ([(ONE, "released", "", 1)], ("unchanged", 0)))
+    release.release(TWIN)
     variant_sync._seen = (None, 0, frozenset())
-    check("k) after a restart: somebody has not come", (tick(), tick()), (("unchanged", 1), ("unchanged", 0)))
-    arrives(ONE), arrives(TWIN)
-    character.set_character_status(TWIN, "dormant")
+    check("k) after a restart: somebody has not come", (tick(), tick()), (("synced", 1), ("unchanged", 0)))
     variant_sync._seen = (None, 0, frozenset())
     check("k) ... and now they have", (tick(), said(ONE)["state"], family()), (("unchanged", 0), "arrived", ("", "dormant")))
 

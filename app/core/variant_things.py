@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 from app.core.build_names import details
 from app.core.log import get_logger
 from app.core.play_origin import UNITS_KEY, add_units, take_units
-from app.core.variant_apply import Journal
+from app.core.variant_apply import OF_A_FIGURE, Journal
 from app.core.variant_plan import World
 from app.core.variant_units import PRESENT, Joined, Unit, Units, object_id, parts_of
 
@@ -22,7 +22,8 @@ PIECES, PERSON = "play.item", "play.person"
 
 
 def of_play(unit: Unit) -> bool:
-    return unit[0] in (PIECES, PERSON)
+    """Whether an entry of the journal is no unit of the build; the files made for a character are none either."""
+    return unit[0] in (PIECES, PERSON, OF_A_FIGURE)
 
 
 class Rooms:

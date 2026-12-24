@@ -31,7 +31,8 @@ from app.core.build_state import CHUNK, Moved, HashCache, sync_dir, write_json
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
 from app.core.variant import WORK_DIR
-from app.core.variant_paths import checked, is_safe, make_way, remove_tree, up_to, way_is_open
+from app.core.variant_paths import CHARACTERS, checked, is_safe, make_way, remove_tree, up_to, way_is_open
+from app.core.world_partition import CHARACTER_FILE_GROUPS
 from app.core.variant_units import IN_A_PLACE, RECORDS, Unit, Units, parts_of
 
 logger = get_logger("variant_apply")
@@ -43,6 +44,9 @@ CONFIG, WORLD_SETUP = "config.json", "world_setup.json"
 KEEP_BACKUPS = 3
 #: What lies beside a GLB and is valid only for the file with the name, size and mtime it names as its source.
 _OF_ONE_GLB = (".surface.json", ".water.json")
+#: Kind of the rows of variant_base that are no units: what the base said about the files made for a character (core.variant_characters).
+OF_A_FIGURE = "play.figure"
+_LOOK_FOLDERS = CHARACTER_FILE_GROUPS["look"]
 _KEYS = {**{table: record.keys for table, record in RECORDS.items()}, "rooms": ("location_id", "id")}
 
 Row = Dict[str, Any]
@@ -50,7 +54,7 @@ Row = Dict[str, Any]
 
 class FileOp(NamedTuple):
     """One file of a sync. ``sha256`` is what shall lie there, "" for nothing; ``before`` what lies there now, "" for nothing.
-    A ``document`` is written as JSON, and its hash is known when it is staged."""
+    A ``document`` is written as JSON, a text as it is, and its hash is known when it is staged."""
     path: str
     sha256: str
     before: str
@@ -63,6 +67,10 @@ class StagedMissing(OSError):
 
 class Swept(Exception):
     """A blob is not there any more: the base has a newer export."""
+
+
+class NoSpace(Refusal):
+    """The disk does not hold what a sync would copy."""
 
 
 # --- what differs ------------------------------------------------------------------------------------------------------
@@ -168,8 +176,8 @@ def _text(value: Any) -> Optional[str]:
 
 def read_base(conn: sqlite3.Connection) -> Units:
     """B: what the base said at the last sync."""
-    return {(kind, ident, field): json.loads(value)
-            for kind, ident, field, value in conn.execute("SELECT kind, object_id, field, value FROM variant_base").fetchall()}
+    return {(kind, ident, field): json.loads(value) for kind, ident, field, value in
+            conn.execute("SELECT kind, object_id, field, value FROM variant_base WHERE kind<>?", (OF_A_FIGURE,)).fetchall()}
 
 
 def write_base(conn: sqlite3.Connection, units: Mapping[Unit, Any]) -> None:
@@ -200,6 +208,32 @@ def copy_checked(source: Path, target: Path, sha256: str) -> None:
         raise ValueError(f"{source} is damaged")
 
 
+def write_document(path: Path, document: Any) -> None:
+    """A JSON file, or a text as it is; on the disk."""
+    if not isinstance(document, str):
+        write_json(path, document)
+        return
+    with open(path, "wb") as f:
+        f.write(document.encode("utf-8"))
+        f.flush()
+        os.fsync(f.fileno())
+    sync_dir(path.parent)
+
+
+def check_space(root: Path, ops: Iterable[FileOp], find: Callable[[str], Optional[Path]]) -> None:
+    """NoSpace when the disk cannot hold the copy of the database and of every new file. Asked before anything is written."""
+    needed = (root / DB_NAME).stat().st_size
+    for op in ops:
+        try:
+            source = find(op.sha256) if op.sha256 else None
+            needed += source.stat().st_size if source else 0
+        except FileNotFoundError:
+            pass        # swept: staging says so
+    free = shutil.disk_usage(root).free
+    if needed > free:
+        raise NoSpace("The disk has no room for this sync: it needs {needed} MB, {free} MB are free.", needed=needed // 1_000_000 + 1, free=free // 1_000_000)
+
+
 class Staging:
     """The folder with the new files of one sync. ``find(sha256)`` names a file with these bytes, or None."""
 
@@ -224,7 +258,7 @@ class Staging:
             target = make_way(self.root, f"{self.place}/{path}")
             folders.add(target.parent)
             if op.document is not None:
-                write_json(target, op.document)
+                write_document(target, op.document)
                 self.ready[path] = (op, sha_of(target))
                 continue
             source = self.find(op.sha256)
@@ -307,10 +341,16 @@ def read_journal(conn: sqlite3.Connection, sync_id: int) -> Journal:
     return Journal(before, after, base, units)
 
 
-def _belongs(path: str, kind: str, ident: str) -> bool:
-    """Whether a file is one of this object or of what it lies in; coarse on purpose (:func:`place_files`)."""
+def _belongs(path: str, kind: str, ident: str, field: str) -> bool:
+    """Whether a file is one of this object or of what it lies in; coarse on purpose (:func:`place_files`). Of a character only the field it is part of:
+    the others were taken over, and an age that nobody knows of any more would be anybody's."""
     folder, _, rest = path.partition("/")
     owner = rest.split("/")[0]
+    if folder == CHARACTERS:
+        below = rest.split("/")[1:]
+        if below[0] == "soul":
+            return (kind, ident, field) == ("character", owner, f"soul.{below[-1].removesuffix('.md')}")
+        return ident == owner and (kind == OF_A_FIGURE or (kind, field) == ("character", "#look") and below[0] in _LOOK_FOLDERS)
     if folder == "props":
         return kind in ("prop", "prop_variant") and parts_of(kind, ident)[0] == owner
     if folder in ("locations", "world_gallery"):
@@ -387,7 +427,7 @@ def place_files(conn: sqlite3.Connection, root: Path, sync_id: int) -> List[str]
         if kept:
             journal = read_journal(conn, sync_id)
             write_base(conn, {unit: journal.base_before.get(unit) for unit in journal.units
-                              if any(_belongs(path, *unit[:2]) for path in kept)})
+                              if any(_belongs(path, *unit) for path in kept)})
         conn.commit()
     except BaseException:
         conn.rollback()
@@ -419,7 +459,7 @@ def _is_file(path: Path) -> bool:
 def stage_again(conn: sqlite3.Connection, root: Path, sync_id: int, find: Callable[[str, str], Iterable[Path]],
                 documents: Callable[[], Mapping[str, Any]]) -> List[str]:
     """Bring lost files back into the staging folder of a committed sync: ``find(path, hash)`` names files that may have these bytes,
-    ``documents()`` what the JSON files say that the sync wrote itself. Only what has the hash the sync noted is taken. A walking or
+    ``documents()`` what the JSON files and texts say that the sync wrote itself. Only what has the hash the sync noted is taken. A walking or
     water surface that is gone for good is given up, for it is baked again on demand. Says which files stay lost."""
     place = f"{WORK_DIR}/{STAGING}/{sync_id}"
     made: Optional[Mapping[str, Any]] = None
@@ -438,9 +478,9 @@ def stage_again(conn: sqlite3.Connection, root: Path, sync_id: int, find: Callab
                 except (FileNotFoundError, ValueError):     # swept, or damaged
                     continue
             else:
-                if path.endswith(".json"):
+                if path.endswith((".json", ".md")):
                     made = documents() if made is None else made
-                if made is None or path not in made or (write_json(partial, made[path]), sha_of(partial))[1] != sha256:
+                if made is None or path not in made or (write_document(partial, made[path]), sha_of(partial))[1] != sha256:
                     gone.append(path)
                     continue
             os.replace(partial, target)

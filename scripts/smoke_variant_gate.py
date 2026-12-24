@@ -80,6 +80,9 @@ WRITERS = {
     ("app/models/character.py", "release_prop_action_state"): "",
     ("app/core/linked_characters.py", "_write_presence"): "its callers swap_presence and _restore settle in the same transaction",
     ("app/core/variant_gate.py", "_set_status"): "the gate itself",
+    ("app/core/variant_characters.py", "write"): "its caller, _commit of the sync, settles everybody it wrote in the same transaction",
+    ("app/core/variant_characters.py", "_bring"): "inserts them retired, for write",
+    ("app/core/variant_characters.py", "_hand_out"): "its caller arrive settles in the same transaction",
     ("app/core/soul_blob_migration.py", "migrate_soul_blobs_once"): "removes soul texts from the blob, at boot and in an import, which settles",
     ("app/core/db.py", None): "one-time migration of config_json, before settle_all",
     # by a table name that is a variable; write_rows of the sync writes RECORDS and rooms (check g)

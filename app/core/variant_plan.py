@@ -72,8 +72,8 @@ _MODEL_SIDECAR = re.compile(r"^(?:props/[^/]+/model[^/]*|locations/[^/]+/model3d
 _HELD = {"held_items": "item", "held_rules": "rule", "held_quests": "quest"}
 #: Why the base does not vouch for a character, beside the refusals of variant_age.
 GONE, LEADER_WAITS = "deleted in the base", "its leader is not released"
-#: The groups of a character's files (world_partition.CHARACTER_FILE_GROUPS) that are units, and those that are carried.
-_LOOK, _CARRIED = "look", ("models", "shown")
+#: The groups of a character's files (world_partition.CHARACTER_FILE_GROUPS) that are units, those that are carried, and those that only arrive.
+_LOOK, _CARRIED, _ONCE = "look", ("models", "shown"), "once"
 
 #: Path -> {size, sha256}
 Files = Mapping[str, Mapping[str, Any]]
@@ -92,11 +92,13 @@ class Conflict(NamedTuple):
 
 class Wanted(NamedTuple):
     """N. ``held`` waits in the base until a character is released: it is not in ``units``, and that does not mean it was deleted. ``blocked``: who
-    is released and not vouched for, and why; ``carried``: of the others the files that are no units, by their path below the character's folder."""
+    is released and not vouched for, and why; ``carried``: of the others the files that are no units, by their path below the character's folder;
+    ``once``: what each brings along when it arrives, as {"entry": see build_characters.entry, "files": the same way}."""
     units: Units
     held: AbstractSet[Object]
     blocked: Tuple[Tuple[str, str], ...] = ()
     carried: Mapping[str, Files] = {}
+    once: Mapping[str, Mapping[str, Any]] = {}
 
 
 @dataclass(frozen=True)
@@ -209,14 +211,15 @@ def wanted(manifest: Mapping[str, Any], blobs: Path, released: AbstractSet[str] 
     held = {(kind, ident) for key, kind in _HELD.items() for ident, names in manifest[key].items()
             if (here.isdisjoint(names) if kind == "item" else not here.issuperset(names))}
     units = {unit: value for unit, value in units.items() if unit[:2] not in held}
-    files, carried = manifest.get("character_files") or {}, {}
+    files, carried, once = manifest.get("character_files") or {}, {}, {}
     for entry in manifest.get("characters") or ():
         if entry["name"] in here:
             groups = files.get(entry["name"]) or {}
             units.update(split_character(entry["name"], {**entry["profile"], "template": entry["template"], "linked_to": entry["linked_to"]},
                                          entry["soul"], groups.get(_LOOK) or {}))
             carried[entry["name"]] = {path: info for group in _CARRIED for path, info in (groups.get(group) or {}).items()}
-    return Wanted(units, held, tuple(blocked), carried)
+            once[entry["name"]] = {"entry": entry.get("once") or {}, "files": groups.get(_ONCE) or {}}
+    return Wanted(units, held, tuple(blocked), carried, once)
 
 
 def as_the_base_has_it(base: Units, new: Wanted) -> Units:
@@ -229,7 +232,8 @@ def as_the_base_has_it(base: Units, new: Wanted) -> Units:
 
 class World(NamedTuple):
     """The active world at one moment. ``units`` is V. ``stored`` is what lies there, with everything play put into it, as
-    variant_units.join wants it; ``on_disk`` the hash of every build file, config.json and world_setup.json included; ``in_use`` the
+    variant_units.join wants it, without the characters; ``on_disk`` the hash of every build file, config.json, world_setup.json and the
+    character files that are units included; ``in_use`` the
     items in inventories, clothing and outfits; ``parked_props`` the props of what is parked; ``put_aside`` all that was ever parked."""
     units: Units
     stored: Joined
@@ -247,6 +251,7 @@ def current(conn: sqlite3.Connection, root: Path) -> Units:
 
 def read_world(conn: sqlite3.Connection, root: Path) -> World:
     """:func:`current` with what a sync has to know beside it. In the caller's transaction, else in one of its own."""
+    from app.core.variant_characters import arrived_here, read_characters       # it builds on this module
     hashes = HashCache(root, root / WORK_DIR / "hashes.json")
 
     def attempt() -> Tuple[Any, ...]:
@@ -256,14 +261,14 @@ def read_world(conn: sqlite3.Connection, root: Path) -> World:
         try:
             rows = read_rows(conn)
             return (*read_without_characters(conn, root, hashes), rows, read_settings(conn), frozenset(holders(conn, rows["items"])),
-                    variant_parked.rows(conn))
+                    variant_parked.rows(conn), read_characters(conn, root, arrived_here(conn), hashes))
         finally:
             if snapshot:
                 conn.rollback()
 
-    built, config, setup, files, rows, kept, in_use, put_aside = until_stable(attempt)
+    built, config, setup, files, rows, kept, in_use, put_aside, people = until_stable(attempt)
     if hashes.learned:
-        hashes.save(file.path for file in files)
+        hashes.save((*(file.path for file in files), *people.files))
     documents = {file.path: document for file in files
                  if file.leaves is not None and _is_document(file.path) and (document := _parsed(file.leaves)) is not None}
     settings = dict(built.settings)
@@ -277,7 +282,8 @@ def read_world(conn: sqlite3.Connection, root: Path) -> World:
         document = _parsed(data) if _is_document(path) else None
         if document is not None:
             whole[path] = document
-    on_disk = {path: info["sha256"] for path, info in infos.items()}
+    units.update(people.units)
+    on_disk = {**{path: info["sha256"] for path, info in infos.items()}, **people.files}
     for path in ("config.json", "world_setup.json"):
         if (root / path).is_file():
             on_disk[path] = hashlib.sha256((root / path).read_bytes()).hexdigest()

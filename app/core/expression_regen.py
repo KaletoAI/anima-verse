@@ -1,6 +1,7 @@
 """Outfit-bound expression images and the explicit character reference renderer."""
 from collections import OrderedDict
 from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, replace
 import hashlib
@@ -789,13 +790,27 @@ def start_expression_attempt(request, *, force=False, ignore_feature_gate=False)
     return get_expression_attempt(request.character, attempt.attempt_id)
 
 
+#: Set while something puts a character somewhere that must not cost a picture (:func:`nothing_automatic`).
+_quiet: ContextVar[bool] = ContextVar("expressions_quiet", default=False)
+
+
+@contextmanager
+def nothing_automatic():
+    """No automatic expression render starts from what this thread does in here."""
+    token = _quiet.set(True)
+    try:
+        yield
+    finally:
+        _quiet.reset(token)
+
+
 def trigger_expression_generation(request, *, force=False, ignore_cooldown=False, ignore_feature_gate=False, coalesce=True):
     """The AUTOMATIC expression render (a mood change, a scene image, a viewer's cache warm-up): False when
     nothing was started. Not started while the character's automatic generation is paused (Ruling A42,
     ``generation_pause``) — and not recorded either: the render belongs to the moment, the next mood asks again.
     A click goes through ``start_expression_attempt``, which never consults the pause."""
     from app.core import generation_pause
-    if generation_pause.is_paused(request.character):
+    if _quiet.get() or generation_pause.is_paused(request.character):
         return False
     if not force and get_cached_expression(request):
         return False

@@ -9,6 +9,7 @@ Never from here: anything that queues a render. What a changed item makes stale 
 from typing import Callable, Iterable, List, Set, Tuple
 
 from app.core.log import get_logger
+from app.core.variant_paths import CHARACTERS
 from app.core.variant_units import IN_A_PLACE, Unit, parts_of
 
 logger = get_logger("variant_refresh")
@@ -16,6 +17,11 @@ logger = get_logger("variant_refresh")
 
 def places_in(units: Iterable[Unit]) -> Set[str]:
     return {parts_of(kind, ident)[0] for kind, ident, _ in units if kind in IN_A_PLACE}
+
+
+def characters_in(units: Iterable[Unit], paths: Iterable[str]) -> Set[str]:
+    """Of whom something was written or removed."""
+    return {ident for kind, ident, _ in units if kind == "character"} | {path.split("/")[1] for path in paths if path.startswith(f"{CHARACTERS}/")}
 
 
 def after(units: Iterable[Unit], paths: Iterable[str]) -> None:
@@ -28,6 +34,7 @@ def after(units: Iterable[Unit], paths: Iterable[str]) -> None:
     places = places_in(units)
     world = kinds & (IN_A_PLACE | {"terrain_area", "height_area"})
     props = kinds & {"prop", "prop_variant"}
+    people = characters_in(units, paths)
     steps: List[Tuple[object, Callable[[], None]]] = [
         ("terrain_type" in kinds, _terrain_types), ("terrain_area" in kinds, _terrain), ("world_prop" in kinds, _world_props),
         ("scenery" in kinds, _scenery), ("world_light" in kinds, _lights), ("walk.bounds" in settings, _walk_bounds),
@@ -36,7 +43,8 @@ def after(units: Iterable[Unit], paths: Iterable[str]) -> None:
         ("template_override" in kinds, _templates), ("item" in kinds, _items), ("pose" in kinds, _poses), ("stat_override" in kinds, _stats),
         ("clip_transition" in kinds, _clips), ("config" in kinds, lambda: _config(sections)),
         (props or folders & {"props", "locations"}, _models), ("door_models" in folders, _doors),
-        (props or "pose" in kinds or places, _places), (paths, lambda: _thumbnails(paths)), (places, lambda: _scenes(places))]
+        (props or "pose" in kinds or places, _places), (paths, lambda: _thumbnails(paths)), (places, lambda: _scenes(places)),
+        (people, lambda: _characters(people, paths))]
     for touched, step in steps:
         if touched:
             try:
@@ -147,6 +155,11 @@ def _thumbnails(paths: List[str]) -> None:
     from app.core.thumbnails import forget_sources
     root = get_storage_dir()
     forget_sources([root / path for path in paths])
+
+
+def _characters(names: Set[str], paths: List[str]) -> None:
+    from app.core.variant_characters import refresh
+    refresh(names, [path for path in paths if path.startswith(f"{CHARACTERS}/")])
 
 
 def _scenes(places: Set[str]) -> None:

@@ -27,12 +27,17 @@ from app.core.character_name import name_key
 from app.core.db import get_connection, transaction
 from app.core.i18n import t
 from app.core.timeutils import utc_now_iso
+from app.core.variant_apply import OF_A_FIGURE
 from app.core.variant_paths import check_characters
 from app.core.variant_plan import LEADER_WAITS
 
 RELEASED, EXCLUDED, OWN = "released", "excluded", "own"
-#: What an admin decided about one that is here; a sync does not end these.
-TAKEN_BACK, IS_EXCLUDED = "its release was taken back", "it is excluded"
+#: What an admin decided about one that is here; a sync does not end these. The last one: by undoing the sync that brought it.
+TAKEN_BACK, IS_EXCLUDED, UNDONE = "its release was taken back", "it is excluded", "release undone"
+#: It is here, and what it brings along is not (core.variant_characters).
+ARRIVING = "it is still arriving"
+#: Released, and meanwhile somebody here got that name.
+NAME_TAKEN = "this world has a character of that name"
 
 
 class NotReleasable(Refusal):
@@ -47,22 +52,49 @@ class Row(NamedTuple):
     state: str
     blocked: str
     arrived: bool
+    arriving: bool = False
+
+    @property
+    def reason(self) -> str:
+        """Why it is retired although its age is accepted."""
+        return self.blocked or (ARRIVING if self.arriving else "")
 
 
 # --- reading -----------------------------------------------------------------------------------------------------------
 
 def _rows() -> Dict[str, Row]:
-    return {name: Row(state, blocked, bool(arrived)) for name, state, blocked, arrived in
-            get_connection().execute("SELECT name, state, blocked, arrived FROM variant_characters ORDER BY name").fetchall()}
+    return {name: Row(state, blocked, bool(arrived), bool(arriving)) for name, state, blocked, arrived, arriving in
+            get_connection().execute("SELECT name, state, blocked, arrived, equipment<>'' FROM variant_characters ORDER BY name").fetchall()}
 
 
 def _is_released(row: Optional[Row]) -> bool:
-    return row is not None and row.state == RELEASED and row.blocked != TAKEN_BACK
+    return row is not None and row.state == RELEASED and row.blocked not in (TAKEN_BACK, UNDONE)
 
 
 def released() -> Set[str]:
     """Whom an admin wants here, vouched for or not."""
     return {name for name, row in _rows().items() if _is_released(row)}
+
+
+def coming() -> Set[str]:
+    """The released ones a sync takes: not one whose name somebody else has here since."""
+    return released() - set(name_taken())
+
+
+def name_taken() -> List[str]:
+    rows, here = _rows(), None
+    out = []
+    for name, row in rows.items():
+        if _is_released(row) and not row.arrived:
+            here = _here() if here is None else here
+            if name_key(name) in here:
+                out.append(name)
+    return out
+
+
+def blocked() -> List[Dict[str, str]]:
+    """The characters of the base that are here and retired for another reason than their age, with it."""
+    return [{"name": name, "reason": row.reason} for name, row in _rows().items() if row.arrived and row.state != OWN and row.reason]
 
 
 def arrived() -> Set[str]:
@@ -99,7 +131,7 @@ def block_of(name: str) -> str:
 
     def said(who: str) -> str:
         row = rows.get(who)
-        return row.blocked if row is not None and row.arrived and row.state != OWN else ""
+        return row.reason if row is not None and row.arrived and row.state != OWN else ""
 
     found = said(name) or next(filter(None, map(said, sorted(_leaders(name)))), "")
     if found or name not in rows or not rows[name].arrived or rows[name].state == OWN:
@@ -127,13 +159,17 @@ def holds_name(name: str) -> bool:
     return any(row.arrived and row.state == RELEASED and name_key(who) == name_key(name) for who, row in _rows().items())
 
 
+def _forget_base(conn: Any, name: str) -> None:
+    conn.execute("DELETE FROM variant_base WHERE kind IN ('character', ?) AND object_id=?", (OF_A_FIGURE, name))
+
+
 def free_name(conn: Any, name: str) -> None:
     """A new character of this name was made, and belongs to this world: nothing here speaks of the excluded one any more, unless that is still here
     under a name of other letters. In the transaction that makes it."""
     for who, row in _rows().items():
         if row.state == EXCLUDED and row.arrived and name_key(who) == name_key(name) and (who == name or variant_gate.stored_profile(who) is None):
             conn.execute("UPDATE variant_characters SET arrived=0, blocked='' WHERE name=?", (who,))
-            conn.execute("DELETE FROM variant_base WHERE kind='character' AND object_id=?", (who,))
+            _forget_base(conn, who)
 
 
 def _manifest() -> Dict[str, Any]:
@@ -197,14 +233,16 @@ def listed() -> List[Dict[str, Any]]:
         manifest = _manifest()
     except NotReleasable as e:
         problem = e
+    taken = name_taken()
     entries, refusals = _entries(manifest), variant_plan.refusals(manifest)
     blocks = dict(variant_plan.blocks(manifest, {name for name, row in rows.items() if _is_released(row)})) if problem is None else {}
     out = []
     for name in sorted({*entries, *rows}):
         row, entry = rows.get(name), entries.get(name) or {}
+        reason = (row.reason if row else "") or (NAME_TAKEN if name in taken else "") or blocks.get(name, "")
         state = "waiting" if row is None else "arrived" if row.state == RELEASED and row.arrived else row.state
         why_not = problem or _why_not(name, manifest, rows, here)
-        out.append({"name": name, "state": state, "refusal": refusals.get(name, ""), "blocked": (row.blocked if row else "") or blocks.get(name, ""),
+        out.append({"name": name, "state": state, "refusal": refusals.get(name, ""), "blocked": reason,
                     "linked_to": entry.get("linked_to") or "", "secrets": entry.get("secrets") or 0,
                     "can_release": why_not is None and not _is_released(row), "why_not": why_not})
     return out
@@ -221,7 +259,7 @@ def _decide(name: str, state: Optional[str], *, blocked: str = "", forget_base: 
             conn.execute("INSERT INTO variant_characters (name, state, blocked, decided_at) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET "
                          "state=excluded.state, blocked=excluded.blocked, decided_at=excluded.decided_at", (name, state, blocked, utc_now_iso()))
         if forget_base:
-            conn.execute("DELETE FROM variant_base WHERE kind='character' AND object_id=?", (name,))
+            _forget_base(conn, name)
         changes = variant_gate.settle_on(conn, name)
     variant_gate.finish(changes)
 
@@ -237,6 +275,10 @@ def release(name: str) -> None:
     if problem is not None:
         raise problem
     _decide(name, RELEASED)
+    if row is not None and row.arrived:
+        from app.core.variant_characters import place
+        for one in (name, *bodies_in_base(name)):      # a retired one stands nowhere
+            place(one)
 
 
 def withdraw(name: str) -> None:
@@ -283,4 +325,13 @@ def note_blocks(conn: Any, blocked: Iterable[Tuple[str, str]]) -> List[str]:
     said = dict(blocked)
     changed = [name for name, row in _rows().items() if _is_released(row) and row.arrived and row.blocked != said.get(name, "")]
     conn.executemany("UPDATE variant_characters SET blocked=? WHERE name=?", [(said.get(name, ""), name) for name in changed])
+    return changed
+
+
+def undone(conn: Any, names: Iterable[str]) -> List[str]:
+    """The sync that brought these is taken back, in the transaction that does it: they stay, retired, and their release is gone. Not of one an admin has
+    decided something else about since. Whose row says something else now is the answer, as in :func:`note_blocks`."""
+    rows = _rows()
+    changed = [name for name in names if _is_released(rows.get(name)) and rows[name].arrived]
+    conn.executemany("UPDATE variant_characters SET blocked=? WHERE name=?", [(UNDONE, name) for name in changed])
     return changed

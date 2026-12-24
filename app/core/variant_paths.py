@@ -23,6 +23,7 @@ logger = get_logger("variant_paths")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 #: The files directly in the storage folder. A sync patches them (variant_apply.patched); an export never lists them as files.
 _SINGLE = ("config.json", "world_setup.json")
+CHARACTERS = "characters"
 
 
 def is_name(value: Any) -> bool:
@@ -35,10 +36,22 @@ def is_hash(value: Any) -> bool:
     return isinstance(value, str) and _SHA256.fullmatch(value) is not None
 
 
+#: Below a character's folder a sync writes into these only.
+_OF_A_CHARACTER = {"soul"}.union(*partition.CHARACTER_FILE_GROUPS.values())
+
+
+def is_of_a_character(path: str) -> bool:
+    """Whether this is characters/<name>/<folder>/… with a folder that leaves a world."""
+    first, *rest = path.split("/")
+    return first == CHARACTERS and len(rest) > 2 and all(map(is_name, rest)) and rest[1] in _OF_A_CHARACTER
+
+
 def is_safe(path: Any) -> bool:
-    """Whether this is a file below a build folder, or one of the two files beside them."""
+    """Whether this is a file below a build folder or below a character's, or one of the two files beside them."""
     if not isinstance(path, str):
         return False
+    if is_of_a_character(path):
+        return True
     first, *rest = path.split("/")
     return all(map(is_name, (first, *rest))) and partition.side_of_entry(first) == partition.BUILD and bool(rest) != (first in _SINGLE)
 
@@ -83,7 +96,7 @@ def _check_character_files(manifest: Mapping[str, Any]) -> None:
 def check_manifest(manifest: Mapping[str, Any]) -> None:
     """ValueError when an export names anything that must not become a path here. All of it is refused, not the one entry."""
     for path, info in manifest["files"].items():
-        if checked(path) in _SINGLE:
+        if checked(path) in _SINGLE or is_of_a_character(path):
             raise ValueError(f"{path!r} is no file of an export")
         _check_file(path, info)
     check_characters(manifest)

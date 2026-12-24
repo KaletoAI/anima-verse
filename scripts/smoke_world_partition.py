@@ -85,6 +85,8 @@ UNRESOLVED = {
         "reads config.json or world_setup.json",
     ("entry", "app/core/variant_refresh.py", "_thumbnails"):
         "names the files a sync put into place, touches none",
+    ("entry", "app/core/variant_characters.py", "refresh"):
+        "names the soul files a sync put into place, touches none",
     ("entry", "app/core/variant_apply.py", "place_files"):
         "renames the files of a sync, each asked is_safe() first",
     ("entry", "app/core/variant_apply.py", "lies"):
