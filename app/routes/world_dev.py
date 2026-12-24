@@ -123,6 +123,8 @@ async def trigger_thought(character_name: str,
     Optional: context_hint, fast, tool_whitelist (comma-separated), suppress_notification
     """
     from app.core.thoughts import get_thought_runner
+    from app.core.variant_gate import CharacterRetired, require_active
+    await asyncio.to_thread(require_active, character_name)
     tl = get_thought_runner()
     if not tl:
         raise HTTPException(status_code=503, detail="ThoughtRunner not active")
@@ -139,6 +141,8 @@ async def trigger_thought(character_name: str,
         return {"ok": True, "character": character_name, "context_hint": context_hint[:80]}
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Thought turn timed out (>300s)")
+    except CharacterRetired:
+        raise
     except Exception as e:
         logger.error("Thought trigger error: %s", e)
         raise HTTPException(status_code=500, detail=str(e))

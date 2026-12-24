@@ -1495,6 +1495,8 @@ def set_template_cut_back_job(character_name: str, item_id: str, body: TemplateC
     another flow of the piece -> 409, as ``/cut/generate``. Answers the box's payload plus ``started``."""
     from app.core import garment_cut_texture as gct
     from app.imagegen.routing import NoRouteError
+    if body.render:
+        active_character(character_name)
     _template_item(character_name, item_id)
     try:
         result = gct.set_back_job(character_name, item_id, body.back_job, render=body.render)

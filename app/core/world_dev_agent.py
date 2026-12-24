@@ -588,15 +588,24 @@ class RunManager:
         `world_dev_media.close_run_media` before its journal undo), and
         after an accept the request for a build export. Returns
         the orphan sweep of a non-accepted close (`{"removed", "kept"}`)."""
+        from app.core import variant_freeze
         from app.models.world import set_world_frozen
-        run = await asyncio.to_thread(self._get, run_id)
-        await asyncio.to_thread(wr.set_status, run_id, status, note)
-        if restore_freeze:
-            try:
-                await asyncio.to_thread(set_world_frozen, bool(run.get("was_frozen")))
-            except Exception as e:  # noqa: BLE001 — the run is closed either way
-                logger.error("world-dev %s: restoring the freeze state failed: %s",
-                             run_id, e, exc_info=True)
+
+        def close_thawed() -> Dict[str, Any]:
+            """The status and the freeze state as one step: a variant's sync that
+            starts in between would take the run's freeze for the admin's."""
+            with variant_freeze.freeze_order():
+                run = self._get(run_id)
+                wr.set_status(run_id, status, note)
+                if restore_freeze:
+                    try:
+                        set_world_frozen(bool(run.get("was_frozen")))
+                    except Exception as e:  # noqa: BLE001 — the run is closed either way
+                        logger.error("world-dev %s: restoring the freeze state failed: %s",
+                                     run_id, e, exc_info=True)
+                return run
+
+        run = await asyncio.to_thread(close_thawed)
         logger.info("world-dev run %s closed: %s", run_id, status)
         swept = await self._close_media(run_id, status, media_closed)
         if status == "accepted":

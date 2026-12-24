@@ -1,7 +1,8 @@
 """The sync of a world variant: take over what the base built, and say what would happen.
 
 Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4. What changes is decided in core.variant_plan, how rows and files get
-into the world in core.variant_apply, which caches go in core.variant_refresh, the freeze is core.variant_freeze. Here is the order of it all and who waits for whom.
+into the world in core.variant_apply, which caches go in core.variant_refresh, the freeze is core.variant_freeze. Here is the order of it
+all and who waits for whom.
 
     nothing blocked    read the export and the world, plan; freeze; copy the database; copy the new files and check them
     the gate closed    look again and plan again, copy what is new since; one transaction; rename the files; drop the caches
@@ -389,7 +390,8 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
     seconds = round(time.monotonic() - begun, 3)
     logger.info("Variant %s %d (export %d): %s in %.2f s, the database was held for %.3f s", action, sync_id, number, work.counts(), seconds, held)
     _note_number(number if action != "undo" else 0)
-    return {"id": sync_id, "number": number, "written": action != "sync" or not work.only_notes, "counts": work.counts(), "seconds": seconds, "transaction_seconds": round(held, 3),
+    return {"id": sync_id, "number": number, "written": action != "sync" or not work.only_notes, "counts": work.counts(),
+            "seconds": seconds, "transaction_seconds": round(held, 3),
             "stale_media": [list(one) for one in work.stale_media], **result, **work.answer}
 
 
