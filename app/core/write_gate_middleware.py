@@ -60,6 +60,8 @@ SLOW_ROUTES = {
     ("POST", "/api/content/install"): "a download",
     ("POST", "/api/content/install_url"): "a download",
     ("POST", "/quests/import"): "a download",
+    # Inside, it would wait for itself. No sync of the tab starts while the run is open.
+    ("POST", "/world-dev/free/{run_id}/discard"): "the gate, to take back a sync of the run",
 }
 #: These write no build data and are not gated. Route -> what they do instead.
 NO_BUILD_ROUTES = {

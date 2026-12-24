@@ -323,6 +323,8 @@ def main() -> int:
     check("UPLOAD_ROUTES are the routes that take a file", takes_file == uploads, takes_file ^ uploads)
     check("none of them is open to a player", all(is_admin_only_path(path, method) for method, path in uploads),
           [path for method, path in uploads if not is_admin_only_path(path, method)])
+    # The graph does not see it (the manager is found at run time): a discard that takes a sync back needs the gate alone.
+    check("the discard of a World Dev run is not inside", gate.is_slow("POST", "/world-dev/free/wdr_1/discard"))
     section_inside(graph)
     section_finder()
     print(f"\n{'FAILED: ' + str(len(FAILED)) if FAILED else 'all checks passed'}")
