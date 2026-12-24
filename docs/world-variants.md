@@ -160,10 +160,12 @@ The page then says so. The character of this world with that name is never touch
 - **A deletion in the base ends the release.** If the base has somebody of that name again later, that may be another person: the character here stays retired ("in the base again: release it again").
   A new release lets it follow the one the base has now, with its chats; the next sync brings that one's age, looks and texts. Of a released character that had not come yet the release is
   gone too, and it waits for a decision again.
-- **Continue as own** is for one deleted in the base: it is back at once, where it belongs, and follows nobody any more. **It always asks for the age**: a whole number of 18 or more.
+- **Continue as own** is for one deleted in the base: it is back at once, where it belongs, and follows nobody any more. **It always asks for the age**: a whole number from 18 to 100000.
   The one the character came with does not count, for nobody vouches for it any more. A character that is linked to a leader here is not asked: it goes on with that one and has its age, and takes
   part when the leader does. A body you unlinked here decides for itself: it does not come back with its former leader, and is asked for an age of its own.
 - **Unlinking** leaves an active body the age it has. A body of this world that is retired because of its leader takes no age along: it stays retired until you enter one.
+- **Other bodies.** Of a character and its other bodies exactly one stands in the world. When the base makes a body one of its own, it stands where its former leader stands; when it links somebody who
+  was here on their own, that one steps back, and who played it plays the member that stands. The same holds for an undo, and when you exclude the one that stands for the others.
 - **Delete here** removes the character for good, with its chats. When World Dev deleted it and you release it anew before that run is discarded, the discard does not bring the old one back; the
   next sync brings it like a new one.
 
