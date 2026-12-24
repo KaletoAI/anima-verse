@@ -18,7 +18,7 @@ After a sync
 After its undo
   undo not exact      at once: a unit is not what it was before the sync, or B is not (what was deleted is back in its place of every list, what was laid
                       elsewhere is back, and what shows a prop variant shows the one it showed)
-  undo pieces         after players went on: the coins are more or fewer
+  undo pieces         after players went on: the coins are more or fewer than there were, with those the sync found no room for. Not asked when the undo leaves no room
   undo loses          after an admin went on: a field changed since the sync says something else
 """
 import collections
@@ -41,6 +41,7 @@ paths.init(FOLDER)
 from app.core import variant_apply, variant_sync, variant_undo, variant_units  # noqa: E402
 from app.core.build_state import HashCache  # noqa: E402
 from app.core.variant_plan import Wanted, World, make_plan  # noqa: E402
+from app.core.variant_things import PIECES  # noqa: E402
 from app.core.variant_units import ORDER, Joined, same, split  # noqa: E402
 from app.models.world import location_columns, room_columns  # noqa: E402
 
@@ -370,8 +371,11 @@ def follow(seed, found):
         later = edited(after, dice, "p")
         later.play(3)
         played = world_of(joined(later.state))
-        if coins(undone(journal, played, now_known)[0]) != coins(played):
-            found("undo pieces", coins(played))
+        back = undone(journal, played, now_known)[0]
+        nowhere = sum(journal.before[unit]["quantity"] for unit in journal.units
+                      if unit[0] == PIECES and unit[1].split("/")[-1] == COIN and unit not in journal.after)
+        if back.stored.rows["rooms"] and coins(back) != coins(played) + nowhere:
+            found("undo pieces", (coins(played), nowhere, coins(back)))
         later = edited(after, dice, "x")
         later.change(2)
         changed = world_of(joined(later.state))
