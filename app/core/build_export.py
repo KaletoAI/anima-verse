@@ -29,7 +29,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from app.core.build_names import RecordUnreadable, Refusal
 from app.core.build_state import (CHUNK, EXPORT_DIR, FORMAT, BuildState, ExportUnstable, HashCache, Moved,
-                                  collect_round, collect_state, sync_dir, until_stable, write_json)
+                                  collect_round, collect_state, file_infos, sync_dir, until_stable, write_json)
 from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
@@ -84,7 +84,7 @@ def _has_blob(blobs: Path, info: Mapping[str, Any]) -> bool:
 def _store_blobs(root: Path, state: BuildState, hashes: HashCache) -> None:
     blobs = root / EXPORT_DIR / "blobs"
     blobs.mkdir(parents=True, exist_ok=True)
-    for path, info in state.files.items():
+    for path, info in state.sources.items():
         if _has_blob(blobs, info):
             continue
         tmp = blobs / f".{uuid.uuid4().hex}.tmp"
@@ -119,7 +119,7 @@ def _sweep(export: Path, number: int, older: List[int]) -> None:
     for path in (export / "exports").iterdir():
         if path.name not in map(str, kept):
             shutil.rmtree(path)
-    needed = {info["sha256"] for n in kept for info in _manifest(export, n)["files"].values()}
+    needed = {info["sha256"] for n in kept for info in file_infos(_manifest(export, n))}
     for path in (export / "blobs").iterdir():
         if path.name not in needed:
             path.unlink()
@@ -143,9 +143,10 @@ def current_number(world_dir: Path) -> int:
 
 def _says_the_same(export: Path, pointer: Optional[Mapping[str, Any]], state: BuildState) -> bool:
     """Whether the current export holds this state and is whole, by signature: what the signature does not cover (the
-    quantity of an item in a room, a stamp, a done-marker) makes no difference. Costs one stat per file."""
+    quantity of an item in a room, a stamp, a done-marker, the starting equipment of a character) makes no difference. Costs
+    one stat per file."""
     return bool(pointer) and pointer["signature"] == state.signature and all(
-        _has_blob(export / "blobs", info) for info in state.files.values())
+        _has_blob(export / "blobs", info) for info in state.signed_files())
 
 
 def _content(state: BuildState) -> Dict[str, Any]:
@@ -153,7 +154,8 @@ def _content(state: BuildState) -> Dict[str, Any]:
     return {
         "format": FORMAT, "engine": engine_stamp(), "signature": state.signature, "tables": state.tables,
         "config": state.config, "world_setup": state.world_setup, "walk_bounds": state.walk_bounds,
-        "settings": state.settings, "files": state.files, "characters": state.characters, "held_items": state.held_items,
+        "settings": state.settings, "files": state.files, "characters": state.characters,
+        "character_files": state.character_files, "held_items": state.held_items,
         "held_rules": state.held_rules, "held_quests": state.held_quests, "held_props": state.held_props,
         "dropped_conditions": state.dropped_conditions, "dropped_rules": state.dropped_rules, "markers": state.markers,
     }
@@ -161,7 +163,7 @@ def _content(state: BuildState) -> Dict[str, Any]:
 
 def _says_it_all(export: Path, pointer: Optional[Mapping[str, Any]], state: BuildState) -> bool:
     """Whether the current export holds this state to the last field and is whole."""
-    if not _says_the_same(export, pointer, state):
+    if not _says_the_same(export, pointer, state) or not all(_has_blob(export / "blobs", i) for i in state.sources.values()):
         return False
     try:
         manifest = _manifest(export, int(pointer["number"]))
@@ -186,7 +188,7 @@ def _publish(root: Path, state: BuildState, hashes: HashCache) -> int:
     os.replace(work, exports / str(number))
     sync_dir(exports)
     write_json(export / "current.json", {"number": number, "signature": state.signature})
-    hashes.save(state.files)
+    hashes.save(state.sources)
     try:
         _sweep(export, number, [n for n in present if pointer and n <= pointer["number"]])
     except (OSError, ValueError) as e:      # the new export is valid, the next one tries again
@@ -242,9 +244,9 @@ def _write(holds: Callable[[Path, Optional[Mapping[str, Any]], BuildState], bool
         else:
             number = _pointer(export)["number"]
             if hashes.learned:
-                hashes.save(state.files)
-        result = {"number": number, "written": changed, "files": len(state.files),
-                  "bytes": sum(info["size"] for info in state.files.values()),
+                hashes.save(state.sources)
+        result = {"number": number, "written": changed, "files": len(state.sources),
+                  "bytes": sum(info["size"] for info in state.sources.values()),
                   "seconds": round(time.monotonic() - started, 3)}
         if changed:
             logger.info("Build export %(number)d written: %(files)d files, %(bytes)d bytes, %(seconds).1f s", result)

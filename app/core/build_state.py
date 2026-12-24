@@ -5,7 +5,8 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 1 and § 2. 
 * sides: only what core.world_partition calls build. Something without a side is left out and logged once.
 * made in play: what core.play_origin.collect names is left out, with its files and what refers to it; pieces a quest laid
   into a room are taken off the entry's quantity.
-* characters: name and refusal only (core.variant_age). An item that hangs on characters alone (possession, inventory,
+* characters: an accepted one (core.variant_age) with what core.build_characters reads of it, everybody else with name and
+  reason only. An item that hangs on characters alone (possession, inventory,
   clothing, outfits, or as a part of such an item) waits in ``held_items`` for one of them, and is left out when none
   of them is accepted. An item that also lies in a room is exported like any other.
 * rules, quests and every other record that names a character in a structured field: core.build_names.
@@ -29,7 +30,7 @@ from typing import AbstractSet, Any, Callable, Dict, FrozenSet, Iterable, Iterat
 
 from app.core import play_origin
 from app.core import world_partition as partition
-from app.core.build_files import RoomsMade, cleaned
+from app.core.build_files import RoomsMade, cleaned, pictures_in
 from app.core.build_names import Refusal, details, name_finder, release_names
 from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
@@ -37,7 +38,7 @@ from app.core.paths import get_storage_dir
 
 logger = get_logger("build_state")
 
-FORMAT = 2
+FORMAT = 3
 EXPORT_DIR = "build_export"
 #: How often an export starts over because the world changed under it.
 ROUNDS = 3
@@ -46,7 +47,7 @@ _CONFIG = "config.json"
 _WORLD_SETUP = "world_setup.json"
 _WALK_BOUNDS = "walk.bounds"
 #: Suffixes of files being written. The other temporary names of the writers start with a dot.
-_TEMPORARY = (".tmp", ".part", ".partial", ".wdm-restore")
+TEMPORARY = (".tmp", ".part", ".partial", ".wdm-restore")
 #: Build folders whose first level is the id of an item.
 _ITEM_FOLDERS = ("items", "footwear", "jewellery")
 #: Build folders whose first level is the id of a place.
@@ -75,15 +76,17 @@ class Moved(Exception):
 class BuildState:
     """The build state of the world at one moment. ``files`` is ``{path: {"size", "sha256"}}``; ``walk_bounds`` and the
     ``settings`` are the texts stored in ``world_kv``; ``markers`` says which one-time migrations these records have behind them
-    (partition.BUILD_MARKERS) and is not in the signature. ``rewritten`` holds the bytes of the files that do not leave as
-    they lie in the world."""
+    (partition.BUILD_MARKERS) and is not in the signature. ``characters`` and ``character_files``: core.build_characters; what
+    of them arrives once is not in the signature either. ``sources`` is every file by its path below the storage folder,
+    ``rewritten`` holds the bytes of those that do not leave as they lie in the world."""
     tables: Dict[str, List[Row]]
     config: Dict[str, Any]
     world_setup: Dict[str, Any]
     walk_bounds: Optional[str]
     settings: Dict[str, str]
     files: Dict[str, Dict[str, Any]]
-    characters: List[Dict[str, str]]
+    characters: List[Dict[str, Any]]
+    character_files: Dict[str, Dict[str, Dict[str, Dict[str, Any]]]]
     held_items: Dict[str, List[str]]
     held_rules: Dict[str, List[str]]
     held_quests: Dict[str, List[str]]
@@ -92,7 +95,24 @@ class BuildState:
     dropped_rules: int
     markers: Dict[str, Dict[str, Optional[str]]]
     signature: str
+    sources: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     rewritten: Dict[str, bytes] = field(default_factory=dict)
+
+    def signed_files(self) -> Iterator[Dict[str, Any]]:
+        """The files the signature covers."""
+        return file_infos({"files": self.files, "character_files": _followed(self.character_files)})
+
+
+def file_infos(manifest: Mapping[str, Any]) -> Iterator[Dict[str, Any]]:
+    """``{size, sha256}`` of every file a manifest names, the characters' too; an older export has none of those."""
+    yield from manifest["files"].values()
+    for groups in (manifest.get("character_files") or {}).values():
+        for found in groups.values():
+            yield from found.values()
+
+
+def _followed(character_files: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    return {name: {g: found for g, found in groups.items() if g != partition.ONCE} for name, groups in character_files.items()}
 
 
 # --- small helpers -----------------------------------------------------------------------------------------------------
@@ -100,14 +120,14 @@ class BuildState:
 _reported: Set[Tuple[str, str]] = set()
 
 
-def _without_side(kind: str, name: str) -> None:
+def without_side(kind: str, name: str) -> None:
     """Log a table, key or folder nobody assigned, once per process."""
     if (kind, name) not in _reported:
         _reported.add((kind, name))
         logger.warning("Build export: %s %r has no side in world_partition and is left out", kind, name)
 
 
-def _object(text: Any) -> Optional[Dict[str, Any]]:
+def as_object(text: Any) -> Optional[Dict[str, Any]]:
     try:
         value = json.loads(text or "{}")
     except (TypeError, ValueError):
@@ -163,7 +183,7 @@ def read_rows(conn: sqlite3.Connection) -> Dict[str, List[Row]]:
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()}
     for name in sorted(present):
         if partition.side_of_table(name) is None:
-            _without_side("table", name)
+            without_side("table", name)
     out: Dict[str, List[Row]] = {}
     for table in partition.build_tables():
         if table in present:
@@ -179,7 +199,7 @@ def read_settings(conn: sqlite3.Connection) -> Dict[str, str]:
     for key, value in conn.execute("SELECT key, value FROM world_kv ORDER BY key").fetchall():
         side = partition.side_of_kv(key)
         if side is None:
-            _without_side("key", key)
+            without_side("key", key)
         elif side == partition.BUILD:
             out[key] = value
     return out
@@ -264,7 +284,7 @@ def _without_rooms(row: Row, meta: Dict[str, Any], gone: RoomsMade) -> None:
             slot["room"] = ""
     if isinstance(meta.get("background_images"), list):
         meta["background_images"] = [i for i in meta["background_images"] if i not in gone.images]
-    shown = _object(f'{{"images": {row.get("background_images") or "[]"}}}')
+    shown = as_object(f'{{"images": {row.get("background_images") or "[]"}}}')
     if shown and isinstance(shown["images"], list):
         row["background_images"] = json.dumps([i for i in shown["images"] if i not in gone.images], ensure_ascii=False)
 
@@ -295,15 +315,20 @@ def _drop_play(tables: Dict[str, List[Row]], made: play_origin.PlayMade, rooms_m
 
 def _characters(conn: sqlite3.Connection) -> Tuple[List[Dict[str, str]], Set[str]]:
     """``{name, refusal}`` of everybody but temporary NPCs and the system's own rows; and the names of the NPCs."""
-    from app.core.variant_age import refusal_of
+    from app.core.variant_age import UNREADABLE, refusal_of
     from app.models.character import _is_real_character, is_temporary_npc
     rows = conn.execute("SELECT name, template, profile_json FROM characters ORDER BY name").fetchall()
     names = [r[0] for r in rows]
     # from the row: the general reader logs a stack trace for a damaged profile, and this runs once a minute
     passing = {name for name, template, document in rows if is_temporary_npc(
-        name, profile={"template": (_object(document) or {}).get("template", (template or "").strip())})}
-    return [{"name": name, "refusal": refusal_of(name)} for name in names
-            if _is_real_character(name) and name not in passing], passing
+        name, profile={"template": (as_object(document) or {}).get("template", (template or "").strip())})}
+    listed = [{"name": name, "refusal": refusal_of(name)} for name in names if _is_real_character(name) and name not in passing]
+    accepted = {c["name"] for c in listed if not c["refusal"]}
+    for name, _template, document in rows:
+        leader = str((as_object(document) or {}).get("linked_to") or "").strip()
+        if name in accepted and leader and leader not in accepted:      # a body goes nowhere without its mind
+            next(c for c in listed if c["name"] == name)["refusal"] = UNREADABLE
+    return listed, passing
 
 
 def _ids_in(value: Any) -> Set[str]:
@@ -327,7 +352,7 @@ def holders(conn: sqlite3.Connection, items: List[Row]) -> Dict[str, Set[str]]:
     # what is worn lies in the state document; a profile from before that split may still carry it
     for query in ("SELECT character_name, meta FROM character_state", "SELECT name, profile_json FROM characters"):
         for name, document in conn.execute(query).fetchall():
-            worn = _object(document) or {}
+            worn = as_object(document) or {}
             for key in ("equipped_pieces", "equipped_items", "equipped_mesh_pieces"):
                 hold(name, _ids_in(worn.get(key)))
     for name, pieces, meta in conn.execute("SELECT character_name, pieces, meta FROM outfits_sets").fetchall():
@@ -335,7 +360,7 @@ def holders(conn: sqlite3.Connection, items: List[Row]) -> Dict[str, Set[str]]:
             hold(name, _ids_in(json.loads(pieces or "[]")))
         except ValueError:
             pass
-        hold(name, _ids_in([(_object(meta) or {}).get("hairstyle")]))
+        hold(name, _ids_in([(as_object(meta) or {}).get("hairstyle")]))
     names = {r[0].casefold(): r[0] for r in conn.execute("SELECT name FROM characters").fetchall()}
     for row in items:
         owner = str(details("items", row).get("owner") or "").strip().casefold()
@@ -348,7 +373,7 @@ def _bound_items(conn: sqlite3.Connection, tables: Dict[str, List[Row]]) -> Dict
     """Item id -> its characters, for every item that hangs on characters ALONE. A part goes where its hosts go."""
     from app.core.accessory_parts import part_ids_of
     lying = {str(entry.get("item_id")) for row in tables["rooms"]
-             for entry in (_object(row["meta"]) or {}).get("items") or [] if isinstance(entry, dict)}
+             for entry in (as_object(row["meta"]) or {}).get("items") or [] if isinstance(entry, dict)}
     held = holders(conn, tables["items"])
     free = set(lying)
     parts: Dict[str, Set[str]] = {}
@@ -366,7 +391,7 @@ def _bound_items(conn: sqlite3.Connection, tables: Dict[str, List[Row]]) -> Dict
 
 # --- the files ---------------------------------------------------------------------------------------------------------
 
-def _look(info: os.stat_result) -> Look:
+def look_of(info: os.stat_result) -> Look:
     return info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino
 
 
@@ -376,7 +401,7 @@ def _scan(root: Path) -> Dict[str, Look]:
     out: Dict[str, Look] = {}
 
     def visit(entry: os.DirEntry, path: str, depth: int) -> None:
-        if entry.name.startswith(".") or entry.name.endswith(_TEMPORARY):
+        if entry.name.startswith(".") or entry.name.endswith(TEMPORARY):
             return
         if entry.is_dir(follow_symlinks=False):
             if depth < 2 or entry.name != RAW_DIR_NAME:     # <store>/<record id>/raw at the earliest
@@ -386,14 +411,14 @@ def _scan(root: Path) -> Dict[str, Look]:
         else:
             info = entry.stat(follow_symlinks=False)
             if stat.S_ISREG(info.st_mode):
-                out[path] = _look(info)
+                out[path] = look_of(info)
 
     try:
         with os.scandir(root) as entries:
             for entry in entries:
                 side = partition.side_of_entry(entry.name)
                 if side is None:
-                    _without_side("entry", entry.name)
+                    without_side("entry", entry.name)
                 elif side == partition.BUILD:
                     visit(entry, entry.name, 0)
     except FileNotFoundError as e:
@@ -428,11 +453,11 @@ def _file_choice(seen: Iterable[str], tables: Dict[str, List[Row]], props_made: 
     return chosen
 
 
-def _read_file(root: Path, path: str, look: Look) -> bytes:
+def read_small_file(root: Path, path: str, look: Look) -> bytes:
     """A small file as it looked; Moved when it does not look like that any more."""
     try:
         data = (root / path).read_bytes()
-        if _look(os.lstat(root / path)) == look:
+        if look_of(os.lstat(root / path)) == look:
             return data
     except FileNotFoundError:
         pass
@@ -499,7 +524,7 @@ def read_files(root: Path, seen: Mapping[str, Look], chosen: Callable[[str], boo
         if not path.endswith(".json"):
             yield ReadFile(path, {"size": seen[path][0], "sha256": hashes.of(path, seen[path])})
             continue
-        data = _read_file(root, path, seen[path])
+        data = read_small_file(root, path, seen[path])
         leaves, shown = cleaned(path, data, stays, mentions, rooms_made)
         yield ReadFile(path, {"size": len(leaves), "sha256": hashlib.sha256(leaves).hexdigest()}, leaves, leaves != data, shown)
 
@@ -558,17 +583,17 @@ def read_without_characters(conn: sqlite3.Connection, root: Path,
     return built, config, setup, files
 
 
-def _without_secrets(value: Any) -> Any:
+def without_secrets(value: Any) -> Any:
     from app.core.config import SENSITIVE_FIELDS
     if isinstance(value, dict):
-        return {k: _without_secrets(v) for k, v in value.items() if k not in SENSITIVE_FIELDS}
-    return [_without_secrets(v) for v in value] if isinstance(value, list) else value
+        return {k: without_secrets(v) for k, v in value.items() if k not in SENSITIVE_FIELDS}
+    return [without_secrets(v) for v in value] if isinstance(value, list) else value
 
 
 def _world_config(root: Path) -> Dict[str, Any]:
     """The world layer as stored: no defaults, nothing of the server's settings, no secret."""
     from app.core.config_scope import split_by_scope
-    return _without_secrets(split_by_scope(_read_object(root / _CONFIG))[1])
+    return without_secrets(split_by_scope(_read_object(root / _CONFIG))[1])
 
 
 def _comparable(table: str, row: Row) -> Row:
@@ -576,7 +601,7 @@ def _comparable(table: str, row: Row) -> Row:
     lie where in a room (an entry that comes or goes does count)."""
     ignored = partition.IGNORED_FIELDS.get(table, frozenset())
     out = {k: v for k, v in row.items() if k not in ignored}
-    meta = _object(row.get("meta")) if ignored and "meta" in row else None
+    meta = as_object(row.get("meta")) if ignored and "meta" in row else None
     if meta is not None:
         out["meta"] = {k: v for k, v in meta.items() if k not in ignored}
         if table == "rooms":
@@ -596,26 +621,34 @@ def _comparable_room(room: Dict[str, Any]) -> Dict[str, Any]:
 
 def _signature(fields: Mapping[str, Any]) -> str:
     tables = {t: [_comparable(t, row) for row in rows] for t, rows in fields["tables"].items()}
-    text = _dump({**fields, "tables": tables, "format": FORMAT, "engine": engine_stamp()})
+    people = [{k: v for k, v in c.items() if k != partition.ONCE} for c in fields["characters"]]
+    text = _dump({**fields, "tables": tables, "characters": people, "character_files": _followed(fields["character_files"]),
+                  "format": FORMAT, "engine": engine_stamp()})
     return hashlib.sha256(text.encode()).hexdigest()
 
 
 def collect_round(root: Path, hashes: HashCache) -> BuildState:
     """One round; raises Moved when a file changed between the first look and the last hash."""
+    from app.core import build_characters
     from app.core.db import get_connection
-    before = _scan(root)
     conn = get_connection()
     if conn.in_transaction:
         raise RuntimeError("a build export cannot be read inside a write transaction")
+    before = _scan(root)
+    # only the folders of accepted characters are looked at, so who that is comes first
+    seen = {c["name"]: build_characters.look(root, c["name"]) for c in _characters(conn)[0] if not c["refusal"]}
     conn.execute("BEGIN")       # deferred: a read snapshot, writers go on
     try:
         built, markers = read_built(conn, root), _read_markers(conn)
         tables, settings, made, rooms_made = built.tables, built.settings, built.made, built.rooms_made
         characters, passing = _characters(conn)
         bound = _bound_items(conn, tables)
+        adults = {c["name"] for c in characters if not c["refusal"]}
+        people = build_characters.read(conn, adults)
     finally:
         conn.rollback()
-    adults = {c["name"] for c in characters if not c["refusal"]}
+    if not adults <= set(seen):
+        raise Moved("a character was accepted while the world was read")
     left_out = {item_id for item_id, names in bound.items() if not names & adults} | made.items
     tables["items"] = [row for row in tables["items"] if row["id"] not in left_out]
     staying = {c["name"] for c in characters if c["refusal"]} | passing
@@ -624,11 +657,13 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
     def choice(seen: Iterable[str]) -> Callable[[str], bool]:
         return _file_choice(seen, tables, made.props, rooms_made, left_out)
 
+    from app.models.inventory import is_shared_item
     behind, known = {n.strip().casefold() for n in staying}, {n.strip().casefold(): n for n in adults}
     mentions = name_finder(adults, staying, letter=r"[^\W_]")      # a file name goes on with an underscore
     files: Dict[str, Dict[str, Any]] = {}
     rewritten: Dict[str, bytes] = {}
     held_props: Dict[str, Set[str]] = {}
+    pictures: Dict[str, Set[str]] = {}
     for file in read_files(root, before, choice(before), hashes, lambda name: name.strip().casefold() in behind, mentions, rooms_made):
         files[file.path] = file.info
         if file.rewritten:
@@ -636,17 +671,32 @@ def collect_round(root: Path, hashes: HashCache) -> BuildState:
         folder, record = _record_of(file.path)
         if folder == "props" and (names := {known[n.casefold()] for n in file.shown if n.casefold() in known}):
             held_props.setdefault(record, set()).update(names)
+            for name, picture in pictures_in(file.leaves):
+                if name.casefold() in known:
+                    pictures.setdefault(known[name.casefold()], set()).add(picture)
     exported = {row["id"] for row in tables["items"]} | {i for f, i in map(_record_of, files) if f in _ITEM_FOLDERS}
+
+    def leaves(item_id: str) -> bool:
+        return item_id in exported or item_id not in left_out and is_shared_item(item_id)
+
+    entries = {name: build_characters.entry(root, person, seen[name], leaves, made.rooms) for name, person in people.items()}
+    theirs = build_characters.read_files(root, people, seen, pictures, [*(c["name"] for c in characters), *passing], hashes)
     fields = {
         "tables": tables, "config": _world_config(root), "world_setup": _read_object(root / _WORLD_SETUP),
-        "walk_bounds": settings.pop(_WALK_BOUNDS, None), "settings": settings, "files": files, "characters": characters,
+        "walk_bounds": settings.pop(_WALK_BOUNDS, None), "settings": settings, "files": files,
+        "characters": [entries.get(c["name"], c) for c in characters], "character_files": theirs.files,
         "held_items": {i: sorted(names & adults) for i, names in sorted(bound.items()) if i in exported},
         "held_rules": held_rules, "held_quests": held_quests,
         "held_props": {i: sorted(names) for i, names in held_props.items()}, "dropped_conditions": dropped,
         "dropped_rules": dropped_rules,
     }
     _held_still(root, before, choice)
-    return BuildState(**fields, markers=markers, signature=_signature(fields), rewritten=rewritten)
+    for name, person in people.items():
+        shown = pictures.get(name, frozenset())
+        if build_characters.compared(person, seen[name], shown) != build_characters.compared(person, build_characters.look(root, name), shown):
+            raise Moved(f"files of {name} changed while they were read")
+    return BuildState(**fields, markers=markers, signature=_signature(fields), sources={**files, **theirs.sources},
+                      rewritten={**rewritten, **theirs.rewritten})
 
 
 def until_stable(attempt: Callable[[], Any]) -> Any:

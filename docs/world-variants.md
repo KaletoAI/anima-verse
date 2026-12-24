@@ -315,7 +315,8 @@ Keys of `manifest.json`:
 | `config`, `world_setup` | the world part of `config.json` without secrets, and `world_setup.json` |
 | `walk_bounds`, `settings` | the `world_kv` keys on the build side |
 | `files` | path below the world folder → `{size, sha256}` |
-| `characters` | `{name, refusal}` of every character except temporary NPCs |
+| `characters` | every character except temporary NPCs. A refused one: `{name, refusal}` and nothing else. An accepted one (`refusal` is `""`) also has what "What an accepted character takes along" lists |
+| `character_files` | name of an accepted character → `look`, `models`, `once`, `shown` → path below the character's folder → `{size, sha256}`. A group without a file is empty, a character without any file is not in the list |
 | `held_items`, `held_rules`, `held_quests` | id → the accepted characters this record belongs to or names |
 | `held_props` | id of a library prop → the accepted characters whose pictures it shows |
 | `dropped_conditions` | `{location_id, conditions}`: how many entry conditions a place or terrain area lost; `location_id` is the id of either |
@@ -325,6 +326,27 @@ Keys of `manifest.json`:
 All records come from one read transaction. If a file changes while the export is read or copied, it starts over. After
 three attempts in all it fails, and the previous export stays valid. Writers are never blocked.
 
+#### What an accepted character takes along
+
+| Field of its entry | Content |
+|---|---|
+| `template`, `linked_to` | the character template; the leader of a linked body, or `""` |
+| `secrets` | how many secrets the mind of this character has. Their text stays in the world |
+| `profile` | who it is and how it looks, as stored |
+| `soul` | section → text, for personality, tasks, presence, roleplay rules and soul |
+| `once` | the starting equipment: `profile` (choices about the worn outfit), `config` (voice, chat mode, feature switches, stat rates, own backend and LoRA picks), `soul` (beliefs, lessons, goals), `worn` (`pieces`, `items`, `mesh_pieces`), `inventory`, `outfits`, `schedule` (or `null`), `home` (`location`, `room`) |
+
+Its files: `look` holds the profile image, the full-body reference and the head of its body; `models` the T-poses, 3D models,
+garment fits, jewellery fits and template fronts; `once` the pictures of its saved outfits and its skill settings; `shown` its
+gallery pictures that a prop of the build shows.
+
+Every key of a profile and a config, every soul section and every folder has a class in `app/core/world_partition.py`
+(`CHARACTER_PROFILE`, `CHARACTER_CONFIG`, `CHARACTER_SOUL`, `CHARACTER_FILES`): `follow`, `once` or `local`. A template field that
+is not listed follows, or arrives once when it is stored in the config; a state flag stays. A key nobody assigned is left out and
+logged once, and `scripts/smoke_world_partition.py` fails when the code uses it.
+
+A linked body carries only the soul sections it does not share with its leader. When the leader is refused, so is the body.
+
 #### What counts as a change
 
 The automatic compares signatures. Two things follow from what the signature covers:
@@ -332,13 +354,21 @@ The automatic compares signatures. Two things follow from what the signature cov
 - **Some changes are not noticed.** The number and the position of the pieces of an item lying in a room (`quantity`,
   `anchors`) are in the export but not in the signature, because play moves them too. The same holds for the fields in
   `IGNORED_FIELDS`: time stamps, and the "prompt was edited" flag of a place or room. An item that is added to a room or
-  removed from it does count. The done-markers (`markers`) are not in the signature either.
+  removed from it does count. The done-markers (`markers`) are not in the signature either, nor is the
+  starting equipment of a character (`once`, its values and its files): play and the installation change it all the time.
 - **An export can come without a change of the build.** The signature includes `engine`, so a server update that touches
   the schema, the side table or a boot migration leads to a new export.
 
 ### What is left out, and why
 
 - **Play state**, users, sessions and `secrets.json`: they belong to this world alone.
+- **Of an accepted character** everything that is not named above: place, mood and journeys, chats and memories, the text of its
+  secrets, relationships and forms of address, gallery photos, documents, known places, transformations, and unfinished, refused
+  or undone steps of a build (`drafts/`, `rollback/`, `attempts/`). An item made in play is taken out of what it carries, wears and
+  has in outfits. Who gave it an item is not said.
+- **The record beside a picture** (`<picture>.json`), which tells who else is in it. The records of T-poses, models and garments
+  leave, because the file is recognised by them; the name of another character in one is replaced by "another character".
+- **Every file of a refused character or a temporary NPC.** Their folders are not even listed.
 - **What play created**: quest objects, clothing a character made for itself, documents with an owner whose pages a skill
   package supplies (a diary), and rules of random events. A quest template that was generated automatically is left out until
   an admin keeps it.
@@ -400,6 +430,10 @@ That world had no items, rules, quests or permanent characters. Those rules are 
 
 ### Known limits of the export
 
+- An admin who changes only the starting equipment of a character (its home, voice, schedule or inventory) starts no automatic
+  export either. The change is in the next one that is written.
+- New clothes on a character lead to new models, and so to a new export.
+- An item that hung on nobody and is picked up by an accepted character becomes one of its `held_items`, which counts as a change.
 - When an admin changes only how many pieces of an item lie in a room, or where they lie, no automatic export follows.
   The change is in the next export that is written.
 - A built room whose description a character rewrote in play is exported as it stands, with the new text and the picture

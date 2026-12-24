@@ -7,7 +7,8 @@ same ``world.db`` and the same storage folder, so every reader that has to tell 
 The sides:
 
 * ``build`` — what someone built: places, terrain, props, items, rules, world settings. Exported.
-* ``character`` — who a character is: profile, wardrobe sets, media. Never exported as build state; it has its own rules.
+* ``character`` — who a character is: profile, wardrobe sets, media. An export carries it for accepted adults only, value by
+  value and folder by folder: :data:`CHARACTER_PROFILE`, :data:`CHARACTER_CONFIG`, :data:`CHARACTER_FILES`.
 * ``play`` — what stays in the world it happened in: chats, state, inventories, users, queues, logs, backups, and the
   done-markers of one-time migrations (they describe this database, not the build; :data:`BUILD_MARKERS` travel beside it).
 * ``derived`` — recomputed or rendered again from the rest: grids and caches.
@@ -18,17 +19,17 @@ the manifest key ``world_tables`` (docs/plugins.md).
 
 Pure data: importing this module touches no storage and no database.
 """
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 BUILD, CHARACTER, PLAY, DERIVED = "build", "character", "play", "derived"
 SIDES = (BUILD, CHARACTER, PLAY, DERIVED)
 
 
-def assign(sides: Mapping[str, Tuple[str, ...]]) -> Dict[str, str]:
+def assign(sides: Mapping[str, Tuple[str, ...]], known: Tuple[str, ...] = SIDES) -> Dict[str, str]:
     """``{side: names}`` → ``{name: side}``; ValueError for an unknown side or a name that is assigned twice."""
     out: Dict[str, str] = {}
     for side, names in sides.items():
-        if side not in SIDES:
+        if side not in known:
             raise ValueError(f"unknown side {side!r}")
         for name in names:
             if name in out:
@@ -200,6 +201,109 @@ STORAGE_ENTRIES: Dict[str, str] = assign({
 })
 
 
+
+# --- a character -------------------------------------------------------------------------------------------------------
+
+#: What a variant does with a value or folder of a released character (docs/world-variants.md):
+#: ``follow`` - who it is and how it looks: goes on following the base. ``once`` - its starting equipment, what play and
+#: the installation change afterwards: arrives with it and is its own from then on. ``local`` - runtime, history, names of
+#: others, leftovers of old versions: never leaves the world.
+FOLLOW, ONCE, LOCAL = "follow", "once", "local"
+CLASSES = (FOLLOW, ONCE, LOCAL)
+
+#: Keys of ``characters.profile_json``. A field of the character's template that is not listed follows; any other key that is not
+#: listed is an error (:func:`side_of_profile_key`).
+CHARACTER_PROFILE: Dict[str, str] = assign({
+    FOLLOW: (
+        # who it is
+        "template", "language", "species", "breed", "gender", "age", "height", "birthday", "dialogue_style", "communication",
+        "linked_to", "shared_soul_sections",
+        # how it looks and moves
+        "character_appearance", "face_appearance", "body_slots", "body_shape", "decency_preference", "default_outfit",
+        "tail_motion", "animation_set", "motion_gravity_scale", "expression_set",
+        # its pictures and what its figure is built with
+        "profile_image", "full_body_reference", "reference_postprocess", "model_ref_auto", "model_ref_views", "model3d_opts",
+        "figure_auto_build", "garment_fit_settings", "footwear_width_cap", "footwear_allowance", "footwear_manual",
+    ),
+    ONCE: ("equipped_options",),
+    LOCAL: (
+        "name", "character_name", "created_by",
+        # the soul, which lies in soul/*.md: a copy in the profile is older than the file
+        "character_personality", "character_presence", "character_task", "character_soul", "character_beliefs",
+        "character_lessons", "character_goals", "roleplay_instructions",
+        # where it is and what it does
+        "current_location", "current_room", "current_activity", "current_activity_detail", "current_feeling", "current_mood",
+        "location_changed_at", "activity_changed_at", "pose_key", "pose_flavor", "is_sleeping", "is_wet", "is_intimate",
+        "decency_exempt", "active_conditions", "status_effects", "activity_cooldowns", "state_flag_since", "outfit_intent",
+        "movement_target", "place", "interaction", "last_interaction_result", "follow_pose_until", "journey",
+        "last_journey_result", "order", "dormant_from", "_offmap_return_location", "_offmap_return_room",
+        # what it wears: an old profile may still carry it, the truth is character_state
+        "equipped_pieces", "equipped_pieces_meta", "equipped_items", "equipped_mesh_pieces", "outfit_worn",
+        # belongs to the config
+        "outfit_imagegen", "outfit_exceptions",
+        # a temporary NPC
+        "expires_at", "lifetime", "lifetime_hours", "npc_briefing", "npc_goals", "npc_home", "npc_slot_role", "npc_slot_area",
+        "npc_slot_location", "npc_wanderer", "npc_permanent", "npc_pooled_reason", "npc_assets_pending", "npc_figure_gave_up",
+        "wander_origin", "wander_target", "arrival_reason", "standing_task", "outfit_description", "hair_appearance",
+        "hair_appearance_picture_tried",
+        # old worlds; boot migrations remove these
+        "current_outfit", "outfit_last_changed", "outfit_last_location", "outfit_body_mode", "outfit_references",
+        "garment_paint_colours", "model_pipeline", "base_hairstyle", "hair_method", "hair_colour", "hair_cut", "hair_forward_m",
+        "hair_up_m", "hair_tilt_deg", "hair_width_scale", "hair_swing", "hair_stiffness", "hair_shell_mm",
+        "hair_subtract_shape", "hair_source_mesh_workflow", "hair_views_mesh_workflow", "haar_seed", "safehair_waves",
+        "safehair_outline",
+    ),
+}, CLASSES)
+
+#: Keys of ``characters.config_json``. Fields and feature switches of the template and the stat rates that are not listed arrive
+#: once, any other key that is not listed is an error (:func:`side_of_config_key`).
+CHARACTER_CONFIG: Dict[str, str] = assign({
+    ONCE: (
+        "tts_enabled", "tts_auto", "tts_model", "tts_voice", "tts_param", "tts_speaker_wav", "tool_format", "chat_mode",
+        "importance", "mood_tracking", "outfit_imagegen", "relationships_enabled", "photographer_mode",
+        "avatar_only_presence", "thoughts_enabled", "retrospect_enabled", "extraction_enabled", "popularity",
+        "trustworthiness", "social_dialog_probability", "roles", "romantic_interests",
+        "home_location", "home_room",       # travel as "home"
+    ),
+    LOCAL: (
+        "known_locations", "away_note", "romantic_blocked_with", "gallery_allowed_viewers",
+        "llm_routing_overrides",            # models of this installation
+        # copies every reader injects and a read-then-save writes back
+        "name", "tts_language", "decency_preference", "language",
+        # old worlds
+        "allowed_locations", "outfit_exceptions",
+    ),
+}, CLASSES)
+#: The rates of a stat, whose name the template or a rule gives.
+_STAT_RATES = ("_hourly", "_baseline")
+
+#: First path component below the folder of a character. A folder that follows is still chosen from: of ``images`` (the
+#: gallery) only the pictures the profile names, and core.build_characters leaves work folders out.
+CHARACTER_FILES: Dict[str, str] = assign({
+    FOLLOW: ("images", "body_heads", "model_refs", "model3d", "garments", "jewellery", "template_front",
+             "soul"),                       # as text in the character's entry, never as a file
+    ONCE: ("outfits", "skills"),
+    LOCAL: (
+        "documents", "chats", "stories", "scheduler", "model", ".cache", ".profile_hash", "pending_reports.json", "diary.json",
+        "mood_history.json", "state_history.json", "character_profile.json", "character_config.json",
+    ),
+}, CLASSES)
+
+#: The groups of a character's files in an export, and the folders each may name.
+CHARACTER_FILE_GROUPS: Dict[str, Tuple[str, ...]] = {
+    "look": ("images", "body_heads", "model_refs"),     # what the profile names
+    "models": ("model_refs", "model3d", "garments", "jewellery", "template_front"),
+    "once": ("outfits", "skills"),
+    "shown": ("images",),                               # pictures that props of the build show
+}
+
+#: The sections of the soul (soul/*.md, core.soul_sections). What play rewrites arrives once.
+CHARACTER_SOUL: Dict[str, str] = assign({
+    FOLLOW: ("personality", "tasks", "presence", "roleplay_rules", "soul"),
+    ONCE: ("beliefs", "lessons", "goals"),
+}, CLASSES)
+
+
 # --- questions ---------------------------------------------------------------------------------------------------------
 
 def side_of_table(name: str) -> Optional[str]:
@@ -218,6 +322,45 @@ def side_of_kv(key: str) -> Optional[str]:
 def side_of_entry(name: str) -> Optional[str]:
     """The side of a file or folder directly below the storage folder, None when nobody assigned it."""
     return STORAGE_ENTRIES.get(name)
+
+
+def _fields_of(template: Optional[Mapping[str, Any]]) -> Dict[str, Mapping[str, Any]]:
+    """Key -> field, for every field of a character template."""
+    return {str(f["key"]): f for section in (template or {}).get("sections") or () if isinstance(section, dict)
+            for f in section.get("fields") or () if isinstance(f, dict) and f.get("key")}
+
+
+def side_of_profile_key(key: str, template: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+    """The class of a key in a stored profile, None when nobody assigned it. ``template``: the character's, as
+    character_template.get_template gives it; what a skill package adds to it follows, its state flags are local."""
+    if key in CHARACTER_PROFILE:
+        return CHARACTER_PROFILE[key]
+    if key in _package_flags():
+        return LOCAL
+    field = _fields_of(template).get(key)
+    if field is None:
+        return None
+    return LOCAL if field.get("source_file") or field.get("store") else FOLLOW
+
+
+def side_of_config_key(key: str, template: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+    """The class of a key in a stored character config, None when nobody assigned it."""
+    if key in CHARACTER_CONFIG:
+        return CHARACTER_CONFIG[key]
+    if key.endswith(_STAT_RATES) or key in ((template or {}).get("features") or {}):
+        return ONCE
+    return ONCE if (_fields_of(template).get(key) or {}).get("store") == "config" else None
+
+
+def side_of_character_entry(name: str) -> Optional[str]:
+    """The class of a file or folder directly below a character's folder, None when nobody assigned it."""
+    return CHARACTER_FILES.get(name)
+
+
+def _package_flags() -> Set[str]:
+    """The state flags the skill packages declare."""
+    from app.plugins.loader import declared_packages
+    return {flag.flag for package in declared_packages() for flag in package.flags}
 
 
 def build_tables() -> List[str]:

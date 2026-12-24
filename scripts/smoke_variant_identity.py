@@ -21,7 +21,7 @@ EXPECTED VALUES, by hand from docs/superpowers/plans/2026-12-23-world-variants-s
               A marker that is added alone: same signature, tick -> unchanged; written by hand -> a new export with it.
   c  why      the same records without any marker: the migrations run again, the entry room is gone and the hairstyle nobody owns
               is deleted. With the markers of the manifest, null computed, both stay.
-  d  FORMAT 1 read_current -> ValueError naming "write a new build export"; ticks -> settling, written, unchanged; then format 2
+  d  FORMAT 1 read_current -> ValueError naming "write a new build export"; ticks -> settling, written, unchanged; then format 3
               with markers, the number one higher
   e  identity no variant.json -> link() None, is_variant() False. A good one -> its four values. Damaged: no JSON, a list, empty,
               one of the four keys missing, empty or no text, a base that is no absolute path, a folder -> VariantDamaged naming
@@ -208,7 +208,7 @@ def check_markers(root):
     check("the first export", build_export.write_export()["number"], 1)
     manifest = build_export.read_current(root)
     markers = manifest.get("markers") or {"world_kv": {}, "schema_meta": {}}
-    check("format", manifest["format"], 2)
+    check("format", manifest["format"], 3)
     check("world_kv", markers["world_kv"], MARKERS_KV)
     check("schema_meta", sorted(markers["schema_meta"]), MARKERS_META)
     stored = dict(tuple(row) for row in get_connection().execute("SELECT key, value FROM schema_meta"))
@@ -256,7 +256,7 @@ def check_old_format(root):
     try:
         number = build_export.write_export()["number"]
     finally:
-        build_export.FORMAT = build_state.FORMAT = 2
+        build_export.FORMAT = build_state.FORMAT = 3
     path = root / "build_export/exports" / str(number) / "manifest.json"
     old = json.loads(path.read_text(encoding="utf-8"))
     old.pop("markers", None)
@@ -266,8 +266,8 @@ def check_old_format(root):
     check("a reader is told what to do", (kind, "write a new build export" in text), ("ValueError", True))
     check("the ticks write it again", [build_export.tick() for _ in range(3)], ["settling", "written", "unchanged"])
     kind, manifest = refusal_of(lambda: build_export.read_current(root))
-    check("as FORMAT 2", kind == "no refusal" and (manifest["format"], manifest["number"], sorted(manifest.get("markers", {}))),
-          (2, number + 1, ["schema_meta", "world_kv"]))
+    check("as FORMAT 3", kind == "no refusal" and (manifest["format"], manifest["number"], sorted(manifest.get("markers", {}))),
+          (3, number + 1, ["schema_meta", "world_kv"]))
 
 
 def check_identity(root, work):

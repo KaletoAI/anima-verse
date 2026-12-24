@@ -32,9 +32,13 @@ _read: Optional[Tuple[Tuple[Path, int], Dict[str, Any]]] = None
 
 def _summary(manifest: Dict[str, Any]) -> Dict[str, Any]:
     names = {row["id"]: row.get("name") for row in manifest["tables"].get("locations", [])}
+    # a file in two groups (a profile image that hangs on a prop) counts once, as in the result of a write
+    files = list(manifest["files"].values()) + [info for groups in manifest["character_files"].values()
+                                                for info in {p: i for found in groups.values() for p, i in found.items()}.values()]
     return {
-        "number": manifest["number"], "created_at": manifest["created_at"], "files": len(manifest["files"]),
-        "bytes": sum(info["size"] for info in manifest["files"].values()), "characters": manifest["characters"],
+        "number": manifest["number"], "created_at": manifest["created_at"], "files": len(files),
+        "bytes": sum(info["size"] for info in files),
+        "characters": [{"name": c["name"], "refusal": c["refusal"]} for c in manifest["characters"]],
         "dropped_conditions": [{"id": d["location_id"], "name": names.get(d["location_id"]) or d["location_id"],
                                 "conditions": d["conditions"]} for d in manifest["dropped_conditions"]],
         "dropped_rules": manifest["dropped_rules"],

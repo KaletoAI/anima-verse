@@ -30,6 +30,13 @@ WHAT IS CHECKED
      and every top-level entry of the worlds tracked in git.
   d) Counter-proofs: an added table, key and folder without a side are each reported by name.
   e) Nothing has two sides.
+  f) Every key of a character's profile and config has a class (follow, once, local): the fields and feature switches of
+     shared/templates/character/*.json, the constant tuples of app/models/character.py that say where a key is stored, and every
+     constant key the code reads from or writes into a profile or a config (a variable or parameter named ``profile``, and
+     whatever get_character_profile / get_character_config returned). A key that is a variable is not followed. Every folder
+     joined to a character's folder has a class, too. By hand from the plan of stage 4, decision 1: age, linked_to, body_slots
+     follow; equipped_options, tts_voice, home_location arrive once; journey, known_locations, npc_home stay; model_refs
+     follows, outfits arrives once, documents stays. Counter-proof: zz_key and zz_folder are reported by name.
 
 A key or folder the scan cannot resolve, or an f-string key whose constant start does not reach a whole assigned prefix,
 must stand in UNRESOLVED with the reason; an entry nobody needs any more fails too.
@@ -66,8 +73,8 @@ UNRESOLVED = {
         "writes the keys of a build export, which are on the build side",
     ("entry", "app/core/build_export.py", "_store_blobs"):
         "copies the files of the collected state, which come from the build folders only",
-    ("entry", "app/core/build_state.py", "_read_file"):
-        "reads a file the scan of the build folders found",
+    ("entry", "app/core/build_state.py", "read_small_file"):
+        "reads a file the scan of the build folders or of a character's folder found",
     ("entry", "app/core/variant_plan.py", "read_world"):
         "reads the files the same scan found, config.json and world_setup.json",
     ("entry", "app/core/variant_sync.py", "_left_behind"):
@@ -90,6 +97,18 @@ UNRESOLVED = {
         "asks whether the folders above a file are real ones; is_safe() has asked side_of_entry about the path",
     ("entry", "app/core/variant_paths.py", "remove_tree"):
         "removes folders below .variant, which its callers name",
+}
+
+#: Variables named ``profile`` that are no character's stored profile: file -> (keys, what they are).
+OTHER_PROFILES = {
+    "app/models/account.py": ("active_character current_character default_character password_hash system_language theme "
+                              "translation_mode user_name", "the account of a user"),
+    "app/core/character_ops.py": ("age_resolved character_appearance_resolved face_appearance_resolved gender_resolved",
+                                  "texts added to the answer of a route, never stored"),
+    "app/core/improvements/types/image_rerender.py": ("backend filename prompt", "a profile IMAGE and how it was made"),
+    "app/core/improvements/types/fallback_rerender.py": ("fallback_from source_file", "the same"),
+    "app/core/world_dev_tools.py": ("item_id", "the clothing profile of an item"),
+    "app/models/world.py": ("outfits", "a profile file from before the database"),
 }
 
 #: Not world.db: this module's tables live in task_queue.db.
@@ -392,6 +411,60 @@ class Scan:
                                   names and [(text.split("/")[0], exact or "/" in text) for text, exact in names]))
         return found
 
+    # characters ---------------------------------------------------------------------------------------------------------
+
+    def is_from(self, node, readers, module):
+        """Whether an expression is what one of these functions returned, as it is or copied."""
+        if isinstance(node, ast.BoolOp):
+            return any(self.is_from(v, readers, module) for v in node.values)
+        if isinstance(node, ast.IfExp):
+            return self.is_from(node.body, readers, module) or self.is_from(node.orelse, readers, module)
+        if not isinstance(node, ast.Call):
+            return False
+        if called(node) == "dict" and node.args:
+            return self.is_from(node.args[0], readers, module)
+        # a method of an object is another function of that name (tts_service.get_character_config)
+        owner = node.func.value if isinstance(node.func, ast.Attribute) else None
+        return called(node) in readers and (owner is None or isinstance(owner, ast.Name) and owner.id in module.imports)
+
+    def document_keys(self, readers, names=()):
+        """``(file, key)`` per constant key of a document: of what ``readers`` return, and of any variable named in ``names``."""
+        found = set()
+        for module in self.modules.values():
+            for node in module.nodes:
+                if isinstance(node, ast.Subscript):
+                    base, key = node.value, node.slice
+                elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args \
+                        and node.func.attr in ("get", "pop", "setdefault"):
+                    base, key = node.func.value, node.args[0]
+                elif isinstance(node, ast.Compare) and isinstance(node.ops[0], (ast.In, ast.NotIn)):
+                    base, key = node.comparators[0], node.left
+                else:
+                    continue
+                function = module.function_of(node)
+                if isinstance(base, ast.Name):
+                    values = self.local_values(base.id, function) or ()
+                    if base.id not in names and not any(v is not None and self.is_from(v, readers, module) for v in values):
+                        continue
+                elif not self.is_from(base, readers, module):
+                    continue
+                found |= {(module.label, text) for text, exact in self.resolve(key, module, function) or () if exact}
+        return found
+
+    def character_entries(self):
+        """``(file, name)`` per constant path joined to what get_character_dir returned: its first component."""
+        found = set()
+        for module in self.modules.values():
+            for node in module.nodes:
+                if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)):
+                    continue
+                function = module.function_of(node)
+                values = (self.local_values(node.left.id, function) or ()) if isinstance(node.left, ast.Name) else (node.left,)
+                if any(v is not None and self.is_from(v, ("get_character_dir",), module) for v in values):
+                    found |= {(module.label, text.split("/")[0]) for text, exact in self.resolve(node.right, module, function) or ()
+                              if exact or "/" in text}
+        return found
+
     # tables -------------------------------------------------------------------------------------------------------------
 
     def created_tables(self):
@@ -503,6 +576,20 @@ class Keeper:
         return (folder or None) / "zz_method"
 '''
 
+COUNTER_PROOF_CHARACTER = '''
+from app.models.character import get_character_config, get_character_dir, get_character_profile
+
+KEY = "zz_key"
+
+def use(name, service, profile):
+    mine = dict(get_character_profile(name) or {})
+    mine[KEY] = 1
+    config = get_character_config(name)
+    service.get_character_config(name).get("zz_other")
+    folder = get_character_dir(name)
+    return mine.get("age"), profile.get("zz_named"), "zz_conf" in config, folder / "zz_folder" / "a.txt"
+'''
+
 
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
@@ -596,6 +683,55 @@ def main() -> int:
         except ValueError:
             refused = True
         check("a name on two sides is refused when the module loads", refused, True)
+
+        print("f) Characters")
+        from app.models import character, character_template
+        names = sorted(p.stem for p in (REPO / "shared/templates/character").glob("*.json"))
+        templates = {name: character_template.get_template(name) for name in names}
+        check("the classes named in the plan",
+              [wp.side_of_profile_key(k) for k in ("age", "linked_to", "body_slots", "equipped_options", "journey", "npc_home")]
+              + [wp.side_of_config_key(k) for k in ("tts_voice", "home_location", "known_locations")]
+              + [wp.side_of_character_entry(k) for k in ("model_refs", "outfits", "documents")],
+              ["follow"] * 3 + ["once", "local", "local"] + ["once"] * 2 + ["local", "follow", "once", "local"])
+        fields = {(name, f["key"], f.get("store") or "") for name, template in templates.items()
+                  for f in character_template.get_all_template_fields(template)}
+        check(f"every field of a shipped template is listed ({len(fields)} fields)",
+              sorted({key for _name, key, store in fields if store != "status_effects"
+                      and key not in (wp.CHARACTER_CONFIG if store == "config" else wp.CHARACTER_PROFILE)
+                      and not key.startswith("memory_")}), [])
+        check("every feature switch of a template arrives once",
+              sorted({key for template in templates.values() for key in template.get("features") or {}
+                      if wp.side_of_config_key(key, template) != wp.ONCE}), [])
+        state = [*character._STATE_COLS, *(c[0] for c in character._STATE_TYPED_COLS), *character._STATE_META_KEYS]
+        check("what character.py stores as state stays", sorted({k for k in state if wp.side_of_profile_key(k) != wp.LOCAL}), [])
+        check("what character.py stores in the config is listed there",
+              sorted(k for k in (*character._CONFIG_KEYS_IN_PROFILE, *character._get_character_defaults()) if k not in wp.CHARACTER_CONFIG), [])
+
+        def without_class(found, side_of, exempt=()):
+            exempt = dict(exempt)
+            return sorted(f"{key} ({label})" for label, key in found if key not in exempt.get(label, ("",))[0].split()
+                          and all(side_of(key, template) is None for template in templates.values()))
+
+        in_profiles = scan.document_keys(("get_character_profile", "_load_character_profile"), ("profile",))
+        in_configs = scan.document_keys(("get_character_config",))
+        folders = scan.character_entries()
+        check(f"every key of a profile in the code has a class ({len({k for _, k in in_profiles})} keys)",
+              without_class(in_profiles, wp.side_of_profile_key, OTHER_PROFILES), [])
+        check("what is explained as another profile is still there",
+              sorted(f"{key} ({label})" for label, (keys, _why) in OTHER_PROFILES.items() for key in keys.split()
+                     if (label, key) not in in_profiles), [])
+        check(f"every key of a config in the code has a class ({len({k for _, k in in_configs})} keys)",
+              without_class(in_configs, wp.side_of_config_key), [])
+        check(f"every folder of a character has a class ({len({f for _, f in folders})} folders)",
+              sorted(f"{name} ({label})" for label, name in folders if wp.side_of_character_entry(name) is None), [])
+        groups = {folder for allowed in wp.CHARACTER_FILE_GROUPS.values() for folder in allowed}
+        check("the groups name the folders that leave, but for the soul", sorted(groups),
+              sorted(f for f, side in wp.CHARACTER_FILES.items() if side != wp.LOCAL and f != "soul"))
+        probe = Scan([("probe.py", "probe", COUNTER_PROOF_CHARACTER)])
+        check("a new key and a new folder are reported by name",
+              (without_class(probe.document_keys(("get_character_profile",), ("profile",)), wp.side_of_profile_key),
+               without_class(probe.document_keys(("get_character_config",)), wp.side_of_config_key), sorted(probe.character_entries())),
+              (["zz_key (probe.py)", "zz_named (probe.py)"], ["zz_conf (probe.py)"], [("probe.py", "zz_folder")]))
 
         print("Manifest key world_tables")
         base = Path(tmp) / "plugins"

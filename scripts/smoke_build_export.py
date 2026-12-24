@@ -34,7 +34,8 @@ The world (P = made in play), and by hand from the rules what the export holds:
              bag     carried by the temporary NPC                               -> not exported
              relic   P, lies in the hall                                        -> not exported, not in the hall
              -> items 6: belt buckle coat key lamp ring; held 4: belt buckle coat ring
-  characters adult 30 -> no refusal, minor 17 -> "under 18", the temporary NPC is not named
+  characters (what an accepted one takes along: smoke_build_export_characters.py)
+             adult 30 -> no refusal, minor 17 -> "under 18", the temporary NPC is not named
   files      14 on the list EXPECTED_FILES. Not among them: raw/ originals, dot files, *.tmp, a link, the folders of a
              deleted place, of the items above that are not exported, characters/, and a folder nobody assigned.
              config.json and world_setup.json are manifest keys, not files.
@@ -274,7 +275,7 @@ def check_content(root, export, manifest):
     tables = manifest["tables"]
     check("manifest keys", sorted(manifest), sorted(
         "format world_id number created_at engine signature tables config world_setup walk_bounds settings files characters "
-        "held_items held_rules held_quests held_props dropped_conditions dropped_rules markers".split()))
+        "character_files held_items held_rules held_quests held_props dropped_conditions dropped_rules markers".split()))
     check("rows", {t: len(rows) for t, rows in tables.items() if rows},
           {"locations": 2, "rooms": 3, "terrain_areas": 1, "scenery": 1, "rules": 3, "world_props": 1, "items": 6, "quest_templates": 2,
            "prompt_filters": 1, "stat_overrides": 1})
@@ -305,7 +306,7 @@ def check_content(root, export, manifest):
         check(f"{label}: items", room["items"], [{"item_id": "lamp", "quantity": 2, "anchors": [{"at": [1.0, 1.0]}, {"at": [2.0, 1.0]}]}])
     check("no item left out still lies in a room", sorted({e["item_id"] for r in tables["rooms"] for e in json.loads(r["meta"]).get("items", [])}
                                                           - {r["id"] for r in tables["items"]}), [])
-    check("characters", manifest["characters"], [{"name": ADULT, "refusal": ""}, {"name": MINOR, "refusal": "under 18"}])
+    check("characters", [{k: c[k] for k in ("name", "refusal")} for c in manifest["characters"]], [{"name": ADULT, "refusal": ""}, {"name": MINOR, "refusal": "under 18"}])
     check("world settings", (manifest["walk_bounds"], manifest["settings"]), ("[1,2]", {"news.title": "The Leaf", "news.style": "dry"}))
     check("config: the world layer without its secret", manifest["config"], {"chat": {"top_p": 0.5}})
     check("world setup", manifest["world_setup"], {"description": "A quiet wood."})
@@ -519,7 +520,7 @@ def run(root, build_export, build_state, db):
     check("5 exports leave 3", numbers(export), ["3", "4", "5"])
     check("only their blobs are left", blobs(export) == kept)
     cache, name, frame = build_state.HashCache(root), "ui/messaging_frame.png", root / "ui/messaging_frame.png"
-    look = lambda: build_state._look(frame.stat())  # noqa: E731
+    look = lambda: build_state.look_of(frame.stat())  # noqa: E731
     os.utime(frame, ns=(10 ** 18, 10 ** 18))
     first_look = look()
     cache.of(name, first_look)

@@ -34,16 +34,37 @@ class RoomsMade:
         return name in self.images or any(re.match(rf"room_{re.escape(room)}(?![^_.])", name) for room in self.rooms)
 
 
-def _character_in(text: Any) -> str:
+def character_in(text: Any) -> str:
     """The character whose folder an address leads into, "" for any other text."""
     found = _ADDRESS.match(unquote(text)) if isinstance(text, str) else None
     return found.group(1).strip() if found else ""
 
 
+def pictures_in(data: bytes) -> Set[Tuple[str, str]]:
+    """``(character, file name)`` of every gallery picture a JSON file of an export points to."""
+    found: Set[Tuple[str, str]] = set()
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            value = list(value.values())
+        if isinstance(value, list):
+            for v in value:
+                visit(v)
+        elif isinstance(value, str):
+            address = unquote(re.split("[?#]", value)[0])
+            match = _ADDRESS.match(address)
+            folder, _, name = address[match.end():].partition("/") if match else ("", "", "")
+            if folder == "images" and name and "/" not in name:
+                found.add((match.group(1).strip(), name))
+
+    visit(json.loads(data))
+    return found
+
+
 def _without(value: Any, stays: Callable[[str], bool], names: Set[str]) -> Any:
     """A copy without the addresses of characters that stay behind; ``names`` collects the others."""
     if isinstance(value, str):
-        name = _character_in(value)
+        name = character_in(value)
         if name and stays(name):
             return _GONE
         if name:
