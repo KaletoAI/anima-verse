@@ -1,8 +1,9 @@
 # World variants and the build export
 
 A **variant** is a second world that follows a first one, its **base**. You build in the base; the variant takes over
-every change under the same ids and keeps its own changes and its own play. Nothing ever goes back. The base knows
-nothing of its variants. What passes between them is the base's **build export**, a folder of files.
+every change under the same ids and keeps its own changes and its own play. Nothing of a world ever goes back. The base
+knows nothing of its variants. What passes between them is the base's **build export**, a folder of files. The one thing
+both have in common is the program's `shared/` folder, see [Limits](#limits-of-a-variant).
 
 - [Variants](#variants): create and start one, what a sync does, what stays, undo, the backup, limits.
 - [The build export](#the-build-export): what is in it, what is left out, when it is written.
@@ -82,7 +83,8 @@ the sync before anything else reads the world. A sync starts no image, mesh or L
 
 **By itself** a variant looks for a new export every 30 seconds. The base writes one when its build has changed and
 stood still for a minute, so a change arrives after about one to three minutes. An open World Dev run in the variant, or
-"Automatic" switched off, stops this.
+"Automatic" switched off, stops this. After a refused or failed attempt the variant leaves the same export alone for 10
+minutes, for 2 when the world was busy; "Sync now" does not wait.
 
 **Refused**, with nothing changed: the base cannot be reached; another world lies at its path; the two servers run
 different code (schema, side table or a boot migration; both versions are named); a World Dev run is open; the disk is
@@ -100,13 +102,19 @@ the base its description, both stay. These belong together and are compared as a
 | Plan of a room | position, size, level, outline, doors and windows |
 | Shape of a terrain area | the polygon |
 | A viaduct, train line or flight path | its whole `spec` |
-| A screen's frames; a sign's text with its lettering | the whole value |
+| Frames of a screen | the frames, and their number and colours as the client is told them |
+| Mode of a screen or hologram | the mode with its scrolling and ticker settings |
+| A sign's text with its lettering; its form with plate and mount | the whole value |
 | A quest | each of its lists (roles, steps, setup effects, rewards) |
 | A list without ids | the whole list |
 | Files | those of one prop variant, place model, picture, item or door model, with their entries in shared JSON files; compared by hash |
 
 Rooms, placements, lamps and other lists with ids are compared entry by entry; their order is one unit. The complete
 list is `app/core/variant_units.py`.
+
+The description a sign, screen, hologram or effect gives itself is no own version either: it is made anew from what the
+sync leaves. The model of a sign or screen belongs to what it was made from: as long as the variant has frames, a text or a
+size of its own, its model stays, and with "Take the base" for them the base's model comes along.
 
 Not compared at all: time stamps, computed values, and how many pieces of an item lie in a room and where. Picking
 something up is no own version.
@@ -128,8 +136,9 @@ would bring it all again; switch it on when the base is as you want it.
 
 ### Restore a backup by hand
 
-Before each sync the database is copied to `.variant/backups/world-<number>.db`; the last three stay. This is the last
-resort, for a world that no undo can repair:
+Before each sync the database is copied to `.variant/backups/world-<number>.db`; the last three stay. The number has six
+digits and counts the variant's own syncs; it is not the number of the export. This is the last resort, for a world that no
+undo can repair:
 
 1. Stop the variant's server.
 2. Move `world.db`, `world.db-wal` and `world.db-shm` out of the world folder. All three: an old `-wal` beside another
@@ -168,6 +177,11 @@ next sync.
 
 ### Limits of a variant
 
+- **The program's `shared/` folder is common to all worlds of an installation**: the library of surface textures, shared
+  items, animation clips. Both servers read and write it. A change there shows in both worlds at once, without a sync,
+  a conflict or an undo.
+- **"Migrate items now (ALL worlds + shared)"** in one world also rewrites the pictures of items in the others, a variant's from
+  another process. Run it with the variant's server stopped.
 - **Conflicts are not stored** but found anew by every comparison: the state of the base is not advanced for them. They
   come back until the two sides agree or an admin decides.
 - **Nothing with own content is deleted.** If the base deletes something that holds or carries something of the variant,

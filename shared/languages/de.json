@@ -8963,6 +8963,7 @@
     "These are gone.": "Das ist weg.",
     "Create variant": "Variante anlegen",
     "A variant is a second world with its own server. It takes over what is built here and keeps its own changes and its own play. It starts without users and characters. This world does not change.": "Eine Variante ist eine zweite Welt mit eigenem Server. Sie übernimmt, was hier gebaut wird, und behält ihre eigenen Änderungen und ihren eigenen Spielstand. Sie beginnt ohne Benutzer und Charaktere. Diese Welt ändert sich nicht.",
+    "Surface textures, shared items and animation clips belong to the program, not to a world: a change to them shows in both worlds at once.": "Oberflächentexturen, gemeinsame Gegenstände und Animationsclips gehören zum Programm, nicht zu einer Welt: Eine Änderung daran zeigt sich sofort in beiden Welten.",
     "Name of the variant": "Name der Variante",
     "Folder on the server": "Ordner auf dem Server",
     "Port of its server": "Port ihres Servers",

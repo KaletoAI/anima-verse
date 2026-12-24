@@ -45,6 +45,7 @@ export function CreateVariant({ onCreated }: { onCreated: () => void }) {
     <p>
       {t('A variant is a second world with its own server. It takes over what is built here and keeps its own changes and its own play. It starts without users and characters. This world does not change.')}
     </p>
+    <p>{t('Surface textures, shared items and animation clips belong to the program, not to a world: a change to them shows in both worlds at once.')}</p>
     <div className="ga-variant-create-fields">
       <Field label={t('Name of the variant')}><input className="ga-input" value={name} disabled={busy} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label={t('Folder on the server')}><input className="ga-input" style={{ width: '60ch', maxWidth: '100%' }} value={target} placeholder="/srv/worlds/winter" spellCheck={false} disabled={busy}

@@ -244,6 +244,7 @@ export function VariantTab() {
     {sub === 'overview' && <>
       {!state.waiting && !state.error && <p>{t('This variant stands at the newest export of the base.')}</p>}
       {state.waiting && <p>{t('The base has a newer export. A sync takes it over.')}</p>}
+      <p>{t('Surface textures, shared items and animation clips belong to the program, not to a world: a change to them shows in both worlds at once.')}</p>
       {preview && preview.groups.length > 0 && <dl className="ga-variant-counts">
         {[...CHANGES, ...CONFLICTS, ...OVERRIDES, ...WAITING].filter((list) => countOf(preview, list.change) > 0)
           .map((list) => <div key={list.change}><dt>{t(list.label)}</dt><dd>{countOf(preview, list.change)}</dd></div>)}
