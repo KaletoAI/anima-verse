@@ -32,6 +32,7 @@ j) One field. The rule r1 ("be kind", "world") has a text and a category of its 
    category stays, and is the only value of the row then, without a mark of its own.
 k) Parked objects and hints; how they are resolved is in smoke_variant_conflicts.py. Nothing is parked; of the rooms the hall alone has a floor plan (shed and cell
    are gone, no place has a boundary). A row put into the table is counted by GET. Setting down, deleting and dismissing: 409 in an open run and beside a sync. A
+   run or a sync that begins while they wait at the gate: 409 as well, and the object is still parked. A
    room that is not there and an object that is not parked: 422, a hint that is not there: 409, one that says "not checked": 422. All in German. Deleted: counted no more.
 """
 import asyncio
@@ -109,6 +110,42 @@ def close_run():
     from app.core.db import transaction
     with transaction() as conn:
         conn.execute("DELETE FROM world_dev_runs")
+
+
+async def while_waiting(send, begin, end):
+    """The answer to a request that finds the gate closed; ``begin`` happens while it waits there."""
+    from app.core import write_gate
+    closed, waits, go_on = threading.Event(), threading.Event(), threading.Event()
+    enter = write_gate._enter_now
+
+    def hold():
+        with write_gate.exclusive():
+            closed.set()
+            go_on.wait(30)
+
+    def noticed():
+        lease = enter()
+        if lease is None:
+            waits.set()
+        return lease
+    holder = threading.Thread(target=hold)
+    holder.start()
+    write_gate._enter_now = noticed
+    try:
+        assert await asyncio.to_thread(closed.wait, 10)
+        answer = asyncio.create_task(send())
+        assert await asyncio.to_thread(waits.wait, 10), "it does not wait at the gate"
+        begin()
+        go_on.set()
+        try:
+            status, said = await answer
+        finally:
+            end()
+    finally:
+        go_on.set()
+        write_gate._enter_now = enter
+        holder.join()
+    return status, str(said.get("detail", said)).split(".")[0]
 
 
 def base(root, target):
@@ -397,6 +434,10 @@ def variant(root, number):
         close_run()
         with variant_sync._running:
             check("k) a sync", {(status, answer["detail"]) for status, answer in [await ask(*one) for one in asking()]}, {(409, "Es läuft schon ein Abgleich.")})
+        for label, detail, begin, end in (("a run", "Ein World-Dev-Lauf ist offen", open_run, close_run),
+                                          ("a sync", "Es läuft schon ein Abgleich", variant_sync._running.acquire, variant_sync._running.release)):
+            check(f"k) {label} begins while they wait", [await while_waiting(lambda: ask(*one), begin, end) for one in asking()], [(409, detail)] * 3)  # noqa: B023
+            check(f"k) {label}: it is still parked", (await state())["parked"], 1)
         check("k) no such room", await ask("POST", "/parked/1/place", {**SPOT, "room": "zz"}), (422, {"detail": "Diesen Raum gibt es nicht mehr."}))
         check("k) no such hint", [(status, "entscheide neu" in answer["detail"]) for status, answer in [await ask("POST", "/hints/dismiss", HINT)]], [(409, True)])
         check("k) not checked", [(status, "lässt sich nicht feststellen" in answer["detail"]) for status, answer in [

@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.core import build_export, variant_create, variant_freeze, variant_hints, variant_page, variant_parked, variant_sync, variant_undo, world_dev_runs
+from app.core import build_export, variant_create, variant_freeze, variant_hints, variant_page, variant_parked, variant_sync, variant_undo, world_dev_runs, write_gate
 from app.core.auth_dependency import require_admin
 from app.core.build_names import Refusal
 from app.core.build_state import ExportUnstable
@@ -138,11 +138,16 @@ def _in_variant(work: Callable[[], Dict[str, Any]]) -> Callable[[], Dict[str, An
 
 def _at_once(work: Callable[[], Dict[str, Any]]) -> Callable[[], Dict[str, Any]]:
     """For what takes effect without a sync: not beside one, and not in a World Dev run, whose Discard would not take it back."""
-    def checked() -> Dict[str, Any]:
+    def refuse() -> None:
         variant_freeze.refuse_open_run()
         if variant_sync.status()["running"]:
             raise variant_sync.SyncRunning("Another sync is running.")
-        return work()
+
+    def checked() -> Dict[str, Any]:
+        refuse()
+        with write_gate.writing():
+            refuse()        # either may have begun while this waited
+            return work()
     return _in_variant(checked)
 
 

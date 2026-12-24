@@ -141,7 +141,16 @@ def mark(units: List[Unit], states: States) -> str:
     said = [(unit, states.b.get(unit), states.n.get(unit), states.v.get(unit)) for unit in sorted(concerned)
             if unit[2] not in NOT_COMPARED.get(unit[0], ())]
     models = [(one, *((states.v.get((*one, FILES)) or {}).get(key) for key in ("files", "selected"))) for one in sorted({unit[:2] for unit in concerned if describes_model(unit)})]
-    return hashlib.sha256(json.dumps([said, models], sort_keys=True, default=str).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps(_one_form([said, models]), sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _one_form(value: Any) -> Any:
+    """3.0 becomes 3: a writer of the core may store the one as the other. true is no number."""
+    if isinstance(value, dict):
+        return {key: _one_form(one) for key, one in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_one_form(one) for one in value]
+    return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
 class _Shifted:

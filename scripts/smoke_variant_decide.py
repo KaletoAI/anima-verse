@@ -48,6 +48,8 @@ n) What contradicts itself is refused, and nothing is planned. All of r and its 
 o) A size is whole or not there. The table is a screen of 2 x 1 m, in the base with the size it was built with, here 5 x 1 x 2 by hand. Width given up, or all of it: it has the
    base's three sides again, and nothing is left. With a spec of 3 x 2 m of its own as well, and a model for it: the size that this gives. A light by hand is
    given up the same way. As built in the base once, set on both sides now: width and height are two decisions.
+p) A number is a number. The admin decided about lamp l1 at [3, 2]; the editor stores the same as [3.0, 2.0]: still good. 3.5 is another number: out of date. The same in the
+   choice of a model that goes with what describes it. true is no 1.
 """
 import contextlib
 import io
@@ -249,6 +251,8 @@ def main():
     contradictions()
     print("o) a size is whole")
     sizes()
+    print("p) a number is a number")
+    numbers()
     print(f"\n{len(FAILURES)} failures" if FAILURES else "\nall ok")
     return 1 if FAILURES else 0
 
@@ -418,6 +422,28 @@ def sizes():
     there = board(width_m=4.0, depth_m=1.0, height_m=1.5)
     v, _, _, following = Case(base, there, board(**set_by_hand)).after(("conflict", *one, "base", "width_m"))
     check("set on both sides: one side of it", (size(v), conflicts(following)), ([4.0, 1.0, 2.0], [(*one, "height_m")]))
+
+
+def numbers():
+    lamp = ("placement", "P/R/l1")
+    at = lambda *spot: obj(*lamp, **{"#position": {"at": list(spot), "yaw": 0}})  # noqa: E731
+    base, new = at(1, 1), at(2, 2)
+    old = Case(base, new, at(3, 2)).decision("conflict", *lamp, "base")
+    for label, own in (("stored as floats", at(3.0, 2.0)), ("one of them", at(3, 2.0))):
+        check(label, not raised(lambda: decide(base, Wanted(new, frozenset()), world(own), [old])))  # noqa: B023
+    check("another number", raised(lambda: decide(base, Wanted(new, frozenset()), world(at(3.5, 2)), [old])))
+    text, nothing = (*plans.SCREEN_B, "screen.frames"), Wanted({}, frozenset())
+    for label, unit in (("the choice of a model", (*plans.SCREEN_B, FILES)), ("a value", text)):
+        three, whole, true, single = [mark([text], States({}, nothing, {unit: {"files": {}, "selected": {"of": [number]}}})) for number in (3, 3.0, True, 1)]
+        check(label, (three == whole, three == single, true == single), (True, False, False))
+
+
+def raised(work):
+    try:
+        work()
+    except DecisionOutdated:
+        return True
+    return False
 
 
 def refused(label, work, kind=DecisionOutdated, words="not as it was"):
