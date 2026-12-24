@@ -79,6 +79,8 @@ def check(base: Union[str, Path], target: Union[str, Path], name: str, port: int
         raise Refusal("The name of a world cannot end with {ending}.", ending=variant.CREATING)
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise Refusal("{path} is there already and is not empty.", path=str(target))
+    if not _instance().is_dir():
+        raise Refusal("The instance folder {path} is not there. The server of the new world needs a copy of it.", path=str(_instance()))
     run = target.with_name(target.name + _RUN)
     if os.path.lexists(run):        # the copy of the instance would end up inside the one that is there
         raise Refusal("{path} is there already. The server of the new world needs this folder: move it away, or choose another target.", path=str(run))

@@ -8898,6 +8898,7 @@
     "The name of a world cannot end with {ending}.": "Der Name einer Welt darf nicht auf {ending} enden.",
     "{path} is there already. The server of the new world needs this folder: move it away, or choose another target.": "{path} gibt es schon. Der Server der neuen Welt braucht diesen Ordner: Verschiebe ihn, oder wähle ein anderes Ziel.",
     "{path} is there already and is not empty.": "{path} gibt es schon, und es ist nicht leer.",
+    "The instance folder {path} is not there. The server of the new world needs a copy of it.": "Den Instanz-Ordner {path} gibt es nicht. Der Server der neuen Welt braucht eine Kopie davon.",
     "{path} is there already: this variant is being created right now, or an attempt was broken off. In that case delete the folder.": "{path} gibt es schon: Diese Variante wird gerade angelegt, oder ein Versuch wurde abgebrochen. Lösche den Ordner in diesem Fall.",
     "The files from before the sync are not there any more: {error}": "Die Dateien von vor dem Abgleich sind nicht mehr da: {error}",
     "Object type": "Objektart",

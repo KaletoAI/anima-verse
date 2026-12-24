@@ -32,7 +32,8 @@ e) A migration renames a field in 5 items: "old" -> "new", value v1 to v5; in th
 f) What else B must not forget: a player took 1 of 2 keys and a migration gives the entry its places: B still says 2, and has the places. A field
    the migration adds to a hidden object is not in B. Columns that this code adds are missing before the migrations: no deviation. Either
    half fails: no exception, B as before. An ordinary world: not one query.
-g) Refused (2), with nothing left behind: a base that is a variant, without an export, with one of another engine, of an older format, with a
+g) --instance names the folder the printed commands copy, also when it is relative; without it that is INSTANCE_DIR, else instance/ of the program. One that is not there is refused.
+   Refused (2), with nothing left behind: a base that is a variant, without an export, with one of another engine, of an older format, with a
    damaged file; a target that is not empty, is a file, lies in the base, in the program or in another world, is above the base, is the base; relative paths; no name; no port; a creation at work,
    whose folder stays; a "-run" folder that is there; a name that ends with ".creating". Failed (1): the disk is full; the folder beside it stays, the
    folders made above it go. Not failed: the last flush after the rename. No server starts on a folder that ends with ".creating".
@@ -44,6 +45,7 @@ h) What goes through all worlds beside each other. Texture folders of old worlds
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -336,8 +338,15 @@ def ordinary(root):
     return asked
 
 
+def created(base, target):
+    """In this process, with the instance folder it has."""
+    from app.core import paths, variant_create
+    os.environ["INSTANCE_DIR"] = str(paths.get_instance_dir())
+    return variant_create.create(base, target, "x", 8001)
+
+
 def full_disk(root, base, target):
-    from app.core import variant_apply, variant_create
+    from app.core import variant_apply
     copy, count = variant_apply.copy_checked, []
 
     def full(source, to, sha256):
@@ -347,14 +356,13 @@ def full_disk(root, base, target):
         return copy(source, to, sha256)
     variant_apply.copy_checked = full
     try:
-        variant_create.create(base, target, "x", 8001)
+        created(base, target)
     except OSError as e:
         return [e.strerror, len(count)]
 
 
 def no_folder(root, base, target):
     """The folders above can be made, the one for the world itself cannot."""
-    from app.core import variant_create
     mkdir = Path.mkdir
 
     def failing(self, *args, **kwargs):
@@ -363,7 +371,7 @@ def no_folder(root, base, target):
         return mkdir(self, *args, **kwargs)
     Path.mkdir = failing
     try:
-        variant_create.create(base, target, "x", 8001)
+        created(base, target)
     except OSError as e:
         return e.strerror
 
@@ -375,7 +383,7 @@ def flush_fails(root, base, target):
         raise OSError(5, "Input/output error")
     variant_create.sync_dir = fail
     try:
-        return [variant_create.create(base, target, "x", 8001)["path"], (Path(target) / "world.db").is_file()]
+        return [created(base, target)["path"], (Path(target) / "world.db").is_file()]
     except OSError as e:
         return e.strerror
 
@@ -682,6 +690,12 @@ def main():
         refused("relative target", "no absolute path", target="never")
         refused("no name", "needs a name", name="  ")
         refused("no port", "is no port", port=70000)
+        said = create(house, folder / "never", "--instance", str(folder / "nowhere"))
+        check("g) no instance folder", (said[0], f"The instance folder {folder / 'nowhere'} is not there" in said[1] or said[1], (folder / "never").exists()), (2, True, False))
+        (folder / "other instance").mkdir()
+        said = create(house, folder / "with-instance", "--instance", "other instance")
+        check("g) the copy is one of the folder that was named", (said[0], said[0] or shlex.split(printed(said[1])[1])), (0, ["cp", "-a", str(folder / "other instance"), str(folder / "with-instance-run/instance")]))
+        shutil.rmtree(folder / "with-instance", ignore_errors=True)
         refused("not empty", "not empty", target=base)
         (folder / "file").write_text("x")
         refused("a file", "not empty", target=folder / "file")
@@ -693,6 +707,7 @@ def main():
         program = folder / "program"
         (program / "static").mkdir(parents=True)
         (program / "worlds").mkdir()
+        (program / "instance").mkdir()
         check("g) where in the program", run(empty, "in_program", house, program),
               [{"": True, "worlds": True, "worlds/deep/winter": True, "static/winter": True, "winter": True, "worlds/winter": "yes"}, ["winter"]])
         ignored = [f"worlds/{name}" for name in ("zz-winter/variant.json", "zz-winter/world.db", "zz-winter/.variant/backups/1.db", "zz-winter-run/instance/config.json",

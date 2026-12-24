@@ -20,14 +20,17 @@ begins with the reasons for what it does.
 
 ### Create one
 
+Precondition: the base has a build export. The first one, and any later one that should not wait for the automatic, is written by Game-Admin of the base → Setup → Build export → "Write build export".
+
 Game-Admin of the base → Setup → **Create variant**: a name, a folder on the server, the port of its server. Or, without
 the server of the base:
 
 ```bash
-./.venv/bin/python scripts/create_variant.py --base <dir> --target <dir> --name <text> [--port 8001]
+./.venv/bin/python scripts/create_variant.py --base <dir> --target <dir> --name <text> [--port 8001] [--instance <dir>]
 ```
 
-The page writes a build export first; the script needs one that is there. Everything built is **copied**, never linked,
+The page writes a build export by itself before it creates; the script needs one that is there. `--instance` names the instance folder the printed commands copy, when it is not `INSTANCE_DIR`
+or `instance/` of the program; one that does not exist is refused. Everything built is **copied**, never linked,
 so the variant takes as much disk as the export. It starts without users, characters and play.
 
 - Both worlds must lie on one machine, or the variant's server must reach the base's folder at the path that
@@ -46,7 +49,9 @@ They make the folder `<target>-run` with a **copy of the instance folder** and s
 - **The copy contains the API keys and passwords of the installation.** Protect the folder like the original. Two
   servers never share an instance folder: both would write the same files. A setting changed in one is not changed in
   the other.
-- The first start creates the user `admin` and logs its password once (`BOOTSTRAP ADMIN`).
+- The first start creates the user `admin` and says its password once. It stands in the terminal in which you typed the last command, in the line with `BOOTSTRAP ADMIN`, and in no file: note it
+  before you close that terminal, or send the output of the command to a file.
+- The server runs in that terminal and **ends with it**. For a server that stays, start the same command from `tmux`, `systemd` or what else keeps your services.
 - A browser keeps one login per host name, whatever the port. Two worlds under one name log each other out; use a second
   host name or browser profile.
 - `start.sh` knows one server: one port, one PID file, the shared instance. Do not start a variant with it while the
