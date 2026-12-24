@@ -10,7 +10,8 @@ stored: a decision changes B for ONE comparison, and the ordinary plan does the 
 A decision is about one object in one list (:data:`CHOICES`) and carries the :func:`mark` of what the admin saw. When the base or the variant
 says something else by now, it is refused.
 
-Who takes the base's frames, sign or screen takes its model, too: the variant's own was made for what it gives up.
+The base's model comes with its frames, sign or screen, unless something else here still describes the model otherwise: then the
+variant's own stays until somebody builds it anew (``stale_media``), and the decision is carried out all the same.
 
 What players laid into rooms is never part of a decision about the room or place around it.
 
@@ -21,7 +22,7 @@ import json
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from app.core.build_names import Refusal
-from app.core.variant_plan import IN_USE, Plan, Wanted, World, describes_model, make_plan
+from app.core.variant_plan import IN_USE, Plan, Wanted, World, describes_model, is_another_thing, keeps_model, make_plan
 from app.core.variant_units import CACHES, FILES, ID_LISTS, NOT_COMPARED, ORDER, PRESENT, Object, Unit, Units, object_id, parent_of, parts_of, same, showing
 
 BASE, VARIANT = "base", "variant"
@@ -93,8 +94,12 @@ def choices(plan: Plan, change: str, one: Object) -> Tuple[str, ...]:
 
 
 def _together(units: Iterable[Unit], states: States) -> List[Unit]:
-    """With what goes along: a prop and its variant are one decision."""
+    """With what goes along: a prop and its variant are one decision, and so is a screen the base made a hologram of."""
     out = set(units)
+    for one in {unit[:2] for unit in units if describes_model(unit)}:
+        described = [unit for unit in states.units[one] if describes_model(unit)]
+        if is_another_thing(described, states.b, states.n, states.v):
+            out |= set(described)
     for unit in list(out):
         if unit[2] in ("prop_id", "variant"):
             out |= {(*unit[:2], field) for field in ("prop_id", "variant")} & set(states.units[unit[:2]])
@@ -135,8 +140,6 @@ class _Shifted:
             self._keep(units, concerned)
             return
         states, one = self.states, decision.about
-        if any(map(describes_model, concerned)):        # the variant's own model was made for what it gives up (_Comparison._fields)
-            concerned = list(dict.fromkeys([*concerned, (*one, FILES)]))
         for unit in concerned:
             if unit[0] != "room_item" or unit[2] not in NOT_COMPARED["room_item"]:      # what players took or laid down stays theirs
                 self._say(unit, states.v)
@@ -149,6 +152,20 @@ class _Shifted:
         if decision.change == "hidden":
             self._forget_place_in_order(one)
         self.taken.append((decision, concerned))
+
+    def settle_models(self) -> None:
+        """After all decisions: the base's model comes with its description, as soon as nothing here describes it otherwise."""
+        states = self.states
+        for at, (decision, units) in enumerate(self.taken):
+            one, files = decision.about, (*decision.about, FILES)
+            if not any(map(describes_model, units)):
+                continue
+            if keeps_model([unit for unit in states.units[one] if describes_model(unit)], self.base, states.n, states.v):
+                self._say(files, states.b)
+                self.taken[at] = decision, [unit for unit in units if unit != files]
+            else:
+                self._say(files, states.v)
+                self.taken[at] = decision, list(dict.fromkeys([*units, files]))
 
     def _keep(self, units: List[Unit], concerned: List[Unit]) -> None:
         states = self.states
@@ -200,6 +217,7 @@ def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]
     shifted = _Shifted(states)
     for decision in decisions:
         shifted.apply(decision, about(plan, decision.change, decision.about))
+    shifted.settle_models()
     after = make_plan(shifted.base, Wanted(states.n, frozenset()), world.units, world.in_use)
     target, said = after.target(world.units), dict(after.base)
 

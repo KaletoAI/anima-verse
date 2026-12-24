@@ -32,7 +32,10 @@ active and have a mesh. In a unit this position is the variant's uid, so that a 
 position outside that list, and one of a prop whose variants follow the seasons, names no variant and stays a number. A uid that
 has no position in the joined state keeps the stored number or goes; either way ``Joined.lost_picks`` names it.
 
-A description of a prop variant that follows from its sign, screen, hologram or effect is :data:`AUTOMATIC`, whatever it says.
+The model of a sign, screen, hologram or effect is computed from its spec, and so are "motion" (what the client is told about the model),
+the size and the light. These are ``built`` in the unit of the model's files: they stay and go with it. A size somebody set is a field as
+ever, a light somebody set or switched off is ``#light``. The description it gives itself is :data:`AUTOMATIC`, whatever it says. So is the
+``bbox`` of a prop with the files of its first variant, but never compared.
 
 No unit holds what play or a clock wrote (:data:`NOT_UNITS`); :func:`join` takes that from the stored state.
 
@@ -42,6 +45,7 @@ import hashlib
 import json
 import re
 from copy import deepcopy
+from functools import lru_cache
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from app.core.log import get_logger
@@ -126,10 +130,9 @@ GROUPS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "placement": {"#position": ("at", "yaw", "offset_y", "on")},
     "world_prop": {"#position": ("x", "z", "yaw_deg", "offset_y")},
     # a sign: what it says and in which letters; and the build, whose parts allow only some of each other (sign_props.check_spec)
-    # and a screen or hologram: what it shows and how, each with what "motion" tells the client about it
+    # and the mode of a screen with what only that mode has
     "prop_variant": {"#text": ("sign.text", "sign.glyphs", "sign.style"), "#form": ("sign.form", "sign.backplate", "sign.mount"),
-                     "#frames": ("screen.frames", "motion.frames", "motion.colors"),
-                     "#mode": ("screen.mode", "screen.scroll", "screen.ticker", "hologram.mode", "motion.mode", "motion.dir", "motion.speed_mps")},
+                     "#mode": ("screen.mode", "screen.scroll", "screen.ticker")},
     "world_light": {"#position": ("x", "z", "height_m")},
     "terrain_area": {"#shape": ("polygon", "meta.stroke")},
 }
@@ -310,7 +313,7 @@ def _same_files(a: Any, b: Any) -> bool:
     one, two = ({name: entry for name, entry in ((side or {}).get("files") or {}).items() if not name.endswith(FOLLOWS_GLB)}
                 for side in (a, b))
     return (one.keys() == two.keys() and all(_same_file(one[name], two[name]) for name in one)
-            and ((a or {}).get("selected") or None) == ((b or {}).get("selected") or None))
+            and all(((a or {}).get(key) or None) == ((b or {}).get(key) or None) for key in ("selected", "built")))
 
 
 def same(unit: Unit, a: Any, b: Any) -> bool:
@@ -461,6 +464,85 @@ def _automatic_description(entry: Mapping[str, Any]) -> Optional[str]:
         return None
 
 
+#: "#light" when somebody switched the light of a sign, screen, … off.
+NO_LIGHT = "none"
+_DIMS = ("width_m", "depth_m", "height_m")
+#: props.MODEL_FACTS_KEY: what was computed with a model whose spec says something newer by now.
+_FACTS = "model_facts"
+
+
+def _computed(entry: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """``{dims, light}`` as the builder made them from the spec of this variant; None when it is no built one. ``dims`` None: only a library
+    model knows them. Both None: a spec that cannot be built."""
+    kind = next((k for k in ("sign", "screen", "hologram", "effect") if entry.get(k)), None)
+    if kind is None:
+        return None
+    colors = (entry.get("motion") or {}).get("colors") if isinstance(entry.get("motion"), dict) else None
+    try:
+        return deepcopy(_compute(kind, json.dumps(entry[kind], sort_keys=True), colors[0] if colors else ""))
+    except Exception as e:  # noqa: BLE001 — a spec of another version or by hand: its values are fields like any other
+        logger.debug("variant units: a %s that cannot be built: %s", kind, e)
+        return {"dims": None, "light": None}
+
+
+@lru_cache(maxsize=512)
+def _compute(kind: str, spec_json: str, color: str) -> Dict[str, Any]:
+    from app.core import effect_mesh, motion_mesh, sign_mesh, sign_props
+    spec = json.loads(spec_json)
+    if kind == "sign":
+        made = sign_mesh.build(spec)
+    elif kind == "effect":
+        made = effect_mesh.build(spec)
+    elif kind == "hologram":
+        library = "prop_id" in spec["source"]       # its light needs no model
+        made = motion_mesh.build_hologram({**spec, "source": {"glyph": "bowl"}} if library else spec, {})
+        if library:
+            made["dims"] = None
+    else:       # the pictures lie in the world; they give the light its colour, and "motion" remembers that
+        from PIL import Image
+        made = motion_mesh.build_screen(spec, [Image.new("RGB", (1, 1))] * len(spec["frames"]))
+        made["light"]["color"] = color
+    return {"dims": made["dims"], "light": sign_props.final_light(spec, made["light"])}
+
+
+def _take_built(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Take out of a variant's record what was computed with its model."""
+    facts = record.pop(_FACTS, None) or {}
+    computed = _computed(record)
+    if computed is None:
+        return {}
+    built: Dict[str, Any] = {}
+    if "motion" in record:
+        built["motion"] = record.pop("motion")
+    dims = {name: record[name] for name in _DIMS if name in record}
+    if dims and (dims in (computed["dims"], facts.get("dims")) or computed["dims"] is None and "source" in (record.get("hologram") or {})):
+        built["dims"] = {name: record.pop(name) for name in dims}
+    light, automatic = record.pop("light", None), facts["light"] if "light" in facts else computed["light"]
+    if light and light in (automatic, computed["light"]):
+        built["light"] = light
+    elif light or automatic:
+        record["#light"] = light or NO_LIGHT
+    return built
+
+
+def _put_built(record: Dict[str, Any], built: Mapping[str, Any], light: Any) -> None:
+    """The other way round. What somebody set is there already and stays."""
+    if "motion" in built:
+        record["motion"] = deepcopy(built["motion"])
+    for name, value in (built.get("dims") or {}).items():
+        record.setdefault(name, value)
+    chosen = light if light is not None else built.get("light")
+    if chosen and chosen != NO_LIGHT:
+        record["light"] = deepcopy(chosen)
+    computed = _computed(record)
+    if computed and built:      # split() would take these for somebody's
+        facts = {"dims": built["dims"]} if built.get("dims") else {}
+        if light is None:
+            facts["light"] = built.get("light")
+        if any(value != computed[name] for name, value in facts.items()) and (computed["dims"] or "light" in facts and facts["light"] != computed["light"]):
+            record[_FACTS] = deepcopy(facts)
+
+
 # --- a record into units -----------------------------------------------------------------------------------------------
 
 def _own_id(kind: str, key: str, entry: Any) -> str:
@@ -479,6 +561,12 @@ def _split_object(units: Units, kind: str, parts: Tuple[str, ...], record: Dict[
     units[(kind, ident, PRESENT)] = True
     if kind == "prop_variant" and record.get("description") and record["description"] == _automatic_description(record):
         record["description"] = AUTOMATIC
+    if kind == "prop_variant":
+        built = _take_built(record)
+        if "#light" in record:
+            units[(kind, ident, "#light")] = record.pop("#light")
+        if built:
+            units[(kind, ident, FILES)] = {"files": {}, "built": built}
     for path, (child, key) in ID_LISTS.get(kind, {}).items():
         listed = _get(record, path)
         if not isinstance(listed, list) or not listed:
@@ -705,6 +793,17 @@ def _split_files(units: Units, documents: Mapping[str, Any], files: Mapping[str,
         if path in files and all(kind == "gallery_image" and (kind, ident, PRESENT) not in units for kind, ident, _ in said):
             folder, owner = path.split("/")[:2]
             units[("prop" if folder == "props" else "place", owner, LOOSE_FILE + _key(path))] = {**files[path], "empty": document}
+    _box_with_model(units)
+
+
+def _box_with_model(units: Units) -> None:
+    """The box of a prop is measured on its first variant: it goes with that one's files."""
+    for kind, ident, field in [unit for unit in units if unit[0] == "prop" and unit[2] == "bbox"]:
+        first = next(iter(units.get((kind, ident, "model_variants" + ORDER)) or ()), None)
+        files = ("prop_variant", object_id(ident, first), FILES) if first else next(
+            (unit for unit in units if unit[0] == "prop_variant" and unit[2] == FILES and parts_of(*unit[:2])[0] == ident), None)
+        if files in units and units[files]["files"]:
+            units[files] = {**units[files], "bbox": units.pop((kind, ident, field))}
 
 
 def _split_shared(units: Units, path: str, document: Dict[str, Any], stems: Mapping[Tuple[str, str], str]) -> None:
@@ -848,6 +947,11 @@ def split(tables: Mapping[str, List[Row]], config: Mapping[str, Any], world_setu
                                     dict(documents), dict(files))))
 
 
+def automatic_text(units: Units, one: Object) -> str:
+    """The description a sign, screen, … gives itself in this state."""
+    return _automatic_description(_Merge({unit: value for unit, value in units.items() if unit[:2] == one}, {}).record(*one)) or ""
+
+
 # --- units into a state ------------------------------------------------------------------------------------------------
 
 class _Merge:
@@ -889,8 +993,11 @@ class _Merge:
 
     def _entry(self, child: str, key: str, ident: str) -> Dict[str, Any]:
         record = self.record(child, ident)
-        if child == "prop_variant" and record.get("description") == AUTOMATIC:
-            record["description"] = _automatic_description(record) or ""
+        if child == "prop_variant":
+            if record.get("description") == AUTOMATIC:
+                record["description"] = _automatic_description(record) or ""
+            fields = self.fields[(child, ident)]
+            _put_built(record, (fields.get(FILES) or {}).get("built") or {}, fields.get("#light"))
         return record if child == "npc_slot" else {key: parts_of(child, ident)[-1], **record}
 
     def _in_order(self, kind: str, ident: str, path: str, child: str) -> List[str]:
@@ -1040,10 +1147,13 @@ def _join_media(merge: _Merge, stored: Joined) -> _Media:
         stems = _variant_stems(merge, prop)
         if merge.exists("prop", prop):
             sidecar = merge.record("prop", prop)
-            for ident, entry in zip(merge._in_order("prop", prop, "model_variants", "prop_variant"),
-                                    sidecar.get("model_variants") or []):
+            order = merge._in_order("prop", prop, "model_variants", "prop_variant")
+            for ident, entry in zip(order, sidecar.get("model_variants") or []):
                 if entry.get("stem"):
                     entry["stem"] = stems[ident]
+            box = (merge.fields[("prop_variant", order[0])].get(FILES) or {}).get("bbox") if order else None
+            if box:
+                sidecar.setdefault("bbox", deepcopy(box))
             documents[f"props/{prop}/sidecar.json"] = sidecar
         for ident, stem in stems.items():
             media = merge.fields[("prop_variant", ident)].get(FILES) or {}

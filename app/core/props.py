@@ -324,6 +324,9 @@ IMAGE_VIEWS_KEY = "image_views"
 #: key would be the same fact in two shapes. See ``_effective_indices``.
 SEASONS_KEY = "seasons"
 GENERATOR_KEY = "generator"
+#: Size and light computed with the model of a sign, screen, …, while its spec says something newer. Only a sync of a world
+#: variant writes it (``variant_units``); the next build of the model removes it.
+MODEL_FACTS_KEY = "model_facts"
 VARIANT_GENERATORS = ("img2mesh", "blender", "tree", "fence", "plant", "rock", "sign",
                       "screen", "hologram", "effect")
 
@@ -954,7 +957,8 @@ def _variant_list(meta: Dict[str, Any], prop_id: str = "") -> List[Dict[str, Any
                 rec["house"] = copy.deepcopy(entry["house"])
             if isinstance(entry.get("sign"), dict):
                 rec["sign"] = copy.deepcopy(entry["sign"])
-            for key in ("screen", "hologram", "effect", "motion"):  # Paket 6
+            for key in ("screen", "hologram", "effect", "motion",  # Paket 6
+                        MODEL_FACTS_KEY):
                 if isinstance(entry.get(key), dict):
                     rec[key] = copy.deepcopy(entry[key])
             if isinstance(entry.get("building"), dict):
@@ -8261,7 +8265,7 @@ def save_sign(prop_id: str, variant: int, spec: dict, built: Dict[str, Any],
     entries = _variant_list(meta)
     entry = entries[variant]
     # One variant is ONE of these: a screen rebuilt as a hologram is no screen any more.
-    for other in ("sign", "screen", "hologram", "effect", "motion"):
+    for other in ("sign", "screen", "hologram", "effect", "motion", MODEL_FACTS_KEY):
         entry.pop(other, None)
     entry[key] = copy.deepcopy(spec)
     if built.get("motion"):

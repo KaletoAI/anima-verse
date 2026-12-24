@@ -20,7 +20,7 @@ from app.core.db import get_connection
 from app.core.paths import get_storage_dir
 from app.core.variant_decide import Decision, States
 from app.core.variant_plan import read_world
-from app.core.variant_units import FILES, IMAGE, LOOSE_FILE, PRESENT, Unit
+from app.core.variant_units import AUTOMATIC, FILES, IMAGE, LOOSE_FILE, NO_LIGHT, PRESENT, Unit, Units, automatic_text
 
 ROWS = 50
 #: How many comparisons are kept: one per open page, about.
@@ -109,10 +109,13 @@ def shortened(entries: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
     return [{**e, "name": _cut(e["name"]), "inside": [_cut(name) for name in e["inside"]]} for e in entries]
 
 
-def _shown(unit: Unit, value: Any) -> Optional[str]:
-    """A value in one short line; None when there is none."""
-    if value is None:
+def _shown(unit: Unit, side: Units) -> Optional[str]:
+    """What a side says, in one short line; None when it says nothing."""
+    value = side.get(unit)
+    if value is None or unit[2] == "#light" and value == NO_LIGHT:
         return None
+    if unit[2] == "description" and value == AUTOMATIC:
+        value = automatic_text(side, unit[:2])
     if unit[2] in (FILES, IMAGE) or unit[2].startswith(LOOSE_FILE):
         return "sha256 " + _digest(value)
     return _cut(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str))
@@ -157,7 +160,7 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
         for one in objects:
             about = variant_decide.about(plan, change, one)
             entry = variant_sync.named(about, units, new, compared.base)[0]
-            values = [{"field": unit[2], "base": _shown(unit, states.b.get(unit)), "new": _shown(unit, states.n.get(unit)), "variant": _shown(unit, states.v.get(unit)),
+            values = [{"field": unit[2], "base": _shown(unit, states.b), "new": _shown(unit, states.n), "variant": _shown(unit, states.v),
                        "reason": reasons.get(unit, "") if change == "conflict" else ""} for unit in about]
             lists[change].append({**entry, "values": values, "mark": variant_decide.mark(about, states), "choices": list(variant_decide.choices(plan, change, one))})
         lists[change].sort(key=lambda e: (e["kind"], e["id"]))

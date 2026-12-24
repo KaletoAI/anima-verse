@@ -19,8 +19,9 @@ A conflict never advances B, so every later comparison finds it again; nothing h
 * Both sides added the same id: a conflict of the whole object, unless they are equal.
 * Items in rooms: players pick them up and lay them down, so neither an entry only here nor a missing one says anything. One the base
   took away goes if it lies as it was laid (number and places); else it is the variant's from now on.
-* A prop variant whose screen, sign, … deviates keeps its own model: the base's new files are not for it. As long as it still shows
-  the base's model, or when a changed description was taken over, it is in ``stale_media``.
+* A prop variant whose screen, sign, … deviates keeps its own model, with the motion, size and light computed for it: the base's new files
+  are not for it. As long as it still shows the base's model, or when a changed description was taken over, it is in ``stale_media``.
+* When the base made a hologram of a screen, or a lantern string of steam, the whole description is one decision.
 * What an object shows is a prop AND its variant: where the prop changed, both are one decision. A pick of a variant (a placement shows
   the second lamp) that could not be shown afterwards is a conflict. One the plan would bring is not taken; when it is one of the
   variant, the whole prop waits.
@@ -34,7 +35,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import AbstractSet, Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Set, Tuple
+from typing import AbstractSet, Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core.build_files import cleaned
 from app.core.build_names import name_finder
@@ -47,7 +48,7 @@ from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UN
 BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE = "both changed", "deleted in base", "same id", "file exists", "in use"
 
 #: What the model of a prop variant is made from. A sign's own groups belong to it.
-_MODEL_KEYS = ("screen", "hologram", "effect", "sign", "house", "building", "motion")
+_MODEL_KEYS = ("screen", "hologram", "effect", "sign", "house", "building")
 #: Kinds that are a file or a set of files and nothing else.
 _FILE_KINDS = ("gallery_image", "place_model", "ui_file", "file")
 #: Kinds that show a prop variant by its position, or have the variants.
@@ -218,6 +219,22 @@ def describes_model(unit: Unit) -> bool:
     return unit[0] == "prop_variant" and (unit[2].split(".")[0] in _MODEL_KEYS or unit[2] in GROUPS["prop_variant"])
 
 
+def keeps_model(described: Iterable[Unit], base: Units, new: Units, variant: Units) -> bool:
+    """Whether the variant describes the model otherwise than the base ever did."""
+    return any(not same(unit, variant.get(unit), base.get(unit)) and not same(unit, variant.get(unit), new.get(unit)) for unit in described)
+
+
+def is_another_thing(described: Sequence[Unit], *sides: Units) -> bool:
+    """Whether the sides describe models of different kinds, whose keys do not mix."""
+    def shape(side: Units) -> Set[Tuple[str, Any]]:
+        said = [unit for unit in described if side.get(unit) is not None]
+        return {("#", unit[2].split(".")[0].replace("#text", "sign").replace("#form", "sign").replace("#mode", "screen")) for unit in said} | {
+            ("source", unit[2]) for unit in said if unit[2].startswith("hologram.source.")} | {
+            ("effect", side[unit]) for unit in said if unit[2] == "effect.effect"}
+    first, *others = map(shape, sides)
+    return any(other != first for other in others)
+
+
 class _Comparison:
     def __init__(self, base: Units, new: Units, variant: Units, in_use: AbstractSet[str]):
         self.b, self.n, self.v, self.in_use = base, new, variant, in_use
@@ -366,18 +383,22 @@ class _Comparison:
 
     def _fields(self, units: List[Unit]) -> None:
         described = [unit for unit in units if describes_model(unit)]
-        own_model = any(not same(unit, self.v.get(unit), self.b.get(unit)) and not same(unit, self.v.get(unit), self.n.get(unit))
-                        for unit in described)
+        own_model = keeps_model(described, self.b, self.n, self.v)
+        together = described if is_another_thing(described, self.b, self.n, self.v) else []
+        files = (*units[0][:2], FILES) if units else ("", "", FILES)
         shown = [unit for unit in (_prop_of(units[0]), (*units[0][:2], "variant")) if unit in units] if units else []
         swapped = len(shown) == 2 and not all(same(shown[0], self.v.get(shown[0]), side.get(shown[0])) for side in (self.b, self.n))
         for unit in units:
-            if not (own_model and unit[2] == FILES or swapped and unit in shown):
+            if not (own_model and unit[2] == FILES or swapped and unit in shown or unit in together):
                 self._field(unit)
+        if together:
+            self._decide(together)
+        if not own_model and any(conflict[:3] == files for conflict in self.conflicts):       # its own model stays, the description may not
+            self.own_models[files[:2]] = described
         if swapped:         # a variant belongs to its prop
             self._decide(shown)
         if own_model:
             self.own_models[units[0][:2]] = described
-            files = (*units[0][:2], FILES)
             if not same(files, self.v.get(files), self.b.get(files)):
                 if same(files, self.n.get(files), self.b.get(files)):
                     self.own.append(files)

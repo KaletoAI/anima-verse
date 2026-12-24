@@ -35,9 +35,18 @@ k) A rename that fails: committed, reported, a second sync finishes it first.
 m) What an admin writes after the first look and what a player lays down after the second is in the plan that counts: three looks.
 l) A place whose door leads to a room that is hidden here still composes.
 o) [3] A screen, 2 x 1 m, shows OPEN for 6 s and hangs at (20, 5). The variant lets it say SHUT. The base hangs it at (40, 5), turned by 90 degrees, and gives a picture
-   12 s: that comes, SHUT stays with its model and its colour, and the text that describes the screen by itself says both. No conflict. Then the base shows SALE and NOW:
-   a conflict about the frames and the colour of the light, which is theirs; nothing in the variant changes, and "motion", which tells the client how many frames
-   there are, is still the one of the variant's model. With "take the base" it is the base's screen, model included.
+   12 s: the spec takes that, and the text that describes the screen by itself says both. SHUT stays, with its model and all that was computed with it, the 6 s
+   the client is told included. No conflict. Then the base shows SALE and NOW: a conflict about the frames and nothing else; nothing in the variant changes.
+   With "take the base" it is the base's screen, model included.
+q) Whoever keeps a model keeps motion, size, light and box computed with it. In both worlds the smoke notes them beside the model's hash right after each build;
+   later every prop has to show one of these sets. The variant gives five screens of 2 x 1 m, a hologram and lanterns own values, the base changes others:
+     one, two, three   frames SHUT and 3 x 2 m; the base shows SALE and NOW: conflict on the frames alone, the size is the variant's own
+     four              3 x 2 m; two frames in the base: taken, but the model still has one
+     five              a ticker; the base makes it 3 x 2 m
+     holo, string      another colour, 9 m long; the base: 2 x 2 m, other colours
+   Undo brings every file back byte by byte. Then "take the base": for one first the frames, then the size, for two the other way round. After the first the
+   decision is carried out, the model stays and is out of date; after the second all is the base's. For three both at once. The others: their own values.
+   ("#files" is an own version, too, as soon as the base's model is known.)
 p) [2] World Dev builds in the base: a mill at (250, 0) with a loft, and a table in it. The model is a list of answers; the run, its tools and its journal are the real
    ones. While the run is open no export is written, and the variant has no mill. Accepted: written on the next tick, and the variant's next tick brings
    it with the ids of the place, the room and the table.
@@ -468,14 +477,54 @@ def screen_state(root):
             "conflicts": sorted([i["kind"], *sorted(i["fields"])] for i in variant_sync.preview()["items"] if i["change"] == "conflict") if variant.is_variant() else []}
 
 
-def take_the_base(root, prop):
-    """The admin chooses "Take the base" for the conflict about this prop."""
+def take_the_base(root, prop, lists="conflict"):
+    """The admin chooses "Take the base" for this prop, in these lists of the page. The fields it was about, what did not go through, what is stale."""
     from app.core import variant_page, variant_sync
     from app.core.variant_decide import parse
     look = variant_page.look_ahead()
-    found = [row for row in variant_page.rows(look["token"], "conflict")["rows"] if row["id"].split("/")[0] == prop]
-    said = variant_sync.sync(parse([{"change": "conflict", "kind": row["kind"], "id": row["id"], "take": "base", "mark": row["mark"]} for row in found]))
-    return [len(found), said["open"]]
+    found = {change: [row for row in variant_page.rows(look["token"], change)["rows"] if row["id"].split("/")[0] == prop] for change in lists.split(",")}
+    said = variant_sync.sync(parse([{"change": change, "kind": row["kind"], "id": row["id"], "take": "base", "mark": row["mark"]}
+                                    for change, rows in found.items() for row in rows]))
+    stale = variant_page.look_back()
+    stale = [row["id"].split("/")[0] for row in variant_page.rows(stale["token"], "stale_media")["rows"]]
+    return [sorted(v["field"] for rows in found.values() for row in rows for v in row["values"]), said["open"], prop in stale]
+
+
+#: What smoke o) builds, for section q): prop -> kind and spec.
+BUILT = {**{name: ["screen", {"size_m": [2, 1], "frames": [{"text": "OPEN", "colors": ["#ff0000"]}]}] for name in ("one", "two", "three", "four", "five")},
+         "holo": ["hologram", {"size_m": [1, 1], "source": {"glyph": "bowl"}, "color": "#33d6ff"}],
+         "string": ["effect", {"effect": "lanterns", "length_m": 6, "colors": ["#ff4a2a"]}]}
+
+
+def build_these(root, changes):
+    """Make the props of BUILT, or change the spec of some: {prop: changes}."""
+    from app.core import motion_props
+    for prop, change in json.loads(changes).items():
+        kind, spec = motion_props.of_prop(prop) or BUILT[prop]
+        spec = getattr(motion_props, f"check_{kind}")({**spec, **change})
+        motion_props.store(prop, kind, spec) if motion_props.of_prop(prop) else motion_props.create(prop, kind, spec, prop_id=prop)
+    return built_state(root)
+
+
+def built_state(root):
+    """Per prop: its spec, and the hash of the chosen model with everything that was computed with it."""
+    from app.core import motion_props, props
+    out = {}
+    for prop in BUILT:
+        entry = props._variant_list(props.read_sidecar(prop, read_only=True))[0]
+        model = props.model_path(prop)
+        out[prop] = [motion_props.of_prop(prop)[1], [hashlib.sha256(model.read_bytes()).hexdigest(), entry["motion"], entry["width_m"], entry["height_m"],
+                                                     entry["depth_m"], entry.get("light"), props.read_sidecar(prop, read_only=True).get("bbox")]]
+    return out
+
+
+def conflicts_of_props(root):
+    from app.core import variant_sync
+    return {i["id"].split("/")[0]: sorted(i["fields"]) for i in variant_sync.preview()["items"] if i["change"] == "conflict" and i["id"].split("/")[0] in BUILT}
+
+
+def bytes_of_props(root):
+    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((root / "props").rglob("*")) if p.is_file() and p.name.split("/")[-1][0] != "."}
 
 
 def dev_manager(replies):
@@ -550,7 +599,7 @@ def named_place(root, name):
 
 
 ROLES = {f.__name__: f for f in (make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
-                                 hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base,
+                                 hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base, build_these, built_state, conflicts_of_props, bytes_of_props,
                                  dev_build, dev_accept, follow, named_place)}
 
 
@@ -793,12 +842,12 @@ def main():
         run(night, "again")
         state = run(night, "screen_state")
         check("o) [3] the base's place and time, the variant's frames and model", state, {
-            **mine, "at": [40.0, 5.0, 90.0], "interval": 12, "motion": [12, mine["motion"][1]], "text": 'screen slideshow 1 frame every 12 s: "SHUT"'})
-        check("o) what the client is told fits the frames", (state["built"], state["conflicts"]), (True, []))
+            **mine, "at": [40.0, 5.0, 90.0], "interval": 12, "text": 'screen slideshow 1 frame every 12 s: "SHUT"', "built": False})
+        check("o) no conflict", state["conflicts"], [])
         run(street, "set_screen", json.dumps({"frames": [{"text": "SALE", "colors": ["#00ff00"]}, {"text": "NOW"}]})), run(street, "write_export")
         run(night, "again")
-        check("o) [3] other frames in the base: a conflict, nothing changes", run(night, "screen_state"), {**state, "conflicts": [["prop_variant", "#frames"], ["prop_variant", "light.color"]]})
-        check("o) take the base", run(night, "take_the_base", "screen"), [1, []])
+        check("o) [3] other frames in the base: a conflict, nothing changes", run(night, "screen_state"), {**state, "conflicts": [["prop_variant", "screen.frames"]]})
+        check("o) take the base", run(night, "take_the_base", "screen"), [["screen.frames"], [], False])
         check("o) all of it is the base's, the model as well", run(night, "screen_state"), run(street, "screen_state"))
 
         print("p) a run of World Dev in the base")
@@ -811,6 +860,48 @@ def main():
         check("p) the mill: a loft with a table in it, and the ground", (mill[1], len(mill[2]), {name: [prop for _, prop, _ in props] for name, _, props in mill[2]}["Loft"]),
               (250.0, 2, ["table"]))
         check("p) [2] the variant follows: the same ids", (run(night, "follow"), run(night, "named_place", "Mill")), ("synced", mill))
+
+        print("q) whoever keeps a model keeps what was computed with it")
+        known = set()
+
+        def noted(state):
+            known.update(json.dumps(model, sort_keys=True) for _, model in state.values())
+            return state
+
+        def fits(label, state):
+            check(f"q) {label}: every model has the motion, size, light and box made with it", [p for p, (_, model) in state.items() if json.dumps(model, sort_keys=True) not in known], [])
+            return state
+        noted(run(street, "build_these", json.dumps({prop: {} for prop in BUILT}))), run(street, "write_export"), run(night, "again")
+        fits("taken over", run(night, "built_state"))
+        shut, larger = {"frames": [{"text": "SHUT", "colors": ["#0000ff"]}]}, {"size_m": [3, 2]}
+        ours = noted(run(night, "build_these", json.dumps({**{p: {**shut, **larger} for p in ("one", "two", "three")}, "four": larger,
+                                                           "five": {"mode": "ticker", "ticker": {"text": "HELLO"}}, "holo": {"color": "#ff0000"}, "string": {"length_m": 9}})))
+        sale = {"frames": [{"text": "SALE", "colors": ["#00ff00"]}, {"text": "NOW"}]}
+        theirs = noted(run(street, "build_these", json.dumps({**{p: sale for p in ("one", "two", "three", "four")}, "five": larger, "holo": {"size_m": [2, 2]}, "string": {"colors": ["#00ff00"]}})))
+        run(street, "write_export")
+        files_before = run(night, "bytes_of_props")
+        run(night, "again")
+        state = fits("own versions, a base that changed", run(night, "built_state"))
+        check("q) every model is the variant's", {p: model for p, (_, model) in state.items()}, {p: model for p, (_, model) in ours.items()})
+        check("q) and the rest of the description is the base's", [state["four"][0]["frames"] == theirs["four"][0]["frames"], state["five"][0]["size_m"], state["holo"][0]["size_m"],
+              state["string"][0]["colors"]], [True, [3, 2], [2, 2], ["#00ff00"]])
+        said = run(night, "conflicts_of_props")
+        check("q) only the frames of three are in conflict, nothing computed is", said, {p: ["screen.frames"] for p in ("one", "two", "three")})
+        run(night, "undo")
+        check("q) undone: the files are what they were, byte by byte", run(night, "bytes_of_props"), files_before)
+        fits("undone", run(night, "built_state"))
+        run(night, "again")
+        for prop, lists, second in (("one", ("conflict", ["screen.frames"]), ("own", ["#files", "screen.size_m"])), ("two", ("own", ["#files", "screen.size_m"]), ("conflict", ["screen.frames"]))):
+            check(f"q) {prop}: take the base in one list; carried out, and the model is out of date", run(night, "take_the_base", prop, lists[0]), [lists[1], [], True])
+            state = fits(f"{prop}, half", run(night, "built_state"))
+            check(f"q) {prop}: the model is still the variant's", state[prop][1], ours[prop][1])
+            check(f"q) {prop}: in the other list too", run(night, "take_the_base", prop, second[0]), [second[1], [], False])
+            check(f"q) {prop}: all of it is the base's", fits(f"{prop}, whole", run(night, "built_state"))[prop], theirs[prop])
+        check("q) three: both at once", run(night, "take_the_base", "three", "conflict,own"), [["#files", "screen.frames", "screen.size_m"], [], False])
+        check("q) three: all of it is the base's", fits("three", run(night, "built_state"))["three"], theirs["three"])
+        for prop in ("four", "five", "holo", "string"):
+            run(night, "take_the_base", prop, "own")
+        check("q) with every own version given up it is the base", run(night, "built_state"), theirs)
 
         print("l) a door to a hidden room")
         house = folder / "house"

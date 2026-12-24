@@ -842,6 +842,17 @@ def _write_markers(conn: sqlite3.Connection, markers: Mapping[str, Mapping[str, 
             conn.execute(f"INSERT INTO {table} (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
 
+def _as_it_was(op: FileOp, saved: Optional[Path]) -> FileOp:
+    """A JSON file that shall say what it said before the sync comes back as the file it was, down to the order of its keys."""
+    try:
+        data = saved.read_bytes() if op.document is not None and saved else b""
+        if data and json.loads(data) == op.document:
+            return FileOp(op.path, hashlib.sha256(data).hexdigest(), op.before)
+    except (OSError, ValueError):
+        pass
+    return op
+
+
 def undo() -> Dict[str, Any]:
     """Take the newest sync back, once, and switch the automatic off, which would take everything over again."""
     with _one_at_a_time():
@@ -874,7 +885,8 @@ def undo() -> Dict[str, Any]:
             there = {op.path for op in work.ops} | work.new.files.keys() | work.new.documents.keys()
             lost = [FileOp(path, was, "") for path, now, was in files if not now and was and path not in there and not (root / path).exists()
                     and _owner_is_there(path, work.new)]
-            return work._replace(ops=[*work.ops, *lost])
+            was_there = {path: saved[before] for path, _, before in files if before}
+            return work._replace(ops=[*(_as_it_was(op, was_there.get(op.path)) for op in work.ops), *lost])
 
         def find(sha256: str) -> Optional[Path]:
             for file in (saved.get(sha256), link.base / build_export.EXPORT_DIR / "blobs" / sha256 if link else None):

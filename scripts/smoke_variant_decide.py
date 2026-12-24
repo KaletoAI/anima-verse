@@ -22,6 +22,8 @@ h) The small world of smoke_variant_plan.py: world prop w1 shows the lamp's vari
    is called "Light". Take: w1 shows "one", "two" is off, "Light".
    Own frames of the lamp's screen "two" and an own model; the base has other frames and a new model: one conflict, the frames. Take: frames and model
    are the base's. Keep: both stay. With frames alone in the base as they were, "take the base" of the deviation brings its model back as well.
+   Own frames and an own size, other frames in the base. Take the frames: carried out, the model stays (its size is still another) and is out of date. Then
+   the size: all is the base's. The size first: the same. Both at once: at once. The base made a hologram of the screen: one decision about all of it.
 i) A decision about something that changed since, in V or in N, is refused; so is one about an object that is in no list.
 j) Room item: the base takes 2 keys out of a room, V has 5 there and says they are hidden. Take: 5 stay, for players put 3 there; B forgets them.
 k) Without a decision the plan is that of make_plan.
@@ -164,7 +166,7 @@ def main():
             small["lamp"]["model_variants"][1]["screen"].update(frames=[{"text": text}])
             small["files"]["props/lamp/model-v2_1.glb"] = plans.file("model", version)
         return plans.units(change)
-    frames, model = (*plans.SCREEN_B, "#frames"), (*plans.SCREEN_B, "#files")
+    frames, model = (*plans.SCREEN_B, "screen.frames"), (*plans.SCREEN_B, "#files")
     ours, theirs = screen("SHUT", 7), screen("SALE", 2)
     case = Case(plans.units(), theirs, ours)
     check("own frames: one conflict", conflicts(case.plan), [frames])
@@ -174,6 +176,34 @@ def main():
     check("keep: the model too", (v[frames], v[model], conflicts(following)), (ours[frames], ours[model], []))
     v, _, _, following = Case(plans.units(), plans.units(), ours).after(("own", *plans.SCREEN_B, "base"))
     check("a deviation given up: the model too", (v[frames], v[model], following.own), (plans.units()[frames], plans.units()[model], []))
+
+    def of(version, frames="OPEN", size=(1, 1), hologram=False):
+        def change(small):
+            entry = small["lamp"]["model_variants"][1]
+            entry["screen"].update(frames=[{"text": frames}], size_m=list(size))
+            if hologram:
+                entry["hologram"] = {"source": {"glyph": "bowl"}, "size_m": [1, 1]}
+                del entry["screen"]
+            small["files"]["props/lamp/model-v2_1.glb"] = plans.file("model", version)
+        return plans.units(change)
+    size, ours, theirs = (*plans.SCREEN_B, "screen.size_m"), of(7, "SHUT", (3, 2)), of(2, "SALE")
+    case = Case(plans.units(), theirs, ours)
+    v, b, done, following = case.after(("conflict", *plans.SCREEN_B, "base"))
+    check("frames alone: carried out, the model stays and is out of date", (v[frames], v[size], v[model], done.open, done.plan.stale_media),
+          (theirs[frames], [3, 2], ours[model], [], [plans.SCREEN_B]))
+    v, _, done, following = Case(b, theirs, v).after(("own", *plans.SCREEN_B, "base"))
+    check("then the size: all is the base's", (v[size], v[model], done.open, following.empty, following.own), ([1, 1], theirs[model], [], True, []))
+    v, b, done, following = case.after(("own", *plans.SCREEN_B, "base"))
+    check("the size alone", (v[frames], v[size], v[model], done.open), (ours[frames], [1, 1], ours[model], []))
+    v, b, done, following = case.after(("own", *plans.SCREEN_B, "base"), ("conflict", *plans.SCREEN_B, "base"))
+    check("both", (v[frames], v[size], v[model], done.open, following.empty, following.own), (theirs[frames], [1, 1], theirs[model], [], True, []))
+    turned = of(2, hologram=True)
+    case = Case(plans.units(), turned, of(7, "SHUT"))
+    v, b, done, following = case.after(("conflict", *plans.SCREEN_B, "base"))
+    check("a hologram there, take: nothing of the screen is left", ({u: x for u, x in v.items() if u[0] == "prop_variant"}, done.open, following.empty),
+          ({u: x for u, x in turned.items() if u[0] == "prop_variant"}, [], True))
+    v, b, done, following = case.after(("conflict", *plans.SCREEN_B, "variant"))
+    check("keep: nothing of the hologram has come", (v == case.v.units, conflicts(following)), (True, []))
 
     print("i) out of date")
     before = Case(obj("rule", "r", text="old"), obj("rule", "r", text="base"), obj("rule", "r", text="ours"))

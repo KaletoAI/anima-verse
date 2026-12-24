@@ -44,8 +44,10 @@ m) A pick whose variant is off, has no mesh or is gone: the stored number stays 
    reported. So is a number out of range that means a variant now.
 n) A sidecar without uids: two readers, split and the file written later name its variants the same. A new variant gets another
    uid than a deleted one with its stem had. A stored uid stays.
-p) A screen of two frames, 6 s each: frames, their number and colours are one unit, and the mode with the one the client is told. Its description, made by
-   itself, is the same as that of any other screen; one somebody wrote is not. Joined with other frames it names those, still with 6 s.
+p) A sign, a screen, a ticker, a hologram, steam and lanterns as their builders make them. Units: presence, stem, the spec, the description and "#files", which holds
+   motion, size and light (steam has none) beside the model; joined again the record is the same. The prop's box, 2 m wide, is there too, but not
+   compared. A size of 3 x 2 m in the spec beside the model of 2 x 1 m gives the same units again, whoever made the light. A light somebody set or switched off and a width of 5 m are fields of their own and stay with another model. A description made by itself is the
+   same as that of any other screen; one somebody wrote is not. Joined with other frames it names those, still with 6 s.
 o) Entries without an id lose their marks; a room entry that is a text; plan_width_m without a boundary; an empty key; leftover
    files (source-v2.png) block a stem; with at most 4 active variants the fifth has no position.
 """
@@ -210,22 +212,74 @@ def world(tmp):
 
 
 def screen_says_what_it_shows():
-    from app.core import motion_props
+    """docstring p)"""
+    from app.core import motion_mesh, motion_props, sign_props
     from app.core import variant_units as vu
+    files = {"props/sign/sidecar.json": file("s"), "props/sign/model_1.glb": file("m")}
 
-    def of(text, seconds, description=None):
-        spec = {"mode": "slideshow", "interval_s": seconds, "glitch": "none", "frames": [{"text": text}, {"text": "NOW"}]}
-        entry = {"stem": "model", "uid": A, "screen": spec, "motion": {"frames": 2, "colors": ["#ff0000"], "mode": "slideshow", "interval_s": seconds},
-                 "description": description or motion_props.describe("screen", spec)}
-        return vu.split({}, {}, {}, None, {}, {"props/sign/sidecar.json": {"name": "Sign", "model_variants": [entry]}}, {})
-    one, other, said = of("OPEN", 6), of("SHUT", 12), ("prop_variant", f"sign/{A}", "description")
-    check("frames and what is said about them are one unit", one["prop_variant", f"sign/{A}", "#frames"],
-          {"screen.frames": [{"text": "OPEN"}, {"text": "NOW"}], "motion.frames": 2, "motion.colors": ["#ff0000"]})
-    check("so are the modes", one["prop_variant", f"sign/{A}", "#mode"], {"screen.mode": "slideshow", "motion.mode": "slideshow"})
+    def of(kind, raw, colors=None, **changes):
+        spec = getattr(motion_props, f"check_{kind}")(raw)
+        if kind == "screen":
+            from PIL import Image
+            made = motion_mesh.build_screen(spec, [Image.new("RGB", (4, 4), c) for c in colors])
+            motion = {"kind": kind, "frames": len(spec["frames"]), "colors": made["colors"], "run_m": made["ticker_run_m"]}
+        else:
+            made = motion_props.build("sign", kind, spec)
+            motion = made["motion"]
+        entry = {"stem": "model", "uid": A, kind: spec, "motion": motion, **made["dims"], "description": motion_props.describe(kind, spec)}
+        light = sign_props.final_light(spec, made["light"])
+        entry.update({"light": light} if light else {})
+        entry = {k: v for k, v in {**entry, **changes}.items() if v is not None}
+        document = {"name": "Sign", "bbox": [spec.get("size_m", [1, 1])[0], 1, 1] if kind != "effect" else [1, 1, 1], "model_variants": [entry]}
+        return entry, vu.split({}, {}, {}, None, {}, {"props/sign/sidecar.json": document}, files)
+
+    def back(units):
+        return vu.join(units).documents["props/sign/sidecar.json"]
+    ident = f"sign/{A}"
+
+    def unit(field):
+        return ("prop_variant", ident, field)
+    board = {"size_m": [2, 1], "frames": [{"text": "OPEN"}, {"text": "NOW"}]}
+    ticker = {"size_m": [2, 1], "frames": [{"text": "OPEN"}], "mode": "ticker", "ticker": {"text": "HELLO"}}
+    cases = {"screen": ("screen", board, ["#ff0000", "#00ff00"]), "ticker": ("screen", ticker, ["#ff0000"]),
+             "hologram": ("hologram", {"size_m": [1, 1], "source": {"glyph": "bowl"}}, None),
+             "steam": ("effect", {"effect": "steam"}, None), "lanterns": ("effect", {"effect": "lanterns", "length_m": 6}, None)}
+    for name, (kind, raw, colors) in cases.items():
+        entry, units = of(kind, raw, colors)
+        fields = {field for _, one, field in units if one == ident and not field.startswith(kind)}
+        check(f"{name}: only its spec and one unit with the model", fields - {"#mode"}, {"", "stem", "description", "#files"})
+        computed = {"motion", "dims"} | ({"light"} if "light" in entry else set())
+        check(f"{name}: what is computed is in that", set(units[unit("#files")]["built"]), computed)
+        check(f"{name}: and comes back", back(units), {"name": "Sign", "bbox": back(units)["bbox"], "model_variants": [entry]})
+    from app.core import sign_mesh
+    spec = sign_props.check_spec({"text": "OPEN", "size_m": [2, 1], "colors": ["#ff0000"]})
+    made = sign_mesh.build(spec)
+    entry = json.loads(json.dumps({"stem": "model", "uid": A, "sign": spec, **made["dims"], "light": sign_props.final_light(spec, made["light"]),
+                                   "description": sign_props.automatic_description(spec)}))
+    units = vu.split({}, {}, {}, None, {}, {"props/sign/sidecar.json": {"name": "Sign", "model_variants": [entry]}}, files)
+    check("a sign: size and light lie with the model", set(units[unit("#files")].get("built") or ()), {"dims", "light"})
+    check("... and come back", back(units)["model_variants"], [entry])
+    entry, one = of(*cases["screen"])
+    check("the box lies with the model", (one[unit("#files")]["bbox"], ("prop", "sign", "bbox") in one, back(one)["bbox"]), ([2.0, 1, 1], False, [2.0, 1, 1]))
+    check("... and is not compared", vu.same(unit("#files"), one[unit("#files")], {**one[unit("#files")], "bbox": [9, 9, 9]}))
+    check("motion is", vu.same(unit("#files"), one[unit("#files")], {**one[unit("#files")], "built": {**one[unit("#files")]["built"], "motion": {}}}), False)
+    lamp_set = {**entry["light"], "intensity": 1.0}
+    for label, light, said in (("a light somebody set", lamp_set, lamp_set), ("one switched off", None, "none")):
+        own = of(*cases["screen"], light=light)[1]
+        check(f"{label} is a field", (own.get(unit("#light")), "light" in own[unit("#files")]["built"]), (said, False))
+        with_model = {**own, unit("#files"): one[unit("#files")]}
+        check(f"{label} stays with another model", back(with_model)["model_variants"][0].get("light"), light)
+    for label, own in (("computed", one), ("a light somebody set", of(*cases["screen"], light=lamp_set)[1]), ("one switched off", of(*cases["screen"], light=None)[1])):
+        larger = {**own, unit("screen.size_m"): [3, 2]}     # the spec is newer than the model
+        again = vu.split({}, {}, {}, None, {}, {"props/sign/sidecar.json": back(larger)}, files)
+        check(f"a model out of date, {label}: the same units again", {u for u in {**larger, **again} if not vu.same(u, larger.get(u), again.get(u))}, set())
+    check("a size somebody set is a field", of(*cases["screen"], width_m=5.0)[1].get(unit("width_m")), 5.0)
+    other = of("screen", {**board, "interval_s": 12, "frames": [{"text": "SHUT"}, {"text": "NOW"}]}, ["#0000ff", "#00ff00"])[1]
+    said = unit("description")
     check("two automatic texts are the same", vu.same(said, one[said], other[said]))
-    check("one somebody wrote is not", vu.same(said, one[said], of("OPEN", 6, "a big screen")[said]), False)
-    mixed = {**one, ("prop_variant", f"sign/{A}", "#frames"): other["prop_variant", f"sign/{A}", "#frames"]}
-    text = vu.join(mixed).documents["props/sign/sidecar.json"]["model_variants"][0]["description"]
+    check("one somebody wrote is not", vu.same(said, one[said], of(*cases["screen"], description="a big screen")[1][said]), False)
+    check("the page shows the text", ("OPEN" in vu.automatic_text(one, ("prop_variant", ident)), "SHUT" in vu.automatic_text(other, ("prop_variant", ident))), (True, True))
+    text = back({**one, unit("screen.frames"): other[unit("screen.frames")]})["model_variants"][0]["description"]
     check("it is made from what comes out", ("SHUT" in text, "6 s" in text), (True, True))
 
 
