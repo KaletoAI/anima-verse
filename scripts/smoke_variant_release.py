@@ -48,7 +48,9 @@ v) TAKEN OFF ITS LEADER THERE. The release of the leader is taken back; the base
    A body linked here again (that is a value of this world, so the base's change is a conflict) and taken off its leader there, with 22: it can be unlinked here, and is active with 22.
    A leader taken back, and a sync: its body is retired too, and noted. The leader released again: both are back at once.
 x) ONE OF EACH FAMILY STANDS IN THE WORLD. A leader at R and its dormant body, neither with a home of its own. The base makes the body one of its own: both stand at R. Undone: one, the leader. The base links it
-   again: one, undone: both. Whoever played the body plays its leader then. The body stands for its leader (a swap) and is unlinked there: both stand; undone: one. It stands for its leader and is excluded: the leader stands at R.
+   again: one, undone: both. A user plays the body: linked, it is the body that stays, with its journey and its party, and the leader steps back; unlinked there both stand, undone the body does. The repair changes
+   nothing about that, and when the body is retired by its age it puts the leader at R. Both are played: the leader stays, and both users play it. Nobody is played: after a swap, the unlinking and its undo the leader
+   stands. The body stands for its leader and is excluded: the leader stands at R.
 w) DELETED HERE BY WORLD DEV, and the run discarded: excluded, it comes back and stays retired. Released anew meanwhile, it does not come back: the next sync brings it like a new one.
 q) DELETED THERE ENDS A RELEASE. demo-back (20, home R, a chat) comes, is deleted there, and another one of 45 has the name there later: the one here stays retired, "in the base
    again: release it again", nothing of it is written, it counts as one to decide about and can be released; it cannot go on as one of this world meanwhile. Released, it is active
@@ -715,6 +717,8 @@ def world(root, base):
     check("w) ... it comes like a new one", of("demo-wd-two"), [("", 20)])
 
     print("x) one of each family stands in the world")
+    from app.core import party_engine
+    from app.core.linked_characters import repair_families
     from app.core.users import create_user, get_user_by_username, update_user
 
     def spot(name):
@@ -730,7 +734,7 @@ def world(root, base):
     def spots(*names):
         return [spot(name) for name in names]
     lead, body = "demo-kin", "demo-kin-body"
-    comes((lead, 20), (body, "", lead)), homeless(lead, body)
+    comes((lead, 20), (body, "", lead), ("demo-kin-friend", 20)), homeless(lead, body)
     check("x) (a leader and its body)", spots(lead, body), [in_it, out_of_it])
     after("unlinks", body, 22)
     check("x) unlinked there: it stands where its leader stands", (spots(lead, body), stored(body)), ([in_it, in_it], 22))
@@ -742,16 +746,50 @@ def world(root, base):
     check("x) linked there: one of the two stands", spots(lead, body), [in_it, out_of_it])
     variant_undo.undo()
     check("x) ... undone", (spots(lead, body), stored(body)), ([in_it, in_it], 22))
-    create_user("demo", "demo-password")
-    update_user(get_user_by_username("demo")["id"], settings={"active_character": body, "current_character": body})
-    variant_sync.sync()
-    check("x) ... and once more: who played it plays its leader", (spots(lead, body), get_user_by_username("demo")["settings"]["active_character"]), ([in_it, out_of_it], lead))
 
-    assert swap_presence(lead, body)["ok"]
+    def plays(user, name):
+        if get_user_by_username(user) is None:
+            create_user(user, "demo-password")
+        update_user(get_user_by_username(user)["id"], settings={"active_character": name, "current_character": name})
+
+    def played(user):
+        return get_user_by_username(user)["settings"]["active_character"]
+
+    def on_the_way(name):
+        return character.get_character_profile(name).get("journey"), party_engine.party_followers(name)
+    plays("demo", body)
+    variant_sync.sync()
+    check("x) ... and once more: the one who is played stays", (spots(lead, body), played("demo")), ([out_of_it, in_it], body))
+    variant_undo.undo()
+    check("x) ... undone: the leader is back where that one stands", (spots(lead, body), played("demo")), ([in_it, in_it], body))
+    character.save_character_profile(body, {**character.get_character_profile(body), "journey": {"target": "R", "waypoints": []}})
+    assert party_engine.add_to_party(body, "demo-kin-friend")
+    walks = on_the_way(body)
+    variant_sync.sync()
+    check("x) ... and its journey and its party stay", (spots(lead, body), on_the_way(body), walks[1]), ([out_of_it, in_it], walks, ["demo-kin-friend"]))
+    party_engine.leave_party(body)
+    character.save_character_profile(body, {**character.get_character_profile(body), "journey": None})
+
     after("unlinks", body, 23)
     check("x) unlinked there while it stands for its leader: both stand", spots(lead, body), [in_it, in_it])
     variant_undo.undo()
-    check("x) ... undone: one of them", spots(lead, body), [in_it, out_of_it])
+    check("x) ... undone: the one who is played", (spots(lead, body), played("demo")), ([out_of_it, in_it], body))
+    check("x) the repair finds nothing", (repair_families(), spots(lead, body)), (0, [out_of_it, in_it]))
+    gate.underneath(body, {"age": 16}), variant_gate.settle(body)
+    check("x) ... and has a place for the leader when that one is retired", (repair_families(), spots(lead, body)), (1, [in_it, ("retired", "")]))
+    gate.underneath(body, {"age": None}), variant_gate.settle(body)
+    check("x) (back)", spots(lead, body), [in_it, out_of_it])
+
+    variant_sync.sync()                 # unlinked once more
+    plays("demo", body), plays("demo-too", lead)
+    after("links", body, lead)
+    check("x) both are played: the leader stays", (spots(lead, body), played("demo"), played("demo-too")), ([in_it, out_of_it], lead, lead))
+    for user in ("demo", "demo-too"):
+        plays(user, "")
+    assert swap_presence(lead, body)["ok"]
+    after("unlinks", body, 24)
+    variant_undo.undo()
+    check("x) nobody is played: the leader stands after an undo", spots(lead, body), [in_it, out_of_it])
     assert swap_presence(lead, body)["ok"]
     release.exclude(body)
     check("x) excluded while it stands for its leader", spots(lead, body), [in_it, ("retired", "")])

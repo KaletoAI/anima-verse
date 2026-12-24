@@ -80,6 +80,7 @@ WRITERS = {
     ("app/models/character.py", "release_prop_action_state"): "",
     ("app/core/linked_characters.py", "_write_presence"): "its callers swap_presence and _restore settle in the same transaction",
     ("app/core/variant_gate.py", "_set_status"): "the gate itself",
+    ("app/core/variant_gate.py", "one_stands"): "the gate itself, after the settle of its callers: of who is not retired it writes who stands and where one stood (dormant_from), no age and no leader",
     ("app/core/variant_characters.py", "write"): "its caller, _commit of the sync, settles everybody it wrote in the same transaction",
     ("app/core/variant_characters.py", "_bring"): "inserts them retired, for write",
     ("app/core/variant_release.py", "_decide"): "the age an admin gives, checked before (_own_age), and settles in the same transaction",

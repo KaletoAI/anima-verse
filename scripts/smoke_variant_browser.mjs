@@ -42,7 +42,7 @@
  *               nor a release, and excluding again does not say that it leaves. demo-far is deleted here: "Bring back" asks like a release, and it comes. In German the answer
  *               of that sync is German, and English again afterwards.
  *            e. The base has 16 for demo-far, who was here: "Here, but retired: under 18". The base deletes demo-one: Continue as own and Delete here; own asks for the age in an empty field,
- *               and its button is off for nothing, 17, 16-17 and 20.5; with 30 it belongs to this world. The base deletes demo-late too: no row, for the one here is of this world.
+ *               and its button is off for nothing, 17, 16-17, 20.5 and 100001 (with the reason); with 30 it belongs to this world. The base deletes demo-late too: no row, for the one here is of this world.
  *            e2. The base deletes demo-far, whose age it had refused: "deleted in the base", and "Continue as own" asks with an empty field again. Then the base has a demo-far of 45: "in the base again:
  *               release it again", with Release, which says that it follows the one the base has now.
  *            f. In German and at 900 px nothing is wider than the page.
@@ -629,9 +629,14 @@ ready = str(main)
   await dialog.waitFor()
   const goesOn = dialog.getByRole('button', { name: 'Continue as own' }), howOld = dialog.getByLabel('Age (18 or more)')
   assert.deepEqual([await howOld.inputValue(), await goesOn.isDisabled()], ['', true])
-  for (const [said, refused] of [['17', true], ['16-17', true], ['20.5', true], ['30', false]]) {
+  for (const [said, refused] of [['17', true], ['16-17', true], ['20.5', true], ['100001', true], ['100000', false], ['30', false]]) {
     await howOld.fill(said)
     assert.equal(await goesOn.isDisabled(), refused, said)
+    assert.equal(await dialog.getByRole('alert').count(), said === '100001' ? 1 : 0, said)
+    if (said === '100001') {
+      assert.equal(await dialog.getByRole('alert').innerText(), 'demo-one cannot be older than 100000 years in this world.')
+      await shot('characters-own-too-old')
+    }
     if (said === '17') await shot('characters-own-asks-age')
   }
   await sure('Continue as own', 'belongs to this world from now on', 'Nobody vouches for the age any more once the character no longer follows the base.')

@@ -5,7 +5,7 @@ Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_release_random.p
 
 A base and a variant in temp folders, 50 families of four: a leader, a body that stays linked, a body that is unlinked and linked here at random, a single
 character: 200 characters. All are released and come with age 20. Then 25 steps; in each every family gets up to two changes in the base (another age, deleted, another person under the
-name, a body unlinked, linked again, deleted or made again) and up to three decisions here (exclude, include, withdraw, release, own, unlink, link, an age by the admin, a swap of who stands in the world for the family), before or after the export. Most
+name, a body unlinked, linked again, deleted or made again) and up to three decisions here (exclude, include, withdraw, release, own, unlink, link, an age by the admin, a swap of who stands in the world for the family, a user who plays somebody), before or after the export. Most
 exports are read by a sync, some are not, and some syncs are undone at once. The seeds are fixed, 0 to 3, so a failure comes again.
 
 The model knows the base, what was decided here, and these rules:
@@ -18,6 +18,7 @@ Of the variant itself it asks only what is no decision: whose body one is here, 
   retired      the opposite error: one is retired although it does or is
   another age  an own one that is no body has another age than the one entered or kept
   family       of those of a family who are not retired not exactly one stands in the world; somebody without a leader and without bodies is a family of one, so never dormant
+  played       in the first 20 families a user plays somebody at times: a sync or an undo made that one step back, or moved the user, although it is not retired
   no reason    one is retired, and the page does not say why
   said         a release or an "own" is refused although the rules allow it, or the other way round; also an "own" without an accepted age
 And the test says something: in every seed at least 20 links, and each kind of decision went through.
@@ -35,7 +36,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import smoke_variant_gate as gate  # noqa: E402
 import smoke_variant_sync as worlds  # noqa: E402
 
-FAMILIES, STEPS, SEEDS, LINKS = 50, 25, 4, 20
+FAMILIES, STEPS, SEEDS, LINKS, PLAYED = 50, 25, 4, 20, 20
 KINDS = ("lead", "body", "loose", "alone")
 RELEASED, EXCLUDED, BACK, ENDED, OWN = "released", "excluded", "taken back", "ended", "own"
 
@@ -91,7 +92,7 @@ class Base:
         if leader and lead in self.people and self.dice.random() < 0.3:
             self.people[name] = (self.people[lead][0], "")
             self.moves.append(["unlink", name, self.people[name][0]])
-        elif name in (body, loose) and not leader and lead in self.people and self.dice.random() < 0.4:
+        elif name in (body, loose) and not leader and lead in self.people and self.dice.random() < 0.6:
             self.people[name] = (None, lead)
             self.moves.append(["link", name, lead])
         elif not leader and self.dice.random() < 0.6:
@@ -124,6 +125,7 @@ def world(root, base_root, seed):
     from app.core import variant_release as release
     from app.core.build_names import Refusal
     from app.core.db import get_connection
+    from app.core.users import create_user, get_user_by_username, update_user
     from app.models import character
     worlds.no_jobs()
     dice = random.Random(int(seed))
@@ -146,6 +148,17 @@ def world(root, base_root, seed):
 
     def family_of(head):
         return [head, *(name for name in everybody if linked_here(name) == head)]
+
+    def avatars():
+        """family -> whom its user plays, when that one stands in the world."""
+        found = {number: (get_user_by_username(f"demo-user-{number}")["settings"] or {}).get("active_character") for number in range(PLAYED)}
+        return {number: name for number, name in found.items() if name and status(name) == ""}
+
+    def keeps_playing(before, step):
+        now = avatars()
+        for number, name in before.items():
+            if status(name) != "retired" and now.get(number) != name:
+                fail("played", name, step, status(name), now.get(number))
 
     def fail(kind, name, step, *what):
         failures.append([kind, name, step, what, story[name][-14:], story[leader_of.get(name, name)][-14:]])
@@ -231,6 +244,11 @@ def world(root, base_root, seed):
             other = [one for one in family_of(names(int(name[5:7]))[0]) if status(one) == "dormant"]
             if not standing or not other or not linked.swap_presence(standing[0], dice.choice(other))["ok"]:
                 return
+        elif what == "play":
+            number = int(name[5:7])
+            if number >= PLAYED or status(name) != "":
+                return
+            update_user(get_user_by_username(f"demo-user-{number}")["id"], settings={"active_character": name, "current_character": name})
         elif not name.endswith("loose"):
             return
         elif what == "unlink":
@@ -273,6 +291,8 @@ def world(root, base_root, seed):
             base.make(name, 20)
         for name in (body, loose):
             base.make(name, None, lead)
+    for number in range(PLAYED):
+        create_user(f"demo-user-{number}", "demo-password")
     export()
     for name in everybody:
         release.release(name)
@@ -291,21 +311,25 @@ def world(root, base_root, seed):
                     for _ in range(dice.randrange(4)):
                         act(dice.choice(names(number)), step, dice.choice(("exclude", "include", "withdraw", "release", "release", "own", "own", "own", "age", "swap", "swap")))
                     loose = names(number)[2]
-                    if dice.random() < 0.6:
+                    if dice.random() < 0.7:
+                        act(dice.choice([one for one in names(number)[:2 if dice.random() < 0.8 else 3] if status(one) == ""] or [loose]), step, "play")
+                    if dice.random() < 0.8:
                         act(loose, step, "unlink" if linked_here(loose) else "link")
                 look(step)
                 continue
             export()
             if dice.random() < 0.8:
+                playing = avatars()
                 undoable, before = sync()
-                look(step)
+                look(step), keeps_playing(playing, step)
+                playing = avatars()
                 if undoable and dice.random() < 0.4:
                     variant_undo.undo()
                     above.update(before)
                     done["undo"] += 1
                     for name in everybody:
                         story[name].append("undo")
-                    look(step)
+                    look(step), keeps_playing(playing, step)
     return {"failures": failures, "done": done}
 
 
@@ -325,7 +349,7 @@ def main():
             worlds.run(mine, "fill")
             got = worlds.run(mine, "world", str(base), str(seed), script=__file__, noisy=True)
         kinds = collections.Counter(one[0] for one in got["failures"])
-        seen = {kind: got["done"].get(kind, 0) for kind in ("exclude", "include", "withdraw", "release", "own", "unlink", "link", "age", "swap", "undo")}
+        seen = {kind: got["done"].get(kind, 0) for kind in ("exclude", "include", "withdraw", "release", "own", "unlink", "link", "age", "swap", "play", "undo")}
         never = [kind for kind, count in seen.items() if count < (LINKS if kind == "link" else 1)]
         ok = not kinds and not never
         bad += not ok

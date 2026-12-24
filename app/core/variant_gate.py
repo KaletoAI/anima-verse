@@ -336,9 +336,12 @@ def settle_on(conn, name: str) -> List[Change]:
 def one_stands(conn, names: Iterable[str], changes: Iterable[Change] = (), leaders_before: Mapping[str, str] = MappingProxyType({})) -> List[Change]:
     """Let exactly one member of each family of ``names`` stand in the world, of those who are not retired: who has no leader and no bodies is a family of one, and
     never dormant. For who writes links or retires somebody in the same transaction, after settle_on; ``changes`` is what that said, ``leaders_before`` whose
-    body somebody was before ("" for nobody's). A body that is new to a family steps back like one linked by hand; who stands up does so where the family stood."""
+    body somebody was before ("" for nobody's). Of several that stand, the one a user plays stays, the leader before its bodies; else a body that is new to the family
+    steps back, like one linked by hand. Where it stood is kept for the repair, as by a swap. Who stands up does so where the family stood."""
     if not is_variant():
         return []
+    from app.core.linked_characters import DORMANT_FROM_KEY, _placement_of, _read_presence
+    from app.models.account import get_all_avatars
     rows = {name: (status, leader or "") for name, status, leader in conn.execute(
         "SELECT name, COALESCE(status,''), CASE WHEN json_valid(profile_json) THEN TRIM(json_extract(profile_json, '$.linked_to')) END FROM characters ORDER BY name").fetchall()}
     names = [name for name in names if name in rows]
@@ -359,12 +362,17 @@ def one_stands(conn, names: Iterable[str], changes: Iterable[Change] = (), leade
             kin = [*family, leaders_before.get(who, ""), *(name for name, leader in leaders_before.items() if leader == head)]
             where = next((found for name in kin if name in rows and (found := spot(name))[0]), ("", ""))
             _set_status(conn, who, "")
+            conn.execute(f"UPDATE characters SET profile_json=json_remove(profile_json, '$.{DORMANT_FROM_KEY}') WHERE name=? AND json_valid(profile_json)", (who,))
             out.append(Change(who, "stands", *where))
         elif len(standing) > 1:
-            known = [name for name in standing if leaders_before.get(name, rows[name][1]) == rows[name][1]] or standing
+            avatars = get_all_avatars()
+            known = [name for name in standing if leaders_before.get(name, rows[name][1]) == rows[name][1]]
+            keeper = ([name for name in standing if name in avatars] or known or standing)[0]
             for name in standing:
-                if name != known[0]:
+                if name != keeper:
                     where = spot(name)
+                    conn.execute(f"UPDATE characters SET profile_json=json_set(profile_json, '$.{DORMANT_FROM_KEY}', json(?)) WHERE name=? AND json_valid(profile_json)",
+                                 (json.dumps(_placement_of(_read_presence(conn, name)[1]), ensure_ascii=False), name))
                     _set_status(conn, name, DORMANT_STATUS)
                     _take_away(conn, name, None)
                     out.append(Change(name, "dormant", *where))

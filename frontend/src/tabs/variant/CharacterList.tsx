@@ -11,6 +11,8 @@ const TITLES: Record<Asked, string> = { release: 'Release', withdraw: 'Take back
 const NAMESAKE = 'This world has a character of its own with this name.'
 /** Reasons of the server: whose name the base has again after it deleted it, and a body that cannot come without its leader. */
 const AGAIN = 'in the base again: release it again', LEADER_DELETED = 'its leader was deleted here'
+/** As core.variant_release says it. */
+const MOST_YEARS = 100_000
 /** It came and was deleted here: a release brings it once more. */
 const back = (one: BaseCharacter) => one.state === 'arrived' && !one.came
 const titleOf = (step: Asked, one: BaseCharacter) => step === 'release' && back(one) ? 'Bring back' : TITLES[step]
@@ -64,7 +66,8 @@ export function CharacterList({ state, given, blocked, onStep }: {
   const askFor = (step: Asked, one: BaseCharacter) => { setSync(true); setAge(''); setAsking({ step, one }) }
   /** Nobody but the admin can say how old one of this world is; the server judges it again. */
   const asksAge = asking?.step === 'own' && !asking.one.body_of
-  const isAge = /^\d+$/.test(age.trim()) && Number(age) >= 18
+  const years = /^\d+$/.test(age.trim()) ? Number(age) : 0
+  const isAge = years >= 18 && years <= MOST_YEARS
 
   const message = ({ step, one }: { step: Asked; one: BaseCharacter }): string => {
     const others = one.came && (rows ?? []).some((other) => other.linked_to === one.name && other.came)
@@ -107,6 +110,7 @@ export function CharacterList({ state, given, blocked, onStep }: {
         <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} />{t('Sync right away')}</label>}
       {asksAge && <label className="ga-check-row" style={{ marginTop: 10 }}>
         {t('Age (18 or more)')}<input className="ga-input" style={{ width: '6em' }} type="text" inputMode="numeric" maxLength={6} autoComplete="off" value={age} onChange={(e) => setAge(e.target.value)} /></label>}
+      {asksAge && years > MOST_YEARS && <p role="alert" className="ga-status-danger">{fill('{name} cannot be older than {most} years in this world.', asking.one.name).replace('{most}', String(MOST_YEARS))}</p>}
     </ConfirmDialog>
     {error && <p role="alert" className="ga-status-danger">{error}</p>}
     {rows.length === 0 ? <p className="ga-hint">{t('The base has no characters.')}</p>

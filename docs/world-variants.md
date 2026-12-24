@@ -165,7 +165,7 @@ The page then says so. The character of this world with that name is never touch
   part when the leader does. A body you unlinked here decides for itself: it does not come back with its former leader, and is asked for an age of its own.
 - **Unlinking** leaves an active body the age it has. A body of this world that is retired because of its leader takes no age along: it stays retired until you enter one.
 - **Other bodies.** Of a character and its other bodies exactly one stands in the world. When the base makes a body one of its own, it stands where its former leader stands; when it links somebody who
-  was here on their own, that one steps back, and who played it plays the member that stands. The same holds for an undo, and when you exclude the one that stands for the others.
+  was here on their own, that one steps back. But whoever a player plays stays, with a journey and a party, and the other one steps back; when both are played the leader stays, and who played the other one plays the leader. The same holds for an undo, and when you exclude the one that stands for the others.
 - **Delete here** removes the character for good, with its chats. When World Dev deleted it and you release it anew before that run is discarded, the discard does not bring the old one back; the
   next sync brings it like a new one.
 
