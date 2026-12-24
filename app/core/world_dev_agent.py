@@ -710,7 +710,7 @@ class RunManager:
         run (EFFORT_LEVELS, '' = the model's default), `media_enabled` is the
         run's media switch (world_dev_media), `building_models` is 'hull' or
         'mesh', `role` the role of turn 1 ('' = general, world_dev_roles)."""
-        from app.core import variant_sync
+        from app.core import variant_freeze
         from app.models.world import is_world_frozen, set_world_frozen
         task = (task or "").strip()
         if not task:
@@ -732,7 +732,7 @@ class RunManager:
             """The run, whether was_frozen holds the world's real pre-run
             state, and what went wrong after the run was there."""
             recorded = False
-            with variant_sync.freeze_order():
+            with variant_freeze.freeze_order():
                 run_id = wr.create_run(
                     task, model, provider, user_id,
                     int(max_steps or DEFAULT_MAX_STEPS),

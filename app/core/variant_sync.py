@@ -1,7 +1,7 @@
-"""The sync of a world variant: take over what the base built, undo that, and say what would happen.
+"""The sync of a world variant: take over what the base built, and say what would happen.
 
 Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4. What changes is decided in core.variant_plan, how rows and files get
-into the world in core.variant_apply, which caches go in core.variant_refresh. Here is the order of it all and who waits for whom.
+into the world in core.variant_apply, which caches go in core.variant_refresh, the freeze is core.variant_freeze. Here is the order of it all and who waits for whom.
 
     nothing blocked    read the export and the world, plan; freeze; copy the database; copy the new files and check them
     the gate closed    look again and plan again, copy what is new since; one transaction; rename the files; drop the caches
@@ -10,14 +10,13 @@ into the world in core.variant_apply, which caches go in core.variant_refresh. H
 * **The base is only read**: its current export and the blobs of that. Never its database, never a write below it.
 * **The plan that counts is the second one**, made while no writer of the build can be at work. Inside the transaction the rows must still
   be the ones it saw: items lie in the rows of the rooms, and players move them without the gate. Otherwise once more.
-* **The freeze** is owed from before it begins (``variant_syncs.was_frozen``) until it is paid (:func:`settle_freeze`). An admin who
-  freezes or thaws the world meanwhile changes what is owed (:func:`admin_freezes`).
+* **The freeze** is owed from before it begins (``variant_syncs.was_frozen``) until it is paid. An admin who freezes or thaws the world
+  meanwhile changes what is owed (core.variant_freeze).
 * **People and their things.** Who stands in a room that goes is put on the ground, who stands in a place that goes where they belong.
   What players laid there goes along: to the ground, or into the nearest place that stays. Undo brings it back. The commit owes this too
   (``variant_syncs.unsettled``), until all of it is done: at the end of the sync, else at the next boot or sync (:func:`_settle_owed`). As long
   as files are missing it stays owed: with them in place it is done once more.
-* **Undo** is a sync as well: its base is the world after the last sync, its new state the world before it. So a unit somebody changed
-  since stays, and is named.
+* **Undo** is a sync as well (core.variant_undo).
 * **Decisions** of an admin about conflicts and deviations come with the sync that carries them out, and go with its undo (core.variant_decide).
 * **A new world** (:func:`fill`) goes the same way with nothing on both other sides, in a process without a server: no freeze, no gate.
 * **The migrations of a boot** change what is stored without anybody having decided anything: core.variant_boot.
@@ -36,7 +35,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
-from app.core import build_export, variant, variant_apply as apply, variant_refresh, world_partition as partition
+from app.core import build_export, variant, variant_apply as apply, variant_freeze, variant_refresh, world_partition as partition
 from app.core.build_names import Refusal
 from app.core.build_state import HashCache, holders, read_rows, read_settings
 from app.core.db import get_connection, transaction
@@ -47,11 +46,11 @@ from app.core.terrain_types import get_type
 from app.core.timeutils import utc_now_iso
 from app.core.variant_apply import CONFIG, WORLD_SETUP, FileOp, Journal, Staging, Swept
 from app.core.variant_decide import Decided, Decision, decide
+from app.core.variant_freeze import RunOpen, SyncBusy
 from app.core.variant_paths import check_manifest, is_hash, is_safe, remove_tree, way_is_open
 from app.core.variant_plan import Plan, Wanted, World, make_plan, read_world, wanted
-from app.core.variant_references import references
 from app.core.variant_things import PERSON, PIECES, Rooms, bring_back, move_things, of_play, pieces, stored_pieces
-from app.core.variant_units import (CACHES, FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, Joined, Object, Unit, Units, join, parent_of,
+from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, Joined, Object, Unit, Units, join, parent_of,
                                     parts_of, same, split)
 from app.core.write_gate import GateBusy, applies, exclusive, writing
 
@@ -61,8 +60,6 @@ logger = get_logger("variant_sync")
 ROUNDS = 3
 #: How long it waits for the writers inside, and then for each lock.
 WAIT_S = 15.0
-#: So many failed syncs stay on record.
-KEEP_FAILED = 20
 AUTOMATIC = "variant.automatic"
 #: An item's text in pictures of who wears it. Whoever changes it makes those stale.
 _IN_PICTURES = ("prompt_fragment", "partially_covers", "jewellery")
@@ -85,16 +82,8 @@ class WrongBase(Refusal):
     """At the path of the base lies another world."""
 
 
-class SyncBusy(Refusal):
-    """Not now."""
-
-
 class SyncRunning(SyncBusy):
     """Another one is at work; it ends by itself."""
-
-
-class RunOpen(SyncBusy):
-    """A World Dev run keeps the world."""
 
 
 class NothingToUndo(Refusal):
@@ -155,27 +144,17 @@ class _Work(NamedTuple):
 # --- one at a time -----------------------------------------------------------------------------------------------------
 
 _running = threading.Lock()
-#: Around the freeze flag and what variant_syncs owes it.
-_freeze_lock = threading.Lock()
-_active: Optional[int] = None       # the sync of this process that is at work
 
 
 @contextmanager
 def _one_at_a_time() -> Iterator[None]:
-    global _active
     if not _running.acquire(blocking=False):
         raise SyncRunning("Another sync is running.")
     try:
         yield
     finally:
-        _active = None
+        variant_freeze.none_at_work()
         _running.release()
-
-
-def _refuse_open_run() -> None:
-    from app.core import world_dev_runs
-    if world_dev_runs.open_run() is not None:
-        raise RunOpen("A World Dev run is open. Accept or discard it first.")
 
 
 @contextmanager
@@ -214,81 +193,8 @@ def _records(props: Iterable[str]) -> Any:
     return _locks(*(_author_mutex(prop) for prop in sorted(props)), config._LOCK, stat_rules._snapshot_lock)
 
 
-# --- the freeze --------------------------------------------------------------------------------------------------------
-
-def admin_freezes(frozen: bool) -> None:
-    """The header of Game-Admin in a variant: what an admin decides during a sync is what stays after it."""
-    from app.models.world import set_world_frozen
-    with _freeze_lock:
-        set_world_frozen(frozen)
-        with transaction() as conn:
-            conn.execute("UPDATE variant_syncs SET was_frozen=? WHERE was_frozen IS NOT NULL", (int(frozen),))
-
-
-def freeze_order() -> Any:
-    """Around opening a World Dev run and its freeze: a sync that starts or ends sees both or neither. An ordinary world waits for nobody."""
-    return _freeze_lock if applies() else nullcontext()
-
-
-def _owed() -> List[Tuple[int, int]]:
-    return [tuple(row) for row in get_connection().execute(
-        "SELECT id, was_frozen FROM variant_syncs WHERE was_frozen IS NOT NULL AND id IS NOT ? ORDER BY id", (_active,)).fetchall()]
-
-
-def settle_freeze() -> bool:
-    """Give the world the freeze state a sync owes it, and say whether there was one: at the end of a sync, at boot after a crash, and in
-    every tick, because paying may fail. Not for the one at work. Nothing owed is one small read, without a lock."""
-    if not _owed():
-        return False
-    from app.core import world_dev_runs
-    from app.models.world import is_world_frozen, set_world_frozen
-    with _freeze_lock:
-        rows = _owed()
-        if not rows:
-            return False
-        owed = bool(rows[0][1])         # a later one found the world as an earlier one had frozen it
-        run = world_dev_runs.open_run()
-        if run is not None:             # started meanwhile, and froze the world itself: it gives this state back
-            world_dev_runs.set_was_frozen(run["id"], owed)
-        else:
-            set_world_frozen(owed)
-            if is_world_frozen(strict=True) != owed:
-                raise RuntimeError("the freeze state could not be written")
-        with transaction() as conn:
-            conn.executemany("UPDATE variant_syncs SET was_frozen=NULL WHERE id=?", [(row[0],) for row in rows])
-    return True
-
-
 def _engine() -> str:
     return json.dumps(engine_stamp(), sort_keys=True)
-
-
-def _begin(action: str, number: int, live: bool) -> int:
-    """The row of the sync, then the freeze: a crash in between owes a state the world still has."""
-    global _active
-    from app.models.world import is_world_frozen, set_world_frozen
-    with _freeze_lock:
-        if live:
-            _refuse_open_run()      # its freeze is not the one the world had
-        was = int(is_world_frozen(strict=True)) if live else None
-        with transaction() as conn:
-            conn.execute("DELETE FROM variant_syncs WHERE status='failed' AND was_frozen IS NULL AND id NOT IN "
-                         "(SELECT id FROM variant_syncs WHERE status='failed' ORDER BY id DESC LIMIT ?)", (KEEP_FAILED - 1,))
-            _active = conn.execute("INSERT INTO variant_syncs (action, number, status, was_frozen, engine, started_at) VALUES (?, ?, 'staging', ?, ?, ?)",
-                                   (action, number, was, _engine(), utc_now_iso())).lastrowid
-        if live:
-            set_world_frozen(True)
-    return _active
-
-
-def _pay() -> None:
-    """The sync of this process has nothing more to keep still."""
-    global _active
-    _active = None
-    try:
-        settle_freeze()
-    except Exception as e:  # noqa: BLE001 — still owed: the next tick, sync or boot tries again
-        logger.error("The freeze state from before the sync could not be restored: %s", e)
 
 
 # --- the base ----------------------------------------------------------------------------------------------------------
@@ -428,7 +334,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
     if live:        # who writes and does not leave is known before the world is frozen and copied
         with _alone():
             pass
-    sync_id = _begin(action, number, live)
+    sync_id = variant_freeze.begin(action, number, _engine(), live)
     committed = nothing = False
     staging = Staging(root, sync_id, lambda sha: find(sha) or _on_disk(root, world, sha))
     try:
@@ -439,7 +345,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
         with _alone() if live else nullcontext():
             for _ in range(ROUNDS):
                 if live:
-                    _refuse_open_run()
+                    variant_freeze.refuse_open_run()
                 now = read_world(conn, root)
                 if now != world or work is _AGAIN:
                     world, work = now, _computed(compute, now)
@@ -476,7 +382,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
                 _settle_owed()
         finally:
             if live:
-                _pay()
+                variant_freeze.pay()
         if nothing:
             with transaction() as own:
                 own.execute("DELETE FROM variant_syncs WHERE id=? AND was_frozen IS NULL", (sync_id,))
@@ -781,7 +687,7 @@ def settle_recovered() -> None:
 
 def _clear_the_way() -> None:
     """What an earlier sync left: files on their way, a broken start, a freeze."""
-    _refuse_open_run()
+    variant_freeze.refuse_open_run()
     try:
         _finish()
     except OSError as e:
@@ -789,7 +695,7 @@ def _clear_the_way() -> None:
     _settle_owed()
     if apply.drop_staged(get_connection(), get_storage_dir(), "This sync was broken off. Nothing of it was taken over."):
         remove_tree(get_storage_dir(), f"{variant.WORK_DIR}/{apply.STAGING}")
-    settle_freeze()
+    variant_freeze.settle_freeze()
 
 
 # --- what the page and the ticker call ---------------------------------------------------------------------------------
@@ -882,117 +788,6 @@ def _write_markers(conn: sqlite3.Connection, markers: Mapping[str, Mapping[str, 
                     raise ValueError(f"the done-marker {key!r} has no value")
                 value = computed[table, key]()
             conn.execute(f"INSERT INTO {table} (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
-
-
-def _as_it_was(op: FileOp, saved: Optional[Path]) -> FileOp:
-    """A JSON file that shall say what it said before the sync comes back as the file it was, down to the order of its keys."""
-    try:
-        data = saved.read_bytes() if op.document is not None and saved else b""
-        if data and json.loads(data) == op.document:
-            return FileOp(op.path, hashlib.sha256(data).hexdigest(), op.before)
-    except (OSError, ValueError):
-        pass
-    return op
-
-
-def undo() -> Dict[str, Any]:
-    """Take the newest sync back, once, and switch the automatic off, which would take everything over again."""
-    with _one_at_a_time():
-        _clear_the_way()
-        root, conn = get_storage_dir(), get_connection()
-        sync_id = _undoable(conn)
-        if sync_id is None:
-            raise NothingToUndo("There is no sync that could be undone.")
-        forgotten, engine = conn.execute("SELECT forgotten, engine FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()
-        if forgotten:
-            raise NothingToUndo("What the last sync replaced is not stored any more, so it cannot be undone.")
-        if engine != _engine():
-            raise OtherEngine()
-        journal, hashes = apply.read_journal(conn, sync_id), _hashes()
-        files = conn.execute("SELECT path, sha256, before_sha256 FROM variant_files WHERE sync_id=? AND state='done'", (sync_id,)).fetchall()
-        strange = [row[0] for row in files if not is_safe(row[0])]
-        files = [tuple(row) for row in files if is_safe(row[0])]
-        folder = root / variant.WORK_DIR / apply.UNDO / str(sync_id)
-        saved = {before: folder / path for path, _, before in files if before}
-        link = variant.link()
-        before = conn.execute("SELECT number FROM variant_syncs WHERE id<? AND status='done' ORDER BY id DESC LIMIT 1",
-                              (sync_id,)).fetchone()
-
-        def compute(world: World) -> _Work:
-            plan, base = _undo_plan(journal, world)
-            target = plan.target(world.units)
-            known = apply.read_base(get_connection())
-            back = [unit for unit in journal.units if not of_play(unit)]
-            kept = {unit for unit in back if unit[0] not in CACHES and not same(unit, target.get(unit), journal.before.get(unit))}
-            answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": named(kept, world.units, target)}
-            work = _work(root, world, plan, base, known, {unit: journal.base_before.get(unit) for unit in back if unit not in kept},
-                         hashes, journal, answer)
-            there = {op.path for op in work.ops} | work.new.files.keys() | work.new.documents.keys()
-            lost = [FileOp(path, was, "") for path, now, was in files if not now and was and path not in there and not (root / path).exists()
-                    and _owner_is_there(path, work.new)]
-            was_there = {path: saved[before] for path, _, before in files if before}
-            return work._replace(ops=[*(_as_it_was(op, was_there.get(op.path)) for op in work.ops), *lost])
-
-        def find(sha256: str) -> Optional[Path]:
-            for file in (saved.get(sha256), link.base / build_export.EXPORT_DIR / "blobs" / sha256 if link else None):
-                if file is not None and file.is_file():
-                    return file
-            return None
-
-        def also(own: sqlite3.Connection) -> None:
-            own.execute("UPDATE variant_syncs SET status='undone' WHERE id=?", (sync_id,))
-            own.execute("INSERT INTO world_kv (key, value) VALUES (?, '0') ON CONFLICT(key) DO UPDATE SET value='0'", (AUTOMATIC,))
-
-        try:
-            result = _carry_out("undo", before[0] if before else 0, compute, find, also=also)
-        except (Swept, ValueError) as e:
-            raise BaseUnreachable("The files from before the sync are not there any more: {error}", error=str(e)) from e
-        if strange:
-            logger.warning("Undo of sync %d: %d paths lead out of the build folders and are left alone: %s", sync_id, len(strange), ", ".join(map(repr, strange[:5])))
-            result["kept_files"] = [*result["kept_files"], *strange]
-        return result
-
-
-def _undo_plan(journal: Journal, world: World) -> Tuple[Plan, Units]:
-    """B' = the world as the sync left it, N' = as it was before, V = now; what the sync did not touch is the same on all sides."""
-    base, new = dict(world.units), dict(world.units)
-    for unit in journal.units:
-        if of_play(unit):
-            continue
-        for side, said in ((base, journal.after), (new, journal.before)):
-            if unit in said:
-                side[unit] = said[unit]
-            else:
-                side.pop(unit, None)
-    # What came with the sync goes again, unless somebody put something of their own to it: then that is no part of B' and N'.
-    came = {unit[:2] for unit in journal.units if unit[2] == PRESENT and unit in journal.after and unit not in journal.before}
-    known = set(journal.units)
-
-    def picks_anew(unit: Unit) -> bool:
-        """The prop stays the same, and which of its variants is shown came with the sync: that goes back, and is nobody's own."""
-        return unit[2] == "prop_id" and (*unit[:2], "variant") in known
-
-    def in_what_came(one: Optional[Object]) -> bool:
-        while one is not None:
-            if one in came:
-                return True
-            one = parent_of(*one)
-        return False
-
-    if came:
-        points = {source for target, sources in references(world.units).items() if in_what_came(target) for source in sources}
-        for unit in world.units:
-            if unit not in known and not picks_anew(unit) and (in_what_came(unit[:2]) or unit[:2] in points and unit[2] != PRESENT):
-                base.pop(unit, None)
-                new.pop(unit, None)
-    return make_plan(base, Wanted(new, frozenset()), world.units, world.in_use), base
-
-
-def _owner_is_there(path: str, new: Joined) -> bool:
-    folder, owner = path.split("/")[:2]
-    if folder == "props":
-        return f"props/{owner}/sidecar.json" in new.documents
-    return any(row["id"] == owner for row in new.rows["locations" if folder in ("locations", "world_gallery") else "items"])
 
 
 # --- saying it ---------------------------------------------------------------------------------------------------------
@@ -1202,7 +997,7 @@ def _follow() -> str:
     from app.core import world_dev_runs
     if _running.locked():
         raise SyncRunning("Another sync is running.")
-    settle_freeze()
+    variant_freeze.settle_freeze()
     root, conn, link = get_storage_dir(), get_connection(), variant.link()
     unfinished, on = apply.unfinished(conn), automatic()
     if unfinished is None and not on:

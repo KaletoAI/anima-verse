@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke: syncs and undos of 100 small random worlds (app/core/variant_plan.py, variant_sync._work and _undo_plan, variant_things.py).
+"""Smoke: syncs and undos of 100 small random worlds (app/core/variant_plan.py, variant_sync._work, variant_undo._undo_plan, variant_things.py).
 
 Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_random.py [first seed] [seeds]
 
@@ -36,7 +36,7 @@ from app.core import paths  # noqa: E402
 TMP = tempfile.TemporaryDirectory(prefix="variant-random-")
 FOLDER = Path(TMP.name)
 paths.init(FOLDER)
-from app.core import variant_apply, variant_sync, variant_units  # noqa: E402
+from app.core import variant_apply, variant_sync, variant_undo, variant_units  # noqa: E402
 from app.core.build_state import HashCache  # noqa: E402
 from app.core.variant_plan import Wanted, World, make_plan  # noqa: E402
 from app.core.variant_units import ORDER, Joined, same, split  # noqa: E402
@@ -246,7 +246,7 @@ def carried_out(work, base):
 
 
 def undone(journal, world, base):
-    plan, compared = variant_sync._undo_plan(journal, world)
+    plan, compared = variant_undo._undo_plan(journal, world)
     target = plan.target(world.units)
     back = {u: journal.base_before.get(u) for u in journal.units if not variant_sync.of_play(u) and same(u, target.get(u), journal.before.get(u))}
     return carried_out(variant_sync._work(FOLDER, world, plan, compared, base, back, HASHES, journal), base)[:2]

@@ -11,8 +11,8 @@ both have in common is the program's `shared/` folder, see [Limits](#limits-of-a
 
 ## Variants
 
-Code: `app/core/variant_create.py` (a new variant), `app/core/variant_sync.py` (the order of a sync, undo, the
-automatic), `app/core/variant_units.py` (what is one unit), `app/core/variant_plan.py` (the comparison),
+Code: `app/core/variant_create.py` (a new variant), `app/core/variant_sync.py` (the order of a sync, the
+automatic), `app/core/variant_undo.py` (undo), `app/core/variant_freeze.py` (the freeze during a sync), `app/core/variant_units.py` (what is one unit), `app/core/variant_plan.py` (the comparison),
 `app/core/variant_apply.py` (staging, transaction, renames, recovery), `app/core/variant_boot.py` (migrations are no
 deviations), `app/core/write_gate.py` (who waits for whom), `app/core/variant_gate.py` (the age rule). Every module
 begins with the reasons for what it does.
@@ -135,7 +135,8 @@ something up is no own version.
 "Undo last sync" puts back what the last sync brought or removed, once, together with the decisions it carried out. It
 is **partial**: what somebody changed since stays and is named. For a place the sync had deleted, the homes, schedules,
 known places and positions of people are not brought back. Undo switches **Automatic off**, otherwise the next export
-would bring it all again; switch it on when the base is as you want it.
+would bring it all again; switch it on when the base is as you want it. After an update of the program the last sync cannot be
+undone any more, because a migration may have changed how things are stored; the page says so.
 
 ### Restore a backup by hand
 

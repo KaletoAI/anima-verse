@@ -1,6 +1,6 @@
 """Game-Admin -> Variant, and "Create variant" of a base (Setup -> Build export).
 
-The work is core.variant_sync, core.variant_page and core.variant_create; this module maps it to HTTP. Admin-only (prefix /admin is on the
+The work is core.variant_sync, core.variant_undo, core.variant_page and core.variant_create; this module maps it to HTTP. Admin-only (prefix /admin is on the
 auth gate's admin list, the dependency is the second layer). Plain ``def`` routes: all of it reads a world or copies files, which belongs
 into a worker thread. An ordinary world answers {variant: false} and refuses the rest.
 """
@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.core import build_export, variant_create, variant_page, variant_sync, world_dev_runs
+from app.core import build_export, variant_create, variant_page, variant_sync, variant_undo, world_dev_runs
 from app.core.auth_dependency import require_admin
 from app.core.build_names import Refusal
 from app.core.build_state import ExportUnstable
@@ -119,7 +119,7 @@ def post_sync(body: Decisions, lang: str = "en") -> Dict[str, Any]:
 
 @router.post("/undo")
 def post_undo(lang: str = "en") -> Dict[str, Any]:
-    return _answer(_in_variant(lambda: _and_forget(variant_sync.undo())), lang)
+    return _answer(_in_variant(lambda: _and_forget(variant_undo.undo())), lang)
 
 
 def _and_forget(result: Dict[str, Any]) -> Dict[str, Any]:

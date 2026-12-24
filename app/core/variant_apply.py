@@ -11,7 +11,7 @@ A sync is ONE transaction in the middle of two steps with files:
 So a crash leaves a staging folder to throw away, or renames to carry on with (:func:`place_files` may run as often as it takes).
 :func:`recover` does either before a server reads the world. It needs the database and the files: no config, no models, no clock.
 That is why it does not touch the freeze flag, which stops the game clock as well: a row of ``variant_syncs`` whose ``was_frozen`` is set
-OWES the world this state, and variant_sync.settle_freeze() pays.
+OWES the world this state, and variant_freeze.settle_freeze() pays.
 
 A file is replaced or removed only while it is what the plan saw. Otherwise it stays (``kept``) and the base state of what it belongs to
 is set back, so that the next comparison sees the difference again. The same goes for a path that leads out of the build folders, by its text

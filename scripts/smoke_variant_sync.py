@@ -259,11 +259,11 @@ def again(root):
 
 
 def undo(root):
-    from app.core import variant_sync
+    from app.core import variant_sync, variant_undo
     called = no_jobs()
-    out = {"result": variant_sync.undo(), "automatic": variant_sync.automatic(), "called": called}
+    out = {"result": variant_undo.undo(), "automatic": variant_sync.automatic(), "called": called}
     try:
-        variant_sync.undo()
+        variant_undo.undo()
         out["again"] = "done"
     except variant_sync.NothingToUndo as e:
         out["again"] = str(e)
@@ -648,7 +648,7 @@ def lane_state(root):
 
 def undo_later(root):
     """Undo a sync another version of the program made, then the same one as our own."""
-    from app.core import variant_sync
+    from app.core import variant_sync, variant_undo
     from app.core.db import get_connection, transaction
     engine = get_connection().execute("SELECT engine FROM variant_syncs ORDER BY id DESC LIMIT 1").fetchone()[0]
     out = []
@@ -657,7 +657,7 @@ def undo_later(root):
             conn.execute("UPDATE variant_syncs SET engine=? WHERE action='sync'", (stamp,))
         problem = variant_sync.status()["undo_problem"]
         try:
-            out.append([bool(problem), variant_sync.undo()["kept"]])
+            out.append([bool(problem), variant_undo.undo()["kept"]])
         except variant_sync.NothingToUndo as e:
             out.append([bool(problem), type(e).__name__])
     return out
@@ -954,7 +954,7 @@ def main():
               state["world_props"]), (3, ["P", f"P/{HALL}"], "Meanwhile", [1, 0], ["w1"]))
 
         print("n) translations")
-        texts = {text for name in ("variant_sync.py", "variant_apply.py") for text in re.findall(r'raise \w+\("([^"]+)"', (ROOT / "app/core" / name).read_text())}
+        texts = {text for name in ("variant_sync.py", "variant_apply.py", "variant_freeze.py", "variant_undo.py") for text in re.findall(r'raise \w+\("([^"]+)"', (ROOT / "app/core" / name).read_text())}
         lines = (ROOT / "shared/languages/de.json").read_text().splitlines()
         counts = {text: sum(line.strip().startswith(json.dumps(text, ensure_ascii=False) + ":") for line in lines) for text in texts}
         check("n) one line each", {text: n for text, n in counts.items() if n > 1}, {})

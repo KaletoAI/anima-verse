@@ -18,7 +18,7 @@ from app.core.build_state import ExportUnstable
 from app.core.db import get_connection
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
-from app.core.variant_units import Object, Units, parent_of, parts_of, same
+from app.core.variant_units import Object, Units, parent_of, same
 
 logger = get_logger("variant_base")
 

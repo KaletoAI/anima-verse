@@ -50,7 +50,7 @@ DEAD = 77
 
 def dies(root, where, action="sync", frozen=""):
     """Run a sync and end the process at one point of it."""
-    from app.core import variant_apply, variant_sync
+    from app.core import variant_apply, variant_sync, variant_undo
     from app.models.world import set_world_frozen
     if frozen:
         set_world_frozen(True)
@@ -86,7 +86,7 @@ def dies(root, where, action="sync", frozen=""):
             variant_apply.sync_dir = lambda folder: os._exit(DEAD)
             return place_files(*args)
         variant_apply.place_files = dies_at_the_first_flush
-    getattr(variant_sync, action)()
+    getattr(variant_undo if action == "undo" else variant_sync, action)()
     return "survived"
 
 
@@ -148,10 +148,10 @@ def boot(root):
 
 
 def settle(root):
-    from app.core import variant_sync
+    from app.core import variant_freeze
     from app.models.world import is_world_frozen
     before = is_world_frozen()
-    variant_sync.settle_freeze()
+    variant_freeze.settle_freeze()
     return [before, is_world_frozen()]
 
 
@@ -166,13 +166,13 @@ def settle_people(root):
 
 
 def undo_without_values(root):
-    from app.core import variant_sync
+    from app.core import variant_sync, variant_undo
     from app.core.db import get_connection, transaction
     with transaction() as conn:
         conn.execute("UPDATE variant_undo SET before=NULL, after=NULL, base_before=NULL")
         conn.execute("UPDATE variant_syncs SET forgotten=1")
     try:
-        said = str(variant_sync.undo())
+        said = str(variant_undo.undo())
     except variant_sync.NothingToUndo as e:
         said = str(e)
     return [said, get_connection().execute("SELECT status FROM variant_syncs ORDER BY id DESC LIMIT 1").fetchone()[0]]

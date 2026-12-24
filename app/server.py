@@ -270,7 +270,7 @@ async def lifespan(app: FastAPI):
     # A sync that broke off left the world frozen. After the clock: it is what a freeze stops.
     if _variant.is_variant():
         try:
-            from app.core.variant_sync import settle_freeze
+            from app.core.variant_freeze import settle_freeze
             settle_freeze()
         except Exception as _sfr:  # noqa: BLE001 — still owed
             logger.error("The freeze state from before the sync could not be restored: %s", _sfr)

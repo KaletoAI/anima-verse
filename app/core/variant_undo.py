@@ -1,0 +1,135 @@
+"""Take the newest sync of a world variant back (:func:`undo`).
+
+An undo is a sync as well, with the steps, the locks and the journal of core.variant_sync, whose own parts it uses: its base is the world
+after the last sync, its new state the world before it. So a unit somebody changed since stays, and is named.
+"""
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+
+from app.core import build_export, variant, variant_apply as apply, variant_sync as syncs
+from app.core.db import get_connection
+from app.core.log import get_logger
+from app.core.paths import get_storage_dir
+from app.core.variant_apply import FileOp, Journal, Swept
+from app.core.variant_paths import is_safe
+from app.core.variant_plan import Plan, Wanted, World, make_plan
+from app.core.variant_references import references
+from app.core.variant_sync import BaseUnreachable, NothingToUndo, OtherEngine
+from app.core.variant_things import of_play
+from app.core.variant_units import CACHES, PRESENT, Joined, Object, Unit, Units, parent_of, same
+
+logger = get_logger("variant_undo")
+
+
+def _as_it_was(op: FileOp, saved: Optional[Path]) -> FileOp:
+    """A JSON file that shall say what it said before the sync comes back as the file it was, down to the order of its keys."""
+    try:
+        data = saved.read_bytes() if op.document is not None and saved else b""
+        if data and json.loads(data) == op.document:
+            return FileOp(op.path, hashlib.sha256(data).hexdigest(), op.before)
+    except (OSError, ValueError):
+        pass
+    return op
+
+
+def undo() -> Dict[str, Any]:
+    """Take the newest sync back, once, and switch the automatic off, which would take everything over again."""
+    with syncs._one_at_a_time():
+        syncs._clear_the_way()
+        root, conn = get_storage_dir(), get_connection()
+        sync_id = syncs._undoable(conn)
+        if sync_id is None:
+            raise NothingToUndo("There is no sync that could be undone.")
+        forgotten, engine = conn.execute("SELECT forgotten, engine FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()
+        if forgotten:
+            raise NothingToUndo("What the last sync replaced is not stored any more, so it cannot be undone.")
+        if engine != syncs._engine():
+            raise OtherEngine()
+        journal, hashes = apply.read_journal(conn, sync_id), syncs._hashes()
+        files = conn.execute("SELECT path, sha256, before_sha256 FROM variant_files WHERE sync_id=? AND state='done'", (sync_id,)).fetchall()
+        strange = [row[0] for row in files if not is_safe(row[0])]
+        files = [tuple(row) for row in files if is_safe(row[0])]
+        folder = root / variant.WORK_DIR / apply.UNDO / str(sync_id)
+        saved = {before: folder / path for path, _, before in files if before}
+        link = variant.link()
+        before = conn.execute("SELECT number FROM variant_syncs WHERE id<? AND status='done' ORDER BY id DESC LIMIT 1",
+                              (sync_id,)).fetchone()
+
+        def compute(world: World) -> syncs._Work:
+            plan, base = _undo_plan(journal, world)
+            target = plan.target(world.units)
+            known = apply.read_base(get_connection())
+            back = [unit for unit in journal.units if not of_play(unit)]
+            kept = {unit for unit in back if unit[0] not in CACHES and not same(unit, target.get(unit), journal.before.get(unit))}
+            answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": syncs.named(kept, world.units, target)}
+            work = syncs._work(root, world, plan, base, known, {unit: journal.base_before.get(unit) for unit in back if unit not in kept},
+                         hashes, journal, answer)
+            there = {op.path for op in work.ops} | work.new.files.keys() | work.new.documents.keys()
+            lost = [FileOp(path, was, "") for path, now, was in files if not now and was and path not in there and not (root / path).exists()
+                    and _owner_is_there(path, work.new)]
+            was_there = {path: saved[before] for path, _, before in files if before}
+            return work._replace(ops=[*(_as_it_was(op, was_there.get(op.path)) for op in work.ops), *lost])
+
+        def find(sha256: str) -> Optional[Path]:
+            for file in (saved.get(sha256), link.base / build_export.EXPORT_DIR / "blobs" / sha256 if link else None):
+                if file is not None and file.is_file():
+                    return file
+            return None
+
+        def also(own: sqlite3.Connection) -> None:
+            own.execute("UPDATE variant_syncs SET status='undone' WHERE id=?", (sync_id,))
+            own.execute("INSERT INTO world_kv (key, value) VALUES (?, '0') ON CONFLICT(key) DO UPDATE SET value='0'", (syncs.AUTOMATIC,))
+
+        try:
+            result = syncs._carry_out("undo", before[0] if before else 0, compute, find, also=also)
+        except (Swept, ValueError) as e:
+            raise BaseUnreachable("The files from before the sync are not there any more: {error}", error=str(e)) from e
+        if strange:
+            logger.warning("Undo of sync %d: %d paths lead out of the build folders and are left alone: %s", sync_id, len(strange), ", ".join(map(repr, strange[:5])))
+            result["kept_files"] = [*result["kept_files"], *strange]
+        return result
+
+
+def _undo_plan(journal: Journal, world: World) -> Tuple[Plan, Units]:
+    """B' = the world as the sync left it, N' = as it was before, V = now; what the sync did not touch is the same on all sides."""
+    base, new = dict(world.units), dict(world.units)
+    for unit in journal.units:
+        if of_play(unit):
+            continue
+        for side, said in ((base, journal.after), (new, journal.before)):
+            if unit in said:
+                side[unit] = said[unit]
+            else:
+                side.pop(unit, None)
+    # What came with the sync goes again, unless somebody put something of their own to it: then that is no part of B' and N'.
+    came = {unit[:2] for unit in journal.units if unit[2] == PRESENT and unit in journal.after and unit not in journal.before}
+    known = set(journal.units)
+
+    def picks_anew(unit: Unit) -> bool:
+        """The prop stays the same, and which of its variants is shown came with the sync: that goes back, and is nobody's own."""
+        return unit[2] == "prop_id" and (*unit[:2], "variant") in known
+
+    def in_what_came(one: Optional[Object]) -> bool:
+        while one is not None:
+            if one in came:
+                return True
+            one = parent_of(*one)
+        return False
+
+    if came:
+        points = {source for target, sources in references(world.units).items() if in_what_came(target) for source in sources}
+        for unit in world.units:
+            if unit not in known and not picks_anew(unit) and (in_what_came(unit[:2]) or unit[:2] in points and unit[2] != PRESENT):
+                base.pop(unit, None)
+                new.pop(unit, None)
+    return make_plan(base, Wanted(new, frozenset()), world.units, world.in_use), base
+
+
+def _owner_is_there(path: str, new: Joined) -> bool:
+    folder, owner = path.split("/")[:2]
+    if folder == "props":
+        return f"props/{owner}/sidecar.json" in new.documents
+    return any(row["id"] == owner for row in new.rows["locations" if folder in ("locations", "world_gallery") else "items"])

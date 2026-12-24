@@ -4623,7 +4623,7 @@ def _set_frozen(frozen: bool) -> None:
     """An admin's choice. In a variant it also holds for the end of a sync that is running (``core.variant_sync``)."""
     from app.core import write_gate
     if write_gate.applies():
-        from app.core.variant_sync import admin_freezes
+        from app.core.variant_freeze import admin_freezes
         admin_freezes(frozen)
         return
     from app.models.world import set_world_frozen

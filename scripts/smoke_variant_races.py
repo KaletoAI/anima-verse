@@ -103,10 +103,10 @@ def finish(root):
 
 def originals(root):
     """Where the original of the new prop is after an undo, and after the next sync."""
-    from app.core import variant_sync
+    from app.core import variant_sync, variant_undo
     variant_sync.sync()
     worlds.put(root, "props/bench/raw/original.glb", worlds.glb("original"))
-    number = variant_sync.undo()["id"]
+    number = variant_undo.undo()["id"]
     find = lambda: sorted(p.relative_to(root).as_posix() for p in root.rglob("original.glb"))  # noqa: E731
     undone = find()
     (root / "props/bench").exists() or variant_sync.sync()
@@ -114,7 +114,7 @@ def originals(root):
 
 
 def unpaid(root):
-    from app.core import variant_sync
+    from app.core import variant_freeze, variant_sync
     from app.models import world
     write, owed = world.set_world_frozen, lambda: [w for w, in worlds_rows(root, "SELECT was_frozen FROM variant_syncs WHERE was_frozen IS NOT NULL")]
 
@@ -126,10 +126,10 @@ def unpaid(root):
     written = variant_sync.sync()["written"]
     out = [written, world.is_world_frozen(), owed()]
     world.set_world_frozen = write
-    out += [variant_sync.settle_freeze(), world.is_world_frozen(), owed()]
+    out += [variant_freeze.settle_freeze(), world.is_world_frozen(), owed()]
     said = []
-    with variant_sync._freeze_lock:
-        asking = threading.Thread(target=lambda: said.append(variant_sync.settle_freeze()), daemon=True)
+    with variant_freeze._freeze_lock:
+        asking = threading.Thread(target=lambda: said.append(variant_freeze.settle_freeze()), daemon=True)
         asking.start()
         asking.join(3)
         return out + said
@@ -144,7 +144,7 @@ def worlds_rows(root, sql):
 
 
 def crowd(root):
-    from app.core import props, variant_sync
+    from app.core import props, variant_sync, variant_undo
     from app.core.build_names import Refusal
     from app.core.write_gate import writing
     from app.models import chat, inventory, world
@@ -175,7 +175,7 @@ def crowd(root):
         thread.start()
     turns, refused = 0, []
     try:
-        for step in (variant_sync.sync, variant_sync.undo, variant_sync.sync, variant_sync.undo, variant_sync.sync):
+        for step in (variant_sync.sync, variant_undo.undo, variant_sync.sync, variant_undo.undo, variant_sync.sync):
             for _ in range(30):
                 try:
                     turns += bool(step()["written"])
@@ -199,9 +199,9 @@ def crowd(root):
 def run_opens(root, how):
     """[what the sync says, frozen while the run is open, frozen after it]."""
     import asyncio
-    from app.core import variant_apply, variant_sync, world_dev_runs
+    from app.core import variant_apply, variant_freeze, variant_sync, world_dev_runs
     from app.models.world import is_world_frozen
-    begin, backup, note = variant_sync._begin, variant_apply.backup, world_dev_runs.set_was_frozen
+    begin, backup, note = variant_freeze.begin, variant_apply.backup, world_dev_runs.set_was_frozen
     opened, over = [], threading.Event()
 
     async def turn():
@@ -228,7 +228,7 @@ def run_opens(root, how):
             over.wait(2)
         note(run_id, was_frozen)
     if how == "before":
-        variant_sync._begin = begin_after
+        variant_freeze.begin = begin_after
     else:
         variant_apply.backup, world_dev_runs.set_was_frozen = copy_meanwhile, note_late
     try:

@@ -231,7 +231,7 @@ def in_the_way(root, base):
 
 
 def freeze(root, base):
-    from app.core import variant_sync
+    from app.core import variant_sync, variant_undo
     from app.core.db import transaction
     from app.models.world import is_world_frozen, set_world_frozen
     set_world_frozen(True)
@@ -242,7 +242,7 @@ def freeze(root, base):
         conn.execute("UPDATE variant_syncs SET was_frozen=0 WHERE id=(SELECT MAX(id) FROM variant_syncs)")
     out.append([variant_sync.tick(), is_world_frozen()])
     variant_sync.set_automatic(True)
-    variant_sync.undo()
+    variant_undo.undo()
     out.append([variant_sync.tick(), is_world_frozen()])
     return out
 
@@ -272,11 +272,11 @@ def lost(root, how=""):
 
 
 def only_b(root):
-    from app.core import variant_sync
+    from app.core import variant_sync, variant_undo
     from app.models import world
     written, state = variant_sync.sync()["written"], variant_sync.status()
     said = [written, state["undoable"], state["last"]["number"], state["number"], variant_sync.sync()["written"]]
-    undone = variant_sync.undo()
+    undone = variant_undo.undo()
     return [said, undone["written"], undone["kept"], [world.get_location_by_id(place)["name"] for place in ("P", "R")], variant_sync.status()["number"]]
 
 
