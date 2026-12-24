@@ -392,14 +392,29 @@ def remember(name: str, came_from: str) -> None:
         _take_away(conn, name, came_from)
 
 
-def finish(changes: List[Change]) -> None:
-    """What a settle has to do outside its transaction, once this thread holds no lock any more."""
+def finish(changes: List[Change], *, quiet: bool = False, place: bool = True) -> None:
+    """What a settle has to do outside its transaction, once this thread holds no lock any more: who is retired leaves everything, who is back and stands
+    nowhere is put where they belong. ``quiet``: without a picture of it, for a sync or a release. Without ``place``: somebody else does that."""
     if not changes:
         return
     from app.core.keyed_lock import _after_locks
     for change in changes:
         if change.what == "retired":
             _after_locks(lambda change=change: _leave(change))
+        elif place:
+            _after_locks(lambda change=change: _come_back(change.name, quiet))
+
+
+def _come_back(name: str, quiet: bool) -> None:
+    """As belonging.place_unplaced_characters does it at a start."""
+    from app.core.belonging import needs_placing, place_where_they_belong
+    from app.core.variant_base import carried
+    from app.core.variant_characters import place_quietly
+    try:
+        if needs_placing(name):
+            (place_quietly if quiet or carried("character", name) else place_where_they_belong)(name)
+    except Exception as e:  # noqa: BLE001 — the row counts; the next start looks again
+        logger.warning("%s is back and could not be placed: %s", name, e, exc_info=True)
 
 
 def _release_players(name: str) -> None:
@@ -479,7 +494,7 @@ def settle_all() -> Dict[str, str]:
         read_scope.clear()
         changes = [c for c in (_settle_row(conn, name) for name in names) if c]
     read_scope.clear()
-    finish(changes)
+    finish(changes, place=False)        # the start does that for the whole roster, once the world is loaded
     return {c.name: c.what for c in changes}
 
 

@@ -467,7 +467,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
             if live:
                 apply.sweep_backups(root, sync_id, committed)
             if live and committed:      # without the gate: this takes the profile locks of characters, and who holds one may wait at the gate
-                variant_gate.finish(settled)
+                variant_gate.finish(settled, quiet=True)
                 characters.forget_expressions(work.characters)
                 missing = _settle_all()
         finally:
@@ -486,9 +486,11 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
 
 def _about(people: characters.People, missing: Sequence[Mapping[str, str]]) -> Dict[str, Any]:
     """What an answer says about characters. ``missing``: what one brought along names and this world does not have, until an admin has seen it, or ``place`` when nothing says where
-    one of them belongs; {name, what, id}. Who was deleted here is not ``blocked``."""
-    away = variant_release.deleted_here()
-    return {"arrived": sorted(people.arriving), "blocked": [{"name": name, "reason": reason} for name, reason in people.blocked or () if name not in away], "missing": list(missing)}
+    one of them belongs; {name, what, id}. Who was deleted here is not ``blocked``. ``not_here``: the
+    names in ``blocked`` that have not come."""
+    away, came = variant_release.deleted_here(), variant_release.arrived()
+    return {"arrived": sorted(people.arriving), "blocked": [{"name": name, "reason": reason} for name, reason in people.blocked or () if name not in away], "missing": list(missing),
+            "not_here": [name for name, _ in people.blocked or () if name not in came]}
 
 
 class _Nothing(Exception):
@@ -880,7 +882,7 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
         except ValueError as e:         # a blob that is not what its name says
             raise BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e)) from e
         if result is None:
-            variant_gate.finish(changes)
+            variant_gate.finish(changes, quiet=True)
             _note_number(export.number, export.released, export.wanted.ages)
             return {"number": export.number, "written": bool(changes), "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0, "open": left,
                     **_about(characters.People(blocked=blocked), characters.settle_arrivals() if live else [])}

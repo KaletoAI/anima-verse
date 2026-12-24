@@ -338,7 +338,7 @@ def _decide(name: str, state: Optional[str], *, blocked: str = "", forget_base: 
         if forget_base or anew:
             _forget_base(conn, name)
         changes = variant_gate.settle_on(conn, name)
-    variant_gate.finish(changes)
+    variant_gate.finish(changes, quiet=True)
 
 
 def release(name: str) -> None:
@@ -360,7 +360,7 @@ def release(name: str) -> None:
 def _back_in_the_world(name: str) -> None:
     """A retired one stands nowhere, and nor do its bodies: put who is active now where they belong."""
     from app.core.variant_characters import place
-    for one in (name, *bodies_in_base(name)):
+    for one in variant_gate.family_on(get_connection(), name):
         place(one)
 
 
@@ -413,11 +413,11 @@ def continue_as_own(name: str) -> None:
 def note_blocks(conn: Any, blocked: Iterable[Tuple[str, str]], ages: Mapping[str, str]) -> List[str]:
     """Write down for whom the base does not vouch (variant_plan.Plan.blocked) and end the blocks of all others, except what an admin took back.
     A deletion there ends the release: one that is here stays retired until an admin releases it anew, whoever has its name there later, and one that has not come
-    waits for a decision like everybody else. And whose age it refuses (variant_plan.Wanted.ages), whatever an admin decided; only an export that names and accepts them ends that. Runs in the transaction of a sync. Whose row says something else now is the answer: the caller settles them (variant_gate.settle_on)."""
+    waits for a decision like everybody else. And whose age it refuses (variant_plan.Wanted.ages), whatever an admin decided; an export that accepts them ends that only as long as their release holds, afterwards only a new release does. Runs in the transaction of a sync. Whose row says something else now is the answer: the caller settles them (variant_gate.settle_on)."""
     said = dict(blocked)
     conn.executemany("UPDATE variant_characters SET age_refused=? WHERE name=?", [
         (ages[name], name) for name, row in _rows().items() if row.arrived and row.state != OWN and name in ages and row.age_refused != ages[name]
-        and (ages[name] or row.blocked not in (GONE, AGAIN))])          # who has the name there now says nothing for the one here
+        and (ages[name] or _is_released(row))])         # else nobody knows whether the one there now is still this one: only a release ends it
     conn.executemany("DELETE FROM variant_characters WHERE name=?", [
         (name,) for name, row in _rows().items() if _is_released(row) and not row.arrived and name not in ages])
 

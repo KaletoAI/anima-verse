@@ -39,14 +39,16 @@ o) demo-far arrived and was deleted here: nobody creates or imports another one 
    the bare profile save). Excluded, the name is free: the new one of 50 is this world's, may become 51, and the base's cannot be released beside it.
 p) 20, then 16 in the base, then deleted there: both reasons are said, for the body of it as well. "Continue as own" takes the age of 20 away, which nobody vouches for any
    more: retired ("no age") until an admin enters an accepted one, not 17. A body that goes on alone does not get the age of its leader, neither by a save nor by leaving it. 22 in
-   between ends the refusal: active with 22. An excluded one is noted too.
+   between ends the refusal: active with 22. An excluded one is noted too. Refused, then excluded or taken back, deleted, another one of 45 under that name, deleted: the refusal is
+   still known, so "Continue as own" takes the 20 away. Taken back and accepted again with 22: known until it is released, then not any more. With 25 demo-old stands at R at once.
 q) DELETED THERE ENDS A RELEASE. demo-back (20, home R, a chat) comes, is deleted there, and another one of 45 has the name there later: the one here stays retired, "in the base
    again: release it again", nothing of it is written, it counts as one to decide about and can be released; it cannot go on as one of this world meanwhile. Released, it is active
    at once, and the next sync makes it 45; the chat is there. Released and never come: once the base deleted it the release is gone, and the one that has the name there later waits. No export is read a second time for that.
-r) CONTINUED, AND PLACED. demo-stay and its body are continued as own: demo-stay stands at R at once, not after a restart.
+r) CONTINUED, AND PLACED. demo-stay and its body are continued as own: demo-stay stands at R at once, not after a restart. So does a body that was made here and stood in the world
+   for its leader demo-pair.
 s) DELETED HERE. demo-gone, refused at 16, is named by the sync and by blocked(); deleted here it is named by neither.
 t) A LEADER DELETED HERE. demo-top and its body come, and both are deleted here: the body cannot be brought back before its leader. A second body, released before the leader was
-   deleted: does not come, and the answer and the list say "its leader was deleted here", not "profile not readable". Both come once the leader is back.
+   deleted: does not come, and the answer and the list say "its leader was deleted here", not "profile not readable"; the answer says that it is not here. Both come once the leader is back.
 """
 import copy
 import hashlib
@@ -422,7 +424,7 @@ def world(root, base):
     check("l) one of this world", (character.save_character_profile("Demo-Two", {**character.get_character_profile("Demo-Two"), "age": 31})), True)
 
     print("m) nobody vouches for it any more")
-    from app.core.linked_characters import link, unlink
+    from app.core.linked_characters import link, swap_presence, unlink
     only = f"{TWIN} comes from the base and can only be linked to the leader it has there."
     check("m) unlinked here", (unlink(TWIN)["ok"], family()), (True, ("", "")))
     check("m) not linked to another one", (link(TWIN, "Demo-Two"), character.save_character_profile(TWIN, {**character.get_character_profile(TWIN), "linked_to": "Demo-Two"})),
@@ -582,6 +584,7 @@ def world(root, base):
     release.continue_as_own(old)
     check("p) goes on as one of this world, without the age that is refused", (gate.status(old), gate.status(body), stored(old), variant_gate.inactive_reason(old)), ("retired", "retired", None, "no age"))
     check("p) an admin enters 17, then 25", (gives(old, 17), gives(old, 25)), ((False, "retired"), (True, "")))
+    check("p) ... and stands where it belongs", get_connection().execute("SELECT current_location FROM character_state WHERE character_name=?", (old,)).fetchone()[0], "R")
     check("p) its body still waits for its own decision, and follows it", (gate.status(body), release.continue_as_own(body), gate.status(body)), ("retired", None, "dormant"))
     lead, alone = "demo-lead", "demo-alone"
     comes((lead, 20), (alone, "", lead))
@@ -603,6 +606,24 @@ def world(root, base):
     after("aged", "demo-out", 16), after("leaves", "demo-out")
     release.continue_as_own("demo-out")
     check("p) noted for an excluded one too", (gate.status("demo-out"), stored("demo-out")), ("retired", None))
+
+    for name, *steps in (("demo-shut", release.exclude), ("demo-shut-two", release.exclude, release.include), ("demo-taken", release.withdraw)):
+        comes((name, 20))
+        after("aged", name, 16)
+        for step in steps:
+            step(name)
+        after("leaves", name), after("joins", name, 45)
+        there = said(name).get("age_refused")
+        after("leaves", name)
+        release.continue_as_own(name)
+        check(f"p) {name}: another one of that name vouches for nothing", (there, gate.status(name), stored(name)), ("under 18", "retired", None))
+    comes(("demo-again", 20))
+    after("aged", "demo-again", 16)
+    release.withdraw("demo-again")
+    after("aged", "demo-again", 22)
+    known = said("demo-again").get("age_refused")
+    release.release("demo-again")
+    check("p) taken back and accepted: known until it is released", (known, said("demo-again").get("age_refused"), gate.status("demo-again")), ("under 18", "", ""))
 
     print("q) deleted there ends a release")
     again, back = "in the base again: release it again", "demo-back"
@@ -645,6 +666,17 @@ def world(root, base):
     release.continue_as_own("demo-stay-body"), release.continue_as_own("demo-stay")
     check("r) at home, without a restart", (stands("demo-stay"), stands("demo-stay-body")), (("", "R"), ("dormant", "")))
 
+    first, own = "demo-pair", "demo-pair-own"
+    comes((first, 20))
+    assert create_linked(first, own)["ok"]
+    with transaction() as conn:
+        conn.execute("UPDATE characters SET config_json=? WHERE name=?", (json.dumps({"home_location": "R"}), own))
+    assert swap_presence(first, own)["ok"], "the own body stands for its leader"
+    after("leaves", first)
+    check("r) (a body that is of this world, and its leader)", (stands(first), stands(own)), (("retired", ""), ("retired", "")))
+    release.continue_as_own(first)
+    check("r) the body of this world is back at home too", (stands(first), stands(own)), (("dormant", ""), ("", "R")))
+
     print("s) deleted here")
     comes(("demo-gone", 20))
     refusal = [{"name": "demo-gone", "reason": "under 18"}]
@@ -660,7 +692,7 @@ def world(root, base):
     assert character.delete_character(first) and character.delete_character(top)
     wanted, reason = f"{first} is another body of {top}, who was deleted here. Bring back {top} first.", "its leader was deleted here"
     check("t) not before its leader", (refused(release.release, first), brief(first)["can_release"], str(next(r["why_not"] for r in release.listed() if r["name"] == first))), (wanted, False, wanted))
-    check("t) one that was released already", (variant_sync.sync()["blocked"], brief(second)["blocked"], gate.row(second)), ([{"name": second, "reason": reason}], reason, None))
+    check("t) one that was released already", ((answer := variant_sync.sync())["blocked"], answer.get("not_here"), brief(second)["blocked"], gate.row(second)), ([{"name": second, "reason": reason}], [second], reason, None))
     release.release(top), release.release(first), variant_sync.sync()
     check("t) all of them come with the leader", [stands(name) for name in (top, first, second)], [("", "R"), ("dormant", ""), ("dormant", "")])
     check("nothing started a job", calls, [])

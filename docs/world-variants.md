@@ -164,7 +164,8 @@ The page then says so. The character of this world with that name is never touch
   with its chats.
 - **A refused age outlives the deletion.** Had the base refused the age before it deleted the character, the row says both. "Continue as own" then removes the age it
   came with, because nobody vouches for that one: the character stays retired until an admin enters an accepted age. The same holds for its other bodies, and for a
-  body that goes on alone. Only an export that names the character and accepts it ends the refusal.
+  body that goes on alone. While the character is released and here, an export that accepts its age ends the refusal. Once it is excluded, its release is taken back or the
+  base deleted it, the base may mean somebody else by that name: then only a new release ends it.
 
 ### Mentions
 
@@ -539,7 +540,7 @@ that gives a refused age, or takes an accepted one away, is refused (422). A cha
 `retired`: it stands nowhere, is in no roster, cannot be taken over, does not speak, runs no scheduled job, and nothing is
 rendered or meshed for it (409); the result of a job that was running is dropped. Chats, memories and inventory stay, and the
 Game-Admin lists the character with the reason. With an accepted age it gets back the status it had before (kept as
-`retired_from` in the meta of `character_state`), not its place. Every writer of the table `characters` settles this in its own
+`retired_from` in the meta of `character_state`), not its place: it is put where it belongs, at its home or where its schedule says. Every writer of the table `characters` settles this in its own
 transaction, and the server settles all of them at boot. Linking is no way back: neither side may be refused, and a refused body
 that is unlinked does not get its leader's age. Who is retired while a model writes or an image renders says, does and leaves
 nothing; no render takes a file out of a retired character's folder; a retired character gets no role in a new quest run or

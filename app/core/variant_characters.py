@@ -399,7 +399,7 @@ def arrive(name: str) -> None:
         conn.execute("UPDATE variant_characters SET equipment='', missing=? WHERE name=?", (json.dumps(missing, ensure_ascii=False) if missing else "", name))
         changes = variant_gate.settle_on(conn, name)
     figure.invalidate()     # with the reads of this scope
-    variant_gate.finish(changes)
+    variant_gate.finish(changes, quiet=True)
     for one in missing:
         logger.warning("%s arrived without %s %s, which is not in this world", name, one["what"], one["id"])
     logger.info("%s has arrived", name)

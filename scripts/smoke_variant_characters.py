@@ -384,15 +384,15 @@ def withdrawn(root):
     return [result["arrived"], sorted(stands()), rows("SELECT COUNT(*) FROM variant_base WHERE kind='character' AND object_id=?", ONE)[0][0], (root / "characters" / ONE).exists()]
 
 
-def name_taken(root):
+def name_taken(root, name="Demo-Two"):
     from app.core import variant_release, variant_sync
     from app.core.db import transaction
     no_jobs()
     variant_release.release(TWO)
     with transaction() as conn:
-        conn.execute("INSERT INTO characters (name, template, profile_json, created_at, updated_at) VALUES ('Demo-Two', 'human-default', '{\"age\": 50}', '', '')")
+        conn.execute("INSERT INTO characters (name, template, profile_json, created_at, updated_at) VALUES (?, 'human-default', '{\"age\": 50}', '', '')", (name,))
     result = variant_sync.sync()
-    return [result["arrived"], result["blocked"], next(r["blocked"] for r in variant_release.listed() if r["name"] == TWO), stands()]
+    return [result["arrived"], result["blocked"], result["not_here"], next(r["blocked"] for r in variant_release.listed() if r["name"] == TWO), stands()]
 
 
 def without(root):
@@ -763,7 +763,8 @@ def main():
         check("f) one that holds the profile and waits at the gate", run(waiting, "waits"), [True, ["wrote"], "tall"])
         check("f) withdrawn meanwhile", run(worlds.copy_world(empty, "withdrawn"), "withdrawn"), [[TWO], [TWO], 0, False])
         reason = "this world has a character of that name"
-        check("f) the name is taken", run(worlds.copy_world(empty, "named"), "name_taken"), [[], [{"name": TWO, "reason": reason}], reason, {"Demo-Two": ["", ""]}])
+        for name in ("Demo-Two", TWO):
+            check(f"f) the name is taken, by {name} of this world", run(worlds.copy_world(empty, f"named-{name}"), "name_taken", name), [[], [{"name": TWO, "reason": reason}], [TWO], reason, {name: ["", ""]}])
 
         print("g) what is not here")
         less = worlds.copy_world(empty, "less")

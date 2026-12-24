@@ -17,7 +17,7 @@ b) Linked: a body follows its leader. The leader's row changed underneath and se
 c) Boot: rows damaged while the server was off (age 16, profile no JSON, leader missing, a dog of 4): settle_all retires exactly those 4; a second one nobody.
 d) What retired means: out of roster, places, wilderness, chat turn, thought, act, takeover, scheduler ("character_retired"), figure Build, mesh trigger, image job
    (the callable is not run); a job that was running when its character was retired drops its result. The player who controlled it is a spectator, a
-   leader's party is gone. The memory and the item are still there. character_exists stays True; the admin list shows it with the reason.
+   leader's party is gone. The memory and the item are still there. character_exists stays True; the admin list shows it with the reason. With 18 again it stands at its home.
 e) A pooled NPC with a refused age does not wake: retired, remembered "pooled"; with a valid age it is pooled again.
 h) Linking is no way back in. Demo Own states 17 in its own row and is linked to an accepted leader (30): retired, "under 18", also after a save (which strips a
    body's age, but not this one) and after a config write on a row that was changed underneath. Unlinked: 17 is still there, retired. A profile save that drops
@@ -493,7 +493,9 @@ def meaning(root):
     manager._save_jobs_for_character = lambda *a: None
     manager.jobs = {}
     check("d) scheduler", scheduled(manager, "Gone"), "character_retired")
+    character.save_character_config("Gone", {**(character.get_character_config("Gone") or {}), "home_location": "P"})
     character.save_character_profile("Gone", {**character.get_character_profile("Gone"), "age": 18})
+    check("d) back at home", character.get_character_current_location("Gone"), "P")
     check("d) restored", (status("Gone"), "Gone" in character.list_available_characters(), job("Gone")), ("", True, ["picture"]))
 
     make("Pooled", template="npc-temporary")
