@@ -32,7 +32,8 @@ Files of demo-one (each content is its own path, so every blob is told apart)
   look    images/me.png (the profile image) · model_refs/references/full.png · body_heads/h1.npz
   models  model_refs/tpose_base00000001.png + .json · model3d/base00000001.glb + .json · garments/coat_f1.json
           the T-pose lists demo-minor and a picture of theirs beside its own character: only its own is left
-          the garment's record says which character the drape came from (demo-minor): the exported one says "another character"
+          the garment's record says which character the drape came from (demo-minor): the exported one says "(another character)",
+          which no character can be called
   once    outfits/s1.png · skills/zz_skill.json without last_run_timestamp and without its api_key
   shown   images/shown.png, which hangs on the prop "frame"
   NOT     images/play.png, images/me.json, drafts/, rollback/, attempts/, .process-1/, outfits/mood.png, documents/, the pose
@@ -42,6 +43,9 @@ Signature: the same after mood, place, one key more, a photo, a goal and a new h
 appearance, soul text, model or T-pose, each. The automatic is silent about the first group, the button writes it: n + 1 with
 the new inventory. The export lists no folder of a refused character or an NPC and opens none of their files; the age check
 (variant_age.refusal_of) reads their profile through the general reader, which opens the soul texts, as before this stage.
+
+Damaged columns: demo-one's outfit pieces, schedule slots and the meta of two inventory items are no JSON. Each leaves empty, with one
+warning per column (3) in two rounds. Its config_json is none either: "profile not readable" for demo-one and its body, and no file of theirs.
 """
 import json
 import logging
@@ -190,7 +194,7 @@ def main() -> int:
         root = Path(tmp) / "world"
         paths.init(root)
         paths.init_instance(Path(tmp) / "instance")
-        from app.core import build_export, build_state, config, db
+        from app.core import build_characters, build_export, build_state, character_name, config, db
         from app.models import character_template
         db.init_schema()
         put(root, "config.json", "{}")
@@ -250,7 +254,12 @@ def main() -> int:
         check("a picture is its own bytes", blob(export, files[ONE]["look"]["images/me.png"]), "bytes of images/me.png")
         check("the skill without its run and its key", json.loads(blob(export, files[ONE]["once"]["skills/zz_skill.json"])), {"enabled": True})
         check("the garment names nobody", json.loads(blob(export, files[ONE]["models"]["garments/coat_f1.json"])),
-              {"transfer": {"from_character": "another character", "from_tsig": "t1"}})
+              {"transfer": {"from_character": "(another character)", "from_tsig": "t1"}})
+        try:
+            character_name.validate_character_name(build_characters.SOMEBODY)
+            check("... and nobody can have that name", False)
+        except character_name.CharacterNameError:
+            check("... and nobody can have that name", True)
         check("a T-pose names its own character only", json.loads(blob(export, files[ONE]["models"]["model_refs/tpose_base00000001.json"])),
               {"characters": [ONE], "reference_images": [f"{ONE}_2.png"], "base_identity": "base00000001"})
         count = sum(len(found) for groups in files.values() for found in groups.values()) + len(manifest["files"])
@@ -315,6 +324,24 @@ def main() -> int:
         check("both", [c for c in state.characters if c["name"] in (ONE, TWIN)],
               [{"name": ONE, "refusal": "under 18"}, {"name": TWIN, "refusal": "under 18"}])
         check("and their files", sorted(state.character_files), [FAR])
+
+        print("h) Damaged columns")
+        edit_profile(ONE, age=30)
+        with db.transaction() as conn:
+            conn.execute("UPDATE outfits_sets SET pieces='{zz' WHERE id='s1'")
+            conn.execute("INSERT OR REPLACE INTO daily_schedules (character_name, enabled, slots) VALUES (?, 1, '[zz')", (ONE,))
+            conn.execute("UPDATE inventory_items SET meta='zz' WHERE character_name=? AND item_id IN ('key', 'coat')", (ONE,))
+        said = Messages("build_characters")
+        once = [{c["name"]: c for c in build_state.collect_state().characters}[ONE]["once"] for _ in range(2)][0]
+        check("they leave empty", (once["outfits"][0]["pieces"], once["schedule"]["slots"], [i["meta"] for i in once["inventory"]]), ([], [], [{}, {}, {}]))
+        check("one warning per column, with the name", sorted(said.texts), sorted(
+            f"Build export: {column} of {ONE!r} is not readable and leaves empty" for column in ("outfits_sets.pieces", "daily_schedules.slots", "inventory_items.meta")))
+        with db.transaction() as conn:
+            conn.execute("UPDATE characters SET config_json='{zz' WHERE name=?", (ONE,))
+        state = build_state.collect_state()
+        check("a damaged config refuses the character and its body", [c for c in state.characters if c["name"] in (ONE, TWIN)],
+              [{"name": ONE, "refusal": "profile not readable"}, {"name": TWIN, "refusal": "profile not readable"}])
+        check("... and their files", sorted(state.character_files), [FAR])
 
         print("g) A reader checks the paths")
         from app.core.variant_paths import check_manifest

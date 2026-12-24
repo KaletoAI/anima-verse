@@ -40,13 +40,15 @@ _RUN_STAMP, _SKILL_CACHE = "_timestamp", "_cache.json"
 #: The end of a signature that a state added (model_refs.pose_reference_signature; "-s" is the older way, model_refs.is_state_fork).
 _STATE = re.compile(r"-[sp][0-9a-f]{8}(?![0-9a-f])")
 #: What a record says in place of the name of another character. Not empty: a garment whose drape came from somebody else is
-#: told apart from one with a cut of its own by this field alone (garment_transfer_build.carried_texture_from).
-SOMEBODY = "another character"
+#: told apart from one with a cut of its own by this field alone (garment_transfer_build.carried_texture_from). The brackets
+#: are in no valid name (core.character_name), so it can never be looked up as a character.
+SOMEBODY = "(another character)"
 
 #: group (partition.CHARACTER_FILE_GROUPS) -> paths below the character's folder
 Chosen = Dict[str, List[str]]
 
 _unreadable: Set[str] = set()
+_damaged: Set[Tuple[str, str]] = set()
 
 
 @dataclass(frozen=True)
@@ -76,13 +78,19 @@ class Folder(NamedTuple):
 
 # --- the rows ----------------------------------------------------------------------------------------------------------
 
-def _loaded(text: Any, kind: type) -> Any:
-    """The JSON value in a column, an empty one when it is not of this kind."""
+def _loaded(name: str, column: str, text: Any, *kinds: type) -> Any:
+    """The JSON value in a column of the starting equipment. One of another kind leaves as an empty one of the first, and that
+    is told once: a damaged outfit does not keep a character from leaving."""
     try:
         value = json.loads(text or "null")
     except (TypeError, ValueError):
-        value = None
-    return value if isinstance(value, kind) else kind()
+        value = text
+    if isinstance(value, kinds):
+        return value
+    if value is not None and (name, column) not in _damaged:
+        _damaged.add((name, column))
+        logger.warning("Build export: %s of %r is not readable and leaves empty", column, name)
+    return kinds[0]()
 
 
 def read(conn: sqlite3.Connection, names: Iterable[str]) -> Dict[str, Person]:
@@ -99,21 +107,23 @@ def read(conn: sqlite3.Connection, names: Iterable[str]) -> Dict[str, Person]:
         out[name] = Person(
             name, str(profile.get("template", (template or "").strip()) or ""), profile, as_object(config) or {},
             (as_object(state[0][0]) or {}) if state else {},
-            [(item, quantity, as_object(meta) or {}) for item, quantity, meta in rows(
+            [(item, quantity, _loaded(name, "inventory_items.meta", meta, dict)) for item, quantity, meta in rows(
                 "SELECT item_id, quantity, meta FROM inventory_items WHERE character_name=? ORDER BY item_id")],
-            [{"id": i, "name": label, "pieces": _ids(pieces), "image": image or "", "meta": as_object(meta) or {}}
+            [{"id": i, "name": label, "pieces": _ids(name, pieces), "image": image or "",
+              "meta": _loaded(name, "outfits_sets.meta", meta, dict)}
              for i, label, pieces, image, meta in rows(
                  "SELECT id, name, pieces, image, meta FROM outfits_sets WHERE character_name=? ORDER BY id")],
-            {"enabled": bool(schedule[0][0]), "slots": _loaded(schedule[0][1], list), "meta": as_object(schedule[0][2]) or {}}
+            {"enabled": bool(schedule[0][0]), "slots": _loaded(name, "daily_schedules.slots", schedule[0][1], list),
+             "meta": _loaded(name, "daily_schedules.meta", schedule[0][2], dict)}
             if schedule else None,
             secrets.get(mind, 0))
     return out
 
 
-def _ids(pieces: Any) -> List[str]:
+def _ids(name: str, pieces: Any) -> List[str]:
     """The item ids of a saved outfit, a list or (old) a map slot -> id."""
-    value = _loaded(pieces, list) or list(_loaded(pieces, dict).values())
-    return [v for v in value if isinstance(v, str) and v]
+    value = _loaded(name, "outfits_sets.pieces", pieces, list, dict)
+    return [v for v in (value.values() if isinstance(value, dict) else value) if isinstance(v, str) and v]
 
 
 # --- the files ---------------------------------------------------------------------------------------------------------

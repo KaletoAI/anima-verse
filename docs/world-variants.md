@@ -362,12 +362,14 @@ The automatic compares signatures. Two things follow from what the signature cov
 ### What is left out, and why
 
 - **Play state**, users, sessions and `secrets.json`: they belong to this world alone.
+- **A damaged value of the starting equipment** (inventory, outfits, schedule) leaves empty, with one warning in the log.
 - **Of an accepted character** everything that is not named above: place, mood and journeys, chats and memories, the text of its
   secrets, relationships and forms of address, gallery photos, documents, known places, transformations, and unfinished, refused
   or undone steps of a build (`drafts/`, `rollback/`, `attempts/`). An item made in play is taken out of what it carries, wears and
   has in outfits. Who gave it an item is not said.
 - **The record beside a picture** (`<picture>.json`), which tells who else is in it. The records of T-poses, models and garments
-  leave, because the file is recognised by them; the name of another character in one is replaced by "another character".
+  leave, because the file is recognised by them; the name of another character in one is replaced by "(another character)".
+  A name inside a prompt text of such a record is not replaced: only the fields about characters, picture addresses and file names are.
 - **Every file of a refused character or a temporary NPC.** Their folders are not even listed.
 - **What play created**: quest objects, clothing a character made for itself, documents with an owner whose pages a skill
   package supplies (a diary), and rules of random events. A quest template that was generated automatically is left out until

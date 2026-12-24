@@ -11,7 +11,7 @@ EXPECTED VALUES, by hand from docs/superpowers/specs/2026-12-23-world-variants-d
  (A) A world without marks. The code of commit a2c018552 (before any mark existed) seeds a world: a place with two rooms,
      a chair standing in the hall and one on the world plane, two lamps lying in the hall. Its payloads (worldmap, scene,
      room items, places in three views, prop library) are taken with the same old code, then the CURRENT code opens the
-     same folder. Schema 16 becomes 18 (17 added the column), the column says '' for the old row, collect() is empty, and every payload is the
+     same folder. Schema 16 becomes 18 or newer (17 added the column), the column says '' for the old row, collect() is empty, and every payload is the
      same text.
  (B) A run whose setup creates one of each, all permanent:
        token    create_item                          -> item marked
@@ -223,7 +223,7 @@ def part_a(work):
     child("--seed", old, storage)
     before = child("--read", old, storage)  # a process that wrote nothing, like the one it is compared with
     after = child("--dump", ROOT, storage)
-    check("schema", (before["version"], after["version"]), ("16", "18"))
+    check("schema", (before["version"], int(after["version"]) >= 18), ("16", True))
     check("the old placement has no mark", after["origins"], [""])
     check("collect() is empty", after["made"], [0] * 6)
     for name, text in before["payloads"].items():

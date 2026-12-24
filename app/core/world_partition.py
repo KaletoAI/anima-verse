@@ -201,7 +201,6 @@ STORAGE_ENTRIES: Dict[str, str] = assign({
 })
 
 
-
 # --- a character -------------------------------------------------------------------------------------------------------
 
 #: What a variant does with a value or folder of a released character (docs/world-variants.md):
