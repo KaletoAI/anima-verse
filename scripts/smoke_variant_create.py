@@ -701,7 +701,7 @@ def main():
         current = json.loads((house / "build_export/current.json").read_text())["number"]
         path = house / f"build_export/exports/{current}/manifest.json"
         original = path.read_bytes()
-        for label, part, change in (("another engine", "other code", {"engine": {"schema_version": 3, "fingerprint": "f" * 64}}), ("an older format", "write a new build export", {"format": 1}),
+        for label, part, change in (("another engine", "other code", {"engine": {"schema_version": 3, "fingerprint": "f" * 64}}), ("an older format", "Write a new one there", {"format": 1}),
                                     ("a strange marker", "no done-marker", {"markers": {"world_kv": {"world_frozen": "1"}, "schema_meta": {}}})):
             path.write_text(json.dumps({**json.loads(original), **change}))
             refused(label, part)

@@ -21,7 +21,7 @@ EXPECTED VALUES, by hand from docs/superpowers/plans/2026-12-23-world-variants-s
               A marker that is added alone: same signature, tick -> unchanged; written by hand -> a new export with it.
   c  why      the same records without any marker: the migrations run again, the entry room is gone and the hairstyle nobody owns
               is deleted. With the markers of the manifest, null computed, both stay.
-  d  FORMAT 1 read_current -> ValueError naming "write a new build export"; ticks -> settling, written, unchanged; then format 3
+  d  FORMAT 1 read_current -> OlderFormat naming "write a new build export"; ticks -> settling, written, unchanged; then format 3
               with markers, the number one higher
   e  identity no variant.json -> link() None, is_variant() False. A good one -> its four values. Damaged: no JSON, a list, empty,
               one of the four keys missing, empty or no text, a base that is no absolute path, a folder -> VariantDamaged naming
@@ -263,7 +263,7 @@ def check_old_format(root):
     path.write_text(json.dumps(old), encoding="utf-8")
     check("the folder is one of FORMAT 1", old["format"], 1)
     kind, text = refusal_of(lambda: build_export.read_current(root))
-    check("a reader is told what to do", (kind, "write a new build export" in text), ("ValueError", True))
+    check("a reader is told what to do", (kind, "write a new build export" in text), ("OlderFormat", True))
     check("the ticks write it again", [build_export.tick() for _ in range(3)], ["settling", "written", "unchanged"])
     kind, manifest = refusal_of(lambda: build_export.read_current(root))
     check("as FORMAT 3", kind == "no refusal" and (manifest["format"], manifest["number"], sorted(manifest.get("markers", {}))),
