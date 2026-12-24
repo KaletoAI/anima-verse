@@ -155,6 +155,8 @@ interface FreeDetail {
   remaining_writes?: number
   /** the newest turn's counters (null when this server process ran no turn) */
   turn_usage?: TurnUsage | null
+  /** a variant's run that was discarded, but whose sync could not be taken back */
+  discard_again?: boolean
   busy: boolean
 }
 
@@ -674,7 +676,7 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
     try {
       const d = await loadDetail(runId)
       if (d && mounted.current && runIdRef.current === runId
-          && REVIEW_STATUSES.includes(d.run.status)) setConfirmDiscard(true)
+          && (REVIEW_STATUSES.includes(d.run.status) || d.discard_again)) setConfirmDiscard(true)
     } finally {
       if (mounted.current) setBusy(false)
     }
@@ -1046,6 +1048,16 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
                   </li>
                 ))}
               </ul>
+            </div>
+          ) : null}
+
+          {detail?.discard_again && detail.run.id === runId ? (
+            <div className="ga-wd-free-skipped">
+              <div>{t('The sync with the base could not be taken back, so what this run did before it stays as well. Discard again once the reason is gone.')}</div>
+              <button className="ga-btn ga-btn-sm ga-wd-free-danger" disabled={busy}
+                onClick={() => { void openDiscard() }}>
+                {t('Discard again')}
+              </button>
             </div>
           ) : null}
 

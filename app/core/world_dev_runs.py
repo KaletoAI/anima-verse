@@ -45,7 +45,7 @@ KINDS = ("read", "write", "refused")
 TARGET_KINDS = ("location", "terrain", "height", "character", "world_prop", "prop",
                 "terrain_type", "item", "relationship", "secret", "rule", "event",
                 "quest_template", "walk_bounds", "world_setting", "world_light", "scenery",
-                "building_style")
+                "building_style", "variant_sync")
 # Media lane (world_dev_media): row statuses and the run's media state.
 MEDIA_STATUSES = ("queued", "running", "done", "failed", "skipped", "cancelled", "removed")
 MEDIA_STATES = ("open", "accepted", "closed")
@@ -121,6 +121,7 @@ def _run_dict(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
     if row is None:
         return None
     d = dict(row)
+    d.pop("variant_decisions", None)
     d["was_frozen"] = bool(d.get("was_frozen"))
     d["media_enabled"] = bool(d.get("media_enabled", 1))
     d["media_state"] = d.get("media_state") or "open"
@@ -245,6 +246,16 @@ def set_status(run_id: str, status: str, note: Optional[str] = None) -> None:
         _update_run(run_id, "status=?, ended_at=?, note=?", (status, ended, note))
 
 
+def reopen(run_id: str) -> None:
+    """A closed run becomes ``interrupted`` again, to discard what is left of
+    it. RunOpenError while another run is open."""
+    try:
+        set_status(run_id, "interrupted")
+    except sqlite3.IntegrityError as exc:
+        holder = open_run()
+        raise RunOpenError(holder["id"] if holder else "") from exc
+
+
 def set_was_frozen(run_id: str, was_frozen: bool) -> None:
     _update_run(run_id, "was_frozen=?", (1 if was_frozen else 0,))
 
@@ -333,6 +344,19 @@ def set_bounds(run_id: str, box: Dict[str, float]) -> None:
     _update_run(run_id, "bounds=?", (_dump(clean),))
 
 
+def variant_decisions(run_id: str) -> List[Dict[str, Any]]:
+    """What the run decided in a variant, in order: {turn, change, kind, id,
+    field, take, mark} (world_dev_variant). Run metadata like the bounds."""
+    with _Db() as conn:
+        row = conn.execute("SELECT variant_decisions FROM world_dev_runs WHERE id=?",
+                           (run_id,)).fetchone()
+    return (_load(row[0]) if row else None) or []
+
+
+def set_variant_decisions(run_id: str, decisions: List[Dict[str, Any]]) -> None:
+    _update_run(run_id, "variant_decisions=?", (_dump(decisions or None),))
+
+
 def set_backup(run_id: str, path: str) -> None:
     _update_run(run_id, "backup_path=?", (str(path or ""),))
 
@@ -362,6 +386,15 @@ def note_baseline(run_id: str, kind: str, target_id: str,
             "(run_id, kind, target_id, fps_json, created_at) VALUES (?, ?, ?, ?, ?)",
             (run_id, kind, str(target_id), _dump(fps), utc_now_iso()))
         return cur.rowcount > 0
+
+
+def move_baseline(run_id: str, kind: str, target_id: str, fps: dict) -> None:
+    """Replace the baseline of an element that has one
+    (``world_dev_media.not_by_the_run``)."""
+    with _Db() as conn:
+        conn.execute("UPDATE world_dev_media_baseline SET fps_json=? "
+                     "WHERE run_id=? AND kind=? AND target_id=? AND fps_json IS NOT NULL",
+                     (_dump(fps), run_id, kind, str(target_id)))
 
 
 def mark_created(run_id: str, kind: str, target_id: str) -> None:

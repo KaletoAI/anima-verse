@@ -238,6 +238,22 @@ something up is no own version.
 - **Every own version, addition and hidden object**, until an admin chooses "Take the base" for it.
 - Changes that a migration of a start makes are no own versions.
 
+### World Dev in a variant
+
+A run of World Dev builds here as in any world; its lines say `· own version` and `· only here`. It can also decide and sync:
+
+- **One sync per run.** The run collects decisions about conflicts and own versions, and its one sync carries them out with everything else that waits. A second
+  one is refused until you accept the run. A decision about something that changed since is dropped and named.
+- **Accept** leaves the sync as if you had made it on the tab: "Undo last sync" works.
+- **Discard** takes back what the run did after the sync, the sync, and what it did before, in this order, and switches **Automatic off**. The list in the discard
+  dialog says so first. If the sync cannot be taken back (the world is busy, the program was updated), it stays with everything the run did before it; the run is shown as not completely discarded
+  and has the button "Discard again".
+- **A turn that fails** after the sync is taken back the same way, with its decisions; the next turn can sync again.
+- **Hiding** an object of the base is its ordinary deletion. World Dev does it only for what it can bring back exactly: places without pictures, areas, props and lights on
+  the map or in a room, signs on a house, viaducts, trains and flight paths, terrain kinds.
+- **Characters** are never decided by World Dev. A sync of a run brings one you released before, as the tab's does.
+- While a run is open, the tab's sync and undo and the automatic wait.
+
 ### Undo
 
 "Undo last sync" puts back what the last sync brought or removed, once, together with the decisions it carried out. It
@@ -557,5 +573,5 @@ import (a run that is open goes on). A world that is no variant has none of this
 `scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`,
 `scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_parked.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_hints.py`, `scripts/smoke_variant_conflicts.py`, `scripts/smoke_variant_paths.py`,
 `scripts/smoke_variant_sync.py`, `scripts/smoke_variant_crash.py`, `scripts/smoke_variant_races.py`, `scripts/smoke_variant_create.py`,
-`scripts/smoke_variant_release.py`, `scripts/smoke_variant_characters.py`, `scripts/smoke_variant_acceptance_characters.py`, `scripts/smoke_variant_mentions.py`, `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs` and, with two real servers,
+`scripts/smoke_variant_release.py`, `scripts/smoke_variant_characters.py`, `scripts/smoke_variant_acceptance_characters.py`, `scripts/smoke_variant_mentions.py`, `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs`, `scripts/smoke_world_dev_variant.py`, `scripts/smoke_world_dev_variant_sync.py` and, with two real servers,
 `scripts/smoke_variant_two_servers.py`.

@@ -401,9 +401,9 @@ def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, 
 
 def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Work]], find: Callable[[str], Optional[Path]],
                *, live: bool = True, also: Callable[[sqlite3.Connection], Optional[List[variant_gate.Change]]] = lambda conn: None,
-               released: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]]:
+               released: Optional[Mapping[str, str]] = None, run_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """The steps of the module docstring. None when there is nothing to write. ``released``: whose release the work was computed with, None when it asks
-    for none. ``also`` writes in the same transaction, and says who was retired or came back by that."""
+    for none. ``run_id``: the World Dev run that does this. ``also`` writes in the same transaction, and says who was retired or came back by that."""
     begun = time.monotonic()
     root, conn = get_storage_dir(), get_connection()
     world = read_world(conn, root)
@@ -413,7 +413,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
     if live:        # who writes and does not leave is known before the world is frozen and copied
         with _alone():
             pass
-    sync_id = variant_freeze.begin(action, number, _engine(), live)
+    sync_id = variant_freeze.begin(action, number, _engine(), live, run_id)
     committed = nothing = False
     settled: List[variant_gate.Change] = []
     missing: List[Dict[str, str]] = []
@@ -425,7 +425,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
         nonlocal world, work, committed
         for _ in range(ROUNDS):
             if live:
-                variant_freeze.refuse_open_run()
+                variant_freeze.refuse_open_run(run_id)
             now = read_world(conn, root)
             if now != world or work is _AGAIN:
                 world, work = now, _computed(compute, now)
@@ -827,9 +827,9 @@ def settle_recovered() -> None:
         pass
 
 
-def _clear_the_way() -> None:
+def _clear_the_way(run_id: Optional[str] = None) -> None:
     """What an earlier sync left: files on their way, a broken start, a freeze. And what somebody set down stands in its room before that may go."""
-    variant_freeze.refuse_open_run()
+    variant_freeze.refuse_open_run(run_id)
     try:
         _finish()
     except OSError as e:
@@ -849,7 +849,7 @@ def _hashes() -> HashCache:
 
 
 def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Export], None] = lambda conn, export: None,
-               decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
+               decisions: Sequence[Decision] = (), run_id: Optional[str] = None) -> Dict[str, Any]:
     """``also`` writes in the same transaction."""
     left: List[Dict[str, Any]] = []         # decisions that did not go through, also when nothing is written because of that
     blocked: List[Tuple[str, str]] = []
@@ -877,7 +877,7 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
             return blob if blob.is_file() else None
 
         try:
-            result = _carry_out(action, export.number, compute, find, live=live, also=lambda conn: also(conn, export), released=export.released)      # noqa: B023
+            result = _carry_out(action, export.number, compute, find, live=live, also=lambda conn: also(conn, export), released=export.released, run_id=run_id)      # noqa: B023
             if result is None:
                 changes = _note_blocks(export, also, blocked)
         except Swept as e:
@@ -932,12 +932,24 @@ def _knows(released: Mapping[str, str]) -> bool:
     return released.keys() <= variant_release.arrived()
 
 
-def sync(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
+def sync(decisions: Sequence[Decision] = (), run_id: Optional[str] = None) -> Dict[str, Any]:
     """Take over what is new in the base, and carry out what an admin decided; ``open`` names the decisions something stood in the way of.
-    Blocks: not on the event loop, and not inside the gate."""
+    ``run_id``: the open World Dev run whose tool this is. Blocks: not on the event loop, and not inside the gate."""
     with _one_at_a_time():
-        _clear_the_way()
-        return _take_over("sync", live=True, decisions=decisions)
+        _clear_the_way(run_id)
+        return _take_over("sync", live=True, decisions=decisions, run_id=run_id)
+
+
+def newest_id() -> int:
+    """Of all steps so far, whatever became of them."""
+    return get_connection().execute("SELECT COALESCE(MAX(id), 0) FROM variant_syncs").fetchone()[0]
+
+
+def sync_after(step_id: int) -> Optional[Tuple[int, int, str]]:
+    """(id, number of the export, status) of the first sync behind this step that changed the world. A World Dev run finds its own by that, also after a crash."""
+    row = get_connection().execute("SELECT id, number, status FROM variant_syncs WHERE id>? AND action='sync' AND status IN ('committed', 'done', 'undone') "
+                                   "ORDER BY id LIMIT 1", (step_id,)).fetchone()
+    return tuple(row) if row else None
 
 
 def fill() -> Dict[str, Any]:
@@ -1151,8 +1163,7 @@ def _follow() -> str:
     released = variant_release.coming()
     if _refused is not None and _refused[:4] == (root, offered, unfinished, released) and time.monotonic() < _refused.until:
         return _refused.said
-    newest = "SELECT COALESCE(MAX(id), 0) FROM variant_syncs"
-    before = conn.execute(newest).fetchone()[0]
+    before = newest_id()
     try:
         if unfinished is not None:
             finish()
@@ -1169,6 +1180,6 @@ def _follow() -> str:
     except Exception as e:
         if e is not problem:        # looking whether the base is back costs nothing
             said = next((word for kind, word in ((SyncBusy, "busy"), (BaseUnreachable, "unreachable"), (Refusal, "refused")) if isinstance(e, kind)), "failed")
-            begun = said != "busy" or conn.execute(newest).fetchone()[0] != before
+            begun = said != "busy" or newest_id() != before
             _refused = _Refused(root, offered, apply.unfinished(conn), released, time.monotonic() + (RETRY_S if begun else BUSY_S), said)
         raise

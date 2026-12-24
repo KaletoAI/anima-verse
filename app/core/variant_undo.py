@@ -45,19 +45,35 @@ def _as_it_was(op: FileOp, saved: Optional[Path]) -> FileOp:
     return op
 
 
-def undo() -> Dict[str, Any]:
-    """Take the newest sync back, once, and switch the automatic off, which would take everything over again."""
+def _newest(conn: sqlite3.Connection, sync_id: Optional[int]) -> int:
+    """The sync that can be undone, which has to be ``sync_id`` when that is given."""
+    newest = syncs._undoable(conn)
+    if newest is None or sync_id not in (None, newest):
+        raise NothingToUndo("There is no sync that could be undone." if newest is None else "Something was taken over after this sync, so it cannot be undone.")
+    forgotten, engine = conn.execute("SELECT forgotten, engine FROM variant_syncs WHERE id=?", (newest,)).fetchone()
+    if forgotten:
+        raise NothingToUndo("What the last sync replaced is not stored any more, so it cannot be undone.")
+    if engine != syncs._engine():
+        raise OtherEngine()
+    return newest
+
+
+def refusal(sync_id: int) -> Optional[NothingToUndo]:
+    """Why :func:`undo` would refuse this sync, as far as that is known without looking at its files."""
+    try:
+        _newest(get_connection(), sync_id)
+    except NothingToUndo as e:
+        return e
+    return None
+
+
+def undo(sync_id: Optional[int] = None, run_id: Optional[str] = None) -> Dict[str, Any]:
+    """Take the newest sync back, once, and switch the automatic off, which would take everything over again. ``sync_id``: only when it is this one;
+    ``run_id``: the open World Dev run that is taken back."""
     with syncs._one_at_a_time():
-        syncs._clear_the_way()
+        syncs._clear_the_way(run_id)
         root, conn = get_storage_dir(), get_connection()
-        sync_id = syncs._undoable(conn)
-        if sync_id is None:
-            raise NothingToUndo("There is no sync that could be undone.")
-        forgotten, engine = conn.execute("SELECT forgotten, engine FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()
-        if forgotten:
-            raise NothingToUndo("What the last sync replaced is not stored any more, so it cannot be undone.")
-        if engine != syncs._engine():
-            raise OtherEngine()
+        sync_id = _newest(conn, sync_id)
         journal, hashes = apply.read_journal(conn, sync_id), syncs._hashes()
         files = conn.execute("SELECT path, sha256, before_sha256 FROM variant_files WHERE sync_id=? AND state='done'", (sync_id,)).fetchall()
         strange = [row[0] for row in files if not is_safe(row[0])]
@@ -109,7 +125,7 @@ def undo() -> Dict[str, Any]:
             return [change for name in variant_release.undone(own, sorted(came)) for change in variant_gate.settle_on(own, name)]
 
         try:
-            result = syncs._carry_out("undo", before[0] if before else 0, compute, find, also=also)
+            result = syncs._carry_out("undo", before[0] if before else 0, compute, find, also=also, run_id=run_id)
         except (Swept, ValueError) as e:
             raise BaseUnreachable("The files from before the sync are not there any more: {error}", error=str(e)) from e
         if strange:

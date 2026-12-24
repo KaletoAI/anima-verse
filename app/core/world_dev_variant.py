@@ -1,4 +1,4 @@
-"""World Dev in a variant: the tools that read where it stands, and what a line says about an object that is not as the base built it.
+"""World Dev in a variant: the tools that read where it stands, decide and sync, and what a line says about an object that is not as the base built it.
 
 Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 8. In an ordinary world nothing of this shows: no tool, no manual section, no mark, no query
 (``ToolSpec.only_in``, world_dev_tools.available). The tools are registered when this module is imported, at the end of world_dev_tools.
@@ -8,14 +8,19 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 8. In an ord
 * **The mark of a write** is found by comparing the one object with B right then (:func:`look` before it, :func:`mark_of_write` after it): of what the
   write changed, does anything differ from the base. It stands in the line the journal keeps.
 * **The marks of a list** (:func:`marks`) compare the whole world once.
+* **One sync per run.** resolve_variant_conflict and reset_to_base only put a decision on the run (world_dev_runs.variant_decisions), with the mark of what
+  the model saw; sync_variant carries all of them out with what waits in the base. The discard takes the sync back as one step (world_dev_undo.VARIANT_SYNC_OP).
+* hide_base_object is the ordinary deletion of the kind, with its inverse, for what World Dev brings back exactly.
+* Nothing here decides about a character: that is an admin's, on the tab Variant.
 * A refusal of the variant modules is an answer to the model (:func:`answered`): let through, it would end the turn and undo it.
 """
+import json
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
-from typing import AbstractSet, Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence
+from typing import AbstractSet, Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
-from app.core import world_dev_tools as wt, write_gate
+from app.core import world_dev_runs as wr, world_dev_tools as wt, world_dev_undo as wu, write_gate
 from app.core.build_names import Refusal
 from app.core.log import get_logger
 from app.core.variant_units import CACHES, GROUPS, OF_THE_BASE, ORDER, PARENTS, PRESENT, RECORDS, Object, Units, lies_in, object_id, parent_of, parts_of, same
@@ -301,11 +306,15 @@ def _last(row: Mapping[str, Any]) -> str:
     return out
 
 
-@_variant_tool("preview_variant_sync", "preview_variant_sync{}", "what a sync with the base would change now, object by object; writes nothing")
+@_variant_tool("preview_variant_sync", "preview_variant_sync{}",
+               "what a sync with the base would change now, object by object, with what this run decided; writes nothing")
 def _preview_variant_sync(step: Any, args: Dict[str, Any]) -> str:
     from app.core import variant_sync
     wt._only_keys(args, set(), "preview_variant_sync")
     compared = variant_sync.compare()
+    decisions, old = _that_fit(compared, [] if wu.has_synced(step.ctx.run_id) else _noted(step.ctx.run_id))
+    if decisions:
+        compared = compared._replace(plan=compared.with_decisions(decisions).plan)
     units, new = compared.world.units, compared.export.wanted.units
     lists: Dict[str, List[Dict[str, Any]]] = {}
     for entry in variant_sync.items_of(compared.plan, units, new):
@@ -314,6 +323,8 @@ def _preview_variant_sync(step: Any, args: Dict[str, Any]) -> str:
     coming = [f"{len(lists[change])} {change}" for change in words if change in lists]
     head = [f"export {compared.export.number} of the base: " + (", ".join(coming) if coming else "a sync would change nothing"),
             f"stays as it is here: {_deviations_of(compared)}"]
+    if decisions or old:
+        head.append(f"with {len(decisions)} decisions of this run" + (f"; decide anew about {_first_names(old, compared)}, it is not as it was" if old else ""))
     if "conflict" in lists:
         head.append(f"undecided conflicts stay as they are here: {_numbers(lists['conflict'])} — list_variant_conflicts")
     if "stale_media" in lists:
@@ -408,3 +419,324 @@ def _list_variant_characters(step: Any, args: Dict[str, Any]) -> str:
         lines.append(f"{row['name']} — {row['state']}" + "".join(f"; {note}" for note in notes if note))
     head = [", ".join(f"{n} {state}" for state, n in sorted(states.items())) + " — an admin decides in Game-Admin → Variant → Characters"]
     return _listed(head, lines, "the tab Variant in Game-Admin lists all")
+
+
+# --- deciding: once per run, carried out by one sync ---------------------------------------------------------------------
+
+_BY_AN_ADMIN = "Decided on the tab Variant: a character of the base is an admin's to decide about"
+#: At most this many objects are named in the answer of a sync.
+_NAMES = 10
+
+
+def _refuse_after_sync(run_id: str) -> None:
+    if wu.has_synced(run_id):
+        raise wt.ToolRefusal("this run has had its sync. Accept this run first: only an admin can, and another run can decide and sync again")
+
+
+def _noted(run_id: str) -> List[Any]:
+    """The decisions of this run. Of two about the same the later one counts: one about all of an object replaces those about its fields, and the other way round."""
+    from app.core.variant_decide import Decision
+    out: Dict[Tuple[str, str, str, str], Any] = {}
+    for entry in wr.variant_decisions(run_id):
+        one = Decision(**{key: value for key, value in entry.items() if key != "turn"})
+        for key in [key for key in out if key[:3] == one[:3] and (not one.field or not key[3])]:
+            del out[key]
+        out[(*one[:3], one.field)] = one
+    return list(out.values())
+
+
+def _note(step: Any, decisions: Sequence[Any]) -> None:
+    run_id = step.ctx.run_id
+    wr.set_variant_decisions(run_id, [*wr.variant_decisions(run_id), *({"turn": step.ctx.turn, **one._asdict()} for one in decisions)])
+
+
+def forget_turn(run_id: str, turn: int) -> None:
+    """A turn that is taken back has decided nothing; nothing is asked in an ordinary world."""
+    if write_gate.applies() and (noted := wr.variant_decisions(run_id)) and (left := [one for one in noted if one["turn"] != turn]) != noted:
+        wr.set_variant_decisions(run_id, left)
+
+
+def _that_fit(compared: Any, decisions: Sequence[Any]) -> Tuple[List[Any], List[Any]]:
+    """(those about what is still there as it was, the others)."""
+    from app.core.variant_decide import States, outdated
+    old = outdated(compared.plan, States(compared.base, compared.export.wanted, compared.world.units), decisions) if decisions else []
+    return [one for one in decisions if one not in old], old
+
+
+def _first_names(decisions: Iterable[Any], compared: Any) -> str:
+    states = (compared.world.units, compared.export.wanted.units, compared.base)
+    return _few([_with_field(one, *states) for one in decisions])
+
+
+def _with_field(decision: Any, *states: Units) -> str:
+    from app.core.variant_names import named
+    return _named(named([(*decision.about, PRESENT)], *states)[0]) + (f" ({decision.field})" if decision.field else "")
+
+
+def _few(names: Sequence[str]) -> str:
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def _listed_row(compared: Any, changes: Sequence[str], kind: Optional[str], ident: str, where: str) -> Tuple[str, Mapping[str, Any]]:
+    """(list, row) of the one object these lists name by that id."""
+    from app.core import variant_page
+    lists = variant_page.to_decide(compared)
+    found = [(change, row) for change in changes for row in lists[change] if row["id"] == ident and kind in (None, row["kind"])]
+    if not found:
+        raise wt.ToolRefusal(f"no {kind or 'object'} {ident!r} in {where} — use kind and id exactly as listed")
+    if len(found) > 1:
+        raise wt.ToolRefusal(f"{ident!r} is the id of several: give 'kind', one of {', '.join(sorted(row['kind'] for _, row in found))}")
+    if found[0][1]["kind"] == "character":
+        raise wt.ToolRefusal(_BY_AN_ADMIN)
+    return found[0]
+
+
+def _kind_and_id(args: Dict[str, Any], required: bool) -> Tuple[Optional[str], str]:
+    """A bag of values has no id."""
+    kind = wt._str(args, "kind", required=required)
+    if kind is not None:
+        wt._one_of({"kind": kind}, "kind", KINDS)
+        if kind == "character":
+            raise wt.ToolRefusal(_BY_AN_ADMIN)
+    return kind, (args.get("id") or "" if kind in _BAGS and args.get("id") in (None, "") else wt._str(args, "id", required=True))
+
+
+def _decide(step: Any, compared: Any, decisions: Sequence[Any], row: Mapping[str, Any], values: Sequence[Mapping[str, Any]], what: str) -> str:
+    """Put them on the run, when they go together with those that are there."""
+    before = _noted(step.ctx.run_id)
+    mine = {one[:3] for one in decisions}
+    whole = any(not one.field for one in decisions)
+    fields = {one.field for one in decisions}
+    others = [one for one in before if one[:3] not in mine or not whole and one.field and one.field not in fields]
+    fit, _ = _that_fit(compared, others)
+    decided = compared.with_decisions([*fit, *decisions])
+    _note(step, decisions)
+    lines = [f"  {value['field'] or 'the whole object'}: here {_value(value['variant'])}, base {_value(value['new'])}" for value in values]
+    head = [f"noted: {_named(row)}: {what} — carried out by sync_variant ({len(others) + len(decisions)} noted in this run)"]
+    if any(one in decisions for one in decided.open):
+        head.append("something here is in its way now (it is still used, or held): then it stays as it is, and sync_variant says so")
+    return _listed(head, lines, "list_variant_overrides with the id lists all")
+
+
+@_variant_tool("resolve_variant_conflict", "resolve_variant_conflict{id, keep, kind?}",
+               "decide one conflict of list_variant_conflicts for this run: keep variant (what is here becomes an own version) or base; only noted, carried out by sync_variant")
+def _resolve_variant_conflict(step: Any, args: Dict[str, Any]) -> str:
+    from app.core import variant_sync
+    from app.core.variant_decide import BASE, VARIANT, Decision
+    wt._only_keys(args, {"id", "keep", "kind"}, "resolve_variant_conflict")
+    kind, ident = _kind_and_id(args, required=False)
+    keep = wt._str(args, "keep", required=True)
+    wt._one_of(args, "keep", (VARIANT, BASE))
+    _refuse_after_sync(step.ctx.run_id)
+    compared = variant_sync.compare()
+    change, row = _listed_row(compared, ("conflict",), kind, ident, "list_variant_conflicts")
+    if keep not in row["choices"]:
+        raise wt.ToolRefusal(f"{_named(row)} can only keep: {', '.join(row['choices'])} — somebody holds it, or something parked is made of it")
+    return _decide(step, compared, [Decision(change, row["kind"], row["id"], keep, row["mark"])], row, row["values"],
+                   "what is here stays, as an own version" if keep == VARIANT else "the base's state comes")
+
+
+@_variant_tool("reset_to_base", "reset_to_base{kind, id, fields?}",
+               "give up an own version, an object only here (it is deleted) or a hidden one (it comes back), as list_variant_overrides lists it; fields: only these values of an own version. "
+               "Only noted, carried out by sync_variant")
+def _reset_to_base(step: Any, args: Dict[str, Any]) -> str:
+    from app.core import variant_sync
+    from app.core.variant_decide import BASE, Decision
+    wt._only_keys(args, {"kind", "id", "fields"}, "reset_to_base")
+    kind, ident = _kind_and_id(args, required=True)
+    fields = args.get("fields")
+    if fields is not None and not (isinstance(fields, list) and fields and all(isinstance(one, str) and one for one in fields)):
+        raise wt.ToolRefusal("'fields' must be a list of the names list_variant_overrides gives with the id")
+    _refuse_after_sync(step.ctx.run_id)
+    compared = variant_sync.compare()
+    change, row = _listed_row(compared, ("own", "only_here", "hidden"), kind, ident, "list_variant_overrides (a conflict: resolve_variant_conflict)")
+    what = {"own": "the base's state comes back", "only_here": "it is deleted, with all that is in it", "hidden": "it comes back as the base has it"}[change]
+    values = row["values"] if change == "own" else []
+    if fields is None:
+        return _decide(step, compared, [Decision(change, row["kind"], row["id"], BASE, row["mark"])], row, values, what)
+    if change != "own":
+        raise wt.ToolRefusal("'fields' goes with an own version only, this is " + {"only_here": "an object only here", "hidden": "a hidden object"}[change])
+    known = {value["field"]: value for value in values}
+    strange = [name for name in fields if name not in known]
+    if strange:
+        raise wt.ToolRefusal(f"no own value {', '.join(map(repr, strange))} of {_named(row)} — its own values: {', '.join(known)}")
+    chosen = [known[name] for name in dict.fromkeys(fields)]
+    # A single value is the whole of what is listed, and has no mark of its own.
+    decisions = [Decision(change, row["kind"], row["id"], BASE, value.get("mark", row["mark"]), value["field"] if "mark" in value else "") for value in chosen]
+    return _decide(step, compared, decisions, row, chosen, what)
+
+
+# --- the sync ------------------------------------------------------------------------------------------------------------
+
+@_variant_tool("sync_variant", "sync_variant{}",
+               "take over ALL that waits in the base and carry out what this run decided; once per run, afterwards only an admin's Accept makes room for another. The discard of the run takes it back", write=True)
+def _sync_variant(step: Any, args: Dict[str, Any]) -> str:
+    from app.core import variant_sync, world_dev_media
+    from app.core.variant_decide import Contradiction
+    wt._only_keys(args, set(), "sync_variant")
+    run_id = step.ctx.run_id
+    _refuse_after_sync(run_id)
+    decisions = _still_good(run_id)
+    step.prepare()
+    inverse = {"op": wu.VARIANT_SYNC_OP, "after": variant_sync.newest_id()}
+    step.begin("variant_sync", None, inverse)
+
+    def reconcile() -> Optional[Tuple[str, Dict[str, Any], Dict[str, Any]]]:
+        found = variant_sync.sync_after(inverse["after"])
+        return (str(found[0]), {**inverse, "id": found[0]}, {"id": found[0], "number": found[1]}) if found else None
+
+    with step.writing(reconcile):
+        try:
+            with world_dev_media.not_by_the_run(run_id):
+                result = variant_sync.sync(decisions, run_id=run_id)
+        except Contradiction:
+            wr.set_variant_decisions(run_id, [])
+            raise
+    found = reconcile()
+    if found is None:
+        line = _nothing_taken(result)
+        step.complete(None, line, kind="read")      # nothing to take back, and the run still has its sync
+        return line
+    step.attach(*found[:2])
+    line = _taken_over(int(found[0]), result, decisions)
+    step.complete(found[2], line)
+    return line
+
+
+def _still_good(run_id: str) -> List[Any]:
+    """The decisions of the run. ToolRefusal when something changed since: then those are forgotten, the others stay, and nothing is written."""
+    from app.core import variant_sync
+    noted = _noted(run_id)
+    if not noted:
+        return []
+    compared = variant_sync.compare()
+    fit, old = _that_fit(compared, noted)
+    if old:
+        gone = {one[:3] for one in old}
+        wr.set_variant_decisions(run_id, [one for one in wr.variant_decisions(run_id) if (one["change"], one["kind"], one["object_id"]) not in gone])
+        raise wt.ToolRefusal(f"not as it was when you decided about it: {_first_names(old, compared)}. Nothing was written, and that decision is dropped: read the list again and decide anew, "
+                             "or sync without it")
+    return fit
+
+
+def _nothing_taken(result: Mapping[str, Any]) -> str:
+    said = f"nothing to take over: this world stands at export {result['number']} of the base. No sync was made, so this run still has its one"
+    return said + (f"\nnot carried out, something here is in the way: {_few([_named(one) for one in result['open']])}" if result["open"] else "")
+
+
+def _taken_over(sync_id: int, result: Mapping[str, Any], decisions: Sequence[Any]) -> str:
+    from app.core import variant_sync
+    head = [f"took over export {result['number']} of the base: {counts_of_sync(sync_id)}"]
+    if decisions:
+        head.append(f"decisions carried out: {len(decisions) - len(result['open'])}"
+                    + (f"; not carried out, something here is in the way: {_few([_named(one) for one in result['open']])}" if result["open"] else ""))
+    if result["counts"].get("conflicts"):
+        head.append(f"undecided conflicts, as they are here: {result['counts']['conflicts']} — list_variant_conflicts")
+    if result["arrived"]:
+        head.append(f"characters an admin released, now here: {_few(result['arrived'])}")
+    if result["homeless"]:
+        head.append(f"stand nowhere now: {_few(result['homeless'])}")
+    head.append("a discard of this run takes the sync back" + (" and switches the automatic sync off" if variant_sync.automatic() else "")
+                + "; no further decision or sync in this run")
+    lines = _changes_of(sync_id)
+    more = [f"more: {len(lines) - _NAMES} — the tab Variant in Game-Admin lists all"] if len(lines) > _NAMES else []
+    return _listed(head, lines[:_NAMES] + more, "the tab Variant in Game-Admin lists all")
+
+
+def _journal_of(sync_id: int) -> Any:
+    from app.core import variant_apply
+    from app.core.db import get_connection
+    return variant_apply.read_journal(get_connection(), sync_id)
+
+
+def _changes_of(sync_id: int) -> List[str]:
+    """What a sync did, object by object, in the words of the preview."""
+    from app.core import variant_sync
+    from app.core.db import get_connection
+    from app.core.paths import get_storage_dir
+    from app.core.variant_plan import read_world
+    journal, now = _journal_of(sync_id), read_world(get_connection(), get_storage_dir()).units
+    lists: Dict[str, List[Dict[str, Any]]] = {}
+    for entry in variant_sync.items_of(variant_sync.carried_out(journal), {**now, **journal.before}, journal.after):
+        lists.setdefault(entry["change"], []).append(entry)
+    return [f"{word}: {_named(entry)}" + (f": {', '.join(entry['fields'])}" if change == "changed" else "")
+            for change, word in (("deleted", "went"), ("new", "came"), ("changed", "changed")) for entry in lists.get(change, ())]
+
+
+def counts_of_sync(sync_id: int) -> str:
+    """"2 new, 1 changed"."""
+    from app.core.db import get_connection
+    row = get_connection().execute("SELECT counts FROM variant_syncs WHERE id=?", (sync_id,)).fetchone()
+    counts = json.loads(row[0])
+    return ", ".join(f"{counts[key]} {key}" for key in ("new", "changed", "deleted", "parked") if counts.get(key)) or "nothing here changed, only what it is compared with"
+
+
+def touched_by_sync(sync_id: int) -> Set[Tuple[str, str]]:
+    """The targets of journal rows a sync wrote something of."""
+    out: Set[Tuple[str, str]] = set()
+    for kind, ident, _ in _journal_of(sync_id).units:
+        while (above := parent_of(kind, ident)) is not None:
+            kind, ident = above
+        for target, unit_kind in UNIT_KINDS.items():
+            if unit_kind == kind and target not in ("walk_bounds", "world_setting"):
+                out.add((target, ident))
+        if kind == "settings":
+            out.add(("walk_bounds", "world"))
+        elif kind == "config":
+            out |= {("world_setting", name) for name in ("atmosphere", "atmosphere_zones", "backdrop")}
+    return out
+
+
+# --- hiding --------------------------------------------------------------------------------------------------------------
+
+def _hide_light(step: Any, ident: str, line: str) -> str:
+    place, room, light = parts_of("room_light", ident)
+    from app.models.world import get_location_by_id
+    found, _ = wt._find_room_light(get_location_by_id(place) or {}, light)
+    if found is None or str(found["id"]) != room:
+        raise wt.ToolRefusal(f"the light {light} exists in another room of {place} as well — delete_light")
+    return wt._delete_light(step, {"location_id": place, "id": light})
+
+
+#: Kind -> the deletion of World Dev for it, whose inverse brings the object back exactly.
+_HIDES: Dict[str, Callable[[Any, str, str], str]] = {
+    "place": lambda step, ident, line: wt._delete_location_row(step, ident, line),
+    "terrain_area": lambda step, ident, line: wt._delete_area(step, {"kind": "terrain", "id": ident}),
+    "height_area": lambda step, ident, line: wt._delete_area(step, {"kind": "height", "id": ident}),
+    "world_prop": lambda step, ident, line: wt._delete_world_prop(step, {"id": ident}),
+    "world_light": lambda step, ident, line: wt._delete_light(step, {"id": ident}),
+    "scenery": lambda step, ident, line: wt._delete_scenery(step, {"id": ident}),
+    "terrain_type": lambda step, ident, line: wt._delete_earlier_terrain_type(step, ident, {}, line),
+    "placement": lambda step, ident, line: wt._remove_room_prop(step, dict(zip(("location_id", "room_id", "place_id"), parts_of("placement", ident)))),
+    "facade_sign": lambda step, ident, line: wt._detach_sign(step, dict(zip(("location_id", "id"), parts_of("facade_sign", ident)))),
+    "room_light": _hide_light}
+
+
+@_variant_tool("hide_base_object", "hide_base_object{kind, id}",
+               f"delete ONE object of the base here, now ({', '.join(_HIDES)}): it stays hidden after every sync, the base keeps it; the discard brings it back", write=True)
+def _hide_base_object(step: Any, args: Dict[str, Any]) -> str:
+    from app.core import variant_base
+    from app.core.variant_names import called, named
+    wt._only_keys(args, {"kind", "id"}, "hide_base_object")
+    kind, ident = _kind_and_id(args, required=True)
+    if kind not in _HIDES:
+        raise wt.ToolRefusal(f"World Dev cannot bring a {kind} back exactly, so it hides none — an admin deletes it in Game-Admin; it hides: {', '.join(_HIDES)}")
+    outer = one = (kind, ident)
+    while (above := parent_of(*outer)) is not None:
+        outer = above
+    base, now = variant_base.object_base(*outer), variant_base.object_now(*outer)
+    if (*one, PRESENT) not in now:
+        raise wt.ToolRefusal(f"no {kind} {ident!r} here" + (": it is hidden already" if (*one, PRESENT) in base else " — use kind and id exactly as listed"))
+    if (*one, PRESENT) not in base:
+        raise wt.ToolRefusal(f"the base does not have {kind} {ident!r}, it is only here: there is nothing to hide — delete it with the tool of its kind, or give it up with reset_to_base")
+    states = _states(base, now)
+    entry = named([(*one, PRESENT)], now, base)[0]
+    mine = [inner for inner, mark in states.items() if mark == ONLY_HERE and lies_in(inner, one)]
+    if mine:
+        raise wt.ToolRefusal(f"{_named(entry)} holds what only this world has, and that would go with it: {_few([called(row) for row in named([(*inner, PRESENT) for inner in mine], now)])}")
+    if kind == "place" and (media := wt._location_media(ident)):
+        raise wt.ToolRefusal(f"{_named(entry)} has images or models ({', '.join(media)}) World Dev could not bring back — an admin deletes it in Game-Admin")
+    own = any(mark == OWN and lies_in(inner, one) for inner, mark in states.items())
+    step.adds = " — hidden here, the base keeps it" + ("; the own values it had here went with it" if own else "")
+    line = _HIDES[kind](step, ident, f"deleted {_named(entry)}")
+    return marked(line, step.adds)

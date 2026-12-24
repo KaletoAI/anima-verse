@@ -21,6 +21,7 @@ SCHEMA_VERSION = 20  # 20: variant_characters (which characters of the base an a
 #                     13: quest system tables (quest_templates, quest_runs, quest_facts)
 #                     12: world_dev_runs.max_tokens (per-reply cap kept across restarts)
 #                     (ALTER only, no bump): world_dev_runs.bounds (a free-mode run's build box)
+#                     (ALTER only, no bump): world_dev_runs.variant_decisions (what a run in a variant decided)
 #                     (ALTER only, no bump): world_dev_runs.media_enabled / media_state / building_models
 #                     (+ CREATE IF NOT EXISTS world_dev_media, world_dev_media_baseline)
 #                     (ALTER only, no bump): world_dev_media_baseline.prior_json
@@ -1466,6 +1467,10 @@ ALTER_MIGRATIONS = [
     # (NULL = none set; world_dev_runs.set_bounds). Run metadata, not world
     # data: out-of-box writes only warn, and the undo never touches it.
     ("world_dev_runs", "bounds", "TEXT"),
+    # world_dev_runs: in a variant, what the run decided about conflicts and
+    # own versions until sync_variant carries it out, as JSON (NULL = nothing;
+    # world_dev_runs.variant_decisions). Never part of a run's payload.
+    ("world_dev_runs", "variant_decisions", "TEXT"),
     # world_dev_runs: the run's media switch (1 = the server renders what the
     # run built at the end of every review turn; world_dev_media) and the
     # media state open | accepted | closed (accepted = no more journal rows,

@@ -346,7 +346,11 @@ async def free_run_detail(run_id: str) -> Dict[str, Any]:
                                         and not s.get("undone_at")),
                 # This turn's counters against the per-turn budgets (None
                 # when this process ran no turn of the run).
-                "turn_usage": manager.turn_usage(run_id)}
+                "turn_usage": manager.turn_usage(run_id),
+                # Only of a variant's run: it was discarded, but the sync of
+                # the run could not be taken back; Discard tries it again.
+                **({"discard_again": True} if run["status"] == "rollback_incomplete"
+                   and wu.has_synced(run_id) else {})}
 
     detail = await asyncio.to_thread(_detail)
     if detail is None:

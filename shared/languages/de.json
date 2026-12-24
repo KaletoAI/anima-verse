@@ -7591,6 +7591,8 @@
     "Event stream failed": "Ereignis-Stream fehlgeschlagen",
     "Describe the task first": "Zuerst die Aufgabe beschreiben",
     "Run discarded": "Lauf verworfen",
+    "Discard again": "Noch einmal verwerfen",
+    "The sync with the base could not be taken back, so what this run did before it stays as well. Discard again once the reason is gone.": "Der Abgleich mit der Basis konnte nicht zurückgenommen werden, deshalb bleibt auch, was dieser Lauf vorher getan hat. Bitte noch einmal verwerfen, sobald der Grund weg ist.",
     "Run accepted": "Lauf übernommen",
     "Action failed": "Aktion fehlgeschlagen",
     "Sending failed": "Senden fehlgeschlagen",

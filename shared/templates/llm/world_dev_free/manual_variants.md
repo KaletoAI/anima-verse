@@ -54,11 +54,22 @@ A sync starts no picture, 3D model or text job. A model made from an older descr
   parked can only be kept.
 - An own version, an object only here or a hidden one can be given up: the base's state comes back, and what exists only here is deleted.
 - Decide only what the task asks for. When in doubt leave it open and name it in your summary: an open conflict breaks nothing.
-- A decision is about the state you saw. If the object changed since, it is refused: read the list again and decide anew.
+- A decision is about the state you saw. If the object changed since, `sync_variant` refuses once, names it and drops that decision; nothing is
+  written. Read the list again and decide anew, or sync without it.
+
+| Tool | |
+|---|---|
+| `resolve_variant_conflict{id, keep, kind?}` | keep `variant` or `base`; `kind` only when several conflicts have that id |
+| `reset_to_base{kind, id, fields?}` | give up an own version, an object only here or a hidden one; `fields` gives up single values of an own version, named as `list_variant_overrides` names them |
+| `sync_variant{}` | carries out what is noted and takes over what waits |
+| `hide_base_object{kind, id}` | deletes one object of the base here, at once and without a sync |
+
+The later decision about the same thing replaces the earlier one. `preview_variant_sync` counts in what is noted.
 
 **One sync per run.** A decision is noted and carried out by `sync_variant`, which takes over **everything** that waits in the base, not
 only what you decided. So collect the decisions first, look at `preview_variant_sync`, then sync once. After that no further decision
-or sync is possible until an admin accepts the run. Discarding the run takes the sync back and switches the automatic off.
+or sync is possible until an admin accepts the run. Discarding the run takes the sync back and switches the automatic off. When nothing waits
+and nothing is noted, no sync is made and the run still has its one.
 
 ## What belongs together
 
@@ -80,7 +91,9 @@ task asks for it.
 - a sync or preview when the base has no readable build export, or base and variant run different versions of the program: only an
   admin can solve that, name it in your summary;
 - a second sync, or a decision after the sync, in the same run;
-- a decision about something that is not in the lists.
+- a decision about something that is not in the lists, and every one about a character;
+- hiding a prop, a room, or anything else World Dev could not bring back exactly, a place with pictures or models, one that somebody lives or
+  stands in or that something names, and an object with something of this world in it.
 
 ## Characters
 

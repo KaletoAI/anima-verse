@@ -42,10 +42,11 @@ HANDOFF_SUMMARY_CHARS = 1500
 #: Read tools every specialist gets to orient itself and to finish.
 _COMMON = ("world_overview", "list_catalog", "read_manual", "check_run", "delete_created")
 
-#: Read tools that exist only in a variant (`world_dev_variant`): a character
-#: sees who is here, the builders also what is not as the base has it.
+#: Tools that exist only in a variant (`world_dev_variant`): a character sees
+#: who is here, the builders also what is not as the base has it, and they decide.
 _VARIANT_PEOPLE = ("variant_status", "list_variant_characters")
-_VARIANT = _VARIANT_PEOPLE + ("preview_variant_sync", "list_variant_overrides", "list_variant_conflicts")
+_VARIANT = _VARIANT_PEOPLE + ("preview_variant_sync", "list_variant_overrides", "list_variant_conflicts",
+                             "resolve_variant_conflict", "reset_to_base", "sync_variant", "hide_base_object")
 
 
 @dataclass(frozen=True)

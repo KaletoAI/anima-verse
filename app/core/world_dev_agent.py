@@ -886,16 +886,35 @@ class RunManager:
 
     async def discard(self, run_id: str) -> Dict[str, Any]:
         """Undo the whole run newest-first and close it (ALWAYS, also when
-        the undo fails). Returns the undo report."""
+        the undo fails). Returns the undo report. A closed run whose sync of
+        a variant could not be taken back can be discarded again."""
         st = self._state(run_id)
         try:
             return await self._discard(run_id, st)
         finally:
             self._drop_if_idle(run_id, st)
 
+    def _reopen(self, run_id: str) -> Dict[str, Any]:
+        """A discard that could not take the sync of a variant back is tried
+        again: the run is open meanwhile and freezes the world, like at its
+        start. RunStateError while another run is open."""
+        from app.core import variant_freeze
+        from app.models.world import is_world_frozen, set_world_frozen
+        with variant_freeze.freeze_order():
+            try:
+                wr.reopen(run_id)
+            except wr.RunOpenError as e:
+                raise RunStateError(f"another run is open ({e.run_id}), cannot discard", e.run_id) from e
+            wr.set_was_frozen(run_id, is_world_frozen())
+            set_world_frozen(True)
+        return self._get(run_id)
+
     async def _discard(self, run_id: str, st: _RunState) -> Dict[str, Any]:
         async with st.lock:
             run = await asyncio.to_thread(self._get, run_id)
+            if (run["status"] == "rollback_incomplete"
+                    and await asyncio.to_thread(wu.has_synced, run_id)):
+                run = await asyncio.to_thread(self._reopen, run_id)
             if run["status"] not in ("awaiting_review", "interrupted"):
                 raise RunStateError(f"run is {run['status']}, cannot discard", run_id)
             report: Dict[str, Any] = {"reversed": [], "skipped": [], "complete": False}
@@ -1138,6 +1157,8 @@ class RunManager:
                          exc_info=True)
             report = {"reversed": [], "complete": False,
                       "skipped": [{"seq": 0, "line": "undo", "reason": f"undo failed: {e}"}]}
+        if report.get("sync_undone"):
+            note += " — the sync with the base was taken back and the automatic sync is switched off"
         run = await asyncio.to_thread(self._get, run_id)
         new_skips = list(report.get("skipped") or [])
         if new_skips:

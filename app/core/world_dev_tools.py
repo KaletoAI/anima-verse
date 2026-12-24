@@ -168,6 +168,8 @@ class _Step:
         #: In a variant: the target before the write (None = not known), and what the rows of the call say about it (world_dev_variant).
         self.before: Optional[Dict[Any, Any]] = {}
         self.marks: List[str] = first.marks if first is not None else []
+        #: What a tool that hands over to another one adds to the line of the write (world_dev_variant).
+        self.adds = ""
 
     def prepare(self) -> None:
         """The backup before the first write — called OUTSIDE the writer's
@@ -231,7 +233,7 @@ class _Step:
         if kind is None and not line.startswith("failed: "):
             mark = world_dev_variant.mark_of_write(self.target_kind, self.target_id, self.before)
             self.marks.append(mark)
-            line = world_dev_variant.marked(line, mark)
+            line = world_dev_variant.marked(line, self.adds + mark)
         wr.complete(self.ctx.run_id, self.seq, written, line, kind)
         if kind:
             self.kind = kind
@@ -294,6 +296,7 @@ _KEPT_HINTS = {"location": ("location", "update_location"),
                "prop": ("library prop", "set_prop_blocking"),
                "terrain_type": ("terrain kind", ""),
                "building_style": ("building style", "set_building_style"),
+               "variant_sync": ("the sync with the base", ""),
                "item": ("item", ""),
                "relationship": ("form of address", "set_address"),
                "secret": ("secret", ""),
@@ -13289,6 +13292,52 @@ def _character_delete_blockers(name: str) -> List[str]:
     return out
 
 
+def _delete_location_row(step: _Step, ident: str, line: str) -> str:
+    """Delete one place with ``recreate_location`` as its inverse. Refused
+    while something names it, somebody stands in it or it has media. Shared by
+    cross-turn ``delete_created`` and hide_base_object of a variant."""
+    from app.models.world import (delete_location, get_location_by_id,
+                                  world_write_lock)
+    # The refusals first (re-checked under the lock below), then the
+    # run's media of the place go — never while holding the writer
+    # lock: the removal may wait for a running render.
+    if get_location_by_id(ident) is None:
+        raise ToolRefusal(f"location {ident} does not exist any more")
+    refs = _references_to_location(ident) + [
+        f"{n} (stands there)" for n, _room in wu.standing_in(ident)]
+    if refs:
+        raise ToolRefusal(f"location {ident} is still named by: " + "; ".join(refs))
+    step.prepare()
+    n_media = _remove_earlier_media(step, "location", ident)
+    if n_media:
+        line += f"; its media removed ({n_media} files)"
+    with world_write_lock:  # re-entrant; delete_location takes it again
+        row = get_location_by_id(ident)
+        if row is None:
+            raise ToolRefusal(f"location {ident} does not exist any more")
+        refs = _references_to_location(ident) + [
+            f"{n} (stands there)" for n, _room in wu.standing_in(ident)]
+        if refs:
+            raise ToolRefusal(f"location {ident} is still named by: " + "; ".join(refs))
+        media = _location_media(ident)
+        if media:
+            raise ToolRefusal(f"location {ident} has images or models ("
+                              + ", ".join(media) + ") a deletion could not "
+                              "restore — it stays")
+        inverse = {"op": "recreate_location", "row": copy.deepcopy(row)}
+        step.begin("location", ident, inverse)
+
+        def reconcile():
+            return (None if get_location_by_id(ident) is not None
+                    else (ident, inverse, None))
+
+        with step.writing(reconcile):
+            if not delete_location(ident) and get_location_by_id(ident) is not None:
+                raise RuntimeError(f"location {ident} was not deleted")
+    step.complete(None, line)
+    return line
+
+
 def _delete_earlier(step: _Step, kind: str, ident: str,
                     creating: Dict[str, Any]) -> str:
     """delete_created of an element this run created in an EARLIER turn.
@@ -13299,46 +13348,7 @@ def _delete_earlier(step: _Step, kind: str, ident: str,
     seq = creating["seq"]
     line = f"deleted {_kind_label(kind)} {ident} (created in step #{seq}, an earlier turn)"
     if kind == "location":
-        from app.models.world import (delete_location, get_location_by_id,
-                                      world_write_lock)
-        # The refusals first (re-checked under the lock below), then the
-        # run's media of the place go — never while holding the writer
-        # lock: the removal may wait for a running render.
-        if get_location_by_id(ident) is None:
-            raise ToolRefusal(f"location {ident} does not exist any more")
-        refs = _references_to_location(ident) + [
-            f"{n} (stands there)" for n, _room in wu.standing_in(ident)]
-        if refs:
-            raise ToolRefusal(f"location {ident} is still named by: " + "; ".join(refs))
-        step.prepare()
-        n_media = _remove_earlier_media(step, "location", ident)
-        if n_media:
-            line += f"; its media removed ({n_media} files)"
-        with world_write_lock:  # re-entrant; delete_location takes it again
-            row = get_location_by_id(ident)
-            if row is None:
-                raise ToolRefusal(f"location {ident} does not exist any more")
-            refs = _references_to_location(ident) + [
-                f"{n} (stands there)" for n, _room in wu.standing_in(ident)]
-            if refs:
-                raise ToolRefusal(f"location {ident} is still named by: " + "; ".join(refs))
-            media = _location_media(ident)
-            if media:
-                raise ToolRefusal(f"location {ident} has images or models ("
-                                  + ", ".join(media) + ") a deletion could not "
-                                  "restore — it stays")
-            inverse = {"op": "recreate_location", "row": copy.deepcopy(row)}
-            step.begin("location", ident, inverse)
-
-            def reconcile():
-                return (None if get_location_by_id(ident) is not None
-                        else (ident, inverse, None))
-
-            with step.writing(reconcile):
-                if not delete_location(ident) and get_location_by_id(ident) is not None:
-                    raise RuntimeError(f"location {ident} was not deleted")
-        step.complete(None, line)
-        return line
+        return _delete_location_row(step, ident, line)
     if kind in _AREA_KINDS:
         return _delete_area_row(step, kind, ident, line)
     if kind == "world_prop":

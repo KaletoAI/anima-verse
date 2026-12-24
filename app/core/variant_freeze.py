@@ -31,9 +31,11 @@ class RunOpen(SyncBusy):
     """A World Dev run keeps the world."""
 
 
-def refuse_open_run() -> None:
+def refuse_open_run(run_id: Optional[str] = None) -> None:
+    """``run_id``: the run that asks for the sync or the undo itself. It is let through while it is the open one, and nobody else is."""
     from app.core import world_dev_runs
-    if world_dev_runs.open_run() is not None:
+    run = world_dev_runs.open_run()
+    if (run["id"] if run is not None else None) != run_id:
         raise RunOpen("A World Dev run is open. Accept or discard it first.")
 
 
@@ -85,14 +87,15 @@ def settle_freeze() -> bool:
     return True
 
 
-def begin(action: str, number: int, engine: str, live: bool) -> int:
-    """The row of the sync, then the freeze: a crash in between owes a state the world still has."""
+def begin(action: str, number: int, engine: str, live: bool, run_id: Optional[str] = None) -> int:
+    """The row of the sync, then the freeze: a crash in between owes a state the world still has. In a run (``run_id``) nothing is owed: the freeze
+    is the run's, and the run gives back what was before it."""
     global _active
     from app.models.world import is_world_frozen, set_world_frozen
     with _freeze_lock:
         if live:
-            refuse_open_run()      # its freeze is not the one the world had
-        was = int(is_world_frozen(strict=True)) if live else None
+            refuse_open_run(run_id)     # its freeze is not the one the world had
+        was = int(is_world_frozen(strict=True)) if live and run_id is None else None
         with transaction() as conn:
             conn.execute("DELETE FROM variant_syncs WHERE status='failed' AND was_frozen IS NULL AND id NOT IN "
                          "(SELECT id FROM variant_syncs WHERE status='failed' ORDER BY id DESC LIMIT ?)", (KEEP_FAILED - 1,))

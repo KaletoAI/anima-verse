@@ -171,6 +171,7 @@ Accept is its only scheduling).
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import json
@@ -178,7 +179,7 @@ import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 from app.core import write_gate
 
@@ -623,6 +624,39 @@ def due_step_ids(run_id: str, kind: str, target_id: str) -> Set[str]:
         logger.exception("World Dev media: due steps of %s %s (run %s) not readable",
                          kind, ident, run_id)
         return set()
+
+
+@contextlib.contextmanager
+def not_by_the_run(run_id: str) -> Iterator[None]:
+    """Around the sync of a variant and its undo: what they change is no work
+    of the run, and a sync starts no job. A step of a touched element that was
+    not due before is not due afterwards either — its baseline moves along.
+    Bookkeeping: a failure only logs."""
+    from app.core import world_dev_runs as wr
+    run = wr.get_run(run_id) or {}
+    if not run.get("media_enabled") or run.get("media_state") != "open":
+        yield
+        return
+    bm = run["building_models"]
+
+    def steps_of(kind: str, ident: str) -> Dict[str, str]:
+        try:
+            return {s.id: s.fp for s in element_steps(kind, ident, bm) or []}
+        except Exception:  # noqa: BLE001 — see above
+            logger.exception("World Dev media: steps of %s %s not readable around a sync", kind, ident)
+            return {}
+
+    before = {one: (steps_of(*one), due_step_ids(run_id, *one))
+              for one, base in wr.baselines(run_id).items() if base is not None}
+    try:
+        yield
+    finally:
+        for one, base in wr.baselines(run_id).items():
+            old, due = before.get(one, ({}, set()))
+            moved = {step: fp for step, fp in steps_of(*one).items()
+                     if step in old and old[step] != fp and step not in due} if old else {}
+            if moved and base is not None:
+                wr.move_baseline(run_id, *one, {**base, **moved})
 
 
 def is_create_inverse(inverse: Any) -> bool:
