@@ -2,7 +2,7 @@
 
 Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 7. What shows a place takes any picture of a kind: one of those by day at random, or always the first
 (``world.get_background_path``), for the ground those of the building. So while the text of the picture is an own one, an own picture and those of the base are not shown side by side: the
-base's are taken out of the backgrounds, and of the building they lose their type. Their files stay, and what the base says of them. As soon as there is no own one of that kind any more, they are
+base's are taken out of the backgrounds, and those of the building lose their type too. Their files stay, and what the base says of them. As soon as there is no own one of that kind any more, they are
 shown as the base shows them.
 
 A picture made for the page "Own media" replaces the file of the base's one instead (``replace_source`` of the gallery request): an own version of that picture like any other.
@@ -80,20 +80,18 @@ def settled(place: str, kind: Kind, base: Units, now: Units) -> Units:
     if len(theirs) < len(seen):
         if not theirs or not own_text(place, kind, base, now):
             return {}
-        if view:
-            return {_unit(place, name): _typed(now[_unit(place, name)], "") for name in theirs}
-        return {("place", place, "background_images"): [name for name in listed if name not in theirs]}
+        out: Units = {_unit(place, name): _typed(now[_unit(place, name)], "") for name in theirs} if view else {}
+        left = [name for name in listed if name not in theirs]          # a view without its type would be any picture of the place
+        return out if left == listed else {**out, ("place", place, "background_images"): left}
     if seen:
         return {}
-    of_base = [name for name, its in pictures(base, place).items() if its == kind and from_base(place, name, base, now)]
-    if view:
-        return {_unit(place, name): _typed(now[_unit(place, name)], kind[1]) for name in of_base if put_aside(place, name, base, now)}
-    there = pictures(now, place)
-    back = [name for name in backgrounds(base, place) if name in of_base and there[name] == kind]
+    there, order = pictures(now, place), backgrounds(base, place)
+    of_base = [name for name, its in pictures(base, place).items() if its == kind and from_base(place, name, base, now) and (there[name] == kind or put_aside(place, name, base, now))]
+    out = {_unit(place, name): _typed(now[_unit(place, name)], kind[1]) for name in of_base} if view else {}
+    back = [name for name in order if name in of_base and name not in listed]
     if not back:
-        return {}
-    wanted, order = {*listed, *back}, backgrounds(base, place)
-    return {("place", place, "background_images"): order if wanted == set(order) else [*listed, *(name for name in back if name not in listed)]}
+        return out
+    return {**out, ("place", place, "background_images"): order if {*listed, *back} == set(order) else [*listed, *back]}
 
 
 def given_up(names: Iterable[Tuple[str, str]], base: Units, now: Units) -> Units:

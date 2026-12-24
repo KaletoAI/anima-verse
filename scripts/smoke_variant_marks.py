@@ -27,7 +27,7 @@ e) MEDIA. The base has a stool "an oak stool" with a model, an oak built by the 
 f) IN THE PAGES: a request is a save unless variantMarks.ts lists it. Every request of the pages with a word like check, preview, suggest or detect in its path is listed there, except the two that write; saves are not listed.
    And no line "hidden here" counts a kind that has no marks (room_item, door_model). What is sent with fetch says that it wrote, but for the catalogs of the marketplace and the picture of a profile, whose
    second request says it. The German of the three sentences with "hidden" says "ausgeblendet".
-g) SEEN. The base shows of P one picture by day and one from the front (its model was made from it), of the hall one by day; the ground shows the front. Then other texts for all three here. An own picture of each: made by the
+g) SEEN. The base shows of P one picture by day and one from the front (its model was made from it), of the hall one by day; the ground shows the front, which is a background as well: at night, without a picture of the night, P shows either. Then other texts for all three here. An own picture of each: made by the
    requests of "Own media" (the render is a constant), and in another variant uploaded and given its type. Both times: what shows P, the hall and the ground takes the own one, the stable pick and 20 random ones alike;
    no picture is listed any more; the 3D model is made from the own front, by its row and by Improvements. Given back to the base in a sync: the three of the base are seen again, nothing of them is own.
    Made and then changed in the base as well: a conflict of that picture, and the own one stays. Uploaded and then deleted, or given another type: the base's is seen again at once. With the text of the base an own picture is seen beside the
@@ -250,7 +250,7 @@ def pictured(root):
     worlds.put(root, "locations/P/model3d/building.glb", worlds.glb("building"), 1_700_000_000)
     worlds.put(root, "locations/P/model3d/building.json", json.dumps({"source": "generated", "source_image": "front.png"}))
     place = world.get_location_by_id("P")
-    place.update(description="a house", image_prompt_day="a house by day", image_prompt_building="a wooden house", background_images=["day.png", "hall.png"])
+    place.update(description="a house", image_prompt_day="a house by day", image_prompt_building="a wooden house", background_images=["day.png", "front.png", "hall.png"])
     next(r for r in place["rooms"] if r["id"] == HALL).update(description="a hall", image_prompt_day="a hall by day")
     assert worlds.save(place)
     return worlds.write_export(root)
@@ -270,7 +270,9 @@ def picks():
     def said(**more):
         path = world.get_background_path("P", **more)
         return path.read_text() if path else None
-    return {name: [said(room=room, stable=True), sorted({said(room=room) for _ in range(20)})] for name, room in (("place", ""), ("hall", HALL), ("ground", "__ground__"))}
+    out = {name: [said(room=room, stable=True), sorted({said(room=room) for _ in range(20)})] for name, room in (("place", ""), ("hall", HALL), ("ground", "__ground__"))}
+    world.game_time = lambda: SimpleNamespace(is_day=lambda: False)
+    return {**out, "at night": [said(stable=True), sorted({said() for _ in range(20)})]}
 
 
 def own_picture(how, name):
@@ -612,7 +614,7 @@ def in_the_pages():
     check("an upload or a stream sent by hand says that it wrote", quiet, [])
     check("the lights of the map as well", re.findall(r"kinds=\{\['world_light'\]\}|markOf\(marks, 'world_light', row\.id\)", source[ROOT / "frontend/src/tabs/world/LightEditors.tsx"]),
           ["kinds={['world_light']}", "markOf(marks, 'world_light', row.id)"])
-    german = json.loads((ROOT / "shared/languages/de.json").read_text())
+    german = json.loads((ROOT / "shared/languages/de.json").read_text())["translations"]
     page = "".join(text for path, text in source.items() if path.parent.name == "variant" or path.name.startswith(("VariantMark", "variantMarks")))
     said = [german.get(key, "") for key in dict.fromkeys(re.findall(r"'([^'\n]*[Hh]idden[^'\n]*)'", page)) if key != "hidden"]
     check("in German hidden is one word", (len(said), [one for one in said if "ausgeblendet" not in one]), (3, []))
@@ -708,7 +710,8 @@ def main():
         town = folder / "pictures"
         town.mkdir()
         run(town, "pictured")
-        both = lambda say: {"place": [say("day.png"), [say("day.png")]], "hall": [say("hall.png"), [say("hall.png")]], "ground": [say("front.png"), [say("front.png")]]}  # noqa: E731
+        both = lambda say: {"place": [say("day.png"), [say("day.png")]], "hall": [say("hall.png"), [say("hall.png")]], "ground": [say("front.png"), [say("front.png")]],
+                             "at night": [say("day.png"), [say("day.png"), say("front.png")]]}  # noqa: E731
         theirs, ours = both(lambda name: f"the base's {name}"), both(lambda name: f"own {name}")
         for how in ("make", "upload"):
             said, calls = run(follower(town, how), "seen", how)

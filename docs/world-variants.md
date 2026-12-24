@@ -119,7 +119,7 @@ between. A request that only checks, proposes or previews is no save (the list `
 
 **What is seen.** A picture that "Make" renders for a place or room takes the place of the base's: an own version of that picture. "Take the base" for it brings the base's back, and when the base changes its picture
 too, that is an ordinary conflict. A picture you upload, or render in the gallery, and give the type and room of one of the base stands beside it as a file of its own; while the text of that picture is an own one, only yours is shown: the
-base's is taken out of the backgrounds, or loses its type as a view of the building. It is shown again as soon as yours is deleted, has another type or room, or is given up with "Take the base". The row goes
+base's is taken out of the backgrounds, and as a view of the building it loses its type. It is shown again as soon as yours is deleted, has another type or room, or is given up with "Take the base". The row goes
 only when nothing of the base is shown for that type any more. Switching a picture on or off as a background by hand always counts.
 
 Each row says what making it costs in jobs and has a button "Make", which sends the same request as the button of the object's own editor, for exactly this medium. While it is made the
