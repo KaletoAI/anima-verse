@@ -246,9 +246,12 @@ A run of World Dev builds here as in any world; its lines say `· own version` a
   one is refused until you accept the run. A decision about something that changed since is dropped and named.
 - **Accept** leaves the sync as if you had made it on the tab: "Undo last sync" works.
 - **Discard** takes back what the run did after the sync, the sync, and what it did before, in this order, and switches **Automatic off**. The list in the discard
-  dialog says so first. If the sync cannot be taken back (the world is busy, the program was updated), it stays with everything the run did before it; the run is shown as not completely discarded
-  and has the button "Discard again".
-- **A turn that fails** after the sync is taken back the same way, with its decisions; the next turn can sync again.
+  dialog says so first, also when somebody the run placed will not be put back because the sync deleted that place. If the sync cannot be taken back, it stays with everything the run did before it, and the
+  run is shown as not completely discarded. When the reason can pass (the world is busy, the base cannot be reached), the run has the button "Discard again". When it cannot (the program was updated, files of
+  the export are gone), the sync stays for good.
+- **A turn that fails** after the sync is taken back the same way, with its decisions; the next turn can sync again. If its sync cannot be taken back, the message of the turn says so: the sync stays, and
+  Automatic is off.
+- **Deleting what the run built before its sync** works as for something of an earlier turn: not for a rule, and not for a place that holds something the run did not put there.
 - **Hiding** an object of the base is its ordinary deletion. World Dev does it only for what it can bring back exactly: places without pictures, areas, props and lights on
   the map or in a room, signs on a house, viaducts, trains and flight paths, terrain kinds.
 - **Characters** are never decided by World Dev. A sync of a run brings one you released before, as the tab's does.
@@ -573,5 +576,5 @@ import (a run that is open goes on). A world that is no variant has none of this
 `scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`,
 `scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_parked.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_hints.py`, `scripts/smoke_variant_conflicts.py`, `scripts/smoke_variant_paths.py`,
 `scripts/smoke_variant_sync.py`, `scripts/smoke_variant_crash.py`, `scripts/smoke_variant_races.py`, `scripts/smoke_variant_create.py`,
-`scripts/smoke_variant_release.py`, `scripts/smoke_variant_characters.py`, `scripts/smoke_variant_acceptance_characters.py`, `scripts/smoke_variant_mentions.py`, `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs`, `scripts/smoke_world_dev_variant.py`, `scripts/smoke_world_dev_variant_sync.py` and, with two real servers,
+`scripts/smoke_variant_release.py`, `scripts/smoke_variant_characters.py`, `scripts/smoke_variant_acceptance_characters.py`, `scripts/smoke_variant_mentions.py`, `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs`, `scripts/smoke_world_dev_variant.py`, `scripts/smoke_world_dev_variant_sync.py`, `scripts/smoke_variant_saved_unchanged.py` and, with two real servers,
 `scripts/smoke_variant_two_servers.py`.

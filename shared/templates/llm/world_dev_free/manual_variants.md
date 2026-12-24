@@ -71,6 +71,9 @@ only what you decided. So collect the decisions first, look at `preview_variant_
 or sync is possible until an admin accepts the run. Discarding the run takes the sync back and switches the automatic off. When nothing waits
 and nothing is noted, no sync is made and the run still has its one.
 
+After the sync, `delete_created` treats what this run built before it like something from an earlier turn: some kinds can no longer be deleted, nor can a
+place that holds something the run did not put there. Delete what you do not want before you sync.
+
 ## What belongs together
 
 These values are one: a change of one makes all of them your own version, and one decision is about all of them.

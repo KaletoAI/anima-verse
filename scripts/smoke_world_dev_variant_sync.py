@@ -9,7 +9,7 @@ a process of its own, so every discard of a run that was left open comes after a
 THE WORLDS: the base of smoke_world_dev_variant.py (P with hall and shed, Q, R, a mill with a sign, an area, a hill, a lamp and a light on the map, a flight path), with a
 terrain kind "moss" and a light in the hall besides. The variant is made from its export 3 and played in (smoke_variant_sync.play: the hall is "Our hall" and has a lamp l9 more, three characters,
 a chat). Then change_base() and export 4: hall "Base hall" (a conflict), P "New place", shed and Q gone; new: bench, one in the hall, an area, viaduct, train, lamp w1, picture 2.png.
-"The world" below is every row of every table and every file, but for the journals of runs and syncs and when a row was written; a default that is spelled out is no difference. config.json and secrets.json
+"The world" below is every row of every table and every file, but for the journals of runs and syncs and when a row was written. config.json and secrets.json
 count as one, without the root key no program knows: every save of settings sorts them like that, in any world, and keeps a copy in .config-history.
 
 a) AS ON THE TAB. A run gives R a text, decides the conflict for the base, gives l9 up, syncs, renames P, is accepted. Another copy does the same with the tab in between. By hand: 7 new (above); 3 deleted: Q, shed, l9;
@@ -22,8 +22,8 @@ c) TURNS. A turn that fails after the sync is taken back, with its decisions, an
 d) DECISIONS. Whatever is not in the lists, ambiguous, about a character, or not possible is refused. The later decision about the same counts. A decision about something that changed since: refused by name, nothing
    written, the sync works without it. Nothing to take over: no write in the journal, and a later sync is possible. The preview counts the decisions in.
 e) EVERY REFUSAL of the variant modules, raised below each of the nine tools: an answer to the model, no exception.
-f) THE UNDO THAT DOES NOT WORK. Busy, or another program version: rollback_incomplete, what the run did before the sync stays too, freeze as before the run, automatic off. Not while another run is open.
-   Discarded again: rolled back. Undone on the tab meanwhile: the discard does the rest.
+f) THE UNDO THAT DOES NOT WORK. rollback_incomplete, what the run did before the sync stays too, freeze as before the run, automatic off. Not while another run is open.
+   After "busy" discarded again: rolled back. Undone on the tab meanwhile: the discard does the rest. What never works again (another program version, the files of the export gone): closed with its reason, no second discard.
 g) CRASH in the sync, before its commit and after it: after the restart the discard gives the old world, an accept keeps the sync. Nobody owes the world a freeze.
 h) FREEZE. Before the run on or off, clicked in the run or not, accepted or discarded: on when it was on or was clicked.
 i) While the run is open: the tab's sync and undo, one of another run, and the automatic are refused.
@@ -31,6 +31,10 @@ j) HIDE. One of each kind; each is listed as hidden, also after the next sync; t
    that holds something of this world, what is only here, what is hidden already.
 k) CHARACTERS an admin released come with the sync of a run, and the discard retires them as the undo of the tab does.
 l) MEDIA. A run with media on: what the sync changes about a place the run touched queues nothing.
+m) DELETE_CREATED after the sync, of what the run built before it, is one of an earlier turn. Given up and gone with the sync: refused, a discard leaves nothing. Else area, hill, lamp, clay and the barn go, the
+   rule is refused, and so is the hut: next to Q, it holds the coin the sync laid there. Accepted, the coins are those of the other copy; discarded, the old world.
+n) A FAILED TURN whose sync cannot be taken back (busy): the note says that the sync stays and the automatic is off. The later discard takes it back.
+o) SOMEBODY the run put into Q, which the sync deletes: the preview says that the discard does not put them back. Not said of who stands where the run put them.
 """
 import asyncio
 import json
@@ -194,7 +198,7 @@ def more_base(root):
     said = [run("add_terrain_type", kind="moss", name="Moss", color="#335533"), run("place_light", location_id="P", room_id=HALL, light=first.GLOW, at=[1, 3], height_m=2)]
     run.close()
     assert all(one[1] for one in said), said
-    rules.add_rule({"id": "r1", "type": "custom", "text": "be kind", "message": "be kind", "category": "world"})      # one without a message gets it with the next save of any rule
+    rules.add_rule({"id": "r1", "type": "custom", "text": "be kind", "category": "world"})
     config = json.loads((root / "config.json").read_text())
     worlds.put(root, "config.json", json.dumps({**config, "chat": {"top_p": 0.5}}))      # a save in the process of make_base() did not know it
     return build_export.write_export()["number"]
@@ -353,15 +357,14 @@ STAMPS = ("created_at", "updated_at", "timestamp", "ts", "game_ts", "location_ch
 
 
 def plain(value):
-    """A cell without the order of its keys, without defaults that are spelled out, 3.0 as 3."""
+    """A cell without the order of its keys, without what is empty, 3.0 as 3."""
     if isinstance(value, str) and value[:1] in ("{", "["):
         try:
             value = json.loads(value)
         except ValueError:
             return value
     if isinstance(value, dict):
-        return {key: said for key, one in sorted(value.items()) if (said := plain(one)) not in (None, "", {}, []) and key not in STAMPS
-                and (key, said) not in (("swim_allowed", False), ("yaw_deg", 0))}
+        return {key: said for key, one in sorted(value.items()) if (said := plain(one)) not in (None, "", {}, []) and key not in STAMPS}
     if isinstance(value, list):
         return [plain(one) for one in value]
     return int(value) if isinstance(value, float) and value.is_integer() else value
@@ -449,6 +452,11 @@ def the_world(folder):
     go(twin, "sync_and_undo")
     undone = world(twin)
     check("the undo of the tab moves only people", [key for key in differ(before, undone) if key not in PLAY], [])
+    # An undone change of R leaves it with the defaults its writer spells out, sync or not.
+    changed = copy("twin-changed")
+    check("a change of R discarded", go(changed, "dev", {"turns": [[["update_location", {"id": "R", "patch": {"name": "Crest"}}]]], "end": "discard"})["status"], "rolled_back")
+    go(changed, "sync_and_undo")
+    undone_changed = world(changed)
     run = copy("discard")
     hall = {"location_id": "P", "room_id": HALL}
     ring = lambda x, z: [[x, z], [x + 8, z], [x + 8, z + 8], [x, z + 8]]  # noqa: E731
@@ -483,7 +491,7 @@ def the_world(folder):
     said = go(run, "dev", {"run": said["run"], "end": "discard"})
     check("all is taken back", (said["status"], said["report"]["skipped"], said["report"]["complete"]), ("rolled_back", [], True))
     check("running, automatic off, nothing owed", (said["frozen"], said["automatic"], said["owed"], said["again"]), (False, False, 0, False))
-    check("the world of the twin", differ(undone, world(run)), {})
+    check("the world of the twin", differ(undone_changed, world(run)), {})
     check("... with the same deviations", go(run, "apart"), go(twin, "apart"))
     check("the base is untouched", (worlds.tables(base), worlds.files(base)) == of_base, True)
 
@@ -572,7 +580,7 @@ def the_world(folder):
             go(run, "tab_undo")
         said = go(run, "dev", {"run": said["run"], "end": "discard"})
         check("... discarded again", (said["status"], said["again"], said["frozen"], said["automatic"]), ("rolled_back", False, False, False))
-        check("... the world of the twin", differ(undone, world(run)), {})
+        check("... the world of the twin", differ(undone_changed, world(run)), {})
 
     print("g) a crash in the sync")
     for point in ("early", "late"):
@@ -606,9 +614,8 @@ def the_world(folder):
 
     print("j) hide")
     run = copy("hide", fresh)
-    # The light before the lamp: the next save of the hall spells out the defaults of the light, which counts as an own value.
     hidden = [("terrain_area", "@base:area"), ("height_area", "@base:hill"), ("world_prop", "@base:lamp"), ("world_light", "@base:light"), ("scenery", "@base:drone"), ("terrain_type", "moss"),
-              ("room_light", "@base:halllight"), ("placement", f"P/{HALL}/l1"), ("facade_sign", "@base:sign"), ("place", "@Mill")]
+              ("placement", f"P/{HALL}/l1"), ("room_light", "@base:halllight"), ("facade_sign", "@base:sign"), ("place", "@Mill")]
     refused = [("prop", "lamp", "World Dev cannot bring a prop back exactly"), ("room", f"P/{SHED}", "World Dev cannot bring a room back exactly"), ("place", "Q", 'place Q "Quarry" has images or models'),
                ("place", "R", "location R is still named by: demo-two"), ("placement", f"P/{HALL}/l9", "the base does not have placement"), ("placement", f"P/{HALL}/zz", "no placement"),
                ("place", "P", 'place P "Place" holds what only this world has')]

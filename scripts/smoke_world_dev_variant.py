@@ -24,8 +24,8 @@ e) The base goes on: table t1 to (3, 1), where the variant has it at (2, 2): a c
    wrongly, R names demo-one; 1 parked; nothing waits; demo-one waits for a release, demo-young is refused.
 f) Ids: those of variant_page (what a decision is about). With the id of a room all in it, with a kind only that. An unknown kind, id or argument is refused.
 g) 60 lamps more: at most 1500 characters, and the lines shown plus the number behind "more:" are all there are.
-   Own versions, by hand from the last write of each in c): config, hill, table, screen, sign, rule r1 (from smoke_variant_sync.py), flight path, walk bounds, lamp on the map: 9, and weather
-   with the zone, both in config: one object, two values. Only here: sign on the wall, kiosk, two lamps in rooms, prop, light in the hall, rule, area, kind, light, lamp on the map, the world's row of grass: 12.
+   Own versions, by hand from the last write of each in c): config, hill, table, screen, sign, flight path, walk bounds, lamp on the map: 8, and weather
+   with the zone, both in config: one object, two values. Not rule r1 (from smoke_variant_sync.py), which has no message: writing another rule leaves it as the base has it. Only here: sign on the wall, kiosk, two lamps in rooms, prop, light in the hall, rule, area, kind, light, lamp on the map, the world's row of grass: 12.
 i) CHARACTERS, in a copy of the world. demo-one is released and comes, appearance "short", personality "calm". Appearance or personality changed: own version; the base's value again: nothing.
    What arrives once (goals, home, schedule, inventory) or is this world's alone (where somebody stands) is never compared: nothing, also while the appearance is an own version. In one call with the
    appearance: own version. A new character: only here, and so is a change of its appearance; its schedule: nothing.
@@ -359,8 +359,8 @@ def the_world(folder):
     check("walk bounds, weather, zones", (about("walk bounds "), about("weather: "), about("zone ")), ([OWN], [OWN], [NOTHING, HERE]))
     count = lambda text, word: int(re.search(rf"{word} (\d+)", text)[1])  # noqa: E731
     first = overrides.partition("\n")[0]
-    check("the first line of the overrides counts what the lines name", (count(first, "own version"), count(first, "only here"), count(first, "hidden")), (9, 12, 1))
-    check("... and the overview says the same", "9 own versions, 12 only here, 1 hidden, 0 conflicts, 0 parked" in overview, True)
+    check("the first line of the overrides counts what the lines name", (count(first, "own version"), count(first, "only here"), count(first, "hidden")), (8, 12, 1))
+    check("... and the overview says the same", "8 own versions, 12 only here, 1 hidden, 0 conflicts, 0 parked" in overview, True)
 
     print("j) one object alone")
     said = run(mine, "single")
@@ -389,7 +389,7 @@ def the_world(folder):
     status = after["variant_status"]
     check("after the sync", (status[1].startswith("last sync: took over export 3, "), status[1].endswith("(1 new, 2 changed, 1 deleted, 1 parked)"), status[2]),
           (True, True, "export of the base: none waits, this world stands at the newest one"))
-    check("... one parked", status[4], "not as the base has it: 8 own versions, 11 only here, 1 hidden, 1 conflicts, 1 parked")
+    check("... one parked", status[4], "not as the base has it: 7 own versions, 11 only here, 1 hidden, 1 conflicts, 1 parked")
     check("... nothing comes", after["preview_variant_sync"][0], "export 3 of the base: a sync would change nothing")
     looked = after["list_variant_conflicts"]
     check("... the conflict is still there", (looked[0], looked[1:3]), ("conflicts 1 (placement 1) · stands wrongly 1 (placement 1) · names somebody who is not here 1 (place 1)", conflict))
