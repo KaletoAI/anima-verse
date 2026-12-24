@@ -1,8 +1,195 @@
-# Build export of a world
+# World variants and the build export
+
+A **variant** is a second world that follows a first one, its **base**. You build in the base; the variant takes over
+every change under the same ids and keeps its own changes and its own play. Nothing ever goes back. The base knows
+nothing of its variants. What passes between them is the base's **build export**, a folder of files.
+
+- [Variants](#variants): create and start one, what a sync does, what stays, undo, the backup, limits.
+- [The build export](#the-build-export): what is in it, what is left out, when it is written.
+- [The age rule](#the-age-rule) holds for both.
+
+## Variants
+
+Code: `app/core/variant_create.py` (a new variant), `app/core/variant_sync.py` (the order of a sync, undo, the
+automatic), `app/core/variant_units.py` (what is one unit), `app/core/variant_plan.py` (the comparison),
+`app/core/variant_apply.py` (staging, transaction, renames, recovery), `app/core/variant_boot.py` (migrations are no
+deviations), `app/core/write_gate.py` (who waits for whom), `app/core/variant_gate.py` (the age rule). Every module
+begins with the reasons for what it does.
+
+### Create one
+
+Game-Admin of the base → Setup → **Create variant**: a name, a folder on the server, the port of its server. Or, without
+the server of the base:
+
+```bash
+./.venv/bin/python scripts/create_variant.py --base <dir> --target <dir> --name <text> [--port 8001]
+```
+
+The page writes a build export first; the script needs one that is there. Everything built is **copied**, never linked,
+so the variant takes as much disk as the export. It starts without users, characters and play.
+
+- Both worlds must lie on one machine, or the variant's server must reach the base's folder at the path that
+  `variant.json` names. It reads `build_export/` there and never the database, and writes nothing.
+- The folder is an absolute path, missing or empty, outside the instance folder and every other world. In the program
+  folder only `worlds/<name>` is possible: other parts of it are open to everybody without a login.
+- A variant of a variant is refused. A world that exists cannot become a variant.
+- While it is being created the folder is called `<target>.creating`. If the machine stopped in the middle, delete that
+  folder and begin again.
+
+### Start it
+
+The creation starts nothing. It prints four commands: the first three are needed once, the last one for every start.
+They make the folder `<target>-run` with a **copy of the instance folder** and start `uvicorn` on a port of its own.
+
+- **The copy contains the API keys and passwords of the installation.** Protect the folder like the original. Two
+  servers never share an instance folder: both would write the same files. A setting changed in one is not changed in
+  the other.
+- The first start creates the user `admin` and logs its password once (`BOOTSTRAP ADMIN`).
+- A browser keeps one login per host name, whatever the port. Two worlds under one name log each other out; use a second
+  host name or browser profile.
+- `start.sh` knows one server: one port, one PID file, the shared instance. Do not start a variant with it while the
+  base runs. The Docker image runs one world per container; a variant needs a second container with its own port and
+  instance volume, and the base's folder at the same path.
+- Both servers must run the same version, see "Refused" below. After an update start the **base** first, so that its own
+  migrations are in the export the variant reads.
+
+### The Variant tab
+
+Game-Admin of a variant has the tab **Variant**: the export it stands at and the newest one, "Preview", "Sync now",
+"Undo last sync", the switch "Automatic", and the characters without an accepted age. The preview writes nothing. It
+lists what is new, changed and deleted, the conflicts, and what is this variant's own; for conflicts and own versions
+you can choose per object "Keep the variant" or "Take the base", and the next sync carries it out.
+
+### What a sync does
+
+A variant remembers the state of the base at its last sync. Each unit is compared three ways, with **B** = the base
+then, **N** = the base now and **V** = the variant now:
+
+| Case | Result |
+|---|---|
+| V = B | N is taken over |
+| V ≠ B, N = B | an own version; it stays |
+| V ≠ B, N ≠ B, V = N | the same now; no longer an own version |
+| V ≠ B, N ≠ B, V ≠ N | a conflict; V stays |
+| only in V | an addition; it stays |
+| in B, not in V | hidden; it stays away, whatever the base changes in it |
+
+It then freezes the world, copies the database, lays the new files ready and checks them, holds back every write of
+build data for a moment, compares again, writes all records in one transaction and renames the files into place. Chats
+and play go on meanwhile. A build write that has to wait more than 15 seconds is answered with 409 and nothing of it is
+stored. If the server dies before the transaction, the next start has the old state; after it, the next start finishes
+the sync before anything else reads the world. A sync starts no image, mesh or LLM job.
+
+**By itself** a variant looks for a new export every 30 seconds. The base writes one when its build has changed and
+stood still for a minute, so a change arrives after about one to three minutes. An open World Dev run in the variant, or
+"Automatic" switched off, stops this.
+
+**Refused**, with nothing changed: the base cannot be reached; another world lies at its path; the two servers run
+different code (schema, side table or a boot migration; both versions are named); a World Dev run is open; the disk is
+full; a file of the export is damaged.
+
+### What is one unit
+
+Every key of a record is a unit of its own, nested objects key by key: if the variant changes the name of a place and
+the base its description, both stay. These belong together and are compared as a whole:
+
+| One unit | What is in it |
+|---|---|
+| Position of a place, a world prop, a light, a placement | x, z, rotation, height, what it stands on |
+| Plan of a place | boundary, outlines, floors, storeys, stairs, elevator, openings of the hull |
+| Plan of a room | position, size, level, outline, doors and windows |
+| Shape of a terrain area | the polygon |
+| A viaduct, train line or flight path | its whole `spec` |
+| A screen's frames; a sign's text with its lettering | the whole value |
+| A quest | each of its lists (roles, steps, setup effects, rewards) |
+| A list without ids | the whole list |
+| Files | those of one prop variant, place model, picture, item or door model, with their entries in shared JSON files; compared by hash |
+
+Rooms, placements, lamps and other lists with ids are compared entry by entry; their order is one unit. The complete
+list is `app/core/variant_units.py`.
+
+Not compared at all: time stamps, computed values, and how many pieces of an item lie in a room and where. Picking
+something up is no own version.
+
+### What stays
+
+- **Play**: chats, memories, inventories, game time, users, queues. Two exceptions, because their ground is gone: who
+  stands in a room or place that the base deleted is moved, and things players laid there go to the ground or the
+  nearest place.
+- **Every own version, addition and hidden object**, until an admin chooses "Take the base" for it.
+- Changes that a migration of a start makes are no own versions.
+
+### Undo
+
+"Undo last sync" puts back what the last sync brought or removed, once, together with the decisions it carried out. It
+is **partial**: what somebody changed since stays and is named. For a place the sync had deleted, the homes, schedules,
+known places and positions of people are not brought back. Undo switches **Automatic off**, otherwise the next export
+would bring it all again; switch it on when the base is as you want it.
+
+### Restore a backup by hand
+
+Before each sync the database is copied to `.variant/backups/world-<number>.db`; the last three stay. This is the last
+resort, for a world that no undo can repair:
+
+1. Stop the variant's server.
+2. Move `world.db`, `world.db-wal` and `world.db-shm` out of the world folder. All three: an old `-wal` beside another
+   database damages it.
+3. Copy the newest backup from before the damage to `world.db`.
+4. Start the server and look at the Variant tab. The sync the copy was made for is listed as failed ("the server
+   stopped"); that is right.
+
+**Everything played since that sync is lost**, chats included. The backup holds the database only: files a sync replaced
+or added stay as they are now, and the next sync compares them again. If "Automatic" was on at that time it is on again,
+and the first sync comes about 30 seconds after the start.
+
+### Measured with a variant
+
+On 2026-12-24, on copies of a world of 16 places and 160 placed props, two real servers on one machine with 28 CPU
+threads, files in the disk cache. "Held" is how long build writes had to wait:
+
+| Step | Seconds | Held | Transaction |
+|---|---|---|---|
+| Create over the page (1,245 files, 764 MB), with checking the export | 2.9 | – | – |
+| First start until it answers | 3.8 | – | – |
+| Preview | 0.2–0.5 | – | – |
+| Sync with nothing new | 0.2 | 0 | none |
+| Sync of one changed place with 17 rooms | 0.5 | 0.11 | 0.005 |
+| Sync of one moved prop | 0.7 | 0.10 | 0.003 |
+| Sync of 118 changed pictures, 136 MB | 0.9 | 0.15 | 0.014 |
+| Undo of that | 0.8 | 0.28 | 0.012 |
+
+The state of the page takes 3 ms, a page of its list 2 ms. A normal write takes as long as in the base (median, base and
+variant in turn): moving a prop 1.7 and 1.6 ms, moving a place 10.4 and 10.0 ms, saving a place with 17 rooms 20.2 and
+19.7 ms.
+
+**Disk:** the variant took 767 MB and the base's export 756 MB beside the world. In `.variant/` lie up to three copies
+of the database (3 to 6 MB each here) and the files the last sync replaced (136 MB after the 118 pictures), until the
+next sync.
+
+### Limits of a variant
+
+- **Conflicts are not stored** but found anew by every comparison: the state of the base is not advanced for them. They
+  come back until the two sides agree or an admin decides.
+- **Nothing with own content is deleted.** If the base deletes something that holds or carries something of the variant,
+  it stays as a conflict. An item somebody holds stays, too.
+- **What is hidden is quiet**: there is no message when the base changes it. If something new in the base refers to it,
+  a door into a hidden room for example, that is taken over and leads nowhere.
+- **Characters do not come over**, nor do the items only they hold, and rules and quests that name them. They wait for a
+  later stage; the preview counts them.
+- **A key somebody named after a character stays**, for example an expression in the pose catalog. Free text is not
+  searched.
+- **A linked folder inside the world**: a build file below a symbolic link is not replaced. It stays and is reported.
+- **A prop without a distance mesh or walking surface**, because the base's server has no Blender, stays without in the
+  variant until an admin asks for it there.
+- **A migration that copies an own value of the variant into another record** can lose the copy at the next sync. The
+  base should have started once with a new version before it exports.
+- **The age rule has no exception**, see [below](#the-age-rule).
+
+## The build export
 
 A build export is a copy of what somebody **built** in a world: places, rooms, terrain, props, items, rules, quests and
 world settings, with their files. It lies in one self-contained folder and holds no play progress, no users and no
-passwords. A second world will be able to follow this export later.
+passwords. A variant follows it.
 
 Code: `app/core/world_partition.py` (which side everything is on), `app/core/build_state.py` (what goes in),
 `app/core/build_names.py` (characters named in build records), `app/core/build_files.py` (JSON files that name a character or
@@ -12,7 +199,7 @@ automatic), `app/core/variant_age.py` (the age rule), `app/core/play_origin.py` 
 `app/core/engine_stamp.py` (which code wrote the records). A new boot migration that lives in one of the big shared modules
 has to be registered there in `ENGINE_PARTS`; `scripts/smoke_build_export.py` finds one that is missing.
 
-## The four sides
+### The four sides
 
 `app/core/world_partition.py` is the one table that assigns every table of `world.db`, every `world_kv` key and every
 entry of the storage folder to a side:
@@ -43,7 +230,7 @@ are counted instead, in `play_quantity` on the room's entry: an admin's pieces m
 `scripts/smoke_play_origin.py` lists every call of a skill or skill package to a writer of build records with the reason why
 the export is right about it, and fails on a new one.
 
-## The folder
+### The folder
 
 ```
 <world>/build_export/
@@ -80,7 +267,7 @@ Keys of `manifest.json`:
 All records come from one read transaction. If a file changes while the export is read or copied, it starts over. After
 three attempts in all it fails, and the previous export stays valid. Writers are never blocked.
 
-### What counts as a change
+#### What counts as a change
 
 The automatic compares signatures. Two things follow from what the signature covers:
 
@@ -91,7 +278,7 @@ The automatic compares signatures. Two things follow from what the signature cov
 - **An export can come without a change of the build.** The signature includes `engine`, so a server update that touches
   the schema, the side table or a boot migration leads to a new export.
 
-## What is left out, and why
+### What is left out, and why
 
 - **Play state**, users, sessions and `secrets.json`: they belong to this world alone.
 - **What play created**: quest objects, clothing a character made for itself, documents with an owner whose pages a skill
@@ -113,26 +300,7 @@ The automatic compares signatures. Two things follow from what the signature cov
   one today. The exported file has its own hash and size, the world's own file is not touched.
 - **Files without an exported record**, temporary files, and the untouched originals in `raw/`.
 
-## The age rule
-
-A character is accepted only when its age is a plain number of 18 or more. "16-17", "18+", "ca. 20", an empty field and an
-unreadable profile are refused. A linked body counts with the age of its leader, unless its own stored profile states a
-refused age: then it is refused, whatever the leader's age is. The export lists a refused character with
-its name and the reason and nothing else. There is no switch and no parameter for this. Temporary NPCs are not listed at
-all. Accepted characters are listed by name only too; the export holds no profile and no media of anybody.
-
-**In a variant nobody without such an age is active** (`app/core/variant_gate.py`; animals and temporary NPCs included). A write
-that gives a refused age, or takes an accepted one away, is refused (422). A character without an accepted age has the status
-`retired`: it stands nowhere, is in no roster, cannot be taken over, does not speak, runs no scheduled job, and nothing is
-rendered or meshed for it (409); the result of a job that was running is dropped. Chats, memories and inventory stay, and the
-Game-Admin lists the character with the reason. With an accepted age it gets back the status it had before (kept as
-`retired_from` in the meta of `character_state`), not its place. Every writer of the table `characters` settles this in its own
-transaction, and the server settles all of them at boot. Linking is no way back: neither side may be refused, and a refused body
-that is unlinked does not get its leader's age. Who is retired while a model writes or an image renders says, does and leaves
-nothing; no render takes a file out of a retired character's folder; a retired character gets no role in a new quest run or
-import (a run that is open goes on). A world that is no variant has none of this.
-
-## When it is written
+### When it is written
 
 - **By hand:** Game-Admin → Setup → **Build export** → "Write build export".
 - **By itself, once a first export exists.** Once a minute the server compares the build with the current export. When it
@@ -152,7 +320,7 @@ an entry condition, how many rules were left out, and items that look like a que
 Ticking such an item and "Mark as made in play" leaves it out of the next export; the page cannot take the mark back, and
 no other item can be marked. When the state cannot be loaded, the page says so and keeps what it last knew.
 
-## Measured
+### Measured
 
 On 2026-12-23, on a copy of a world of about 16 places (69 rooms) and 160 placed props (125 props in the library), with
 28 CPU threads and the files already in the disk cache:
@@ -172,7 +340,7 @@ first export takes when the files are not in the disk cache was not measured.
 That world had no items, rules, quests or permanent characters. Those rules are covered by
 `scripts/smoke_build_export.py` on a made-up world, not by this measurement.
 
-## Known limits
+### Known limits of the export
 
 - When an admin changes only how many pieces of an item lie in a room, or where they lie, no automatic export follows.
   The change is in the next export that is written.
@@ -191,8 +359,31 @@ That world had no items, rules, quests or permanent characters. Those rules are 
 - An item an admin made, placed by a quest and then dropped somewhere else, counts as built.
 - A blob with the right size but the wrong content is not noticed when an export is written.
 
+## The age rule
+
+A character is accepted only when its age is a plain number of 18 or more. "16-17", "18+", "ca. 20", an empty field and an
+unreadable profile are refused. A linked body counts with the age of its leader, unless its own stored profile states a
+refused age: then it is refused, whatever the leader's age is. The export lists a refused character with
+its name and the reason and nothing else. There is no switch and no parameter for this. Temporary NPCs are not listed at
+all. Accepted characters are listed by name only too; the export holds no profile and no media of anybody.
+
+**In a variant nobody without such an age is active** (`app/core/variant_gate.py`; animals and temporary NPCs included). A write
+that gives a refused age, or takes an accepted one away, is refused (422). A character without an accepted age has the status
+`retired`: it stands nowhere, is in no roster, cannot be taken over, does not speak, runs no scheduled job, and nothing is
+rendered or meshed for it (409); the result of a job that was running is dropped. Chats, memories and inventory stay, and the
+Game-Admin lists the character with the reason. With an accepted age it gets back the status it had before (kept as
+`retired_from` in the meta of `character_state`), not its place. Every writer of the table `characters` settles this in its own
+transaction, and the server settles all of them at boot. Linking is no way back: neither side may be refused, and a refused body
+that is unlinked does not get its leader's age. Who is retired while a model writes or an image renders says, does and leaves
+nothing; no render takes a file out of a retired character's folder; a retired character gets no role in a new quest run or
+import (a run that is open goes on). A world that is no variant has none of this.
+
 ## Checks
 
 `scripts/smoke_world_partition.py`, `scripts/smoke_variant_age.py`, `scripts/smoke_play_origin.py`,
 `scripts/smoke_build_export.py`, `scripts/smoke_build_export_triggers.py`, `scripts/smoke_build_export_routes.py`,
-`scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`.
+`scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`,
+`scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_paths.py`,
+`scripts/smoke_variant_sync.py`, `scripts/smoke_variant_crash.py`, `scripts/smoke_variant_races.py`, `scripts/smoke_variant_create.py`,
+`scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs` and, with two real servers,
+`scripts/smoke_variant_two_servers.py`.

@@ -34,10 +34,10 @@ f) What else B must not forget: a player took 1 of 2 keys and a migration gives 
    half fails: no exception, B as before. An ordinary world: not one query.
 g) Refused (2), with nothing left behind: a base that is a variant, without an export, with one of another engine, of an older format, with a
    damaged file; a target that is not empty, is a file, lies in the base, in the program or in another world, is above the base, is the base; relative paths; no name; no port; a creation at work,
-   In the program only <program>/worlds/<name> is right, where start.sh --world and Docker look: not worlds/ itself, nothing deeper, nothing beside it. git ignores
-   what is made there: the world, its "-run" folder with the copy of the instance, and one that is being created.
    whose folder stays; a "-run" folder that is there; a name that ends with ".creating". Failed (1): the disk is full; the folder beside it stays, the
    folders made above it go. Not failed: the last flush after the rename. No server starts on a folder that ends with ".creating".
+   In the program only <program>/worlds/<name> is right, where start.sh --world and Docker look: not worlds/ itself, nothing deeper, nothing beside it. git ignores
+   what is made there: the world, its "-run" folder with the copy of the instance, and one that is being created.
 h) What goes through all worlds beside each other. Texture folders of old worlds: a variant takes nothing out of the base beside it. The same for old files of
    model capabilities, and for "Migrate items now (ALL worlds)": from the variant that is the variant and a third world, from the base all three.
 """

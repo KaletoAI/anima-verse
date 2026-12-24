@@ -699,6 +699,7 @@ worlds/{world}/
   chat_uploads/             # user-uploaded chat images
   ui/                       # per-world UI assets (e.g. the messaging frame)
   build_export/             # copy of what was built (see docs/world-variants.md), once an admin wrote one
+  variant.json, .variant/   # only in a variant: the world it follows; staged and replaced files, database backups
   tmp/                      # temporary files (TTS audio, story stills, …)
   .cache/                   # thumbnails, marketplace catalog caches + pack thumbnails (disposable)
 ```
@@ -947,8 +948,8 @@ imports anything that opens a database, and a tool meant for a real world gets `
   the plugin manifest reference and the callable core API a package may use.
 - **[`docs/hub-job-resume.md`](docs/hub-job-resume.md)** — how long AI-hub jobs survive a restart:
   operation records, who resumes, lost jobs and the submission gap.
-- **[`docs/world-variants.md`](docs/world-variants.md)** — the build export of a world: what counts as built, the
-  folder and its manifest, what is left out, when it is written, and its known limits.
+- **[`docs/world-variants.md`](docs/world-variants.md)** — a second world that follows a first one and
+  keeps its own changes and play: create, start, sync, undo, backup, limits; and the build export it reads.
 - **[`docs/gpu-compute.md`](docs/gpu-compute.md)** — local compute jobs (the hair drape) on the GPU with a
   CPU fallback: device choice, the `render` group, the GPU job limit and the CPU thread budget.
 - **[`docs/schnittstellen-3d.md`](docs/schnittstellen-3d.md)** — the 3D payload contract that the
