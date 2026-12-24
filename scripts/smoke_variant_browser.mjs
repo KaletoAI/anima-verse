@@ -19,6 +19,14 @@
  *            2c. What the page says about dropped decisions goes when the hall is decided anew, and with "Drop decisions".
  *            2d. What came: the ground area is called "Grass", the scenery "Viaduct" and "Train line". Why an undo is not possible is said.
  *            5. No list is wider than the page, also at 900 px.
+ *   OWN OBJECTS  (the worlds of smoke_variant_conflicts.py; the rule differs in two values, and two lamps stand in the attic) Preview: Changes lists the two lamps
+ *             under Parked. Sync now does not ask, and says that 2 objects have no room now. Conflicts (4): shed and rule, and two positions.
+ *            a. The rule: "Take the base" for the text, then "Keep the variant" for all of it: 1 decision, that for all. Then again for the text: 1, that one. And the category
+ *               kept: 2. Nothing is asked of the shed.
+ *            b. Position: the lamp in the den is kept, its row is gone at once. "Take the base" for the one in the hall is counted: 3, and it is pressed in Only here as well.
+ *            c. Parked (2): one is set down in the barn, the other deleted after a question; with an open World Dev run both buttons are off. The list is empty.
+ *            d. Sync now asks about 2 objects (the rule and the lamp). Then the rule is an own version with its category alone, one conflict is left (the shed).
+ *            e. The question of Undo names what was parked.
  *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
  *             14 pages of rules. "rule 77" finds rule 770 to 779 (77 itself is not new). A rule of 5000 characters is cut to 160.
  */
@@ -225,6 +233,123 @@ ready = [more.run(main, "held"), str(main)]
   await shot('variant-german')
   assert.ok(page.url().startsWith(base))
   step('in German')
+})
+
+console.log('own objects that stand in the way')
+await withAdminBrowser({ name: 'variant-own', shots, prepare: worlds + `
+import smoke_variant_conflicts as cases
+main = root.parent / "main"
+main.mkdir()
+cases.run(main, "make_town")
+said = {"base": str(main), "base_id": json.loads((main / "build_export/world.json").read_text())["id"], "name": "Winter", "created_at": "2026-01-01T00:00:00+00:00"}
+(root / "variant.json").write_text(json.dumps(said))
+cases.run(root, "fill")
+cases.run(root, "own", "more")
+cases.run(main, "rebuild", "more")
+` }, async ({ page, base, shot, step }) => {
+  const main = page.locator('.ga-variant')
+  const press = (name) => main.getByRole('button', { name, exact: true }).click()
+  const sub = (name) => main.locator('.ga-subtabs button', { hasText: name })
+  const fits = async (where) => assert.ok(await main.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), where + ': wider than the page')
+  const counted = (n) => main.getByText('Decisions for the next sync: ' + n).waitFor()
+  const pressed = (button) => button.getAttribute('aria-pressed')
+  await page.goto(base + '/game-admin#/variant')
+  await sub('Changes').click()
+  await press('Parked (2)')
+  await main.locator('tr[data-object="placement:P/attic/a9"]').waitFor()
+  assert.equal(await sub('Parked').count(), 0, 'nothing is parked yet')
+  await shot('own-changes-parked')
+  await press('Sync now')
+  await main.getByText('Own objects without a room now: 2.').waitFor({ timeout: 60_000 })
+  await sub('Parked (2)').waitFor()
+  step('parked by a sync')
+
+  await sub('Conflicts (4)').click()
+  const rule = main.locator('tr[data-object="rule:r1"]')
+  const text = rule.locator('[data-field="text"]').getByRole('button', { name: 'Take the base' }), whole = rule.locator('td').last().getByRole('button', { name: 'Keep the variant' })
+  await text.click()
+  await counted(1)
+  await whole.click()
+  await counted(1)
+  assert.deepEqual([await pressed(text), await pressed(whole)], ['false', 'true'])
+  await text.click()
+  await counted(1)
+  assert.deepEqual([await pressed(text), await pressed(whole)], ['true', 'false'])
+  await rule.locator('[data-field="category"]').getByRole('button', { name: 'Keep the variant' }).click()
+  await counted(2)
+  assert.equal(await main.locator('tr[data-object="room:P/shed"] .ga-variant-choice').count(), 1, 'one value has no buttons of its own')
+  await shot('own-fields')
+  await fits('fields')
+  step('one value alone, and all of it')
+
+  await press('Position (2)')
+  const den = main.locator('tr[data-object="placement:P/den/d9"]'), hall = main.locator('tr[data-object="placement:P/hall/h9"]')
+  await den.getByText('It reaches out of its room, through a wall.').waitFor()
+  assert.match(await hall.innerText(), /takes up the same space as this object of the base: Prop in a room Place › Hall › Table/)
+  await shot('own-position')
+  await fits('position')
+  await den.getByRole('button', { name: 'Keep the variant' }).click()
+  await main.getByText('Lamp stays where it is.').waitFor()
+  await den.waitFor({ state: 'detached' })
+  await hall.getByRole('button', { name: 'Take the base' }).click()
+  await counted(3)
+  await sub('Overrides').click()
+  await press('Only here (2)')
+  assert.equal(await pressed(main.locator('tr[data-object="placement:P/hall/h9"]').getByRole('button')), 'true')
+  step('a hint is dismissed, and one object given up')
+
+  await sub('Parked (2)').click()
+  const rows = main.locator('tr[data-parked]')
+  await rows.first().waitFor()
+  assert.equal(await rows.first().getByRole('button', { name: 'Set down' }).isDisabled(), true, 'no room is chosen')
+  await rows.first().getByLabel('New room').selectOption({ label: 'Place › Barn' })
+  await shot('own-parked')
+  await fits('parked')
+  const quiet = url => url.pathname === '/admin/variant'
+  await page.route(quiet, async route => { const said = await route.fetch(); await route.fulfill({ response: said, json: { ...await said.json(), run_open: true } }) })
+  await main.getByText('A World Dev run is open.').waitFor({ timeout: 25_000 })
+  for (const name of ['Set down', 'Delete']) assert.equal(await rows.first().getByRole('button', { name }).isDisabled(), true, name)
+  await page.unroute(quiet)
+  await main.getByText('A World Dev run is open.').waitFor({ state: 'detached', timeout: 25_000 })
+  await rows.first().getByRole('button', { name: 'Set down' }).click()
+  await main.getByText('Lamp stands in Place › Barn now.').waitFor()
+  await sub('Parked (1)').waitFor()
+  await shot('own-set-down')
+  await rows.first().getByRole('button', { name: 'Delete' }).click()
+  const sure = page.getByRole('dialog', { name: 'Delete' })
+  assert.ok((await sure.innerText()).includes('does not bring it back'))
+  await shot('own-delete-asks')
+  await sure.getByRole('button', { name: 'Delete' }).click()
+  await main.getByText('Lamp is deleted.').waitFor()
+  await main.getByText('Nothing is parked.').waitFor()
+  await counted(3)
+  step('set down, and deleted')
+
+  await press('Sync now')
+  const dialog = page.getByRole('dialog', { name: 'Sync now' })
+  assert.ok((await dialog.innerText()).includes('For 2 objects'))
+  await dialog.getByRole('button', { name: 'Sync now' }).click()
+  await main.getByText('Decisions for the next sync').waitFor({ state: 'detached', timeout: 60_000 })
+  await sub('Conflicts (1)').waitFor()
+  await sub('Overrides').click()
+  await press('Own version (1)')
+  assert.deepEqual(await rule.locator('[data-field]').evaluateAll(all => all.map(one => one.dataset.field)), ['category'])
+  await shot('own-synced')
+  await press('Undo last sync')
+  const undo = page.getByRole('dialog', { name: 'Undo last sync' })
+  assert.ok((await undo.innerText()).includes('What it parked stands in its old room again.'))
+  await shot('own-undo-asks')
+  await undo.getByRole('button', { name: 'Undo last sync' }).click()
+  await main.getByText('The last sync is undone.').waitFor({ timeout: 60_000 })
+  await sub('Conflicts (3)').click()
+  await press('Position (1)')
+  await page.setViewportSize({ width: 900, height: 900 })
+  await hall.waitFor()
+  await fits('narrow')
+  await page.locator('header select').selectOption('de')
+  await main.getByText('Es überschneidet sich mit diesem Objekt der Basis:').waitFor()
+  await shot('own-german-narrow')
+  step('synced, undone, in German')
 })
 
 console.log('a large variant')

@@ -1,6 +1,6 @@
 """Game-Admin -> Variant, and "Create variant" of a base (Setup -> Build export).
 
-The work is core.variant_sync, core.variant_undo, core.variant_page and core.variant_create; this module maps it to HTTP. Admin-only (prefix /admin is on the
+The work is core.variant_sync, core.variant_undo, core.variant_page, core.variant_parked, core.variant_hints and core.variant_create; this module maps it to HTTP. Admin-only (prefix /admin is on the
 auth gate's admin list, the dependency is the second layer). Plain ``def`` routes: all of it reads a world or copies files, which belongs
 into a worker thread. An ordinary world answers {variant: false} and refuses the rest.
 """
@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.core import build_export, variant_create, variant_page, variant_sync, variant_undo, world_dev_runs
+from app.core import build_export, variant_create, variant_freeze, variant_hints, variant_page, variant_parked, variant_sync, variant_undo, world_dev_runs
 from app.core.auth_dependency import require_admin
 from app.core.build_names import Refusal
 from app.core.build_state import ExportUnstable
@@ -76,7 +76,7 @@ def get_variant(lang: str = "en") -> Dict[str, Any]:
             "undo_hint": _said(now["undo_problem"], lang) if now["undo_problem"] else "",
             "running": now["running"], "run_open": world_dev_runs.open_run() is not None, "unfinished": now["unfinished"], "lost_files": lost,
             "lost_hint": t(variant_sync.LOST, lang).format(files=", ".join(lost[:5]), folder=f"{WORK_DIR}/{BACKUPS}") if lost else "",
-            "retired": now["retired"]}
+            "retired": now["retired"], "parked": now["parked"]}
     return _answer(state, lang)
 
 
@@ -134,6 +134,60 @@ def _in_variant(work: Callable[[], Dict[str, Any]]) -> Callable[[], Dict[str, An
             raise variant_sync.NoVariant("This world is no variant.")
         return work()
     return checked
+
+
+def _at_once(work: Callable[[], Dict[str, Any]]) -> Callable[[], Dict[str, Any]]:
+    """For what takes effect without a sync: not beside one, and not in a World Dev run, whose Discard would not take it back."""
+    def checked() -> Dict[str, Any]:
+        variant_freeze.refuse_open_run()
+        if variant_sync.status()["running"]:
+            raise variant_sync.SyncRunning("Another sync is running.")
+        return work()
+    return _in_variant(checked)
+
+
+@router.get("/parked")
+def get_parked(lang: str = "en") -> Dict[str, Any]:
+    """What waits for a new room, and the rooms it can be set down in."""
+    return _answer(_in_variant(lambda: {"parked": variant_page.shortened(variant_parked.waiting()), "rooms": variant_parked.rooms()}), lang)
+
+
+class Spot(BaseModel):
+    place: str
+    room: str
+
+
+@router.post("/parked/{parked_id}/place")
+def post_place(parked_id: int, body: Spot, lang: str = "en") -> Dict[str, Any]:
+    return _answer(_at_once(lambda: variant_parked.set_down(parked_id, body.place, body.room)), lang)
+
+
+@router.delete("/parked/{parked_id}")
+def delete_parked(parked_id: int, lang: str = "en") -> Dict[str, Any]:
+    def discard() -> Dict[str, Any]:
+        variant_parked.discard(parked_id)
+        return {"deleted": parked_id}
+    return _answer(_at_once(discard), lang)
+
+
+class ObjectBody(BaseModel):
+    kind: str
+    id: str
+
+
+class HintBody(ObjectBody):
+    what: str
+    other: Optional[ObjectBody] = None
+    mark: str
+
+
+@router.post("/hints/dismiss")
+def post_dismiss(body: HintBody, lang: str = "en") -> Dict[str, Any]:
+    """The object stays where it is; the hint comes back when the base changes something about it."""
+    def dismiss() -> Dict[str, Any]:
+        variant_hints.dismiss(body.kind, body.id, body.what, (body.other.kind, body.other.id) if body.other else None, body.mark)
+        return {"dismissed": True}
+    return _answer(_at_once(dismiss), lang)
 
 
 class Automatic(BaseModel):

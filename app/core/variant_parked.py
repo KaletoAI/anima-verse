@@ -84,6 +84,27 @@ def unpark(conn: sqlite3.Connection, sync_id: int, objects: Sequence[Object]) ->
 
 # --- what the page calls -----------------------------------------------------------------------------------------------
 
+def count() -> int:
+    """How many are parked; read only, for a page that asks every few seconds."""
+    return get_connection().execute("SELECT COUNT(*) FROM variant_parked WHERE status='parked'").fetchone()[0]
+
+
+def rooms() -> List[Dict[str, str]]:
+    """Where something can be set down: the rooms with a floor plan, and the ground of a place with a boundary (its ``room_name`` is "")."""
+    from app.models.world import GROUND_ROOM_ID, list_locations
+    out = []
+    for place in list_locations():
+        for room in place.get("rooms") or ():
+            try:
+                if _middle(place, room) is None:
+                    continue
+            except (TypeError, ValueError, KeyError, AttributeError):     # damaged: nothing can be set down there, and the others are still offered
+                continue
+            name = "" if room["id"] == GROUND_ROOM_ID else str(room.get("name") or room["id"])
+            out.append({"place": place["id"], "place_name": str(place.get("name") or place["id"]), "room": room["id"], "room_name": name})
+    return out
+
+
 def waiting() -> List[Dict[str, Any]]:
     """What is parked now, the oldest first. ``inside`` names what it was in, from the outside in."""
     settle_placed()

@@ -15,7 +15,7 @@ from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from app.core import build_export, variant, variant_apply as apply, variant_decide, variant_gate, variant_hints, variant_sync
+from app.core import build_export, variant, variant_apply as apply, variant_decide, variant_gate, variant_hints, variant_parked, variant_sync
 from app.core.build_names import Refusal
 from app.core.db import get_connection
 from app.core.paths import get_storage_dir
@@ -96,7 +96,7 @@ def _held(manifest: Mapping[str, Any]) -> List[Dict[str, Any]]:
 def overview() -> Dict[str, Any]:
     """The head of the page. ``problem`` is the Refusal a sync would end with, or None."""
     said, base = variant_sync.status(), _read_base()
-    return {**said, "problem": base.problem, "engine_matches": base.engine_matches, "retired": variant_gate.retired()}
+    return {**said, "problem": base.problem, "engine_matches": base.engine_matches, "retired": variant_gate.retired(), "parked": variant_parked.count()}
 
 
 # --- comparisons -------------------------------------------------------------------------------------------------------

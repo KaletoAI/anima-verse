@@ -6,7 +6,7 @@ Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_routes.py
 Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 3 to 5 and 8. The real router behind the real auth gate, each world in a process of its
 own, no server. The worlds are those of smoke_variant_sync.py: base (places P with hall and shed, Q, R; props table, lamp; item key), export 1.
 
-THE BASE (role base): GET is {variant: false} and nothing else, preview, sync, undo, last and automatic are refused with 422. Create: a relative target, no
+THE BASE (role base): GET is {variant: false} and nothing else, preview, sync, undo, last, automatic, what is parked and hints are refused with 422. Create: a relative target, no
   name, a base inside: 422 and no export is written; an open run: 409. Then 200: 4 commands, the 4 notes in German, the folder is there with
   variant.json. The same target again: 422. So is one in static/ of the program, in the instance folder or in another world. A
   creation that hangs is stopped: 504, in minutes, and nothing is left. One stopped after the folder got its name is a success: 200, like any other. Anonymous 401, player 403 everywhere, and they create nothing.
@@ -30,6 +30,9 @@ i) A sync at work: GET is answered meanwhile and says running.
 j) One field. The rule r1 ("be kind", "world") has a text and a category of its own here: one row under "own" with two values, and each has a mark. All of it and
    its text in one request: 422 for preview and sync, in German, and nothing is written. A wrong mark for the text: outdated, with the field. The text alone: "be kind" again, the
    category stays, and is the only value of the row then, without a mark of its own.
+k) Parked objects and hints; how they are resolved is in smoke_variant_conflicts.py. Nothing is parked; of the rooms the hall alone has a floor plan (shed and cell
+   are gone, no place has a boundary). A row put into the table is counted by GET. Setting down, deleting and dismissing: 409 in an open run and beside a sync. A
+   room that is not there and an object that is not parked: 422, a hint that is not there: 409, one that says "not checked": 422. All in German. Deleted: counted no more.
 """
 import asyncio
 import json
@@ -47,6 +50,8 @@ import smoke_variant_sync as worlds  # noqa: E402
 
 URL = "/admin/variant"
 HALL = f"P/{worlds.HALL}"
+SPOT = {"place": "P", "room": worlds.HALL}
+HINT = {"kind": "placement", "id": f"{HALL}/l9", "what": "overlaps", "other": {"kind": "placement", "id": f"{HALL}/b1"}, "mark": "zz"}
 FAILURES = []
 
 
@@ -75,14 +80,19 @@ def clients():
         if user:
             c.cookies.set(sessions.SESSION_COOKIE_NAME, sessions.create_session(user))
         return c
-    return client(), client(users.create_user("demo-player", "test-password")), client(users.create_user("demo", "test-password", role=users.ROLE_ADMIN))
+    def user(name, **more):
+        known = users.get_user_by_username(name)
+        return known["id"] if known else users.create_user(name, "test-password", **more)
+    return client(), client(user("demo-player")), client(user("demo", role=users.ROLE_ADMIN))
 
 
 async def who_may(anonymous, player):
     async def statuses(c):
-        gets = [await c.get(URL), await c.get(URL + "/last"), await c.get(URL + "/rows", params={"token": "x", "change": "new"})]
+        gets = [await c.get(URL), await c.get(URL + "/last"), await c.get(URL + "/rows", params={"token": "x", "change": "new"}), await c.get(URL + "/parked"),
+                await c.delete(URL + "/parked/1")]
         posts = [await c.post(URL + path, json=body) for path, body in (
-            ("/preview", {}), ("/sync", {}), ("/undo", {}), ("/automatic", {"on": False}), ("/create", {"name": "x", "target": "/tmp/zz-never"}))]
+            ("/preview", {}), ("/sync", {}), ("/undo", {}), ("/automatic", {"on": False}), ("/create", {"name": "x", "target": "/tmp/zz-never"}),
+            ("/parked/1/place", SPOT), ("/hints/dismiss", HINT))]
         return {answer.status_code for answer in (*gets, *posts)}
     check("who: anonymous", await statuses(anonymous), {401})
     check("who: player", await statuses(player), {403})
@@ -107,7 +117,8 @@ def base(root, target):
         await who_may(anonymous, player)
         check("base: state", (await admin.get(URL)).json(), {"variant": False})
         refused = [await admin.post(URL + "/preview", json={}), await admin.post(URL + "/sync", json={}), await admin.post(URL + "/undo"), await admin.get(URL + "/last"),
-                   await admin.post(URL + "/automatic", json={"on": True})]
+                   await admin.post(URL + "/automatic", json={"on": True}), await admin.get(URL + "/parked"), await admin.post(URL + "/parked/1/place", json=SPOT),
+                   await admin.delete(URL + "/parked/1"), await admin.post(URL + "/hints/dismiss", json=HINT)]
         check("base: everything else", {(a.status_code, a.json()["detail"]) for a in refused}, {(422, "This world is no variant.")})
         pointer = root / "build_export/current.json"
         os.environ["INSTANCE_DIR"] = tempfile.mkdtemp(prefix="elsewhere-", dir=root.parent)
@@ -365,6 +376,33 @@ def variant(root, number):
         _, look = await post("/preview")
         check("j) what is left", [(sorted(v), v["field"]) for v in (await rows(look, "own", kind="rule")).json()["rows"][0]["values"]],
               [(["base", "field", "new", "reason", "variant"], "category")])
+
+        def asking():
+            return (("POST", "/parked/1/place", SPOT), ("DELETE", "/parked/1", None), ("POST", "/hints/dismiss", HINT))
+
+        async def ask(method, path, body=None):
+            answer = await admin.request(method, URL + path, params={"lang": "de"}, json=body)
+            return answer.status_code, answer.json()
+        _, said = await ask("GET", "/parked")
+        check("k) nothing is parked", (said, (await state())["parked"]),
+              ({"parked": [], "rooms": [{"place": "P", "place_name": "New place", "room": worlds.HALL, "room_name": "Our hall"}]}, 0))
+        from app.core.db import transaction
+        with transaction() as conn:
+            conn.execute("INSERT INTO variant_parked (id, sync_id, kind, object_id, name, was_in, entry, status, parked_at) VALUES (1, 1, 'placement', 'P/x/l7', 'Lamp', "
+                         "'[\"Place\", \"Shed\"]', '{\"id\": \"l7\", \"prop_id\": \"lamp\", \"at\": [1, 1]}', 'parked', '2026-01-01')")
+        _, said = await ask("GET", "/parked")
+        check("k) one is", ([(p["id"], p["kind"], p["name"], p["inside"]) for p in said["parked"]], (await state())["parked"]), ([(1, "placement", "Lamp", ["Place", "Shed"])], 1))
+        open_run()
+        check("k) an open run", {(status, answer["detail"].split(".")[0]) for status, answer in [await ask(*one) for one in asking()]}, {(409, "Ein World-Dev-Lauf ist offen")})
+        close_run()
+        with variant_sync._running:
+            check("k) a sync", {(status, answer["detail"]) for status, answer in [await ask(*one) for one in asking()]}, {(409, "Es läuft schon ein Abgleich.")})
+        check("k) no such room", await ask("POST", "/parked/1/place", {**SPOT, "room": "zz"}), (422, {"detail": "Diesen Raum gibt es nicht mehr."}))
+        check("k) no such hint", [(status, "entscheide neu" in answer["detail"]) for status, answer in [await ask("POST", "/hints/dismiss", HINT)]], [(409, True)])
+        check("k) not checked", [(status, "lässt sich nicht feststellen" in answer["detail"]) for status, answer in [
+            await ask("POST", "/hints/dismiss", {**HINT, "what": "not checked", "other": None, "mark": ""})]], [(422, True)])
+        check("k) deleted, once", [await ask("DELETE", "/parked/1") for _ in range(2)], [(200, {"deleted": 1}), (422, {"detail": "Das ist nicht mehr geparkt."})])
+        check("k) none is left", ((await state())["parked"], (await ask("GET", "/parked"))[1]["parked"]), (0, []))
     asyncio.run(go())
     return FAILURES
 

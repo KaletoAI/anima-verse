@@ -1,29 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ConfirmDialog, Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet, apiPost } from '../../lib/api'
+import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { setUnsavedGuard } from '../../lib/unsavedGuard'
+import { ParkedList } from './ParkedList'
 import { VariantLists } from './VariantList'
-import { countOf, keyOf, nameOf, type Decidable, type Decision, type Look, type Named, type Preview, type Row, type Take, type VariantState } from './types'
+import { countOf, groupOf, keyOf, nameOf, type Decidable, type Decision, type Look, type Named, type Parked, type Preview, type Row, type Spot, type Take, type Value,
+  type VariantState } from './types'
 
 const URL = '/admin/variant'
 const POLL_MS = 10_000
 
-type Sub = 'overview' | 'changes' | 'conflicts' | 'overrides' | 'waiting' | 'characters'
-interface Answer { failed: boolean; text: string; names?: Named[]; files?: string[] }
+type Sub = 'overview' | 'changes' | 'conflicts' | 'parked' | 'overrides' | 'waiting' | 'characters'
+type Act = 'sync' | 'undo' | 'automatic' | 'dismiss' | 'parked'
+interface Answer { failed: boolean; text: string; names?: Array<Named & { field?: string }>; files?: string[] }
 
 const CHANGES = [
   { change: 'new' as const, label: 'New', hint: 'The base has added these. A sync brings them.' },
   { change: 'changed' as const, label: 'Changed', hint: 'The base has changed these and this variant has not. A sync takes the changes over.' },
-  { change: 'deleted' as const, label: 'Deleted', hint: 'A sync removes these, with everything in them. People who stand there are moved, and things players laid there go to the nearest place.' },
+  { change: 'deleted' as const, label: 'Deleted', hint: 'A sync removes these, with everything of the base in them. Props and lights of your own that stand there are parked. People who stand there are moved, and things players laid there go to the nearest place.' },
+  { change: 'parked' as const, label: 'Parked', hint: 'Your own objects in rooms or places the base has deleted. A sync takes them out and keeps them under “Parked”, until you set them down in another room or delete them.' },
   { change: 'stale_media' as const, label: 'Model out of date', hint: 'After the sync these still show a model that was made for another description. No sync makes a model or a picture; start it where the object is edited.' },
 ]
 const CONFLICTS = [
   { change: 'conflict' as const, label: 'Conflicts', hint: 'Base and variant say different things here. Until you decide, this variant stays as it is. “Keep the variant” makes it an own version.' },
+  { change: 'position' as const, label: 'Position', hint: 'Your own objects that stand wrongly now, because the base has built or changed something there. “Keep the variant” leaves an object where it is and removes the hint at once; it comes back when the base changes something there again. “Take the base” deletes the object with the next sync. You can also move it, in the floor plan of its place or on the map.' },
 ]
 const OVERRIDES = [
-  { change: 'own' as const, label: 'Own version', hint: 'Changed in this variant and not in the base. They stay. “Take the base” gives up the own version.' },
+  { change: 'own' as const, label: 'Own version', hint: 'Changed in this variant and not in the base. They stay. “Take the base” gives up the own version. If you give up only the model of an object, your own values it is made from, such as its text or its size, go with it.' },
   { change: 'only_here' as const, label: 'Only here', hint: 'Added in this variant. They stay. “Take the base” deletes them, because the base does not have them.' },
   { change: 'hidden' as const, label: 'Hidden', hint: 'Deleted in this variant, but still in the base. They stay hidden. “Take the base” brings them back.' },
 ]
@@ -49,9 +54,11 @@ export function VariantTab() {
   /** The decisions the shown preview was made with. */
   const [previewed, setPreviewed] = useState<ReadonlyMap<string, Decision>>(decisions)
   const [sub, setSub] = useState<Sub>('overview')
-  const [busy, setBusy] = useState<'' | 'preview' | 'sync' | 'undo' | 'automatic'>('')
+  const [busy, setBusy] = useState<'' | 'preview' | Act>('')
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [asking, setAsking] = useState<'' | 'sync' | 'undo'>('')
+  /** How often something was done here: the parked objects are loaded again after each. */
+  const [done, setDone] = useState(0)
   const decided = useRef(decisions)
   useEffect(() => { decided.current = decisions }, [decisions])
 
@@ -102,7 +109,7 @@ export function VariantTab() {
     void look(decided.current)
   }, [stands, look])
 
-  const act = async (kind: 'sync' | 'undo' | 'automatic', work: () => Promise<Answer | null>) => {
+  const act = async (kind: Act, work: () => Promise<Answer | null>) => {
     setBusy(kind)
     setAnswer(null)
     setOutdated([])
@@ -110,9 +117,10 @@ export function VariantTab() {
       setAnswer(await work())
     } catch (e) {
       setAnswer({ failed: true, text: (e as Error).message })
-      if (kind === 'sync') await look(decided.current)     // a refused decision is taken out and named there
+      if (kind === 'sync' || kind === 'dismiss') await look(decided.current)     // a refused decision is taken out and named there
     }
     setLast(null)
+    setDone((n) => n + 1)
     await load()
     setBusy('')
   }
@@ -125,9 +133,10 @@ export function VariantTab() {
     setDecisions(decided.current)
     await look(decided.current)
     if (said.unfinished) return { failed: true, text: t('The sync counts, but not all of its files are in place yet: {error}').replace('{error}', said.unfinished), files: said.kept_files }
-    const text = said.written ? t('Export {number} is taken over: {new} new, {changed} changed, {deleted} deleted.')
+    let text = said.written ? t('Export {number} is taken over: {new} new, {changed} changed, {deleted} deleted.')
       .replace('{number}', String(said.number)).replace('{new}', String(said.counts.new)).replace('{changed}', String(said.counts.changed))
       .replace('{deleted}', String(said.counts.deleted)) : t('There was nothing to take over.')
+    if (said.written && said.counts.parked) text += ' ' + t('Own objects without a room now: {count}. They wait under “Parked”.').replace('{count}', String(said.counts.parked))
     return said.open.length ? { failed: true, text: `${text} ${t('Not carried out, because something else here needs them:')}`, names: said.open, files: said.kept_files }
       : { failed: false, text, files: said.kept_files }
   })
@@ -144,13 +153,39 @@ export function VariantTab() {
     return null
   })
 
-  const decide = (change: Decidable, row: Row, take: Take | null) => {
-    const next = new Map(decisions)
-    if (take && row.mark) next.set(keyOf(change, row), { change, kind: row.kind, id: row.id, take, mark: row.mark })
-    else next.delete(keyOf(change, row))
+  /** About all of a row, or about one value of it: whichever comes later replaces the other. */
+  const decide = (change: Decidable, row: Row, take: Take | null, value?: Value) => {
+    const about = { change, kind: row.kind, id: row.id, field: value?.field ?? '' }, mark = value ? value.mark : row.mark
+    const replaced = (one: { change: string; kind: string; id: string; field: string }) => one.change === change && one.kind === row.kind && one.id === row.id
+      && (!about.field || !one.field || one.field === about.field)
+    const next = new Map([...decisions].filter(([, one]) => !replaced(one)))
+    if (take && mark) next.set(keyOf(change, about), { ...about, take, mark })
     setDecisions(next)
-    setOutdated((all) => all.filter((one) => keyOf(one.change, one) !== keyOf(change, row)))       // decided anew
+    setPreviewError('')
+    setOutdated((all) => all.filter((one) => !replaced(one)))       // decided anew
   }
+
+  const dismiss = (row: Row) => act('dismiss', async () => {
+    const { kind, id, what, other, mark } = row
+    await apiPost(`${URL}/hints/dismiss${inLang}`, { kind, id, what, other: other ? { kind: other.kind, id: other.id } : null, mark })
+    decided.current = new Map([...decided.current].filter(([key]) => key !== keyOf('only_here', row)))      // it stays
+    setDecisions(decided.current)
+    await look(decided.current)
+    return { failed: false, text: t('{name} stays where it is.').replace('{name}', () => nameOf(row, t)) }
+  })
+
+  const setDown = (one: Parked, spot: Spot, where: string) => act('parked', async () => {
+    const said = await apiPost<{ other_variant?: boolean }>(`${URL}/parked/${one.id}/place${inLang}`, { place: spot.place, room: spot.room })
+    await look(decided.current)
+    const text = t('{name} stands in {room} now. You can move it in the floor plan of the place.').replace('{name}', () => one.name).replace('{room}', () => where)
+    return { failed: false, text: said.other_variant ? `${text} ${t('It looks different: the variant of the prop it showed is not available any more, so it shows the default model.')}` : text }
+  })
+
+  const deleteParked = (one: Parked) => act('parked', async () => {
+    await apiDelete(`${URL}/parked/${one.id}${inLang}`)
+    await look(decided.current)
+    return { failed: false, text: t('{name} is deleted.').replace('{name}', () => one.name) }
+  })
 
   const showPreview = async () => {
     setBusy('preview')
@@ -172,11 +207,12 @@ export function VariantTab() {
     ? <><span role="alert" className="ga-status-danger">{t('Failed to load')}: {loadError}</span> <button type="button" className="ga-btn ga-btn-sm" onClick={() => void load()}>{t('Reload')}</button></>
     : t('Loading…')}</div>
 
-  const given = [...decisions.values()].filter((decision) => decision.take === 'base').length
+  const given = new Set([...decisions.values()].filter((one) => one.take === 'base').map((one) => JSON.stringify([one.kind, one.id]))).size
   const subs: Array<{ id: Sub; label: string; count?: number }> = [
     { id: 'overview', label: 'Overview' },
-    { id: 'changes', label: 'Changes', count: countOf(preview, 'new', 'changed', 'deleted') },
-    { id: 'conflicts', label: 'Conflicts', count: countOf(preview, 'conflict') },
+    { id: 'changes', label: 'Changes', count: countOf(preview, 'new', 'changed', 'deleted', 'parked') },
+    { id: 'conflicts', label: 'Conflicts', count: countOf(preview, 'conflict', 'position') },
+    ...(state.parked || sub === 'parked' ? [{ id: 'parked' as const, label: 'Parked', count: state.parked }] : []),
     { id: 'overrides', label: 'Overrides', count: countOf(preview, 'own', 'only_here', 'hidden') },
     { id: 'waiting', label: 'Waiting', count: countOf(preview, 'held') },
     { id: 'characters', label: 'Characters', count: state.retired.length },
@@ -187,7 +223,7 @@ export function VariantTab() {
 
   return <div className="ga-page-scroll ga-variant">
     <ConfirmDialog open={asking === 'undo'} danger title={t('Undo last sync')} confirmLabel={t('Undo last sync')}
-      message={t('Everything the last sync brought or removed goes back, your decisions with it. Automatic is switched off, otherwise the next export would bring it all again.\n\nWhat somebody has changed since stays. Of places the sync deleted, homes, schedules, known places and the positions of people are not brought back.')}
+      message={t('Everything the last sync brought or removed goes back, your decisions with it. Automatic is switched off, otherwise the next export would bring it all again.\n\nWhat somebody has changed since stays. Of places the sync deleted, homes, schedules, known places and the positions of people are not brought back.\n\nWhat it parked stands in its old room again. What you have set down or deleted since stays as it is.')}
       onConfirm={() => { setAsking(''); void undo() }} onClose={() => setAsking('')} />
     <ConfirmDialog open={asking === 'sync'} danger title={t('Sync now')} confirmLabel={t('Sync now')}
       message={t('For {count} objects you chose “Take the base”. What this variant has of its own there is replaced or deleted. “Undo last sync” brings it back until the next sync.')
@@ -238,10 +274,10 @@ export function VariantTab() {
       {subs.map((one) => <button key={one.id} type="button" aria-pressed={sub === one.id} onClick={() => setSub(one.id)}
         className={`ga-btn ga-btn-sm${sub === one.id ? ' ga-btn-primary' : ''}`}>{t(one.label)}{one.count ? ` (${one.count})` : ''}</button>)}
     </nav>
-    {previewError && <p role="alert" className="ga-status-danger">{previewError}</p>}
+    {previewError && previewError !== answer?.text && <p role="alert" className="ga-status-danger">{previewError}</p>}
     {previewed !== decisions && (sub === 'changes' || sub === 'overview') && decisions.size + previewed.size > 0
       && <p className="ga-field-warn">{t('Your decisions have changed. “Preview” shows what the sync does with them.')}</p>}
-    {sub !== 'overview' && sub !== 'characters' && !preview && !previewError && <p>{t('Comparing…')}</p>}
+    {sub !== 'overview' && sub !== 'characters' && sub !== 'parked' && !preview && !previewError && <p>{t('Comparing…')}</p>}
 
     {sub === 'overview' && <>
       {!state.waiting && !state.error && <p>{t('This variant stands at the newest export of the base.')}</p>}
@@ -265,7 +301,9 @@ export function VariantTab() {
       {preview.open.length > 0 && <div className="ga-field-warn">{t('These decisions cannot be carried out, because something else here needs the object:')}<Names names={preview.open} /></div>}
       <VariantLists look={preview} lists={CHANGES} />
     </>}
-    {sub === 'conflicts' && preview && <VariantLists look={preview} lists={CONFLICTS} decisions={decisions} onDecide={decide} />}
+    {sub === 'conflicts' && preview && <VariantLists look={preview} lists={CONFLICTS} decisions={decisions} onDecide={decide} onDismiss={(row) => void dismiss(row)} blocked={blocked} />}
+    {sub === 'parked' && <ParkedList state={`${stands}/${state.parked}/${done}`} blocked={blocked} onSetDown={(one, spot, where) => void setDown(one, spot, where)}
+      onDelete={(one) => void deleteParked(one)} />}
     {sub === 'overrides' && preview && <VariantLists look={preview} lists={OVERRIDES} decisions={decisions} onDecide={decide} />}
     {sub === 'waiting' && preview && <VariantLists look={preview} lists={WAITING} />}
     {sub === 'characters' && <>
@@ -284,9 +322,9 @@ const DONE = [
   { change: 'stale_media' as const, label: 'Out of date', hint: 'Pictures or models of these were made for another description than the one they have since this sync. Start new ones where the object is edited.' },
 ]
 
-function Names({ names }: { names: Named[] }) {
+function Names({ names }: { names: Array<Named & { field?: string }> }) {
   const { t } = useI18n()
-  return <Files files={names.map((one) => [...one.inside, nameOf(one, t)].join(' › '))} />
+  return <Files files={names.map((one) => [...one.inside, nameOf(one, t)].join(' › ') + (one.field ? `: ${groupOf(one.kind, one.field, t) || one.field}` : ''))} />
 }
 
 /** A list that may be long: the first ones, and how many more there are. */

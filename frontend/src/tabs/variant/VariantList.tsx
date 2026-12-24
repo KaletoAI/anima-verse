@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
-import { KINDS, keyOf, nameOf, type Change, type Decidable, type Decision, type Look, type Row, type Take } from './types'
+import { KINDS, groupOf, keyOf, nameOf, type Change, type Decidable, type Decision, type Look, type Row, type Take, type Value } from './types'
 
 const ROWS = 50
 
@@ -11,18 +11,60 @@ const REASONS: Record<string, string> = {
   'same id': 'Both worlds added something of their own under this id.',
   'file exists': 'Both worlds added a file of their own here.',
   'in use': 'The base no longer shows this prop variant, but it is chosen here.',
+  parked: 'Deleted in the base. It stays because a parked object shows it.',
 }
 const HELD_ITEM = 'Deleted in the base. It stays because a character here has it.'
 
+/** What is wrong with where an own object stands. The other object, if there is one, follows the sentence. */
+const POSITIONS: Record<string, string> = {
+  'outside room': 'It reaches out of its room, through a wall.',
+  'off wall': 'It belongs on a wall, but does not hang properly on one any more.',
+  'in doorway': 'It stands in front of a door.',
+  'in elevator': 'It stands in the shaft of the elevator.',
+  overlaps: 'It takes up the same space as this object of the base:',
+  'in building': 'It stands inside a building of the base:',
+  'outside place': 'It reaches over the boundary of its place.',
+  'not checked': 'It cannot be told whether it stands well, because something here cannot be read. The log of the server says what.',
+}
+const AROUND = 'This object of the base stands inside it:'
+const UNREADABLE = 'It cannot be told whether it stands well, because this cannot be read:'
+
+function whatIsWrong(row: Row): string {
+  if (row.what === 'in building' && row.other?.kind !== 'room') return AROUND
+  if (row.what === 'not checked' && row.other) return UNREADABLE
+  return POSITIONS[row.what ?? ''] ?? row.what ?? ''
+}
+
+function FieldName({ kind, field }: { kind: string; field: string }) {
+  const { t } = useI18n()
+  const words = groupOf(kind, field, t)
+  return words ? <strong title={field}>{words}</strong> : <code>{field}</code>
+}
+
+/** "Keep the variant" and "Take the base", as far as they are offered. */
+function Choice({ label, takes, decided, onTake }: { label: string; takes: Take[]; decided?: Take; onTake: (take: Take | null) => void }) {
+  const { t } = useI18n()
+  return <div className="ga-variant-choice" role="group" aria-label={label}>
+    {takes.map((take) => <button key={take} type="button" aria-pressed={decided === take}
+      className={`ga-btn ga-btn-sm${decided === take ? ' ga-btn-primary' : ''}`} onClick={() => onTake(decided === take ? null : take)}>
+      {t(take === 'base' ? 'Take the base' : 'Keep the variant')}
+    </button>)}
+  </div>
+}
+
 /**
- * One list of a comparison: filtered by kind and text, one page at a time. With `onDecide` each row offers what can be decided about it.
+ * One list of a comparison: filtered by kind and text, one page at a time. With `onDecide` each row offers what can be decided about it, and
+ * each value of a row with several.
  */
-export function VariantList({ look, change, decisions, onDecide }: {
+export function VariantList({ look, change, decisions, onDecide, onDismiss, blocked }: {
   look: Look
   change: Change
   decisions?: ReadonlyMap<string, Decision>
   /** null takes the decision back. */
-  onDecide?: (row: Row, take: Take | null) => void
+  onDecide?: (row: Row, take: Take | null, value?: Value) => void
+  /** The hint of this row goes at once. */
+  onDismiss?: (row: Row) => void
+  blocked?: boolean
 }) {
   const { t, lang } = useI18n()
   const [kind, setKind] = useState('')
@@ -63,29 +105,38 @@ export function VariantList({ look, change, decisions, onDecide }: {
     {page && <table className="ga-sched-table">
       <thead><tr><th>{t('Object type')}</th><th>{t('Name')}</th><th>{t(change === 'held' ? 'Waits for' : 'What')}</th>{onDecide && <th>{t('Decision')}</th>}</tr></thead>
       <tbody>{page.rows.map((row) => {
-        const decided = decisions?.get(keyOf(change, row))?.take
-        return <tr key={keyOf(change, row)} data-object={`${row.kind}:${row.id}`}>
+        const isHint = change === 'position'
+        const decided = decisions?.get(keyOf(isHint ? 'only_here' : change, row))?.take
+        const takes = (row.choices ?? []).slice().reverse()
+        const several = (row.values?.length ?? 0) > 1
+        return <tr key={keyOf(change, row) + (isHint ? JSON.stringify([row.what, row.other?.kind, row.other?.id]) : '')} data-object={`${row.kind}:${row.id}`}>
           <td>{t(KINDS[row.kind] ?? row.kind)}</td>
           <td className="ga-variant-name" title={row.id}>{row.inside.length > 0 && <span className="ga-sched-muted">{row.inside.join(' › ')} › </span>}{nameOf(row, t)}</td>
-          <td className="ga-variant-what">{row.characters ? row.characters.join(', ')
-            : row.values ? row.values.map((value) => <div key={value.field}>
+          <td className="ga-variant-what">{isHint ? <>{t(whatIsWrong(row))}{row.other && <>{' '}{t(KINDS[row.other.kind] ?? row.other.kind)}{' '}
+            <strong title={row.other.id}>{[...row.other.inside, nameOf(row.other, t)].join(' › ')}</strong></>}</>
+            : row.characters ? row.characters.join(', ')
+            : row.values ? row.values.map((value) => <div key={value.field} className="ga-variant-value" data-field={value.field}><div>
               {value.reason && <div>{reasonOf(row, value.reason)}</div>}
               {value.field && <>
-                <code>{value.field}</code>
+                <FieldName kind={row.kind} field={value.field} />
                 <dl>
                   {value.reason && <><dt>{t('Base before')}</dt><dd>{value.base ?? '—'}</dd></>}
                   <dt>{t('Base now')}</dt><dd>{value.new ?? '—'}</dd>
                   <dt>{t('Here')}</dt><dd>{value.variant ?? '—'}</dd>
                 </dl>
               </>}
+            </div>
+            {onDecide && several && value.field && value.mark && <Choice label={`${t('Decision')}: ${groupOf(row.kind, value.field, t) || value.field}`} takes={takes}
+              decided={decisions?.get(keyOf(change, { ...row, field: value.field }))?.take} onTake={(take) => onDecide(row, take, value)} />}
             </div>)
-              : (row.fields ?? []).filter(Boolean).map((field) => <code key={field}>{field}</code>)}</td>
-          {onDecide && <td><div className="ga-variant-choice" role="group" aria-label={t('Decision')}>
-            {(row.choices ?? []).slice().reverse().map((take) => <button key={take} type="button" aria-pressed={decided === take}
-              className={`ga-btn ga-btn-sm${decided === take ? ' ga-btn-primary' : ''}`} onClick={() => onDecide(row, decided === take ? null : take)}>
-              {t(take === 'base' ? 'Take the base' : 'Keep the variant')}
-            </button>)}
-          </div></td>}
+              : (row.fields ?? []).filter(Boolean).map((field) => <FieldName key={field} kind={row.kind} field={field} />)}</td>
+          {onDecide && <td>{isHint ? <div className="ga-variant-choice" role="group" aria-label={t('Decision')}>
+            {row.mark && <button type="button" className="ga-btn ga-btn-sm" disabled={blocked} onClick={() => onDismiss?.(row)}>{t('Keep the variant')}</button>}
+            {row.only_here_mark && <Choice label={t('Decision')} takes={['base']} decided={decided} onTake={(take) => onDecide(row, take)} />}
+          </div> : <>
+            {several && <div className="ga-sched-muted">{t('All of it:')}</div>}
+            <Choice label={t('Decision')} takes={takes} decided={decided} onTake={(take) => onDecide(row, take)} />
+          </>}</td>}
         </tr>
       })}</tbody>
     </table>}
@@ -99,11 +150,13 @@ export function VariantList({ look, change, decisions, onDecide }: {
 }
 
 /** Buttons that switch between lists of one comparison, each with its number, and the chosen list. */
-export function VariantLists({ look, lists, decisions, onDecide }: {
+export function VariantLists({ look, lists, decisions, onDecide, onDismiss, blocked }: {
   look: Look
   lists: Array<{ change: Change; label: string; hint: string }>
   decisions?: ReadonlyMap<string, Decision>
-  onDecide?: (change: Decidable, row: Row, take: Take | null) => void
+  onDecide?: (change: Decidable, row: Row, take: Take | null, value?: Value) => void
+  onDismiss?: (row: Row) => void
+  blocked?: boolean
 }) {
   const { t } = useI18n()
   const count = (change: Change) => look.groups.reduce((sum, group) => sum + (group.change === change ? group.count : 0), 0)
@@ -115,7 +168,9 @@ export function VariantLists({ look, lists, decisions, onDecide }: {
         className={`ga-btn ga-btn-sm${list === open ? ' ga-btn-primary' : ''}`}>{t(list.label)} ({count(list.change)})</button>)}
     </nav>}
     <p className="ga-form-hint">{t(open.hint)}</p>
-    <VariantList key={open.change} look={look} change={open.change} decisions={decisions}
-      onDecide={onDecide && ((row, take) => onDecide(open.change as Decidable, row, take))} />
+    <VariantList key={open.change} look={look} change={open.change} decisions={decisions} onDismiss={onDismiss} blocked={blocked}
+      onDecide={onDecide && ((row, take, value) => open.change === 'position'
+        ? onDecide('only_here', { ...row, mark: row.only_here_mark }, take)     // to give the own object up is the decision of that list
+        : onDecide(open.change as Decidable, row, take, value))} />
   </>
 }

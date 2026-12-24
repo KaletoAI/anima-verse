@@ -59,7 +59,18 @@ They make the folder `<target>-run` with a **copy of the instance folder** and s
 Game-Admin of a variant has the tab **Variant**: the export it stands at and the newest one, "Preview", "Sync now",
 "Undo last sync", the switch "Automatic", and the characters without an accepted age. The preview writes nothing. It
 lists what is new, changed and deleted, the conflicts, and what is this variant's own; for conflicts and own versions
-you can choose per object "Keep the variant" or "Take the base", and the next sync carries it out.
+you can choose "Keep the variant" or "Take the base", and the next sync carries it out.
+
+- **For all of an object, or for one value.** Where a row names several values, each has buttons of its own; those at the end of the
+  row decide about all of it. The later choice replaces the earlier one. What only makes sense together goes together: a prop and its variant, a
+  width set by hand with depth and height. If you give up only the model of an object, your own values it is made from (text, frames, size) go with
+  it. Two decisions that cannot both be carried out are refused, and the object is named.
+- **Conflicts → Position** lists your own objects that stand wrongly now, see [Position hints](#position-hints).
+- **Parked** is there only while something is parked: choose a room and "Set down", or "Delete". An object is set down in the middle of
+  the room; move it from there in the floor plan of the place. A room needs a floor plan for that, the ground of a place a boundary.
+
+Setting down, deleting a parked object and keeping an object in spite of a hint take effect **at once**, not with the next sync. They are refused while a
+World Dev run is open or a sync is running.
 
 ### What a sync does
 
@@ -94,6 +105,19 @@ minutes, for 2 when the world was busy; "Sync now" does not wait.
 **Refused**, with nothing changed: the base cannot be reached; another world lies at its path; the two servers run
 different code (schema, side table or a boot migration; both versions are named); a World Dev run is open; the disk is
 full; a file of the export is damaged.
+
+### Position hints
+
+A sync builds where the base built, and what you added does not make way. So the page says which of **your additions** (props in rooms and on the map, rooms,
+places) stand wrongly **as the world is now**: through a wall of their room, off their wall, in front of a door, in the elevator, in the same space as something of the
+base, in a building of the base or around something of it, over the boundary of their place. What stands on something of the base, or lies flat, is not reported.
+Nothing is moved.
+
+- "Keep the variant" removes the hint. It comes back when the **base** changes the other object, or the room or place it is about, whatever the change is; a
+  new name is enough. What you change yourself does not bring it back.
+- "Take the base" deletes your object with the next sync. It is the same decision as under Overrides → Only here, and missing when the base has an object with this id too.
+- "It cannot be told whether it stands well": something there is damaged and cannot be read. Such a hint cannot be removed; it goes when the damage is repaired.
+- Lights, markers and signs are not checked, nor are two additions against each other, nor what players laid down.
 
 ### What is one unit
 
@@ -194,8 +218,12 @@ next sync.
   another process. Run it with the variant's server stopped.
 - **Conflicts are not stored** but found anew by every comparison: the state of the base is not advanced for them. They
   come back until the two sides agree or an admin decides.
-- **Nothing with own content is deleted.** If the base deletes something that holds or carries something of the variant,
-  it stays as a conflict, or what it holds is parked. An item somebody holds stays, too.
+- **Own content is never deleted by itself, but a room or place of the base may go although something of yours is in it.** When that is only placed props and
+  lights, the room goes and they are parked. With anything else of the variant in it, it stays as a conflict. An item somebody holds stays, too, and so does the prop
+  of a parked object.
+- **A parked object remembers its room, not its spot**: it is set down in the middle of the new one. After an undo it stands where it was.
+- **A decision counts only for what you saw.** If the base or somebody here changes the object before the sync, it is dropped and named, and you decide anew. Saving
+  a place that was stored by an older version can have the same effect, because the values are written anew.
 - **What is hidden is quiet**: there is no message when the base changes it. If something new in the base refers to it,
   a door into a hidden room for example, that is taken over and leads nowhere.
 - **Characters do not come over**, nor do the items only they hold, and rules and quests that name them. They wait for a
@@ -407,7 +435,7 @@ import (a run that is open goes on). A world that is no variant has none of this
 `scripts/smoke_world_partition.py`, `scripts/smoke_variant_age.py`, `scripts/smoke_play_origin.py`,
 `scripts/smoke_build_export.py`, `scripts/smoke_build_export_triggers.py`, `scripts/smoke_build_export_routes.py`,
 `scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`,
-`scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_parked.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_paths.py`,
+`scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_parked.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_hints.py`, `scripts/smoke_variant_conflicts.py`, `scripts/smoke_variant_paths.py`,
 `scripts/smoke_variant_sync.py`, `scripts/smoke_variant_crash.py`, `scripts/smoke_variant_races.py`, `scripts/smoke_variant_create.py`,
 `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs` and, with two real servers,
 `scripts/smoke_variant_two_servers.py`.
