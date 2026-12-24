@@ -52,8 +52,8 @@ from app.core.variant_freeze import RunOpen, SyncBusy
 from app.core.variant_paths import check_manifest, is_hash, is_safe, remove_tree, way_is_open
 from app.core.variant_plan import Plan, Wanted, World, make_plan, read_world, wanted
 from app.core.variant_things import PERSON, PIECES, Rooms, bring_back, move_things, of_play, pieces, stored_pieces
-from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, Joined, Object, Unit, Units, join, parent_of,
-                                    parts_of, same, split)
+from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, RECORDS, Joined, Object, Unit, Units, join, object_id,
+                                    parent_of, parts_of, same, split)
 from app.core.write_gate import GateBusy, applies, exclusive, writing
 
 logger = get_logger("variant_sync")
@@ -133,6 +133,16 @@ class _Work(NamedTuple):
     @property
     def touched(self) -> Set[Unit]:
         return {*self.plan.set, *self.plan.drop}
+
+    @property
+    def rewritten(self) -> Set[Unit]:
+        """What the rows that are written or go are about, for the caches. More than :attr:`touched`: an object shows a prop variant by its position, and
+        that changes with the variants of its prop."""
+        out: Set[Unit] = set()
+        for table, (written, gone) in self.rows.items():
+            kind, keys = ("room", ("location_id", "id")) if table == "rooms" else RECORDS[table][:2]
+            out |= {(kind, object_id(*map(str, key)), PRESENT) for key in (*(tuple(row[name] for name in keys) for row in written), *gone)}
+        return out
 
     @property
     def props(self) -> List[str]:
@@ -363,7 +373,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
                     except _Changed:
                         continue
                     committed = True
-                    result = _finish_files(conn, root, sync_id, work.touched, [op.path for op in work.ops], live)
+                    result = _finish_files(conn, root, sync_id, work.touched | work.rewritten, [op.path for op in work.ops], live)
                 break
             else:
                 raise SyncBusy("The world kept changing. Try again in a moment.")

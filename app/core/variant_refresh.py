@@ -19,7 +19,7 @@ def places_in(units: Iterable[Unit]) -> Set[str]:
 
 
 def after(units: Iterable[Unit], paths: Iterable[str]) -> None:
-    """``units``: everything the sync set or dropped; ``paths``: every file it wrote or removed."""
+    """``units``: everything the sync set or dropped, and whose row it rewrote; ``paths``: every file it wrote or removed."""
     units, paths = list(units), list(paths)
     kinds = {unit[0] for unit in units}
     settings = {ident for kind, ident, _ in units if kind == "settings"}

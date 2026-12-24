@@ -62,6 +62,9 @@ s) A sync that another version of the program made (another engine stamp stands 
 u) Undo brings back what the sync deleted from the props. A base of its own; the prop vase has a model, a chosen one in selection.json, and stands nowhere; place Q has a chosen
    building model and a prompt for its picture. The base deletes vase and Q: counts deleted 2. The undo keeps nothing back: units, files and B as before. An own prop urn, given up with
    "Take the base": deleted 1, and the undo brings it back in the same way.
+v) The server that syncs goes on with what the sync wrote. The lamp has the variants 1, 2, 3; an own lamp in Q's cell, an own world prop and the trees along an own area show position 2, so
+   variant 3. The base puts them in the order 3, 2: variant 3 is at position 0. Nothing of those three objects is a change of the sync, and yet, in the same process:
+   the cell's lamp is at 0, the world props and areas count as changed, and after Q was renamed the lamp still shows 3 and is no own version of anything.
 n) What a refusal says has one line in de.json, not two: json.load() would take the last one and hide the other.
 What an export may not contain: smoke_variant_paths.py. Writers at the same moment and what fails after the commit: smoke_variant_races.py.
 """
@@ -683,6 +686,44 @@ def clear_store(root):
     return write_export(root)
 
 
+def order_lamps(root, *numbers):
+    lamp_variants(root, *numbers)
+    path = root / "props/lamp/sidecar.json"
+    said = json.loads(path.read_text())
+    for entry in said["model_variants"]:        # a reader fills in a size that is missing, and that would be an own version
+        entry.update(width_m=1.0, depth_m=1.0, height_m=1.0)
+    path.write_text(json.dumps(said))
+    return write_export(root)
+
+
+def show_third(root):
+    """Three own objects that show the lamp's variant at position 2."""
+    from app.models import terrain, world, world_props
+    place = world.get_location_by_id("Q")
+    next(r for r in place["rooms"] if r["id"] == CELL)["layout"]["props"] = [placed("v9", "lamp", variant=2)]
+    assert save(place)
+    world_props.save_world_prop({"id": "w9", "prop_id": "lamp", "x": 20.0, "z": 5.0, "yaw_deg": 0.0, "offset_y": 0.0, "variant": 2})
+    terrain.save_area({"id": "a9", "kind": "grass", "polygon": [[0, 0], [10, 0], [10, 10]], "meta": {"scatter": [{"model": "/assets/props/lamp/model", "variant": 2, "density": 0.1}]}})
+
+
+def goes_on(root):
+    """Sync, and work on in the same process."""
+    from app.core import props, variant_sync
+    from app.models import terrain, world, world_props
+
+    def shown():
+        entry = next(r for r in world.get_location_by_id("Q")["rooms"] if r["id"] == CELL)["layout"]["props"][0]
+        return [entry["variant"], *(props.variant_uid_of("lamp", one["variant"])[0] for one in props.active_variant_tiers("lamp")[entry["variant"]:][:1])]
+    before, numbers = shown(), (world_props.world_props_generation(), terrain.terrain_generation())
+    changed = variant_sync.sync()["counts"]["changed"]
+    out = [before, changed, shown(), [now > was for now, was in zip((world_props.world_props_generation(), terrain.terrain_generation()), numbers)]]
+    place = world.get_location_by_id("Q")
+    place["name"] = "Pit"
+    assert save(place)
+    said = variant_sync.preview()
+    return [*out, shown(), sorted({(i["kind"], *i["fields"]) for i in said["items"] if i["change"] == "own"})]
+
+
 def undo_later(root):
     """Undo a sync another version of the program made, then the same one as our own."""
     from app.core import variant_sync, variant_undo
@@ -761,7 +802,7 @@ def settle_badly(root):
     return variant_sync._settle_people(variant_sync._Settling({"Q"}, ["Demo"], set(), set())), placed
 
 
-ROLES = {f.__name__: f for f in (settle_badly, edit_as_admin, light_of, dim, make_sign, packed, make_lane, change_lane, lane_state, make_store, unused, clear_store, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
+ROLES = {f.__name__: f for f in (settle_badly, edit_as_admin, light_of, dim, make_sign, packed, make_lane, change_lane, lane_state, make_store, unused, clear_store, order_lamps, show_third, goes_on, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
                                  hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base, build_these, built_state, set_size, conflicts_of_props, bytes_of_props,
                                  dev_build, dev_accept, follow, named_place)}
 
@@ -1128,6 +1169,16 @@ def main():
         there_and_back("vase and quarry", lambda: run(shop, "again")["counts"]["deleted"], 2)
         run(shop, "again"), run(shop, "unused", "urn")
         there_and_back("an own prop, given up", lambda: (run(shop, "take_the_base", "urn", "only_here"), (shop / "props/urn").exists()), ([[""], [], False], False))
+
+        print("v) the server goes on")
+        yard = folder / "yard"
+        yard.mkdir()
+        run(yard, "make_base"), run(yard, "order_lamps", "1", "2", "3")
+        ours = new_variant(folder, yard, "ours", json.loads((yard / "build_export/world.json").read_text())["id"])
+        run(ours, "fill"), run(ours, "show_third"), run(yard, "order_lamps", "3", "2")
+        before, changed, after, moved, later, own = run(ours, "goes_on")
+        check("v) before and after the sync", (before, after, moved), ([2, "3"], [0, "3"], [True, True]))
+        check("v) after the place was renamed", (later, own), ([0, "3"], [["place", "name"]]))
 
         print("l) a door to a hidden room")
         house = folder / "house"
