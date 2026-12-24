@@ -228,11 +228,18 @@ The Base body tab has two ways to a body, "Body from: Picture | Sliders" (`profi
   `own_texture`): only the texture of that head file lies on the head the sliders shape, as every feature has the same place in
   the atlas. The eyes stay the painted ones (`skin.eye_share`), in the draft's eye colour; skin tone and eyebrows are the
   picture's. It is an identity of its own (`head_texture`).
-- **Ready-made face** — "Face texture: Ready-made" (`skin.face`): the head of one of MakeHuman's system skins (CC0 1.0), for
-  characters nobody has a picture of. `<template>/faces/*.webp` hold the head and neck only, already in the slider atlas
-  (`scripts/export_face_skins.py`; run it again when the atlas or the template changes). The face is tinted to the two skin
-  sliders, eyes and eyebrows stay painted, the body stays plain. A new temporary NPC on sliders gets one by gender, age and
-  origin (`skin.face_for`, `body_from_text.describe`). `face` is only stored when one is worn, so older bodies keep their signature.
+- **Ready-made skins** — the tab "Face texture" (`skin.face`) and, in the tab "Skin", "Body skin" (`skin.body`), both
+  by origin and then by age, with a little picture each (`GET …/base-body/shape/skins/{faces|bodies}/{id}`): 50 faces and
+  37 bodies out of MakeHuman's CC0 packs "system assets", "Skins 01" and "Skins 02", for characters nobody has a picture of
+  and for skin detail under a picture's head. `<template>/faces` hold the head and neck only, `<template>/bodies` the rest,
+  already in the slider atlas (`scripts/export_skins.py`; run it again when the atlas or the template changes). A body skin
+  is plain at the chest's tips and the groin, filled with the skin around them (`plain_body`). Both are tinted to the two
+  skin sliders by their colour at the neck, so any face goes with any body; eyes and eyebrows stay painted. A new
+  temporary NPC on sliders gets both by gender, age and origin (`skin.skin_for`, `body_from_text.describe`). `face` and
+  `body` are only stored when worn.
+- **Round flanks** — the shape space runs straight from the waist to the hip and turns there at a corner, which hip
+  circumference and buttocks size sharpen. `shape_body.round_flanks` evens out every bend shorter than about `FLANK_M` on
+  the sides between waist and thigh, on every slider body; the width stays.
 - **Shape from the picture, face painted or ready-made** — `head.shape_only`: the head file gives only the shape and the
   eyes, everything else is painted as on a head from the sliders and the skin sliders count (`head.painted_albedo`). A picture's
   mesh has its eyes drawn on a nearly closed lid; an eye painted into that opening looks half asleep. An identity of its own (`head_shape`). So every face texture can be worn on both head shapes.

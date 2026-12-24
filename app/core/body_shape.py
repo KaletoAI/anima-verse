@@ -55,7 +55,7 @@ logger = get_logger("body_shape")
 PROFILE_KEY = "body_shape"
 PICTURE, SLIDERS = "picture", "sliders"
 #: Part of the identity: raise it when the same values give another body.
-VERSION = 5
+VERSION = 6
 #: What the model's sidecar and the tab name as its maker.
 BACKEND = "Body sliders"
 #: The one step of a slider body in the plans (local, no hub job).
@@ -152,9 +152,10 @@ def values(profile: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
 def skin(profile: Dict[str, Any]) -> Dict[str, Any]:
     """The saved skin values, else the defaults."""
     saved = stored(profile).get("skin")
-    if isinstance(saved, dict) and saved.get("face") and saved["face"] not in skin_mod.faces(skin_mod.FACES_OF):
-        logger.warning("The saved face %r is not there any more — the painted one counts", saved["face"])
-        saved = {k: v for k, v in saved.items() if k != "face"}
+    for key, there in (("face", skin_mod.faces), ("body", skin_mod.bodies)):
+        if isinstance(saved, dict) and saved.get(key) and saved[key] not in there(skin_mod.FACES_OF):
+            logger.warning("The saved %s skin %r is not there any more — the painted one counts", key, saved[key])
+            saved = {k: v for k, v in saved.items() if k != key}
     try:
         return skin_mod.clean(saved)
     except skin_mod.SkinValueError as e:

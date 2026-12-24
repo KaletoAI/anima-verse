@@ -65,11 +65,12 @@ export interface SkinValues {
   warmth: number
   eyes: string
   brows: string
-  /** A ready-made face (`skin.faces`), left out = the painted one. */
+  /** A ready-made face (`skin.faces`) and body skin (`skin.bodies`), left out = the painted one. */
   face?: string
+  body?: string
 }
-/** One ready-made face; `variant` counts those of the same kind. */
-export interface ReadyFace { id: string; age: string; origin: string; gender: string; variant: number }
+/** One ready-made face or body skin. */
+export interface ReadySkin { id: string; age: string; origin: string; gender: string; label: string }
 export interface SkinColour { id: string; label: string; colour: string }
 
 /** The head of the picture body (`body_shape.head`): its file, the skin at its neck, the hair in its mesh ("" = bald). */
@@ -117,7 +118,7 @@ export interface BodyShapeInfo extends ShapeValues {
   groups: Array<{ id: string; label: string }>
   sliders: ShapeSlider[]
   /** `tones[warmth step][tone step]`: the skin colour along both sliders (`skin.catalog`). */
-  skin_catalog: { eyes: SkinColour[]; brows: SkinColour[]; tones: string[][]; faces: ReadyFace[]; start: SkinValues }
+  skin_catalog: { eyes: SkinColour[]; brows: SkinColour[]; tones: string[][]; faces: ReadySkin[]; bodies: ReadySkin[]; start: SkinValues }
   own_presets: OwnPreset[]
   presets: Array<{ id: string; label: string; phenotypes: Record<string, number> }>
 }
@@ -134,7 +135,7 @@ export function skinColour(tones: string[][], skin: SkinValues): string {
 
 export function sameSkin(a: SkinValues, b: SkinValues): boolean {
   return Math.abs(a.tone - b.tone) < 5e-4 && Math.abs(a.warmth - b.warmth) < 5e-4 && a.eyes === b.eyes && a.brows === b.brows
-    && (a.face ?? '') === (b.face ?? '')
+    && (a.face ?? '') === (b.face ?? '') && (a.body ?? '') === (b.body ?? '')
 }
 
 export function valueOf(values: ShapeValues, slider: ShapeSlider): number {

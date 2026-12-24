@@ -28,12 +28,10 @@ export interface FaceViewInfo extends ImageTileMeta {
   created_at?: string
 }
 
-export function FaceViewTile({ character, disabled, onRendered, initial }: {
+export function FaceViewTile({ character, onRendered, initial }: {
   character: string
   /** The face view as already loaded (the UI check renders the tile without a fetch). */
   initial?: FaceViewInfo
-  /** A model run goes: no new face view meanwhile. */
-  disabled?: boolean
   onRendered?: () => Promise<unknown> | void
 }) {
   const { t } = useI18n()
@@ -101,7 +99,7 @@ export function FaceViewTile({ character, disabled, onRendered, initial }: {
   const rendering = busy || !!face.rendering
   const button = (
     <button type="button" className="ga-btn ga-btn-sm" style={face.exists ? { fontSize: 10, padding: '1px 5px' } : undefined}
-      disabled={rendering || !!disabled || !face.profile_url}
+      disabled={rendering || !face.profile_url}
       title={face.profile_url ? t('Renders the face view again from the profile picture (1 image job)') : t('No profile picture')}
       onClick={() => setOpen(true)} aria-label={`${t('Regenerate')} · ${t('Face view')}`}>
       {t('Regenerate')}…

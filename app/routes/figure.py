@@ -938,6 +938,18 @@ def preview_body_shape(character_name: str, body: BodyShapeValues,
     return Response(content=data, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
 
 
+@router.get("/{character_name}/base-body/shape/skins/{kind}/{skin_id}")
+def body_skin_thumb(character_name: str, kind: str, skin_id: str, request: Request,
+                    _: Dict[str, Any] = Depends(require_admin)) -> Response:
+    """The little picture of a ready-made face or body skin."""
+    from app.core.http_files import etag_file_response
+    from app.core.template_fit import skin
+    path = skin.thumb_path(kind, skin_id)
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Unknown skin")
+    return etag_file_response(path, request, "image/webp")
+
+
 @router.post("/{character_name}/base-body/shape/texture")
 def body_shape_texture(character_name: str, body: BodyTextureRequest,
                        _: Dict[str, Any] = Depends(require_admin)) -> Response:

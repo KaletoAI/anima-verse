@@ -5,11 +5,12 @@ its place on the template's reference shape (``_texels``), and every feature —
 palms and soles, the redder cheeks, ears, knees and elbows — is a function of that place. All slider bodies share the
 topology and the atlas, so a feature sits at the same spot of every body. No hub job.
 
-The head may wear a ready-made face instead (``face``): the head of one of MakeHuman's skins (CC0,
-``<template>/faces``, ``scripts/export_face_skins.py``), in the colour the two skin sliders ask for; eyes and eyebrows stay
-painted, the body stays plain.
+The head and the body may wear a ready-made skin instead (``face``, ``body``): one of MakeHuman's (CC0, ``<template>/faces``
+and ``<template>/bodies``, ``scripts/export_skins.py``), in the colour the two skin sliders ask for; eyes and eyebrows stay
+painted.
 
-The skin is deliberately plain: no anatomical detail on the torso (this repository ships SFW content only).
+Every skin is deliberately plain, a ready-made one too: no anatomical detail on the torso (this repository ships SFW content
+only).
 
 ``SKINS`` are the colour stops of the tone slider (light to deep); eyes and eyebrows take a named colour.
 """
@@ -39,6 +40,16 @@ LABELS = {"black": "Black", "dark_brown": "Dark brown", "brown": "Brown", "hazel
 DEFAULTS: Dict[str, Any] = {"tone": 0.25, "warmth": 0.5, "eyes": "brown", "brows": "dark_brown"}
 #: The template whose faces the catalogue offers.
 FACES_OF = "hm08_anny_frozen"
+FACES, BODIES = "faces", "bodies"
+#: What a ready-made skin is called beside its origin and age.
+LOOKS = {"natural": "Natural", "natural2": "Natural 2", "medium": "Medium skin tone", "freckles": "Freckles", "ginger": "Red-haired",
+         "freckles_scar": "Freckles and scar", "bronze": "Tanned", "blush": "Rosy cheeks", "red_lips": "Red lips",
+         "makeup_natural": "Natural make-up", "makeup_blue": "Blue make-up", "makeup_green": "Green make-up",
+         "makeup_violet": "Violet make-up", "makeup_ginger": "Freckles and make-up", "makeup_dark": "Dark make-up",
+         "makeup_goth": "Goth make-up", "eyeliner": "Eyeliner", "black_eye": "Black eye", "tattoos": "Scars and tattoos",
+         "stubble": "Stubble", "beard": "Short beard"}
+#: … and a body skin, where the face's word says nothing about it.
+BODY_LOOKS = {**LOOKS, "stubble": "Natural 2", "beard": "Natural 2"}
 #: The eye on the reference shape, in metres.
 IRIS_R, PUPIL_R = 0.0060, 0.0024
 
@@ -49,15 +60,16 @@ class SkinValueError(ValueError):
 
 def clean(skin: Any) -> Dict[str, Any]:
     """The skin values with every gap filled from ``DEFAULTS``; ``SkinValueError`` for anything the catalogue lacks.
-    ``face`` is only there when a ready-made one is worn."""
+    ``face`` and ``body`` are only there when a ready-made one is worn."""
     given = skin if skin is not None else {}
-    if not isinstance(given, Mapping) or set(given) - {*DEFAULTS, "face"}:
+    if not isinstance(given, Mapping) or set(given) - {*DEFAULTS, "face", "body"}:
         raise SkinValueError("Unknown skin values")
     out = {**DEFAULTS, **given}
-    if not out.get("face"):
-        out.pop("face", None)
-    elif not isinstance(out["face"], str) or out["face"] not in faces(FACES_OF):
-        raise SkinValueError(f"Unknown face: {out['face']!r}")
+    for key, table in (("face", faces(FACES_OF)), ("body", bodies(FACES_OF))):
+        if not out.get(key):
+            out.pop(key, None)
+        elif not isinstance(out[key], str) or out[key] not in table:
+            raise SkinValueError(f"Unknown {key}: {out[key]!r}")
     for key in ("tone", "warmth"):
         value = out[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.0 <= value <= 1.0:
@@ -70,32 +82,49 @@ def clean(skin: Any) -> Dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=2)
-def faces(template_id: str) -> Dict[str, Dict[str, Any]]:
-    """The ready-made faces of a template by id: ``{id, age, origin, gender, variant, neck}``."""
+@functools.lru_cache(maxsize=8)
+def _catalogue(template_id: str, kind: str) -> Dict[str, Dict[str, Any]]:
     tpl = bt.get_template(template_id)
-    path = tpl.dir / "faces" / "faces.json" if tpl is not None else None
+    path = tpl.dir / kind / f"{kind}.json" if tpl is not None else None
     if path is None or not path.is_file():
         return {}
-    return {row["id"]: row for row in json.loads(path.read_text(encoding="utf-8"))["faces"]}
+    return {row["id"]: row for row in json.loads(path.read_text(encoding="utf-8"))[kind]}
 
 
-def face_for(female: bool, years: float, origin: str) -> str:
-    """The ready-made face of a person nobody has a picture of, "" without faces."""
+def faces(template_id: str) -> Dict[str, Dict[str, Any]]:
+    """The ready-made faces of a template by id: ``{id, age, origin, gender, look, neck}`` (``scripts/export_skins.py``)."""
+    return _catalogue(template_id, FACES)
+
+
+def bodies(template_id: str) -> Dict[str, Dict[str, Any]]:
+    """The ready-made body skins of a template by id, rows as in ``faces``."""
+    return _catalogue(template_id, BODIES)
+
+
+def skin_for(kind: str, female: bool, years: float, origin: str) -> str:
+    """The ready-made face or body (``FACES`` / ``BODIES``) of a person nobody has a picture of, "" without one."""
     age = "young" if years < 38 else "middleage" if years < 58 else "old"
     name = f"{age}_{origin}_{'female' if female else 'male'}"
-    return name if name in faces(FACES_OF) else ""
+    return name if name in _catalogue(FACES_OF, kind) else ""
 
 
-@functools.lru_cache(maxsize=2)
-def _face(template_id: str, face: str, size: int) -> Tuple[np.ndarray, np.ndarray]:
-    """``(colour over the colour at the neck, how much it covers)`` of a face, (size, size, 3) and (size, size), row 0 at
-    the bottom."""
+def thumb_path(kind: str, name: str) -> Any:
+    """The little picture of a ready-made face or body, None for one the catalogue lacks."""
+    if kind not in (FACES, BODIES) or name not in _catalogue(FACES_OF, kind):
+        return None
+    return bt.get_template(FACES_OF).dir / kind / f"{name}.thumb.webp"
+
+
+@functools.lru_cache(maxsize=4)
+def _ready(template_id: str, kind: str, name: str, size: int) -> Tuple[np.ndarray, np.ndarray]:
+    """``(colour over the colour at the neck, how much it covers)`` of a ready-made skin, (size, size, 3) and (size, size),
+    row 0 at the bottom."""
     from PIL import Image
     tpl = bt.get_template(template_id)
-    with Image.open(tpl.dir / "faces" / f"{face}.webp") as picture:
+    with Image.open(tpl.dir / kind / f"{name}.webp") as picture:
         image = np.asarray(picture.convert("RGBA").resize((size, size)) if picture.size != (size, size) else picture.convert("RGBA"))
     image = image[::-1].astype(np.float32)
-    return image[..., :3] / np.asarray(faces(template_id)[face]["neck"], dtype=np.float32), image[..., 3] / 255.0
+    return image[..., :3] / np.asarray(_catalogue(template_id, kind)[name]["neck"], dtype=np.float32), image[..., 3] / 255.0
 
 
 def catalog() -> Dict[str, Any]:
@@ -106,7 +135,8 @@ def catalog() -> Dict[str, Any]:
     return {"eyes": [{"id": k, "label": LABELS[k], "colour": code(v)} for k, v in EYES.items()],
             "brows": [{"id": k, "label": LABELS[k], "colour": code(v)} for k, v in BROWS.items()],
             "tones": [[code(255.0 * c for c in tone_colour(t / 20.0, w / 4.0)) for t in range(21)] for w in range(5)],
-            "faces": [{k: row[k] for k in ("id", "age", "origin", "gender", "variant")} for row in faces(FACES_OF).values()],
+            **{kind: [{**{k: row[k] for k in ("id", "age", "origin", "gender")}, "label": looks[row["look"]]}
+                      for row in _catalogue(FACES_OF, kind).values()] for kind, looks in ((FACES, LOOKS), (BODIES, BODY_LOOKS))},
             "start": dict(DEFAULTS)}
 
 
@@ -358,8 +388,8 @@ def _on_body(flat: np.ndarray, rim: np.ndarray, stretch: Any) -> np.ndarray:
 
 
 def _paint(tx: Dict[str, np.ndarray], skin: Mapping[str, Any], eyes: Any = PLAIN_EYES, face: Any = None,
-           base: Any = None) -> np.ndarray:
-    """The covered texels' colours, sRGB 0..1; ``face`` = ``_face`` of a ready-made one, ``base`` = a skin colour instead of
+           base: Any = None, body: Any = None) -> np.ndarray:
+    """The covered texels' colours, sRGB 0..1; ``face`` / ``body`` = ``_ready`` of a ready-made one, ``base`` = a skin colour instead of
     the sliders'."""
     p, n = tx["p"], tx["n"]
     x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
@@ -396,10 +426,11 @@ def _paint(tx: Dict[str, np.ndarray], skin: Mapping[str, Any], eyes: Any = PLAIN
         part = rgb[fingers]
         _mix(part, np.clip(base * 0.55 + np.array([0.44, 0.34, 0.33]), 0, 1), 0.75 * inside)
         rgb[fingers] = part
-    if face is not None:
-        colour, covers = (part.reshape(-1, *part.shape[2:])[tx["at"]] for part in face)
-        at = np.flatnonzero(covers)
-        rgb[at] += covers[at, None] * (np.clip(base * colour[at], 0.0, 1.0) - rgb[at])
+    for ready in (body, face):
+        if ready is not None:
+            colour, covers = (part.reshape(-1, *part.shape[2:])[tx["at"]] for part in ready)
+            at = np.flatnonzero(covers)
+            rgb[at] += covers[at, None] * (np.clip(base * colour[at], 0.0, 1.0) - rgb[at])
     head = np.flatnonzero(z > bones["mixamorig:Head"][2] - 0.10)
     part = rgb[head]
     _paint_face(part, {"p": p[head], "mouth": tx["mouth"][head], "rims": tx["rims"]}, base, skin, eyes, lips=face is None)
@@ -498,8 +529,9 @@ def albedo(skin: Any = None, template_id: str = "hm08_anny_frozen", size: int = 
     if tpl is None:
         raise ValueError(f"Unknown body template: {template_id!r}")
     tx = _texels(tpl.id, tpl.version, int(size))
-    face = _face(tpl.id, values["face"], int(size)) if values.get("face") in faces(tpl.id) else None
-    rgb = np.rint(_paint(tx, values, eyes, face, base) * 255.0).astype(np.uint8)
+    face, body = (_ready(tpl.id, kind, values[key], int(size)) if values.get(key) in _catalogue(tpl.id, kind) else None
+                  for key, kind in (("face", FACES), ("body", BODIES)))
+    rgb = np.rint(_paint(tx, values, eyes, face, base, body) * 255.0).astype(np.uint8)
     return rgb[tx["fill"]][::-1]
 
 

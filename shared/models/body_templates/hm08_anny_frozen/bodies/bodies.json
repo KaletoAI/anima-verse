@@ -1,0 +1,449 @@
+{
+ "source": "MakeHuman system assets, Skins 01 and Skins 02, CC0 1.0",
+ "bodies": [
+  {
+   "id": "young_african_female",
+   "age": "young",
+   "origin": "african",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    103.0,
+    60.0,
+    42.9
+   ]
+  },
+  {
+   "id": "young_african_male",
+   "age": "young",
+   "origin": "african",
+   "gender": "male",
+   "look": "natural",
+   "neck": [
+    81.0,
+    52.0,
+    37.1
+   ]
+  },
+  {
+   "id": "young_asian_female",
+   "age": "young",
+   "origin": "asian",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    217.9,
+    172.0,
+    137.4
+   ]
+  },
+  {
+   "id": "young_asian_male",
+   "age": "young",
+   "origin": "asian",
+   "gender": "male",
+   "look": "natural",
+   "neck": [
+    204.0,
+    158.2,
+    128.2
+   ]
+  },
+  {
+   "id": "young_caucasian_female",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    215.1,
+    172.0,
+    143.5
+   ]
+  },
+  {
+   "id": "young_caucasian_male",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "natural",
+   "neck": [
+    224.0,
+    165.7,
+    131.2
+   ]
+  },
+  {
+   "id": "middleage_african_female",
+   "age": "middleage",
+   "origin": "african",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    103.7,
+    58.0,
+    40.6
+   ]
+  },
+  {
+   "id": "middleage_african_male",
+   "age": "middleage",
+   "origin": "african",
+   "gender": "male",
+   "look": "natural",
+   "neck": [
+    94.2,
+    56.1,
+    37.6
+   ]
+  },
+  {
+   "id": "middleage_asian_female",
+   "age": "middleage",
+   "origin": "asian",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    220.1,
+    176.7,
+    145.5
+   ]
+  },
+  {
+   "id": "middleage_asian_male",
+   "age": "middleage",
+   "origin": "asian",
+   "gender": "male",
+   "look": "natural",
+   "neck": [
+    214.0,
+    165.9,
+    132.0
+   ]
+  },
+  {
+   "id": "middleage_caucasian_female",
+   "age": "middleage",
+   "origin": "caucasian",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    214.3,
+    170.1,
+    140.8
+   ]
+  },
+  {
+   "id": "middleage_caucasian_male",
+   "age": "middleage",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "natural",
+   "neck": [
+    211.2,
+    163.9,
+    131.0
+   ]
+  },
+  {
+   "id": "old_african_female",
+   "age": "old",
+   "origin": "african",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    99.3,
+    42.1,
+    23.6
+   ]
+  },
+  {
+   "id": "old_african_male",
+   "age": "old",
+   "origin": "african",
+   "gender": "male",
+   "look": "natural",
+   "neck": [
+    102.1,
+    54.0,
+    31.0
+   ]
+  },
+  {
+   "id": "old_asian_female",
+   "age": "old",
+   "origin": "asian",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    208.8,
+    152.3,
+    115.6
+   ]
+  },
+  {
+   "id": "old_asian_male",
+   "age": "old",
+   "origin": "asian",
+   "gender": "male",
+   "look": "natural",
+   "neck": [
+    194.9,
+    126.1,
+    85.8
+   ]
+  },
+  {
+   "id": "old_caucasian_female",
+   "age": "old",
+   "origin": "caucasian",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    217.0,
+    174.1,
+    148.4
+   ]
+  },
+  {
+   "id": "old_caucasian_male",
+   "age": "old",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "natural",
+   "neck": [
+    232.5,
+    178.0,
+    137.5
+   ]
+  },
+  {
+   "id": "young_caucasian_female2",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "female",
+   "look": "natural2",
+   "neck": [
+    216.0,
+    167.5,
+    139.0
+   ]
+  },
+  {
+   "id": "young_caucasian_male2",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "natural2",
+   "neck": [
+    204.0,
+    158.2,
+    128.2
+   ]
+  },
+  {
+   "id": "young_caucasian_female_freckles",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "female",
+   "look": "freckles",
+   "neck": [
+    207.8,
+    158.8,
+    124.6
+   ]
+  },
+  {
+   "id": "young_caucasian_female_ginger",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "female",
+   "look": "ginger",
+   "neck": [
+    217.1,
+    161.9,
+    130.8
+   ]
+  },
+  {
+   "id": "young_caucasian_female_bronze",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "female",
+   "look": "bronze",
+   "neck": [
+    224.0,
+    153.2,
+    109.0
+   ]
+  },
+  {
+   "id": "young_south_asian_female",
+   "age": "young",
+   "origin": "south_asian",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    189.0,
+    134.5,
+    106.3
+   ]
+  },
+  {
+   "id": "young_mixed_female",
+   "age": "young",
+   "origin": "mixed",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    217.0,
+    172.5,
+    140.8
+   ]
+  },
+  {
+   "id": "middleage_mixed_female",
+   "age": "middleage",
+   "origin": "mixed",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    217.8,
+    173.8,
+    143.6
+   ]
+  },
+  {
+   "id": "old_mixed_female",
+   "age": "old",
+   "origin": "mixed",
+   "gender": "female",
+   "look": "natural",
+   "neck": [
+    213.3,
+    163.8,
+    132.5
+   ]
+  },
+  {
+   "id": "young_mixed_female_medium",
+   "age": "young",
+   "origin": "mixed",
+   "gender": "female",
+   "look": "medium",
+   "neck": [
+    159.2,
+    113.2,
+    90.9
+   ]
+  },
+  {
+   "id": "young_caucasian_male_freckles",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "freckles",
+   "neck": [
+    224.0,
+    164.9,
+    136.4
+   ]
+  },
+  {
+   "id": "young_caucasian_male_ginger",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "ginger",
+   "neck": [
+    223.8,
+    163.0,
+    132.8
+   ]
+  },
+  {
+   "id": "young_caucasian_male_bronze",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "bronze",
+   "neck": [
+    211.1,
+    140.4,
+    94.4
+   ]
+  },
+  {
+   "id": "young_caucasian_male_tattoos",
+   "age": "young",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "tattoos",
+   "neck": [
+    212.6,
+    164.1,
+    129.7
+   ]
+  },
+  {
+   "id": "middleage_caucasian_male_tattoos",
+   "age": "middleage",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "tattoos",
+   "neck": [
+    157.5,
+    122.2,
+    93.5
+   ]
+  },
+  {
+   "id": "middleage_caucasian_male_stubble",
+   "age": "middleage",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "stubble",
+   "neck": [
+    192.1,
+    157.5,
+    132.4
+   ]
+  },
+  {
+   "id": "old_caucasian_male_beard",
+   "age": "old",
+   "origin": "caucasian",
+   "gender": "male",
+   "look": "beard",
+   "neck": [
+    189.8,
+    158.1,
+    135.0
+   ]
+  },
+  {
+   "id": "middleage_african_male2",
+   "age": "middleage",
+   "origin": "african",
+   "gender": "male",
+   "look": "natural2",
+   "neck": [
+    98.6,
+    61.1,
+    44.5
+   ]
+  },
+  {
+   "id": "old_mixed_male",
+   "age": "old",
+   "origin": "mixed",
+   "gender": "male",
+   "look": "natural",
+   "neck": [
+    214.2,
+    152.3,
+    111.7
+   ]
+  }
+ ]
+}

@@ -21,6 +21,7 @@
  * [5] A draft with a picture's head: "Take the head again" shows, every slider of the head and the skin is disabled, the
  *     body's are not; another head alone is something to save, and Reset (sliders) is not about it. With its texture alone
  *     the face sliders stay on and only the skin tone is off. Without a head nothing of it is disabled.
+ * [6] The tabs "Skin" and "Face texture" stand last; both show their ready-made skins of one gender by origin and then by age.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
@@ -121,17 +122,30 @@ const free = ['head', 'eyes', 'nose', 'mouth'].map((g) => ranges(render(info, sk
 check('[5] the texture alone: the face sliders stay on, the skin tone is off', free.every((r) => r.length > 0 && r.every((off) => !off))
   && ranges(render(info, skinOnly, 'skin')).every(Boolean), JSON.stringify(free))
 check('[5] the texture alone against the whole head: something to save', button(render(info, skinOnly), 'Take the head again') === 'on'
-  && render(info, skinOnly).includes('Face texture') && render(info, worn).includes('Face texture'))
-const faces = [{ id: 'young_asian_male', age: 'young', origin: 'asian', gender: 'male', variant: 1 }]
-const withFaces = { ...info, skin_catalog: { ...info.skin_catalog, faces } }
-const ready = render(withFaces, { ...draft, skin: { ...draft.skin, face: 'young_asian_male' } }, 'skin')
-check('[5] a ready-made face: its list shows, the skin tone stays on, it is something to save', ready.includes('Asian, young')
-  && ranges(ready).every((off) => !off) && button(ready, 'Save for this character') === 'on')
-const both = render(withFaces, worn), shapeOnly = { ...worn, head: { ...worn.head, shape_only: true } }
-check('[5] the head from the picture: every face texture can be picked', ['Painted', 'Ready-made', 'From the picture'].every((b) => button(both, b) === 'on'))
-const pressed = (html) => [...html.matchAll(/<button[^>]*aria-pressed="true"[^>]*>([^<]*)</g)].map((m) => m[1]).slice(0, 2).join()
-check('[5] which is worn', pressed(both) === 'Picture,From the picture' && pressed(render(withFaces, shapeOnly)) === 'Picture,Painted'
-  && pressed(render(withFaces, { ...shapeOnly, skin: { ...draft.skin, face: faces[0].id } })) === 'Picture,Ready-made', pressed(render(withFaces, shapeOnly)))
+ )
+const faces = [{ id: 'young_asian_male', age: 'young', origin: 'asian', gender: 'male', label: 'Natural' },
+  { id: 'old_asian_male', age: 'old', origin: 'asian', gender: 'male', label: 'Natural' },
+  { id: 'young_african_male', age: 'young', origin: 'african', gender: 'male', label: 'Freckles' },
+  { id: 'old_asian_female', age: 'old', origin: 'asian', gender: 'female', label: 'Natural' }]
+const withFaces = { ...info, skin_catalog: { ...info.skin_catalog, faces, bodies: faces } }
+const facedDraft = { ...draft, skin: { ...draft.skin, face: 'young_asian_male' } }
+const ready = render(withFaces, facedDraft, 'face')
+const tiles = (html) => [...html.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*aria-label="([^"]*: [^"]*)"/g)].map((m) => `${m[2]}${m[1] === 'true' ? '*' : ''}`).join('|')
+check('[6] the faces of the worn one\'s gender, by origin and then by age', tiles(ready) === 'African, Young: Freckles|Asian, Young: Natural*|Asian, Old: Natural', tiles(ready))
+check('[6] nothing worn: the gender of the body', tiles(render(withFaces, draft, 'face')) === 'Asian, Old: Natural', tiles(render(withFaces, draft, 'face')))
+const bodied = render(withFaces, { ...draft, skin: { ...draft.skin, body: 'old_asian_male' } }, 'skin')
+check('[6] body skins under the tone sliders', tiles(bodied) === 'African, Young: Freckles|Asian, Young: Natural|Asian, Old: Natural*'
+  && ranges(bodied).length === 2 && ranges(bodied).every((off) => !off) && button(bodied, 'Save for this character') === 'on', tiles(bodied))
+check('[6] the last tabs', render(info, draft).indexOf('>Skin<') > 0 && render(info, draft).indexOf('>Skin<') < render(info, draft).indexOf('>Face texture<'))
+check('[6] the skin tone stays on with a ready-made face', ranges(render(withFaces, facedDraft, 'skin')).every((off) => !off) && button(ready, 'Save for this character') === 'on')
+const both = render(withFaces, worn, 'face'), shapeOnly = { ...worn, head: { ...worn.head, shape_only: true } }
+check('[5] the head from the picture: every face texture can be picked', ['Painted', 'From the picture'].every((b) => button(both, b) === 'on')
+  && !/<button[^>]*\sdisabled[^>]*aria-label="Asian/.test(both))
+const pressed = (html) => [...html.matchAll(/<button([^>]*aria-pressed="true"[^>]*)>([^<]*)</g)].map((m) => m[2] || /aria-label="([^"]*)"/.exec(m[1])[1])
+  .filter((b) => b !== 'Women' && b !== 'Men').join()
+const shapeFaced = render(withFaces, { ...shapeOnly, skin: facedDraft.skin }, 'face')
+check('[5] which is worn', pressed(both) === 'Picture,From the picture' && pressed(render(withFaces, shapeOnly, 'face')) === 'Picture,Painted'
+  && pressed(shapeFaced) === 'Picture,Asian, Young: Natural', [pressed(both), pressed(render(withFaces, shapeOnly, 'face')), pressed(shapeFaced)].join(' / '))
 check('[5] the shape alone: the skin tone counts, the face sliders do not', ranges(render(withFaces, shapeOnly, 'skin')).every((off) => !off)
   && ranges(render(withFaces, shapeOnly, 'nose')).every(Boolean) && button(render(withFaces, shapeOnly), 'Save for this character') === 'on')
 check('[5] the head row', button(render(info, worn), 'Take the head again') === 'on' && button(pages.body, 'Take the head again') === 'none'

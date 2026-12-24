@@ -2,7 +2,7 @@
  * BodyShapePreview — the live body of the "Body shape" sliders: the surface the server computes for the draft
  * (`POST …/base-body/shape/preview`, raw float32 positions; the triangles once per mount) on a floor grid with 0.5 m
  * squares. The last three rows of the positions are the eyeballs: two centres and (radius, 0, 0). A draft with a picture's
- * head, its texture or a ready-made face is drawn as the built body looks instead: the template's full mesh (`…/shape/textured-mesh`) with the
+ * head, its texture or a ready-made face or body skin is drawn as the built body looks instead: the template's full mesh (`…/shape/textured-mesh`) with the
  * painted atlas (`…/shape/texture`), its eyes part of the texture. Picking a body region
  * moves the camera onto it, from the side it looks from. Nothing is saved and nothing is built.
  *
@@ -21,7 +21,7 @@ import type { ShapeValues } from './bodyShapeModel'
 /** What the camera shows per slider group: the middle and the height of the picture, as shares of the body height. */
 const VIEWS: Record<string, [middle: number, tall: number]> = {
   body: [0.5, 1.3], torso: [0.72, 0.6], chest: [0.74, 0.34], hips: [0.52, 0.42], arms: [0.68, 0.75], legs: [0.25, 0.62],
-  head: [0.925, 0.24], eyes: [0.935, 0.09], nose: [0.92, 0.13], mouth: [0.9, 0.13], skin: [0.5, 1.3],
+  head: [0.925, 0.24], eyes: [0.935, 0.09], nose: [0.92, 0.13], mouth: [0.9, 0.13], skin: [0.5, 1.3], face: [0.925, 0.24],
 }
 const FOV = 30
 /** Iris and pupil on the eyeball, in metres (`skin.IRIS_R`, `skin.PUPIL_R`). */
@@ -175,7 +175,7 @@ export function BodyShapePreview({ character, values, colour, eyeColour, focus, 
   const head = values.head ? JSON.stringify({ id: values.head.id, texture_only: !!values.head.texture_only, shape_only: !!values.head.shape_only }) : ''
   // The painted eyes are fitted to the openings of the head from the sliders, and the size of the head moves those too: every slider asks for a texture, the server
   // paints a new one only when the openings changed.
-  const painted = head || values.skin.face ? JSON.stringify({ skin: values.skin, head: head ? JSON.parse(head) : null, ...(!head || values.head?.texture_only ? {
+  const painted = head || values.skin.face || values.skin.body ? JSON.stringify({ skin: values.skin, head: head ? JSON.parse(head) : null, ...(!head || values.head?.texture_only ? {
     phenotypes: values.phenotypes, details: values.details,
   } : {}) }) : ''
   useEffect(() => {

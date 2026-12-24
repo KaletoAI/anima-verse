@@ -75,7 +75,12 @@ Expected, by hand from the spec:
     old one; an unknown id or a path is refused; a save that does not name the head keeps it.
 [15] The picture button: a conversion hands over exactly the sliders of the asked group (the ones the solve left at their
     start as that start), never gender or age; fit and solve run once for any number of groups.
-[16] Ready-made faces: 2 genders x 3 ages x 3 origins, each file covers texels of the head only (nothing of the torso is shipped);
+[17] The outline from waist to thigh (half width per height on the fine surface, T = 1.70 m, woman, curvature smoothed over
+    2.5 cm): with the flanks as the space gives them the default body turns with 4.0 /m at the waist's foot and hip
+    circumference +1 with 7.2 /m; rounded, no build turns outward sharper than 5 /m (a radius of 20 cm), and no hip loses more
+    than 1 cm of its width.
+[16] Ready-made skins: faces and bodies for 2 genders x 3 ages x 3 origins at least, a face file covers texels of the head only, a
+    body file the rest, plain where the shape is plain;
     worn, its median colour stays within 25 of 255 of the plain head's in the same tone, and the body keeps its bits. A
     description picks by gender, age and origin (28, pale -> young European; 45, japanese -> middle-aged Asian; 70, dark
     brown -> old African).
@@ -90,6 +95,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+
+def built_now(name: str):
+    """The base model now. The automatic Build after a save may publish the same body first; then this one is discarded as
+    "stale", and a second call finds what is there."""
+    from app.core import base_body
+    result = base_body.generate_base_model(name)
+    return base_body.generate_base_model(name) if result.get("status") == "stale" else result
 
 
 def picture_head(name: str, check, refused) -> None:
@@ -137,7 +150,7 @@ def picture_head(name: str, check, refused) -> None:
     count = np.frombuffer(blob[:8], "<u4")
     check("[14] its mesh: header, uint16 triangles, float32 places", len(blob) == 8 + 6 * count[1] + 8 * count[0]
           and count[1] == len(drawn_faces) and np.array_equal(places[drawn_faces], skin_mod.atlas()), str(count))
-    result = base_body.generate_base_model(name)
+    result = built_now(name)
     path = model3d.find_model3d(name, base_body.base_signature(name))
     check("[14] built", result.get("ok") is True and path is not None
           and json.loads(path.with_suffix(".json").read_text())["body_shape"]["head"] == wears, str(result))
@@ -201,7 +214,7 @@ def picture_head(name: str, check, refused) -> None:
     check("[14] the lids of a painted eye have the head's colour", ring.sum() > 50 and np.median(lids[ring], axis=0)[0] <= 100,
           f"{ring.sum()} {np.median(lids[ring], axis=0)}")
     check("[14] the reference shape stretches nothing", skin_mod.eye_stretch(np.asarray(bt.load_arrays(tpl)["V0"]), tpl.id) == skin_mod.PLAIN_EYES)
-    result = base_body.generate_base_model(name)
+    result = built_now(name)
     built = model3d.find_model3d(name, base_body.base_signature(name))
     check("[14] built with the texture alone", result.get("ok") is True and built is not None
           and json.loads(built.with_suffix(".json").read_text())["body_shape"]["head"].get("texture_only") is True, str(result))
@@ -224,7 +237,7 @@ def picture_head(name: str, check, refused) -> None:
     ball = face & (away < 0.002) & (tri >= 0)      # inside the part of the eye that takes no tint (0.55 of the zone)
     check("[14] the shape alone: the eyes are the picture's, the cheeks painted", np.array_equal(mixed[ball], picture[ball])
           and np.array_equal(mixed[cheek], drawn[cheek]) and np.abs(mixed[cheek] - picture[cheek]).max() > 20)
-    result = base_body.generate_base_model(name)
+    result = built_now(name)
     built = model3d.find_model3d(name, third)
     check("[14] built with the shape alone", result.get("ok") is True and built is not None
           and json.loads(built.with_suffix(".json").read_text())["body_shape"]["head"].get("shape_only") is True, str(result))
@@ -235,6 +248,52 @@ def picture_head(name: str, check, refused) -> None:
     check("[14] back to the sliders' head: the old body", base_body.base_signature(name) == before)
 
 
+def flanks(check) -> None:
+    """[17] the hip runs in one flow."""
+    import numpy as np
+    from scipy.ndimage import gaussian_filter1d
+    from app.core import body_templates as bt
+    from app.core.template_fit import shape_body as sb
+    view = sb.preview()
+    arrays = bt.load_arrays(view.template)
+    names = [str(b) for b in arrays["bone_names"]]
+    arms = np.asarray(arrays["W52"])[:, [i for i, b in enumerate(names) if "Arm" in b or "Hand" in b or "Shoulder" in b]].sum(axis=1)
+    f = np.asarray(arrays["F"])
+    f = f[(arms[f] < 0.3).all(axis=1)]
+    a, b = np.unique(np.sort(np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1), axis=0).T
+
+    def outline(details, smooth):
+        ph, lc = view.params({"gender": 1.0, "age": 0.72}, details, 1.70)
+        v = view.fine @ sb.own_shapes(view.raw(ph, lc), view.masks, details, view.plain[:1 + smooth])[view.order]
+        v = v * (1.70 / np.ptp(v[:, 2]))
+        v[:, 2] -= v[:, 2].min()
+        heights, half = np.linspace(0.55, 1.14, 237), []
+        for h in heights:
+            cut = (v[a, 2] <= h) != (v[b, 2] <= h)
+            t = (h - v[a[cut], 2]) / (v[b[cut], 2] - v[a[cut], 2])
+            half.append((v[a[cut], 0] + t * (v[b[cut], 0] - v[a[cut], 0])).max())
+        half = np.asarray(half)
+        slope = np.gradient(gaussian_filter1d(half, 5), heights)
+        hip = (heights > 0.76) & (heights < 1.0)
+        return -(np.gradient(slope, heights) / (1 + slope ** 2) ** 1.5)[hip].min(), half[hip].max()
+
+    rows = {k: (outline(d, 0), outline(d, 1)) for k, d in {
+        "default": {}, "hip width": {"hip-scale-horiz-incr": 1.0}, "hip circumference": {"measure-hips-circ-incr": 1.0},
+        "buttocks": {"buttocks-volume-incr": 1.0}, "waist": {"measure-waist-circ-incr": -1.0}}.items()}
+    check("[17] no corner between waist and thigh", all(after[0] < 5.0 and after[0] < 0.75 * before[0] for before, after in rows.values())
+          and rows["hip circumference"][0][0] > 6.0, str(rows))
+    check("[17] the hip keeps its width", all(abs(after[1] - before[1]) < 0.005 for before, after in rows.values()), str(rows))
+
+
+def share_of(head_mod, tx, template):
+    """How much each covered texel belongs to the head."""
+    import numpy as np
+    rows, cols, share, _covered = head_mod._texels(template)
+    out = np.zeros((2048, 2048))
+    out[rows, cols] = share
+    return out.ravel()[tx["at"]]
+
+
 def ready_faces(check, refused) -> None:
     """[16] the ready-made faces of the template."""
     import numpy as np
@@ -243,14 +302,44 @@ def ready_faces(check, refused) -> None:
     from app.core.template_fit import head as head_mod, shape_body as sb, skin as skin_mod
     from app.routes import figure as _figure  # noqa: F401 — the routes import what they need
     faces = skin_mod.faces(sb.DEFAULT_TEMPLATE)
-    kinds = {(f["gender"], f["age"], f["origin"]) for f in faces.values()}
-    check("[16] a face for every gender, age and origin", len(kinds) == 18 and set(faces) == {f["id"] for f in skin_mod.catalog()["faces"]})
+    bodies, listed = skin_mod.bodies(sb.DEFAULT_TEMPLATE), skin_mod.catalog()
+    wanted = {(g, a, o) for g in ("female", "male") for a in ("young", "middleage", "old") for o in ("african", "asian", "caucasian")}
+    for kind, there in (("faces", faces), ("bodies", bodies)):
+        check(f"[16] {kind}: one for every gender, age and origin, each with its little picture",
+              wanted <= {(f["gender"], f["age"], f["origin"]) for f in there.values()} and set(there) == {f["id"] for f in listed[kind]}
+              and all(skin_mod.thumb_path(kind, i).is_file() for i in there))
+    check("[16] no picture outside the catalogue", skin_mod.thumb_path("faces", "../x") is None and skin_mod.thumb_path("..", "x") is None)
     rows, cols, share, covered = head_mod._texels(sb.DEFAULT_TEMPLATE)
     head = np.zeros((skin_mod.SIZE, skin_mod.SIZE), dtype=bool)
     head[rows[share > 0.0], cols[share > 0.0]] = True
     folder = bt.get_template(sb.DEFAULT_TEMPLATE).dir / "faces"
     covers = [np.asarray(Image.open(folder / f"{i}.webp"))[::-1, :, 3] > 0 for i in faces]
     check("[16] a face covers the head and nothing of the body", all(not (c & ~head).any() and c.sum() > 0.9 * head.sum() for c in covers))
+    # every body skin is plain where the shape is: 0.034 m around the tips of the chest (the cage's own, on the reference
+    # shape) no texel comes from the source: the middle 0.012 m have the colour of the skin 0.05 to 0.07 m away, within 0.12 of
+    # the neck's colour (a tattoo or an old skin's shading runs through both)
+    tpl = bt.get_template(sb.DEFAULT_TEMPLATE)
+    tx, basis = skin_mod._texels(tpl.id, tpl.version, skin_mod.SIZE), bt.load_companion_arrays(tpl, "shape_basis.npz")
+    tips = np.zeros(len(basis["V_cage_base"]))
+    tips[sb.plain_chest(basis, sb.own_masks(basis)["breast"])[0]] = 1.0
+    near = np.asarray(bt.load_arrays(tpl)["V0"])[sb.preview().fine @ tips > 0.5]
+    tip = [np.abs(near[:, 0]).mean(), near[:, 1].mean(), near[:, 2].mean()]
+    far = np.linalg.norm(np.column_stack([np.abs(tx["p"][:, 0]), tx["p"][:, 1:]]) - tip, axis=1)
+    worst, torso = {}, np.flatnonzero(share_of(head_mod, tx, sb.DEFAULT_TEMPLATE) == 0.0)
+    for i, row in bodies.items():
+        image = np.asarray(Image.open(tpl.dir / "bodies" / f"{i}.webp"))[::-1].reshape(-1, 4)[tx["at"]]
+        colour = image[:, :3] / np.asarray(row["neck"])
+        around = np.median(colour[(far > 0.05) & (far < 0.07)], axis=0)
+        inner = np.median(colour[far < 0.012], axis=0)
+        worst[i] = float(np.abs(inner - around).max()) if (image[torso, 3] == 255).all() else 9.0
+    check("[16] a body skin covers the body and is plain at the chest", max(worst.values()) < 0.12,
+          str(sorted(worst.items(), key=lambda kv: -kv[1])[:4]))
+    drawn = skin_mod.albedo({"tone": 0.6, "body": "young_caucasian_female_freckles"})[::-1].astype(int)
+    whole = skin_mod.albedo({"tone": 0.6})[::-1].astype(int)
+    only = np.zeros((skin_mod.SIZE, skin_mod.SIZE), dtype=bool)
+    only[rows[share > 0.99], cols[share > 0.99]] = True
+    check("[16] a body skin leaves the head alone and keeps the tone", np.abs(drawn[only] - whole[only]).max() <= 1
+          and np.abs(np.median(drawn[covered & ~head], axis=0) - np.median(whole[covered & ~head], axis=0)).max() < 25)
     check("[16] unknown and unworn faces", refused(lambda: skin_mod.clean({"face": "../x"})) and "face" not in skin_mod.clean({"face": ""}))
     plain = skin_mod.albedo({"tone": 0.6})[::-1].astype(int)
     worn = skin_mod.albedo({"tone": 0.6, "face": "young_caucasian_female"})[::-1].astype(int)
@@ -261,7 +350,7 @@ def ready_faces(check, refused) -> None:
           and np.abs(worn[on] - plain[on]).mean() > 3, f"{off}")
     profile = {"gender": "female", "age": 30, "height": 170, "body_shape": {"source": "sliders", "phenotypes": {}, "details": {}, "skin": {}}}
     other = {**profile, "body_shape": {**profile["body_shape"], "skin": {"face": "young_asian_female"}}}
-    gone = {**profile, "body_shape": {**profile["body_shape"], "skin": {"tone": 0.7, "face": "gone"}}}
+    gone = {**profile, "body_shape": {**profile["body_shape"], "skin": {"tone": 0.7, "face": "gone", "body": "gone"}}}
     check("[16] a face that is gone takes only itself along", body_shape.skin(gone) == skin_mod.clean({"tone": 0.7}))
     check("[16] another face is another body", body_shape.identity(profile) != body_shape.identity(other))
     told = [body_from_text.describe({"gender": g, "age": a, "character_appearance": text})["skin"]["face"] for g, a, text in (
@@ -434,11 +523,11 @@ def main() -> int:
               for x in (preview.positions({"gender": 1.0, "cupsize": c}, {}, 1.68)[:-3].astype(float) for c in size.scale)]
     steps = np.diff(out) / np.diff(out).mean()
     check("[11] the chest size grows evenly and to 1.5", size.max == 1.5 and 0.8 <= steps.min() and steps.max() <= 1.2, str(np.round(steps, 2)))
-    drawn, smooth, inner = {}, preview.plain, np.isin(np.arange(len(zero)), preview.plain[0])
+    drawn, smooth, inner = {}, preview.plain, np.isin(np.arange(len(zero)), preview.plain[0][0])
     within = inner[pairs[:, 0]] & inner[pairs[:, 1]]
     for who, values in (("woman", woman), ("large", {"gender": 1.0, "cupsize": 1.0}), ("man", {"gender": 0.0, "muscle": 0.8})):
         x = preview.positions(values, {}, 1.75)[:-3].astype(float)
-        preview.plain = (np.empty(0, int), np.empty(0, int), np.empty((0, 0)))
+        preview.plain = smooth[1:]
         before = preview.positions(values, {}, 1.75)[:-3].astype(float)
         preview.plain = smooth
         drawn[who] = (np.array_equal(x[~inner], before[~inner]), *(round(float(bend(v)[within].max())) for v in (x, before)))
@@ -577,7 +666,7 @@ def main() -> int:
     check("[7] the idle refresh leaves it alone", base_body.base_refresh_plan(name)["model"] is False)
 
     # [8]
-    result = base_body.generate_base_model(name)
+    result = built_now(name)
     check("[8] built", result.get("ok") is True, str(result))
     path = model3d.find_model3d(name, second)
     check("[8b] the picture body survives the slider build", all(f.is_file() for f in picture_files),
@@ -680,6 +769,7 @@ def main() -> int:
 
     one_group(check, refused)
     ready_faces(check, refused)
+    flanks(check)
     # [9] (a Build that the new bodies asked for ends first: a save waits for none)
     until = time.monotonic() + 600
     while figure_build.running(name) and time.monotonic() < until:

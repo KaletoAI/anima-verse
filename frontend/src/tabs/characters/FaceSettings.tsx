@@ -162,7 +162,7 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
           </span>
         ) : null}
       </div>
-      {humanoid && source === 'face' ? <FaceViewTile character={character} disabled={pending} onRendered={onReload} /> : null}
+      {humanoid && source === 'face' ? <FaceViewTile character={character} onRendered={onReload} /> : null}
       <label className="ga-check-row"
         title={!humanoid ? t('Humanoid models only.')
           : t('Before the face retexture, lash flaps the mesher built from painted lashes are folded back onto their root (the eyeball, lids and sockets stay) and over-saturated lips in the raw texture are neutralised. Recorded in the model overview as "Face cleanup". Humanoid models only.')}>

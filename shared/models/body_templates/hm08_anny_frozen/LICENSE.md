@@ -14,6 +14,8 @@ This body-template package (`template.npz` and `template.json`) contains pure st
      - Copyright (C) 2020 Jonas Hauquier
    - Project homepage: `http://www.makehumancommunity.org` (adapted via MPFB2: `https://github.com/makehumancommunity/mpfb2/`).
 
+   - `faces/` and `bodies/` (ready-made skins): MakeHuman's asset packs "MakeHuman system assets", "Skins 01" and "Skins 02", all CC0 1.0 (`https://static.makehumancommunity.org/assets/assetpacks.html`), resampled into the template's atlas by `scripts/export_skins.py`.
+
 2. **Anny Skinning Weights and MPFB2 Asset Adaptation (`weights.default.json`)**
    - License: **CC0 1.0 Universal**
    - Copyright (C) 2025 NAVER Corp. (`https://github.com/naver/anny`, `src/anny/data/mpfb2/`).
