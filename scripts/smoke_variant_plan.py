@@ -46,6 +46,9 @@ m) The variant dims the light of a screen, switches it off, or makes the screen 
    stays as it is, only that is an own version. The base shows other frames, with the model for them: the model is taken and what was set by hand stays.
    The base had the size set by hand and has it as built again: so has the variant, all three sides of it, or the light. With another depth here that is one conflict, and the
    three stay. Set by hand on both sides, each side is a field of its own.
+   A size given up is no other model: the preview names the three sides alone. A plain prop whose record loses its width has no size as built, and its files are not in the plan.
+   The base's screen grows from 2 x 1 to 3 x 2 m and has its size as built again, the variant has another text and keeps its model: 2 m wide, as that model was built, not 3; it is out of date.
+   The same with a model the variant never built anew for its text.
 l) counts() for a plan with one of each: new 1 (a room with a table), changed 1, deleted 1, conflicts 1, own 1, only_here 1, hidden 1; parked 0.
 """
 import copy
@@ -500,6 +503,7 @@ def size_of(some):
 
 
 def by_hand():
+    from app.core import variant_sync
     print("m) a light or a size set by hand")
     files, one = ("prop_variant", f"table/{T}", "#files"), ("prop_variant", f"table/{T}")
     old, new = board("OPEN", "#ff0000", 1), board("SALE", "#00ff00", 2)
@@ -522,9 +526,19 @@ def by_hand():
         plan = plan_of(f"set in the base, as built again{label}", base=hand, new=new_one, variant=hand)
         _, after = carried_out(plan, units(hand), units(hand))
         check("... it has the size as built", (size_of(after), plan.conflicts), (as_built, []))
+        changed = [e["fields"] for e in variant_sync.items_of(plan, units(hand), units(new_one)) if e["change"] == "changed"]
+        check("... the preview names a model only when there is another", ["#files" in fields for fields in changed], [bool(label)])
         plan = plan_of(f"the same, another depth here{label}", base=hand, new=new_one, variant=by_hand_too(4.0, 3.0, 2.0))
         _, after = carried_out(plan, units(hand), units(by_hand_too(4.0, 3.0, 2.0)))
         check("... one conflict, and the size stays whole", ([c[:2] for c in plan.conflicts], size_of(after)), ([one], [4.0, 3.0, 2.0]))
+    plain = lambda *names: lambda w: w["props"]["table"]["model_variants"][0].update({name: 1.0 for name in names})  # noqa: E731
+    plan = plan_of("a plain prop loses its width", base=plain("width_m", "depth_m", "height_m"), new=plain("depth_m", "height_m"), variant=plain("width_m", "depth_m", "height_m"))
+    check("... and that is all", (files in plan.set, (*one, "width_m") in plan.drop), (False, True))
+    for version in (7, 1):
+        ours = board("SHUT", "#ff0000", version, width_m=4.0, depth_m=1.0, height_m=2.0)
+        plan = plan_of(f"another size in the base, the variant keeps model {version}", base=hand, new=board("OPEN", "#ff0000", 2, size=(3, 2)), variant=ours)
+        after = carried_out(plan, units(hand), units(ours))[1]
+        check("... it has the size of the model it keeps", (after[files]["files"], size_of(after), plan.conflicts, plan.stale_media), (units(ours)[files]["files"], as_built, [], [one]))
     plan = plan_of("as built here, a new model in the base with the size set by hand", base=hand, variant=old, new=board("SALE", "#00ff00", 2, width_m=4.0, depth_m=1.0, height_m=2.0))
     check("... the size as built stays", size_of(carried_out(plan, units(hand), units(old))[1]), as_built)
     plan = plan_of("as built once, set on both sides", base=old, new=by_hand_too(4.0, 1.0, 2.0), variant=by_hand_too(5.0, 1.0, 2.0))

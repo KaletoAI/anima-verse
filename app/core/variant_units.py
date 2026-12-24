@@ -974,19 +974,20 @@ def _built_with(units: Units, one: Object) -> Dict[str, Any]:
     return (units.get((*one, FILES)) or {}).get("built") or {}
 
 
-def completed(units: Units, one: Object, base: Units) -> Any:
-    """The ``#files`` of a prop variant in ``units``, with the size and the light it has as built when it has none set by hand any more: those of ``base`` for
-    the same model, else what its own description gives."""
-    files, theirs, computed = units.get((*one, FILES)), _built_with(base, one), None
+def completed(units: Units, one: Object, *sides: Units, described: Units) -> Any:
+    """The ``#files`` of a prop variant in ``units``, with the size and the light it has as built when it has none set by hand any more: those one of the
+    ``sides`` has for the same model, else what the description gives that this model was made from, which is the one in ``described``. Nothing for what the
+    first side does not have either."""
+    files, computed = units.get((*one, FILES)), None
     for what in BY_HAND:
-        if has_whole(units, one, what) or not has_whole(base, one, what):
+        if has_whole(units, one, what) or not has_whole(sides[0], one, what):
             continue
-        said = theirs.get(what) if same((*one, FILES), files, base.get((*one, FILES))) else None
+        said = next((built[what] for side in sides if (built := _built_with(side, one)).get(what) and same((*one, FILES), files, side.get((*one, FILES)))), None)
         if not said:
             if computed is None:
-                record = _Merge({unit: value for unit, value in units.items() if unit[:2] == one}, {}).record(*one)
+                record = _Merge({unit: value for unit, value in described.items() if unit[:2] == one}, {}).record(*one)
                 computed = _computed({**record, **{"motion": motion for motion in [_built_with(units, one).get("motion")] if motion}}) or {}
-            said = computed.get(what) or theirs.get(what)
+            said = computed.get(what) or _built_with(sides[0], one).get(what)
         if said:
             files = {"files": {}, **(files or {}), "built": {**((files or {}).get("built") or {}), what: deepcopy(said)}}
     return files

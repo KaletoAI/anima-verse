@@ -480,8 +480,9 @@ class _Comparison:
             after = {**{unit: value for unit, value in here.items() if unit not in self.drop}, **{unit: self.set[unit] for unit in self.units[one] if unit in self.set}}
             if any(has_whole(here, one, what) and not has_whole(after, one, what) for what in BY_HAND):
                 files = (*one, FILES)
-                whole = completed(after, one, self.n)
-                if whole is not None:
+                keeps = same(files, after.get(files), here.get(files))
+                whole = completed(after, one, self.n, self.b, described=here if keeps else after)
+                if whole != after.get(files):
                     self.set[files] = whole
                     self.drop.discard(files)
 

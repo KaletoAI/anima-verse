@@ -837,7 +837,7 @@ def items_of(plan: Plan, variant_units: Units, new: Units) -> List[Dict[str, Any
 
     whole = {unit[:2] for unit in (*plan.set, *plan.drop) if unit[2] == PRESENT}
     out = []
-    for change, units in (("new", outermost(plan.set)), ("changed", [u for u in (*plan.set, *plan.drop) if u[:2] not in whole]),
+    for change, units in (("new", outermost(plan.set)), ("changed", [u for u in (*plan.set, *plan.drop) if u[:2] not in whole and not (u[2] == FILES and same(u, variant_units.get(u), plan.set.get(u)))]),
                           ("deleted", outermost(plan.drop)), ("parked", [(*one, PRESENT) for one in plan.parked]), ("own", plan.own), ("only_here", [(*one, PRESENT) for one in plan.added]),
                           ("hidden", [(*one, PRESENT) for one in plan.hidden]), ("stale_media", [(*one, PRESENT) for one in plan.stale_media])):
         out += [{"change": change, **entry} for entry in named(units, *states)]
