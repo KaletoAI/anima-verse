@@ -12,7 +12,7 @@ There is no special tool for a change. Use the normal ones; the end of the resul
 |---|---|
 | `· own version` | the base has this object too, and here something of it is different |
 | `· only here` | the base does not have it; of a terrain kind the program ships: this world has a row of its own for it, and the base has none |
-| `· own version inside` | (`map_region`, `check_run`) the object is as the base has it, something in it is not |
+| `· own version inside` | (`map_region`, `check_run`) the object is as the base has it, something in it is not; after a write also when the write changed nothing |
 | no mark | as the base has it — also after you set a value back to the base's |
 
 Of a character only what makes it who it is follows the base and is compared: profile fields, look, personality and the other fixed soul texts. What it came

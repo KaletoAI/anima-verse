@@ -305,12 +305,18 @@ _FOLDERS = {"place": ("locations", "world_gallery"), "item": ("items", "footwear
 _hashes: Dict[Path, HashCache] = {}
 
 
-def read_object(conn: sqlite3.Connection, root: Path, kind: str, ident: str) -> Units:
-    """V of one object that stands alone (a place, a prop, a row, the settings) with all that lies in it, as :func:`read_world` would say it, without a look at
-    the rest of the world. ExportUnstable when its files do not hold still."""
+def kept_hashes(root: Path) -> HashCache:
+    """The hashes of this storage folder, read from their file once per process."""
     hashes = _hashes.get(root)
     if hashes is None:
         hashes = _hashes[root] = HashCache(root, root / WORK_DIR / "hashes.json")
+    return hashes
+
+
+def read_object(conn: sqlite3.Connection, root: Path, kind: str, ident: str) -> Units:
+    """V of one object that stands alone (a place, a prop, a row, the settings) with all that lies in it, as :func:`read_world` would say it, without a look at
+    the rest of the world. ExportUnstable when its files do not hold still."""
+    hashes = kept_hashes(root)
     columns = {table: record.keys[0] for table, record in RECORDS.items() if record.kind == kind}
     part = Part(ident, {**columns, **({"rooms": "location_id"} if kind == "place" else {})}, _FOLDERS.get(kind, ()), kind == "place", kind == "settings")
     built, config, setup, files = until_stable(lambda: read_part(conn, root, hashes, part))

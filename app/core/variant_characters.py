@@ -32,7 +32,6 @@ from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 from app.core.soul_sections import SECTION_FILE_MAP
 from app.core.timeutils import utc_now_iso
-from app.core.variant import WORK_DIR
 from app.core.variant_apply import OF_A_FIGURE, FileOp
 from app.core.variant_paths import CHARACTERS, is_name
 from app.core.variant_units import FILES, PRESENT, Unit, Units, join_character, split_character
@@ -70,10 +69,11 @@ def own_here(conn: sqlite3.Connection) -> List[str]:
 
 def read_one(conn: sqlite3.Connection, root: Path, name: str) -> Units:
     """The units of one character, whoever's it is; none when it is not here or its row cannot be read."""
+    from app.core.variant_plan import kept_hashes
     row = conn.execute("SELECT profile_json FROM characters WHERE name=?", (name,)).fetchone()
     if row is None or as_object(row[0]) is None:
         return {}
-    return until_stable(lambda: read_characters(conn, root, [name], HashCache(root, root / WORK_DIR / "hashes.json"))).units
+    return until_stable(lambda: read_characters(conn, root, [name], kept_hashes(root))).units
 
 
 def read_characters(conn: sqlite3.Connection, root: Path, names: Iterable[str], hashes: HashCache) -> Read:
