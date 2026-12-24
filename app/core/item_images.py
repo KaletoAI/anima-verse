@@ -8,6 +8,7 @@ swallowed and return ``False`` unless ``raise_errors=True``.
 """
 from __future__ import annotations
 
+import sqlite3
 import tempfile
 import time
 from pathlib import Path
@@ -203,7 +204,10 @@ def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
     elif not track:
         from app.core.task_queue import current_task_id, get_task_queue
         if current_task_id():
-            get_task_queue().now_making(current_task_id(), _makes(item_id))
+            try:
+                get_task_queue().now_making(current_task_id(), _makes(item_id))
+            except sqlite3.Error as exc:        # only a note for the page "Own media": the render goes on without it
+                logger.warning("Item image [%s]: the task does not say what it makes: %s", item_id, exc)
 
     ok = False
     track_error = ""

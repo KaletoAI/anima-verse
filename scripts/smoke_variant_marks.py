@@ -7,9 +7,9 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 7 and § 8. 
 a) EVERY KIND. Two states of a world made of units alone: of each kind four objects, "same" (value 1 in both), "own" (1 in the base, 2 here), "mine" (only here), "gone" (only in the base). Expected
    of each kind with rows of its own: own "own", mine "only_here", gone counted as 1 hidden, the scenery as the flight_path it was, same not named. What lies in a room (room_item) and the cache door_model say nothing. An object in
    something is put into the parent "same" of the kind above, which so becomes "part"; a room "own" of a hidden place is not counted beside the place, nor is the model of the room "gone".
-b) IN A WORLD: the writes of World Dev from smoke_world_dev_variant.py. By hand from its list of last writes: own are the hill, table t1, the lamp on the map, the flight path, the one variant of the
-   screen and of the sign (walk bounds and weather are values, no objects). Only here: sign on the wall, kiosk with its counter and its ground, a lamp in the hall and one in the shed, the light in the hall,
-   the rule, the area, the kinds moss and grass, the light and the lamp on the map, the prop "New sign" with its variant. Part: P, its hall and shed, the mill, the props of screen and sign. Hidden: lamp l1.
+b) IN A WORLD: the writes of World Dev from smoke_world_dev_variant.py. By hand from its list of last writes: own are the hill, table t1, the lamp on the map, the flight path, the one variant of
+   the sign (the screen says OPEN again, built anew: as it was; walk bounds and weather are values, no objects). Only here: sign on the wall, kiosk with its counter and its ground, a lamp in the hall and one in the shed, the light in the hall,
+   the rule, the area, the kinds moss and grass, the light and the lamp on the map, the prop "New sign" with its variant. Part: P, its hall and shed, the mill, the prop of the sign. Hidden: lamp l1.
 c) THE ROUTE: no session 401, a player 403, an ordinary world 422 and nothing read there. After each write of another kind (rule, place, room, area, height, prop file, picture file, item, character) the
    very next answer has the mark, and taking the write back takes it away; asked twice in a row with the ETag: 304, without a body. The route is no coroutine: it runs in a worker thread.
 d) TIME: 16 places with 4 rooms of 6 props each and 160 props with a model file: the answer is there within 3 s, and the time is printed.
@@ -21,7 +21,8 @@ e) MEDIA. The base has a stool "an oak stool" with a model, an oak built by the 
    What runs is known by the thing itself, not by its name: asked by its job without a comparison (a job that is none: 422), other tasks for "Place" and "Cup" count for nothing. The same request again: 409, nothing begun;
    without ``once``, as the dialogs send it, it begins. Requests for the sign with the uid of another variant: 409. With an own front of P and of its hall, a picture of the cup and a model of the stool: left are day of P,
    day of the hall, front and model of the shed, and from the new pictures the back of P, the models of P and of the hall and the mesh of the cup. With an own back the model takes both views; with an own model its row is
-   gone. Media off: said, and the six rows stay. What Improvements renders in the task of its step counts too, while it renders and no longer.
+   gone. Media off: said, and the six rows stay. What Improvements renders in the task of its step counts too, while it renders and no longer; when the database of the queue is locked, it renders without
+   that note.
 f) IN THE PAGES: a request is a save unless variantMarks.ts lists it. Every request of the pages with a word like check, preview, suggest or detect in its path is listed there, except the two that write; saves are not listed.
    And no line "hidden here" counts a kind that has no marks (room_item, door_model).
 """
@@ -29,6 +30,7 @@ import asyncio
 import json
 import os
 import re
+import sqlite3
 import sys
 import tempfile
 import time
@@ -354,7 +356,7 @@ def media(root, cup):
 
 
 def by_the_queue(root, cup):
-    """Improvements renders the picture of the cup in the task of its step: [while it renders, asked for a second time meanwhile, afterwards]."""
+    """Improvements renders the picture of the cup in the task of its step: [while it renders, asked for a second time meanwhile, afterwards, whether it renders a second time while the database of the queue takes no note, the state of that task]."""
     import threading
     from app.core import item_images, task_queue
     from app.imagegen import routing
@@ -373,11 +375,22 @@ def by_the_queue(root, cup):
     assert renders.wait(30)
     out = [making(), item_images.start_task(inventory.get_item(cup), alone=True)]
     go_on.set()
-    for _ in range(300):
-        if queue.task_status(step) == "completed":
-            break
-        time.sleep(0.02)
-    return [*out, making()]
+
+    def ended(task):
+        for _ in range(300):
+            if queue.task_status(task) in ("completed", "failed"):
+                break
+            time.sleep(0.02)
+        return queue.task_status(task)
+    ended(step)
+    out.append(making())
+
+    def locked(*args):
+        raise sqlite3.OperationalError("database is locked")
+    queue.now_making = locked
+    renders.clear()
+    step = queue.submit("improvement_step", {"improvement_id": "i1", "candidate_key": f"item:{cup}"}, max_retries=0)
+    return [*out, renders.wait(30), ended(step)]
 
 
 ROLES = {**worlds.ROLES, **first.ROLES, **{f.__name__: f for f in (marked, ask, asked, big, timed, furnish, describe, views, media, by_the_queue)}}
@@ -481,11 +494,11 @@ def main():
         named = lambda kind, mark: sorted(ident for ident, one in marks.get(kind, {}).items() if one == mark)  # noqa: E731
         check("own", {kind: named(kind, OWN) for kind in marks if named(kind, OWN) and kind != "prop_variant"},
               {"height_area": [ids["hill"]], "placement": [f"P/{HALL}/t1"], "world_prop": [ids["lamp"]], "scenery": [ids["drone"]]})
-        check("own variants", sorted(ident.split("/")[0] for ident in named("prop_variant", OWN)), sorted([ids["board"], ids["sign"]]))
+        check("own variants", sorted(ident.split("/")[0] for ident in named("prop_variant", OWN)), [ids["sign"]])
         check("only here", {kind: len(named(kind, HERE)) for kind in marks if named(kind, HERE)},
               {"facade_sign": 1, "place": 1, "room": 2, "placement": 2, "room_light": 1, "rule": 1, "terrain_area": 1, "terrain_type": 2, "world_light": 1, "world_prop": 1, "prop": 1, "prop_variant": 1})
         check("part", {kind: named(kind, PART) for kind in marks if named(kind, PART)},
-              {"place": sorted(["P", ids["mill"]]), "room": sorted([f"P/{HALL}", f"P/{SHED}"]), "prop": sorted([ids["board"], ids["sign"]])})
+              {"place": sorted(["P", ids["mill"]]), "room": sorted([f"P/{HALL}", f"P/{SHED}"]), "prop": [ids["sign"]]})
         check("hidden", said["hidden"], {"placement": 1})
 
         print("c) the route")
@@ -538,7 +551,7 @@ def main():
             ["place model", "P", "", "front2.png", None], ["place model", "P", HALL, "hallfront.png", None]], key=in_order)])
         check("these run", said["running later"], sorted(later))
         check("nor a second time of these", said["twice later"], [[409] * 4, []])
-        check("a picture Improvements renders is being made as well", run(follower(shop, "idle"), "by_the_queue", cup), [True, "", False])
+        check("a picture Improvements renders is being made as well", run(follower(shop, "idle"), "by_the_queue", cup), [True, "", False, True, "completed"])
         check("with the back it has", said["with its back"], [{"back": "back2.png"}])
         check("gone with a model of its own", said["with its model"], [])
         check("media off is said", (said["on"], said["off"]), (True, [False, 6]))
