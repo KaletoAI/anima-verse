@@ -47,6 +47,12 @@ DEFAULTS: Dict[str, float] = {
 GLOW_DEFAULT_PROP = 0.10
 GLOW_DEFAULT_FREE = 0.0
 
+#: Above the ground or the floor, for a light without a model.
+HEIGHT_DEFAULT_M = 2.5
+#: Where a prop's light sits when no point is named (fractions of its box).
+POINT_DEFAULT = (0.5, 0.9, 0.5)
+KIND_DEFAULT, FLICKER_DEFAULT, WHEN_DEFAULT = KINDS[0], FLICKERS[0], WHENS[0]
+
 #: The keys of the light itself (without its position).
 FIELD_KEYS = ("color", "intensity", "range_m", "kind", "dir_deg", "pitch_deg", "cone_deg",
               "flicker", "when", "glow_m")
@@ -78,8 +84,8 @@ def sanitize_fields(raw: Any, *, glow_default: float = GLOW_DEFAULT_PROP) -> Opt
         "color": str(raw["color"]).lower(),
         "intensity": _num(raw.get("intensity"), DEFAULTS["intensity"], "intensity"),
         "range_m": _num(raw.get("range_m"), DEFAULTS["range_m"], "range_m"),
-        "flicker": raw.get("flicker") if raw.get("flicker") in FLICKERS else "none",
-        "when": raw.get("when") if raw.get("when") in WHENS else "always",
+        "flicker": raw.get("flicker") if raw.get("flicker") in FLICKERS else FLICKER_DEFAULT,
+        "when": raw.get("when") if raw.get("when") in WHENS else WHEN_DEFAULT,
         "glow_m": _num(raw.get("glow_m"), glow_default, "glow_m"),
     }
     if raw.get("kind") == "spot":
@@ -88,6 +94,11 @@ def sanitize_fields(raw: Any, *, glow_default: float = GLOW_DEFAULT_PROP) -> Opt
         out["pitch_deg"] = _round(_num(raw.get("pitch_deg"), DEFAULTS["pitch_deg"], "pitch_deg"))
         out["cone_deg"] = _round(_num(raw.get("cone_deg"), DEFAULTS["cone_deg"], "cone_deg"))
     return out
+
+
+def field_defaults(glow_default: float) -> Dict[str, Any]:
+    """What each field a light may leave out stands for in :func:`sanitize_fields`."""
+    return {**DEFAULTS, "kind": KIND_DEFAULT, "flicker": FLICKER_DEFAULT, "when": WHEN_DEFAULT, "glow_m": glow_default}
 
 
 def _fmt(v: float) -> str:

@@ -72,7 +72,7 @@ def sanitize_world_light(raw: Any) -> Dict[str, Any]:
         if num is None or abs(num) > MAX_COORD:
             raise ValueError(f"{key} must be a finite number within ±{MAX_COORD:g}")
         out[key] = round(num, 2)
-    h = _finite(raw.get("height_m", 2.5))
+    h = _finite(raw.get("height_m", light_spec.HEIGHT_DEFAULT_M))
     if h is None:
         raise ValueError("height_m must be a finite number")
     lo, hi = light_spec.LIMITS["height_m"]

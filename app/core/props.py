@@ -261,7 +261,7 @@ def _document_revision(meta):
 
 from app.core.game_time import (current_season_tokens, sanitize_season_tags,
                                 season_tags_active)
-from app.core import hub_ops, small_motion, variant_base, write_gate
+from app.core import hub_ops, light_spec, small_motion, variant_base, write_gate
 from app.core.log import get_logger
 from app.core.model_store import (DEFAULT_TIER, ModelGallery, companion_files,
                                   export_files as store_export_files,
@@ -1503,7 +1503,7 @@ LIGHT_POINTS_MAX = 24
 #: How many real lights one variant light may split into (Paket 3 ``lamps``).
 LIGHT_LAMPS_MAX = 3
 #: The point a light without an authored one starts on (raw-box fractions).
-LIGHT_POINT_DEFAULT = (0.5, 0.9, 0.5)
+LIGHT_POINT_DEFAULT = light_spec.POINT_DEFAULT
 
 
 def sanitize_light(raw: Any) -> Optional[Dict[str, Any]]:
@@ -8316,7 +8316,9 @@ def save_building(prop_id: str, building: Dict[str, Any], blobs: Dict[str, bytes
 def _publish_built_tiers(prop_id: str, variant: int, blobs: Dict[str, bytes],
                          source: str, extra: Dict[str, Any]) -> str:
     """Select the tiers of a server-built model and drop the previous build of
-    the same ``source`` (the caller holds the author transaction)."""
+    the same ``source`` (the caller holds the author transaction). A build that
+    gives the very model that is there leaves its files alone: new names for the
+    same bytes would be an own version in a world variant."""
     from app.core.model_store import read_sidecar as model_sidecar
     gallery = model_gallery(prop_id, variant) if read_sidecar(prop_id) else None
     if not gallery:
@@ -8327,6 +8329,12 @@ def _publish_built_tiers(prop_id: str, variant: int, blobs: Dict[str, bytes],
                 if selected_meta.get("source") == source else None)
     rotation = rotation or {"x": 0, "y": 0, "z": 0}
     previous = [p for p in gallery.files() if model_sidecar(p).get("source") == source]
+    standing = {tier: gallery.find(tier, fallback=False) for tier in blobs}
+    if set(previous) == set(standing.values()) and all(
+            path.read_bytes() == blobs[tier]
+            and {"tier": tier, **extra}.items() <= model_sidecar(path).items()
+            for tier, path in standing.items()):
+        return standing["full"].name
     targets = {}
     for tier, blob in blobs.items():
         target = gallery.new_path()

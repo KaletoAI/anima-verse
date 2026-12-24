@@ -2062,7 +2062,7 @@ def sanitize_room_lights(raw: Any) -> List[Dict[str, Any]]:
             continue
         try:
             ax, az = float(at[0]), float(at[1])
-            h = float(entry.get("height_m", 2.5))
+            h = float(entry.get("height_m", light_spec.HEIGHT_DEFAULT_M))
         except (TypeError, ValueError):
             continue
         if not (math.isfinite(ax) and math.isfinite(az) and math.isfinite(h)):

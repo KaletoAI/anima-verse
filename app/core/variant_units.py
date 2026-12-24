@@ -23,7 +23,7 @@ entries in the JSON files several objects share.
 WHAT COUNTS AS EQUAL decides :func:`same`, never ``==``:
 
 * the order of keys never matters, 2 is 2.0, and None is the same as no unit
-* a missing key equals None, "", [], {} and the default in :data:`DEFAULTS`. Not in ``config``: there "", [] and False say something
+* a missing key equals None, "", [], {} and the default in :data:`DEFAULTS`, or in :data:`INNER_DEFAULTS` inside a list that is one value. Not in ``config``: there "", [] and False say something
   against the shipped default, and only None and {} are nothing
 * an order is compared on the ids both sides have; a file by its hash
 * what :data:`NOT_COMPARED` names is always the same: such a unit comes with a new object and stays as it is in one that exists
@@ -50,6 +50,7 @@ from copy import deepcopy
 from functools import lru_cache
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Set, Tuple
 
+from app.core import light_spec
 from app.core.log import get_logger
 from app.core.play_origin import ORIGIN_KEY, PLAY_ORIGIN, UNITS_KEY
 from app.core.world_partition import IGNORED_FIELDS
@@ -175,14 +176,36 @@ FOLLOWS_GLB = (".glb.areas.json", ".glb.surface.json", ".glb.water.json")
 #: Kinds that are a cache: a new one is taken over, a missing one says nothing and drops nothing.
 CACHES = ("door_model",)
 
+def _in_light(fields: Dict[str, Any]) -> Dict[str, Any]:
+    return {f"light.{name}": value for name, value in fields.items()}
+
+
+#: A place marker that seats several, and an NPC slot.
+_MARKER = {"capacity": 1, "spacing_m": 0.6, "slot_axis": 90}
+_NPC_SLOT = {"count_min": 1, "count_max": 1, "radius_m": 0}
+
 #: Kind -> field -> the value a missing key stands for, as the readers and sanitizers of the record have it.
+#: scripts/smoke_variant_saved_unchanged.py saves every kind and finds what is missing here.
 DEFAULTS: Dict[str, Dict[str, Any]] = {
     "place": {"yaw_deg": 0, "swim_allowed": False},
-    "room": {"swim_allowed": False, "layout.level": 0, "layout.rotation": 0},
-    "placement": {"yaw": 0, "offset_y": 0},
+    "npc_slot": _NPC_SLOT,
+    "room": {"swim_allowed": False, "layout.level": 0, "layout.rotation": 0, "ambience.daylight": 1},
+    "placement": {"yaw": 0, "offset_y": 0, "cut_side": "back"},
+    "marker": _MARKER,
+    "room_light": {"height_m": light_spec.HEIGHT_DEFAULT_M, **light_spec.field_defaults(light_spec.GLOW_DEFAULT_FREE)},
+    "world_light": _in_light(light_spec.field_defaults(light_spec.GLOW_DEFAULT_FREE)),
     "world_prop": {"yaw_deg": 0, "offset_y": 0},
     "room_item": {"hidden": False},
-    "prop_variant": {"active": True},
+    "item": {"meta.rarity": "common", "meta.world_placeable": False},
+    "prop_variant": {"active": True, **_in_light({**light_spec.field_defaults(light_spec.GLOW_DEFAULT_PROP), "points": [list(light_spec.POINT_DEFAULT)]})},
+}
+
+#: Kind -> field that is one value -> the same for the objects in it; a list names the keys of each of its entries.
+INNER_DEFAULTS: Dict[str, Dict[str, Any]] = {
+    "place": {"map3d.boundary_openings": [{"type": "passage"}], "map3d.hull_openings": [{"sill_m": 0, "level": 0}]},
+    "room": {"layout.openings": [{"sill_m": 0}]},
+    "terrain_area": {"meta.stroke": {"along": [{"spacing_m": 20, "offset_m": 0}]}, "meta.scatter": [{"density_per_100m2": 0}], "meta.npc_slots": [_NPC_SLOT]},
+    "prop_variant": {"markers": [_MARKER]},
 }
 
 #: Kind -> fields that are no unit: marks of play, time stamps, what follows from other fields. "#created_at" and
@@ -302,6 +325,16 @@ def _leaves(value: Any, path: str, levels: int = -1) -> Iterator[Tuple[str, Any]
         yield path, value
 
 
+def _bare(value: Any, defaults: Any) -> Any:
+    """The value without what ``defaults`` (:data:`INNER_DEFAULTS`) says a missing key stands for."""
+    if isinstance(value, list) and isinstance(defaults, list):
+        return [_bare(one, defaults[0]) for one in value]
+    if not isinstance(value, dict) or not isinstance(defaults, dict):
+        return value
+    said = {name: _bare(inner, defaults.get(name)) for name, inner in value.items()}
+    return {name: inner for name, inner in said.items() if inner not in (None, "", [], {}) and (name not in defaults or inner != defaults[name])}
+
+
 def _plain(kind: str, field: str, value: Any) -> Any:
     """The value for a comparison, None when it says no more than a missing key."""
     if kind in ("config", "world_setup", "settings"):
@@ -309,6 +342,9 @@ def _plain(kind: str, field: str, value: Any) -> Any:
     if field.startswith("#") and isinstance(value, dict):
         members = {name: _plain(kind, name, inner) for name, inner in value.items()}
         return {name: inner for name, inner in members.items() if inner is not None} or None
+    inner = INNER_DEFAULTS.get(kind, {}).get(field)
+    if inner is not None:
+        value = _bare(value, inner)
     return None if value in ("", [], {}) or value == DEFAULTS.get(kind, {}).get(field, _MISSING) else value
 
 

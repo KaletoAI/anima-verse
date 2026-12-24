@@ -10,7 +10,7 @@ connect and where one walks onto the plot. Get the room ids first with
 The plan is written as a whole, but only for the rooms it names: a room you omit keeps what it
 had. A room you name gets its layout REPLACED by the one you send (send its whole layout, not a
 patch) — only its geometry: the furniture, figure spots and model anchor other editors placed in
-it (`props`, `markers`, `model_at`, `model_offset_y`) stay, and a plan may not send them (place single props with `place_room_prop`, whole kits with `furnish_rooms`). A plan never removes a room — use `update_location` for that.
+it (`props`, `markers`, `lights`, `model_at`, `model_offset_y`) stay, and a plan may not send them (place single props with `place_room_prop`, whole kits with `furnish_rooms`). A plan never removes a room — use `update_location` for that.
 
 ## Coordinates
 
@@ -152,7 +152,7 @@ an opening, plot opening or stair flight the editor would drop, an opening `type
 door/window/passage, an unknown entry room, a plot opening `room` that is no room, an unknown
 `room_type` (see `list_catalog room_types`), a `description` on an existing room, a
 `storey_height_m` outside 2.6…4.5, a `boundary_openings`/`stairs`/`openings` that is no list (or an
-opening that is no object), an `open` that is no boolean, `props`/`markers`/`model_at`/`model_offset_y` on a
+opening that is no object), an `open` that is no boolean, `props`/`markers`/`lights`/`model_at`/`model_offset_y` on a
 room, a new room name over 120 characters. It is also refused when a value you send would be stored
 differently — a key the plan does not know, a level that is no whole number, a size or position
 outside its range (`at` 0…1, `sill_m` 0…3, a plan coordinate beyond ±500 m): the refusal names

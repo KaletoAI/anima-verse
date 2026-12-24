@@ -4259,11 +4259,11 @@ _LAYOUT_KEYS = ("rooms", "entry_room", "boundary_openings", "stairs",
 #: layout (identity, text, the open/closed flag trio, the furnishing type);
 #: every OTHER sent key is compared with what the sanitizer keeps.
 _LAYOUT_ROOM_META = ("id", "name", "description", "open", "room_type")
-#: Room-layout keys other editors own (furnishing, figure snap spots, the
+#: Room-layout keys other editors own (furnishing, figure snap spots, lights, the
 #: room model's anchor): a plan refuses them, and a named existing room
 #: keeps its stored ones (_carry_room_content) — moving a door never takes
 #: the furniture away.
-_LAYOUT_ROOM_CONTENT = ("props", "markers", "model_at", "model_offset_y")
+_LAYOUT_ROOM_CONTENT = ("props", "markers", "lights", "model_at", "model_offset_y")
 #: The plan writers round metres to the centimetre and an opening's "at" to
 #: 1e-4; a sent number within this of the stored one is that rounding, any
 #: larger difference is a clamp and refuses.

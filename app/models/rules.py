@@ -264,9 +264,12 @@ def save_rules(rules: List[Dict[str, Any]], target_dir: str = "world"):
     # Upsert world rules and remove absent IDs.
     try:
         with transaction() as conn:
-            old_rows = conn.execute("SELECT id, meta FROM rules").fetchall()
+            old_rows = conn.execute("SELECT id, meta, text FROM rules").fetchall()
             old_rules = []
-            for rid, meta in old_rows:
+            # Rules that say nothing but their text: a reader gives them that as
+            # their message (_load_world_rules), which is not theirs to store.
+            only_text: Dict[str, str] = {}
+            for rid, meta, text in old_rows:
                 try:
                     rule = json.loads(meta or "{}")
                 except (TypeError, ValueError):
@@ -275,6 +278,8 @@ def save_rules(rules: List[Dict[str, Any]], target_dir: str = "world"):
                     rule = {}
                 rule["id"] = rid
                 old_rules.append(rule)
+                if text and not (rule.get("name") or rule.get("message")):
+                    only_text[rid] = text
             existing_ids = {r[0] for r in old_rows}
             new_ids = {r.get("id") for r in rules if r.get("id")}
 
@@ -287,6 +292,10 @@ def save_rules(rules: List[Dict[str, Any]], target_dir: str = "world"):
                     continue
                 # Origin markers are presentation metadata; never persist them.
                 clean = {k: v for k, v in rule.items() if not k.startswith("_")}
+                kept = {}
+                if rid in only_text and not clean.get("name") and clean.get("message") == only_text[rid]:
+                    del clean["message"]
+                    kept["text"] = only_text[rid]
                 conn.execute("""
                     INSERT INTO rules (id, text, category, meta)
                     VALUES (:id, :text, :category, :meta)
@@ -294,7 +303,7 @@ def save_rules(rules: List[Dict[str, Any]], target_dir: str = "world"):
                         text=excluded.text,
                         category=excluded.category,
                         meta=excluded.meta
-                """, {**rule_columns(clean), "id": rid})
+                """, {**rule_columns(clean), **kept, "id": rid})
     except Exception as e:
         logger.error("save_rules database error: %s", e)
         raise RuleWriteError("Could not save world rules.") from e
