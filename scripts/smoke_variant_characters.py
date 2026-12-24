@@ -31,6 +31,9 @@ i) QUIET. Every character here has a template with expression pictures. Play tha
 j) DELETED HERE: no sync reports it as without a place, and no state row or folder of it comes up. The equipment of demo-two is owed (crash): excluded,
    deleted and made anew it is not handed out; "continue as own" gets it, for it is the same one; deleted after that and made anew: not.
 k) The ring is gone when a boot or the next sync hands out what was owed: every sync names it, and so does the list, until an admin has seen it.
+m) TAKEN AWAY, DELETED, UNDONE. The base takes a soul text, a value of the profile, the only value of the look from demo-two, one per export; each comes with a sync.
+   Then demo-two is deleted here and that sync undone: it ends, names demo-two as kept, and brings neither row, folder nor what the base said back. The same
+   when it goes on as one of this world.
 l) A sync that only brings a model file for demo-two, who is deleted right before its transaction, or before its files are in place: no folder.
 h) An export that says "accepted" of a 17-year-old brings nobody. One that brings along an age or a leader does not get it into the profile.
 """
@@ -510,6 +513,42 @@ def another_file(root, text):
     return worlds.write_export(root)
 
 
+TAKEN = {"soul": "soul/presence.md", "value": "language", "look": "height"}
+
+
+def dresses(root, what):
+    """The base gives demo-two all of TAKEN, or takes one of it away."""
+    from app.core.db import transaction
+    profile = json.loads(rows("SELECT profile_json FROM characters WHERE name=?", TWO)[0][0])
+    profile.update({"language": "de", "height": 150} if what == "all" else {})
+    profile.pop(TAKEN.get(what), None)
+    if what == "all":
+        worlds.put(root, f"characters/{TWO}/{TAKEN['soul']}", "still")
+    elif what == "soul":
+        (root / "characters" / TWO / TAKEN[what]).unlink()
+    with transaction() as conn:
+        conn.execute("UPDATE characters SET profile_json=? WHERE name=?", (json.dumps(profile), TWO))
+    return worlds.write_export(root)
+
+
+def takes_back(root, how):
+    """Undo once demo-two is not one of the base any more: what it said, and what is there of it."""
+    from app.core import variant_undo
+    from app.core.db import transaction
+    from app.models import character
+    no_jobs()
+    if how == "deleted":
+        assert character.delete_character(TWO)
+    else:
+        with transaction() as conn:
+            conn.execute("UPDATE variant_characters SET state='own' WHERE name=?", (TWO,))
+            conn.execute("DELETE FROM variant_base WHERE kind IN ('character', 'play.figure') AND object_id=?", (TWO,))
+    before = rows("SELECT kind, field, value FROM variant_base WHERE object_id=? ORDER BY 1, 2", TWO)
+    result = variant_undo.undo()
+    return [[(one["kind"], one["name"]) for one in result["kept"]], TWO in stands(), (root / "characters" / TWO).exists(),
+            rows("SELECT kind, field, value FROM variant_base WHERE object_id=? ORDER BY 1, 2", TWO) == before]
+
+
 def gone(root, name):
     """What deleting somebody leaves, at a moment when nobody else could."""
     import shutil
@@ -540,7 +579,7 @@ def gone_meanwhile(root):
 
 ROLES = {f.__name__: f for f in (people, change, leaves, lie, picture, stands, comes, releases, again, lives, talk, own_text, of_two, undo, own_model, dies, boots, saves, waits,
                                  dies_undo, withdrawn, name_taken, without, deletes, models, new_place, drop_place, visits, syncs, dies_before_place, place_all,
-                                 removes, ghosts, another, no_ring, seen, said_missing, another_file, gone, gone_meanwhile)}
+                                 removes, ghosts, another, no_ring, seen, said_missing, another_file, gone, gone_meanwhile, dresses, takes_back)}
 ROLES["recover"] = crash.recover
 
 
@@ -728,6 +767,16 @@ def main():
         root = worlds.copy_world(ready, "later")
         check("l) deleted while the files are on their way", (run(root, "dies", "commit", dead=True), run(root, "gone", TWO), crash.run(root, "recover")[0], run(root, "ghosts", TWO)[1]),
               (crash.DEAD, None, "finished", False))
+
+        print("m) taken away in the base, deleted here, undone")
+        run(base, "dresses", "all")
+        wears = worlds.copy_world(empty, "wears")
+        run(wears, "comes", TWO)
+        for what in TAKEN:
+            run(base, "dresses", what)
+            check(f"m) {what}: a sync takes it", run(wears, "again")["written"], True)
+            check(f"m) {what}: deleted, undone", run(worlds.copy_world(wears, f"undoes-{what}"), "takes_back", "deleted"), [[["character", TWO]], False, False, True])
+            check(f"m) {what}: one of this world, undone", run(worlds.copy_world(wears, f"keeps-{what}"), "takes_back", "own"), [[["character", TWO]], True, True, True])
 
         print("c) a conflict and a block")
         third = worlds.copy_world(empty, "third")

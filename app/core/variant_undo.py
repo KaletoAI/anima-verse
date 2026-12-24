@@ -6,7 +6,8 @@ is not there any more.
 What the sync parked stands in its room again, but for what an admin has set down or deleted since: it would be there twice, or against their will.
 What stood on such a one lies where it stood, on the floor or on what is under it.
 A character the sync brought stays, with its chats and all it has: it is retired, and its release is gone (variant_release.undone). A new one lets
-the same character back in, and brings nothing twice. No undo ends a block, and none gives anybody back an age that is refused.
+the same character back in, and brings nothing twice. One that is not one of the base's here any more, deleted say, gets nothing back, and is named.
+No undo ends a block, and none gives anybody back an age that is refused.
 """
 import hashlib
 import json
@@ -28,6 +29,9 @@ from app.core.variant_things import of_play
 from app.core.variant_units import CACHES, PRESENT, Joined, Object, Unit, Units, object_id, parent_of, parts_of, same
 
 logger = get_logger("variant_undo")
+
+#: Kinds of units that say something about a character: what it is, and the files made for it.
+_OF_CHARACTERS = (characters.KIND, OF_A_FIGURE)
 
 
 def _as_it_was(op: FileOp, saved: Optional[Path]) -> FileOp:
@@ -71,14 +75,16 @@ def undo() -> Dict[str, Any]:
         def compute(world: World) -> syncs._Work:
             settled = {row.about for row in world.put_aside if row.sync_id == sync_id and row.status != "parked"} | {(characters.KIND, name) for name in came}
             said = _without_support(journal, settled)
-            plan, base = _undo_plan(said, world, settled)
+            away = {(characters.KIND, unit[1]) for unit in journal.units if unit[0] in _OF_CHARACTERS and (characters.KIND, unit[1], PRESENT) not in world.units} - settled
+            left = settled | away
+            plan, base = _undo_plan(said, world, left)
             plan = characters.without_refused(plan, world.units)
             target = plan.target(world.units)
             known, known_files = apply.read_base(get_connection()), characters.known_files(get_connection())
-            back = [unit for unit in journal.units if not of_play(unit) and unit[:2] not in settled]
+            back = [unit for unit in journal.units if not of_play(unit) and unit[:2] not in left]
             kept = {unit for unit in back if unit[0] not in CACHES and not (same(unit, target.get(unit), said.before.get(unit))
                                                                              and (unit not in said.before or _has_a_place(unit[:2], target)))}
-            answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": named(kept, world.units, target, said.before)}
+            answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": named(kept | {(*one, PRESENT) for one in away}, world.units, target, said.before)}
             people = characters.people_of(plan, world, {}, blocks=False)
             of_people = characters.files_back(plan, world, of_others, known_before, known_files, root, hashes)
             work = syncs._work(root, world, plan, base, known, {unit: journal.base_before.get(unit) for unit in back if unit not in kept},
