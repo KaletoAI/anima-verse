@@ -28,11 +28,15 @@ writes characters does not exist here: arrives() puts the rows there as one will
 j) every NotReleasable; none of them writes a row.
 k) tick: "unchanged" without reading; released -> it compares, the key comes (nobody else holds it), no character does; then "unchanged" again without
    reading. Taken back before the arrival -> the row is gone, one comparison. After a restart one comparison because somebody has not arrived.
-l) demo-one of 30 has arrived: 31 is refused by the profile save, the routes (422, in German), World Dev and the import, and nothing is written; the same
+l) demo-one of 30 has arrived: 31 is refused by the profile save, the routes (422, in German) and World Dev, any import under its name too, and nothing is written; the same
    age with another height is stored. A character that is not from the base may become 31.
 m) taken back / excluded / blocked by the base: retired at once with its body, the reason is said (route 409); a profile save, a status write, a boot
    and a body of its own leave it retired, and so does unlinking the body the base links to it. Released again, or vouched for again: demo-one is back in the world, its body dormant.
+   A body unlinked here (then in the world like its leader) is the base's body all the same: retired and back with it. It can be linked to that leader
+   again and to nobody else, and its leader to nobody.
 n) own: refused while the base has it; once deleted there it is back, B has nothing of it any more, 31 is stored, 17 is refused, and it cannot be released.
+o) demo-far arrived and was deleted here: nobody creates or imports another one of that name (route, in other letters too, import, World Dev, NPC, a body,
+   the bare profile save). Excluded, the name is free: the new one of 50 is this world's, may become 51, and the base's cannot be released beside it.
 """
 import copy
 import hashlib
@@ -41,6 +45,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(os.environ.get("RELEASE_ROOT") or Path(__file__).resolve().parents[1])
@@ -49,7 +54,7 @@ import smoke_variant_gate as gate  # noqa: E402
 import smoke_variant_sync as worlds  # noqa: E402
 
 check, FAILURES = worlds.check, worlds.FAILURES
-ONE, TWIN, TWO, FAR, YOUNG = "demo-one", "demo-twin", "demo-two", "demo-far", "demo-young"
+ONE, TWIN, TWO, FAR, YOUNG, ZOE = "demo-one", "demo-twin", "demo-two", "demo-far", "demo-young", "demo-zoë"
 A = "a" * 32
 
 
@@ -239,6 +244,7 @@ def people(root):
     worlds.make_base(root)
     gate.make(ONE, 30, "human-default"), gate.make(TWIN, None, "human-default", linked_to=ONE)
     gate.make(TWO, 20, "human-default"), gate.make(FAR, 40, "human-default"), gate.make(YOUNG, 17, "human-default")
+    gate.make(ZOE, 33, "human-default")
     ring = inventory.add_item("Ring", item_id="ring")["id"]
     inventory.add_to_inventory(ONE, ring, 1)
     return worlds.write_export(root)
@@ -277,6 +283,14 @@ def refused(action, *args):
     return ""
 
 
+def error(action, *args, **kwargs):
+    try:
+        action(*args, **kwargs)
+    except Exception as e:  # noqa: BLE001
+        return str(e)
+    return ""
+
+
 def world(root, base):
     from app.core import build_export, variant_gate, variant_release as release, variant_sync, world_dev_tools
     from app.core.db import get_connection, transaction
@@ -302,17 +316,20 @@ def world(root, base):
     def family():
         return gate.status(ONE), gate.status(TWIN)
     gate.make("Demo-Two", 50, "human-default")
+    decomposed = unicodedata.normalize("NFD", ZOE)        # how an old world may have stored it
+    with transaction() as conn:
+        conn.execute("INSERT INTO characters (name, profile_json, created_at, updated_at) VALUES (?, ?, '', '')", (decomposed, json.dumps({"age": 50})))
 
     print("j) who cannot be released")
     listed = {row.pop("name"): row for row in release.listed()}
     blank = {"state": "waiting", "refusal": "", "blocked": "", "linked_to": "", "secrets": 0, "can_release": False}
     texts = {name: str(row.pop("why_not") or "") for name, row in listed.items()}
     check("j) the list", listed, {ONE: {**blank, "can_release": True}, TWIN: {**blank, "linked_to": ONE}, TWO: blank, FAR: {**blank, "can_release": True},
-                                  YOUNG: {**blank, "refusal": "under 18"}})
+                                  YOUNG: {**blank, "refusal": "under 18"}, ZOE: blank})
     release.exclude(FAR)
     expected = {YOUNG: f"{YOUNG} cannot be released: under 18.", TWIN: f"{TWIN} is another body of {ONE}. Release {ONE} first.",
                 TWO: "This world has a character of its own called Demo-Two.", FAR: f"{FAR} is excluded. Take that back first.",
-                "demo-nobody": "demo-nobody is not in the build export of the base."}
+                ZOE: f"This world has a character of its own called {decomposed}.", "demo-nobody": "demo-nobody is not in the build export of the base."}
     check("j) each with its reason", {name: refused(release.release, name) for name in expected}, expected)
     check("j) the list says the same", {name: text for name, text in texts.items() if name in (YOUNG, TWIN, TWO)}, {name: expected[name] for name in (YOUNG, TWIN, TWO)})
     try:
@@ -329,7 +346,14 @@ def world(root, base):
     text = path.read_text()
     path.write_text(json.dumps({**json.loads(text), "format": 2}))
     check("j) an export of format 2", refused(release.release, ONE).startswith("The build export of the base cannot be read: "))
+    for label, entry in (("no name", {"refusal": ""}), ("no refusal", {"name": "demo-bare"}), ("a name with a slash", {"name": "demo/bare", "refusal": "no age"}),
+                         ("no profile", {"name": "demo-bare", "refusal": ""})):
+        path.write_text(json.dumps({**json.loads(text), "characters": [*json.loads(text)["characters"], entry]}))
+        check(f"j) an entry with {label}", (error(release.release, FAR).split(": ")[0], error(release.listed), error(variant_sync.read_export, base).split(": ")[0]),
+              ("The build export of the base cannot be read", "", "The build export of the base cannot be read"))
     path.write_text(text)
+    with transaction() as conn:
+        conn.execute("DELETE FROM characters WHERE name=?", (decomposed,))
     for action, name, why in ((release.withdraw, ONE, f"{ONE} is not released."), (release.include, ONE, f"{ONE} is not excluded."),
                               (release.exclude, "demo-nobody", "demo-nobody is not in the build export of the base."),
                               (release.continue_as_own, ONE, f"{ONE} did not come from the base.")):
@@ -362,6 +386,7 @@ def world(root, base):
     def post(path, body):
         got = admin.post(path, json=body, headers={"Accept-Language": "de"})
         return got.status_code, got.json().get("detail")
+    taken = f"{ONE} ist hier ein Charakter der Basis. Bitte zuerst ausschließen, dann ist der Name frei für einen Charakter dieser Welt."
     german = f"Das Alter von {ONE} folgt der Basis und kann in dieser Welt nicht geändert werden."
     older = {**character.get_character_profile(ONE), "age": 31}
     check("l) profile save", character.save_character_profile(ONE, older), False)
@@ -375,12 +400,31 @@ def world(root, base):
         check("l) World Dev", str(e), f"The age of {ONE} follows the base and cannot be changed in this world.")
     packed = gate.pack(ONE, ONE, profile={"age": 31})
     got = admin.post("/characters/import?overwrite=true", files={"file": ("x.zip", packed, "application/zip")}, headers={"Accept-Language": "de"})
-    check("l) import", (got.status_code, german in str(got.json())), (422, True))
+    check("l) import: another one", (got.status_code, got.json().get("detail")), (422, taken))
     check("l) nothing was written", character.get_character_profile(ONE)["age"], 30)
     check("l) the same age, another height", (post(f"/characters/{ONE}/profile", {"fields": {"height": 171, "age": 30}})[0], character.get_character_profile(ONE)["height"]), (200, 171))
     check("l) one of this world", (character.save_character_profile("Demo-Two", {**character.get_character_profile("Demo-Two"), "age": 31})), True)
 
     print("m) nobody vouches for it any more")
+    from app.core.linked_characters import link, unlink
+    only = f"{TWIN} comes from the base and can only be linked to the leader it has there."
+    check("m) unlinked here", (unlink(TWIN)["ok"], family()), (True, ("", "")))
+    check("m) not linked to another one", (link(TWIN, "Demo-Two"), character.save_character_profile(TWIN, {**character.get_character_profile(TWIN), "linked_to": "Demo-Two"})),
+          ({"ok": False, "error": only}, False))
+    check("m) nor its leader to anybody", link(ONE, "Demo-Two")["error"], only.replace(TWIN, ONE))
+    release.withdraw(ONE)
+    check("m) taken back: the unlinked body as well, at once", family(), ("retired", "retired"))
+    for name in (ONE, TWIN):
+        with transaction() as conn:
+            conn.execute("UPDATE characters SET status='' WHERE name=?", (name,))
+        character.save_character_profile(name, character.get_character_profile(name))
+    check("m) a profile save asks for the block", family(), ("retired", "retired"))
+    release.release(ONE)
+    check("m) both are back", family(), ("", ""))
+    gate.underneath(TWIN, {"linked_to": f" {ONE} "})
+    check("m) a leader with blanks around it", release._leaders(TWIN), {ONE})
+    gate.underneath(TWIN, {"linked_to": ""})
+    check("m) linked to the leader it has in the base", (link(TWIN, ONE), family()), ({"ok": True, "error": ""}, ("", "dormant")))
 
     def stays_retired(label, reason):
         check(f"m) {label}: both retired", (family(), variant_gate.inactive_reason(ONE), variant_gate.inactive_reason(TWIN)), (("retired", "retired"), reason, reason))
@@ -399,7 +443,6 @@ def world(root, base):
     with transaction() as conn:
         conn.execute("DELETE FROM characters WHERE name='demo-shade'")
     gate.underneath(ONE, {})        # clears the map of the families
-    from app.core.linked_characters import unlink
     check("m) unlinked it is still the base's body of that one", (unlink(TWIN)["ok"], character.get_character_profile(TWIN).get("linked_to"), gate.status(TWIN)), (True, None, "retired"))
     gate.underneath(TWIN, {"linked_to": ONE, "age": None})
     release.release(ONE)
@@ -439,6 +482,61 @@ def world(root, base):
     check("n) nor be excluded", refused(release.exclude, ONE), f"{ONE} belongs to this world and does not follow the base any more.")
     release.continue_as_own(TWIN)
     check("n) the body follows", family(), ("", "dormant"))
+
+    print("o) a name of the base")
+    from app.core import npc_ops, world_dev_apply
+    from app.core.linked_characters import create_linked
+    release.release(FAR), arrives(FAR)
+    packed = gate.pack("Demo-Two", FAR, profile={"age": 50})
+    good = character.get_character_profile(FAR)
+    for label, row in (("empty", "{}"), ("damaged", "{zz")):
+        gate.underneath(FAR, row)
+        check(f"o) {label} row: the age still follows", (variant_gate.refuses(FAR, {**good, "age": 50}), character.save_character_profile(FAR, {**good, "age": 50})),
+              (getattr(variant_gate, "AGE_FOLLOWS"), False))
+    gate.underneath(FAR, json.dumps(good))
+    assert character.delete_character(FAR)
+    text = f"{FAR} is a character of the base here. Exclude it first, then the name is free for one of this world."
+    german = taken.replace(ONE, FAR)
+
+    def upload():
+        got = admin.post("/characters/import?overwrite=true", files={"file": ("x.zip", packed, "application/zip")}, headers={"Accept-Language": "de"})
+        return got.status_code, got.json().get("detail")
+
+    def gone():
+        """Every way below has to leave nothing; what one of them made anyway does not disturb the next."""
+        left = gate.status(FAR), (root / "characters" / FAR).exists()
+        if left[0] is not None:
+            character.delete_character(FAR)
+        return left
+    person_of = {"character_name": FAR, "age": 50, "template": "human-default"}
+    nobody = (None, False)
+    check("o) create", (post("/characters/create", {"character_name": FAR, "template": "human-default"}), gone()), ((422, german), nobody))
+    check("o) create, other letters", post("/characters/create", {"character_name": "Demo-Far", "template": "human-default"}), (422, german.replace(FAR, "Demo-Far")))
+    check("o) import", (upload(), gone()), ((422, german), nobody))
+    check("o) World Dev, the tool", error(world_dev_tools._create_character, world_dev_tools._Step(None, "create_character", {}), {"data": person_of}), text)
+    check("o) World Dev, the writer", (error(world_dev_apply.apply_character, dict(person_of), must_be_new=True), gone()), (text, nobody))
+    check("o) temporary NPC", (error(npc_ops.apply_npc, dict(person_of), "", created_by="smoke"), gone()), (text, nobody))
+    check("o) another body", (create_linked("Demo-Two", FAR), gone()), ({"ok": False, "error": text}, nobody))
+    check("o) any other writer", (gate.make(FAR, 50, "human-default"), gone()), (False, nobody))
+    release.withdraw(FAR)
+    check("o) taken back is not excluded", (error(npc_ops.apply_npc, dict(person_of), "", created_by="smoke"), gone()), (text, nobody))
+    release.exclude(FAR)
+    check("o) excluded: an own one comes, of its own age", (upload()[0], gate.status(FAR), character.get_character_profile(FAR).get("age")), (200, "", 50))
+    check("o) ... follows nobody", (character.save_character_profile(FAR, {**character.get_character_profile(FAR), "age": 51}), [r for r in rows() if r[0] == FAR],
+                                    release.block_of(FAR)), (True, [(FAR, "excluded", "", 0)], ""))
+    release.include(FAR)
+    check("o) ... and stands in the way of the base's", refused(release.release, FAR), f"This world has a character of its own called {FAR}.")
+    release.release(ZOE), arrives(ZOE), release.exclude(ZOE)
+    gate.make("Demo-Zoë", 40, "human-default")
+    check("o) an own one of other letters does not wake the excluded one", (gate.status(ZOE), gate.status("Demo-Zoë")), ("retired", ""))
+    packed = gate.pack("Demo-Two", ZOE, profile={"age": 50})
+    check("o) excluded and still here: an import replaces it", (upload()[0], gate.status(ZOE), character.get_character_profile(ZOE)["age"], [r for r in rows() if r[0] == ZOE]),
+          (200, "", 50, [(ZOE, "excluded", "", 0)]))
+    release.include(ZOE)
+    for name in (ZOE, "Demo-Zoë"):
+        character.delete_character(name)
+    release.release(ZOE), arrives(ZOE), release.exclude(ZOE), character.delete_character(ZOE)
+    check("o) excluded and deleted: a new one by a plain save", (gate.make(ZOE, 44, "human-default"), gate.status(ZOE), release.block_of(ZOE)), (True, "", ""))
     check("nothing started a job", calls, [])
     return FAILURES
 

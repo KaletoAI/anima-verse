@@ -12,7 +12,9 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md. The answers ar
 * **Blocked**: an arrived character nobody vouches for any more is retired (core.variant_gate) and never deleted: the base refuses or deleted it,
   its leader is not released, or its release was taken back. Its bodies answer for it. The sync notes what the base says (:func:`note_blocks`);
   what an admin takes back counts at once.
-* **The age follows the base**: nobody else changes that of an arrived character (:func:`age_in_base`, variant_gate.refuses_change).
+* **The age follows the base**: nobody else changes that of an arrived character (:func:`age_in_base`, variant_gate.refuses_change). So nobody links it
+  to another leader (:func:`may_follow`), and nobody makes a new one of its name, also after it was deleted here (:func:`holds_name`). Excluded, its
+  name is free: whoever is made under it belongs to this world (:func:`free_name`).
 
 A release writes nothing but its row: what comes, comes with a sync.
 """
@@ -21,9 +23,12 @@ from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set
 
 from app.core import variant, variant_gate, variant_plan
 from app.core.build_names import Refusal
+from app.core.character_name import name_key
 from app.core.db import get_connection, transaction
 from app.core.i18n import t
 from app.core.timeutils import utc_now_iso
+from app.core.variant_paths import check_characters
+from app.core.variant_plan import LEADER_WAITS
 
 RELEASED, EXCLUDED, OWN = "released", "excluded", "own"
 #: What an admin decided about one that is here; a sync does not end these.
@@ -70,26 +75,65 @@ def _in_base(name: str, field: str) -> Any:
     return json.loads(row[0]) if row else None
 
 
+def _leader_in_base(name: str) -> str:
+    return variant_gate.leader_in(_in_base(name, "#links") or {})
+
+
 def _leaders(name: str) -> Set[str]:
     """Whose body it is: here, and in the base."""
-    return {str(leader) for leader in ((variant_gate.stored_profile(name) or {}).get("linked_to"), (_in_base(name, "#links") or {}).get("linked_to")) if leader}
+    return {variant_gate.leader_in(variant_gate.stored_profile(name) or {}), _leader_in_base(name)} - {""}
+
+
+def bodies_in_base(leader: str) -> List[str]:
+    """The characters the base links to this one, by name."""
+    found = get_connection().execute("SELECT object_id, value FROM variant_base WHERE kind='character' AND field='#links' ORDER BY object_id").fetchall()
+    return [name for name, value in found if variant_gate.leader_in(json.loads(value)) == leader]
 
 
 def block_of(name: str) -> str:
-    """Why nobody vouches for this character any more, "" when there is no such reason. A body answers for its leader."""
-    blocked = {who: row.blocked for who, row in _rows().items() if row.arrived and row.blocked and row.state != OWN}
-    if not blocked:
+    """Why nobody vouches for this character any more, "" when there is no such reason. A body answers for its leader here and for the one
+    the base gives it, which has to be released too."""
+    rows = _rows()
+    if not rows:
         return ""
-    return blocked.get(name) or next((blocked[leader] for leader in sorted(_leaders(name)) if leader in blocked), "")
+
+    def said(who: str) -> str:
+        row = rows.get(who)
+        return row.blocked if row is not None and row.arrived and row.state != OWN else ""
+
+    found = said(name) or next(filter(None, map(said, sorted(_leaders(name)))), "")
+    if found or name not in rows or not rows[name].arrived or rows[name].state == OWN:
+        return found
+    leader = _leader_in_base(name)
+    above = rows.get(leader)
+    return LEADER_WAITS if leader and not (_is_released(above) or above is not None and above.state == OWN) else ""
 
 
 def age_in_base(name: str) -> Any:
     """The age an arrived character has in the base, a body that of its leader; None for everybody else."""
     if name not in arrived():
         return None
-    age = _in_base(name, "age")
-    leader = (_in_base(name, "#links") or {}).get("linked_to")
-    return _in_base(str(leader), "age") if age is None and leader else age
+    age, leader = _in_base(name, "age"), _leader_in_base(name)
+    return _in_base(leader, "age") if age is None and leader else age
+
+
+def may_follow(name: str, leader: str) -> bool:
+    """Whether this one may be linked to that one here: a character of the base only to the leader it has there."""
+    return name not in arrived() or _leader_in_base(name) == leader
+
+
+def holds_name(name: str) -> bool:
+    """Whether a character that came from the base has this name, and no admin excluded it. It does not have to be here any more."""
+    return any(row.arrived and row.state == RELEASED and name_key(who) == name_key(name) for who, row in _rows().items())
+
+
+def free_name(conn: Any, name: str) -> None:
+    """A new character of this name was made, and belongs to this world: nothing here speaks of the excluded one any more, unless that is still here
+    under a name of other letters. In the transaction that makes it."""
+    for who, row in _rows().items():
+        if row.state == EXCLUDED and row.arrived and name_key(who) == name_key(name) and (who == name or variant_gate.stored_profile(who) is None):
+            conn.execute("UPDATE variant_characters SET arrived=0, blocked='' WHERE name=?", (who,))
+            conn.execute("DELETE FROM variant_base WHERE kind='character' AND object_id=?", (who,))
 
 
 def _manifest() -> Dict[str, Any]:
@@ -100,8 +144,10 @@ def _manifest() -> Dict[str, Any]:
         raise NotReleasable("This world is no variant.")
     try:
         manifest = build_export.read_current(link.base)
-        if manifest is not None and not isinstance(manifest.get("characters"), list):
-            raise ValueError("it names no characters")
+        if manifest is not None:
+            if not isinstance(manifest.get("characters"), list):
+                raise ValueError("it names no characters")
+            check_characters(manifest)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         raise NotReleasable("The build export of the base cannot be read: {error}", error=str(e)) from e
     if manifest is None:
@@ -116,8 +162,8 @@ def _entries(manifest: Mapping[str, Any]) -> Dict[str, Mapping[str, Any]]:
 
 
 def _here() -> Dict[str, str]:
-    """Every character of this world, by its casefolded name."""
-    return {name.casefold(): name for name, in get_connection().execute("SELECT name FROM characters").fetchall()}
+    """Every character of this world, by :func:`character_name.name_key`."""
+    return {name_key(name): name for name, in get_connection().execute("SELECT name FROM characters").fetchall()}
 
 
 def _why_not(name: str, manifest: Mapping[str, Any], rows: Mapping[str, Row], here: Mapping[str, str]) -> Optional[NotReleasable]:
@@ -134,9 +180,9 @@ def _why_not(name: str, manifest: Mapping[str, Any], rows: Mapping[str, Row], he
         return NotReleasable("{name} cannot be released: {reason}.", name=name, reason=reason)
     if entry["linked_to"] and not _is_released(rows.get(entry["linked_to"])):
         return NotReleasable("{name} is another body of {leader}. Release {leader} first.", name=name, leader=entry["linked_to"])
-    others = {**here, **{other.casefold(): other for other, one in rows.items() if one.state == RELEASED and other != name}}
-    if name.casefold() in others and not (row is not None and row.arrived):
-        return NotReleasable("This world has a character of its own called {name}.", name=others[name.casefold()])
+    others = {**here, **{name_key(other): other for other, one in rows.items() if one.state == RELEASED and other != name}}
+    if name_key(name) in others and not (row is not None and row.arrived):
+        return NotReleasable("This world has a character of its own called {name}.", name=others[name_key(name)])
     return None
 
 
@@ -222,7 +268,7 @@ def include(name: str) -> None:
 def continue_as_own(name: str) -> None:
     """Keep a character the base deleted as one of this world: it follows nobody any more. Its age counts as ever."""
     row = _rows().get(name)
-    if row is None or not row.arrived or row.state == OWN or name not in _here().values():
+    if row is None or not row.arrived or row.state == OWN or variant_gate.stored_profile(name) is None:
         raise NotReleasable("{name} did not come from the base.", name=name)
     if name in _entries(_manifest()):
         raise NotReleasable("{name} is still in the base. Only a character that was deleted there can go on as one of this world.", name=name)

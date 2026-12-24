@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Set
+from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Set
 
 from app.core import read_scope, variant_age
 from app.core.i18n import t
@@ -41,9 +41,13 @@ RETIRED_FROM = "retired_from"
 
 AGE_REFUSED_TEXT = "{name} needs an unambiguous age of 18 or more in this world ({reason})."
 RETIRED_TEXT = "{name} is retired in this world: {reason}."
-#: A refusal of ``refuses_change`` that is not about being an adult, and what it says.
-AGE_FOLLOWS = "the age follows the base"
-AGE_FOLLOWS_TEXT = "The age of {name} follows the base and cannot be changed in this world."
+#: Refusals of ``refuses_change`` that are not about being an adult, and what they say.
+AGE_FOLLOWS, NAME_OF_THE_BASE, LINK_FOLLOWS = "the age follows the base", "a name of the base", "the link follows the base"
+_SENTENCES = {
+    AGE_FOLLOWS: "The age of {name} follows the base and cannot be changed in this world.",
+    NAME_OF_THE_BASE: "{name} is a character of the base here. Exclude it first, then the name is free for one of this world.",
+    LINK_FOLLOWS: "{name} comes from the base and can only be linked to the leader it has there.",
+}
 
 
 class _Reasoned(Exception):
@@ -52,7 +56,7 @@ class _Reasoned(Exception):
 
     @classmethod
     def about(cls, name: str, reason: str) -> "_Reasoned":
-        template = AGE_FOLLOWS_TEXT if reason == AGE_FOLLOWS else cls.template
+        template = _SENTENCES.get(reason, cls.template)
         error = cls(template.format(name=name, reason=reason))
         error.name, error.reason, error.template = name, reason, template
         return error
@@ -62,7 +66,7 @@ class _Reasoned(Exception):
 
 
 class AgeRefused(_Reasoned, ValueError):
-    """A write that would leave a character without an accepted age (HTTP 422)."""
+    """A write that would leave a character without an accepted age, or with another age, leader or name than the base allows (HTTP 422)."""
     template = AGE_REFUSED_TEXT
 
 
@@ -81,13 +85,14 @@ class Change(NamedTuple):
 
 # --- may this be written? -----------------------------------------------------------------------------------------------
 
-def _linked_to(profile: Dict[str, Any]) -> str:
+def leader_in(profile: Mapping[str, Any]) -> str:
+    """The leader a profile names, "" for none."""
     return str(profile.get("linked_to") or "").strip()
 
 
 def _verdict(stored: Dict[str, Any]) -> str:
     """The refusal of a profile as it is stored: a body is judged by the age it states itself, then by its leader."""
-    leader = _linked_to(stored)
+    leader = leader_in(stored)
     if leader:
         return variant_age.own_refusal(stored) or variant_age.refusal_of(leader)
     return variant_age.refusal(stored)
@@ -107,12 +112,20 @@ def stored_profile(name: str) -> Optional[Dict[str, Any]]:
 
 
 def _leaves_the_base(name: str, old: Optional[Dict[str, Any]], profile: Dict[str, Any]) -> bool:
-    """Whether this gives a character that came from the base another age than it has there."""
-    if not old or old.get("age") == profile.get("age"):
+    """Whether this gives a character that came from the base another age than it has there. A row that says nothing is no excuse."""
+    if old is None or old.get("age") == profile.get("age"):
         return False
     from app.core.variant_release import age_in_base
     age = age_in_base(name)
     return age is not None and variant_age.years_of(profile.get("age")) != variant_age.years_of(age)
+
+
+def is_name_of_the_base(name: str) -> bool:
+    """Whether no new character may have this name: one that came from the base has it, here or deleted here."""
+    if not is_variant():
+        return False
+    from app.core.variant_release import holds_name
+    return holds_name(name)
 
 
 def refuses_change(name: str, old: Optional[Dict[str, Any]], profile: Dict[str, Any]) -> str:
@@ -120,18 +133,23 @@ def refuses_change(name: str, old: Optional[Dict[str, Any]], profile: Dict[str, 
 
     Refused: a given age that is not accepted, every way to take the accepted age from a character that has one, and
     linking as a way back in: neither side may be refused, and a refused body does not get its leader's age by leaving
-    it; and another age than the base's for one that came from there. Not refused: a new character without an age, and a retired one saved with the age it has; both stay retired.
+    it. Of one that came from the base: another age than it has there, another leader than there (its shown age would be
+    that one's), and a new character under its name. Not refused: a new character without an age, and a retired one saved
+    with the age it has; both stay retired.
     """
     if not is_variant():
         return ""
-    old_leader = _linked_to(old) if old else ""
-    leader = _linked_to(profile)
+    if old is None and is_name_of_the_base(name):
+        return NAME_OF_THE_BASE
+    old_leader = leader_in(old) if old else ""
+    leader = leader_in(profile)
     if leader and leader == old_leader:
         return ""           # a body's age is not written: this changes nothing about it (own_refused_age)
     if leader:
         if old is None:
             return variant_age.own_refusal(profile)     # a refused leader retires the new body, see settle_on
-        return _verdict(old) or variant_age.refusal_of(leader)
+        from app.core.variant_release import may_follow
+        return _verdict(old) or variant_age.refusal_of(leader) or ("" if may_follow(name, leader) else LINK_FOLLOWS)
     reason = variant_age.refusal(profile)
     if not reason:
         own = variant_age.own_refusal(old) if old_leader else ""
@@ -151,7 +169,7 @@ def own_refused_age(name: str) -> Any:
     if not is_variant():
         return None
     stored = stored_profile(name) or {}
-    return stored.get("age") if _linked_to(stored) and variant_age.own_refusal(stored) else None
+    return stored.get("age") if leader_in(stored) and variant_age.own_refusal(stored) else None
 
 
 def refuses(name: str, profile: Dict[str, Any]) -> str:
@@ -168,6 +186,21 @@ def age_gap(draft: Dict[str, Any]) -> str:
 
 def refusal_text(name: str, reason: str) -> str:
     return str(AgeRefused.about(name, reason))
+
+
+def check_new_name(name: str) -> None:
+    """``AgeRefused`` when no new character may be called ``name``, not even in the place of the one that is there."""
+    if is_name_of_the_base(name):
+        raise AgeRefused.about(name, NAME_OF_THE_BASE)
+
+
+def check_new_character(name: str, profile: Dict[str, Any]) -> None:
+    """``check`` for an import, which puts another character in the place of the one that is there. What binds one of the base to it
+    (``_SENTENCES``) does not count: only under an excluded name does it get this far, and that one leaves with its bonds."""
+    check_new_name(name)
+    reason = refuses(name, profile)
+    if reason and reason not in _SENTENCES:
+        raise AgeRefused.about(name, reason)
 
 
 def check(name: str, profile: Dict[str, Any]) -> None:
@@ -188,7 +221,14 @@ def status_reason(name: str) -> str:
 def _bodies_on(conn, name: str) -> List[str]:
     return [r[0] for r in conn.execute(
         "SELECT name FROM characters WHERE CASE WHEN json_valid(profile_json) "
-        "THEN json_extract(profile_json, '$.linked_to') END = ? ORDER BY name", (name,)).fetchall()]
+        "THEN TRIM(json_extract(profile_json, '$.linked_to')) END = ? ORDER BY name", (name,)).fetchall()]
+
+
+def family_on(conn, name: str) -> List[str]:
+    """Who has to be settled when something about ``name`` changes: it, its bodies here, and those the base links to it, linked
+    here or not."""
+    from app.core.variant_release import bodies_in_base
+    return list(dict.fromkeys([name, *_bodies_on(conn, name), *bodies_in_base(name)]))
 
 
 def _state_on(conn, name: str):
@@ -264,13 +304,13 @@ def _settle_row(conn, name: str) -> Optional[Change]:
 
 
 def settle_on(conn, name: str) -> List[Change]:
-    """Settle ``name`` and the bodies it leads on ``conn``, inside the writer's transaction. The caller hands the
+    """Settle ``name`` and its bodies (``family_on``) on ``conn``, inside the writer's transaction. The caller hands the
     result to ``finish`` after its commit."""
     if not is_variant():
         return []
     read_scope.clear()      # judged is what this transaction has written
     try:
-        return [c for c in (_settle_row(conn, who) for who in [name, *_bodies_on(conn, name)]) if c]
+        return [c for c in (_settle_row(conn, who) for who in family_on(conn, name)) if c]
     finally:
         read_scope.clear()
 
@@ -283,14 +323,25 @@ def status_on(conn, name: str) -> Optional[str]:
     return row[0] if row else None
 
 
+def take_over_name(conn, name: str) -> None:
+    """For who makes a new character or puts one in the place of another: an excluded name of the base is this world's from now on."""
+    if is_variant():
+        from app.core.variant_release import free_name
+        free_name(conn, name)
+
+
 def settle_saved(conn, name: str, profile: Dict[str, Any], status: Optional[str]) -> List[Change]:
     """``settle_on`` for the hot path, the profile save: a character that was active and still has an accepted age, or
-    still follows the same leader and states no refused age itself, needs no query. ``status`` is that of ``status_on`` before the write."""
+    still follows the same leader and states no refused age itself, is only asked for a block. ``status`` is that of ``status_on``
+    before the write; None is a new character, which takes an excluded name over."""
     if not is_variant():
         return []
-    if status is not None and status != RETIRED_STATUS:
+    from app.core.variant_release import block_of
+    if status is None:
+        take_over_name(conn, name)
+    elif status != RETIRED_STATUS and not block_of(name):
         from app.core.linked_characters import leader_of
-        leader = _linked_to(profile)
+        leader = leader_in(profile)
         if (leader_of(name) == leader and not variant_age.own_refusal(profile)) if leader else not variant_age.refusal(profile):
             return []
     return settle_on(conn, name)

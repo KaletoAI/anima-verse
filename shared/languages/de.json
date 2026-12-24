@@ -8832,6 +8832,8 @@
     "{name} is retired in this world: {reason}.": "{name} ist in dieser Welt stillgelegt: {reason}.",
     "This character is retired in this world.": "Dieser Charakter ist in dieser Welt stillgelegt.",
     "The age of {name} follows the base and cannot be changed in this world.": "Das Alter von {name} folgt der Basis und kann in dieser Welt nicht geändert werden.",
+    "{name} is a character of the base here. Exclude it first, then the name is free for one of this world.": "{name} ist hier ein Charakter der Basis. Bitte zuerst ausschließen, dann ist der Name frei für einen Charakter dieser Welt.",
+    "{name} comes from the base and can only be linked to the leader it has there.": "{name} kommt aus der Basis und kann nur mit dem führenden Charakter verknüpft werden, den er dort hat.",
     "its release was taken back": "die Freigabe wurde zurückgenommen",
     "it is excluded": "ausgeschlossen",
     "its leader is not released": "der führende Charakter ist nicht freigegeben",

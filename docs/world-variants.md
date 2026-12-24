@@ -125,7 +125,7 @@ A character of the base never comes by itself. **An admin releases them one by o
 | own | was deleted in the base and belongs to this world now |
 
 A release is refused for a character the base does not accept (its age) or does not name, for one that is excluded, when this world has a character of
-its own of that name (capital letters do not count), and for another body of a character that is not released itself.
+its own of that name (neither capital letters nor the way an accent is stored count), and for another body of a character that is not released itself.
 
 - **What waits with them.** An item waits as long as nobody who has it is released, a rule or quest as long as one of the characters it names is
   not. A prop always comes, without the pictures of characters that are not released; they leave it again when a release is taken back.
@@ -133,9 +133,11 @@ its own of that name (capital letters do not count), and for another body of a c
   (appearance, face, height, gender, species, breed, body shape, the pictures) and whose body it is with the shared sections.
   Models, garments and shown pictures are never a conflict: new ones are added, those you still have as they came are replaced, everything
   else stays.
-- **The age is always the base's.** Nobody can change it here, not even to another accepted one.
+- **The age is always the base's.** Nobody can change it here, not even to another accepted one. For the same reason an arrived character can be linked here
+  only to the leader it has in the base (unlinking is allowed), and nobody creates or imports another one of its name, also after you deleted it here.
+  Exclude it first: then the name is free, and who gets it belongs to this world.
 - **Nobody vouches any more.** When the base refuses or deletes an arrived character, or its release is taken back or it is excluded, it is
-  **retired** with its other bodies, and nothing of it is deleted. It comes back when the base accepts it again, or with a new release.
+  **retired** with its other bodies, also one you unlinked here, and nothing of it is deleted. It comes back when the base accepts it again, or with a new release.
 - **Continue as own** is for one deleted in the base: it is back at once and follows nobody any more. The age rule holds as ever.
 
 ### Position hints

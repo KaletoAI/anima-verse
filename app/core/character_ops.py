@@ -2423,6 +2423,9 @@ async def create_character_core(request) -> Dict[str, Any]:
             "A character named \"{name}\" already exists.", lang
         ).format(name=character_name))
 
+    from app.core import variant_gate
+    variant_gate.check_new_name(character_name)     # AgeRefused: 422 with a sentence
+
     # Create character with initial profile + template reference
     initial_profile = {
         "character_name": character_name,

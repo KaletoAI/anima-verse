@@ -49,6 +49,7 @@ from app.core import variant_age, variant_parked
 from app.core.build_files import cleaned
 from app.core.build_names import name_finder
 from app.core.build_state import HashCache, holders, read_rows, read_settings, read_without_characters, until_stable
+from app.core.character_name import name_key
 from app.core.variant import WORK_DIR
 from app.core.variant_references import references
 from app.core.variant_units import (BY_HAND, DIMS, FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, ID_LISTS, Joined, Object,
@@ -197,8 +198,8 @@ def wanted(manifest: Mapping[str, Any], blobs: Path, released: AbstractSet[str] 
         shown = manifest["held_props"].get(record, ()) if folder == "props" else ()
         names = [name for name in shown if name not in here]
         if names and is_shared_document(path):
-            waiting = {name.strip().casefold() for name in names}
-            data, _ = cleaned(path, data, lambda name: name.strip().casefold() in waiting,  # noqa: B023 — called right here
+            waiting = {name_key(name) for name in names}
+            data, _ = cleaned(path, data, lambda name: name_key(name) in waiting,  # noqa: B023 — called right here
                               name_finder([name for name in shown if name in here], names, letter=r"[^\W_]"), {})
         document = _parsed(data)
         if document is not None:

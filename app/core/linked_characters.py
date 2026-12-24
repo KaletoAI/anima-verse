@@ -903,7 +903,7 @@ def link(body: str, leader: str, *, shared: Any = DEFAULT_SHARED_SOUL) -> Dict[s
     Refused: a self-link, an unknown character, a temporary NPC, a leader that
     is itself linked (no chains), a body that leads bodies of its own, a body
     already linked to another leader, a retired character on either side
-    (``variant_gate``), a section outside
+    or a link the base does not have (``variant_gate``), a section outside
     ``SHAREABLE_SOUL_SECTIONS``, a body that is some user's active character
     (:func:`avatar_owner`) and a present body in a refusal state
     (:func:`swap_refusal`). A body already linked to the same leader only gets
@@ -954,6 +954,9 @@ def link(body: str, leader: str, *, shared: Any = DEFAULT_SHARED_SOUL) -> Dict[s
         profile = get_character_profile(body) or {}
         profile[PROFILE_KEY] = leader
         profile[SHARED_KEY] = sections
+        refused = variant_gate.refuses(body, profile)
+        if refused:
+            return _fail(variant_gate.refusal_text(body, refused))
         stored = save_character_profile(body, profile)
     invalidate()
     if not stored:
@@ -1045,6 +1048,8 @@ def create_linked(leader: str, name: str) -> Dict[str, Any]:
         name = validate_character_name(name or "")
     except CharacterNameError as err:
         return _fail(localized_message(err, "en"))
+    if variant_gate.is_name_of_the_base(name):
+        return _fail(variant_gate.refusal_text(name, variant_gate.NAME_OF_THE_BASE))
     lowered = name.lower()
     if any(lowered == c.lower() for c in list_available_characters(include_pooled=True)):
         return _fail(f"A character named \"{name}\" already exists.")

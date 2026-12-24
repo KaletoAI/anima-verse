@@ -56,12 +56,21 @@ def _check_file(path: str, info: Mapping[str, Any]) -> None:
         raise ValueError(f"the size of {path!r} is none: {info['size']!r}")
 
 
+def check_characters(manifest: Mapping[str, Any]) -> None:
+    """ValueError unless every entry says who it is, by a name that can be a folder, and whether it is accepted; an accepted one who leads it."""
+    for entry in manifest.get("characters") or ():
+        if not isinstance(entry, Mapping) or not is_name(entry.get("name")) or not isinstance(entry.get("refusal"), str):
+            raise ValueError(f"an entry in characters is none: {str(entry)[:80]}")
+        if not entry["refusal"] and not (isinstance(entry.get("profile"), Mapping) and isinstance(entry.get("linked_to"), str)):
+            raise ValueError(f"the entry of {entry['name']!r} is not complete")
+
+
 def _check_character_files(manifest: Mapping[str, Any]) -> None:
-    """Their paths are below the folder of a character, so they have a rule of their own: an accepted character with a name that
-    can be a folder, and a file below a folder its group may name (partition.CHARACTER_FILE_GROUPS)."""
+    """Their paths are below the folder of a character, so they have a rule of their own: an accepted character
+    (:func:`check_characters`), and a file below a folder its group may name (partition.CHARACTER_FILE_GROUPS)."""
     accepted = {c["name"] for c in manifest["characters"] if not c["refusal"]} if manifest.get("character_files") else ()
     for name, groups in (manifest.get("character_files") or {}).items():
-        if not is_name(name) or name not in accepted:
+        if name not in accepted:
             raise ValueError(f"files of {name!r}, who is no accepted character of this export")
         for group, files in groups.items():
             for path, info in files.items():
@@ -77,6 +86,7 @@ def check_manifest(manifest: Mapping[str, Any]) -> None:
         if checked(path) in _SINGLE:
             raise ValueError(f"{path!r} is no file of an export")
         _check_file(path, info)
+    check_characters(manifest)
     _check_character_files(manifest)
     ids = [(table, row[key]) for table, key in (("locations", "id"), ("rooms", "location_id"), ("items", "id"))
            for row in manifest["tables"].get(table) or ()]

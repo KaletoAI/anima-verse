@@ -184,7 +184,7 @@ async def create_character(request: Request) -> Dict[str, Any]:
     """Create a character with an empty profile and the assigned template."""
     try:
         return await character_ops.create_character_core(request)
-    except HTTPException:
+    except (HTTPException, AgeRefused):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

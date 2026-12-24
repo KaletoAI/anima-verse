@@ -117,6 +117,11 @@ def _display(ch: str) -> str:
     return repr(ch)[1:-1]
 
 
+def name_key(name: str) -> str:
+    """What two names have in common that are the same but for capital letters and the way an accent is stored."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name.strip()).casefold())
+
+
 def validate_character_name(name: str) -> str:
     """Return the normalized name, or raise :class:`CharacterNameError`.
 

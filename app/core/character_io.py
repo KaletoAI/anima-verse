@@ -425,8 +425,9 @@ def import_character_from_zip(
     # The age gate of a world variant, before anything is wiped.
     from app.core import variant_gate
     from app.models.character import RETIRED_STATUS
+    variant_gate.check_new_name(character_name)
     if "db/characters.json" in zf.namelist():
-        variant_gate.check(character_name, _packed_profile(zf, character_name))
+        variant_gate.check_new_character(character_name, _packed_profile(zf, character_name))
 
     already_exists = char_dir.exists() or db_row_exists
     if already_exists and not overwrite:
@@ -493,6 +494,7 @@ def import_character_from_zip(
                     # Retired belongs to the world the pack comes from; here the age decides again.
                     rows = [{**r, "status": ""} if isinstance(r, dict) and r.get("status") == RETIRED_STATUS else r
                             for r in rows]
+                    variant_gate.take_over_name(t_conn, character_name)
                 db_stats[table] = _restore_table(t_conn, table, rows)
                 if table in ("characters", "character_state"):
                     # The state row comes last and may name a place: settled again, before anybody sees it.

@@ -370,6 +370,14 @@ def main() -> int:
                 ("no hash", adds("look", "images/a.png", {"size": 1, "sha256": "../x"})),
                 ("no size", adds("look", "images/a.png", {**good, "size": -1}))):
             check(label, verdict(change), "refused")
+        for label, entry in (("a name that is a way, without files", {"name": "../x", "refusal": "no age"}), ("no name", {"refusal": "no age"}),
+                             ("no refusal", {"name": "demo-bare"}), ("an accepted one without a profile", {"name": "demo-bare", "refusal": ""})):
+            try:
+                check_manifest({**manifest, "characters": [*manifest["characters"], entry]})
+                said = "taken"
+            except ValueError:
+                said = "refused"
+            check(label, said, "refused")
     print(f"\n{len(FAILURES)} failure(s)" if FAILURES else "\nAll checks passed.")
     return 1 if FAILURES else 0
 
