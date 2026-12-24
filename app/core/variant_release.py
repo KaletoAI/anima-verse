@@ -441,10 +441,15 @@ def note_blocks(conn: Any, blocked: Iterable[Tuple[str, str]], named: AbstractSe
     conn.executemany("UPDATE variant_characters SET blocked=? WHERE name=?", [(now, name) for name, now in changed.items()])
 
 
+def released_here() -> Set[str]:
+    """Who came and is released, no decision since."""
+    return {name for name, row in _rows().items() if _is_released(row) and row.arrived}
+
+
 def undone(conn: Any, names: Iterable[str]) -> List[str]:
     """The sync that brought these is taken back, in the transaction that does it: they stay, retired, and their release is gone. Not of one an admin has
     decided something else about since. Whose row says something else now is the answer: the caller settles them."""
-    rows = _rows()
-    changed = [name for name in names if _is_released(rows.get(name)) and rows[name].arrived]
+    here = released_here()
+    changed = [name for name in names if name in here]
     conn.executemany("UPDATE variant_characters SET blocked=? WHERE name=?", [(UNDONE, name) for name in changed])
     return changed

@@ -723,17 +723,33 @@ def the_world(folder):
     check("... the world of the twin", differ(undone, world(run)), {})
 
     print("k) characters")
+    settled = copy("settled")
+    go(settled, "dev", {"turns": [[CONFLICT, SYNC]], "end": "accept"})
     check("export 5", go(base, "with_people"), 5)
     run, tab = copy("crew"), copy("crew-tab")
     go(run, "release"), go(tab, "release")
     said = go(run, "dev", {"turns": [[SYNC]]})
     check("named", "characters an admin released, now here: demo-new" in lines(said["turns"][0])[0].splitlines(), True)
     check("here", (go(run, "who")["status"]["demo-new"], go(run, "who")["released"]), ("", ["demo-new"]))
+    line = [line for line in said["preview"] if "demo-new" in line]
+    check("the preview names who came", line, ["demo-new came with this sync: retired, needs a new release"])
     said = go(run, "dev", {"run": said["run"], "end": "discard"})
     go(tab, "sync_and_undo")
     check("retired by the discard, as by the tab", (said["status"], go(run, "who")), ("rolled_back", go(tab, "who")))
     check("... retired", go(run, "who")["status"]["demo-new"], "retired")
     check("... the same world", differ(world(tab, ("variant_characters",)), world(run, ("variant_characters",))), {})
+    go(settled, "release")
+    old = world(settled)
+    said = go(settled, "dev", {"turns": [[SYNC]]})
+    synced = world(settled)
+    go(settled, "dev", {"run": said["run"], "end": "discard"})
+    now = world(settled)
+    of_new = lambda one, new: {key: [row for row in said if ("demo-new" in row) == new] if isinstance(said, list) else said for key, said in one.items() if isinstance(said, list) or ("demo-new" in key) == new}  # noqa: E731
+    check("everybody else is as before the run", {key: said for key, said in differ(of_new(old, False), of_new(now, False)).items() if said != ([], [])}, {})
+    check("... and that is somebody", len(now["characters"]), 4)
+    apart_now = differ(of_new(synced, True), of_new(now, True))
+    check("... of demo-new only this is new", {table: [{key: (one[key], two[key]) for key in one if one[key] != two[key]} for one, two in zip(*(map(json.loads, side) for side in said))]
+                                               for table, said in apart_now.items()}, {"characters": [{"status": ("", "retired")}], "variant_characters": [{"blocked": ("", "release undone")}]})
 
 
 def dies(root, spec):

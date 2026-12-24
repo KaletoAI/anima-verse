@@ -4120,7 +4120,8 @@ def _around_the_sync(entries: List[Dict[str, Any]]) -> Tuple[List[str], List[Dic
         elif str(inv.get("op") or "").startswith("delete_"):
             left.append({**entry, "written": None})
     return [f"the sync with export {number} of the base is taken back: {world_dev_variant.counts_of_sync(sync_id)}; "
-            "the automatic sync is switched off", *_not_put_back(newer, older)], newer + left
+            "the automatic sync is switched off", *(f"{name} came with this sync: retired, needs a new release" for name in world_dev_variant.came_with_sync(sync_id)),
+            *_not_put_back(newer, older)], newer + left
 
 
 def _not_put_back(newer: List[Dict[str, Any]], older: List[Dict[str, Any]]) -> List[str]:

@@ -291,7 +291,8 @@ A run of World Dev builds here as in any world; its lines say `· own version` a
   one is refused until you accept the run. A decision about something that changed since is dropped and named.
 - **Accept** leaves the sync as if you had made it on the tab: "Undo last sync" works.
 - **Discard** takes back what the run did after the sync, the sync, and what it did before, in this order, and switches **Automatic off**. The list in the discard
-  dialog says so first, also when somebody the run placed will not be put back because the sync deleted that place. If the sync cannot be taken back, it stays with everything the run did before it, and the
+  dialog says so first, also when somebody the run placed will not be put back because the sync deleted that place, and names the characters that came with the sync: they are retired and
+  need a new release. If the sync cannot be taken back, it stays with everything the run did before it, and the
   run is shown as not completely discarded. When the reason can pass (the world is busy, the base cannot be reached), the run has the button "Discard again". When it cannot (the program was updated, files of
   the export are gone), the sync stays for good.
 - **A turn that fails** after the sync is taken back the same way, with its decisions; the next turn can sync again. If its sync cannot be taken back, the message of the turn says so: the sync stays, and

@@ -656,6 +656,12 @@ def counts_of_sync(sync_id: int) -> str:
     return ", ".join(f"{counts[key]} {key}" for key in ("new", "changed", "deleted", "parked") if counts.get(key)) or "nothing here changed, only what it is compared with"
 
 
+def came_with_sync(sync_id: int) -> List[str]:
+    """The characters a sync brought, whom its undo retires."""
+    from app.core import variant_release, variant_undo
+    return sorted(variant_undo.came_with(_journal_of(sync_id)) & variant_release.released_here())
+
+
 def touched_by_sync(sync_id: int) -> Set[Tuple[str, str]]:
     """The targets of journal rows a sync wrote something of."""
     out: Set[Tuple[str, str]] = set()

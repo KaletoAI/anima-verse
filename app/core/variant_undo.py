@@ -13,7 +13,7 @@ import hashlib
 import json
 import sqlite3
 from pathlib import Path
-from typing import AbstractSet, Any, Dict, List, Optional, Tuple
+from typing import AbstractSet, Any, Dict, List, Optional, Set, Tuple
 
 from app.core import build_export, variant, variant_apply as apply, variant_characters as characters, variant_gate, variant_parked, variant_release, variant_sync as syncs
 from app.core.db import get_connection
@@ -76,6 +76,11 @@ def refusal(sync_id: int) -> Optional[NothingToUndo]:
     return None
 
 
+def came_with(journal: Journal) -> Set[str]:
+    """The characters a sync brought."""
+    return {unit[1] for unit in journal.units if (unit[0], unit[2]) == (characters.KIND, PRESENT) and unit in journal.after and unit not in journal.before}
+
+
 def undo(sync_id: Optional[int] = None, run_id: Optional[str] = None) -> Dict[str, Any]:
     """Take the newest sync back, once, and switch the automatic off, which would take everything over again. ``sync_id``: only when it is this one;
     ``run_id``: the open World Dev run that is taken back."""
@@ -93,7 +98,7 @@ def undo(sync_id: Optional[int] = None, run_id: Optional[str] = None) -> Dict[st
         before = conn.execute("SELECT number FROM variant_syncs WHERE id<? AND status='done' ORDER BY id DESC LIMIT 1",
                               (sync_id,)).fetchone()
         unparked: List[Object] = []         # what stands in its room again
-        came = {unit[1] for unit in journal.units if (unit[0], unit[2]) == (characters.KIND, PRESENT) and unit in journal.after and unit not in journal.before}
+        came = came_with(journal)
         known_before = {unit[1]: said or {} for unit in journal.units if unit[0] == OF_A_FIGURE for said in (journal.base_before.get(unit),)}
         of_others = [row for row in files if row[0].startswith(f"{CHARACTERS}/") and row[0].split("/")[1] not in came]
 
