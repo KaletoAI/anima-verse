@@ -8,6 +8,10 @@ export type CharacterStep = 'release' | 'withdraw' | 'exclude' | 'include' | 'ow
 type Asked = Exclude<CharacterStep, 'include' | 'seen'>
 
 const TITLES: Record<Asked, string> = { release: 'Release', withdraw: 'Take back', exclude: 'Exclude', own: 'Continue as own', delete: 'Delete here' }
+const NAMESAKE = 'This world has a character of its own with this name.'
+/** It came and was deleted here: a release brings it once more. */
+const back = (one: BaseCharacter) => one.state === 'arrived' && !one.came
+const titleOf = (step: Asked, one: BaseCharacter) => step === 'release' && back(one) ? 'Bring back' : TITLES[step]
 
 /**
  * Every character of the base: where it stands, why not, and what an admin can do about it. All of it takes effect at once, but a character that is
@@ -41,25 +45,27 @@ export function CharacterList({ state, given, blocked, onStep }: {
   const stands = (one: BaseCharacter): string => {
     const reason = t(one.blocked)
     if (one.state === 'own') return one.blocked ? `${t('Belongs to this world now, and is retired')}: ${reason}` : t('Belongs to this world now and does not follow the base.')
-    if (one.state === 'excluded') return t(one.here ? 'Excluded. It is here and retired.' : 'Excluded')
+    if (one.state === 'excluded') return one.here && !one.came ? `${t('Excluded.')} ${t(NAMESAKE)}` : t(one.came ? 'Excluded. It is here and retired.' : 'Excluded')
     if (one.state === 'arrived') {
-      if (!one.here) return t(one.in_base ? 'Deleted in this variant. It stays away.' : 'Deleted here and in the base. Its name stays taken until you exclude it.')
+      if (!one.came) return t(one.in_base ? 'Deleted in this variant. It stays away.' : 'Deleted here and in the base. Its name stays taken until you exclude it.')
       return one.blocked ? `${t('Here, but retired')}: ${reason}` : t('Here. It follows the base.')
     }
     if (one.state === 'released') return one.blocked ? `${t('Released, but cannot come')}: ${reason}` : t('Released. It comes with the next sync.')
     if (one.refusal) return `${t('Cannot be released')}: ${t(one.refusal)}`
+    if (one.here && !one.came) return t(NAMESAKE)
     return one.can_release ? t('Waits for your decision') : one.why_not
   }
 
   const askFor = (step: Asked, one: BaseCharacter) => { setSync(true); setAsking({ step, one }) }
 
   const message = ({ step, one }: { step: Asked; one: BaseCharacter }): string => {
-    const others = one.here && (rows ?? []).some((other) => other.linked_to === one.name && other.here)
+    const others = one.came && (rows ?? []).some((other) => other.linked_to === one.name && other.came)
     const family = others ? ' ' + t('Its other bodies go with it.') : ''
     const chats = t('Its chats, memories and things stay.')
     if (step === 'release') {
-      if (one.here) return fill('{name} is here already and takes part again at once, with its chats and everything it has.', one.name)
+      if (one.came) return fill('{name} is here already and takes part again at once, with its chats and everything it has.', one.name)
       return [
+        ...(back(one) ? [fill('{name} was deleted in this variant and comes like a new one. What it had here, its chats among it, does not come back.', one.name)] : []),
         t('Comes, and follows the base from then on: profile, personality, looks, pictures and models.'),
         t('Comes once and belongs to this world then: clothes, inventory, outfits, home, daily schedule, goals, voice and settings.'),
         t('Does not come: chats, memories, relationships, diaries and secrets. Nothing of this world goes back to the base.'),
@@ -67,11 +73,12 @@ export function CharacterList({ state, given, blocked, onStep }: {
         ...(sync && given ? [t('For {count} objects you chose “Take the base”. What this variant has of its own there is replaced or deleted. “Undo last sync” brings it back until the next sync.').replace('{count}', String(given))] : []),
       ].join('\n\n')
     }
-    if (step === 'withdraw') return one.here
+    if (step === 'withdraw') return one.came
       ? `${fill('{name} leaves this world at once and is retired.', one.name)}${family} ${chats} ${t('A new release brings it back.')}`
       : fill('{name} does not come with the next sync and waits for your decision again.', one.name)
     if (step === 'exclude') {
-      if (one.here) return `${fill('{name} leaves this world at once, is retired and is not offered any more.', one.name)}${family} ${chats} ${t('“Include again” takes that back.')}`
+      if (one.came) return `${fill('{name} leaves this world at once, is retired and is not offered any more.', one.name)}${family} ${chats} ${t('“Include again” takes that back.')}`
+      if (one.here) return `${fill('{name} of the base is not offered any more.', one.name)} ${t('The character of this world with that name stays as it is.')} ${t('“Include again” takes that back.')}`
       return `${fill('{name} is not offered any more, and the name is free for a character of this world.', one.name)} ${t('“Include again” takes that back.')}`
     }
     if (step === 'own') return `${fill('{name} belongs to this world from now on and follows the base no more. With an accepted age it takes part again at once.', one.name)} ${chats}`
@@ -80,10 +87,10 @@ export function CharacterList({ state, given, blocked, onStep }: {
 
   if (!rows) return error ? <p role="alert" className="ga-status-danger">{error}</p> : <p>{t('Loading…')}</p>
   return <div className="ga-variant-list">
-    <ConfirmDialog open={asking !== null} danger={asking?.step !== 'release' && asking?.step !== 'own'} title={asking ? `${t(TITLES[asking.step])}: ${asking.one.name}` : ''}
-      confirmLabel={asking ? t(asking.step === 'release' && !asking.one.here && sync ? 'Release and sync' : TITLES[asking.step]) : ''} message={asking ? message(asking) : ''}
-      onConfirm={() => { if (asking) onStep(asking.step, asking.one, asking.step === 'release' && !asking.one.here && sync); setAsking(null) }} onClose={() => setAsking(null)}>
-      {asking?.step === 'release' && !asking.one.here && <label className="ga-check-row" style={{ marginTop: 10 }}>
+    <ConfirmDialog open={asking !== null} danger={asking?.step !== 'release' && asking?.step !== 'own'} title={asking ? `${t(titleOf(asking.step, asking.one))}: ${asking.one.name}` : ''}
+      confirmLabel={asking ? t(asking.step === 'release' && !asking.one.came && sync ? back(asking.one) ? 'Bring back and sync' : 'Release and sync' : titleOf(asking.step, asking.one)) : ''} message={asking ? message(asking) : ''}
+      onConfirm={() => { if (asking) onStep(asking.step, asking.one, asking.step === 'release' && !asking.one.came && sync); setAsking(null) }} onClose={() => setAsking(null)}>
+      {asking?.step === 'release' && !asking.one.came && <label className="ga-check-row" style={{ marginTop: 10 }}>
         <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} />{t('Sync right away')}</label>}
     </ConfirmDialog>
     {error && <p role="alert" className="ga-status-danger">{error}</p>}
@@ -106,9 +113,9 @@ export function CharacterList({ state, given, blocked, onStep }: {
               </div>}
             </td>
             <td><div className="ga-variant-choice ga-variant-steps">
-              {one.can_release && button('release', 'Release', ' ga-btn-primary')}
+              {one.can_release && button('release', titleOf('release', one), ' ga-btn-primary')}
               {one.gone && [button('own', 'Continue as own'), button('delete', 'Delete here', ' ga-btn-danger')]}
-              {one.released && !one.gone && (one.here || one.state === 'released') && button('withdraw', 'Take back')}
+              {one.released && !one.gone && (one.came || one.state === 'released') && button('withdraw', 'Take back')}
               {!nowhere && button('exclude', 'Exclude')}
               {one.state === 'excluded' && button('include', 'Include again')}
             </div></td>

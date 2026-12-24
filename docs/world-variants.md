@@ -134,6 +134,7 @@ too, with the decisions of the page. If it is refused (an open World Dev run, a 
 
 A release is refused for a character the base does not accept (its age) or does not name, for one that is excluded, when this world has a character of
 its own of that name (neither capital letters nor the way an accent is stored count), and for another body of a character that is not released itself.
+The page then says so. The character of this world with that name is never touched, whatever is decided about the one of the base.
 
 - **What waits with them.** An item waits as long as nobody who has it is released, a rule or quest as long as one of the characters it names is
   not. A prop always comes, without the pictures of characters that are not released; they leave it again when a release is taken back.
@@ -142,7 +143,7 @@ its own of that name (neither capital letters nor the way an accent is stored co
   Models, garments and shown pictures are never a conflict: new ones are added, those you still have as they came are replaced, everything
   else stays.
 - **Arriving.** The next sync brings the profile, the soul and all files. Clothes, inventory, outfits, daily schedule, home, goals and settings come **once**
-  and belong to this world from then on; no later sync, undo or new release gives any of it again. Until all of that is there the character is
+  and belong to this world from then on; no later sync, undo or new release gives any of it again, but for one that was deleted here and is brought back. Until all of that is there the character is
   retired, so nobody meets half of one; a server that stopped in between finishes it at the next start. Then it stands where it belongs: at home, or
   where its schedule says. An item, place or room that this world does not have is left out; every sync and the row of the character name it until an admin presses "Seen". No picture, model or fit is made for it.
 - **Undoing the sync that brought somebody** retires them ("release undone") with everything they have. A new release brings the same character back, with its
@@ -150,6 +151,8 @@ its own of that name (neither capital letters nor the way an accent is stored co
 - **The age is always the base's.** Nobody can change it here, not even to another accepted one. For the same reason an arrived character can be linked here
   only to the leader it has in the base (unlinking is allowed), and nobody creates or imports another one of its name, also after you deleted it here.
   Exclude it first: then the name is free, and who gets it belongs to this world.
+- **Deleted here.** It stays away, whatever the base changes. "Bring back" releases it anew: the next sync brings it like a new one, with everything that comes
+  once. Its chats and what else it had here are gone.
 - **Nobody vouches any more.** When the base refuses or deletes an arrived character, or its release is taken back or it is excluded, it is
   **retired** with its other bodies, also one you unlinked here, and nothing of it is deleted. It comes back when the base accepts it again, or with a new release.
 - **Continue as own** is for one deleted in the base: it is back at once and follows nobody any more. The age rule holds as ever. **Delete here** removes it for good,

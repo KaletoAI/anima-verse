@@ -136,15 +136,15 @@ def named_missing(things: Sequence[Mapping[str, str]]) -> List[Dict[str, str]]:
 
 def characters() -> List[Dict[str, Any]]:
     """variant_release.listed() for the page, without those that are nowhere any more and whose name is free. ``blocked`` also says why somebody is retired because of
-    a leader or of its age; ``released``: an admin wants it here; ``gone``: it is here, and the base has deleted it."""
+    a leader or of its age; ``released``: an admin wants it here; ``gone``: it came, is here, and the base has deleted it."""
     problem, wanted = _read_base().problem, variant_release.released()
     reasons = {one["name"]: one["reason"] for one in variant_gate.retired()}
     out = []
     for one in variant_release.listed():
-        name, came = one["name"], one["state"] not in ("waiting", variant_release.RELEASED)
-        if one["in_base"] or one["here"] or one["state"] in (variant_release.RELEASED, "arrived"):
+        name, came = one["name"], one["came"]
+        if one["in_base"] or came or one["state"] in (variant_release.RELEASED, "arrived"):
             out.append({**one, "missing": named_missing(one["missing"]), "released": name in wanted, "blocked": one["blocked"] or (reasons.get(name, "") if came else ""),
-                        "gone": one["here"] and came and one["state"] != variant_release.OWN and (one["blocked"] == GONE or problem is None and not one["in_base"])})
+                        "gone": came and one["state"] != variant_release.OWN and (one["blocked"] == GONE or problem is None and not one["in_base"])})
     return out
 
 

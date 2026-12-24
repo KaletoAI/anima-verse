@@ -16,7 +16,8 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md. The answers ar
   to another leader (:func:`may_follow`), and nobody makes a new one of its name, also after it was deleted here (:func:`holds_name`). Excluded, its
   name is free: whoever is made under it belongs to this world (:func:`free_name`).
 
-A release writes nothing but its row: what comes, comes with a sync.
+A release writes nothing but its row: what comes, comes with a sync. Of one that was deleted here it forgets what the base said, and the next sync brings
+it like a new one.
 """
 import json
 from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple
@@ -80,9 +81,10 @@ def released() -> Set[str]:
     return {name for name, row in _rows().items() if _is_released(row)}
 
 
-def coming() -> Set[str]:
-    """The released ones a sync takes: not one whose name somebody else has here since."""
-    return released() - set(name_taken())
+def coming() -> Dict[str, str]:
+    """The released ones a sync takes, and when an admin decided so: not one whose name somebody else has here since."""
+    wanted = released() - set(name_taken())
+    return {name: decided for name, decided in get_connection().execute("SELECT name, decided_at FROM variant_characters").fetchall() if name in wanted}
 
 
 def name_taken() -> List[str]:
@@ -235,17 +237,19 @@ def _why_not(name: str, manifest: Mapping[str, Any], rows: Mapping[str, Row], he
         return NotReleasable("{name} cannot be released: {reason}.", name=name, reason=reason)
     if entry["linked_to"] and not _is_released(rows.get(entry["linked_to"])):
         return NotReleasable("{name} is another body of {leader}. Release {leader} first.", name=name, leader=entry["linked_to"])
+    arrived_here = row is not None and row.arrived and here.get(name_key(name)) == name
     others = {**here, **{name_key(other): other for other, one in rows.items() if one.state == RELEASED and other != name}}
-    if name_key(name) in others and not (row is not None and row.arrived):
+    if name_key(name) in others and not arrived_here:
         return NotReleasable("This world has a character of its own called {name}.", name=others[name_key(name)])
     return None
 
 
 def listed() -> List[Dict[str, Any]]:
     """Every character the base names and every one an admin decided about, by name: ``{name, state, refusal, blocked, linked_to, secrets, can_release,
-    why_not, missing, here, in_base}``. ``refusal``: why the base does not accept it. ``blocked``: why nobody vouches for a released one, also when the next sync finds that out.
+    why_not, missing, here, came, in_base}``. ``refusal``: why the base does not accept it. ``blocked``: why nobody vouches for a released one, also when the next sync finds that out.
     ``why_not``: the NotReleasable a release would end with, or None; also when it is released already. ``here``: whether
-    this world has it; ``in_base``: whether the base names it."""
+    this world has a character of that name; ``came``: whether that is the base's one, or was until an admin kept it as one of this world; ``in_base``:
+    whether the base names it."""
     rows, here = _rows(), _here()
     manifest: Dict[str, Any] = {"characters": []}
     problem: Optional[NotReleasable] = None
@@ -262,10 +266,12 @@ def listed() -> List[Dict[str, Any]]:
         reason = (row.reason if row else "") or (NAME_TAKEN if name in taken else "") or blocks.get(name, "")
         state = "waiting" if row is None else "arrived" if row.state == RELEASED and row.arrived else row.state
         why_not = problem or _why_not(name, manifest, rows, here)
+        is_here = here.get(name_key(name)) == name
+        came = is_here and row is not None and row.arrived
         out.append({"name": name, "state": state, "refusal": refusals.get(name, ""), "blocked": reason,
                     "linked_to": entry.get("linked_to") or "", "secrets": entry.get("secrets") or 0,
-                    "can_release": why_not is None and not _is_released(row), "why_not": why_not, "missing": left.get(name, []),
-                    "here": here.get(name_key(name)) == name, "in_base": name in entries})
+                    "can_release": why_not is None and (not _is_released(row) or state == "arrived" and not came), "why_not": why_not, "missing": left.get(name, []),
+                    "here": is_here, "came": came, "in_base": name in entries})
     return out
 
 
@@ -283,32 +289,35 @@ def check_known(name: str) -> None:
 
 # --- deciding ----------------------------------------------------------------------------------------------------------
 
-def _decide(name: str, state: Optional[str], *, blocked: str = "", forget_base: bool = False) -> None:
-    """Write the row, None for no row, and let the character follow it at once: retired or back, with its bodies."""
+def _decide(name: str, state: Optional[str], *, blocked: str = "", forget_base: bool = False, anew: bool = False) -> None:
+    """Write the row, None for no row, and let the character follow it at once: retired or back, with its bodies. ``anew``: as if it had never come."""
     with transaction() as conn:
         if state is None:
             conn.execute("DELETE FROM variant_characters WHERE name=?", (name,))
         else:
             conn.execute("INSERT INTO variant_characters (name, state, blocked, decided_at) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET "
-                         "state=excluded.state, blocked=excluded.blocked, decided_at=excluded.decided_at", (name, state, blocked, utc_now_iso()))
-        if forget_base:
+                         "state=excluded.state, blocked=excluded.blocked, decided_at=excluded.decided_at", (name, state, blocked, utc_now_iso("microseconds")))
+        if anew:
+            conn.execute("UPDATE variant_characters SET arrived=0, equipment='', missing='' WHERE name=?", (name,))
+        if forget_base or anew:
             _forget_base(conn, name)
         changes = variant_gate.settle_on(conn, name)
     variant_gate.finish(changes)
 
 
 def release(name: str) -> None:
-    """Let a character of the base come with the next sync, or let one that is here back whose release was taken back. For a route an admin calls,
-    and for nothing else. Nothing happens when it is released already."""
-    rows = _rows()
+    """Let a character of the base come with the next sync, or let one that is here back whose release was taken back. One that came and was deleted here
+    comes like a new one, with what it brings along. For a route an admin calls, and for nothing else. Nothing happens when it is released already."""
+    rows, here = _rows(), _here()
     row = rows.get(name)
-    if _is_released(row):
+    deleted = row is not None and row.arrived and here.get(name_key(name)) != name
+    if _is_released(row) and not deleted:
         return
-    problem = _why_not(name, _manifest(), rows, _here())
+    problem = _why_not(name, _manifest(), rows, here)
     if problem is not None:
         raise problem
-    _decide(name, RELEASED)
-    if row is not None and row.arrived:
+    _decide(name, RELEASED, anew=deleted)
+    if row is not None and row.arrived and not deleted:
         from app.core.variant_characters import place
         for one in (name, *bodies_in_base(name)):      # a retired one stands nowhere
             place(one)

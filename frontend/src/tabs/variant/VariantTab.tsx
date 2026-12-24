@@ -15,7 +15,9 @@ const POLL_MS = 10_000
 
 type Sub = 'overview' | 'changes' | 'conflicts' | 'parked' | 'overrides' | 'waiting' | 'characters'
 type Act = 'sync' | 'undo' | 'automatic' | 'dismiss' | 'parked' | 'character'
-interface Answer { failed: boolean; text: string; names?: Array<Named & { field?: string }>; files?: string[] }
+/** Put into words when it is shown, so it is always in the language of the page; only what the server answered stays as it came. */
+type Words = (t: (text: string) => string) => string
+interface Answer { failed: boolean; text: Words; names?: Array<Named & { field?: string }>; files?: string[] }
 
 const CHANGES = [
   { change: 'new' as const, label: 'New', hint: 'The base has added these. A sync brings them.' },
@@ -126,7 +128,7 @@ export function VariantTab() {
     try {
       setAnswer(await work())
     } catch (e) {
-      setAnswer({ failed: true, text: (e as Error).message })
+      setAnswer({ failed: true, text: () => (e as Error).message })
       if (kind === 'sync' || kind === 'dismiss') await look(decided.current)     // a refused decision is taken out and named there
     }
     setLast(null)
@@ -143,21 +145,23 @@ export function VariantTab() {
     decided.current = new Map([...decided.current].filter(([key, one]) => open.has(key) || decisions.get(key) !== one))
     setDecisions(decided.current)
     await look(decided.current)
-    if (said.unfinished) return { failed: true, text: t('The sync counts, but not all of its files are in place yet: {error}').replace('{error}', said.unfinished), files: said.kept_files }
-    let text = said.written ? t('Export {number} is taken over: {new} new, {changed} changed, {deleted} deleted.')
-      .replace('{number}', String(said.number)).replace('{new}', String(said.counts.new)).replace('{changed}', String(said.counts.changed))
-      .replace('{deleted}', String(said.counts.deleted)) : t('There was nothing to take over.')
-    if (said.written && said.counts.parked) text += ' ' + t('Own objects without a room now: {count}. They wait under “Parked”.').replace('{count}', String(said.counts.parked))
-    if (said.arrived?.length) text += ' ' + t('Characters that have come: {names}.').replace('{names}', () => said.arrived!.join(', '))
-    if (said.written && said.blocked?.length) text += ' ' + t('Retired here: {names}.').replace('{names}', () => said.blocked!.map((one) => `${one.name} (${t(one.reason)})`).join(', '))
-    const lacks = (words: string, nowhere: boolean) => {
-      const names = new Set((said.missing ?? []).filter((one) => (one.what === 'place' && !one.id) === nowhere).map((one) => one.name))
-      if (names.size) text += ' ' + t(words).replace('{names}', () => [...names].join(', '))
+    if (said.unfinished) return { failed: true, text: (t) => t('The sync counts, but not all of its files are in place yet: {error}').replace('{error}', () => said.unfinished!), files: said.kept_files }
+    const words: Words = (t) => {
+      let text = said.written ? t('Export {number} is taken over: {new} new, {changed} changed, {deleted} deleted.')
+        .replace('{number}', String(said.number)).replace('{new}', String(said.counts.new)).replace('{changed}', String(said.counts.changed))
+        .replace('{deleted}', String(said.counts.deleted)) : t('There was nothing to take over.')
+      if (said.written && said.counts.parked) text += ' ' + t('Own objects without a room now: {count}. They wait under “Parked”.').replace('{count}', String(said.counts.parked))
+      if (said.arrived?.length) text += ' ' + t('Characters that have come: {names}.').replace('{names}', () => said.arrived!.join(', '))
+      if (said.written && said.blocked?.length) text += ' ' + t('Retired here: {names}.').replace('{names}', () => said.blocked!.map((one) => `${one.name} (${t(one.reason)})`).join(', '))
+      const lacks = (template: string, nowhere: boolean) => {
+        const names = new Set((said.missing ?? []).filter((one) => (one.what === 'place' && !one.id) === nowhere).map((one) => one.name))
+        if (names.size) text += ' ' + t(template).replace('{names}', () => [...names].join(', '))
+      }
+      lacks('Not everything of {names} could come, see “Characters”.', false)
+      lacks('No home or schedule says where these belong, so they stand nowhere: {names}.', true)
+      return said.open.length ? `${text} ${t('Not carried out, because something else here needs them:')}` : text
     }
-    lacks('Not everything of {names} could come, see “Characters”.', false)
-    lacks('No home or schedule says where these belong, so they stand nowhere: {names}.', true)
-    return said.open.length ? { failed: true, text: `${text} ${t('Not carried out, because something else here needs them:')}`, names: said.open, files: said.kept_files }
-      : { failed: false, text, files: said.kept_files }
+    return { failed: said.open.length > 0, text: words, names: said.open, files: said.kept_files }
   }
   const sync = () => act('sync', runSync)
 
@@ -166,19 +170,20 @@ export function VariantTab() {
     const path = `/characters/${encodeURIComponent(one.name)}`
     if (what === 'delete') await apiDelete(path)
     else await apiPost(`${URL}${path}/${what}${inLang}`, {})
-    const said = (text: string): Answer => ({ failed: false, text: t(text).replace('{name}', () => one.name) })
+    const said = (text: string): Answer => ({ failed: false, text: (t) => t(text).replace('{name}', () => one.name) })
     if (alsoSync) {
       try {
         return await runSync()
       } catch (e) {
         await look(decided.current)
-        return { failed: true, text: `${said('{name} is released, but the sync did not run. It comes with the next one.').text} ${(e as Error).message}` }
+        const stands = said('{name} is released, but the sync did not run. It comes with the next one.')
+        return { failed: true, text: (t) => `${stands.text(t)} ${(e as Error).message}` }
       }
     }
     await look(decided.current)
     if (what === 'seen') return null
     return said({
-      release: one.here ? '{name} is back.' : '{name} is released and comes with the next sync.', withdraw: one.here ? '{name} is retired.' : '{name} is not released any more.',
+      release: one.came ? '{name} is back.' : '{name} is released and comes with the next sync.', withdraw: one.came ? '{name} is retired.' : '{name} is not released any more.',
       exclude: '{name} is excluded.', include: '{name} is not excluded any more.', own: '{name} belongs to this world now.', delete: '{name} is deleted.',
     }[what])
   })
@@ -186,8 +191,7 @@ export function VariantTab() {
   const undo = () => act('undo', async () => {
     const said = await apiPost<{ restored: number; kept: Named[]; kept_files?: string[] }>(`${URL}/undo${inLang}`, {})
     await look(decided.current)
-    const text = t('The last sync is undone. Automatic is off.')
-    return { failed: false, text: said.kept.length ? `${text} ${t('Changed since, so these stay:')}` : text, names: said.kept, files: said.kept_files }
+    return { failed: false, text: (t) => t('The last sync is undone. Automatic is off.') + (said.kept.length ? ' ' + t('Changed since, so these stay:') : ''), names: said.kept, files: said.kept_files }
   })
 
   const setAutomatic = (on: boolean) => act('automatic', async () => {
@@ -220,20 +224,20 @@ export function VariantTab() {
     if (!row.texts) decided.current = new Map([...decided.current].filter(([key]) => key !== keyOf('only_here', row)))      // it stays
     setDecisions(decided.current)
     await look(decided.current)
-    return { failed: false, text: t(row.texts ? 'The texts of {name} stay as they are.' : '{name} stays where it is.').replace('{name}', () => nameOf(row, t)) }
+    return { failed: false, text: (t) => t(row.texts ? 'The texts of {name} stay as they are.' : '{name} stays where it is.').replace('{name}', () => nameOf(row, t)) }
   })
 
   const setDown = (one: Parked, spot: Spot, where: string) => act('parked', async () => {
     const said = await apiPost<{ other_variant?: boolean }>(`${URL}/parked/${one.id}/place${inLang}`, { place: spot.place, room: spot.room })
     await look(decided.current)
-    const text = t('{name} stands in {room} now. You can move it in the floor plan of the place.').replace('{name}', () => one.name).replace('{room}', () => where)
-    return { failed: false, text: said.other_variant ? `${text} ${t('It looks different: the variant of the prop it showed is not available any more, so it shows the default model.')}` : text }
+    return { failed: false, text: (t) => t('{name} stands in {room} now. You can move it in the floor plan of the place.').replace('{name}', () => one.name).replace('{room}', () => where)
+      + (said.other_variant ? ' ' + t('It looks different: the variant of the prop it showed is not available any more, so it shows the default model.') : '') }
   })
 
   const deleteParked = (one: Parked) => act('parked', async () => {
     await apiDelete(`${URL}/parked/${one.id}${inLang}`)
     await look(decided.current)
-    return { failed: false, text: t('{name} is deleted.').replace('{name}', () => one.name) }
+    return { failed: false, text: (t) => t('{name} is deleted.').replace('{name}', () => one.name) }
   })
 
   const showPreview = async () => {
@@ -248,7 +252,7 @@ export function VariantTab() {
     try {
       setLast(await apiGet<Look>(`${URL}/last${inLang}`))
     } catch (e) {
-      setAnswer({ failed: true, text: (e as Error).message })
+      setAnswer({ failed: true, text: () => (e as Error).message })
     }
   }
 
@@ -311,7 +315,7 @@ export function VariantTab() {
     </div>
     {state.undo_hint && <p className="ga-form-hint">{state.undo_hint}</p>}
     {answer && <div role={answer.failed ? 'alert' : 'status'} className={answer.failed ? 'ga-status-danger' : 'ga-status-ok'}>
-      {answer.text}
+      {answer.text(t)}
       {!!answer.names?.length && <Names names={answer.names} />}
       {!!answer.files?.length && <div>{t('These files were changed meanwhile and stay as they are:')}<Files files={answer.files} /></div>}
     </div>}
@@ -324,7 +328,7 @@ export function VariantTab() {
       {subs.map((one) => <button key={one.id} type="button" aria-pressed={sub === one.id} onClick={() => setSub(one.id)}
         className={`ga-btn ga-btn-sm${sub === one.id ? ' ga-btn-primary' : ''}`}>{t(one.label)}{one.count ? ` (${one.count})` : ''}</button>)}
     </nav>
-    {previewError && previewError !== answer?.text && <p role="alert" className="ga-status-danger">{previewError}</p>}
+    {previewError && previewError !== answer?.text(t) && <p role="alert" className="ga-status-danger">{previewError}</p>}
     {stale && preview && sub !== 'characters' && sub !== 'parked' && <p className="ga-field-warn">{t('The lists are those of an earlier comparison and not up to date. If decisions contradict each other, take one of them back; the lists are then loaded again.')}</p>}
     {!stale && previewed !== decisions && (sub === 'changes' || sub === 'overview') && decisions.size + previewed.size > 0
       && <p className="ga-field-warn">{t('Your decisions have changed. “Preview” shows what the sync does with them.')}</p>}

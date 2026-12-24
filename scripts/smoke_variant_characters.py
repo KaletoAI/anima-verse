@@ -34,6 +34,9 @@ k) The ring is gone when a boot or the next sync hands out what was owed: every 
 m) TAKEN AWAY, DELETED, UNDONE. The base takes a soul text, a value of the profile, the only value of the look from demo-two, one per export; each comes with a sync.
    Then demo-two is deleted here and that sync undone: it ends, names demo-two as kept, and brings neither row, folder nor what the base said back. The same
    when it goes on as one of this world.
+n) DELETED HERE, BROUGHT BACK. demo-one, with a chat, is deleted: a sync and the automatic leave it away, and it can be released. Released, it waits like a new one, and the next
+   comparison brings it as it came the first time: clothes, ring, home, files, B as before, no chat. The one after that writes nothing. The same when it was
+   excluded, deleted and included again, or taken back and deleted, or released while a sync runs.
 l) A sync that only brings a model file for demo-two, who is deleted right before its transaction, or before its files are in place: no folder.
 h) An export that says "accepted" of a 17-year-old brings nobody. One that brings along an age or a leader does not get it into the profile.
 """
@@ -492,6 +495,41 @@ def another(root, how):
     return [json.loads(rows("SELECT config_json FROM characters WHERE name=?", TWO)[0][0]).get("home_location") or "", rows("SELECT equipment FROM variant_characters WHERE name=?", TWO)[0][0]]
 
 
+def returns(root, how):
+    """demo-one is deleted here and an admin wants it back: what the list says, who a sync brings, and what then is there. "deleted" lets the automatic do it, "meanwhile" releases it while a sync runs."""
+    from app.core import variant_release, variant_sync
+    from app.core.db import transaction
+    from app.models import character
+    calls, before = no_jobs(), picture(root)[ONE]
+    known = "SELECT kind, field, value FROM variant_base WHERE object_id=? ORDER BY 1, 2"
+    base = rows(known, ONE)
+    with transaction() as conn:
+        conn.execute("INSERT INTO chat_messages (character_name, partner, ts, role, content) VALUES (?, 'demo', '2026-01-01T00:00:00+00:00', 'user', 'hello')", (ONE,))
+    assert again(root)["written"] is False
+    if how in ("excluded", "withdrawn"):
+        variant_release.exclude(ONE) if how == "excluded" else variant_release.withdraw(ONE)
+    assert character.delete_character(ONE)
+    if how == "excluded":
+        variant_release.include(ONE)
+    away = [again(root)["written"], variant_sync.tick(), ONE in stands()]
+    offered = next(row["can_release"] for row in variant_release.listed() if row["name"] == ONE)
+    if how == "meanwhile":      # a sync that has read the world without it is about to end
+        note, first = variant_sync._note_blocks, []
+
+        def late(*args):
+            if not first:
+                first.append(variant_release.release(ONE))
+            return note(*args)
+        variant_sync._note_blocks = late
+    else:
+        variant_release.release(ONE)
+    waits = next((row["state"], row["can_release"]) for row in variant_release.listed() if row["name"] == ONE)
+    came = [variant_sync.tick()] if how == "deleted" else variant_sync.sync()["arrived"]
+    now = picture(root).get(ONE) or {}
+    return {"away": away, "offered": offered, "waits": waits, "came": came, "stands": stands().get(ONE), "differs": sorted(k for k in before if now.get(k) != before[k]), "worn": (now.get("worn") or {}).get("equipped_pieces"),
+            "base": rows(known, ONE) == base, "chats": rows("SELECT COUNT(*) FROM chat_messages WHERE character_name=?", ONE)[0][0], "again": again(root)["written"], "calls": calls}
+
+
 def no_ring(root):
     from app.models import inventory
     assert inventory.delete_item("ring")
@@ -579,7 +617,7 @@ def gone_meanwhile(root):
 
 ROLES = {f.__name__: f for f in (people, change, leaves, lie, picture, stands, comes, releases, again, lives, talk, own_text, of_two, undo, own_model, dies, boots, saves, waits,
                                  dies_undo, withdrawn, name_taken, without, deletes, models, new_place, drop_place, visits, syncs, dies_before_place, place_all,
-                                 removes, ghosts, another, no_ring, seen, said_missing, another_file, gone, gone_meanwhile, dresses, takes_back)}
+                                 removes, ghosts, another, no_ring, seen, said_missing, another_file, gone, gone_meanwhile, dresses, takes_back, returns)}
 ROLES["recover"] = crash.recover
 
 
@@ -777,6 +815,14 @@ def main():
             check(f"m) {what}: a sync takes it", run(wears, "again")["written"], True)
             check(f"m) {what}: deleted, undone", run(worlds.copy_world(wears, f"undoes-{what}"), "takes_back", "deleted"), [[["character", TWO]], False, False, True])
             check(f"m) {what}: one of this world, undone", run(worlds.copy_world(wears, f"keeps-{what}"), "takes_back", "own"), [[["character", TWO]], True, True, True])
+
+        print("n) deleted here, and brought back")
+        alone = worlds.copy_world(empty, "alone")
+        run(alone, "comes", ONE)
+        for how in ("deleted", "excluded", "withdrawn", "meanwhile"):
+            check(f"n) {how}", run(worlds.copy_world(alone, f"returns-{how}"), "returns", how),
+                  {"away": [False, "unchanged", False], "offered": True, "waits": ["arrived", True] if how == "meanwhile" else ["released", False], "came": ["synced"] if how == "deleted" else [ONE], "stands": ["", "R"], "differs": [],
+                   "worn": {"top": "coat", "hair": "bob"}, "base": True, "chats": 0, "again": False, "calls": []})
 
         print("c) a conflict and a block")
         third = worlds.copy_world(empty, "third")

@@ -52,8 +52,10 @@ export interface BaseCharacter {
   can_release: boolean
   why_not: string
   missing: Missing[]
-  /** This world has it. */
+  /** This world has a character of that name. */
   here: boolean
+  /** The one that is here came from the base; otherwise it is one of this world's own. */
+  came: boolean
   in_base: boolean
   released: boolean
   /** It is here, and the base has deleted it. */

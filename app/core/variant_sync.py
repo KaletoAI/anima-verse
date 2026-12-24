@@ -39,7 +39,7 @@ from collections import Counter
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from types import MappingProxyType
-from typing import AbstractSet, Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core import (build_export, variant, variant_apply as apply, variant_characters as characters, variant_freeze, variant_gate, variant_parked, variant_refresh,
                       variant_release, world_partition as partition)
@@ -267,7 +267,7 @@ class Export(NamedTuple):
     wanted: Wanted
     blobs: Path
     markers: Mapping[str, Mapping[str, Optional[str]]]
-    released: AbstractSet[str] = frozenset()
+    released: Mapping[str, str] = {}
 
 
 def _read_export() -> Export:
@@ -279,7 +279,7 @@ def _read_export() -> Export:
     return export._replace(wanted=export.wanted._replace(blocked=(*export.wanted.blocked, *taken)))
 
 
-def read_export(base: Path, base_id: Optional[str] = None, released: AbstractSet[str] = frozenset()) -> Export:
+def read_export(base: Path, base_id: Optional[str] = None, released: Mapping[str, str] = {}) -> Export:
     """The current export of the world in ``base``, which has to be the one with this id, with the released characters. A Refusal
     when this code cannot take it over."""
     for _ in range(ROUNDS):
@@ -295,7 +295,7 @@ def read_export(base: Path, base_id: Optional[str] = None, released: AbstractSet
                                     "version and write a new build export.", base=_stamp(theirs), variant=_stamp(mine))
             check_manifest(manifest)
             blobs = base / build_export.EXPORT_DIR / "blobs"
-            return Export(int(manifest["number"]), manifest["world_id"], wanted(manifest, blobs, released), blobs, manifest["markers"], released)
+            return Export(int(manifest["number"]), manifest["world_id"], wanted(manifest, blobs, released.keys()), blobs, manifest["markers"], released)
         except FileNotFoundError:
             continue        # swept: there is a newer one
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:      # anything may stand in a file of another world
@@ -399,7 +399,7 @@ def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, 
 
 def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Work]], find: Callable[[str], Optional[Path]],
                *, live: bool = True, also: Callable[[sqlite3.Connection], Optional[List[variant_gate.Change]]] = lambda conn: None,
-               released: Optional[AbstractSet[str]] = None) -> Optional[Dict[str, Any]]:
+               released: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]]:
     """The steps of the module docstring. None when there is nothing to write. ``released``: whose release the work was computed with, None when it asks
     for none. ``also`` writes in the same transaction, and says who was retired or came back by that."""
     begun = time.monotonic()
@@ -476,7 +476,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
                 own.execute("DELETE FROM variant_syncs WHERE id=? AND was_frozen IS NULL", (sync_id,))
     seconds = round(time.monotonic() - begun, 3)
     logger.info("Variant %s %d (export %d): %s in %.2f s, the database was held for %.3f s", action, sync_id, number, work.counts(), seconds, held)
-    _note_number(number if action != "undo" else 0, released or frozenset())
+    _note_number(number if action != "undo" else 0, released or {})
     return {"id": sync_id, "number": number, "written": action != "sync" or not work.only_notes or bool(settled), "counts": work.counts(),
             "seconds": seconds, "transaction_seconds": round(held, 3), **_about(work.people, missing),
             "stale_media": [list(one) for one in work.stale_media], "homeless": homeless() if live else [], **result, **work.answer}
@@ -530,7 +530,7 @@ def _fail(conn: sqlite3.Connection, sync_id: int, error: BaseException) -> None:
 
 
 def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable[[sqlite3.Connection], Optional[List[variant_gate.Change]]],
-            released: Optional[AbstractSet[str]]) -> Tuple[float, List[variant_gate.Change]]:
+            released: Optional[Mapping[str, str]]) -> Tuple[float, List[variant_gate.Change]]:
     """The one transaction; how long the database was held, and what variant_gate.finish() has to do."""
     conn, stored = get_connection(), work.world.stored
     items = {ident for kind, ident, field in work.plan.drop if (kind, field) == ("item", PRESENT)}
@@ -898,10 +898,10 @@ def _note_blocks(export: Export, also: Callable[[sqlite3.Connection, Export], No
 
 #: The world, the export this process compared it with last, and who was released then. A comparison that changed nothing is written down
 #: nowhere else.
-_seen: Tuple[Optional[Path], int, AbstractSet[str]] = (None, 0, frozenset())
+_seen: Tuple[Optional[Path], int, Mapping[str, str]] = (None, 0, {})
 
 
-def _note_number(number: int, released: AbstractSet[str]) -> None:
+def _note_number(number: int, released: Mapping[str, str]) -> None:
     global _seen
     _seen = (get_storage_dir(), number, released)
 
@@ -914,11 +914,11 @@ def _taken(conn: sqlite3.Connection) -> int:
     return row[0] if row else 0
 
 
-def _knows(released: AbstractSet[str]) -> bool:
+def _knows(released: Mapping[str, str]) -> bool:
     """Whether the last comparison was made with these releases. After a restart nobody remembers it: then whoever has not come yet is a reason to look."""
     if _seen[1] and _seen[0] == get_storage_dir():
         return _seen[2] == released
-    return released <= variant_release.arrived()
+    return released.keys() <= variant_release.arrived()
 
 
 def sync(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
@@ -1068,7 +1068,7 @@ class _Refused(NamedTuple):
     root: Path
     number: int
     unfinished: Optional[int]
-    released: AbstractSet[str]
+    released: Mapping[str, str]
     until: float
     said: str
 

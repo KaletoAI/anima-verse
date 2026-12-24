@@ -20,6 +20,8 @@ e) 20 -> 16. demo-far comes and is active; the base says 16: retired, no takeove
 f) TAKE BACK, EXCLUDE, INCLUDE, RELEASE, DELETED THERE, OWN. Each counts at once: retired, retired, retired, active, retired with "gone", active and not
    the base's any more. A chat of demo-one is there all the time. "own" while the base has it: 422. In an open World Dev run a release counts and the sync is 409.
 g) MENTIONS. Before demo-far is released the text of P is listed; not while it is active, and again when it is retired. Left alone over the route: gone.
+i) ITS OWN. demo-late is released, and an admin makes a demo-late of this world before a sync: nobody comes, and the list never says of the one here that it came
+   or that the base deleted it: not released, taken back, excluded, nor after the base deleted its one. "own" is a 422, and it stays active.
 h) NO OTHER WAY. No World Dev tool speaks of a release or names a variant; in the whole program nothing but the route calls release().
 At no time is anybody active whose age is refused, and nothing starts a job.
 """
@@ -183,7 +185,7 @@ def variant(root, base):
     status, said = sync()
     check("e) the sync says it", (status, said["blocked"]), (200, [{"name": FAR, "reason": "under 18"}]))
     check("e) retired", (gate.status(FAR), listed()[FAR]["blocked"], state()["blocked"], state()["retired"]), ("retired", "under 18", [{"name": FAR, "reason": "under 18"}], []))
-    check("e) no release", post(FAR, "release")[0], 200)        # it is released: nothing happens
+    check("e) released already, so nothing happens", post(FAR, "release")[0], 200)
     check("e) still retired", gate.status(FAR), "retired")
     check("g) its name is that of nobody here again", [(row["id"], row["names"]) for row in mentions()], [("P", [FAR])])
     row = mentions()[0]
@@ -211,6 +213,27 @@ def variant(root, base):
     post(ODD, "exclude")
     check("f) deleted here, excluded, and still offered", (admin.delete(f"/characters/{quote(ODD, safe='')}").status_code, names(), listed()[ODD]["state"], listed()[ODD]["here"]),
           (200, sorted((ONE, FAR)), "excluded", False))
+
+    print("i) one of this world has the name")
+
+    def of_late():
+        one = listed().get(LATE)
+        return one and [one.get(key) for key in ("state", "came", "gone", "can_release", "blocked")]
+    worlds.run(base, "aged", LATE, "40", script=__file__)
+    post(LATE, "release")
+    assert gate.make(LATE, 35, "human-default")
+    taken = "this world has a character of that name"
+    check("i) released before", (of_late(), sync()[0], gate.status(LATE)), (["released", False, False, False, taken], 200, ""))
+    check("i) taken back", (post(LATE, "withdraw")[0], of_late(), post(LATE, "release")[0]), (200, ["waiting", False, False, False, ""], 422))
+    check("i) excluded", (post(LATE, "exclude")[0], of_late(), post(LATE, "own")[0], gate.status(LATE)), (200, ["excluded", False, False, False, ""], 422, ""))
+    to_decide = state()["to_decide"]
+    worlds.run(base, "leaves", LATE, script=__file__), sync()
+    check("i) excluded, and deleted there: the list has nothing to say of it", (of_late(), state()["to_decide"] - to_decide), (None, 0))
+    with transaction() as conn:
+        conn.execute("UPDATE variant_characters SET state='released' WHERE name=?", (LATE,))
+    check("i) released, and deleted there", (of_late(), sync()[0]), (["released", False, False, False, taken], 200))
+    check("i) it is here and active all the time", (gate.status(LATE), LATE in names(), [one for one in state()["blocked"] if one["name"] == LATE], post(LATE, "own")[0]), ("", True, [], 422))
+    check("i) the ones that came did", {name: listed()[name].get("came") for name in (ONE, FAR)}, {ONE: True, FAR: True})
     check("nothing started a job", calls, [])
     return FAILURES
 

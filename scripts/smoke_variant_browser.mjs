@@ -38,7 +38,10 @@
  *            b. Conflicts → Mentions (1): the text of the place about demo-far, the name marked, and where to change it. "Leave it": gone.
  *            c. Released in an open World Dev run (invented): the sync is refused, the page says that the release stands. Then Take back, which does not leave the world, as it is not here.
  *            d. Exclude demo-one says that it leaves at once and that chats stay; Include again, Release: back without a sync.
- *            e. The base has 16 for demo-far, who was here: "Here, but retired: under 18". The base deletes demo-one: Continue as own and Delete here; own, then it belongs to this world.
+ *            d2. demo-late is excluded and an admin makes a demo-late of this world: the page says that this is one of its own, offers neither "Continue as own" nor "Delete here"
+ *               nor a release, and excluding again does not say that it leaves. demo-far is deleted here: "Bring back" asks like a release, and it comes. In German the answer
+ *               of that sync is German, and English again afterwards.
+ *            e. The base has 16 for demo-far, who was here: "Here, but retired: under 18". The base deletes demo-one: Continue as own and Delete here; own, then it belongs to this world. The base deletes demo-late too: no row, for the one here is of this world.
  *            f. In German and at 900 px nothing is wider than the page.
  *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
  *             14 pages of rules. "rule 77" finds rule 770 to 779 (77 itself is not new). A rule of 5000 characters is cut to 160.
@@ -554,14 +557,54 @@ ready = str(main)
   await one('demo-one').getByText('Here. It follows the base.').waitFor()
   step('excluded, and back')
 
+  const lateHere = 'This world has a character of its own with this name.'
+  assert.equal((await page.request.delete(base + '/characters/demo-far')).status(), 200)
+  await press('demo-late', 'Exclude')
+  await sure('Exclude', 'the name is free for a character of this world')
+  await main.getByText('demo-late is excluded.').waitFor()
+  const made = await page.request.post(base + '/characters/create', { data: { character_name: 'demo-late', template: 'human-default' } })
+  assert.equal(made.status(), 200, await made.text())
+  await sub('Overview').click()
+  await sub('Characters').click()
+  await one('demo-late').waitFor()
+  await shot('characters-own-of-that-name')
+  assert.ok((await one('demo-late').innerText()).includes(lateHere), await one('demo-late').innerText())
+  assert.ok(!(await one('demo-late').innerText()).includes('retired'))
+  await press('demo-late', 'Include again')
+  await one('demo-late').locator('.ga-variant-what > div', { hasText: lateHere }).waitFor()
+  await press('demo-late', 'Exclude')
+  await dialog.waitFor()
+  assert.ok(!(await dialog.innerText()).includes('leaves this world'), await dialog.innerText())
+  await sure('Exclude', 'The character of this world with that name stays as it is.')
+  await main.getByText('demo-late is excluded.').waitFor()
+  assert.deepEqual(await one('demo-late').getByRole('button').allInnerTexts(), ['Include again'])
+  step('one of this world with the name of one of the base')
+
+  await one('demo-far').getByText('Deleted in this variant. It stays away.').waitFor()
+  await press('demo-far', 'Bring back')
+  await dialog.waitFor()
+  await shot('characters-bring-back-asks')
+  await sure('Bring back and sync', 'Bring back: demo-far', 'comes like a new one', 'Comes, and follows the base', 'Does not come: chats, memories')
+  await main.getByText('Characters that have come: demo-far.').waitFor({ timeout: 60_000 })
+  await one('demo-far').getByText('Here. It follows the base.').waitFor()
+  await page.locator('header select').selectOption('de')
+  await main.getByText('Angekommene Charaktere: demo-far.').waitFor()
+  assert.equal(await main.getByText('Characters that have come').count(), 0)
+  await shot('characters-german-answer')
+  await page.locator('header select').selectOption('en')
+  await main.getByText('Characters that have come: demo-far.').waitFor()
+  step('deleted here, and brought back; what the page answered is in the language shown')
+
   amongPeople(folder, 'aged', 'demo-far', 16)
   amongPeople(folder, 'leaves', 'demo-twin')
   amongPeople(folder, 'leaves', 'demo-one')
+  amongPeople(folder, 'leaves', 'demo-late')
   await main.getByText('Sync now', { exact: true }).click()
   await main.getByText('Retired here: ').waitFor({ timeout: 60_000 })
   await one('demo-far').getByText('Here, but retired: under 18').waitFor()
   await one('demo-one').getByText('Here, but retired: deleted in the base').waitFor()
   assert.equal(await one('demo-one').getByRole('button', { name: 'Delete here' }).count(), 1)
+  assert.equal(await one('demo-late').count(), 0)          // the one here is of this world
   await shot('characters-blocked')
   await press('demo-one', 'Delete here')
   assert.ok((await dialog.innerText()).includes('for good, with chats'))
@@ -579,7 +622,7 @@ ready = str(main)
   await fits('German')
   await shot('characters-german-narrow')
   await page.setViewportSize({ width: 1500, height: 950 })
-  await one(`demo-late`).getByRole('button', { name: 'Freigeben' }).click()
+  await one("Demo O'Zoë Two").getByRole('button', { name: 'Freigeben' }).click()
   await dialog.waitFor()
   await shot('characters-german-asks')
   step('in German, and narrow')
