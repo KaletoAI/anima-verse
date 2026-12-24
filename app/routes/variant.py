@@ -219,9 +219,14 @@ def post_include(name: str, lang: str = "en") -> Dict[str, Any]:
     return _decide(name, variant_release.include, lang)
 
 
+class Own(BaseModel):
+    #: Judged by core.variant_age, which says in the reader's language what is wrong with it. None for one that goes on with its leader.
+    age: Any = None
+
+
 @router.post("/characters/{name}/own")
-def post_own(name: str, lang: str = "en") -> Dict[str, Any]:
-    return _decide(name, variant_release.continue_as_own, lang)
+def post_own(name: str, body: Own = Own(), lang: str = "en") -> Dict[str, Any]:
+    return _decide(name, lambda who: variant_release.continue_as_own(who, body.age), lang)
 
 
 @router.post("/characters/{name}/seen")

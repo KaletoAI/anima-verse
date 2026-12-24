@@ -478,7 +478,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
                 own.execute("DELETE FROM variant_syncs WHERE id=? AND was_frozen IS NULL", (sync_id,))
     seconds = round(time.monotonic() - begun, 3)
     logger.info("Variant %s %d (export %d): %s in %.2f s, the database was held for %.3f s", action, sync_id, number, work.counts(), seconds, held)
-    _note_number(number if action != "undo" else 0, released or {}, work.people.ages)
+    _note_number(number if action != "undo" else 0, released or {}, work.people.named)
     return {"id": sync_id, "number": number, "written": action != "sync" or not work.only_notes or bool(settled), "counts": work.counts(),
             "seconds": seconds, "transaction_seconds": round(held, 3), **_about(work.people, missing),
             "stale_media": [list(one) for one in work.stale_media], "homeless": homeless() if live else [], **result, **work.answer}
@@ -572,10 +572,12 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
 
 
 def _settle_people_of(conn: sqlite3.Connection, written: Iterable[str], people: characters.People) -> List[variant_gate.Change]:
-    """Give everybody who was written, and whose block came or went, the status the gate allows."""
-    variant_release.note_new_ages(conn, [name for name in people.names if "age" in people.given.get(name, {}) or "age" in people.gone.get(name, ())])
-    names = [*written, *(variant_release.note_blocks(conn, people.blocked, people.ages) if people.blocked is not None else ())]
-    return [change for name in dict.fromkeys(names) for change in variant_gate.settle_on(conn, name)]
+    """Give everybody who came from the base the status the gate allows, also who was not written: whose body one is in the base may have changed, and its own row
+    says that already."""
+    if people.blocked is not None:
+        variant_release.note_blocks(conn, people.blocked, people.named)
+    names = dict.fromkeys([*written, *sorted(variant_release.arrived())])
+    return [change for name in names for change in variant_gate.settle_on(conn, name)]
 
 
 def _settings(state: Joined) -> Dict[str, str]:
@@ -861,7 +863,7 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
             plan, compared, in_the_way = decide(base, new, world, decisions)
             plan = characters.without_refused(plan, world.units)
             left[:], blocked[:] = named_decisions(in_the_way, world.units, new.units), plan.blocked
-            people = characters.people_of(plan, world, new.once)._replace(ages=new.ages)
+            people = characters.people_of(plan, world, new.once)._replace(named=new.named)
             files = characters.file_changes(plan, world, new, people, known, get_storage_dir(), hashes)          # noqa: B023
             if plan.empty and not files.ops and not files.base:
                 return None
@@ -884,7 +886,7 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
             raise BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e)) from e
         if result is None:
             variant_gate.finish(changes, quiet=True)
-            _note_number(export.number, export.released, export.wanted.ages)
+            _note_number(export.number, export.released, export.wanted.named)
             return {"number": export.number, "written": bool(changes), "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0, "open": left,
                     **_about(characters.People(blocked=blocked), characters.settle_arrivals() if live else [])}
         return result
@@ -899,7 +901,7 @@ def _note_blocks(export: Export, also: Callable[[sqlite3.Connection, Export], No
         if variant_release.coming() != export.released:
             raise _OthersReleased()
         also(conn, export)
-        return _settle_people_of(conn, (), characters.People(blocked=blocked, ages=export.wanted.ages))
+        return _settle_people_of(conn, (), characters.People(blocked=blocked, named=export.wanted.named))
 
 
 #: The world, the export this process compared it with last, and who was released then. A comparison that changed nothing is written down

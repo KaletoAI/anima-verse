@@ -90,23 +90,17 @@ class Conflict(NamedTuple):
     reason: str
 
 
-class Said(NamedTuple):
-    """What an export says about the age of somebody it names: why it is refused, "" when it is not, and the age, a body's that of its leader."""
-    refusal: str
-    age: Any
-
-
 class Wanted(NamedTuple):
     """N. ``held`` waits in the base until a character is released: it is not in ``units``, and that does not mean it was deleted. ``blocked``: who
     is released and not vouched for, and why; ``carried``: of the others the files that are no units, by their path below the character's folder;
-    ``once``: what each brings along when it arrives, as {"entry": see build_characters.entry, "files": the same way}; ``ages``: everybody the
-    export names, with what it says about the age (:func:`ages`)."""
+    ``once``: what each brings along when it arrives, as {"entry": see build_characters.entry, "files": the same way}; ``named``: everybody the
+    export names, accepted or not."""
     units: Units
     held: AbstractSet[Object]
     blocked: Tuple[Tuple[str, str], ...] = ()
     carried: Mapping[str, Files] = {}
     once: Mapping[str, Mapping[str, Any]] = {}
-    ages: Mapping[str, Said] = {}
+    named: AbstractSet[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -179,17 +173,6 @@ def refusals(manifest: Mapping[str, Any]) -> Dict[str, str]:
     return {name: judged(entry) for name, entry in entries.items()}
 
 
-def ages(manifest: Mapping[str, Any]) -> Dict[str, Said]:
-    """Every character an export names, with its age there."""
-    entries = {entry["name"]: entry for entry in manifest.get("characters") or ()}
-
-    def age_of(entry: Mapping[str, Any]) -> Any:
-        age = (entry.get("profile") or {}).get("age")
-        return age if age is not None or not entry.get("linked_to") else (entries.get(entry["linked_to"], {}).get("profile") or {}).get("age")
-
-    return {name: Said(refusal, age_of(entries[name])) for name, refusal in refusals(manifest).items()}
-
-
 def blocks(manifest: Mapping[str, Any], released: AbstractSet[str]) -> List[Tuple[str, str]]:
     """The released characters this export does not vouch for, with the reason, by name."""
     said = refusals(manifest)
@@ -238,7 +221,7 @@ def wanted(manifest: Mapping[str, Any], blobs: Path, released: AbstractSet[str] 
                                          entry["soul"], groups.get(_LOOK) or {}))
             carried[entry["name"]] = {path: info for group in _CARRIED for path, info in (groups.get(group) or {}).items()}
             once[entry["name"]] = {"entry": entry.get("once") or {}, "files": groups.get(_ONCE) or {}}
-    return Wanted(units, held, tuple(blocked), carried, once, ages(manifest))
+    return Wanted(units, held, tuple(blocked), carried, once, frozenset(entry["name"] for entry in manifest.get("characters") or ()))
 
 
 def as_the_base_has_it(base: Units, new: Wanted) -> Units:

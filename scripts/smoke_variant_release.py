@@ -37,11 +37,16 @@ m) taken back / excluded / blocked by the base: retired at once with its body, t
 n) own: refused while the base has it; once deleted there it is back, B has nothing of it any more, 31 is stored, 17 is refused, and it cannot be released.
 o) demo-far arrived and was deleted here: nobody creates or imports another one of that name (route, in other letters too, import, World Dev, NPC, a body,
    the bare profile save). Excluded, the name is free: the new one of 50 is this world's, may become 51, and the base's cannot be released beside it.
-p) 20, then 16 in the base, then deleted there: both reasons are said, for the body of it as well. "Continue as own" takes the age of 20 away, which nobody vouches for any
-   more: retired ("no age") until an admin enters an accepted one, not 17. A body that goes on alone does not get the age of its leader, neither by a save nor by leaving it. 22 in
-   between ends the refusal: active with 22. An excluded one is noted too. Refused, then excluded or taken back, deleted, another one of 45 under that name, deleted: the refusal is
-   still known, so "Continue as own" takes the 20 away. The same for a body unlinked here, which is blocked while another one has the name of its leader (smoke_variant_release_random.py
-   tries such sequences at random). Taken back and accepted again with 22: known until it is released, then not any more. With 25 demo-old stands at R at once.
+p) CONTINUE AS OWN ASKS FOR THE AGE. demo-old (20) and its body: 16 in the base, then both deleted there. No age, 17, "16-17", true and 20.5 are refused, each with a sentence, and
+   nothing changes. With 25 it is active at R, and has 25. Its body goes on with it, without an age: one given for it is refused. A body unlinked here is asked for its own (21), and does not come back
+   with the "own" of the leader it had, not even before a sync has seen that both are gone. A body kept as own while its leader follows has the age of that one; that leader excluded, both are
+   retired, and the body cannot take the 20 along, neither by a save nor by leaving it: "no age" until an admin enters 30. The same for a body that was made here.
+u) UNLINKED WHILE ACTIVE. Leader and body come with 20, the base says 22, a sync, its undo: 20 again. The body is unlinked: it stays active, with 20.
+v) TAKEN OFF ITS LEADER THERE. The release of the leader is taken back; the base makes the body, unlinked here, one of its own with 20; it is released, and a sync comes that changes only what is known of it: active, no reason
+   against it. That sync (which gave somebody else an age) undone, its leader in the base is not released again: retired, and the reason says so.
+   A body linked here again (that is a value of this world, so the base's change is a conflict) and taken off its leader there, with 22: it can be unlinked here, and is active with 22.
+   A leader taken back, and a sync: its body is retired too, and noted. The leader released again: both are back at once.
+w) DELETED HERE BY WORLD DEV, and the run discarded: excluded, it comes back and stays retired. Released anew meanwhile, it does not come back: the next sync brings it like a new one.
 q) DELETED THERE ENDS A RELEASE. demo-back (20, home R, a chat) comes, is deleted there, and another one of 45 has the name there later: the one here stays retired, "in the base
    again: release it again", nothing of it is written, it counts as one to decide about and can be released; it cannot go on as one of this world meanwhile. Released, it is active
    at once, and the next sync makes it 45; the chat is there. Released and never come: once the base deleted it the release is gone, and the one that has the name there later waits. No export is read a second time for that.
@@ -286,6 +291,12 @@ def aged(root, name, age):
     return worlds.write_export(root)
 
 
+def unlinks(root, name, age):
+    """The body goes on alone there, with an age of its own."""
+    gate.underneath(name, {"linked_to": "", "age": int(age)})
+    return worlds.write_export(root)
+
+
 def arrives(name):
     """The sync brings a released character."""
     from app.core import variant_sync
@@ -342,7 +353,7 @@ def world(root, base):
 
     print("j) who cannot be released")
     listed = {row.pop("name"): row for row in release.listed()}
-    blank = {"state": "waiting", "refusal": "", "blocked": "", "age_refused": "", "linked_to": "", "secrets": 0, "can_release": False, "missing": [], "here": False, "came": False, "in_base": True}
+    blank = {"state": "waiting", "refusal": "", "blocked": "", "linked_to": "", "body_of": "", "secrets": 0, "can_release": False, "missing": [], "here": False, "came": False, "in_base": True}
     texts = {name: str(row.pop("why_not") or "") for name, row in listed.items()}
     check("j) the list", listed, {ONE: {**blank, "can_release": True}, TWIN: {**blank, "linked_to": ONE}, TWO: blank, FAR: {**blank, "can_release": True},
                                   YOUNG: {**blank, "refusal": "under 18"}, ZOE: blank})
@@ -474,11 +485,13 @@ def world(root, base):
     release.release(ONE)
 
     def base_says(*blocked):
+        """Whose row says something else afterwards."""
+        before = {row[0]: row[2] for row in rows()}
         with transaction() as conn:
-            changed = release.note_blocks(conn, blocked, {})
-            changes = [c for name in changed for c in variant_gate.settle_on(conn, name)]
+            release.note_blocks(conn, blocked, {ONE, TWIN})
+            changes = [c for name in (ONE, TWIN) for c in variant_gate.settle_on(conn, name)]
         variant_gate.finish(changes)
-        return changed
+        return [row[0] for row in rows() if row[2] != before[row[0]]]
     check("m) the base refuses it", base_says((ONE, "under 18")), [ONE])
     stays_retired("refused there", "under 18")
     check("m) the same again changes nothing", base_says((ONE, "under 18")), [])
@@ -491,9 +504,12 @@ def world(root, base):
     check("n) the base has it", refused(release.continue_as_own, ONE), f"{ONE} is still in the base. Only a character that was deleted there can go on as one of this world.")
     run(base, "leaves", ONE, TWIN)
     check("n) the list knows before the sync", (said(ONE)["state"], said(ONE)["blocked"], family()), ("arrived", "deleted in the base", ("", "dormant")))
-    base_says((ONE, "deleted in the base"), (TWIN, "deleted in the base"))
+    with transaction() as conn:
+        release.note_blocks(conn, ((ONE, "deleted in the base"), (TWIN, "deleted in the base")), set())
+        changes = [c for name in (ONE, TWIN) for c in variant_gate.settle_on(conn, name)]
+    variant_gate.finish(changes)
     check("n) retired", family(), ("retired", "retired"))
-    release.continue_as_own(ONE)
+    release.continue_as_own(ONE, 30)
     check("n) back, and the body not yet", (family(), rows()[0]), (("", "retired"), (ONE, "own", "", 1)))
     check("n) B has only the body", {r[0] for r in get_connection().execute("SELECT object_id FROM variant_base WHERE kind='character'").fetchall()}, {TWIN})
     check("n) 31 is stored, 17 is not", [character.save_character_profile(ONE, {**character.get_character_profile(ONE), "age": age}) for age in (31, 17)], [True, False])
@@ -557,7 +573,7 @@ def world(root, base):
     release.release(ZOE), arrives(ZOE), release.exclude(ZOE), character.delete_character(ZOE)
     check("o) excluded and deleted: a new one by a plain save", (gate.make(ZOE, 44, "human-default"), gate.status(ZOE), release.block_of(ZOE)), (True, "", ""))
 
-    print("p) an age the base refused, and then the deletion there")
+    print("p) continue as own asks for the age")
 
     def comes(*people):
         """They are made in the base, (name, age, leader), released here and brought by a sync."""
@@ -576,64 +592,104 @@ def world(root, base):
 
     def gives(name, age):
         return character.save_character_profile(name, {**character.get_character_profile(name), "age": age}), gate.status(name)
+    def owns(name, *age):
+        """What stood in the way, "" when it belongs to this world now."""
+        return error(release.continue_as_own, name, *age)
+
+    def of(*names):
+        return [(gate.status(name), stored(name)) for name in names]
     old, body = "demo-old", "demo-old-body"
     comes((old, 20), (body, "", old))
     after("aged", old, 16)
-    check("p) 16 there", (gate.status(old), gate.status(body), said(old).get("age_refused"), said(body).get("age_refused")), ("retired", "retired", "under 18", "under 18"))
+    check("p) 16 there", of(old, body), [("retired", 20), ("retired", None)])
     after("leaves", old, body)
-    check("p) deleted there: both reasons", [(said(n)["blocked"], said(n).get("age_refused")) for n in (old, body)], [("deleted in the base", "under 18")] * 2)
-    release.continue_as_own(old)
-    check("p) goes on as one of this world, without the age that is refused", (gate.status(old), gate.status(body), stored(old), variant_gate.inactive_reason(old)), ("retired", "retired", None, "no age"))
-    check("p) an admin enters 17, then 25", (gives(old, 17), gives(old, 25)), ((False, "retired"), (True, "")))
+    before, needs = (rows(), of(old, body)), f"{old} needs an unambiguous age of 18 or more in this world ({{}})."
+    check("p) no age, or one that is not accepted", [owns(old, *age) for age in ((), (None,), (17,), ("16-17",), (True,), (20.5,))],
+          [needs.format(why) for why in ("no age", "no age", "under 18", *["age is not a plain number"] * 3)])
+    check("p) ... and nothing changed", (rows(), of(old, body)), before)
+    check("p) with 25", (owns(old, 25), of(old, body)), ("", [("", 25), ("retired", None)]))
     check("p) ... and stands where it belongs", get_connection().execute("SELECT current_location FROM character_state WHERE character_name=?", (old,)).fetchone()[0], "R")
-    check("p) its body still waits for its own decision, and follows it", (gate.status(body), release.continue_as_own(body), gate.status(body)), ("retired", None, "dormant"))
+    check("p) its body has the age of it", (said(body).get("body_of"), owns(body, 30)), (old, f"{body} is another body of {old} and has the age of that one."))
+    check("p) ... and goes on with it", (owns(body), of(body)), ("", [("dormant", None)]))
+
     lead, alone = "demo-lead", "demo-alone"
     comes((lead, 20), (alone, "", lead))
+    assert unlink(alone)["ok"]
     after("aged", lead, 16), after("leaves", lead, alone)
-    release.continue_as_own(alone)
-    check("p) the body alone", gate.status(alone), "retired")
-    check("p) no save gives it the age of its leader", (character.save_character_profile(alone, {**{k: v for k, v in character.get_character_profile(alone).items() if k != "linked_to"}, "age": 20}),
-                                                      gate.status(alone)), (False, "retired"))
-    check("p) nor does leaving it", (unlink(alone)["ok"], gate.status(alone), stored(alone)), (True, "retired", None))
-    check("p) an admin enters 30", gives(alone, 30), (True, ""))
-    comes(("demo-fine", 20))
-    after("aged", "demo-fine", 16), after("aged", "demo-fine", 22)
-    check("p) vouched for again", (gate.status("demo-fine"), said("demo-fine").get("age_refused")), ("", ""))
-    after("leaves", "demo-fine")
-    release.continue_as_own("demo-fine")
-    check("p) ... nothing is held against it", (gate.status("demo-fine"), stored("demo-fine")), ("", 22))
-    comes(("demo-out", 20))
-    release.exclude("demo-out")
-    after("aged", "demo-out", 16), after("leaves", "demo-out")
-    release.continue_as_own("demo-out")
-    check("p) noted for an excluded one too", (gate.status("demo-out"), stored("demo-out")), ("retired", None))
+    check("p) a body unlinked here does not come back with its leader", (owns(lead, 30), of(lead, alone)), ("", [("", 30), ("retired", 20)]))
+    check("p) ... it is asked for its own age", (owns(alone), of(alone), owns(alone, "21"), of(alone)), (needs.replace(old, alone).format("no age"), [("retired", 20)], "", [("", 21)]))
 
-    for name, *steps in (("demo-shut", release.exclude), ("demo-shut-two", release.exclude, release.include), ("demo-taken", release.withdraw)):
-        comes((name, 20))
-        after("aged", name, 16)
-        for step in steps:
-            step(name)
-        after("leaves", name), after("joins", name, 45)
-        there = said(name).get("age_refused")
-        after("leaves", name)
-        release.continue_as_own(name)
-        check(f"p) {name}: another one of that name vouches for nothing", (there, gate.status(name), stored(name)), ("under 18", "retired", None))
-    comes(("demo-again", 20))
-    after("aged", "demo-again", 16)
-    release.withdraw("demo-again")
-    after("aged", "demo-again", 22)
-    known = said("demo-again").get("age_refused")
-    release.release("demo-again")
-    check("p) taken back and accepted: known until it is released", (known, said("demo-again").get("age_refused"), gate.status("demo-again")), ("under 18", "", ""))
+    lead, alone = "demo-quick", "demo-quick-body"
+    comes((lead, 20), (alone, "", lead))
+    assert unlink(alone)["ok"]
+    release.withdraw(lead)
+    run(base, "leaves", lead, alone)
+    check("p) not before a sync either", (owns(lead, 30), of(lead, alone), variant_gate.status_reason(alone)), ("", [("", 30), ("retired", 20)], "its leader is not released"))
 
-    lead, body = "demo-name", "demo-name-body"
+    def take_along(name, age):
+        """A save that leaves the leader and brings an age along."""
+        return character.save_character_profile(name, {**{k: v for k, v in character.get_character_profile(name).items() if k != "linked_to"}, "age": age})
+    lead, kept, made = "demo-out", "demo-out-body", "demo-out-made"
+    comes((lead, 20), (kept, "", lead))
+    assert create_linked(lead, made)["ok"]
+    after("leaves", kept)
+    check("p) an own body of one that follows", (owns(kept), of(kept)), ("", [("dormant", None)]))
+    release.exclude(lead)
+    for name in (kept, made):
+        check(f"p) {name}: its leader is excluded, and no save takes the 20 along", (gate.status(name), take_along(name, 20), gate.status(name)), ("retired", False, "retired"))
+        check(f"p) {name}: nor does leaving it", (unlink(name)["ok"], of(name), variant_gate.status_reason(name)), (True, [("retired", None)], "no age"))
+        check(f"p) {name}: an admin enters 17, then 30", (gives(name, 17), gives(name, 30)), ((False, "retired"), (True, "")))
+
+    print("u) unlinked while it is active")
+    from app.core import variant_undo
+    lead, body = "demo-back-then", "demo-back-then-body"
     comes((lead, 20), (body, "", lead))
-    assert unlink(body)["ok"]
-    after("aged", lead, 16), after("leaves", lead), after("joins", lead, 45)
-    known = said(body)["blocked"], said(body)["age_refused"]
-    after("leaves", lead, body)
-    release.continue_as_own(body)
-    check("p) a body unlinked here, and another one with the name of its leader", (known, gate.status(body), stored(body)), (("its leader is not released", "profile not readable"), "retired", None))
+    after("aged", lead, 22)
+    now = stored(lead)
+    variant_undo.undo()
+    check("u) 22, and 20 again", (now, of(lead, body)), (22, [("", 20), ("dormant", None)]))
+    check("u) the body stays active, with 20", (unlink(body)["ok"], of(body), variant_gate.status_reason(body)), (True, [("", 20)], ""))
+
+    print("v) taken off its leader there")
+    from app.core.linked_characters import leader_of as linked_to
+    lead, loose = "demo-top-old", "demo-loose"
+    comes((lead, 20), (loose, "", lead))
+    assert unlink(loose)["ok"]
+    release.withdraw(lead), release.withdraw(loose)
+    run(base, "unlinks", loose, 20), run(base, "aged", "demo-back-then", 23)
+    release.release(loose)
+    variant_sync.sync()
+    check("v) active, and nothing against it", (of(loose), variant_gate.status_reason(loose)), ([("", 20)], ""))
+    variant_undo.undo()
+    check("v) undone: it answers for that leader again", (of(loose), variant_gate.status_reason(loose)), ([("retired", 20)], "its release was taken back"))
+    variant_sync.sync()
+    check("v) and once more", of(loose), [("", 20)])
+    variant_sync.set_automatic(True)        # an undo switches it off
+    lead, body = "demo-asks", "demo-asks-body"
+    comes((lead, 20), (body, "", lead))
+    assert unlink(body)["ok"] and link(body, lead)["ok"]
+    after("unlinks", body, 22)
+    check("v) linked again here, and taken off its leader there: it can leave that one, with the age it has there", (linked_to(body), unlink(body)["ok"], of(body)), (lead, True, [("", 22)]))
+    lead, body = "demo-waits", "demo-waits-body"
+    comes((lead, 20), (body, "", lead))
+    release.withdraw(lead)
+    variant_sync.sync()
+    noted = [row for row in rows() if row[0] == body]
+    release.release(lead)
+    check("v) a body waits for its leader, also by the word of a sync, and is back with it", (noted, of(lead, body)), ([(body, "released", "its leader is not released", 1)], [("", 20), ("dormant", None)]))
+
+    print("w) deleted here by World Dev, and the run discarded")
+    from app.core import world_dev_undo
+    comes(("demo-wd", 20), ("demo-wd-two", 20))
+    taken = {name: world_dev_undo.character_snapshot(name) for name in ("demo-wd", "demo-wd-two")}
+    release.exclude("demo-wd")
+    assert all(character.delete_character(name) for name in taken)
+    release.release("demo-wd-two")
+    answers = [error(world_dev_undo._restore_character, name, taken[name]) for name in taken]
+    check("w) the excluded one is back, and retired", (answers[0], gate.status("demo-wd"), variant_gate.status_reason("demo-wd")), ("", "retired", "it is excluded"))
+    check("w) one released anew is not", (answers[1], gate.row("demo-wd-two")), ("changed since", None))
+    variant_sync.sync()
+    check("w) ... it comes like a new one", of("demo-wd-two"), [("", 20)])
 
     print("q) deleted there ends a release")
     again, back = "in the base again: release it again", "demo-back"
@@ -673,7 +729,7 @@ def world(root, base):
     print("r) continued as own, and placed")
     comes(("demo-stay", 20), ("demo-stay-body", "", "demo-stay"))
     after("leaves", "demo-stay", "demo-stay-body")
-    release.continue_as_own("demo-stay-body"), release.continue_as_own("demo-stay")
+    release.continue_as_own("demo-stay-body"), release.continue_as_own("demo-stay", 20)
     check("r) at home, without a restart", (stands("demo-stay"), stands("demo-stay-body")), (("", "R"), ("dormant", "")))
 
     first, own = "demo-pair", "demo-pair-own"
@@ -684,7 +740,7 @@ def world(root, base):
     assert swap_presence(first, own)["ok"], "the own body stands for its leader"
     after("leaves", first)
     check("r) (a body that is of this world, and its leader)", (stands(first), stands(own)), (("retired", ""), ("retired", "")))
-    release.continue_as_own(first)
+    release.continue_as_own(first, 20)
     check("r) the body of this world is back at home too", (stands(first), stands(own)), (("dormant", ""), ("", "R")))
 
     print("s) deleted here")
@@ -709,7 +765,7 @@ def world(root, base):
     return FAILURES
 
 
-ROLES = {f.__name__: f for f in (people, leaves, joins, aged, world)}
+ROLES = {f.__name__: f for f in (people, leaves, joins, aged, unlinks, world)}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------

@@ -23,7 +23,7 @@ import stat
 import uuid
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import AbstractSet, Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core import build_characters, variant_age, world_partition as partition
 from app.core.build_state import HashCache, Moved, as_object, look_of, read_small_file
@@ -86,13 +86,13 @@ def read_characters(conn: sqlite3.Connection, root: Path, names: Iterable[str], 
 
 class People(NamedTuple):
     """What one sync does with characters, beside its files. ``blocked``: for whom nobody vouches, None when this step says nothing about that;
-    ``ages``: see variant_plan.Wanted."""
+    ``named``: see variant_plan.Wanted."""
     given: Dict[str, Dict[str, Any]] = {}               # name -> field -> value
     gone: Dict[str, Set[str]] = {}
     arriving: Dict[str, Mapping[str, Any]] = {}         # name -> what it brings along
     seen: Units = {}                                    # their units as the plan saw them
     blocked: Optional[Sequence[Tuple[str, str]]] = None
-    ages: Mapping[str, Any] = {}
+    named: AbstractSet[str] = frozenset()
 
     @property
     def names(self) -> List[str]:

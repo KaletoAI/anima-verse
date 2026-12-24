@@ -1123,19 +1123,32 @@ def character_snapshot(name: str) -> Dict[str, Any]:
     "file_bytes"}`. Call under `keyed_lock("character_profile", name)`."""
     files, dirs, total = character_files(name)
     return {"rows": character_rows(name), "files": files, "dirs": dirs,
-            "has_dir": _character_dir(name).is_dir(), "file_bytes": total}
+            "has_dir": _character_dir(name).is_dir(), "file_bytes": total,
+            **({"from_base": True} if _from_base(name) else {})}
+
+
+def _from_base(name: str) -> bool:
+    """Whether this one follows the base of a world variant, or did until it
+    was retired here."""
+    from app.core import variant, variant_release
+    return variant.is_variant() and name in variant_release.arrived()
 
 
 def _restore_character(name: str, snap: Dict[str, Any]) -> bool:
     """Store a :func:`character_rows` + :func:`character_files` snapshot
     again: every row under its rowid in ONE transaction, then the files.
-    True when the age gate of a world variant changed the stored rows."""
+    True when the age gate of a world variant changed the stored rows.
+    ``_Skip`` for one of the base that does not belong to it any more."""
     from app.core import linked_characters, variant_gate
     import base64
     from app.core.db import transaction
     from app.models.character_template import invalidate_source_file
     rows = snap.get("rows") or {}
     with transaction() as conn:
+        if snap.get("from_base") and not _from_base(name):
+            # Released anew, or its name given to somebody else since: this
+            # one would follow nobody, with an age nobody vouches for.
+            raise _Skip(REASON_CHANGED, keys=["the character of the base"])
         # Parents before children: a row's foreign key is checked on insert.
         parents = {tbl: {fk[2] for fk in conn.execute(
             f'PRAGMA foreign_key_list("{tbl}")').fetchall()} & set(rows) - {tbl}

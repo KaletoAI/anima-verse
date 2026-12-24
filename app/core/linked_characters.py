@@ -976,13 +976,11 @@ def unlink(body: str) -> Dict[str, Any]:
     refused ("revert first"): its leader is the dormant one. The locked fields
     it showed (the leader's gender/age, read while still linked) become its
     own stored values — an unlinked character needs its own. A body that is
-    retired (``variant_gate``) can be unlinked too: it keeps the refused age it
-    states itself, else it takes no age along that is refused, here or for its
-    leader in the base, and stays retired until it is given an accepted one.
+    retired (``variant_gate``) can be unlinked too: it takes no age along that
+    is refused or that nobody vouches for any more, and stays retired
+    (``variant_gate.age_on_its_own``). An active body never loses its age.
     """
-    from app.core import variant_age
-    from app.core.variant_gate import is_retired, own_refused_age
-    from app.core.variant_release import age_refused
+    from app.core.variant_gate import age_on_its_own, is_retired, is_variant
     from app.core.keyed_lock import keyed_lock
     from app.models.character import (DORMANT_STATUS, get_character_current_location,
                                       get_character_current_room, get_character_profile,
@@ -999,11 +997,10 @@ def unlink(body: str) -> Dict[str, Any]:
         profile = get_character_profile(body) or {}
         profile.pop(PROFILE_KEY, None)
         profile.pop(SHARED_KEY, None)
-        own_age = own_refused_age(body)
-        if own_age is not None:
-            profile["age"] = own_age        # its own, never the leader's
-        elif retired and variant_age.refusal(profile) or age_refused(leader):
-            profile.pop("age", None)
+        if is_variant():
+            profile["age"] = age_on_its_own(body, profile)
+            if profile["age"] is None:
+                profile.pop("age")
         stored = save_character_profile(body, profile)
     invalidate()
     if not stored:

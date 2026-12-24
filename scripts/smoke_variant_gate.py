@@ -82,7 +82,7 @@ WRITERS = {
     ("app/core/variant_gate.py", "_set_status"): "the gate itself",
     ("app/core/variant_characters.py", "write"): "its caller, _commit of the sync, settles everybody it wrote in the same transaction",
     ("app/core/variant_characters.py", "_bring"): "inserts them retired, for write",
-    ("app/core/variant_release.py", "_decide"): "takes an age away that the base refused, and settles in the same transaction",
+    ("app/core/variant_release.py", "_decide"): "the age an admin gives, checked before (_own_age), and settles in the same transaction",
     ("app/core/variant_characters.py", "_hand_out"): "its caller arrive settles in the same transaction",
     ("app/core/soul_blob_migration.py", "migrate_soul_blobs_once"): "removes soul texts from the blob, at boot and in an import, which settles",
     ("app/core/db.py", None): "one-time migration of config_json, before settle_all",

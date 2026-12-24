@@ -494,7 +494,7 @@ def another(root, how):
     from app.core import variant_release, variant_sync
     from app.models import character
     no_jobs()
-    variant_release.exclude(TWO) if how == "excluded" else variant_release.continue_as_own(TWO)
+    variant_release.exclude(TWO) if how == "excluded" else variant_release.continue_as_own(TWO, 20)
     if how != "own":
         assert character.delete_character(TWO)
         assert gate.make(TWO, 50, TEMPLATE)

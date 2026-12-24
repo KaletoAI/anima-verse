@@ -90,18 +90,19 @@ def leader_in(profile: Mapping[str, Any]) -> str:
     return str(profile.get("linked_to") or "").strip()
 
 
-def _verdict(stored: Dict[str, Any]) -> str:
+def _verdict(name: str, stored: Dict[str, Any]) -> str:
     """The refusal of a profile as it is stored: a body is judged by the age it states itself, then by its leader."""
     leader = leader_in(stored)
     if leader:
-        return variant_age.own_refusal(stored) or variant_age.refusal_of(leader) or _refused_in_base(leader)
+        return variant_age.own_refusal(stored) or variant_age.refusal_of(leader) or age_not_its_own(name)
     return variant_age.refusal(stored)
 
 
-def _refused_in_base(name: str) -> str:
-    """Why nobody else may have the age this one shows, "" when there is no reason: the base refused it since."""
-    from app.core.variant_release import age_refused
-    return age_refused(name)
+def age_not_its_own(name: str) -> str:
+    """Why a body of this world cannot take the age of its leader along when it leaves that one, "" when it can: the leader came from the base, and nobody vouches
+    for it any more. One of the base can: its own row still says whether it is active, and it is asked for an age when it goes on as one of this world."""
+    from app.core.variant_release import arrived, block_of
+    return "" if not is_variant() or name in arrived() else block_of(name)
 
 
 def stored_profile(name: str) -> Optional[Dict[str, Any]]:
@@ -155,14 +156,14 @@ def refuses_change(name: str, old: Optional[Dict[str, Any]], profile: Dict[str, 
         if old is None:
             return variant_age.own_refusal(profile)     # a refused leader retires the new body, see settle_on
         from app.core.variant_release import may_follow
-        return _verdict(old) or variant_age.refusal_of(leader) or ("" if may_follow(name, leader) else LINK_FOLLOWS)
+        return _verdict(name, old) or variant_age.refusal_of(leader) or ("" if may_follow(name, leader) else LINK_FOLLOWS)
     reason = variant_age.refusal(profile)
     if not reason:
-        own = variant_age.own_refusal(old) or _refused_in_base(old_leader) if old_leader else ""
+        own = variant_age.own_refusal(old) or age_not_its_own(name) if old_leader else ""
         if own and profile.get("age") == (stored_profile(old_leader) or {}).get("age"):
             return own
         return AGE_FOLLOWS if _leaves_the_base(name, old, profile) else ""
-    if old and not _verdict(old):
+    if old and not _verdict(name, old):
         return reason
     if reason == variant_age.NO_AGE:
         return ""
@@ -176,6 +177,16 @@ def own_refused_age(name: str) -> Any:
         return None
     stored = stored_profile(name) or {}
     return stored.get("age") if leader_in(stored) and variant_age.own_refusal(stored) else None
+
+
+def age_on_its_own(name: str, shown: Dict[str, Any]) -> Any:
+    """The age a linked body has once it leaves its leader, None for none: the refused one it states itself; the one the base has for it when it follows the base;
+    else the one it showed (``shown``, its profile while it is linked). Only a retired one loses that: when it is refused, or nobody vouches for it any more."""
+    from app.core.variant_release import age_in_base
+    for age in (own_refused_age(name), age_in_base(name)):
+        if age is not None:
+            return age
+    return None if is_retired(name) and (variant_age.refusal(shown) or age_not_its_own(name)) else shown.get("age")
 
 
 def refuses(name: str, profile: Dict[str, Any]) -> str:
