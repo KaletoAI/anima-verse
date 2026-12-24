@@ -635,7 +635,7 @@ def homeless() -> List[str]:
     from app.core.belonging import needs_placing
     from app.models.character import list_available_characters
     try:
-        gone = {name for name, in get_connection().execute("SELECT DISTINCT object_id FROM variant_undo WHERE kind=?", (PERSON,)).fetchall()}
+        gone = {name for name, in get_connection().execute("SELECT DISTINCT object_id FROM variant_undo WHERE sync_id IN (SELECT id FROM variant_syncs) AND kind=?", (PERSON,)).fetchall()}
         return sorted(name for name in (gone & set(list_available_characters()) if gone else ()) if needs_placing(name))
     except Exception as e:  # noqa: BLE001 — the sync that asks is done
         logger.error("Who has no place since a sync could not be read: %s", e, exc_info=True)

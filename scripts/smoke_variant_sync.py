@@ -683,8 +683,8 @@ def clear_store(root):
     from app.core import props
     from app.models import world
     assert props.delete_prop("vase") and world.delete_location_row("Q")
-    for folder in ("world_gallery/Q", "locations/Q"):
-        shutil.rmtree(root / folder)
+    for part in ("world_gallery/Q", "locations/Q"):
+        shutil.rmtree(root / part)
     return write_export(root)
 
 
