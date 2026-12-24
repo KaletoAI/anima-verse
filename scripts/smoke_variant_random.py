@@ -4,7 +4,7 @@
 Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_random.py [first seed] [seeds]
 
 Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4. Everything is in memory: a base and a variant of it with three places, props with one to
-three variants, world props, items, pictures and players' things. Three times in a row both sides are changed at random, the variant is synced, and the
+three variants, a screen as the program builds it, world props, items, pictures and players' things. Three times in a row both sides are changed at random, the variant is synced, and the
 sync is undone. The seeds are fixed, 0 to 99, so a failure comes again. The numbers follow from the rules alone: each of these counts 0.
 
 After a sync
@@ -13,6 +13,7 @@ After a sync
   untouched changed   a field nobody changed says something else
   not as planned      a unit is not what the plan said. Left out is the pick of a new object that shows a prop variant this world does not have: it comes without
   not settled         the next plan with the same export writes something, or has other conflicts
+  size not whole      a prop variant that had width, depth and height here and in the base lacks one of them, or the light both had
   pieces              the players' coins are more or fewer than before, wherever they lie now
 After its undo
   undo not exact      at once: a unit is not what it was before the sync, or B is not (what was deleted is back in its place of every list, what was laid
@@ -68,9 +69,12 @@ class Author:
         self.state["props"][ident] = {"id": ident, "name": ident, "model_variants": entries}
         self.state["files"].update({f"props/{ident}/{e['stem']}.glb": sha(ident + e["uid"]) for e in entries})
 
+    def props(self):
+        return [ident for ident in self.state["props"] if ident != "board"]
+
     def pick(self, chance=1.0):
         """A prop, and with this chance which of its variants."""
-        ident = self.dice.choice(list(self.state["props"]))
+        ident = self.dice.choice(self.props())
         number = self.dice.randrange(len(self.state["props"][ident]["model_variants"]))
         return {"prop_id": ident, **({"variant": number} if self.dice.random() < chance else {})}
 
@@ -98,7 +102,7 @@ class Author:
             place = dice.choice(list(places.values())) if places else None
             home, room = dice.choice(rooms) if rooms else (None, None)
             placed = room["layout"].setdefault("props", []) if room else []
-            ident = dice.choice(list(self.state["props"]))
+            ident = dice.choice(self.props())
             entries = self.state["props"][ident]["model_variants"]
             if what == 0 and place:
                 place[dice.choice(["name", "description"])] = self.new_id()
@@ -161,6 +165,29 @@ class Author:
                 else:
                     self.state["files"][path] = sha(self.new_id())
 
+    def board(self, dice, times):
+        """Work on the screen: build it anew, give it another model, set its size or one side of it by hand, or its light, or have either as it was built."""
+        entry = self.state["props"]["board"]["model_variants"][0]
+        for _ in range(times):
+            what, made = dice.randrange(8), BOARDS[tuple(entry["screen"]["size_m"]), entry["screen"]["frames"][0]["text"]]
+            if what < 2:
+                made = dice.choice(list(BOARDS.values()))
+                entry.pop("model_facts", None)
+                entry.update(copy.deepcopy(made))
+                self.state["files"]["props/board/model.glb"] = sha(json.dumps(made["screen"]) + self.who)
+            elif what == 2:
+                entry.update({name: float(dice.randint(1, 9)) for name in SIZE})
+            elif what == 3:
+                entry[dice.choice(SIZE)] = float(dice.randint(1, 9))
+            elif what == 4:
+                entry.update({name: made[name] for name in SIZE})
+            elif what == 5:
+                entry["light"] = {**made["light"], "intensity": dice.choice([0.1, 0.2])}
+            elif what == 6:
+                entry["light"] = copy.deepcopy(made["light"])
+            else:
+                self.state["files"]["props/board/model.glb"] = sha(f"{self.who}{dice.random()}")
+
     def play(self, times):
         """Players lay things down and pick them up."""
         for _ in range(times):
@@ -182,10 +209,38 @@ class Author:
                     lying.remove(entry)
 
 
+SIZE = ("width_m", "depth_m", "height_m")
+
+
+def boards():
+    """(size, text) -> what the program stores of such a screen."""
+    from PIL import Image
+    from app.core import motion_mesh, motion_props, sign_props
+    out = {}
+    for size, text in ((size, text) for size in ((2, 1), (3, 2)) for text in ("OPEN", "SHUT")):
+        spec = motion_props.check_screen({"size_m": list(size), "frames": [{"text": text}]})
+        made = motion_mesh.build_screen(spec, [Image.new("RGB", (4, 4), "#ff0000")])
+        out[tuple(spec["size_m"]), text] = {"screen": spec, "motion": {"kind": "screen", "frames": 1, "colors": made["colors"]}, **made["dims"],
+                                            "light": sign_props.final_light(spec, made["light"])}
+    return out
+
+
+BOARDS = boards()
+
+
+def whole(state):
+    """(prop, uid, what) for every variant that has a whole size, or a light."""
+    entries = [(path, entry) for path, document in variant_units._identified(state.documents).items() for entry in document.get("model_variants") or ()]
+    return {(path, entry["uid"], "size") for path, entry in entries if all(entry.get(name) for name in SIZE)} | {
+        (path, entry["uid"], "light") for path, entry in entries if entry.get("light")}
+
+
 def first_world(dice):
     author = Author(dice, {"places": {}, "props": {}, "world_props": {}, "items": {}, "files": {}}, "")
     for ident in ("table", "lamp", "bench"):
         author.prop(ident)
+    author.state["props"]["board"] = {"id": "board", "name": "board", "model_variants": [{"uid": "board-u0", "stem": "model", "active": True, **copy.deepcopy(next(iter(BOARDS.values())))}]}
+    author.state["files"]["props/board/model.glb"] = sha("board")
     author.state["items"] = {i: {"id": i, "name": i, "description": "", "pieces": "{}", "slots": "[]", "meta": "{}"} for i in ("key", "cup", "hat")}
     for number, ident in enumerate(("P", "Q", "R")):
         author.place(ident, number * 50.0, [author.room(f"{ident}r{k}") for k in range(dice.randint(1, 3))])
@@ -260,17 +315,20 @@ def differ(one, two):
 counted_parked = []
 
 
-def follow(dice, found):
+def follow(seed, found):
     """One world, ROUNDS syncs; ``found(rule, detail)`` for everything that does not hold."""
+    dice, boards_dice = random.Random(seed), random.Random(f"board {seed}")
     base = Author(dice, first_world(dice), "n")
     known, waiting = units_of(joined(base.state)), set()        # waiting: the props of what is parked
     mine = Author(dice, copy.deepcopy(base.state), "v")
     for _ in range(ROUNDS):
         mine.change(dice.randint(0, 4)), mine.play(dice.randint(0, 4)), base.change(dice.randint(1, 5))
+        mine.board(boards_dice, boards_dice.randint(0, 2)), base.board(boards_dice, boards_dice.randint(0, 2))
         before, wanted = world_of(joined(mine.state)), Wanted(units_of(joined(base.state)), frozenset())
         plan = make_plan(known, wanted, before.units, before.in_use, waiting)
         waiting |= {before.units[(*one, "prop_id")] for one in plan.parked if (*one, "prop_id") in before.units}
-        after, now_known, journal = carried_out(variant_sync._work(FOLDER, before, plan, known, known, plan.base, HASHES), known)
+        work = variant_sync._work(FOLDER, before, plan, known, known, plan.base, HASHES)
+        after, now_known, journal = carried_out(work, known)
 
         for one in plan.parked:
             counted_parked.append(one)
@@ -286,6 +344,10 @@ def follow(dice, found):
                 found("own value lost", (unit, b, n, v, now))
             elif same(unit, v, b) and same(unit, b, n):
                 found("untouched changed", (unit, v, now))
+        there = {(path, entry["uid"]) for path, document in variant_units._identified(work.new.documents).items() for entry in document.get("model_variants") or ()}
+        lacking = {one for one in (whole(before.stored) & whole(joined(base.state))) - whole(work.new) if one[:2] in there}
+        if lacking:
+            found("size not whole", (lacking, plan.set, plan.drop))
         without_pick = {conflict[:3] for conflict in plan.conflicts if (*conflict[:2], "") in plan.set}
         for entry in differ(plan.target(before.units), after.units):
             if entry[0][0] != "room_item" and entry[0] not in without_pick:
@@ -321,11 +383,11 @@ def main():
         def found(rule, detail):
             counted[rule] += 1
             examples.setdefault(rule, (seed, detail))      # noqa: B023 — called in this round
-        follow(random.Random(seed), found)
+        follow(seed, found)
     print(f"{number} worlds, {number * ROUNDS} syncs and their undos in {time.monotonic() - begun:.1f} s, {len(counted_parked)} things parked")
     if not counted_parked and number >= 100:
         counted["parked wrongly"], examples["parked wrongly"] = 1, (first, "nothing was parked")
-    for rule in ("own value lost", "parked wrongly", "untouched changed", "not as planned", "not settled", "pieces", "undo not exact", "undo pieces", "undo loses"):
+    for rule in ("own value lost", "parked wrongly", "untouched changed", "not as planned", "not settled", "size not whole", "pieces", "undo not exact", "undo pieces", "undo loses"):
         print(f"  {'FAIL' if counted[rule] else 'ok  '} {rule}: {counted[rule]}")
         if counted[rule]:
             print(f"         seed {examples[rule][0]}: {str(examples[rule][1])[:1500]}")

@@ -26,8 +26,8 @@ import json
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core.build_names import Refusal
-from app.core.variant_plan import IN_USE, PARKED, Plan, Wanted, World, describes_model, is_another_thing, keeps_model, make_plan
-from app.core.variant_units import CACHES, DIMS, FILES, ID_LISTS, NOT_COMPARED, ORDER, PRESENT, Object, Unit, Units, object_id, parent_of, parts_of, same, showing
+from app.core.variant_plan import IN_USE, PARKED, Plan, Wanted, World, describes_model, is_another_thing, keeps_model, make_plan, one_size
+from app.core.variant_units import CACHES, FILES, ID_LISTS, NOT_COMPARED, ORDER, PRESENT, Object, Unit, Units, object_id, parent_of, parts_of, same, showing
 
 BASE, VARIANT = "base", "variant"
 #: List -> what can be decided there. To keep a deviation needs no decision.
@@ -92,13 +92,17 @@ def about(plan: Plan, change: str, one: Object, field: str = "") -> List[Unit]:
     """The units a list names for this object; [(``one``, "")] when it is about the whole of it, [] when it does not name it. With a ``field`` that one
     alone; with the files of a model whatever else of the list it is made from."""
     if field:
-        named = about(plan, change, one)
-        return [unit for unit in named if unit[2] == field or field == FILES and describes_model(unit)] if (*one, field) in named else []
+        return single(about(plan, change, one), field)
     if change == "conflict":
         return sorted({conflict[:3] for conflict in plan.conflicts if conflict[:2] == one})
     if change == "own":
         return sorted({unit for unit in plan.own if unit[:2] == one})
     return [(*one, PRESENT)] if one in {"only_here": plan.added, "hidden": plan.hidden}.get(change, ()) else []
+
+
+def single(named: Sequence[Unit], field: str) -> List[Unit]:
+    """Of the units a list names for an object, those a decision about this field alone is about."""
+    return [unit for unit in named if unit[2] == field or field == FILES and describes_model(unit)] if any(unit[2] == field for unit in named) else []
 
 
 def choices(plan: Plan, change: str, one: Object) -> Tuple[str, ...]:
@@ -108,8 +112,8 @@ def choices(plan: Plan, change: str, one: Object) -> Tuple[str, ...]:
 
 
 def _together(units: Iterable[Unit], states: States) -> List[Unit]:
-    """With what goes along: a prop and its variant are one decision, so is a screen the base made a hologram of, and so is the size of a built model that
-    one side has as it was built and another as somebody set it."""
+    """With what goes along: a prop and its variant are one decision, so is a screen the base made a hologram of, and so is the size
+    that one side has by hand and the other as it was built."""
     out = set(units)
     for one in {unit[:2] for unit in units if describes_model(unit)}:
         described = [unit for unit in states.units[one] if describes_model(unit)]
@@ -118,10 +122,9 @@ def _together(units: Iterable[Unit], states: States) -> List[Unit]:
     for unit in list(out):
         if unit[2] in ("prop_id", "variant"):
             out |= {(*unit[:2], field) for field in ("prop_id", "variant")} & set(states.units[unit[:2]])
-        elif unit[0] == "prop_variant" and unit[2] in DIMS:
-            size = {(*unit[:2], field) for field in DIMS} & set(states.units[unit[:2]])
-            if len({any(side.get(one) is not None for one in size) for side in (states.b, states.n, states.v)}) > 1:
-                out |= size
+        size = one_size(states.units[unit[:2]], states.n, states.v)
+        if unit in size:
+            out |= set(size)
     return sorted(out)
 
 
@@ -133,10 +136,12 @@ def _concerned(units: List[Unit], states: States) -> List[Unit]:
 
 
 def mark(units: List[Unit], states: States) -> str:
-    """A short name for what all three sides say about these units and what is in them."""
-    said = [(unit, states.b.get(unit), states.n.get(unit), states.v.get(unit)) for unit in sorted(_concerned(units, states))
+    """A short name for what all three sides say about these units and what is in them; and for the variant's model, when it would go with what describes it."""
+    concerned = _concerned(units, states)
+    said = [(unit, states.b.get(unit), states.n.get(unit), states.v.get(unit)) for unit in sorted(concerned)
             if unit[2] not in NOT_COMPARED.get(unit[0], ())]
-    return hashlib.sha256(json.dumps(said, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    models = [(one, *((states.v.get((*one, FILES)) or {}).get(key) for key in ("files", "selected"))) for one in sorted({unit[:2] for unit in concerned if describes_model(unit)})]
+    return hashlib.sha256(json.dumps([said, models], sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 class _Shifted:
@@ -235,10 +240,10 @@ def outdated(plan: Plan, states: States, decisions: Sequence[Decision]) -> List[
 
 def _refuse_contradictions(concerned: Sequence[Tuple[Decision, List[Unit]]]) -> None:
     """Without a field in it a request means what its lists say: they are about different things."""
-    whole = {decision.about for decision, _ in concerned if not decision.field}
+    whole = {(decision.change, decision.about) for decision, _ in concerned if not decision.field}
     takes: Dict[Unit, Set[str]] = {}
     for decision, units in concerned:
-        if decision.field and decision.about in whole:
+        if decision.field and (decision.change, decision.about) in whole:
             raise Contradiction("{name}: you decided about all of it and about a single field of it as well. Only one of the two can count.",
                                 name=_called(decision))
         for unit in units:

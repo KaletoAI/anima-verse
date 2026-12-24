@@ -42,7 +42,12 @@ n) What contradicts itself is refused, and nothing is planned. All of r and its 
    switches off: prop and variant are own, and the variant is a conflict as well. Prop back to the base and the variant kept: they belong together, refused. "two" is off in the base and
    on here, w1 shows "one", "three" and here "two". To keep that pick and give up that "two" is on: refused, for w1 could not show it. Two fields of r, decided differently: fine; one field
    decided both ways: refused.
-   A field the list does not name, and one of an object that is only here: out of date.
+   A field the list does not name, and one of an object that is only here: out of date. All own versions of r and one field of its conflicts are two lists, and
+   nothing in both: category "a", text kept. A screen's own frames and model: model 7 was seen, and there is a model 8 by now: a decision about the frames
+   would take that one, so it is out of date. A new size does not matter to it.
+o) A size is whole or not there. The table is a screen of 2 x 1 m, in the base with the size it was built with, here 5 x 1 x 2 by hand. Width given up, or all of it: it has the
+   base's three sides again, and nothing is left. With a spec of 3 x 2 m of its own as well, and a model for it: the size that this gives. A light by hand is
+   given up the same way. As built in the base once, set on both sides now: width and height are two decisions.
 """
 import contextlib
 import io
@@ -242,6 +247,8 @@ def main():
     one_field()
     print("n) contradictions")
     contradictions()
+    print("o) a size is whole")
+    sizes()
     print(f"\n{len(FAILURES)} failures" if FAILURES else "\nall ok")
     return 1 if FAILURES else 0
 
@@ -373,6 +380,44 @@ def contradictions():
     refused("shown, and switched off", lambda: case.after(keep, off), Contradiction, "belong together")
     v, _, done, _ = case.after(("conflict", *one, "base", "variant"), off)
     check("both the base's", (v == case.n.units, done.open), (True, []))
+
+    case = Case(obj("rule", "r", text="old", category="a"), obj("rule", "r", text="base", category="a"), obj("rule", "r", text="ours", category="c"))
+    v, _, done, following = case.after(("own", "rule", "r", "base"), ("conflict", "rule", "r", "variant", "text"))
+    check("all of one list and a field of the other", (v[text], v[("rule", "r", "category")], done.open, following.own), ("ours", "a", [], [text]))
+
+    def screen(version, shown="OPEN", metres=(1, 1)):
+        def change(small):
+            small["lamp"]["model_variants"][1]["screen"].update(frames=[{"text": shown}], size_m=list(metres))
+            small["files"]["props/lamp/model-v2_1.glb"] = plans.file("model", version)
+        return plans.units(change)
+    for change, new in (("own", screen(1)), ("conflict", screen(2, "SALE"))):
+        case = Case(screen(1), new, screen(7, "SHUT"))
+        for field in ("", "screen.frames"):
+            old = case.decision(change, *plans.SCREEN_B, "base", field)
+            refused(f"{change} {field}: another model by now", lambda: decide(case.b, case.n, world(screen(8, "SHUT")), [old]))  # noqa: B023
+    old = Case(screen(1), screen(1), screen(7, "SHUT")).decision("own", *plans.SCREEN_B, "base", "screen.frames")
+    check("another size by now: still good", decide(screen(1), Wanted(screen(1), frozenset()), world(screen(7, "SHUT", (3, 2))), [old]).open, [])
+
+
+def sizes():
+    one, set_by_hand = ("prop_variant", f"table/{plans.T}"), {"width_m": 5.0, "depth_m": 1.0, "height_m": 2.0}
+    board = lambda version=1, **more: plans.units(plans.board("OPEN", "#ff0000", version, **more))  # noqa: E731
+    base, size = board(), plans.size_of
+    check("as built", (size(base)[0], None in size(base)), (2.0, False))
+    for fields in ([""], ["width_m"], ["height_m"], ["width_m", "depth_m"]):
+        case = Case(base, base, board(**set_by_hand))
+        v, _, done, following = case.after(*(("own", *one, "base", field) for field in fields))
+        check(f"given up by {fields}", (size(v), done.open, following.own, following.empty), (size(base), [], [], True))
+    case = Case(base, base, board(7, size=(3, 2), **set_by_hand))
+    v, _, done, following = case.after(("own", *one, "base", "depth_m"))
+    check("with a model of its own", (size(v), done.open, sorted(u[2] for u in following.own), following.empty),
+          (size(board(size=(3, 2))), [], ["#files", "screen.size_m"], True))
+    for label, light in (("dimmed", lambda light: {**light, "intensity": 0.5}), ("off", None)):
+        v, _, done, following = Case(base, base, board(light=light)).after(("own", *one, "base"))
+        check(f"a light {label}", (v[(*one, FILES)]["built"].get("light"), done.open, following.own, following.empty), (base[(*one, FILES)]["built"]["light"], [], [], True))
+    there = board(width_m=4.0, depth_m=1.0, height_m=1.5)
+    v, _, _, following = Case(base, there, board(**set_by_hand)).after(("conflict", *one, "base", "width_m"))
+    check("set on both sides: one side of it", (size(v), conflicts(following)), ([4.0, 1.0, 2.0], [(*one, "height_m")]))
 
 
 def refused(label, work, kind=DecisionOutdated, words="not as it was"):

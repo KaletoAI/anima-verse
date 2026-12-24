@@ -960,6 +960,38 @@ def automatic_text(units: Units, one: Object) -> str:
     return _automatic_description(_Merge({unit: value for unit, value in units.items() if unit[:2] == one}, {}).record(*one)) or ""
 
 
+#: What a prop variant has either as it was built, with its model, or as somebody set it -> the fields it is set in.
+BY_HAND = {"dims": DIMS, "light": ("#light",)}
+
+
+def has_whole(units: Units, one: Object, what: str) -> bool:
+    """Whether this state says all of a prop variant's size (``what`` "dims") or its light, whoever it is from."""
+    built = _built_with(units, one).get(what) or {}
+    return all(units.get((*one, field)) is not None or (field in built if what == "dims" else built) for field in BY_HAND[what])
+
+
+def _built_with(units: Units, one: Object) -> Dict[str, Any]:
+    return (units.get((*one, FILES)) or {}).get("built") or {}
+
+
+def completed(units: Units, one: Object, base: Units) -> Any:
+    """The ``#files`` of a prop variant in ``units``, with the size and the light it has as built when it has none set by hand any more: those of ``base`` for
+    the same model, else what its own description gives."""
+    files, theirs, computed = units.get((*one, FILES)), _built_with(base, one), None
+    for what in BY_HAND:
+        if has_whole(units, one, what) or not has_whole(base, one, what):
+            continue
+        said = theirs.get(what) if same((*one, FILES), files, base.get((*one, FILES))) else None
+        if not said:
+            if computed is None:
+                record = _Merge({unit: value for unit, value in units.items() if unit[:2] == one}, {}).record(*one)
+                computed = _computed({**record, **{"motion": motion for motion in [_built_with(units, one).get("motion")] if motion}}) or {}
+            said = computed.get(what) or theirs.get(what)
+        if said:
+            files = {"files": {}, **(files or {}), "built": {**((files or {}).get("built") or {}), what: deepcopy(said)}}
+    return files
+
+
 # --- units into a state ------------------------------------------------------------------------------------------------
 
 class _Merge:
@@ -1053,6 +1085,8 @@ def _keep_stored(merged: Units, units: Units, before: Units, known: Units) -> No
         stored = before[unit]
         if same(unit, value, known[unit]):
             merged[unit] = stored
+            if field == FILES and not (value.get("built") or {}).keys() <= (stored.get("built") or {}).keys():      # completed(): the size or light by hand went
+                merged[unit] = {**stored, "built": {**value["built"], **(stored.get("built") or {})}}
         elif (kind, field) == ("room", "#plan"):
             openings = deepcopy(value.get("layout.openings") or [])
             mine = stored.get("layout.openings")

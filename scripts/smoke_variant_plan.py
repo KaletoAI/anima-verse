@@ -44,6 +44,8 @@ k) A real export and a real world: wanted(export) and current(base) are the same
    is not in it. A blob that is not what its name says is refused, a missing one is a FileNotFoundError.
 m) The variant dims the light of a screen, switches it off, or makes the screen 5 m wide; the size is one thing, so all three sides are its own. While the base
    stays as it is, only that is an own version. The base shows other frames, with the model for them: the model is taken and what was set by hand stays.
+   The base had the size set by hand and has it as built again: so has the variant, all three sides of it, or the light. With another depth here that is one conflict, and the
+   three stay. Set by hand on both sides, each side is a field of its own.
 l) counts() for a plan with one of each: new 1 (a room with a table), changed 1, deleted 1, conflicts 1, own 1, only_here 1, hidden 1; parked 0.
 """
 import copy
@@ -475,23 +477,30 @@ def orders():
             check("... it is where the base has it", v[rooms], want)
 
 
+def board(text, color, version, size=(2, 1), **mine):
+    """The table is a screen that shows this text, built, and then changed by hand."""
+    from PIL import Image
+    from app.core import motion_mesh, motion_props, sign_props
+    spec = motion_props.check_screen({"size_m": list(size), "frames": [{"text": text}]})
+    made = motion_mesh.build_screen(spec, [Image.new("RGB", (4, 4), color)])
+    entry = {"stem": "model", "uid": T, "screen": spec, "motion": {"kind": "screen", "frames": 1, "colors": made["colors"]}, **made["dims"],
+             "light": sign_props.final_light(spec, made["light"])}
+
+    def change(world):
+        changed = {k: v for k, v in {**entry, **{k: v(entry[k]) if callable(v) else v for k, v in mine.items()}}.items() if v is not None}
+        world["props"]["table"]["model_variants"][0] = changed
+        world["files"]["props/table/model_1.glb"] = file("props/table/model_1.glb", version)
+    return change
+
+
+def size_of(some):
+    """Width, depth and height of the table as they would be stored."""
+    entry = vu.join(some).documents["props/table/sidecar.json"]["model_variants"][0]
+    return [entry.get(name) for name in ("width_m", "depth_m", "height_m")]
+
+
 def by_hand():
     print("m) a light or a size set by hand")
-    from app.core import motion_mesh, motion_props, sign_props
-
-    def board(text, color, version, size=(2, 1), **mine):
-        """The table is a screen that shows this text, built, and then changed by hand."""
-        from PIL import Image
-        spec = motion_props.check_screen({"size_m": list(size), "frames": [{"text": text}]})
-        made = motion_mesh.build_screen(spec, [Image.new("RGB", (4, 4), color)])
-        entry = {"stem": "model", "uid": T, "screen": spec, "motion": {"kind": "screen", "frames": 1, "colors": made["colors"]}, **made["dims"],
-                 "light": sign_props.final_light(spec, made["light"])}
-
-        def change(world):
-            changed = {k: v for k, v in {**entry, **{k: v(entry[k]) if callable(v) else v for k, v in mine.items()}}.items() if v is not None}
-            world["props"]["table"]["model_variants"][0] = changed
-            world["files"]["props/table/model_1.glb"] = file("props/table/model_1.glb", version)
-        return change
     files, one = ("prop_variant", f"table/{T}", "#files"), ("prop_variant", f"table/{T}")
     old, new = board("OPEN", "#ff0000", 1), board("SALE", "#00ff00", 2)
     dimmed = {"light": lambda light: {**light, "intensity": 0.5}}
@@ -503,6 +512,27 @@ def by_hand():
         _, after = carried_out(plan, units(old), here)
         check(f"{label}: the base's model comes, no conflict, nothing out of date", (after[files]["files"], plan.conflicts, plan.stale_media), (units(new)[files]["files"], [], []))
         check(f"{label}: and what was set stays", {u[2]: after.get(u) for u in after if u[:2] == one and u[2] in own}, {field: here[(*one, field)] for field in own})
+
+
+    def by_hand_too(width, depth, height, **more):
+        return board("OPEN", "#ff0000", 1, width_m=width, depth_m=depth, height_m=height, **more)
+    as_built, hand = size_of(units(old)), by_hand_too(4.0, 1.0, 2.0)
+    check("the size as built is whole", (as_built[0], None in as_built), (2.0, False))
+    for label, new_one in (("", old), (", with a new model", new)):
+        plan = plan_of(f"set in the base, as built again{label}", base=hand, new=new_one, variant=hand)
+        _, after = carried_out(plan, units(hand), units(hand))
+        check("... it has the size as built", (size_of(after), plan.conflicts), (as_built, []))
+        plan = plan_of(f"the same, another depth here{label}", base=hand, new=new_one, variant=by_hand_too(4.0, 3.0, 2.0))
+        _, after = carried_out(plan, units(hand), units(by_hand_too(4.0, 3.0, 2.0)))
+        check("... one conflict, and the size stays whole", ([c[:2] for c in plan.conflicts], size_of(after)), ([one], [4.0, 3.0, 2.0]))
+    plan = plan_of("as built here, a new model in the base with the size set by hand", base=hand, variant=old, new=board("SALE", "#00ff00", 2, width_m=4.0, depth_m=1.0, height_m=2.0))
+    check("... the size as built stays", size_of(carried_out(plan, units(hand), units(old))[1]), as_built)
+    plan = plan_of("as built once, set on both sides", base=old, new=by_hand_too(4.0, 1.0, 2.0), variant=by_hand_too(5.0, 1.0, 2.0))
+    check("... only the width is a conflict", [c[2] for c in plan.conflicts], ["width_m"])
+    dark = board("OPEN", "#ff0000", 1, **dimmed)
+    plan = plan_of("a light dimmed in the base, as built again", base=dark, new=old, variant=dark)
+    after = carried_out(plan, units(dark), units(dark))[1]
+    check("... it has the light as built", after[files]["built"].get("light"), units(old)[files]["built"]["light"])
 
 
 def held_things(tmp):

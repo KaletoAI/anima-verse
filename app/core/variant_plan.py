@@ -25,6 +25,8 @@ A conflict never advances B, so every later comparison finds it again; nothing h
 * A prop variant whose screen, sign, … deviates keeps its own model, with the motion, size and light computed for it: the base's new files
   are not for it. As long as it still shows the base's model, or when a changed description was taken over, it is in ``stale_media``.
 * When the base made a hologram of a screen, or a lantern string of steam, the whole description is one decision.
+* The size and the light of a built prop variant come with its model or are set by hand. Where one of N and V has the size by hand and the other as built, its
+  three sides are one decision; and whoever has none set any more has what was built. No side of a size is ever missing.
 * What an object shows is a prop AND its variant: where the prop changed, both are one decision. A pick of a variant (a placement shows
   the second lamp) that could not be shown afterwards is a conflict. One the plan would bring is not taken; when it is one of the
   variant, the whole prop waits.
@@ -46,8 +48,8 @@ from app.core.build_names import name_finder
 from app.core.build_state import HashCache, holders, read_rows, read_settings, read_without_characters, until_stable
 from app.core.variant import WORK_DIR
 from app.core.variant_references import references
-from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, ID_LISTS, Joined, Object,
-                                    Unit, Units, showing, is_shared_document, join, parent_of, parts_of, same, split)
+from app.core.variant_units import (BY_HAND, DIMS, FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, ID_LISTS, Joined, Object,
+                                    Unit, Units, completed, has_whole, showing, is_shared_document, join, parent_of, parts_of, same, split)
 
 BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE, PARKED = "both changed", "deleted in base", "same id", "file exists", "in use", "parked"
 #: Kinds that make sense in another room than the one they are in.
@@ -248,6 +250,13 @@ def is_another_thing(described: Sequence[Unit], *sides: Units) -> bool:
     return any(other != first for other in others)
 
 
+def one_size(units: Iterable[Unit], new: Units, variant: Units) -> List[Unit]:
+    """The sides of a prop variant's size among its ``units``, when they are one decision."""
+    sides = [unit for unit in units if unit[0] == "prop_variant" and unit[2] in DIMS]
+    by_hand = {any(side.get(unit) is not None for unit in sides) for side in (new, variant)}
+    return sides if len(by_hand) > 1 else []
+
+
 class _Comparison:
     def __init__(self, base: Units, new: Units, variant: Units, in_use: AbstractSet[str], parked_props: AbstractSet[str], park: bool):
         self.b, self.n, self.v, self.in_use, self.parked_props, self.park = base, new, variant, in_use, parked_props, park
@@ -291,6 +300,7 @@ class _Comparison:
         for root, additions in self.within.items():
             (self.added if root in kept else parked).extend(additions)
         self._forget_dropped_in_orders()
+        self._complete()
         return Plan(self.set, self.drop, self.base, self.own, self.added, self.hidden, self.conflicts,
                     [one for one in self.own_models if self._is_stale(one)], parked)
 
@@ -406,12 +416,13 @@ class _Comparison:
         together = described if is_another_thing(described, self.b, self.n, self.v) else []
         files = (*units[0][:2], FILES) if units else ("", "", FILES)
         shown = [unit for unit in (_prop_of(units[0]), (*units[0][:2], "variant")) if unit in units] if units else []
+        size = one_size(units, self.n, self.v)
         swapped = len(shown) == 2 and not all(same(shown[0], self.v.get(shown[0]), side.get(shown[0])) for side in (self.b, self.n))
         for unit in units:
-            if not (own_model and unit[2] == FILES or swapped and unit in shown or unit in together):
+            if not (own_model and unit[2] == FILES or swapped and unit in shown or unit in together or unit in size):
                 self._field(unit)
-        if together:
-            self._decide(together)
+        for group in filter(None, (together, size)):
+            self._decide(group)
         if not own_model and any(conflict[:3] == files for conflict in self.conflicts):       # its own model stays, the description may not
             self.own_models[files[:2]] = described
         if swapped:         # a variant belongs to its prop
@@ -459,6 +470,20 @@ class _Comparison:
             dropped = {parts_of(*one)[-1] for one in self.inside.get(order[:2], ()) if one[0] == child and (*one, PRESENT) in self.drop}
             if dropped:
                 self.set[order] = [name for name in self.set[order] if name not in dropped]
+
+    def _complete(self) -> None:
+        """Whoever loses a size or a light set by hand has the one that was built."""
+        for one in {unit[:2] for unit in (*self.set, *self.drop) if unit[0] == "prop_variant"}:
+            if (*one, PRESENT) not in self.v or (*one, PRESENT) in self.drop:
+                continue
+            here = {unit: self.v[unit] for unit in self.units[one] if unit in self.v}
+            after = {**{unit: value for unit, value in here.items() if unit not in self.drop}, **{unit: self.set[unit] for unit in self.units[one] if unit in self.set}}
+            if any(has_whole(here, one, what) and not has_whole(after, one, what) for what in BY_HAND):
+                files = (*one, FILES)
+                whole = completed(after, one, self.n)
+                if whole is not None:
+                    self.set[files] = whole
+                    self.drop.discard(files)
 
     def _field(self, unit: Unit) -> None:
         if unit[2].endswith(ORDER):

@@ -162,7 +162,7 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
             entry = variant_sync.named(about, units, new, compared.base)[0]
             values = [{"field": unit[2], "base": _shown(unit, states.b), "new": _shown(unit, states.n), "variant": _shown(unit, states.v),
                        "reason": reasons.get(unit, "") if change == "conflict" else "",
-                       **({"mark": variant_decide.mark(variant_decide.about(plan, change, one, unit[2]), states)} if len(about) > 1 else {})} for unit in about]
+                       **({"mark": variant_decide.mark(variant_decide.single(about, unit[2]), states)} if len(about) > 1 else {})} for unit in about]
             lists[change].append({**entry, "values": values, "mark": variant_decide.mark(about, states), "choices": list(variant_decide.choices(plan, change, one))})
         lists[change].sort(key=lambda e: (e["kind"], e["id"]))
     lists["held"] = _read_base().held

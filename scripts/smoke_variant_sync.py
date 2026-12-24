@@ -46,6 +46,7 @@ q) Whoever keeps a model keeps motion, size, light and box computed with it. In 
      holo, string      another colour, 9 m long; the base: 2 x 2 m, other colours
    Undo brings every file back byte by byte. Then "take the base": for one first the frames, then the size, for two the other way round. After the first the
    decision is carried out, the model stays and is out of date; after the second all is the base's. For three both at once. The others: their own values.
+   Then the admin sets the size of one to 5 x 1 x 2 m by hand and gives that up again: all three sides are those it was built with. The same when the base sets it and takes it back.
    ("#files" is an own version, too, as soon as the base's model is known.)
 p) [2] World Dev builds in the base: a mill at (250, 0) with a loft, and a table in it. The model is a list of answers; the run, its tools and its journal are the real
    ones. While the run is open no export is written, and the variant has no mill. Accepted: written on the next tick, and the variant's next tick brings
@@ -526,6 +527,13 @@ def built_state(root):
     return out
 
 
+def set_size(root, prop, *size):
+    """The admin sets width, depth and height by hand; without them: as it was built."""
+    from app.core import motion_props, props
+    size = size or [motion_props.build(prop, *motion_props.of_prop(prop))["dims"][name] for name in ("width_m", "depth_m", "height_m")]
+    assert props.set_variant_dims(prop, 0, dict(zip(("width_m", "depth_m", "height_m"), map(float, size))))
+
+
 def conflicts_of_props(root):
     from app.core import variant_sync
     return {i["id"].split("/")[0]: sorted(i["fields"]) for i in variant_sync.preview()["items"] if i["change"] == "conflict" and i["id"].split("/")[0] in BUILT}
@@ -725,7 +733,7 @@ def settle_badly(root):
 
 
 ROLES = {f.__name__: f for f in (settle_badly, edit_as_admin, light_of, dim, make_sign, packed, make_lane, change_lane, lane_state, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
-                                 hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base, build_these, built_state, conflicts_of_props, bytes_of_props,
+                                 hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base, build_these, built_state, set_size, conflicts_of_props, bytes_of_props,
                                  dev_build, dev_accept, follow, named_place)}
 
 
@@ -1031,6 +1039,14 @@ def main():
         for prop in ("four", "five", "holo", "string"):
             run(night, "take_the_base", prop, "own")
         check("q) with every own version given up it is the base", run(night, "built_state"), theirs)
+        run(night, "set_size", "one", "5", "1", "2")
+        check("q) a size by hand", run(night, "built_state")["one"][1][2:5], [5.0, 2.0, 1.0])
+        check("q) ... given up", run(night, "take_the_base", "one", "own"), [["depth_m", "height_m", "width_m"], [], False])
+        check("q) ... it has the size it was built with", run(night, "built_state"), theirs)
+        run(street, "set_size", "one", "4", "1", "2"), run(street, "write_export"), run(night, "again")
+        check("q) the base sets it by hand", run(night, "built_state")["one"][1][2:5], [4.0, 2.0, 1.0])
+        run(street, "set_size", "one"), run(street, "write_export"), run(night, "again")
+        check("q) ... and as it was built again", (run(night, "built_state"), run(night, "again")["written"]), (theirs, False))
 
         print("t) an out-of-date model is built anew by hand")
         run(street, "make_sign"), run(street, "build_these", json.dumps({"one": {"frames": [{"text": "OPEN", "colors": ["#ff0000"]}], "size_m": [2, 1]}}))
