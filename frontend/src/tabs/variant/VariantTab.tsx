@@ -292,7 +292,7 @@ export function VariantTab() {
     </nav>
     {previewError && previewError !== answer?.text && <p role="alert" className="ga-status-danger">{previewError}</p>}
     {stale && preview && sub !== 'characters' && sub !== 'parked' && <p className="ga-field-warn">{t('The lists are those of an earlier comparison and not up to date. If decisions contradict each other, take one of them back; the lists are then loaded again.')}</p>}
-    {previewed !== decisions && (sub === 'changes' || sub === 'overview') && decisions.size + previewed.size > 0
+    {!stale && previewed !== decisions && (sub === 'changes' || sub === 'overview') && decisions.size + previewed.size > 0
       && <p className="ga-field-warn">{t('Your decisions have changed. “Preview” shows what the sync does with them.')}</p>}
     {sub !== 'overview' && sub !== 'characters' && sub !== 'parked' && !preview && !previewError && <p>{t('Comparing…')}</p>}
 

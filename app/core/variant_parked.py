@@ -9,8 +9,8 @@ A row keeps the entry as it was stored in the room, with everything no unit know
 may change; so the row says which one it is as well. ``status``: parked | placed | deleted; only "parked" waits for somebody. The world and the row are
 written one after the other, so the row says first where the object will be: one that stands there is not parked any more, and one that does not
 never got there (:func:`settle_placed`).
-Setting down writes the one entry and leaves everything else in the place as it is stored. Setting down and deleting take effect at once. They wait at the write gate, because a sync looks at these rows: not on the
-event loop.
+Setting down writes the one entry and leaves everything else in the place as it is stored. Setting down and deleting take effect at once. They wait
+at the write gate, because a sync looks at these rows: not on the event loop.
 """
 import json
 import sqlite3

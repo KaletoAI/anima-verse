@@ -1,7 +1,8 @@
 """Take the newest sync of a world variant back (:func:`undo`).
 
 An undo is a sync as well, with the steps, the locks and the journal of core.variant_sync, whose own parts it uses: its base is the world
-after the last sync, its new state the world before it. So a unit somebody changed since stays, and is named.
+after the last sync, its new state the world before it. So a unit somebody changed since stays, and is named, as is one whose room or place
+is not there any more.
 What the sync parked stands in its room again, but for what an admin has set down or deleted since: it would be there twice, or against their will.
 What stood on such a one lies where it stood, on the floor or on what is under it.
 """

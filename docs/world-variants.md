@@ -62,12 +62,15 @@ lists what is new, changed and deleted, the conflicts, and what is this variant'
 you can choose "Keep the variant" or "Take the base", and the next sync carries it out.
 
 - **For all of an object, or for one value.** Where a row names several values, each has buttons of its own; those at the end of the
-  row decide about all of it. The later choice replaces the earlier one. What only makes sense together goes together: a prop and its variant, a
+  row decide about all of it. The later choice replaces the earlier one. What you decide while a sync runs is kept for the next one. What only makes sense together goes together: a prop and its variant, a
   width set by hand with depth and height. If you give up only the model of an object, your own values it is made from (text, frames, size) go with
-  it. Two decisions that cannot both be carried out are refused, and the object is named.
+  it. Two decisions that cannot both be carried out are refused, and the object is named; until you
+  take one back the lists are those of the comparison before.
 - **Conflicts → Position** lists your own objects that stand wrongly now, see [Position hints](#position-hints).
 - **Parked** is there only while something is parked: choose a room and "Set down", or "Delete". An object is set down in the middle of
-  the room; move it from there in the floor plan of the place. A room needs a floor plan for that, the ground of a place a boundary.
+  the room; move it from there in the floor plan of the place. A room needs a floor plan for that, the ground of a place a boundary, and the object its prop: when that
+  is gone, the object can only be deleted.
+- **Objects that read the same** in a list show their ids beside the name.
 
 Setting down, deleting a parked object and keeping an object in spite of a hint take effect **at once**, not with the next sync. They are refused while a
 World Dev run is open or a sync is running.
@@ -113,11 +116,13 @@ places) stand wrongly **as the world is now**: through a wall of their room, off
 base, in a building of the base or around something of it, over the boundary of their place. What stands on something of the base, or lies flat, is not reported.
 Nothing is moved.
 
-- "Keep the variant" removes the hint. It comes back when the **base** changes the other object, or the room or place it is about, whatever the change is; a
-  new name is enough. What you change yourself does not bring it back.
+- "Keep the variant" removes the hint. It comes back when the **base** changes the other object, whatever the change is (a new name is enough); when the hint is about
+  the object's own room or place, only a change of that floor plan counts. What you change yourself does not bring it back.
 - "Take the base" deletes your object with the next sync. It is the same decision as under Overrides → Only here, and missing when the base has an object with this id too.
 - "It cannot be told whether it stands well": something there is damaged and cannot be read. Such a hint cannot be removed; it goes when the damage is repaired.
-- Lights, markers and signs are not checked, nor are two additions against each other, nor what players laid down.
+- Lights, markers and signs are not checked, nor are two additions against each other, nor what players laid down. Props on the map are checked against rooms on the
+  ground floor only. Viaducts, train lines, flight paths and terrain are not checked at all.
+- A hint about a doorway that you removed may stay away when the base puts another door 0.15 to 0.5 m off the shared wall.
 
 ### What is one unit
 
@@ -155,14 +160,14 @@ something up is no own version.
 
 - **Play**: chats, memories, inventories, game time, users, queues. Two exceptions, because their ground is gone: who
   stands in a room or place that the base deleted is moved, and things players laid there go to the ground or the
-  nearest place.
+  nearest place. Who belongs nowhere else has no place then; the page names them.
 - **Every own version, addition and hidden object**, until an admin chooses "Take the base" for it.
 - Changes that a migration of a start makes are no own versions.
 
 ### Undo
 
 "Undo last sync" puts back what the last sync brought or removed, once, together with the decisions it carried out. It
-is **partial**: what somebody changed since stays and is named. For a place the sync had deleted, the homes, schedules,
+is **partial**: what somebody changed since stays and is named, and so is what cannot come back because its room or place is gone. For a place the sync had deleted, the homes, schedules,
 known places and positions of people are not brought back. Undo switches **Automatic off**, otherwise the next export
 would bring it all again; switch it on when the base is as you want it. After an update of the program the last sync cannot be
 undone any more, because a migration may have changed how things are stored; the page says so. What the sync parked stands in its room
