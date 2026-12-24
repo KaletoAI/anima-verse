@@ -1276,7 +1276,7 @@ The upsampler rewrites the prompt; a P-H3 backend without that entry still runs,
 |---|---|---|
 | `coverage` | share of the island mask that is foreground (not near-white) | ≥ 0.97 |
 | `island_coverage` | the worst single island's coverage | ≥ 0.90 |
-| `iou` | foreground against the island mask | ≥ 0.90 |
+| `iou` | foreground against the island mask; paint within 2.5 mm outside an island does not count (`EDGE_CM`), the cut takes it away | ≥ 0.90 |
 | `spill` | foreground beyond `SPILL_CM` outside the mask, as a share of the mask area | ≤ 0.03 |
 
 - `SPILL_CM` = 1.0 cm — foreground closer than that to an island is a smeared edge, not spill.
