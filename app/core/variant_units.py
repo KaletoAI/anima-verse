@@ -10,6 +10,7 @@ Objects and their ids (:func:`object_id`):
 * inside a place ``room``, ``facade_sign``, ``npc_slot`` (by role), ``gallery_image`` (by file) and ``place_model`` ("building" or the room's
   id); inside a room ``placement``, ``marker``, ``room_light`` and ``room_item``: their id starts with the ids of what they are in
 * ``prop`` and ``prop_variant`` (by uid; a record without one gets the uid props.variant_uid derives)
+* ``character`` (by name, :func:`split_character`): in no table of the build, so neither split() nor join() knows one
 * ``config`` and ``world_setup`` (id ""), ``settings`` (by key), ``ui_file``, ``door_model``, and ``file`` for a build file nobody else claims
 
 Fields: ``""`` is the object's presence (True); a file can belong to an object without one (an item of the shared library).
@@ -136,7 +137,18 @@ GROUPS: Dict[str, Dict[str, Tuple[str, ...]]] = {
                      "#mode": ("screen.mode", "screen.scroll", "screen.ticker")},
     "world_light": {"#position": ("x", "z", "height_m")},
     "terrain_area": {"#shape": ("polygon", "meta.stroke")},
+    # what decides the base body, with the pictures it is made from; and whose body it is
+    "character": {"#look": ("character_appearance", "face_appearance", "height", "gender", "species", "breed", "body_shape", "profile_image",
+                            "full_body_reference", "#files"),
+                  "#links": ("linked_to", "shared_soul_sections")},
 }
+
+#: Kind -> how many levels of nested objects are taken apart; every other kind down to the last. A slot of a body, a section of the soul or
+#: the fit of one garment is one value.
+LEVELS: Dict[str, int] = {"character": 2}
+
+#: Kind -> fields the base alone decides: no deviation of the variant counts, and none is ever a conflict.
+OF_THE_BASE: Dict[str, Tuple[str, ...]] = {"character": ("age",)}
 
 #: Kind -> nested objects that are one value. A motion and a start condition say first what they are, and their other keys
 #: mean nothing without that.
@@ -274,10 +286,10 @@ def _set(record: Dict[str, Any], path: str, value: Any) -> None:
     record[last] = deepcopy(value)
 
 
-def _leaves(value: Any, path: str) -> Iterator[Tuple[str, Any]]:
-    if isinstance(value, dict) and value:
+def _leaves(value: Any, path: str, levels: int = -1) -> Iterator[Tuple[str, Any]]:
+    if isinstance(value, dict) and value and levels:
         for name, inner in value.items():
-            yield from _leaves(inner, f"{path}.{_key(name)}" if path else _key(name))
+            yield from _leaves(inner, f"{path}.{_key(name)}" if path else _key(name), levels - 1)
     elif path:
         yield path, value
 
@@ -602,8 +614,17 @@ def _split_object(units: Units, kind: str, parts: Tuple[str, ...], record: Dict[
         value = _take(record, path)
         if value is not _MISSING:
             units[(kind, ident, path)] = value
-    for path, value in _leaves(record, ""):
+    for path, value in _leaves(record, "", LEVELS.get(kind, -1)):
         units[(kind, ident, path)] = value
+
+
+def split_character(name: str, profile: Mapping[str, Any], soul: Mapping[str, str], look: Mapping[str, Dict[str, Any]]) -> Units:
+    """The units of a character: ``profile`` the keys of it that follow the base (world_partition), ``soul`` the text of each section, ``look`` its
+    files of that group by their path below the character's folder."""
+    units: Units = {}
+    record = deepcopy({**profile, **({"soul": dict(soul)} if soul else {}), **({FILES: dict(look)} if look else {})})
+    _split_object(units, "character", (name,), record)
+    return units
 
 
 def _load(text: Any) -> Any:

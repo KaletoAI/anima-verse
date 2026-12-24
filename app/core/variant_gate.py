@@ -5,7 +5,7 @@ parameter and no exception, not for admins, NPCs or animals, and in doubt (damag
 Outside a variant every function does nothing.
 
 * A write that would give a character a refused age, or take an accepted one away, is not stored (``refuses``).
-* Whoever is in the table without an accepted age is RETIRED (``characters.status``): in no roster, nowhere in the world,
+* Whoever is in the table without an accepted age, or with nobody to vouch for it, is RETIRED (``characters.status``): in no roster, nowhere in the world,
   controlled by nobody. Chats, memories and inventory stay. A valid age brings the character back with the status it had.
   A linked body answers for its leader, so a leader takes its bodies along.
 * Every writer of the table ``characters`` settles: inside its own transaction (``settle_on``, then ``finish`` after the
@@ -14,6 +14,9 @@ Outside a variant every function does nothing.
 
 The status before the retirement is kept in ``character_state.meta`` under ``retired_from``: that column is merged by
 every writer, while a profile is written back as a whole from copies that may be older.
+
+A character that came from the base is judged the same way by whether the base and the admin still vouch for it
+(``variant_release.block_of``), and its age is the base's.
 
 Spec: ``docs/superpowers/specs/2026-12-23-world-variants-design.md``.
 """
@@ -38,6 +41,9 @@ RETIRED_FROM = "retired_from"
 
 AGE_REFUSED_TEXT = "{name} needs an unambiguous age of 18 or more in this world ({reason})."
 RETIRED_TEXT = "{name} is retired in this world: {reason}."
+#: A refusal of ``refuses_change`` that is not about being an adult, and what it says.
+AGE_FOLLOWS = "the age follows the base"
+AGE_FOLLOWS_TEXT = "The age of {name} follows the base and cannot be changed in this world."
 
 
 class _Reasoned(Exception):
@@ -46,8 +52,9 @@ class _Reasoned(Exception):
 
     @classmethod
     def about(cls, name: str, reason: str) -> "_Reasoned":
-        error = cls(cls.template.format(name=name, reason=reason))
-        error.name, error.reason = name, reason
+        template = AGE_FOLLOWS_TEXT if reason == AGE_FOLLOWS else cls.template
+        error = cls(template.format(name=name, reason=reason))
+        error.name, error.reason, error.template = name, reason, template
         return error
 
     def said(self, lang: str) -> str:
@@ -86,7 +93,7 @@ def _verdict(stored: Dict[str, Any]) -> str:
     return variant_age.refusal(stored)
 
 
-def _stored(name: str) -> Optional[Dict[str, Any]]:
+def stored_profile(name: str) -> Optional[Dict[str, Any]]:
     """The profile as it is in the row, {} for one that cannot be read, None without a row."""
     from app.core.db import get_connection
     row = get_connection().execute("SELECT profile_json FROM characters WHERE name=?", (name,)).fetchone()
@@ -99,12 +106,21 @@ def _stored(name: str) -> Optional[Dict[str, Any]]:
     return stored if isinstance(stored, dict) else {}
 
 
-def refuses_change(old: Optional[Dict[str, Any]], profile: Dict[str, Any]) -> str:
-    """Why ``profile`` must not replace the stored profile ``old`` (None = a new character), "" when it may.
+def _leaves_the_base(name: str, old: Optional[Dict[str, Any]], profile: Dict[str, Any]) -> bool:
+    """Whether this gives a character that came from the base another age than it has there."""
+    if not old or old.get("age") == profile.get("age"):
+        return False
+    from app.core.variant_release import age_in_base
+    age = age_in_base(name)
+    return age is not None and variant_age.years_of(profile.get("age")) != variant_age.years_of(age)
+
+
+def refuses_change(name: str, old: Optional[Dict[str, Any]], profile: Dict[str, Any]) -> str:
+    """Why ``profile`` must not replace the stored profile ``old`` of ``name`` (None = a new character), "" when it may.
 
     Refused: a given age that is not accepted, every way to take the accepted age from a character that has one, and
     linking as a way back in: neither side may be refused, and a refused body does not get its leader's age by leaving
-    it. Not refused: a new character without an age, and a retired one saved with the age it has; both stay retired.
+    it; and another age than the base's for one that came from there. Not refused: a new character without an age, and a retired one saved with the age it has; both stay retired.
     """
     if not is_variant():
         return ""
@@ -119,7 +135,9 @@ def refuses_change(old: Optional[Dict[str, Any]], profile: Dict[str, Any]) -> st
     reason = variant_age.refusal(profile)
     if not reason:
         own = variant_age.own_refusal(old) if old_leader else ""
-        return own if own and profile.get("age") == (_stored(old_leader) or {}).get("age") else ""
+        if own and profile.get("age") == (stored_profile(old_leader) or {}).get("age"):
+            return own
+        return AGE_FOLLOWS if _leaves_the_base(name, old, profile) else ""
     if old and not _verdict(old):
         return reason
     if reason == variant_age.NO_AGE:
@@ -132,7 +150,7 @@ def own_refused_age(name: str) -> Any:
     shown its leader's); this one has to stay, or the next save would make the body acceptable."""
     if not is_variant():
         return None
-    stored = _stored(name) or {}
+    stored = stored_profile(name) or {}
     return stored.get("age") if _linked_to(stored) and variant_age.own_refusal(stored) else None
 
 
@@ -140,7 +158,7 @@ def refuses(name: str, profile: Dict[str, Any]) -> str:
     """``refuses_change`` against what is stored under ``name``."""
     if not is_variant():
         return ""
-    return refuses_change(_stored(name), profile)
+    return refuses_change(name, stored_profile(name), profile)
 
 
 def age_gap(draft: Dict[str, Any]) -> str:
@@ -149,7 +167,7 @@ def age_gap(draft: Dict[str, Any]) -> str:
 
 
 def refusal_text(name: str, reason: str) -> str:
-    return AGE_REFUSED_TEXT.format(name=name, reason=reason)
+    return str(AgeRefused.about(name, reason))
 
 
 def check(name: str, profile: Dict[str, Any]) -> None:
@@ -160,6 +178,12 @@ def check(name: str, profile: Dict[str, Any]) -> None:
 
 
 # --- settling -----------------------------------------------------------------------------------------------------------
+
+def status_reason(name: str) -> str:
+    """Why ``name`` is to be retired, "" when it is not: its age, or nobody vouches for it any more."""
+    from app.core.variant_release import block_of
+    return variant_age.refusal_of(name) or block_of(name)
+
 
 def _bodies_on(conn, name: str) -> List[str]:
     return [r[0] for r in conn.execute(
@@ -218,7 +242,7 @@ def _settle_row(conn, name: str) -> Optional[Change]:
     row = conn.execute("SELECT COALESCE(status,'') FROM characters WHERE name=?", (name,)).fetchone()
     if row is None or not _is_real_character(name):
         return None
-    reason, status = variant_age.refusal_of(name), row[0]
+    reason, status = status_reason(name), row[0]
     state = _state_on(conn, name) or ("", "", False, {})
     if reason:
         if status == RETIRED_STATUS:
@@ -285,9 +309,9 @@ def settle_row(conn, name: str) -> List[Change]:
 
 
 def write_status(conn, name: str, status: str) -> List[Change]:
-    """Give ``name`` a status, or, when it has no accepted age, only remember it for later."""
+    """Give ``name`` a status, or, when it is to be retired, only remember it for later."""
     read_scope.clear()
-    if not variant_age.refusal_of(name):
+    if not status_reason(name):
         _set_status(conn, name, status)
         return []
     changes = settle_on(conn, name)
@@ -419,11 +443,11 @@ def retired() -> List[Dict[str, str]]:
         return []
     from app.core.db import get_connection
     rows = get_connection().execute("SELECT name FROM characters WHERE status=? ORDER BY name", (RETIRED_STATUS,)).fetchall()
-    return [{"name": r[0], "reason": variant_age.refusal_of(r[0])} for r in rows if _is_real_character(r[0])]
+    return [{"name": r[0], "reason": status_reason(r[0])} for r in rows if _is_real_character(r[0])]
 
 
 def inactive_reason(name: str) -> str:
-    """Why ``name`` may not act, speak or be shown, "" when it may. The age is judged again: the status alone would trust
+    """Why ``name`` may not act, speak or be shown, "" when it may. It is judged again: the status alone would trust
     whoever wrote it. A name without a row (an item, the storyteller) is no character."""
     if not name:
         return ""
@@ -436,7 +460,7 @@ def inactive_reason(name: str) -> str:
     row = get_connection().execute("SELECT status FROM characters WHERE name=?", (name,)).fetchone()
     if row is None:
         return ""
-    return variant_age.refusal_of(name) or ("not checked again yet" if row[0] == RETIRED_STATUS else "")
+    return status_reason(name) or ("not checked again yet" if row[0] == RETIRED_STATUS else "")
 
 
 def require_active(name: str, error: type = CharacterRetired) -> None:

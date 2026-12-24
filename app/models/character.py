@@ -617,7 +617,7 @@ def _expression_profile_write(save):
                 row = get_connection().execute("SELECT profile_json FROM characters WHERE name=?", (character_name,)).fetchone()
                 old = json.loads(row[0] or "{}") if row else {}
                 from app.core import variant_gate
-                refused = variant_gate.refuses_change(old if row else None, profile)
+                refused = variant_gate.refuses_change(character_name, old if row else None, profile)
                 if refused:
                     logger.error("Profile not stored: %s", variant_gate.refusal_text(character_name, refused))
                     return False

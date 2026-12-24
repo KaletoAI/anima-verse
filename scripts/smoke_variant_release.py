@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+"""Smoke: which characters of the base a variant takes, and what a sync would do with them (app/core/variant_release.py, variant_plan.py).
+
+Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_release.py
+
+Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md, stage 4.
+
+PURE. The export: demo-one (30), demo-twin (another body of it, no age of its own), demo-two (20). The coat hangs on one and two (a ring), the scarf on
+two; rule r1 names one, rule r2 and quest q1 both; the frame shows a picture of each. Expected, by the rules of the stage:
+a) units of demo-one: "" / age / template / language / #look (height, face_appearance, profile_image, and its file) / #links (an empty leader) /
+   body_slots.hands and .feet, each whole / soul.personality. 9 units.
+b) nobody released: no unit of a character; coat, scarf, r1, r2 and q1 wait; the frame comes without pictures.
+c) one released: its 9 units are new; coat and r1 come, scarf, r2 and q1 wait; the frame has the picture of one. Both: nothing waits, both pictures.
+   Files: images/me.png is in #look, model3d/ and the shown picture are carried, skills/ is neither.
+d) three-way per field: text here and there -> conflict on that text alone; height there and face here -> one conflict, #look; hands there and feet
+   here -> hands are taken, feet are own. "Keep the variant" and "take the base" work on #look and #links like on any group.
+e) age: there 20 -> 25 and here 22: 25 is set, no conflict. Here 22 and there still 20: 20 is set. A body without one: nothing.
+f) age 17, "refused" and deleted: blocked with the reason; nothing of the character set, dropped or forgotten; what differs here stays own; the coat
+   stays. Only its picture leaves the frame (1 unit), as in b); in the export without it nobody says whose picture that is. Vouched again: no block,
+   and what the base changed meanwhile comes. Taken back (not in the released set): no block in the plan, and nothing of it goes either.
+g) An export that calls a 17-year-old accepted is not believed. A body: its leader not released -> "its leader is not released"; leader gone -> unreadable.
+h) Deleted here: hidden, and stays hidden when the base changes it.
+i) carry(): new stem -> added; as it came -> replaced, all of the stem; changed or swept here -> left alone; an own file under the same stem -> left
+   alone; not in the base any more -> stays, still known; equal by now -> only known; half copied -> the rest.
+
+WORLD. A real base (demo-one 30 with a key, its body demo-twin, demo-two 20, demo-far 40, demo-young 17) and a real variant with an own "Demo-Two". A sync that
+writes characters does not exist here: arrives() puts the rows there as one will. Expected:
+j) every NotReleasable; none of them writes a row.
+k) tick: "unchanged" without reading; released -> it compares, the key comes (nobody else holds it), no character does; then "unchanged" again without
+   reading. Taken back before the arrival -> the row is gone, one comparison. After a restart one comparison because somebody has not arrived.
+l) demo-one of 30 has arrived: 31 is refused by the profile save, the routes (422, in German), World Dev and the import, and nothing is written; the same
+   age with another height is stored. A character that is not from the base may become 31.
+m) taken back / excluded / blocked by the base: retired at once with its body, the reason is said (route 409); a profile save, a status write, a boot
+   and a body of its own leave it retired, and so does unlinking the body the base links to it. Released again, or vouched for again: demo-one is back in the world, its body dormant.
+n) own: refused while the base has it; once deleted there it is back, B has nothing of it any more, 31 is stored, 17 is refused, and it cannot be released.
+"""
+import copy
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(os.environ.get("RELEASE_ROOT") or Path(__file__).resolve().parents[1])
+sys.path[:0] = [str(ROOT), str(Path(__file__).resolve().parent)]
+import smoke_variant_gate as gate  # noqa: E402
+import smoke_variant_sync as worlds  # noqa: E402
+
+check, FAILURES = worlds.check, worlds.FAILURES
+ONE, TWIN, TWO, FAR, YOUNG = "demo-one", "demo-twin", "demo-two", "demo-far", "demo-young"
+A = "a" * 32
+
+
+# --- pure --------------------------------------------------------------------------------------------------------------
+
+def info(text):
+    return {"size": len(text), "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+
+def person(name, age=30, leader="", refusal="", soul=None, **profile):
+    if refusal:
+        return {"name": name, "refusal": refusal}
+    return {"name": name, "refusal": "", "template": "human-default", "linked_to": leader, "secrets": 0, "soul": soul or {}, "once": {},
+            "profile": {**({} if age is None else {"age": age}), **profile}}
+
+
+def one(**change):
+    return person(**{**dict(name=ONE, soul={"personality": "calm"}, language="en", height=170, face_appearance="round", profile_image="me.png",
+                            body_slots={"hands": {"prompt": "small"}, "feet": {"prompt": "wide"}}), **change})
+
+
+def export(tmp, *people, **more):
+    """A manifest by hand and its blobs."""
+    def picture(name):
+        return {"picture": {"image_url": f"/characters/{name}/images/1.png"}}
+    sidecar = json.dumps({"name": "Frame", "model_variants": [{"stem": "model", "uid": A, "active": True, "slot_values": {"a": picture(ONE), "b": picture(TWO)}}]})
+    (tmp / info(sidecar)["sha256"]).write_text(sidecar)
+    names = {p["name"] for p in people}
+    held = lambda **of: {k: [n for n in v if n in names] for k, v in of.items() if names & set(v)}  # noqa: E731
+    return {"tables": {"rules": [{"id": i, "meta": json.dumps({"text": i})} for i in ("r1", "r2")],
+                       "items": [{"id": i, "name": i} for i in ("coat", "scarf")], "quest_templates": [{"id": "q1", "title": "Find them"}]},
+            "config": {}, "world_setup": {}, "walk_bounds": None, "settings": {}, "files": {"props/frame/sidecar.json": info(sidecar)},
+            "held_items": held(coat=[ONE, TWO], scarf=[TWO]), "held_rules": held(r1=[ONE], r2=[ONE, TWO]), "held_quests": held(q1=[ONE, TWO]),
+            "held_props": held(frame=[ONE, TWO]), "characters": list(people), "character_files": more.get("files", {})}
+
+
+def pure(tmp):
+    from app.core import variant_decide as vd
+    from app.core import variant_plan as vp
+    from app.core import variant_units as vu
+    files = {ONE: {"look": {"images/me.png": info("me")}, "models": {"model3d/x.glb": info("mesh")}, "shown": {"images/1.png": info("one")},
+                   "once": {"skills/s.json": info("s")}}}
+    twin, two = person(TWIN, age=None, leader=ONE, height=180), person(TWO, age=20)
+
+    def wanted(released, *people, **more):
+        return vp.wanted(export(tmp, *(people or (one(), twin, two)), **more), tmp, set(released))
+
+    def of(units, name=ONE):
+        return {u[2]: v for u, v in units.items() if u[:2] == ("character", name)}
+
+    def pictures(got):
+        return sorted(v for u, v in got.units.items() if "slot_values" in u[2])
+
+    def plan_of(base, new, variant=None, **change):
+        """``change``: field -> value here, None = not there."""
+        here = copy.deepcopy(dict(base.units if variant is None else variant))
+        for field, value in change.items():
+            unit = ("character", ONE, field.replace("__", ".").replace("GROUP", "#"))
+            here.pop(unit, None) if value is None else here.update({unit: value})
+        plan = vp.make_plan(base.units, new, here, set())
+        after = vp.make_plan({u: v for u, v in {**base.units, **plan.base}.items() if v is not None}, new, plan.target(here), set())
+        check("  (settled)", (after.set, after.drop, after.base, [c[:3] for c in after.conflicts]), ({}, set(), {}, [c[:3] for c in plan.conflicts]))
+        return plan
+
+    def says(label, plan, **want):
+        got = {"set": {u[2]: v for u, v in plan.set.items()}, "drop": plan.drop, "own": [u[2] for u in plan.own], "hidden": plan.hidden,
+               "conflicts": [c.field for c in plan.conflicts], "blocked": plan.blocked, "added": plan.added}
+        check(label, {k: v for k, v in got.items() if v}, want)
+
+    print("a) the units of a character")
+    look = {"height": 170, "face_appearance": "round", "profile_image": "me.png", "#files": {"images/me.png": info("me")}}
+    alone = wanted({ONE}, files=files)
+    check("a) nine, by hand", of(alone.units), {
+        "": True, "age": 30, "template": "human-default", "language": "en", "#look": look, "#links": {"linked_to": ""},
+        "body_slots.hands": {"prompt": "small"}, "body_slots.feet": {"prompt": "wide"}, "soul.personality": "calm"})
+    check("a) the same, taken apart from a profile", vu.split_character(ONE, {**one()["profile"], "template": "human-default", "linked_to": ""},
+                                                                        {"personality": "calm"}, files[ONE]["look"]), {u: v for u, v in alone.units.items() if u[0] == "character"})
+    check("a) an empty leader says nothing", vu.same(("character", ONE, "#links"), {"linked_to": ""}, None))
+
+    print("b) nobody is released")
+    waiting = wanted(())
+    check("b) who comes", {u[1] for u in waiting.units if u[0] == "character"}, set())
+    check("b) what waits", waiting.held, {("item", "coat"), ("item", "scarf"), ("rule", "r1"), ("rule", "r2"), ("quest", "q1")})
+    check("b) pictures, carried, blocked", (pictures(waiting), waiting.carried, waiting.blocked), ([], {}, ()))
+    check("b) an export of before says no word about characters", vp.wanted({k: v for k, v in export(tmp).items() if not k.startswith("character")}, tmp).units != {})
+
+    print("c) released")
+    check("c) one: what still waits", alone.held, {("item", "scarf"), ("rule", "r2"), ("quest", "q1")})
+    check("c) one: its picture", pictures(alone), [f"/characters/{ONE}/images/1.png"])
+    check("c) one: carried", alone.carried, {ONE: {"model3d/x.glb": info("mesh"), "images/1.png": info("one")}})
+    says("c) all of it is new", vp.make_plan(waiting.units, alone, waiting.units, set()), set={
+        u[2]: v for u, v in alone.units.items() if u not in waiting.units})
+    check("c) ... the character, the coat and the rule", {u[:2] for u in alone.units.keys() - waiting.units.keys() if u[0] != "prop_variant"},
+          {("character", ONE), ("item", "coat"), ("rule", "r1")})
+    both = wanted({ONE, TWO})
+    check("c) both: nothing waits", (both.held, len(pictures(both))), (set(), 2))
+    check("c) two alone: the ring as well", wanted({TWO}).held, {("rule", "r1"), ("rule", "r2"), ("quest", "q1")})
+
+    print("d) field by field")
+    changed = lambda **c: wanted({ONE}, one(**c), twin, two)  # noqa: E731
+    base = wanted({ONE})
+    says("d) nothing new", plan_of(base, base))
+    says("d) a new text there", plan_of(base, changed(soul={"personality": "loud"})), set={"soul.personality": "loud"})
+    says("d) a text here", plan_of(base, base, soul__personality="mine"), own=["soul.personality"])
+    says("d) both", plan_of(base, changed(soul={"personality": "loud"}), soul__personality="mine"), conflicts=["soul.personality"])
+    face = {**of(base.units)["#look"], "face_appearance": "long"}
+    says("d) height there, face here: one decision", plan_of(base, changed(height=180), GROUPlook=face), conflicts=["#look"])
+    slots = {"hands": {"prompt": "big"}, "feet": {"prompt": "wide"}}
+    says("d) hands there, feet here: two", plan_of(base, changed(body_slots=slots), body_slots__feet={"prompt": "bare"}),
+         set={"body_slots.hands": {"prompt": "big"}}, own=["body_slots.feet"])
+
+    def decided(new, field, value, take, change="conflict"):
+        here = {**base.units, ("character", ONE, field): value}
+        world = vp.World(here, vu.Joined(), {}, set())
+        plan, states = vp.make_plan(base.units, new, here, set()), vd.States(base.units, new, here)
+        units = vd.about(plan, change, ("character", ONE), field)
+        got = vd.decide(base.units, new, world, [vd.Decision(change, "character", ONE, take, vd.mark(units, states), field)])
+        return got.plan.set, {u[2]: v for u, v in got.plan.base.items()}, got.plan.conflicts, got.open, got.plan.blocked
+    taller = changed(height=180)
+    new_look = of(taller.units)["#look"]
+    check("d) keep the variant's look", decided(taller, "#look", face, "variant"), ({}, {"#look": new_look}, [], [], []))
+    check("d) take the base's look", decided(taller, "#look", face, "base"), ({("character", ONE, "#look"): new_look}, {"#look": new_look}, [], [], []))
+    check("d) take the base's own links back", decided(base, "#links", {"linked_to": TWO}, "base", "own")[0], {("character", ONE, "#links"): {"linked_to": ""}})
+
+    print("e) the age")
+    aged = lambda age: wanted({ONE}, one(age=age), twin, two)  # noqa: E731
+    says("e) 20 -> 25 over 22 here", plan_of(aged(20), aged(25), age=22), set={"age": 25})
+    says("e) 22 here, 20 there as before", plan_of(aged(20), aged(20), age=22), set={"age": 20})
+    says("e) gone here", plan_of(aged(20), aged(20), age=None), set={"age": 20})
+    says("e) 25 here already", plan_of(aged(20), aged(25), age=25))
+    check("e) ... and B follows", vp.make_plan(aged(20).units, aged(25), aged(25).units, set()).base, {("character", ONE, "age"): 25})
+    pair = wanted({ONE, TWIN})
+    check("e) a body has none", vp.make_plan(pair.units, pair, {**pair.units, ("character", TWIN, "age"): 44}, set()).set, {})
+
+    print("f) nobody vouches for it")
+    in_frame = {u for u in base.units.keys() - waiting.units.keys() if u[0] == "prop_variant"}
+    check("f) (its picture in the frame)", len(in_frame), 1)
+    mine = {**base.units, ("character", ONE, "soul.personality"): "mine"}
+    for label, people, reason in (("17", (one(age=17), twin, two), "under 18"), ("refused", (person(ONE, refusal="no age"), two), "no age"), ("deleted", (two,), "deleted in the base")):
+        new = wanted({ONE}, *people)
+        got = plan_of(base, new, mine)
+        says(f"f) {label}", got, blocked=[(ONE, reason)], own=["soul.personality"], **({} if label == "deleted" else {"drop": in_frame}))
+        check(f"f) {label}: B stays, nobody comes", ({u for u in got.base if u[0] == "character"}, of(new.units), new.carried), (set(), {}, {}))
+        world = vp.World(mine, vu.Joined(), {}, set())
+        check(f"f) {label}: the plan of a sync says so too", vd.decide(base.units, new, world, []).plan.blocked, [(ONE, reason)])
+    again = plan_of(base, changed(language="de"), mine)
+    says("f) vouched for again", again, set={"language": "de"}, own=["soul.personality"])
+    says("f) taken back: not a word, and nothing of it goes", plan_of(base, waiting, mine), own=["soul.personality"], drop=in_frame)
+
+    print("g) an export is not believed")
+    check("g) 17 and called accepted", vp.blocks(export(tmp, one(age=17), twin, two), {ONE, TWIN}), [(ONE, "under 18"), (TWIN, "under 18")])
+    check("g) the body alone", vp.blocks(export(tmp, one(), twin), {TWIN}), [(TWIN, "its leader is not released")])
+    check("g) the body with its leader", vp.blocks(export(tmp, one(), twin), {TWIN, ONE}), [])
+    check("g) a body without a leader", vp.blocks(export(tmp, twin), {TWIN}), [(TWIN, "profile not readable")])
+    check("g) a body that says 16", vp.blocks(export(tmp, one(), person(TWIN, age=16, leader=ONE)), {TWIN, ONE}), [(TWIN, "under 18")])
+
+    print("h) deleted here")
+    without = {u: v for u, v in base.units.items() if u[0] != "character"}
+    says("h) hidden", plan_of(base, base, without), hidden=[("character", ONE)])
+    says("h) stays hidden", plan_of(base, changed(language="de"), without), hidden=[("character", ONE)])
+
+    print("i) the files that are carried")
+    f = lambda **k: {name.replace("__", ".").replace("_IN_", "/"): info(text) for name, text in k.items()}  # noqa: E731
+
+    def carried(base, new, here):
+        got = vp.carry(base, new, here)
+        return got.add, got.replace, got.base
+    old, new = f(m_IN_x__glb="1", m_IN_x__json="1"), f(m_IN_x__glb="2", m_IN_x__json="2", m_IN_x__low__glb="2")
+    check("i) new", carried({}, old, {}), (["m/x.glb", "m/x.json"], [], old))
+    check("i) as it came", carried(old, new, old), (["m/x.low.glb"], ["m/x.glb", "m/x.json"], new))
+    check("i) one of the two changed here", carried(old, new, {**old, **f(m_IN_x__json="own")}), ([], [], old))
+    check("i) one swept here", carried(old, new, f(m_IN_x__glb="1")), ([], [], old))
+    check("i) an own tier beside it", carried(old, new, {**old, **f(m_IN_x__low__glb="own")}), ([], [], old))
+    check("i) an own file of that name", carried({}, old, f(m_IN_x__glb="own")), ([], [], {}))
+    check("i) the same name in another folder", carried({}, old, f(n_IN_x__glb="own"))[0], ["m/x.glb", "m/x.json"])
+    check("i) gone there", carried(old, {}, old), ([], [], old))
+    check("i) nothing new there, changed here", carried(old, old, f(m_IN_x__glb="own")), ([], [], old))
+    check("i) equal by now", carried(old, new, new), ([], [], new))
+    check("i) half of it is there", carried(old, new, {**old, **f(m_IN_x__glb="2")}), (["m/x.low.glb"], ["m/x.json"], new))
+
+
+# --- inside a world: every function here runs in a process of its own --------------------------------------------------
+
+def people(root):
+    """The base."""
+    from app.models import inventory
+    worlds.make_base(root)
+    gate.make(ONE, 30, "human-default"), gate.make(TWIN, None, "human-default", linked_to=ONE)
+    gate.make(TWO, 20, "human-default"), gate.make(FAR, 40, "human-default"), gate.make(YOUNG, 17, "human-default")
+    ring = inventory.add_item("Ring", item_id="ring")["id"]
+    inventory.add_to_inventory(ONE, ring, 1)
+    return worlds.write_export(root)
+
+
+def leaves(root, *names):
+    from app.core.db import transaction
+    with transaction() as conn:
+        for name in names:
+            conn.execute("DELETE FROM characters WHERE name=?", (name,))
+            conn.execute("DELETE FROM inventory_items WHERE character_name=?", (name,))
+    return worlds.write_export(root)
+
+
+def arrives(name):
+    """What a sync will do with a released character, as far as it matters here."""
+    from app.core import build_export, variant, variant_apply, variant_plan, variant_release
+    from app.core.db import transaction
+    from app.models.character import save_character_profile
+    base = variant.link().base
+    manifest = build_export.read_current(base)
+    entry = next(e for e in manifest["characters"] if e["name"] == name)
+    assert save_character_profile(name, {"character_name": name, "template": entry["template"], "linked_to": entry["linked_to"], **entry["profile"]}, create_new=True)
+    units = variant_plan.wanted(manifest, base / "build_export/blobs", variant_release.released()).units
+    with transaction() as conn:
+        conn.execute("UPDATE variant_characters SET arrived=1 WHERE name=?", (name,))
+        variant_apply.write_base(conn, {u: v for u, v in units.items() if u[:2] == ("character", name)})
+
+
+def refused(action, *args):
+    from app.core.variant_release import NotReleasable
+    try:
+        action(*args)
+    except NotReleasable as e:
+        return str(e)
+    return ""
+
+
+def world(root, base):
+    from app.core import build_export, variant_gate, variant_release as release, variant_sync, world_dev_tools
+    from app.core.db import get_connection, transaction
+    from app.models import character, inventory
+    base, calls, read = Path(base), worlds.no_jobs(), []
+    current = build_export.read_current
+
+    def noted(folder):
+        read.append(folder)
+        return current(folder)
+    build_export.read_current = noted
+
+    def rows():
+        return [tuple(r) for r in get_connection().execute("SELECT name, state, blocked, arrived FROM variant_characters ORDER BY name").fetchall()]
+
+    def tick():
+        read.clear()
+        return variant_sync.tick(), len(read)
+
+    def said(name):
+        return next({k: v for k, v in row.items() if k not in ("name", "why_not")} for row in release.listed() if row["name"] == name)
+
+    def family():
+        return gate.status(ONE), gate.status(TWIN)
+    gate.make("Demo-Two", 50, "human-default")
+
+    print("j) who cannot be released")
+    listed = {row.pop("name"): row for row in release.listed()}
+    blank = {"state": "waiting", "refusal": "", "blocked": "", "linked_to": "", "secrets": 0, "can_release": False}
+    texts = {name: str(row.pop("why_not") or "") for name, row in listed.items()}
+    check("j) the list", listed, {ONE: {**blank, "can_release": True}, TWIN: {**blank, "linked_to": ONE}, TWO: blank, FAR: {**blank, "can_release": True},
+                                  YOUNG: {**blank, "refusal": "under 18"}})
+    release.exclude(FAR)
+    expected = {YOUNG: f"{YOUNG} cannot be released: under 18.", TWIN: f"{TWIN} is another body of {ONE}. Release {ONE} first.",
+                TWO: "This world has a character of its own called Demo-Two.", FAR: f"{FAR} is excluded. Take that back first.",
+                "demo-nobody": "demo-nobody is not in the build export of the base."}
+    check("j) each with its reason", {name: refused(release.release, name) for name in expected}, expected)
+    check("j) the list says the same", {name: text for name, text in texts.items() if name in (YOUNG, TWIN, TWO)}, {name: expected[name] for name in (YOUNG, TWIN, TWO)})
+    try:
+        release.release(YOUNG)
+    except release.NotReleasable as e:
+        check("j) in German, with the reason", e.said("de"), f"{YOUNG} kann nicht freigegeben werden: unter 18.")
+    release.include(FAR)
+    export, away = base / "build_export", base / "away"
+    export.rename(away)
+    check("j) no export", refused(release.release, ONE), f"The base has no build export at {base}.")
+    check("j) ... the list still answers", (release.listed(), rows()), ([], []))
+    away.rename(export)
+    path = max(export.glob("exports/*/manifest.json"))
+    text = path.read_text()
+    path.write_text(json.dumps({**json.loads(text), "format": 2}))
+    check("j) an export of format 2", refused(release.release, ONE).startswith("The build export of the base cannot be read: "))
+    path.write_text(text)
+    for action, name, why in ((release.withdraw, ONE, f"{ONE} is not released."), (release.include, ONE, f"{ONE} is not excluded."),
+                              (release.exclude, "demo-nobody", "demo-nobody is not in the build export of the base."),
+                              (release.continue_as_own, ONE, f"{ONE} did not come from the base.")):
+        check(f"j) {action.__name__}", refused(action, name), why)
+    check("j) no row was written", rows(), [])
+
+    print("k) the tick")
+    check("k) nothing new", (tick(), inventory.get_item("ring") is None), (("unchanged", 0), True))
+    release.release(ONE)
+    release.release(ONE)
+    check("k) released", (rows(), said(ONE)["state"], said(ONE)["can_release"]), ([(ONE, "released", "", 0)], "released", False))
+    check("k) the ring comes, nobody else", (tick(), inventory.get_item("ring") is not None, gate.row(ONE)), (("synced", 1), True, None))
+    check("k) no unit of a character is noted", get_connection().execute("SELECT COUNT(*) FROM variant_base WHERE kind='character'").fetchone()[0], 0)
+    check("k) once", tick(), ("unchanged", 0))
+    release.withdraw(ONE)
+    check("k) taken back before it came", (rows(), tick(), tick()), ([], ("unchanged", 1), ("unchanged", 0)))
+    check("k) the ring stays", inventory.get_item("ring") is not None)
+    release.release(ONE), release.release(TWIN)
+    variant_sync._seen = (None, 0, frozenset())
+    check("k) after a restart: somebody has not come", (tick(), tick()), (("unchanged", 1), ("unchanged", 0)))
+    arrives(ONE), arrives(TWIN)
+    character.set_character_status(TWIN, "dormant")
+    variant_sync._seen = (None, 0, frozenset())
+    check("k) ... and now they have", (tick(), said(ONE)["state"], family()), (("unchanged", 0), "arrived", ("", "dormant")))
+
+    print("l) the age is the base's")
+    http = gate.client()
+    admin = http["admin"][0]
+
+    def post(path, body):
+        got = admin.post(path, json=body, headers={"Accept-Language": "de"})
+        return got.status_code, got.json().get("detail")
+    german = f"Das Alter von {ONE} folgt der Basis und kann in dieser Welt nicht geändert werden."
+    older = {**character.get_character_profile(ONE), "age": 31}
+    check("l) profile save", character.save_character_profile(ONE, older), False)
+    check("l) route", post(f"/characters/{ONE}/profile", {"fields": {"age": 31}}), (422, german))
+    check("l) 17 has its own reason", post(f"/characters/{ONE}/profile", {"fields": {"age": 17}})[1].endswith("(unter 18)."))
+    step = world_dev_tools._Step(None, "update_character", {})
+    try:
+        world_dev_tools._update_character(step, {"name": ONE, "patch": {"age": 31}})
+        check("l) World Dev", False)
+    except world_dev_tools.ToolRefusal as e:
+        check("l) World Dev", str(e), f"The age of {ONE} follows the base and cannot be changed in this world.")
+    packed = gate.pack(ONE, ONE, profile={"age": 31})
+    got = admin.post("/characters/import?overwrite=true", files={"file": ("x.zip", packed, "application/zip")}, headers={"Accept-Language": "de"})
+    check("l) import", (got.status_code, german in str(got.json())), (422, True))
+    check("l) nothing was written", character.get_character_profile(ONE)["age"], 30)
+    check("l) the same age, another height", (post(f"/characters/{ONE}/profile", {"fields": {"height": 171, "age": 30}})[0], character.get_character_profile(ONE)["height"]), (200, 171))
+    check("l) one of this world", (character.save_character_profile("Demo-Two", {**character.get_character_profile("Demo-Two"), "age": 31})), True)
+
+    print("m) nobody vouches for it any more")
+
+    def stays_retired(label, reason):
+        check(f"m) {label}: both retired", (family(), variant_gate.inactive_reason(ONE), variant_gate.inactive_reason(TWIN)), (("retired", "retired"), reason, reason))
+        check(f"m) {label}: listed", {r["name"]: r["reason"] for r in variant_gate.retired()}, {ONE: reason, TWIN: reason})
+        saved = character.save_character_profile(ONE, {**character.get_character_profile(ONE), "height": 172})
+        character.set_character_status(ONE, "")
+        character.save_character_profile(TWIN, character.get_character_profile(TWIN))
+        check(f"m) {label}: after a save, a status and a boot", (saved, variant_gate.settle_all(), family()), (True, {}, ("retired", "retired")))
+    release.withdraw(ONE)
+    stays_retired("taken back", "its release was taken back")
+    check("m) said to who asks", post(f"/characters/{ONE}/act", {"text": "waves"}), (409, f"{ONE} ist in dieser Welt stillgelegt: die Freigabe wurde zurückgenommen."))
+    check("m) the list", (said(ONE)["state"], said(ONE)["blocked"], said(ONE)["can_release"], said(TWIN)["blocked"]),
+          ("arrived", "its release was taken back", True, "its leader is not released"))
+    gate.make("demo-shade", None, "human-default", linked_to=ONE)
+    check("m) a body made here answers for it too", gate.status("demo-shade"), "retired")
+    with transaction() as conn:
+        conn.execute("DELETE FROM characters WHERE name='demo-shade'")
+    gate.underneath(ONE, {})        # clears the map of the families
+    from app.core.linked_characters import unlink
+    check("m) unlinked it is still the base's body of that one", (unlink(TWIN)["ok"], character.get_character_profile(TWIN).get("linked_to"), gate.status(TWIN)), (True, None, "retired"))
+    gate.underneath(TWIN, {"linked_to": ONE, "age": None})
+    release.release(ONE)
+    check("m) released again", family(), ("", "dormant"))
+    release.exclude(ONE)
+    stays_retired("excluded", "it is excluded")
+    check("m) an excluded one is not released", refused(release.release, ONE), f"{ONE} is excluded. Take that back first.")
+    release.include(ONE)
+    check("m) not excluded any more: still retired", (family(), rows()[0]), (("retired", "retired"), (ONE, "released", "its release was taken back", 1)))
+    release.release(ONE)
+
+    def base_says(*blocked):
+        with transaction() as conn:
+            changed = release.note_blocks(conn, blocked)
+            changes = [c for name in changed for c in variant_gate.settle_on(conn, name)]
+        variant_gate.finish(changes)
+        return changed
+    check("m) the base refuses it", base_says((ONE, "under 18")), [ONE])
+    stays_retired("refused there", "under 18")
+    check("m) the same again changes nothing", base_says((ONE, "under 18")), [])
+    check("m) it vouches again", (base_says(), family()), ([ONE], ("", "dormant")))
+    release.withdraw(ONE)
+    check("m) what an admin took back is not ended by a sync", (base_says(), family()), ([], ("retired", "retired")))
+    release.release(ONE)
+
+    print("n) one of this world")
+    check("n) the base has it", refused(release.continue_as_own, ONE), f"{ONE} is still in the base. Only a character that was deleted there can go on as one of this world.")
+    run(base, "leaves", ONE, TWIN)
+    check("n) the list knows before the sync", (said(ONE)["state"], said(ONE)["blocked"], family()), ("arrived", "deleted in the base", ("", "dormant")))
+    base_says((ONE, "deleted in the base"), (TWIN, "deleted in the base"))
+    check("n) retired", family(), ("retired", "retired"))
+    release.continue_as_own(ONE)
+    check("n) back, and the body not yet", (family(), rows()[0]), (("", "retired"), (ONE, "own", "", 1)))
+    check("n) B has only the body", {r[0] for r in get_connection().execute("SELECT object_id FROM variant_base WHERE kind='character'").fetchall()}, {TWIN})
+    check("n) 31 is stored, 17 is not", [character.save_character_profile(ONE, {**character.get_character_profile(ONE), "age": age}) for age in (31, 17)], [True, False])
+    check("n) it cannot be released", refused(release.release, ONE), f"{ONE} belongs to this world and does not follow the base any more.")
+    check("n) nor be excluded", refused(release.exclude, ONE), f"{ONE} belongs to this world and does not follow the base any more.")
+    release.continue_as_own(TWIN)
+    check("n) the body follows", family(), ("", "dormant"))
+    check("nothing started a job", calls, [])
+    return FAILURES
+
+
+ROLES = {f.__name__: f for f in (people, leaves, world)}
+
+
+# --- outside -----------------------------------------------------------------------------------------------------------
+
+def run(root, role, *args):
+    done = subprocess.run([sys.executable, __file__, "--in", str(root), role, *map(str, args)], cwd=ROOT, capture_output=True, text=True, timeout=600,
+                          env={**{k: v for k, v in os.environ.items() if k not in ("STORAGE_DIR", "INSTANCE_DIR")}, "PYTHONPATH": str(ROOT)})
+    lines = done.stdout.splitlines()
+    if role == "world":
+        print("\n".join(line for line in lines if line.startswith(("  ok ", "  FAIL", "         ")) or line[1:3] == ") "))
+    if done.returncode or not lines or not lines[-1].startswith("=> "):
+        raise SystemExit(f"{role} failed ({done.returncode})\n{done.stdout[-1500:]}\n{done.stderr[-5000:]}")
+    return json.loads(lines[-1][3:])
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="variant-release-") as folder:
+        folder = Path(folder)
+        (folder / "blobs").mkdir()
+        os.environ["ANIMATION_CLIPS_DIR"] = str(folder / "clips")
+        pure(folder / "blobs")
+        base = folder / "base"
+        base.mkdir()
+        run(base, "people")
+        mine = worlds.new_variant(folder, base, "mine", json.loads((base / "build_export/world.json").read_text())["id"])
+        worlds.run(mine, "fill")
+        FAILURES.extend(run(mine, "world", base))
+    print(f"\n{len(FAILURES)} failures" if FAILURES else "\nall ok")
+    return 1 if FAILURES else 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--in"]:
+        world_root = Path(sys.argv[2])
+        from app.core import paths
+        paths.init(world_root)
+        gate.open_world(world_root)
+        answer = ROLES[sys.argv[3]](world_root, *sys.argv[4:])
+        print("=> " + json.dumps(answer, default=str), flush=True)
+        os._exit(0)
+    sys.exit(main())

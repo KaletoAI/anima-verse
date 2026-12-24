@@ -31,6 +31,9 @@ A conflict never advances B, so every later comparison finds it again; nothing h
   the second lamp) that could not be shown afterwards is a conflict. One the plan would bring is not taken; when it is one of the
   variant, the whole prop waits.
 * A cache (variant_units.CACHES) is taken when it is new, and missed by nobody.
+* A character is an object only once an admin released it (core.variant_release). One the base does not vouch for any more, or says nothing
+  about, counts as unchanged: the plan names it as ``blocked`` and never drops it. The age is the base's (variant_units.OF_THE_BASE).
+* The models, garments and shown pictures of a character are no units but ``carried``: :func:`carry`.
 
 :func:`make_plan` is pure; :func:`wanted` reads an export, :func:`current` the active world.
 """
@@ -38,18 +41,19 @@ import hashlib
 import json
 import re
 import sqlite3
-from dataclasses import dataclass, field as with_default
+from dataclasses import dataclass, field as with_default, replace
 from pathlib import Path
 from typing import AbstractSet, Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
-from app.core import variant_parked
+from app.core import variant_age, variant_parked
 from app.core.build_files import cleaned
 from app.core.build_names import name_finder
 from app.core.build_state import HashCache, holders, read_rows, read_settings, read_without_characters, until_stable
 from app.core.variant import WORK_DIR
 from app.core.variant_references import references
 from app.core.variant_units import (BY_HAND, DIMS, FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, ID_LISTS, Joined, Object,
-                                    Unit, Units, completed, has_whole, showing, is_shared_document, join, parent_of, parts_of, same, split)
+                                    OF_THE_BASE, Unit, Units, completed, has_whole, showing, is_shared_document, join, parent_of, parts_of, same, split,
+                                    split_character)
 
 BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE, PARKED = "both changed", "deleted in base", "same id", "file exists", "in use", "parked"
 #: Kinds that make sense in another room than the one they are in.
@@ -65,6 +69,13 @@ _PICKING = ("prop", "prop_variant", "placement", "facade_sign", "world_prop", "t
 _MODEL_SIDECAR = re.compile(r"^(?:props/[^/]+/model[^/]*|locations/[^/]+/model3d/[^/]+)\.json$")
 #: How an object is held back in an export, and its kind.
 _HELD = {"held_items": "item", "held_rules": "rule", "held_quests": "quest"}
+#: Why the base does not vouch for a character, beside the refusals of variant_age.
+GONE, LEADER_WAITS = "deleted in the base", "its leader is not released"
+#: The groups of a character's files (world_partition.CHARACTER_FILE_GROUPS) that are units, and those that are carried.
+_LOOK, _CARRIED = "look", ("models", "shown")
+
+#: Path -> {size, sha256}
+Files = Mapping[str, Mapping[str, Any]]
 
 
 class Conflict(NamedTuple):
@@ -79,15 +90,19 @@ class Conflict(NamedTuple):
 
 
 class Wanted(NamedTuple):
-    """N. ``held`` waits in the base until a character is released: it is not in ``units``, and that does not mean it was deleted."""
+    """N. ``held`` waits in the base until a character is released: it is not in ``units``, and that does not mean it was deleted. ``blocked``: who
+    is released and not vouched for, and why; ``carried``: of the others the files that are no units, by their path below the character's folder."""
     units: Units
     held: AbstractSet[Object]
+    blocked: Tuple[Tuple[str, str], ...] = ()
+    carried: Mapping[str, Files] = {}
 
 
 @dataclass(frozen=True)
 class Plan:
     """``set`` and ``drop`` turn V into the wanted state (:meth:`target`). ``base`` is what B says afterwards, None for a unit that is no
-    more. A dropped place or room takes the items players laid there along: they are in ``drop`` as well, and so is what is ``parked``."""
+    more. A dropped place or room takes the items players laid there along: they are in ``drop`` as well, and so is what is ``parked``.
+    ``blocked``: (name, reason) of the released characters the base does not vouch for; nothing of them is in ``set``, ``drop`` or ``base``."""
     set: Units
     drop: Set[Unit]
     base: Dict[Unit, Any]
@@ -97,6 +112,7 @@ class Plan:
     conflicts: List[Conflict]
     stale_media: List[Object]
     parked: List[Object] = with_default(default_factory=list)
+    blocked: List[Tuple[str, str]] = with_default(default_factory=list)
 
     @property
     def empty(self) -> bool:
@@ -135,9 +151,41 @@ def _parsed(data: bytes) -> Optional[Dict[str, Any]]:
     return value if isinstance(value, dict) else None
 
 
-def wanted(manifest: Mapping[str, Any], blobs: Path) -> Wanted:
-    """N: what an export says, without what it holds back and without the pictures of characters in the slots of its props.
+def refusals(manifest: Mapping[str, Any]) -> Dict[str, str]:
+    """Every character an export names -> why it is not accepted, "" when it is. What the export says itself, and the age once more: it was
+    written by another world. A body answers for its leader."""
+    entries = {entry["name"]: entry for entry in manifest.get("characters") or ()}
+
+    def judged(entry: Mapping[str, Any]) -> str:
+        profile, leader = entry.get("profile") or {}, entry.get("linked_to")
+        if entry["refusal"] or not leader:
+            return entry["refusal"] or variant_age.refusal(profile)
+        above = entries.get(leader)
+        if above is None or above.get("linked_to"):
+            return variant_age.UNREADABLE
+        return variant_age.own_refusal(profile) or judged(above)
+
+    return {name: judged(entry) for name, entry in entries.items()}
+
+
+def blocks(manifest: Mapping[str, Any], released: AbstractSet[str]) -> List[Tuple[str, str]]:
+    """The released characters this export does not vouch for, with the reason, by name."""
+    said = refusals(manifest)
+    leaders = {entry["name"]: entry.get("linked_to") for entry in manifest.get("characters") or ()}
+
+    def reason(name: str) -> str:
+        found = said.get(name, GONE)
+        return found or (LEADER_WAITS if leaders[name] and leaders[name] not in released else "")
+
+    return [(name, why) for name in sorted(released) if (why := reason(name))]
+
+
+def wanted(manifest: Mapping[str, Any], blobs: Path, released: AbstractSet[str] = frozenset()) -> Wanted:
+    """N: what an export says, with the ``released`` characters it vouches for. Without what waits for the others: an item as long as none of those who
+    have it is released, a rule or quest as long as one it names is not; a prop comes without the pictures of those who are not.
     FileNotFoundError when a blob was swept meanwhile: there is a newer export. ValueError for a damaged one."""
+    blocked = blocks(manifest, released)
+    here = released - {name for name, _ in blocked}
     documents: Dict[str, Any] = {}
     for path, info in manifest["files"].items():
         if not _is_document(path):
@@ -146,18 +194,36 @@ def wanted(manifest: Mapping[str, Any], blobs: Path) -> Wanted:
         if hashlib.sha256(data).hexdigest() != info["sha256"]:
             raise ValueError(f"build export: the blob of {path} is damaged")
         folder, record = path.split("/")[:2]
-        names = manifest["held_props"].get(record) if folder == "props" else None
+        shown = manifest["held_props"].get(record, ()) if folder == "props" else ()
+        names = [name for name in shown if name not in here]
         if names and is_shared_document(path):
             waiting = {name.strip().casefold() for name in names}
             data, _ = cleaned(path, data, lambda name: name.strip().casefold() in waiting,  # noqa: B023 — called right here
-                              name_finder((), names, letter=r"[^\W_]"), {})
+                              name_finder([name for name in shown if name in here], names, letter=r"[^\W_]"), {})
         document = _parsed(data)
         if document is not None:
             documents[path] = document
     units = split(manifest["tables"], manifest["config"], manifest["world_setup"], manifest["walk_bounds"], manifest["settings"],
                   documents, manifest["files"])
-    held = {(kind, ident) for key, kind in _HELD.items() for ident in manifest[key]}
-    return Wanted({unit: value for unit, value in units.items() if unit[:2] not in held}, held)
+    held = {(kind, ident) for key, kind in _HELD.items() for ident, names in manifest[key].items()
+            if (here.isdisjoint(names) if kind == "item" else not here.issuperset(names))}
+    units = {unit: value for unit, value in units.items() if unit[:2] not in held}
+    files, carried = manifest.get("character_files") or {}, {}
+    for entry in manifest.get("characters") or ():
+        if entry["name"] in here:
+            groups = files.get(entry["name"]) or {}
+            units.update(split_character(entry["name"], {**entry["profile"], "template": entry["template"], "linked_to": entry["linked_to"]},
+                                         entry["soul"], groups.get(_LOOK) or {}))
+            carried[entry["name"]] = {path: info for group in _CARRIED for path, info in (groups.get(group) or {}).items()}
+    return Wanted(units, held, tuple(blocked), carried)
+
+
+def as_the_base_has_it(base: Units, new: Wanted) -> Units:
+    """N for a comparison. What the base holds back counts as unchanged, and so does every character it says nothing about: one that is refused,
+    deleted there or not released any more is never taken away here."""
+    there = {unit[1] for unit in new.units if unit[0] == "character"}
+    return {**new.units, **{unit: value for unit, value in base.items()
+                            if unit[:2] in new.held or unit[0] == "character" and unit[1] not in there}}
 
 
 class World(NamedTuple):
@@ -223,10 +289,42 @@ def read_world(conn: sqlite3.Connection, root: Path) -> World:
 def make_plan(base: Units, new: Wanted, variant: Units, in_use: AbstractSet[str], parked_props: AbstractSet[str] = frozenset(), *,
               park: bool = True) -> Plan:
     """``in_use``: the items in inventories, clothing and outfits of the variant; ``parked_props``: the props of what is parked already. What
-    the base holds back counts as unchanged, so what the variant has of it stays as it is. Without ``park`` a loose thing keeps the room it
+    the base holds back counts as unchanged (:func:`as_the_base_has_it`), so what the variant has of it stays as it is. Without ``park`` a loose thing keeps the room it
     is in, like any other addition."""
-    unchanged = {unit: value for unit, value in base.items() if unit[:2] in new.held}
-    return _Comparison(base, {**new.units, **unchanged}, variant, in_use, parked_props, park).plan()
+    plan = _Comparison(base, as_the_base_has_it(base, new), variant, in_use, parked_props, park).plan()
+    return replace(plan, blocked=list(new.blocked))
+
+
+class Carried(NamedTuple):
+    """What a sync does with files that are no units: copy ``add``, copy ``replace`` over what lies there. ``base``: what B says about them afterwards."""
+    add: List[str]
+    replace: List[str]
+    base: Dict[str, Mapping[str, Any]]
+
+
+def carry(base: Files, new: Files, variant: Files) -> Carried:
+    """The files made for a character: new ones are added, those the variant still has as they came are replaced, everything else is left alone.
+    Nothing is deleted and nothing is a conflict. A model, its texture and its sidecar go together: all that lies in one folder under one name up
+    to the first dot."""
+    def together(files: Files) -> Dict[str, Dict[str, str]]:
+        out: Dict[str, Dict[str, str]] = {}
+        for path, info in files.items():
+            folder, _, name = path.rpartition("/")
+            out.setdefault(f"{folder}/{name.split('.')[0]}", {})[path] = info["sha256"]
+        return out
+
+    said = Carried([], [], dict(base))
+    b, n, v = map(together, (base, new, variant))
+    for stem, files in sorted(n.items()):
+        came, here = b.get(stem, {}), v.get(stem, {})
+        # an entry may be there half: a sync that was broken off has put some of its files into place
+        as_it_came = came.keys() <= here.keys() and all(sha in (came.get(path), files.get(path)) for path, sha in here.items())
+        if files == came or not as_it_came:
+            continue
+        said.add.extend(sorted(files.keys() - here.keys()))
+        said.replace.extend(sorted(path for path in files.keys() & here.keys() if files[path] != here[path]))
+        said.base.update({path: new[path] for path in files})
+    return said
 
 
 def describes_model(unit: Unit) -> bool:
@@ -489,8 +587,23 @@ class _Comparison:
     def _field(self, unit: Unit) -> None:
         if unit[2].endswith(ORDER):
             self._order(unit)
+        elif unit[2] in OF_THE_BASE.get(unit[0], ()):
+            self._of_the_base(unit)
+        else:
+            self._decide([unit])
+
+    def _of_the_base(self, unit: Unit) -> None:
+        """V becomes N, whatever V says. Where the base never said anything there is nothing to follow: a body has the age of its leader."""
+        b, n = self.b.get(unit), self.n.get(unit)
+        if n is None and b is None:
             return
-        self._decide([unit])
+        if not same(unit, self.v.get(unit), n):
+            if n is None:
+                self.drop.add(unit)
+            else:
+                self.set[unit] = n
+        if not same(unit, b, n):
+            self.base[unit] = n
 
     def _decide(self, units: List[Unit]) -> None:
         """The table of the module docstring, for units that only go together."""

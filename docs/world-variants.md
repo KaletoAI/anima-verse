@@ -109,6 +109,35 @@ minutes, for 2 when the world was busy; "Sync now" does not wait.
 different code (schema, side table or a boot migration; both versions are named); a World Dev run is open; the disk is
 full; a file of the export is damaged.
 
+### Characters of the base
+
+A character of the base never comes by itself. **An admin releases them one by one**; no automatic and no tool does.
+
+> Not in the program yet: the buttons for it, and the step that brings a released character here. A sync leaves characters alone until then;
+> what only waited for one that is released (an item, a rule) comes already.
+
+| State | What it means |
+|---|---|
+| waiting | nobody decided about it |
+| released | comes with the next sync |
+| arrived | is here and follows the base |
+| excluded | is not offered any more |
+| own | was deleted in the base and belongs to this world now |
+
+A release is refused for a character the base does not accept (its age) or does not name, for one that is excluded, when this world has a character of
+its own of that name (capital letters do not count), and for another body of a character that is not released itself.
+
+- **What waits with them.** An item waits as long as nobody who has it is released, a rule or quest as long as one of the characters it names is
+  not. A prop always comes, without the pictures of characters that are not released; they leave it again when a release is taken back.
+- **Following.** The rule of B, N and V holds for each value: a text of the soul, a body slot. One decision are what the base body is made from
+  (appearance, face, height, gender, species, breed, body shape, the pictures) and whose body it is with the shared sections.
+  Models, garments and shown pictures are never a conflict: new ones are added, those you still have as they came are replaced, everything
+  else stays.
+- **The age is always the base's.** Nobody can change it here, not even to another accepted one.
+- **Nobody vouches any more.** When the base refuses or deletes an arrived character, or its release is taken back or it is excluded, it is
+  **retired** with its other bodies, and nothing of it is deleted. It comes back when the base accepts it again, or with a new release.
+- **Continue as own** is for one deleted in the base: it is back at once and follows nobody any more. The age rule holds as ever.
+
 ### Position hints
 
 A sync builds where the base built, and what you added does not make way. So the page says which of **your additions** (props in rooms and on the map, rooms,
@@ -479,5 +508,5 @@ import (a run that is open goes on). A world that is no variant has none of this
 `scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`,
 `scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_parked.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_hints.py`, `scripts/smoke_variant_conflicts.py`, `scripts/smoke_variant_paths.py`,
 `scripts/smoke_variant_sync.py`, `scripts/smoke_variant_crash.py`, `scripts/smoke_variant_races.py`, `scripts/smoke_variant_create.py`,
-`scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs` and, with two real servers,
+`scripts/smoke_variant_release.py`, `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs` and, with two real servers,
 `scripts/smoke_variant_two_servers.py`.

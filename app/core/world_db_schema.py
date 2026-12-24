@@ -12,7 +12,7 @@ Conventions:
 - Foreign keys enabled, ON DELETE CASCADE where appropriate
 """
 
-SCHEMA_VERSION = 19  # 19: variant_parked, variant_dismissed (what a sync put aside, and hints an admin has seen)
+SCHEMA_VERSION = 20  # 20: variant_characters (which characters of the base an admin released)
 #                     18: variant_base, variant_syncs, variant_undo, variant_files (the sync of a world variant)
 #                     17: world_props.origin (made in play, app/core/play_origin.py)
 #                     16: quest_stories, quest_story_chapters, quest_runs.story_id/chapter_index (quest stage 4)
@@ -1196,6 +1196,15 @@ SCHEMA_STATEMENTS = [
         other     TEXT NOT NULL,
         mark      TEXT NOT NULL,
         PRIMARY KEY (kind, object_id, what, other)
+    )""",
+    # What an admin decided about the characters of the base (core.variant_release); one without a row waits. blocked: why one that has
+    # arrived is retired although its age is accepted, "" when it is not. arrived: 1 once it came into this world.
+    """CREATE TABLE IF NOT EXISTS variant_characters (
+        name       TEXT PRIMARY KEY,
+        state      TEXT NOT NULL CHECK(state IN ('released', 'excluded', 'own')),
+        blocked    TEXT NOT NULL DEFAULT '',
+        arrived    INTEGER NOT NULL DEFAULT 0,
+        decided_at TEXT NOT NULL
     )""",
     # Two-phase journal: a write step is inserted 'pending' BEFORE the write
     # (with its inverse when the target is known) and completed 'done' with

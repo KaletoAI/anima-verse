@@ -35,9 +35,9 @@ import time
 from collections import Counter
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import AbstractSet, Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
-from app.core import build_export, variant, variant_apply as apply, variant_freeze, variant_parked, variant_refresh, world_partition as partition
+from app.core import build_export, variant, variant_apply as apply, variant_freeze, variant_parked, variant_refresh, variant_release, world_partition as partition
 from app.core.build_names import Refusal
 from app.core.build_state import HashCache, holders, read_rows, read_settings
 from app.core.db import get_connection, transaction
@@ -212,22 +212,28 @@ def _engine() -> str:
 # --- the base ----------------------------------------------------------------------------------------------------------
 
 class Export(NamedTuple):
+    """``released``: whose release it was read with."""
     number: int
     world_id: str
     wanted: Wanted
     blobs: Path
     markers: Mapping[str, Mapping[str, Optional[str]]]
+    released: AbstractSet[str] = frozenset()
 
 
 def _read_export() -> Export:
     link = variant.link()
     if link is None:
         raise NoVariant("This world is no variant.")
-    return read_export(link.base, link.base_id)
+    export = read_export(link.base, link.base_id, variant_release.released())
+    # Nothing writes a character yet: what waits for one comes, the character itself is left alone.
+    units = {unit: value for unit, value in export.wanted.units.items() if unit[0] != "character"}
+    return export._replace(wanted=export.wanted._replace(units=units))
 
 
-def read_export(base: Path, base_id: Optional[str] = None) -> Export:
-    """The current export of the world in ``base``, which has to be the one with this id. A Refusal when this code cannot take it over."""
+def read_export(base: Path, base_id: Optional[str] = None, released: AbstractSet[str] = frozenset()) -> Export:
+    """The current export of the world in ``base``, which has to be the one with this id, with the released characters. A Refusal
+    when this code cannot take it over."""
     for _ in range(ROUNDS):
         try:
             manifest = build_export.read_current(base)
@@ -241,7 +247,7 @@ def read_export(base: Path, base_id: Optional[str] = None) -> Export:
                                     "version and write a new build export.", base=_stamp(theirs), variant=_stamp(mine))
             check_manifest(manifest)
             blobs = base / build_export.EXPORT_DIR / "blobs"
-            return Export(int(manifest["number"]), manifest["world_id"], wanted(manifest, blobs), blobs, manifest["markers"])
+            return Export(int(manifest["number"]), manifest["world_id"], wanted(manifest, blobs, released), blobs, manifest["markers"], released)
         except FileNotFoundError:
             continue        # swept: there is a newer one
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:      # anything may stand in a file of another world
@@ -336,7 +342,8 @@ def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, 
 # --- carrying it out ---------------------------------------------------------------------------------------------------
 
 def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Work]], find: Callable[[str], Optional[Path]],
-               *, live: bool = True, also: Callable[[sqlite3.Connection], None] = lambda conn: None) -> Optional[Dict[str, Any]]:
+               *, live: bool = True, also: Callable[[sqlite3.Connection], None] = lambda conn: None,
+               released: AbstractSet[str] = frozenset()) -> Optional[Dict[str, Any]]:
     """The steps of the module docstring. None when there is nothing to write."""
     begun = time.monotonic()
     root, conn = get_storage_dir(), get_connection()
@@ -401,7 +408,7 @@ def _carry_out(action: str, number: int, compute: Callable[[World], Optional[_Wo
                 own.execute("DELETE FROM variant_syncs WHERE id=? AND was_frozen IS NULL", (sync_id,))
     seconds = round(time.monotonic() - begun, 3)
     logger.info("Variant %s %d (export %d): %s in %.2f s, the database was held for %.3f s", action, sync_id, number, work.counts(), seconds, held)
-    _note_number(number if action != "undo" else 0)
+    _note_number(number if action != "undo" else 0, released)
     return {"id": sync_id, "number": number, "written": action != "sync" or not work.only_notes, "counts": work.counts(),
             "seconds": seconds, "transaction_seconds": round(held, 3),
             "stale_media": [list(one) for one in work.stale_media], "homeless": homeless() if live else [], **result, **work.answer}
@@ -756,7 +763,7 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
             return blob if blob.is_file() else None
 
         try:
-            result = _carry_out(action, export.number, compute, find, live=live, also=lambda conn: also(conn, export))      # noqa: B023
+            result = _carry_out(action, export.number, compute, find, live=live, also=lambda conn: also(conn, export), released=export.released)      # noqa: B023
         except Swept:
             continue
         except ValueError as e:         # a blob that is not what its name says
@@ -764,19 +771,20 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
         if result is None:
             with transaction() as conn:
                 also(conn, export)
-            _note_number(export.number)
+            _note_number(export.number, export.released)
             return {"number": export.number, "written": False, "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0, "open": left}
         return result
     raise BaseUnreachable("The build export of the base is not complete.")
 
 
-#: The world and the export this process compared it with last. One that changed nothing there is written down nowhere else.
-_seen: Tuple[Optional[Path], int] = (None, 0)
+#: The world, the export this process compared it with last, and who was released then. A comparison that changed nothing is written down
+#: nowhere else.
+_seen: Tuple[Optional[Path], int, AbstractSet[str]] = (None, 0, frozenset())
 
 
-def _note_number(number: int) -> None:
+def _note_number(number: int, released: AbstractSet[str]) -> None:
     global _seen
-    _seen = (get_storage_dir(), number)
+    _seen = (get_storage_dir(), number, released)
 
 
 def _taken(conn: sqlite3.Connection) -> int:
@@ -785,6 +793,13 @@ def _taken(conn: sqlite3.Connection) -> int:
         return _seen[1]
     row = conn.execute("SELECT number FROM variant_syncs WHERE status IN ('committed', 'done') ORDER BY id DESC LIMIT 1").fetchone()
     return row[0] if row else 0
+
+
+def _knows(released: AbstractSet[str]) -> bool:
+    """Whether the last comparison was made with these releases. After a restart nobody remembers it: then whoever has not come yet is a reason to look."""
+    if _seen[1] and _seen[0] == get_storage_dir():
+        return _seen[2] == released
+    return released <= variant_release.arrived()
 
 
 def sync(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
@@ -929,10 +944,11 @@ BUSY_S = 120.0
 
 
 class _Refused(NamedTuple):
-    """The last attempt that led to nothing: of which world, export and unfinished sync, and what the tick said."""
+    """The last attempt that led to nothing: of which world, export, unfinished sync and releases, and what the tick said."""
     root: Path
     number: int
     unfinished: Optional[int]
+    released: AbstractSet[str]
     until: float
     said: str
 
@@ -948,8 +964,8 @@ def tick() -> str:
     "off" (no variant; nothing is asked), "paused" (the automatic is off), "run open" (World Dev), "unchanged" or "synced"; and when something
     stood in the way "busy" (somebody writes, or the world kept changing; without a word when another sync is at work), "unreachable" (no
     export to be read), "refused" (one this world does not take) or "failed", each told once until it changes. What a sync left is carried
-    on with in any case: the freeze it owes, files on their way. Only a number this world has not seen costs a comparison, and one that led
-    to nothing is left alone for RETRY_S (BUSY_S)."""
+    on with in any case: the freeze it owes, files on their way. Only a number this world has not seen, or another set of released characters,
+    costs a comparison, and one that led to nothing is left alone for RETRY_S (BUSY_S)."""
     global _told
     if not applies():
         return "off"
@@ -1001,7 +1017,8 @@ def _follow() -> str:
             problem = BaseUnreachable("The base has no build export at {path}.", path=str(link.base))
     except (OSError, ValueError, TypeError, AttributeError) as e:
         offered, problem = 0, BaseUnreachable("The build export of the base cannot be read: {error}", error=str(e))
-    if _refused is not None and _refused[:3] == (root, offered, unfinished) and time.monotonic() < _refused.until:
+    released = variant_release.released()
+    if _refused is not None and _refused[:4] == (root, offered, unfinished, released) and time.monotonic() < _refused.until:
         return _refused.said
     newest = "SELECT COALESCE(MAX(id), 0) FROM variant_syncs"
     before = conn.execute(newest).fetchone()[0]
@@ -1013,7 +1030,7 @@ def _follow() -> str:
         if problem is not None:
             raise problem
         _refused = None
-        if offered == _taken(conn):
+        if offered == _taken(conn) and _knows(released):
             return "unchanged"
         return "synced" if sync()["written"] else "unchanged"
     except (SyncRunning, RunOpen):
@@ -1022,5 +1039,5 @@ def _follow() -> str:
         if e is not problem:        # looking whether the base is back costs nothing
             said = next((word for kind, word in ((SyncBusy, "busy"), (BaseUnreachable, "unreachable"), (Refusal, "refused")) if isinstance(e, kind)), "failed")
             begun = said != "busy" or conn.execute(newest).fetchone()[0] != before
-            _refused = _Refused(root, offered, apply.unfinished(conn), time.monotonic() + (RETRY_S if begun else BUSY_S), said)
+            _refused = _Refused(root, offered, apply.unfinished(conn), released, time.monotonic() + (RETRY_S if begun else BUSY_S), said)
         raise

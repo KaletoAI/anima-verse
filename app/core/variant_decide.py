@@ -23,11 +23,12 @@ Pure: no database, no storage; only a refusal about an area looks up what its gr
 """
 import hashlib
 import json
+from dataclasses import replace
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core.build_names import Refusal
 from app.core.variant_names import called, named
-from app.core.variant_plan import IN_USE, PARKED, Plan, Wanted, World, describes_model, is_another_thing, keeps_model, make_plan, one_size
+from app.core.variant_plan import IN_USE, PARKED, Plan, Wanted, World, as_the_base_has_it, describes_model, is_another_thing, keeps_model, make_plan, one_size
 from app.core.variant_units import CACHES, FILES, ID_LISTS, NOT_COMPARED, ORDER, PRESENT, Object, Unit, Units, object_id, parent_of, parts_of, same, showing
 
 BASE, VARIANT = "base", "variant"
@@ -72,8 +73,7 @@ class States:
     """B, N and V, and what lies in what."""
 
     def __init__(self, base: Units, new: Wanted, variant: Units):
-        held = {unit: value for unit, value in base.items() if unit[:2] in new.held}      # as make_plan sees it
-        self.b, self.n, self.v = base, {**new.units, **held}, variant
+        self.b, self.n, self.v = base, as_the_base_has_it(base, new), variant
         self.units: Dict[Object, List[Unit]] = {}
         for unit in {**self.b, **self.n, **self.v}:
             self.units.setdefault(unit[:2], []).append(unit)
@@ -283,7 +283,7 @@ def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]
     for decision, units in about_what:
         shifted.apply(decision, units)
     shifted.settle_models()
-    after = make_plan(shifted.base, Wanted(states.n, frozenset()), world.units, world.in_use, world.parked_props)
+    after = make_plan(shifted.base, Wanted(states.n, frozenset(), new.blocked), world.units, world.in_use, world.parked_props)
     target, said = after.target(world.units), dict(after.base)
 
     def follow(unit: Unit) -> None:
@@ -300,8 +300,7 @@ def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]
                 follow(unit)
         else:
             in_the_way.append(decision)
-    return Decided(Plan(after.set, after.drop, said, after.own, after.added, after.hidden, after.conflicts, after.stale_media, after.parked),
-                   shifted.base, in_the_way)
+    return Decided(replace(after, base=said), shifted.base, in_the_way)
 
 
 def parse(entries: Optional[Iterable[Mapping[str, Any]]]) -> List[Decision]:
