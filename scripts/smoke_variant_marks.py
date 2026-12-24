@@ -34,6 +34,7 @@ g) SEEN. The base shows of P one picture by day and one from the front (its mode
    base's, as in any world. An ordinary world: shown side by side, and nothing is asked.
    Moved to Q, which has a front of the base and other words for its building: P, hall and ground show the base's again, the ground of Q the own front alone. Moved back: a move takes a picture out of the backgrounds and its room,
    so only the front, which has its type, is the own one again; by night P then has the base's picture by day alone, for its front is put aside.
+   What was put aside is noted in the place: neither the answers for players and admins nor an exported place name it, and a save of the page keeps it.
    By hand: day.png switched off and front.png without a type stay so when an own picture of their kind comes and goes; with every background switched off nothing comes back.
    Beside an uploaded picture by day the base changes the file of its own: no conflict, and with the uploaded one deleted the new file is seen. The base has day2.png instead of day.png by then: that one is. A view of the building is
    a conflict there, for it lost its type here. A sync that gives own pictures back, undone: the files, their types and rooms, the backgrounds and what was put aside are as before it. A room picture of the skill that describes rooms
@@ -406,6 +407,44 @@ def by_hand(root):
     return out
 
 
+def one_by_one(root):
+    """The own pictures of the hall and of P by day go, in this order; the own front is still seen."""
+    from app.core import world_ops
+    tell()
+    before, mine = exactly()["background_images"], {name: own_picture("upload", name) for name in SEEN}
+    for name in ("hall.png", "day.png"):
+        world_ops.delete_gallery_image("P", mine[name])
+    return [[one for one in names if one in ("day.png", "hall.png")] for names in (before, exactly()["background_images"])]
+
+
+def handed_out(root):
+    import io
+    import zipfile
+    from app.core import content_io, world_ops
+    from app.models import world
+    tell()
+    own_picture("upload", "day.png")
+    noted = lambda: [mark["name"] for mark in world.get_location_by_id("P").get("pictures_aside") or []]  # noqa: E731
+    out = {"noted": noted()}
+    said = [json.dumps(world_ops.build_locations_payload("", is_admin=admin)) for admin in (False, True)]
+    with zipfile.ZipFile(io.BytesIO(content_io.export_location_to_zip("P"))) as pack:
+        said.append(pack.read("db/location.json").decode())
+    out["said"], out["names the place"] = ["pictures_aside" in one for one in said], all('"P"' in one for one in said)
+    asyncio.run(_saved_again(world_ops.build_locations_payload("", is_admin=True)["locations"]))
+    out["after a save"] = noted()
+    return out
+
+
+async def _saved_again(places):
+    """The page sends a place back as it got it."""
+    from app.routes import world as routes_of_the_world
+
+    class Sent:
+        async def json(self):
+            return next(place for place in places if place["id"] == "P")
+    await routes_of_the_world.create_location_route(Sent())
+
+
 def other_front(root):
     worlds.put(root, "world_gallery/P/front.png", "the base's new front.png")
     return worlds.write_export(root)
@@ -713,7 +752,7 @@ def by_the_queue(root, cup):
     return [*out, renders.wait(30), ended(step)]
 
 
-ROLES = {**worlds.ROLES, **first.ROLES, **{f.__name__: f for f in (marked, ask, asked, big, timed, furnish, describe, views, media, by_the_queue, pictured, other_day, seen, deleted, moved, by_hand, two_days, new_day, other_front, own_front, started, in_q, described, plain_hall, undone, dev_run, made_day, after_that, side_by_side)}}
+ROLES = {**worlds.ROLES, **first.ROLES, **{f.__name__: f for f in (marked, ask, asked, big, timed, furnish, describe, views, media, by_the_queue, pictured, other_day, seen, deleted, moved, by_hand, handed_out, one_by_one, two_days, new_day, other_front, own_front, started, in_q, described, plain_hall, undone, dev_run, made_day, after_that, side_by_side)}}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------
@@ -921,6 +960,11 @@ def main():
         said = run(follower(town, "hands"), "by_hand")
         check("what was taken out by hand stays out", said["the base's off"], [["front.png", "hall.png"], {"day.png": "day", "hall.png": "day"}])
         check("all switched off: all stays off", said["all off"], [])
+        said = run(follower(town, "single"), "one_by_one")
+        check("one after the other: each in the place it has in the base", said[1], said[0])
+        said = run(follower(town, "out"), "handed_out")
+        check("what was put aside is noted, and leaves the world in no answer and no pack", (said["noted"], said["names the place"], said["said"]), (["day.png"], True, [False] * 3))
+        check("... and a save of the page keeps it", said["after a save"], ["day.png"])
         quarry = worlds.copy_world(town, "quarry")
         run(quarry, "in_q")
         said = run(follower(quarry, "moves"), "moved")

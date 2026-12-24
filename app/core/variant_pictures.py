@@ -131,8 +131,17 @@ def back(place: str, base: Units, now: Units, new: Optional[Units] = None) -> Un
     listed = backgrounds(now, place)
     more = [name for name in order if name in again and name not in listed]
     if more:
-        out[("place", place, "background_images")] = order if {*listed, *more} == set(order) else [*listed, *more]
+        out[("place", place, "background_images")] = order if {*listed, *more} == set(order) else _in_order(listed, more, order)
     return out if left == marks else {**out, ("place", place, ASIDE): left}
+
+
+def _in_order(listed: List[str], more: List[str], order: List[str]) -> List[str]:
+    """``listed`` with each of ``more`` in front of the first one the base lists after it: the pictures come back one by one, and the first of the list is the one always shown."""
+    out = list(listed)
+    for name in more:
+        later = set(order[order.index(name) + 1:])
+        out.insert(next((at for at, other in enumerate(out) if other in later), len(out)), name)
+    return out
 
 
 def given_up(names: Iterable[Tuple[str, str]], base: Units, new: Units, now: Units) -> Units:

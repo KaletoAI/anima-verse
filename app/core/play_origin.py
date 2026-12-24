@@ -79,7 +79,10 @@ def _quantity(entry: Dict[str, Any]) -> int:
 
 
 def without_marks(location: Any) -> Any:
-    """``location`` with every mark removed, IN PLACE — for a dict the caller owns and is about to hand out."""
+    """``location`` with every mark removed, IN PLACE — for a dict the caller owns and is about to hand out. So is what a
+    variant noted about its own pictures (``core.variant_pictures``)."""
+    if isinstance(location, dict):
+        location.pop("pictures_aside", None)
     for room in _rooms(location):
         room.pop(ORIGIN_KEY, None)
         for placement in _placements(room):
