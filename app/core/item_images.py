@@ -129,11 +129,21 @@ def item_subject(item: Dict[str, Any], item_id: str) -> str:
     return f"{base}, isolated object on green background, product photography, sharp focus, realistic"
 
 
+def start_task(item: Dict[str, Any], *, alone: bool = False) -> str:
+    """Register the tracked task of one item picture. With ``alone`` "" while a
+    picture of this item is being made already."""
+    from app.core.task_queue import get_task_queue
+    name = str(item.get("name") or item["id"])
+    return get_task_queue().track_start("image_gen", f"Item image: {name}", agent_name=name,
+                                        makes=("item image", str(item["id"])), alone=alone)
+
+
 def generate_item_image_sync(
     item_id: str,
     overrides: Dict[str, Any] | None = None, *,
     raise_errors: bool = False,
-    track: bool = True) -> bool:
+    track: bool = True,
+    task_id: str = "") -> bool:
     """Synchronous item-image generation (for background threads).
 
     Without a ``backend`` override the render is the ``item`` occasion of the
@@ -158,32 +168,29 @@ def generate_item_image_sync(
     ``raise_errors`` preserves generation exceptions for synchronous queue
     consumers: load must remain typed, and failures must not look successful.
     ``track`` registers a tracked ``image_gen`` task in the task queue unless
-    the caller already runs inside a tracked queue task (e.g. Improvements).
+    the caller already runs inside a tracked queue task (e.g. Improvements);
+    ``task_id`` is one the caller has started with :func:`start_task`.
     """
     from app.imagegen import magic_prompt as _magic
     # The dialog's Magic Prompt checkbox (off by default there); absent = the routing entry decides.
     with _magic.override(_magic.parse_override((overrides or {}).get("magic_prompt"))):
-        return _generate_item_image(item_id, overrides, raise_errors=raise_errors, track=track)
+        return _generate_item_image(item_id, overrides, raise_errors=raise_errors, track=track, task_id=task_id)
 
 
 def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
-                         raise_errors: bool, track: bool) -> bool:
+                         raise_errors: bool, track: bool, task_id: str) -> bool:
     """The body of ``generate_item_image_sync``."""
     overrides = overrides or {}
     item = get_item(item_id)
     if not item:
-        return False
-    item_name = str(item.get("name") or item_id)
-
-    task_id = ""
-    if track:
-        try:
+        if task_id:
             from app.core.task_queue import get_task_queue
-            task_id = get_task_queue().track_start(
-                "image_gen",
-                f"Item image: {item_name}",
-                agent_name=item_name,
-            )
+            get_task_queue().track_finish(task_id, error="the item is gone")
+        return False
+
+    if track and not task_id:
+        try:
+            task_id = start_task({**item, "id": item_id})
         except Exception as exc:  # noqa: BLE001
             logger.debug("Item image [%s]: track_start failed: %s", item_id, exc)
             task_id = ""

@@ -3978,6 +3978,15 @@ def compose_preview_core(data: Dict[str, Any]) -> Dict[str, Any]:
             "negative_folded": folded}
 
 
+def gallery_makes(location: Dict[str, Any], data: Dict[str, Any]) -> List[str]:
+    """What a gallery request makes, as its task says it (``track_start(makes=…)``): the type of picture of this place or room."""
+    place, room = str(location.get("id") or ""), str(data.get("room_id") or "").strip()
+    source = str(data.get("reference_image") or "").strip()
+    if not room and source:         # an adjusted picture stays in the room of its source
+        room = get_gallery_image_rooms(place).get(source, "")
+    return ["gallery", place, room, str(data.get("prompt_type") or "").strip()]
+
+
 async def generate_gallery_image_core(location_name: str, data: Dict[str, Any]) -> Dict[str, Any]:
     """Actual generation logic — fired by the single mode as a background
     task and awaited directly by the batch mode (dispatchers in
@@ -4066,7 +4075,8 @@ async def generate_gallery_image_core(location_name: str, data: Dict[str, Any]) 
         else:
             _track_id = _tq.track_start(
                 "image_gen", "Location image", agent_name=_agent,
-                provider=(backend.name if explicit else ""), start_running=False)
+                provider=(backend.name if explicit else ""), start_running=False,
+                makes=gallery_makes(location, {"room_id": room_id, "prompt_type": prompt_type}))
 
         def _render(b) -> Dict[str, Any]:
             """Everything backend-dependent, built FOR ``b`` — the routing
@@ -4492,7 +4502,8 @@ async def generate_time_variant_core(location_name: str, image_name: str,
     _agent = location.get("name", location_name)
     _track_id = _tq.track_start("image_gen", _variant_label, agent_name=_agent,
                                 provider=(backend.name if backend else ""),
-                                start_running=False)
+                                start_running=False,
+                                makes=gallery_makes(location, {"room_id": get_gallery_image_rooms(loc_id).get(image_name, ""), "prompt_type": target_type}))
 
     def _render(b):
         """Style/negative for ``b`` — a re-run after a failure composes for

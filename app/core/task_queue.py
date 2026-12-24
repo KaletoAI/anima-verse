@@ -37,12 +37,15 @@ from datetime import datetime
 
 from app.core.timeutils import utc_now, utc_now_iso
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from app.core import loop_guard
 from app.core.log import get_logger
 
 logger = get_logger("task_queue")
+
+#: The answer to a request with ``once`` while the same thing is being made.
+BEING_MADE = "This is being made already."
 
 
 # ---------------------------------------------------------------------------
@@ -334,6 +337,14 @@ class TaskQueue:
             out.append({"task_id": row["task_id"], "status": row["status"],
                         "payload": payload})
         return out
+
+    def is_making(self, task_type: str, makes: Sequence[str]) -> bool:
+        """Whether an open tracked task was started for exactly this (``track_start(makes=…)``)."""
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT 1 FROM tasks WHERE task_type=? AND payload=? "
+                "AND status IN ('pending','running') LIMIT 1",
+                (task_type, json.dumps({"makes": list(makes)}))).fetchone() is not None
 
     def update_task_progress(self, task_id: str, progress: Dict[str, Any]) -> None:
         """Replace the task's progress JSON completely."""
@@ -932,7 +943,9 @@ class TaskQueue:
         agent_name: str = "",
         provider: str = "",
         queue_name: str = "",
-        start_running: bool = True) -> str:
+        start_running: bool = True,
+        makes: Sequence[str] = (),
+        alone: bool = False) -> str:
         """Register an externally-running task for unified UI visibility.
 
         Used for GPU tasks, TTS, image generation etc. that are executed
@@ -943,8 +956,10 @@ class TaskQueue:
                 timer immediately. If False, starts as 'pending' — call
                 track_activate() later to start the timer when actual
                 processing begins.
+            makes: What the task makes, as ``is_making`` is asked for it.
+            alone: Start nothing while another task of this type makes the same.
 
-        Returns task_id.
+        Returns task_id, "" when ``alone`` refused it.
         """
         task_id = f"track_{uuid.uuid4().hex[:8]}"
         now = utc_now_iso()
@@ -963,7 +978,10 @@ class TaskQueue:
             status = "pending"
             started_at = None
 
+        payload = json.dumps({"makes": list(makes)}) if makes else "{}"
         with self._write_lock:
+            if alone and self.is_making(task_type, makes):
+                return ""
             if start_running:
                 self._track_start_times[task_id] = time.monotonic()
             with self._connect() as conn:
@@ -971,8 +989,8 @@ class TaskQueue:
                     """INSERT INTO tasks
                        (task_id, queue_name, task_type, priority, status, payload,
                         created_at, started_at, agent_name, label, provider, task_origin)
-                       VALUES (?, ?, ?, 10, ?, '{}', ?, ?, ?, ?, ?, 'tracked')""",
-                    (task_id, queue_name, task_type, status, now, started_at,
+                       VALUES (?, ?, ?, 10, ?, ?, ?, ?, ?, ?, ?, 'tracked')""",
+                    (task_id, queue_name, task_type, status, payload, now, started_at,
                      agent_name, label, provider))
                 conn.commit()
 

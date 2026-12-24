@@ -534,11 +534,19 @@ def _generate_worker(
                 logger.debug("Item mesh %s: track_finish failed: %s", item_id, exc)
 
 
+class MeshRunning(RuntimeError):
+    """A mesh of this item is being made already."""
+
+
+_START_LOCK = threading.Lock()
+
+
 def start_generate(
     item_id: str,
     face_num: Any = None,
     texture_px: Any = None,
-    backend: str = "",
+    backend: str = "", *,
+    once: bool = False,
 ) -> Dict[str, Any]:
     """Queue 3D mesh generation for ``item_id`` in a background daemon thread.
 
@@ -546,6 +554,7 @@ def start_generate(
         LookupError: when ``item_id`` does not exist.
         ValueError: when ``face_num`` / ``texture_px`` is invalid or the item has no image yet.
         MediaGenerationDisabled: when media generation is switched off.
+        MeshRunning: with ``once``, while a mesh of this item is being made.
     """
     target_faces = normalize_face_num(face_num)
     target_texture_px = normalize_texture_px(texture_px)
@@ -566,10 +575,14 @@ def start_generate(
     _glb_path, meta_path = mesh_paths(item_id)
     # Keep the previous record's facts (bbox, source) while a new job runs: the
     # model.glb they describe is still the one served until the job publishes.
-    with write_gate.writing():
+    with write_gate.writing(), _START_LOCK:
+        before = _read_meta(meta_path)
+        if once and before.get("status") == "running":
+            from app.core.task_queue import BEING_MADE
+            raise MeshRunning(BEING_MADE)
         prior = {
             k: v
-            for k, v in _read_meta(meta_path).items()
+            for k, v in before.items()
             if k not in ("status", "error", "auto_error", "auto_failed_at")
         }
         _write_meta(meta_path, {**prior, "status": "running", "started_at": utc_now_iso()})

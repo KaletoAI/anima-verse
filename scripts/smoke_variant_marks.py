@@ -13,16 +13,22 @@ b) IN A WORLD: the writes of World Dev from smoke_world_dev_variant.py. By hand 
 c) THE ROUTE: no session 401, a player 403, an ordinary world 422 and nothing read there. After each write of another kind (rule, place, room, area, height, prop file, picture file, item, character) the
    very next answer has the mark, and taking the write back takes it away; asked twice in a row with the ETag: 304, without a body. The route is no coroutine: it runs in a worker thread.
 d) TIME: 16 places with 4 rooms of 6 props each and 160 props with a model file: the answer is there within 3 s, and the time is printed.
-e) MEDIA. The base has a stool "an oak stool" with a model, a sign OPEN, a cup "a blue cup" with a picture and a mesh, and pictures: of P by day, by night, from the front and from the back, of its hall by
-   day. Untouched: no row. Then here: the stool is red, the sign says SHUT without having been built, the cup is red, P has other texts by day and for the building, the hall by day. Expected rows, with the jobs
-   they cost: stool picture and model 2, sign model 0 (out of date), cup picture 1, P day 1, P front 1, hall day 1. Not the night of P, whose text is the base's; not its back, which is made to match the front; not
-   the mesh of the cup, which is made from the picture. Each request makes exactly that medium by the existing route: the stool in variant 0 by its uid, never a new variant.
-   The sign is built at once and its row is gone. With an own front, an own picture of the cup and an own model of the stool: left are day of P, day of the hall, the back of P (with the new front as its
-   reference) and the mesh of the cup. A job that runs is said on its row. Media off: said, and the rows stay.
+e) MEDIA. The base has a stool "an oak stool" with a model, an oak built by the server (generator tree), a crate with an uploaded model, a sign OPEN, a cup "a blue cup" with a picture and a mesh, pictures of P by day,
+   by night, from the front and from the back and of its hall by day, and 3D models of P, its hall and its shed. Untouched: no row. Then other words for stool, oak, crate and cup, SHUT on the sign without building it,
+   and other texts for P by day, the building of P, the hall by day and the shed. Expected, with the jobs: stool picture and model 2, sign 0 (out of date), cup picture 1, P day 1, P front 1, hall day 1, shed front 1 (the
+   base has none, but a model), and the 3D models of P and of the shed 1 each, which wait for their picture: nine. None for the oak and the crate, whose words make no model; none for the night and the back of P, nor for the
+   mesh of the cup, which follow their pictures; none for the model of R, which has a front of its own and no model in the base. Each request makes exactly that medium by the existing route, never a new variant.
+   What runs is known by the thing itself, not by its name: asked by its job without a comparison (a job that is none: 422), other tasks for "Place" and "Cup" count for nothing. The same request again: 409, nothing begun;
+   without ``once``, as the dialogs send it, it begins. Requests for the sign with the uid of another variant: 409. With an own front of P and of its hall, a picture of the cup and a model of the stool: left are day of P,
+   day of the hall, front and model of the shed, and from the new pictures the back of P, the models of P and of the hall and the mesh of the cup. With an own back the model takes both views; with an own model its row is
+   gone. Media off: said, and the six rows stay.
+f) IN THE PAGES: a request is a save unless variantMarks.ts lists it. Every request of the pages with a word like check, preview, suggest or detect in its path is listed there, except the two that write; saves are not listed.
+   And no line "hidden here" counts a kind that has no marks (room_item, door_model).
 """
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -164,6 +170,14 @@ def views(root):
 PICTURES = {"day.png": "day", "night.png": "night", "front.png": "building-front", "back.png": "building-back", "hall.png": "day"}
 
 
+def say(root, prop, **change):
+    """Another word about the one variant of a prop, with its model as it is."""
+    path = root / f"props/{prop}/sidecar.json"
+    said = json.loads(path.read_text())
+    said["model_variants"][0].update(change)
+    path.write_text(json.dumps(said))
+
+
 def furnish(root):
     from app.core import props
     from app.models import inventory, world
@@ -176,12 +190,22 @@ def furnish(root):
     worlds.put(root, f"items/{cup}/cup.png", "a blue cup")
     assert inventory.replace_item_image(cup, "cup.png")
     worlds.put(root, f"items/{cup}/model.glb", worlds.glb("a blue cup"))
+    for name, text in (("oak", "an old oak"), ("crate", "a wooden crate")):
+        props.create_prop(name=name.title(), prop_id=name, width_m=1.0, depth_m=1.0, height_m=1.0, description=text)
+        worlds.give_model(root, name, text)
+    say(root, "oak", generator="tree")
+    worlds.put(root, "props/crate/model.json", json.dumps({"source": "upload"}))
+    for subject in ("building", f"room_{HALL}", f"room_{SHED}"):
+        worlds.put(root, f"locations/P/model3d/{subject}.glb", worlds.glb(subject), 1_700_000_000)
+        worlds.put(root, f"locations/P/model3d/{subject}.json", json.dumps({"source": "generated"}))
     for name in PICTURES:
         worlds.put(root, f"world_gallery/P/{name}", f"the base's {name}")
     worlds.put(root, "world_gallery/P/gallery_meta.json", json.dumps({"image_types": PICTURES, "rooms": {"hall.png": HALL}}))
     place = world.get_location_by_id("P")
     place.update(description="a house", image_prompt_day="a house by day", image_prompt_building="a wooden house")
-    next(r for r in place["rooms"] if r["id"] == HALL)["image_prompt_day"] = "a hall by day"
+    rooms = {r["id"]: r for r in place["rooms"]}
+    rooms[HALL].update(description="a hall", image_prompt_day="a hall by day")
+    rooms[SHED]["description"] = "a shed"
     assert worlds.save(place)
     return [worlds.write_export(root), cup]
 
@@ -190,82 +214,137 @@ def describe(root, cup):
     """Other texts than the base's, with its pictures and models."""
     from app.core import sign_props
     from app.models import inventory, world
-    for prop, change in (("stool", {"description": "a red stool"}), ("neon", {"sign": {**sign_props.signs("neon")[0], "text": "SHUT"}})):
-        path = root / f"props/{prop}/sidecar.json"
-        said = json.loads(path.read_text())
-        said["model_variants"][0].update(change)
-        path.write_text(json.dumps(said))
+    say(root, "stool", description="a red stool")
+    say(root, "oak", description="a young oak")
+    say(root, "crate", description="a painted crate")
+    say(root, "neon", sign={**sign_props.signs("neon")[0], "text": "SHUT"})
     assert inventory.update_item(cup, {"image_prompt": "a red cup"})
     place = world.get_location_by_id("P")
     place.update(image_prompt_day="a house in the rain", image_prompt_building="a ruin")
-    next(r for r in place["rooms"] if r["id"] == HALL)["image_prompt_day"] = "a dark hall"
+    rooms = {r["id"]: r for r in place["rooms"]}
+    rooms[HALL]["image_prompt_day"] = "a dark hall"
+    rooms[SHED]["description"] = "a burnt shed"
     assert worlds.save(place)
+    worlds.put(root, "world_gallery/R/ridge.png", "our ridge")
+    world.set_gallery_image_type("R", "ridge.png", "building-front")
 
 
 def media(root, cup):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from app.core import item_images, item_mesh, props, task_queue, variant_media, world_ops
+    from app.core import item_images, item_mesh, location_model3d, props, task_queue, variant_base, variant_media, world_ops
     from app.core.auth_dependency import require_admin
     from app.imagegen import base as imagegen
     from app.models import inventory, world
-    from app.routes import inventory as inventory_routes, prop_variants, world as world_routes
-    called = worlds.no_jobs()
+    from app.routes import inventory as inventory_routes, prop_variants, variant as variant_routes, world as world_routes
+    called, queue = worlds.no_jobs(), task_queue.get_task_queue()
 
     def found():
         return variant_media.rows()["rows"]
 
+    def named(row):
+        return [row["kind"], row["id"].split("/")[-1] if row["kind"] == "room" else row["id"].split("/")[0], row["medium"]]
+
     def brief(rows):
-        return sorted([row["kind"], row["id"].split("/")[-1] if row["kind"] == "room" else row["id"].split("/")[0], row["medium"], row["why"], row["jobs"], row["running"]] for row in rows)
+        return sorted([*named(row), row["why"], row["jobs"], row["running"]] for row in rows)
+
+    def runs(rows):
+        return sorted(named(row) for row in rows if row["running"])
 
     out = {"untouched": found()}
-    entries = props._variant_list(props.read_sidecar("stool"))
-    out["uid"] = entries[0]["uid"]
+    out["uid"] = props._variant_list(props.read_sidecar("stool"))[0]["uid"]
     describe(root, cup)
     rows = found()
     out["changed"] = brief(rows)
+    out["first the picture"] = sorted(named(row) for row in rows if not row["make"])
 
     asked_for = []
     props.trigger_generation = lambda prop, **how: asked_for.append(["prop", prop, {k: v for k, v in how.items() if k == "variant" or v and k != "tier"}]) or True
 
     async def picture(name, data):
-        asked_for.append(["place", name, {k: v for k, v in data.items() if v and k != "_batch_track_id"}])
+        asked_for.append(["place", name, {k: v for k, v in data.items() if v and k not in ("_batch_track_id", "once")}])
         return {}
     world_ops.generate_gallery_image_core = picture
     item_images.generate_item_image_sync = lambda ident, overrides=None, **more: asked_for.append(["item picture", ident, overrides]) or True
-    item_mesh.start_generate = lambda ident, *args: asked_for.append(["item mesh", ident, list(args)]) or {"status": "queued"}
+    item_mesh._generate_worker = lambda ident, image, *more: asked_for.append(["item mesh", ident, Path(image).name])
+    location_model3d._run = lambda place, source, backend, room, *more: asked_for.append(["place model", place, room, source, more[-1]])
     app = FastAPI()
-    for module in (prop_variants, world_routes, inventory_routes):
+    for module in (prop_variants, world_routes, inventory_routes, variant_routes):
         app.include_router(module.router)
     app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
 
-    def make(rows):
+    def ask(requests):
+        """[statuses, what was begun]"""
         statuses = []
         with TestClient(app) as client:
-            for row in rows:
-                statuses.append(client.request(row["make"]["method"], row["make"]["path"], json=row["make"]["body"]).status_code)
+            for how in requests:
+                statuses.append(client.request(how["method"], how["path"], json=how["body"]).status_code)
             time.sleep(0.5)         # what is begun in the background
         done = sorted(asked_for, key=in_order)
         asked_for.clear()
-        for task in list(task_queue.get_task_queue().list_tasks_of_type("image_gen")):
-            task_queue.get_task_queue().track_finish(task["task_id"])
         return [sorted(statuses), done]
+
+    def make(rows):
+        return ask([row["make"] for row in rows if row["make"]])
+
+    def finish():
+        for task in list(queue.list_tasks_of_type("image_gen")):
+            queue.track_finish(task["task_id"])
+
+    def asked_running(rows):
+        """What the page asks while something runs, and how many comparisons that takes."""
+        compared, real = [], variant_base.base_and_now
+        variant_base.base_and_now = lambda *a, **k: compared.append(1) or real(*a, **k)
+        try:
+            with TestClient(app) as client:
+                said = client.get("/admin/variant/media/running", params={"job": [str(row.get("job")) for row in rows]})
+            if said.status_code != 200:
+                return said.status_code
+            jobs = said.json()["running"]
+            return [said.json()["media_enabled"], sorted(named(row) for row in rows if row["job"] in jobs), len(compared)]
+        finally:
+            variant_base.base_and_now = real
 
     out["made"] = make(rows)
     out["variants"] = len(props._variant_list(props.read_sidecar("stool")))
     out["after the sign"] = [row[1] for row in brief(found()) if row[0] == "prop_variant"]
+    out["running"], out["asked"] = runs(found()), asked_running(rows)
+    pictures = [row for row in rows if row["make"] and row["make"]["path"].endswith(("/gallery", "/generate-image"))]
+    out["twice"] = make(pictures)
+    out["on purpose"] = ask([{**row["make"], "body": {k: v for k, v in row["make"]["body"].items() if k != "once"}} for row in pictures])
+    finish()
+    with TestClient(app) as client:
+        out["no job"] = [client.get("/admin/variant/media/running", params={"job": job}).status_code for job in ("", "x", "[]", '["gallery"]', '["model", "P", ""]', '["prop", "none", "none"]')]
+    neon = next(row for row in rows if row["id"].startswith("neon"))["make"]
+    other = [{"method": method, "path": f"/world/props/{prop}/variants/0/{path}?variant_uid=other", "body": body} for method, prop, path, body in (
+        ("PUT", "neon", "sign", neon["body"]), ("PUT", "neon", "motion", {"kind": "screen", "spec": {}}), ("POST", "neon", "motion/pictures", {}), ("POST", "neon", "house/build", {}))]
+    out["another variant"] = ask(other)
+    # of the same names, for other media
+    for name in ("Place", "Cup"):
+        queue.track_start("image_gen", "Something else", agent_name=name)
+    out["others"] = runs(found())
+    finish()
 
-    for name, kind in (("front2.png", "building-front"),):
-        worlds.put(root, f"world_gallery/P/{name}", "a ruin")
+    for name, kind, room in (("front2.png", "building-front", ""), ("hallfront.png", "building-front", HALL)):
+        worlds.put(root, f"world_gallery/P/{name}", name)
         world.set_gallery_image_type("P", name, kind)
+        if room:
+            world.set_gallery_image_room("P", name, room)
     worlds.put(root, f"items/{cup}/red.png", "a red cup")
     assert inventory.replace_item_image(cup, "red.png")
     worlds.give_model(root, "stool", "a red stool")
-    task = task_queue.get_task_queue().track_start("image_gen", "Location image", agent_name="Place", start_running=False)
     rows = found()
     out["later"] = brief(rows)
-    task_queue.get_task_queue().track_finish(task)
-    out["made later"] = make([row for row in rows if row["medium"] in ("building-back", "model")])
+    now = [row for row in rows if row["medium"] in ("building-back", "model", "3D model")]
+    out["made later"] = make(now)
+    out["running later"] = runs(found())
+    out["twice later"] = make(now)
+    finish()
+    worlds.put(root, "world_gallery/P/back2.png", "back")
+    world.set_gallery_image_type("P", "back2.png", "building-back")
+    out["with its back"] = [row["make"]["body"].get("view_images") for row in found() if named(row) == ["place", "P", "3D model"]]
+    worlds.put(root, "locations/P/model3d/building_1700000100.glb", worlds.glb("our building"), int(time.time()) + 5)
+    out["with its model"] = [named(row) for row in found() if named(row) == ["place", "P", "3D model"]]
     out["on"] = variant_media.rows()["media_enabled"]
     imagegen.media_generation_enabled = lambda: False
     off = variant_media.rows()
@@ -319,12 +398,52 @@ def every_kind():
     print(f"         {len(kinds)} kinds")
 
 
+#: Requests whose path is put together elsewhere: as which path they go out.
+GOES_OUT_AS = {"${URL}/preview": "/admin/variant/preview", "${URL}/sync": "/admin/variant/sync", "${imgUrl(f)}/detect-characters": "/characters/x/images/y.png/detect-characters",
+               "${imgUrl(f)}/suggest-animate-prompt": "/characters/x/images/y.png/suggest-animate-prompt", "${path}/check-placement": "/world/props/x/check-placement",
+               "${path}/validate": "/world/props/x/validate", "${path}/propose": "/world/locations/x/hull/propose", "${path}/suggest": "/characters/x/figure/template/y/suggest",
+               "${path}/preview": "/characters/x/figure/template/y/preview"}
+SOUNDS_LIKE_A_QUESTION = re.compile("validate|check|preview|propose|suggest|detect|estimate|describe|resolve|classif|compose|inspect|enhance|assist|sync|status|prepare")
+#: ... but it writes: the suggested mounts are stored with the props, the state of a take with the clip library.
+WRITES = {"/world/props/mount-classify", "/assets/clip-catalog/x/status"}
+SAVES = ("/world/locations/x", "/world/rooms/x/description", "/world/props/x/bulk", "/world/props/x/variants/0/generate", "/world/scenery", "/world/surface-textures/x/meta", "/rules/x", "/poses", "/characters/create",
+         "/inventory/items/x/generate-image", "/characters/x/profile", "/characters/x/figure/template/y/real-drape", "/characters/x/base-body/postprocess/y", "/quests/import", "/assets/clips-inbox/import", "/world-dev/free/x/discard")
+
+
+def in_the_pages():
+    """What the pages send, and which kinds their lines about hidden objects count."""
+    from app.core import variant_units as vu
+    source = {path: path.read_text() for folder in ("frontend/src", "packages/player-ui/src") for path in sorted((ROOT / folder).rglob("*.ts*"))}
+    marks = source[ROOT / "frontend/src/lib/variantMarks.ts"]
+    listed = re.search(r"const NO_SAVE = \[\n(.*?)\n\]", marks, re.DOTALL)
+    no_save = [re.compile(line.strip()[1:-2].replace("\\/", "/")) for line in listed.group(1).splitlines()] if listed else []
+    asks = lambda path: any(one.search(path) for one in no_save)  # noqa: E731
+    seen, wrong = 0, []
+    for path, text in source.items():
+        for quote, said in re.findall(r"\bapi(?:Post|PostForm|Put|Patch)\s*(?:<(?:[^()]|\([^)]*\))*?>)?\(\s*([`'])(.*?)\1", text):
+            said = re.sub(r"(\?.*|\$\{(inLang|qs|q)\}.*)$", "", said)
+            if not SOUNDS_LIKE_A_QUESTION.search(said):
+                continue
+            seen += 1
+            goes = re.sub(r"\$\{[^}]*\}", "x", said) if said.startswith("/") else GOES_OUT_AS.get(said, "")
+            if asks(goes) == (goes in WRITES):
+                wrong.append(f"{path.name}: {said}")
+    check(f"each of {seen} requests that sound like a question is listed as one, or known to write", (wrong, seen > 30), ([], True))
+    check("a save is none", [path for path in SAVES if asks(path)], [])
+    counted = {kind for text in source.values() for kinds in re.findall(r"(?:kinds=\{|HIDDEN_KINDS = )\[(.*?)\]", text) for kind in re.findall(r"'(\w+)'", kinds)}
+    known = {*(record.kind for record in vu.RECORDS.values()), *vu.PARENTS, "prop", "character", "viaduct", "train_line", "flight_path"} - {"room_item", "door_model", "scenery"}
+    check("no line counts a kind that has no marks", (sorted(counted - known), len(counted) > 10), ([], True))
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="variant-marks-") as name:
         folder = Path(name)
         os.environ["ANIMATION_CLIPS_DIR"] = str(folder / "clips")
         print("a) every kind")
         every_kind()
+
+        print("f) in the pages")
+        in_the_pages()
 
         print("b) in a world")
         town = folder / "town"
@@ -366,20 +485,35 @@ def main():
         shop.mkdir()
         _, cup = run(shop, "furnish")
         said = run(follower(shop, "ours"), "media", cup)
-        lacks = lambda *what, running=False: [*what[:3], "missing", what[3], running]  # noqa: E731
+        lacks = lambda *what: [*what[:3], "missing", what[3], False]  # noqa: E731
+        stool, neon = ["prop_variant", "stool", "picture and model"], ["prop_variant", "neon", "model"]
+        pictures = [["place", "P", "day"], ["place", "P", "building-front"], ["room", HALL, "day"], ["room", SHED, "building-front"], ["item", cup, "picture"]]
         check("untouched", said["untouched"], [])
-        check("what is missing", said["changed"], sorted([lacks("prop_variant", "stool", "picture and model", 2), ["prop_variant", "neon", "model", "out of date", 0, False],
-              lacks("item", cup, "picture", 1), lacks("place", "P", "day", 1), lacks("place", "P", "building-front", 1), lacks("room", HALL, "day", 1)]))
-        check("each request makes that one", said["made"], [[200] * 5 + [202], sorted([
-            ["prop", "stool", {"variant": 0, "view": "front", "variant_uid": said["uid"]}], ["place", "P", {"prompt_type": "day"}], ["place", "P", {"prompt_type": "building-front"}],
-            ["place", "P", {"prompt_type": "day", "room_id": HALL}], ["item picture", cup, {}]], key=in_order)])
+        check("what is missing", said["changed"], sorted([lacks(*stool, 2), [*neon, "out of date", 0, False], *(lacks(*one, 1) for one in pictures),
+              lacks("place", "P", "3D model", 1), lacks("room", SHED, "3D model", 1)]))
+        check("a model is made from its picture", said["first the picture"], [["place", "P", "3D model"], ["room", SHED, "3D model"]])
+        begun = sorted([["place", "P", {"prompt_type": "day"}], ["place", "P", {"prompt_type": "building-front"}], ["place", "P", {"prompt_type": "day", "room_id": HALL}],
+                        ["place", "P", {"prompt_type": "building-front", "room_id": SHED}], ["item picture", cup, {}]], key=in_order)
+        check("each request makes that one", said["made"], [[200] * 6 + [202], sorted([["prop", "stool", {"variant": 0, "view": "front", "variant_uid": said["uid"]}], *begun], key=in_order)])
         check("no new variant", said["variants"], 1)
         check("the sign is built at once", said["after the sign"], ["stool"])
-        check("with some of its own", said["later"], sorted([lacks("place", "P", "day", 1, running=True), lacks("place", "P", "building-back", 1, running=True),
-              lacks("room", HALL, "day", 1, running=True), lacks("item", cup, "model", 1)]))
-        check("the back goes by the new front", said["made later"], [[200, 200], sorted([
-            ["place", "P", {"prompt_type": "building-back", "front_reference": "front2.png"}], ["item mesh", cup, [None, None, ""]]], key=in_order)])
-        check("media off is said", (said["on"], said["off"]), (True, [False, 4]))
+        check("what runs is said", said["running"], sorted(pictures))
+        check("asking what runs compares nothing", said["asked"], [True, sorted(pictures), 0])
+        check("what is no job is said", said["no job"], [422] * 5 + [200])
+        check("a second time is refused", said["twice"], [[409] * 5, []])
+        check("the dialogs start as many as they like", said["on purpose"], [[200] * 4 + [202], begun])
+        check("the place in the prop is another variant's", said["another variant"], [[409] * 4, []])
+        check("what else runs for them does not count", said["others"], [])
+        later = [["place", "P", "building-back"], ["place", "P", "3D model"], ["room", HALL, "3D model"], ["item", cup, "model"]]
+        check("with some of its own", said["later"], sorted(lacks(*one, 1) for one in (*later, ["place", "P", "day"], ["room", HALL, "day"], ["room", SHED, "building-front"], ["room", SHED, "3D model"])))
+        check("from the new pictures", said["made later"], [[200] * 4, sorted([
+            ["place", "P", {"prompt_type": "building-back", "front_reference": "front2.png"}], ["item mesh", cup, "red.png"],
+            ["place model", "P", "", "front2.png", None], ["place model", "P", HALL, "hallfront.png", None]], key=in_order)])
+        check("these run", said["running later"], sorted(later))
+        check("nor a second time of these", said["twice later"], [[409] * 4, []])
+        check("with the back it has", said["with its back"], [{"back": "back2.png"}])
+        check("gone with a model of its own", said["with its model"], [])
+        check("media off is said", (said["on"], said["off"]), (True, [False, 6]))
         check("no job", said["jobs"], [])
     print(f"{len(worlds.FAILURES)} failures" + "".join(f"\n  {label}" for label in worlds.FAILURES))
     return 1 if worlds.FAILURES else 0

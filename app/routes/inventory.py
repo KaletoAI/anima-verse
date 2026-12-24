@@ -445,7 +445,8 @@ def get_item_image_route(
 
 @router.post("/items/{item_id}/mesh/generate")
 async def generate_item_mesh_route(item_id: str, request: Request) -> Dict[str, Any]:
-    """Queue 3D mesh generation for an item via the ``mesh_item`` occasion."""
+    """Queue 3D mesh generation for an item via the ``mesh_item`` occasion. ``once``
+    refuses the request with 409 while a mesh of this item is being made."""
     import asyncio
     from app.core import item_mesh
     try:
@@ -455,10 +456,13 @@ async def generate_item_mesh_route(item_id: str, request: Request) -> Dict[str, 
     face_num = body.get("face_num") if isinstance(body, dict) else None
     texture_px = body.get("texture_px") if isinstance(body, dict) else None
     backend = str(body.get("backend") or "").strip() if isinstance(body, dict) else ""
+    once = isinstance(body, dict) and bool(body.get("once"))
     try:
         return await asyncio.to_thread(
-            item_mesh.start_generate, item_id, face_num, texture_px, backend
+            item_mesh.start_generate, item_id, face_num, texture_px, backend, once=once
         )
+    except item_mesh.MeshRunning as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
@@ -692,10 +696,10 @@ def get_ownership_map_route(request: Request) -> Dict[str, Any]:
     return {"ownership": ownership}
 
 
-def generate_item_image_sync(item_id: str, overrides: Dict[str, Any] | None = None, *, raise_errors: bool = False) -> bool:
+def generate_item_image_sync(item_id: str, overrides: Dict[str, Any] | None = None, *, raise_errors: bool = False, task_id: str = "") -> bool:
     """Thin route-side entry point; the render lives in app.core.item_images."""
     from app.core import item_images
-    return item_images.generate_item_image_sync(item_id, overrides, raise_errors=raise_errors)
+    return item_images.generate_item_image_sync(item_id, overrides, raise_errors=raise_errors, task_id=task_id)
 
 
 @router.post("/items/{item_id}/generate-image")
@@ -711,7 +715,8 @@ async def generate_item_image_route(item_id: str, request: Request) -> Dict[str,
     An explicit ``backend`` that is not available is a 503 BEFORE anything
     is queued — the background thread could only log it, and the user would
     get no image and no message. (The thread checks again: the backend may
-    drop out in between.)
+    drop out in between.) ``once`` refuses the request with 409 while a
+    picture of this item is being made.
     """
     item = get_item(item_id)
     if not item:
@@ -719,9 +724,11 @@ async def generate_item_image_route(item_id: str, request: Request) -> Dict[str,
 
     # Read body — dialog overrides; an empty body is OK (auto selection)
     overrides: Dict[str, Any] = {}
+    once = False
     try:
         body = await request.json()
         if isinstance(body, dict):
+            once = bool(body.get("once"))
             for k in ("backend", "model_override",
                       "loras", "prompt", "negative_prompt", "magic_prompt"):
                 if k in body:
@@ -735,9 +742,15 @@ async def generate_item_image_route(item_id: str, request: Request) -> Dict[str,
         await require_explicit_backend_async(backend_name)
 
     import threading
+    from app.core import item_images
+    from app.core.task_queue import BEING_MADE
+    task_id = item_images.start_task({**item, "id": item_id}, alone=once)
+    if not task_id:
+        raise HTTPException(status_code=409, detail=BEING_MADE)
     threading.Thread(
         target=generate_item_image_sync,
         args=(item_id, overrides),
+        kwargs={"task_id": task_id},
         daemon=True,
         name=f"item-img-{item_id[:8]}").start()
     from fastapi.responses import JSONResponse

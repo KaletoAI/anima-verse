@@ -52,12 +52,15 @@
  *            b. Map: the same words behind the names on the canvas. Terrain: 1 hidden, the new area only here. Heights: the hill own. Props: 1 hidden (the light), two lamps on the map (own, only here), the palette with
  *               "one variant is own" for the board and the sign and "only here" for the new sign. Railways: viaduct and train only here. Air traffic: the drone own.
  *            c. Props: as in the palette, and the variant of the board itself is own. Characters: demo-new only here.
- *            d. A question that fails (invented): the marks shown stay, a line says so, and "Try again" asks.
- *   OWN MEDIA  (its worlds "furnish" and "describe"; the requests that take a job are answered by this file) Six rows: four of 1 job, the stool 2, the sign none.
- *            a. The sign is built by the server and its row goes. The stool: one request, variant 0 by its uid; "Is being made…" while it runs, and the row goes when it fits.
- *            b. The cup: accepted, but nothing comes of it: after two looks that is said, and it can be made again. A refusal of the server is said on the row.
- *            c. Media are off: said above the list; a click sends nothing and says why.
- *   DISCARD AGAIN  (invented answers of World Dev) The panel of a discarded run whose sync stayed has the button; it asks, and sends one discard.
+ *            b2. A prop is open and its model is generated (invented): the page validates it again and again, and asks for no marks.
+ *            d. A question that fails (invented): the marks shown stay, a line says so, once per view, and "Try again" asks. An upload that is refused (invented) is said, and asks for no marks.
+ *   OWN MEDIA  (its worlds "furnish" and "describe"; the requests that take a job, and what runs, are answered by this file) Nine rows: seven of 1 job, the stool 2, the sign none.
+ *            a. Media are off: said above the list, and only the sign can be made. The server builds it and its row goes. The 3D model of the place waits for the picture from the front and has no button.
+ *            b. The stool: one request, variant 0 by its uid; "Is being made…" while it runs. Meanwhile only what runs is asked; one comparison at its end, and the row goes when it fits.
+ *            c. The cup: accepted, but nothing comes of it: that is said, and it can be made again. A refusal of the server is said on the row.
+ *            d. Media are switched off meanwhile: a click sends nothing, the sentence comes and the button is off. With nothing left the page says what it checked and what not.
+ *   DISCARD AGAIN  (a real run of World Dev that synced, with the worlds of smoke_world_dev_variant_sync.py; its discard found the world busy) The dialog says that the sync with export 4 is taken back;
+ *            afterwards the run is discarded for good and the button is gone.
  *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
  *             14 pages of rules. "rule 77" finds rule 770 to 779 (77 itself is not new). A rule of 5000 characters is cut to 160.
  */
@@ -831,6 +834,25 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
   await list.filter({ hasText: 'Board' }).click()
   await page.locator('.prop-workspace-container .ga-variant-mark', { hasText: 'own version' }).first().waitFor()
   await shot('marks-props')
+  let boardRuns = true, checks = 0
+  await page.route(url => url.pathname === '/world/props', async one => {
+    const answer = await one.fetch(), said = await answer.json(), board = said.props.find(prop => prop.name === 'Board').id
+    await one.fulfill({ response: answer, json: { ...said, pending: boardRuns ? [board] : [], generating_variants: boardRuns ? { [board]: [0] } : {} } })
+  })
+  page.on('request', (r) => { if (/^\/world\/props\/[^/]+\/validate$/.test(new URL(r.url()).pathname)) checks++ })
+  await page.reload()
+  await list.filter({ hasText: 'Board' }).click()
+  await page.locator('.prop-workspace-container .ga-variant-mark', { hasText: 'own version' }).first().waitFor()
+  await page.waitForTimeout(1500)
+  const opened = [asked.length, checks]
+  await page.waitForTimeout(10_000)
+  assert.ok(checks - opened[1] >= 2, 'the draft is checked again and again: ' + checks)
+  assert.equal(asked.length, opened[0], 'a check is no save')
+  boardRuns = false
+  await page.waitForTimeout(4000)
+  assert.equal(asked.length, opened[0] + 1, 'once when the job has ended')
+  await page.unroute(url => url.pathname === '/world/props')
+  step('a prop that is generated is no question')
   await page.goto(base + '/game-admin#/characters')
   await list.filter({ hasText: 'demo-new' }).locator('.ga-variant-mark', { hasText: 'only here' }).waitFor()
   await shot('marks-characters')
@@ -842,9 +864,27 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
   await page.getByText('What is own here could not be asked.').waitFor()
   assert.deepEqual(await marksIn(list, 'Kiosk'), ['only here'])
   await shot('marks-failed')
+  await page.goto(base + '/game-admin#/map')
+  await mode('Props')
+  await tray.locator('.ga-props-palette-card').first().waitFor()
+  await tray.getByText('What is own here could not be asked.').first().waitFor()
+  assert.equal(await tray.getByText('What is own here could not be asked.').count(), 1, 'said once')
+  await shot('marks-map-failed')
+  await page.goto(base + '/game-admin#/world')
+  await page.getByText('What is own here could not be asked.').waitFor()
   await page.unroute(route)
   await hidden.getByRole('button', { name: 'Try again' }).click()
   await page.getByText('1 hidden here').waitFor()
+  await list.filter({ hasText: 'Place' }).click()
+  await page.route(url => url.pathname.startsWith('/thumbs/'), one => one.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }))   // the pictures here are words
+  await page.getByRole('button', { name: '2D world' }).click()
+  await page.route(url => url.pathname.endsWith('/background/upload'), one => one.fulfill({ status: 422, json: { detail: 'The picture is too large.' } }))
+  const quiet = asked.length
+  await page.locator('.ga-gallery-generate input[type="file"]').first().setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.from('big') })
+  await page.locator('.ga-toast', { hasText: 'The picture is too large.' }).waitFor()
+  await page.waitForTimeout(1000)
+  assert.equal(asked.length, quiet, 'an upload that failed is no save')
+  await shot('upload-failed')
   await page.setViewportSize({ width: 900, height: 900 })
   assert.ok(await list.locator('strong').evaluateAll(all => all.every(one => one.scrollWidth <= one.clientWidth + 1)), 'a name has no room beside its mark')
   await shot('marks-locations-narrow')
@@ -869,80 +909,122 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
 console.log('own media')
 await withAdminBrowser({ name: 'variant-media', shots, prepare: followed('furnish', 'marks.run(root, "describe", made[1])\nready = made[1]') }, async ({ page, base, ready: cup, shot, step }) => {
   const main = page.locator('.ga-variant')
-  const media = url => url.pathname === '/admin/variant/media'
-  let change = said => said
-  await page.route(media, async route => { const answer = await route.fetch(); await route.fulfill({ response: answer, json: change(await answer.json()) }) })
+  let change = said => said, enabled = false, runs = [], compared = 0, looked = 0
+  await page.route(url => url.pathname === '/admin/variant/media', async route => {
+    compared++
+    const answer = await route.fetch(), said = await answer.json()
+    await route.fulfill({ response: answer, json: change({ ...said, media_enabled: enabled }) })
+  })
+  await page.route(url => url.pathname === '/admin/variant/media/running', route => {
+    looked++
+    return route.fulfill({ json: { media_enabled: enabled, running: new URL(route.request().url()).searchParams.getAll('job').filter(job => runs.some(one => job.includes(one))) } })
+  })
   const sent = []
-  let answers = { status: 200, json: {} }
+  let answers = { status: 200, json: {} }, starts = []
   await page.route(url => /\/(generate|generate-image|gallery)$/.test(url.pathname), route => {
     if (route.request().method() === 'GET') return route.continue()
     sent.push([route.request().method(), new URL(route.request().url()).pathname, route.request().postDataJSON()])
+    runs = starts
     return route.fulfill(answers)
   })
   const row = (key) => main.locator(`tr[data-media^="${key}"]`)
   const make = (key) => row(key).getByRole('button', { name: /^Make/ })
-  await page.goto(base + '/game-admin#/variant')
-  await main.locator('.ga-subtabs button', { hasText: 'Overrides' }).click()
-  await main.getByRole('button', { name: 'Own media (6)' }).click()
-  await row('prop_variant:stool').waitFor()
-  assert.deepEqual((await main.locator('tr[data-media] td:nth-child(3)').allInnerTexts()).sort(), ['1 job', '1 job', '1 job', '1 job', '2 jobs', 'no job, the server builds it'])
+  const open = async () => {
+    await page.goto(base + '/game-admin#/variant')
+    await page.reload()
+    await main.locator('.ga-subtabs button', { hasText: 'Overrides' }).click()
+    await main.getByRole('button', { name: 'Own media (9)' }).click()
+    await row('prop_variant:stool').waitFor()
+  }
+  await open()
+  const jobs = (await main.locator('tr[data-media] td:nth-child(3)').allInnerTexts()).sort()
+  assert.deepEqual(jobs, [...Array(7).fill('1 job'), '2 jobs', 'no job, the server builds it'])
   assert.deepEqual((await row('prop_variant:stool').locator('td').first().innerText()).split(/\n+/), ['Stool', 'Variant 1', 'Prop variant'])
-  await shot('media-list')
+  await main.getByText('What takes a job cannot be made now.').waitFor()
+  assert.deepEqual([await make('prop_variant:stool').isDisabled(), await make('item:' + cup).isDisabled(), await make('prop_variant:neon').isDisabled()], [true, true, false], 'media are off')
+  await page.setViewportSize({ width: 900, height: 900 })
+  assert.ok(await main.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'wider than the page')
+  await shot('media-off-narrow')
+  await page.setViewportSize({ width: 1500, height: 950 })
   await make('prop_variant:neon').click()
   await row('prop_variant:neon').waitFor({ state: 'detached', timeout: 20_000 })
   assert.deepEqual(sent, [], 'the sign takes no job')
-  step('a sign is built at once')
+  step('media are off; a sign is built at once all the same')
 
-  let runs = true, there = true
-  change = said => ({ ...said, rows: said.rows.filter(one => there || one.id.split('/')[0] !== 'stool').map(one => one.id.split('/')[0] === 'stool' && sent.length ? { ...one, running: runs } : one) })
+  enabled = true
+  await main.locator('.ga-subtabs button', { hasText: 'Overview' }).click()
+  await page.reload()
+  await main.locator('.ga-subtabs button', { hasText: 'Overrides' }).click()
+  await main.getByRole('button', { name: 'Own media (8)' }).click()
+  const model = row('place:P:3D model')
+  assert.deepEqual([await model.locator('td').nth(2).innerText(), await model.getByRole('button').count()], ['1 job', 0])
+  await model.getByText('First the picture from the front.').waitFor()
+  await shot('media-list')
+
+  let there = true
+  change = said => ({ ...said, rows: said.rows.filter(one => there || one.id.split('/')[0] !== 'stool') })
+  starts = ['stool']
+  const before = [compared, looked]
   await make('prop_variant:stool').click()
   await row('prop_variant:stool').getByText('Is being made…').waitFor()
   assert.equal(sent.length, 1)
   assert.deepEqual([sent[0].slice(0, 2), Object.keys(sent[0][2])], [['POST', '/world/props/stool/variants/0/generate'], ['variant_uid']])
   await shot('media-running')
-  runs = there = false
+  await page.waitForTimeout(11_000)
+  assert.ok(looked - before[1] >= 2, 'what runs is asked: ' + looked)
+  assert.equal(compared, before[0], 'and nothing compared meanwhile')
+  runs = starts = []
+  there = false
   await row('prop_variant:stool').waitFor({ state: 'detached', timeout: 15_000 })
+  await page.waitForTimeout(6000)
+  assert.equal(compared, before[0] + 1, 'one comparison at its end')
   step('one request for one medium; the row goes when it fits')
 
   await make('item:' + cup).click()
   await row('item:' + cup).getByText('It has ended, and the medium still does not fit.').waitFor({ timeout: 20_000 })
   assert.equal(await make('item:' + cup).isEnabled(), true)
-  answers = { status: 409, json: { detail: 'The queue is paused.' } }
+  answers = { status: 409, json: { detail: 'This is being made already.' } }
   await make('item:' + cup).click()
-  await row('item:' + cup).getByRole('alert').getByText('The queue is paused.').waitFor()
+  await row('item:' + cup).getByRole('alert').getByText('This is being made already.').waitFor()
   await shot('media-ended')
-  step('what comes to nothing is said')
+  step('what comes to nothing is said, and so is a refusal')
 
   const count = sent.length
-  change = said => ({ ...said, media_enabled: false })
-  await make('room:').click()
-  await row('room:').getByRole('alert').getByText('switched off on this server, so nothing was started').waitFor()
-  assert.equal(sent.length, count, 'media are off')
+  enabled = false
+  await make('room:').first().click()
   await main.getByText('What takes a job cannot be made now.').waitFor()
-  await page.setViewportSize({ width: 900, height: 900 })
-  assert.ok(await main.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'wider than the page')
-  await shot('media-off-narrow')
-  await page.setViewportSize({ width: 1500, height: 950 })
+  assert.equal(await make('room:').first().isDisabled(), true)
+  assert.equal(sent.length, count, 'switched off meanwhile')
   await page.locator('header select').selectOption('de')
   await main.getByText('Eigenes Medium fehlt').first().waitFor()
-  await row('room:').getByRole('alert').getByText('deshalb wurde nichts gestartet').waitFor()
+  await row('place:P:3D model').getByText('Zuerst das Bild von vorn.').waitFor()
   await shot('media-german')
-  step('media are off')
+  change = said => ({ ...said, rows: [] })
+  await page.locator('header select').selectOption('en')
+  await main.getByText('Not checked: the pictures of characters who wear a changed item.').waitFor()
+  await shot('media-none')
+  step('switched off meanwhile, in German, and with nothing left')
 })
 
 console.log('discard again')
-await withAdminBrowser({ name: 'variant-discard', shots, prepare: followed('make_base', 'ready = None') }, async ({ page, base, shot, step }) => {
-  const run = { id: 'run1', task: 'Build a pier', model: 'fake', provider: 'fake', status: 'discarded', turn: 1, steps: 2, created_at: '2026-01-01T00:00:00+00:00', ended_at: '2026-01-01T00:10:00+00:00' }
-  let again = true, discards = 0
-  await page.route(url => url.pathname === '/world-dev/free/runs', route => route.fulfill({ json: { runs: [run] } }))
-  await page.route(url => url.pathname.startsWith('/world-dev/free/run1'), route => {
-    const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/discard')) { discards++; again = false; return route.fulfill({ json: { ok: true, report: { skipped: [] } } }) }
-    if (path.endsWith('/media')) return route.fulfill({ json: { enabled: false, state: 'closed', elements: [], waiting: [] } })
-    return route.fulfill({ json: { run, steps: [], skipped: [], discard_preview: [], turns: [], remaining_writes: 0, turn_usage: null, discard_again: again, busy: false } })
-  })
+await withAdminBrowser({ name: 'variant-discard', shots, prepare: worlds + `
+import smoke_world_dev_variant as first
+here = "scripts/smoke_world_dev_variant_sync.py"
+main = root.parent / "main"
+main.mkdir()
+worlds.run(main, "town", script=first.__file__)
+go = lambda where, role, *args: worlds.run(where, role, *args, script=here, noisy=True)
+go(main, "more_base"); go(main, "names")
+said = {"base": str(main), "base_id": json.loads((main / "build_export/world.json").read_text())["id"], "name": "Winter", "created_at": "2026-01-01T00:00:00+00:00"}
+(root / "variant.json").write_text(json.dumps(said))
+go(root, "fill"); go(root, "play"); go(root, "in_a_mood"); go(main, "later_base")
+turns = [[["update_location", {"id": "R", "patch": {"name": "Crest"}}]], [["reset_to_base", {"kind": "place", "id": "R"}], ["sync_variant", {}]]]
+done = go(root, "dev", json.dumps({"turns": turns, "end": "discard", "busy": 1}))
+assert (done["status"], done["again"]) == ("rollback_incomplete", True), done
+ready = done["run"]
+` }, async ({ page, base, ready: run, shot, step }) => {
   await page.goto(base + '/game-admin#/world-dev')
-  await page.getByText('Build a pier').first().click()
+  await page.getByText('a task').first().click()
   const button = page.getByRole('button', { name: 'Discard again' })
   await button.waitFor()
   await button.scrollIntoViewIfNeeded()
@@ -951,10 +1033,13 @@ await withAdminBrowser({ name: 'variant-discard', shots, prepare: followed('make
   const dialog = page.getByRole('dialog')
   await dialog.waitFor()
   await shot('discard-again-asks')
+  await dialog.getByText('the sync with export 4 of the base is taken back').waitFor({ timeout: 5000 })
   await dialog.getByRole('button', { name: /Discard/ }).click()
-  await button.waitFor({ state: 'detached' })
-  assert.equal(discards, 1)
-  step('asks, discards once, and is gone')
+  await button.waitFor({ state: 'detached', timeout: 60_000 })
+  const after = await (await page.request.get(base + '/world-dev/free/' + run)).json()
+  assert.deepEqual([after.run.status, after.discard_again ?? false], ['rolled_back', false])
+  await shot('discard-again-done')
+  step('a real run: the dialog names the sync, and the second discard takes it back')
 })
 
 console.log('PASS smoke_variant_browser')

@@ -8,7 +8,7 @@ into a worker thread. An ordinary world answers {variant: false} and refuses the
 import errno
 from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -101,6 +101,12 @@ def get_marks(request: Request, lang: str = "en") -> Response:
 def get_media(lang: str = "en") -> Dict[str, Any]:
     """Pictures and models that do not fit what this world says of an object, with the request that makes each. Makes none."""
     return _answer(_in_variant(variant_media.rows), lang)
+
+
+@router.get("/media/running")
+def get_media_running(job: List[str] = Query([], max_length=1000), lang: str = "en") -> Dict[str, Any]:
+    """Which of these media (``job`` of the rows of /media) are being made now. Compares nothing."""
+    return _answer(_in_variant(lambda: variant_media.running(job)), lang)
 
 
 class DecisionBody(BaseModel):

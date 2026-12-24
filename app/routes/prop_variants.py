@@ -59,6 +59,18 @@ def _variant(prop_id: str, index: int) -> int:
     return index
 
 
+class _AnotherVariant(ValueError):
+    """The place in the prop is not that of the variant the request was made for."""
+
+
+def _same_variant(prop_id: str, index: int, uid: str) -> None:
+    """A request that names its variant (``?variant_uid=``) is about no other one that has moved to its place."""
+    from app.core import props
+    entries = props._variant_list(props.read_sidecar(prop_id, read_only=True))
+    if uid and (index >= len(entries) or entries[index].get("uid") != uid):
+        raise _AnotherVariant("The variants of this prop have changed — look again")
+
+
 async def _body(request: Request) -> Dict[str, Any]:
     if (request.headers.get("content-length") or "0") == "0":
         return {}
@@ -618,20 +630,24 @@ def prop_variant_sign(prop_id: str, index: int) -> Dict[str, Any]:
 
 
 @router.put('/props/{prop_id}/variants/{index}/sign')
-async def put_prop_variant_sign(prop_id: str, index: int, request: Request,
+async def put_prop_variant_sign(prop_id: str, index: int, request: Request, variant_uid: str = "",
                                 _admin: dict = Depends(require_admin)) -> Dict[str, Any]:
-    from app.core import sign_props
+    from app.core import props, sign_props, write_gate
     body = await _body(request)
 
     def build() -> Dict[str, Any]:
         _variant(prop_id, index)
         spec = sign_props.check_spec(body)
-        old = sign_props.signs(prop_id)[index]
-        sign_props.store(prop_id, index, spec,
-                         light=sign_props.hand_light(prop_id, index, old) if old else 'auto')
+        with write_gate.writing(), props._author_mutex(prop_id):
+            _same_variant(prop_id, index, variant_uid)
+            old = sign_props.signs(prop_id)[index]
+            sign_props.store(prop_id, index, spec,
+                             light=sign_props.hand_light(prop_id, index, old) if old else 'auto')
         return spec
     try:
         return await asyncio.to_thread(build)
+    except _AnotherVariant as error:
+        raise HTTPException(409, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from error
 
@@ -662,14 +678,15 @@ def prop_variant_motion(prop_id: str, index: int) -> Dict[str, Any]:
 
 
 @router.put('/props/{prop_id}/variants/{index}/motion')
-async def put_prop_variant_motion(prop_id: str, index: int, request: Request,
+async def put_prop_variant_motion(prop_id: str, index: int, request: Request, variant_uid: str = "",
                                   _admin: dict = Depends(require_admin)) -> Dict[str, Any]:
     """``{kind, spec}`` → the stored spec; a light changed by hand stays."""
-    from app.core import motion_props, props
+    from app.core import motion_props, props, write_gate
     body = await _body(request)
 
     def build() -> Dict[str, Any]:
         _variant(prop_id, index)
+        _same_variant(prop_id, index, variant_uid)
         kind = body.get('kind')
         if kind not in motion_props.KINDS:
             raise ValueError(f"'kind' must be one of {', '.join(motion_props.KINDS)}")
@@ -678,22 +695,30 @@ async def put_prop_variant_motion(prop_id: str, index: int, request: Request,
         if props.is_pending(prop_id):
             raise ValueError("this prop is generating — change it when that is done")
         spec = motion_props.CHECK[kind](body.get('spec'))
-        old = motion_props.of_prop(prop_id)
-        motion_props.store(prop_id, kind, spec,
-                           light=motion_props.hand_light(prop_id, *old) if old and old[0] == kind else 'auto')
-        return motion_props.of_prop(prop_id)[1]
+        with write_gate.writing(), props._author_mutex(prop_id):
+            _same_variant(prop_id, index, variant_uid)
+            old = motion_props.of_prop(prop_id)
+            motion_props.store(prop_id, kind, spec,
+                               light=motion_props.hand_light(prop_id, *old) if old and old[0] == kind else 'auto')
+            return motion_props.of_prop(prop_id)[1]
     try:
         return await asyncio.to_thread(build)
+    except _AnotherVariant as error:
+        raise HTTPException(409, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from error
 
 
 @router.post('/props/{prop_id}/variants/{index}/motion/pictures')
-def make_prop_variant_motion_pictures(prop_id: str, index: int,
+def make_prop_variant_motion_pictures(prop_id: str, index: int, variant_uid: str = "",
                                       _admin: dict = Depends(require_admin)) -> Dict[str, Any]:
     """Make the pictures a screen still waits for (background job)."""
     from app.core import motion_props
     _variant(prop_id, index)
+    try:
+        _same_variant(prop_id, index, variant_uid)
+    except _AnotherVariant as error:
+        raise HTTPException(409, detail=str(error)) from error
     if not motion_props.lacking(prop_id):
         raise HTTPException(400, detail="No picture is missing")
     return {'status': 'generating' if motion_props.request_pictures(prop_id) else 'not_started'}
@@ -761,14 +786,18 @@ async def put_prop_variant_house(prop_id: str, index: int, request: Request,
 
 
 @router.post('/props/{prop_id}/variants/{index}/house/build')
-def build_prop_variant_house(prop_id: str, index: int,
+def build_prop_variant_house(prop_id: str, index: int, variant_uid: str = "",
                              _admin: dict = Depends(require_admin)) -> Dict[str, Any]:
     from app.core import house_props, props
     _variant(prop_id, index)
-    if not props._variant_list(props.read_sidecar(prop_id, read_only=True))[index].get('house'):
-        raise HTTPException(400, detail='save the house spec first')
     try:
-        started = house_props.trigger_house_build(prop_id, index)
+        with props._author_mutex(prop_id):
+            _same_variant(prop_id, index, variant_uid)
+            if not props._variant_list(props.read_sidecar(prop_id, read_only=True))[index].get('house'):
+                raise HTTPException(400, detail='save the house spec first')
+            started = house_props.trigger_house_build(prop_id, index)
+    except _AnotherVariant as error:
+        raise HTTPException(409, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from error
     return {'status': 'building' if started else 'already_running'}

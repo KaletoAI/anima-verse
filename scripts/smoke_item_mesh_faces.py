@@ -433,7 +433,7 @@ def main() -> int:
                     self.starts.clear()
                     self.finishes.clear()
 
-                def track_start(self, task_type, label, agent_name="", provider="", queue_name="", start_running=True):
+                def track_start(self, task_type, label, agent_name="", provider="", queue_name="", start_running=True, makes=(), alone=False):
                     self._seq += 1
                     tid = f"track_fake_{self._seq}"
                     self.starts.append({
@@ -443,6 +443,7 @@ def main() -> int:
                         "agent_name": agent_name,
                         "provider": provider,
                         "start_running": start_running,
+                        "makes": makes,
                     })
                     return tid
 
@@ -547,6 +548,7 @@ def main() -> int:
                 if fake_tq.starts and fake_tq.finishes:
                     check("[h] tracked image task_type", fake_tq.starts[0]["task_type"], "image_gen")
                     check("[h] tracked image label", fake_tq.starts[0]["label"], "Item image: Brass Key")
+                    check("[h] tracked image makes", fake_tq.starts[0]["makes"], ("item image", item_a_id))
                     check("[h] tracked image agent_name", fake_tq.starts[0]["agent_name"], "Brass Key")
                     check("[h] tracked image same task_id", fake_tq.finishes[0]["task_id"], fake_tq.starts[0]["task_id"])
                     check("[h] tracked image finish error == ''", fake_tq.finishes[0]["error"], "")

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { VariantLists } from './VariantList'
@@ -15,9 +15,11 @@ interface MediaRow extends Named {
   variant?: number
   /** How many jobs of a backend it takes; the server builds the others itself. */
   jobs: number
+  /** What the server is asked about it while it is being made. */
+  job: string
   running: boolean
-  /** The request that makes exactly this medium. */
-  make: { method: 'POST' | 'PUT'; path: string; body: unknown }
+  /** The request that makes exactly this medium; null for a model whose picture has to come first. */
+  make: { method: 'POST' | 'PUT'; path: string; body: unknown } | null
 }
 interface OwnMediaState {
   media_enabled: boolean
@@ -25,11 +27,10 @@ interface OwnMediaState {
 }
 
 const MEDIA: Record<string, string> = {
-  model: 'Model', picture: 'Picture', 'picture and model': 'Picture and model', 'screen pictures': 'Pictures on the screen', day: 'Picture by day', night: 'Picture by night',
+  model: 'Model', '3D model': '3D model', picture: 'Picture', 'picture and model': 'Picture and model', 'screen pictures': 'Pictures on the screen', day: 'Picture by day', night: 'Picture by night',
   'building-front': 'Building from the front', 'building-back': 'Building from the back', 'building-left': 'Building from the left', 'building-right': 'Building from the right',
 }
 const WHY: Record<MediaRow['why'], string> = { 'out of date': 'Model out of date', missing: 'Own medium missing' }
-const OFF = 'Making pictures and models is switched off on this server, so nothing was started. It is switched on under Settings → Media Generation.'
 
 const keyOfRow = (row: MediaRow) => keyOf(row.medium, row)
 
@@ -50,54 +51,64 @@ function useOwnMedia(state: string) {
     }
   }, [lang])
   useEffect(() => { void load() }, [load, state])
-  return { said, error, load }
+  /** Which of these jobs run, without a comparison; null when that could not be asked. */
+  const askRunning = useCallback(async (jobs: string[]): Promise<{ media_enabled: boolean; running: string[] } | null> => {
+    try {
+      const query = jobs.map((job) => `job=${encodeURIComponent(job)}`).join('&')
+      const now = await apiGet<{ media_enabled: boolean; running: string[] }>(`/admin/variant/media/running?${query}&lang=${encodeURIComponent(lang)}`)
+      setSaid((old) => old && old.media_enabled !== now.media_enabled ? { ...old, media_enabled: now.media_enabled } : old)
+      setError('')
+      return now
+    } catch (e) {
+      setError((e as Error).message)
+      return null
+    }
+  }, [lang])
+  return { said, error, load, askRunning }
 }
 
 /** Models that show another description, and pictures that are still the base's. Each row makes its own medium and goes when it is there. */
 function OwnMedia({ media, blocked }: { media: ReturnType<typeof useOwnMedia>; blocked: boolean }) {
   const { t } = useI18n()
-  const { said, error, load } = media
-  /** Started here: how many times in a row it was seen not running since. A job shows a moment after it is asked for. */
-  const [started, setStarted] = useState<ReadonlyMap<string, number>>(new Map())
+  const { said, error, load, askRunning } = media
+  /** The jobs that were running when last asked, and those started here that ended without a medium that fits. */
+  const [runs, setRuns] = useState<ReadonlySet<string>>(new Set())
+  const [ended, setEnded] = useState<ReadonlySet<string>>(new Set())
   const [asking, setAsking] = useState('')
-  const [refused, setRefused] = useState<{ key: string; text: string | null } | null>(null)      // null: media are off
-  const there = useRef(true)
-  useEffect(() => { there.current = true; return () => { there.current = false } }, [])
+  const [refused, setRefused] = useState<{ job: string; text: string } | null>(null)
+  const rows = said?.rows
+  useEffect(() => { if (rows) setRuns(new Set(rows.filter((row) => row.running).map((row) => row.job))) }, [rows])
 
-  const see = useCallback(async () => {
-    const now = await load()
-    if (!now || !there.current) return
-    setStarted((all) => new Map([...all].flatMap(([key, quiet]) => {
-      const row = now.rows.find((one) => keyOfRow(one) === key)
-      return row ? [[key, row.running ? 0 : quiet + 1] as const] : []
-    })))
-  }, [load])
-
-  const waits = !!said?.rows.some((row) => row.running) || [...started.values()].some((quiet) => quiet < 2)
   useEffect(() => {
-    if (!waits) return
-    const again = setInterval(() => { if (!document.hidden) void see() }, ASK_AGAIN_MS)
-    return () => clearInterval(again)
-  }, [waits, see])
+    if (!runs.size) return
+    let there = true, busy = false
+    const look = async () => {
+      const now = await askRunning([...runs])
+      const over = now ? [...runs].filter((job) => !now.running.includes(job)) : []
+      if (there && over.length && await load()) setEnded((all) => new Set([...all, ...over]))
+    }
+    const again = setInterval(() => {
+      if (document.hidden || busy) return
+      busy = true
+      void look().finally(() => { busy = false })
+    }, ASK_AGAIN_MS)
+    return () => { there = false; clearInterval(again) }
+  }, [runs, askRunning, load])
 
-  const make = async (row: MediaRow) => {
-    const key = keyOfRow(row)
-    setAsking(key)
+  const make = async ({ job, jobs, make: request }: MediaRow) => {
+    if (!request) return
+    setAsking(job)
     setRefused(null)
-    setStarted((all) => new Map([...all].filter(([one]) => one !== key)))
+    setEnded((all) => new Set([...all].filter((one) => one !== job)))
     try {
-      const now = await load()
-      const wanted = now?.rows.find((one) => keyOfRow(one) === key)      // the place of a prop variant can have moved since the list was made
-      if (!now || !wanted || wanted.running) return
-      if (wanted.jobs > 0 && !now.media_enabled) {
-        setRefused({ key, text: null })
-        return
-      }
-      await (wanted.make.method === 'PUT' ? apiPut : apiPost)(wanted.make.path, wanted.make.body)
-      setStarted((all) => new Map(all).set(key, 0))
-      await see()
+      const now = await askRunning([job])
+      if (!now || (jobs > 0 && !now.media_enabled)) return
+      if (!now.running.includes(job)) await (request.method === 'PUT' ? apiPut : apiPost)(request.path, request.body)
+      if (request.method === 'PUT') await load()       // built before the answer
+      else setRuns((all) => new Set([...all, job]))
     } catch (e) {
-      setRefused({ key, text: (e as Error).message })
+      setRefused({ job, text: (e as Error).message })
+      await load()      // most often the list is no longer true
     } finally {
       setAsking('')
     }
@@ -105,13 +116,16 @@ function OwnMedia({ media, blocked }: { media: ReturnType<typeof useOwnMedia>; b
 
   const cost = (jobs: number) => jobs === 0 ? t('no job, the server builds it') : jobs === 1 ? t('1 job') : t('{count} jobs').replace('{count}', String(jobs))
   if (!said) return error ? null : <p>{t('Loading…')}</p>
-  if (!said.rows.length) return <p className="ga-hint">{t('Every picture and model fits what this variant says.')}</p>
+  if (!said.rows.length) return <p className="ga-hint">
+    {t('The models of props and the pictures and models of items, places and rooms fit what this variant says of them.')}{' '}
+    {t('Not checked: the pictures of characters who wear a changed item.')}
+  </p>
   return <div className="ga-variant-list">
     {!said.media_enabled && <p className="ga-field-warn">{t('Making pictures and models is switched off on this server. What takes a job cannot be made now.')}</p>}
     <table className="ga-sched-table">
       <thead><tr><th>{t('Name')}</th><th>{t('Picture or model')}</th><th>{t('Cost')}</th><th /></tr></thead>
       <tbody>{said.rows.map((row) => {
-        const key = keyOfRow(row), quiet = started.get(key), runs = row.running || (quiet !== undefined && quiet < 2)
+        const key = keyOfRow(row), running = runs.has(row.job)
         const medium = t(MEDIA[row.medium] ?? row.medium), name = row.variant === undefined ? nameOf(row, t) : `${t('Variant')} ${row.variant + 1}`
         return <tr key={key} data-media={`${row.kind}:${row.id}:${row.medium}`}>
           <td className="ga-variant-name">
@@ -122,11 +136,12 @@ function OwnMedia({ media, blocked }: { media: ReturnType<typeof useOwnMedia>; b
           <td>{medium}<div className="ga-sched-muted">{t(WHY[row.why])}</div></td>
           <td>{cost(row.jobs)}</td>
           <td>
-            {runs ? <span role="status">{t('Is being made…')}</span>
-              : <button type="button" className="ga-btn ga-btn-sm" disabled={blocked || asking !== ''} aria-label={`${t('Make')}: ${name}, ${medium} (${cost(row.jobs)})`}
+            {running ? <span role="status">{t('Is being made…')}</span>
+              : !row.make ? <span className="ga-sched-muted">{t('First the picture from the front.')}</span>
+              : <button type="button" className="ga-btn ga-btn-sm" disabled={blocked || asking !== '' || (row.jobs > 0 && !said.media_enabled)} aria-label={`${t('Make')}: ${name}, ${medium} (${cost(row.jobs)})`}
                 onClick={() => void make(row)}>{t('Make')}</button>}
-            {!runs && quiet !== undefined && <div className="ga-field-warn">{t('It has ended, and the medium still does not fit. The task queue and the log of the server say why.')}</div>}
-            {refused?.key === key && <div role="alert" className="ga-status-danger">{refused.text ?? t(OFF)}</div>}
+            {!running && ended.has(row.job) && <div className="ga-field-warn">{t('It has ended, and the medium still does not fit. The task queue and the log of the server say why.')}</div>}
+            {refused?.job === row.job && <div role="alert" className="ga-status-danger">{t(refused.text)}</div>}
           </td>
         </tr>
       })}</tbody>

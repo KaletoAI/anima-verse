@@ -34,6 +34,7 @@ from app.models.world import (
     get_room_by_id,
     clear_room_prompt_changed, clear_location_prompt_changed)
 from app.core import world_ops
+from app.core.task_queue import BEING_MADE
 from app.imagegen.base import MediaGenerationDisabled
 
 router = APIRouter(prefix="/world", tags=["world"])
@@ -1324,12 +1325,13 @@ def _view_args(data: Dict[str, Any]) -> Tuple[str, bool, Optional[int], List[str
 async def location_model3d_generate(location_id: str, request: Request) -> Dict[str, Any]:
     """Generate the location's 3D building model from a gallery image
     (body: {source_image, backend?, face_num?, texture_size?, tier?,
-    lod_faces?, view_images?: {back?, left?, right?}}). The view images are
+    lod_faces?, view_images?: {back?, left?, right?}, once?}). The view images are
     further gallery files of the location, handed to a multi-view alias
     beside the front. ``tier`` says which resolution slot the result fills
     (default ``full``); ``lod_faces`` additionally asks the alias to bake a
     reduced stage in the SAME job, which lands as the ``low`` variant.
-    Background job — poll status for pending."""
+    Background job — poll status for pending. With ``once`` a second request
+    for the running job is a 409."""
     data = await request.json()
     return await asyncio.to_thread(_location_model3d_generate_sync,
                                    location_id, data)
@@ -1382,6 +1384,8 @@ def _location_model3d_generate_sync(location_id: str,
                               tier=_tier(data.get("tier")),
                               lod_faces=_mesh_int(data.get("lod_faces")) or None,
                               view_images=_view_images_body(location_id, data) or None):
+        if data.get("once"):
+            raise HTTPException(status_code=409, detail=BEING_MADE)
         return {"status": "already_running"}
     return {"status": "generating"}
 
@@ -1991,6 +1995,8 @@ def _room_model3d_generate_sync(location_id: str, room_id: str,
                               tier=_tier(data.get("tier")),
                               lod_faces=_mesh_int(data.get("lod_faces")) or None,
                               view_images=_view_images_body(location_id, data) or None):
+        if data.get("once"):
+            raise HTTPException(status_code=409, detail=BEING_MADE)
         return {"status": "already_running"}
     return {"status": "generating"}
 
@@ -3734,7 +3740,8 @@ async def generate_gallery_batch(location_name: str, request: Request) -> Dict[s
             "image_gen",
             job.get("label", "Location image"),
             agent_name=location.get("name", location_name),
-            start_running=False)
+            start_running=False,
+            makes=world_ops.gallery_makes(location, job))
         _batch_track_ids.append(_tid)
 
     async def _run_batch():
@@ -3782,7 +3789,8 @@ async def generate_gallery_image(location_name: str, request: Request) -> Dict[s
     up-front validation (location, an explicit backend pick) + track start,
     the heavy lifting runs as an ``asyncio.create_task``, the HTTP answer comes
     at once with ``status=started`` and ``track_id``. The UI polls the gallery
-    or the queue panel for completion.
+    or the queue panel for completion. ``once`` in the body refuses the request
+    with 409 while a picture of this type for this place or room is being made.
 
     Batch mode (with a ``_batch_track_id``) stays synchronous so the batch
     handler can sequence its jobs.
@@ -3816,7 +3824,11 @@ async def generate_gallery_image(location_name: str, request: Request) -> Dict[s
         _track_id = _tq.track_start(
             "image_gen", "Location image",
             agent_name=location.get("name", location_name),
-            start_running=False)
+            start_running=False,
+            makes=world_ops.gallery_makes(location, data),
+            alone=bool(data.get("once")))
+        if not _track_id:
+            raise HTTPException(status_code=409, detail=BEING_MADE)
         data["_batch_track_id"] = _track_id  # the core adopts this track
 
         async def _bg():

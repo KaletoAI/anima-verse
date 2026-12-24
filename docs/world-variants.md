@@ -92,7 +92,7 @@ raised ground, props, railways and air traffic.
 
 What is deleted here has no row anywhere. A view says "1 hidden here" instead, with a button to Variant → Overrides → Hidden, where it can be brought back.
 `GET /admin/variant/marks` compares once more for every question (0.05–0.25 s with 16 places and 160 props); a view asks when it opens and after something was saved on the page, never in
-between. What a sync changes while a view is open shows there the next time it asks. An ordinary world is not asked at all.
+between. A request that only checks, proposes or previews is no save (the list `NO_SAVE` in `frontend/src/lib/variantMarks.ts`; a new one belongs there). What a sync changes while a view is open shows there the next time it asks. An ordinary world is not asked at all.
 
 ### Own media
 
@@ -100,13 +100,20 @@ between. What a sync changes while a view is open shows there the next time it a
 
 - **Model out of date**: a sign, screen, hologram, effect or house is described differently here and still shows the base's model.
 - **Own medium missing**: the text a picture is made from differs from the base's, and the picture is still the base's. A place or room has a row per type of picture (day, night, each view of
-  the building), an item first its picture and then its model, any other prop variant its picture with the model.
+  the building), an item first its picture and then its model, any other prop variant its picture with the model. A prop variant that was uploaded or that the server built (tree, fence, rock, plant)
+  has no row.
+- **3D model** of a place or room: the base has one and it is still in use here, but the picture from the front is an own one, or the text of the building is. The picture comes first; until
+  there is one the row says so and has no button. Where the base has no model there is no row.
 
 Each row says what making it costs in jobs and has a button "Make", which sends the same request as the button of the object's own editor, for exactly this medium. While it is made the
 row says so, and it goes as soon as the medium fits. The back and the sides of a building are offered once the front is an own one, because they are made to match it. While
-media generation is switched off nothing that takes a job is started. There is no button for all of them, and no sync starts one.
+media generation is switched off the buttons of what takes a job are off. There is no button for all of them, and no sync starts one.
 
-Not listed: the 3D model of a place or room after its pictures became own ones, and the pictures of characters who wear an item that was changed here.
+The page asks `GET /admin/variant/media/running?job=…` while something is made, which compares nothing, and compares once at its end. A job is known by the thing it makes
+(`makes` in the payload of its task), not by its name. The requests carry `once`: the server answers 409 when exactly this is being made already. The dialogs of the editors do not send it, so they
+can still start several. Requests for one variant of a prop carry its uid and are refused (409) when another variant stands in its place now.
+
+Not checked: the pictures of characters who wear an item that was changed here.
 
 ### What a sync does
 
