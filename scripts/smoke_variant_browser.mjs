@@ -271,7 +271,7 @@ ready = [more.run(main, "held"), str(main)]
   await undo.getByRole('button', { name: 'Undo last sync' }).click()
   await main.getByText('The last sync is undone.').waitFor({ timeout: 60_000 })
   await sub('Conflicts (1)').waitFor()
-  assert.equal(await main.getByRole('checkbox').isChecked(), false)
+  await main.locator('input[type="checkbox"]:not(:checked)').waitFor()
   await sub('Conflicts').click()
   await hall.waitFor()
   const late = 'The program was updated since the last sync, so that sync cannot be undone any more.'
@@ -997,6 +997,7 @@ await withAdminBrowser({ name: 'variant-media', shots, prepare: followed('furnis
   step('what comes to nothing is said, and so is a refusal')
 
   const count = sent.length
+  await main.locator('tr[data-media^="room:"] button:enabled').first().waitFor()      // the refusal asked for the list again
   enabled = false
   await make('room:').first().click()
   await main.getByText('What takes a job cannot be made now.').waitFor()
