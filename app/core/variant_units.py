@@ -34,7 +34,7 @@ has no position in the joined state keeps the stored number or goes; either way 
 
 The model of a sign, screen, hologram or effect is computed from its spec, and so are "motion" (what the client is told about the model),
 the size and the light. These are ``built`` in the unit of the model's files: they stay and go with it. A size somebody set is a field as
-ever, a light somebody set or switched off is ``#light``. The description it gives itself is :data:`AUTOMATIC`, whatever it says. So is the
+ever, a light somebody set or switched off is ``#light``; either is not in ``built`` then, and the files are compared without it. The description it gives itself is :data:`AUTOMATIC`, whatever it says. So is the
 ``bbox`` of a prop with the files of its first variant, but never compared.
 
 No unit holds what play or a clock wrote (:data:`NOT_UNITS`); :func:`join` takes that from the stored state.
@@ -312,8 +312,13 @@ def _neutral(entry: Dict[str, Any]) -> Dict[str, Any]:
 def _same_files(a: Any, b: Any) -> bool:
     one, two = ({name: entry for name, entry in ((side or {}).get("files") or {}).items() if not name.endswith(FOLLOWS_GLB)}
                 for side in (a, b))
+    built = [dict((side or {}).get("built") or {}) for side in (a, b)]
+    for name in ("dims", "light"):      # a size or light somebody set is a field of its own, and says nothing about the model
+        if a and b and (name in built[0]) != (name in built[1]):
+            for side in built:
+                side.pop(name, None)
     return (one.keys() == two.keys() and all(_same_file(one[name], two[name]) for name in one)
-            and all(((a or {}).get(key) or None) == ((b or {}).get(key) or None) for key in ("selected", "built")))
+            and ((a or {}).get("selected") or None) == ((b or {}).get("selected") or None) and built[0] == built[1])
 
 
 def same(unit: Unit, a: Any, b: Any) -> bool:

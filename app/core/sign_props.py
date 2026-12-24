@@ -216,6 +216,21 @@ def store(prop_id: str, variant: int, spec: Dict[str, Any], *, light: Any = "aut
 def hand_light(prop_id: str, variant: int, spec: Dict[str, Any]) -> Any:
     """The stored light when it is not the one ``spec`` gives by itself (somebody
     changed it with set_prop_light or the editor), else ``"auto"``."""
+    return set_by_hand(prop_id, variant, spec, sign_mesh.build(spec)["light"])
+
+
+def set_by_hand(prop_id: str, variant: int, spec: Dict[str, Any], automatic: Optional[Dict[str, Any]]) -> Any:
+    """The stored light, ``"auto"`` when it was computed: from ``spec``
+    (``automatic``), or with the model that is there, which in a world variant
+    may be older than the spec (props.MODEL_FACTS_KEY; a screen's ``motion``
+    remembers the colour its pictures gave the light)."""
     from app.core import props
-    stored = props.variant_light(prop_id, variant)
-    return "auto" if stored == final_light(spec, sign_mesh.build(spec)["light"]) else stored
+    entry = props._variant_list(props.read_sidecar(prop_id, read_only=True))[variant]
+    stored, computed = props.variant_light(prop_id, variant), [final_light(spec, automatic)]
+    colors = (entry.get("motion") or {}).get("colors")
+    if automatic and colors:
+        computed.append(final_light(spec, {**automatic, "color": colors[0]}))
+    facts = entry.get(props.MODEL_FACTS_KEY) or {}
+    if "light" in facts:
+        computed.append(facts["light"])
+    return "auto" if stored in computed else stored

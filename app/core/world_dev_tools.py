@@ -7767,8 +7767,9 @@ def _update_sign(step: _Step, args: Dict[str, Any]) -> str:
         return "nothing to change"
     step.prepare()
     before = [{"variant": i, "sign": current[i], "light": props_mod.variant_light(pid, i)} for i in wanted]
-    inverse = {"op": "restore_sign", "prop_id": pid, "before": before}
-    lights = {i: "auto" if "light" in patch else sign_props.hand_light(pid, i, current[i]) for i in wanted}
+    by_hand = {i: sign_props.hand_light(pid, i, current[i]) for i in wanted}
+    inverse = {"op": "restore_sign", "prop_id": pid, "before": before, "automatic": [i for i, light in by_hand.items() if light == "auto"]}
+    lights = {i: "auto" if "light" in patch else light for i, light in by_hand.items()}
     step.begin("prop", pid, inverse)
 
     def state():
@@ -7880,8 +7881,9 @@ def _update_motion(step: _Step, args: Dict[str, Any], kind: str, keys: Tuple[str
     pictures = _picture_media(step, spec)
     step.prepare()
     before = wu.motion_state(pid)
-    inverse = {"op": "restore_motion_prop", "prop_id": pid, "before": before}
-    light = "auto" if "light" in patch else motion_props.hand_light(pid, kind, current)
+    by_hand = motion_props.hand_light(pid, kind, current)
+    inverse = {"op": "restore_motion_prop", "prop_id": pid, "before": before, "automatic": by_hand == "auto"}
+    light = "auto" if "light" in patch else by_hand
     step.begin("prop", pid, inverse)
 
     def reconcile():

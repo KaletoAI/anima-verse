@@ -1475,10 +1475,13 @@ def import_location_from_zip(content: bytes) -> Dict[str, Any]:
 
 def _write_prop_file(zf: zipfile.ZipFile, fp: Path, arcname: str) -> None:
     """One file of a prop into a pack. Its record travels without the mark of a prop made in play
-    (``core.play_origin``): whoever imports the pack gets an authored prop."""
+    (``core.play_origin``): whoever imports the pack gets an authored prop; and without what a world variant
+    notes about a model older than its spec (``props.MODEL_FACTS_KEY``), which nobody else reads."""
     if fp.name == "sidecar.json":
+        from app.core.props import MODEL_FACTS_KEY, VARIANTS_KEY
         record = json.loads(fp.read_text(encoding="utf-8"))
-        if record.pop(ORIGIN_KEY, None) is not None:
+        noted = [entry.pop(MODEL_FACTS_KEY, None) for entry in record.get(VARIANTS_KEY) or () if isinstance(entry, dict)]
+        if record.pop(ORIGIN_KEY, None) is not None or any(note is not None for note in noted):
             zf.writestr(arcname, json.dumps(record, ensure_ascii=False, indent=2))
             return
     zf.write(fp, arcname)

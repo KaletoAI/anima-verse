@@ -42,6 +42,8 @@ j) A door model is a cache: a new one is taken, a missing one is neither hidden 
 k) A real export and a real world: wanted(export) and current(base) are the same units, the plan of the three is empty and the one for an
    empty variant drops nothing. current() writes hashes.json and believes it: a hash changed in there is the hash of the file. What play made
    is not in it. A blob that is not what its name says is refused, a missing one is a FileNotFoundError.
+m) The variant dims the light of a screen, switches it off, or makes the screen 5 m wide; the size is one thing, so all three sides are its own. While the base
+   stays as it is, only that is an own version. The base shows other frames, with the model for them: the model is taken and what was set by hand stays.
 l) counts() for a plan with one of each: new 1 (a room with a table), changed 1, deleted 1, conflicts 1, own 1, only_here 1, hidden 1.
 """
 import copy
@@ -469,6 +471,36 @@ def orders():
             check("... it is where the base has it", v[rooms], want)
 
 
+def by_hand():
+    print("m) a light or a size set by hand")
+    from app.core import motion_mesh, motion_props, sign_props
+
+    def board(text, color, version, size=(2, 1), **mine):
+        """The table is a screen that shows this text, built, and then changed by hand."""
+        from PIL import Image
+        spec = motion_props.check_screen({"size_m": list(size), "frames": [{"text": text}]})
+        made = motion_mesh.build_screen(spec, [Image.new("RGB", (4, 4), color)])
+        entry = {"stem": "model", "uid": T, "screen": spec, "motion": {"kind": "screen", "frames": 1, "colors": made["colors"]}, **made["dims"],
+                 "light": sign_props.final_light(spec, made["light"])}
+
+        def change(world):
+            changed = {k: v for k, v in {**entry, **{k: v(entry[k]) if callable(v) else v for k, v in mine.items()}}.items() if v is not None}
+            world["props"]["table"]["model_variants"][0] = changed
+            world["files"]["props/table/model_1.glb"] = file("props/table/model_1.glb", version)
+        return change
+    files, one = ("prop_variant", f"table/{T}", "#files"), ("prop_variant", f"table/{T}")
+    old, new = board("OPEN", "#ff0000", 1), board("SALE", "#00ff00", 2)
+    dimmed = {"light": lambda light: {**light, "intensity": 0.5}}
+    for label, mine, own in (("dimmed", dimmed, ["#light"]), ("switched off", {"light": None}, ["#light"]), ("5 m wide", {"width_m": 5.0}, ["depth_m", "height_m", "width_m"])):
+        here = units(board("OPEN", "#ff0000", 1, **mine))
+        plan = plan_of(f"{label}, the base unchanged", base=old, new=old, variant=here)
+        check(f"{label}: that is the variant's own, the model is not", (sorted(u[2] for u in plan.own), plan.empty, plan.conflicts, plan.stale_media), (own, True, [], []))
+        plan = plan_of(f"{label}, new frames and their model", base=old, new=new, variant=here)
+        _, after = carried_out(plan, units(old), here)
+        check(f"{label}: the base's model comes, no conflict, nothing out of date", (after[files]["files"], plan.conflicts, plan.stale_media), (units(new)[files]["files"], [], []))
+        check(f"{label}: and what was set stays", {u[2]: after.get(u) for u in after if u[:2] == one and u[2] in own}, {field: here[(*one, field)] for field in own})
+
+
 def held_things(tmp):
     print("i) held")
     rule = ("rule", "r1")
@@ -643,6 +675,7 @@ def main():
         own_frames()
         picks()
         orders()
+        by_hand()
         held_things(tmp)
         caches()
         real_export(tmp)

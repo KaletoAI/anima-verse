@@ -340,9 +340,7 @@ def store(prop_id: str, kind: str, spec: Dict[str, Any], *, light: Any = "auto")
 
 def hand_light(prop_id: str, kind: str, spec: Dict[str, Any]) -> Any:
     """The stored light when somebody changed it, else ``"auto"``."""
-    from app.core import props
-    stored = props.variant_light(prop_id, 0)
-    return "auto" if stored == sign_props.final_light(spec, build(prop_id, kind, spec)["light"]) else stored
+    return sign_props.set_by_hand(prop_id, 0, spec, build(prop_id, kind, spec)["light"])
 
 
 def create(name: str, kind: str, spec: Dict[str, Any], *, prop_id: str = "") -> Dict[str, Any]:

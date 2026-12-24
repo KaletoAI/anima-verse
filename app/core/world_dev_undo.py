@@ -92,9 +92,9 @@ Inverse ops (``inverse["op"]``):
   restore_world_prop / restore_location) ·
   restore_prop_light{prop_id, variant (store index), before (the light or ABSENT)}
   (set_prop_light; written = ``props.variant_light`` after) ·
-  restore_sign{prop_id, before:[{variant, sign, light}]} (update_sign; the model is rebuilt from
+  restore_sign{prop_id, before:[{variant, sign, light}], automatic:[variants whose light was the computed one]} (update_sign; the model is rebuilt from
   the spec; written = :func:`sign_state` after; create_sign journals delete_prop{id, sign: true}) ·
-  restore_motion_prop{prop_id, before:{kind, spec, light}} (update_screen / update_hologram / update_effect, rebuilt the
+  restore_motion_prop{prop_id, before:{kind, spec, light}, automatic} (update_screen / update_hologram / update_effect, rebuilt the
   same way; written = :func:`motion_state` after; a picture that landed later is no change) ·
   delete_world_light{id} · restore_world_light{row} · recreate_world_light{row}
   (place_light / update_light / delete_light of a light on the world plane; row =
@@ -1430,7 +1430,8 @@ def _undo_restore_sign(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Ski
     if entry.get("state") != "pending" and _norm(now) != _norm(entry.get("written")):
         raise _Skip(REASON_CHANGED, keys=["sign"])
     for row in before:
-        sign_props.store(pid, int(row["variant"]), row["sign"], light=copy.deepcopy(row["light"]))
+        light = "auto" if row["variant"] in (inv.get("automatic") or ()) else copy.deepcopy(row["light"])
+        sign_props.store(pid, int(row["variant"]), row["sign"], light=light)
     return []
 
 
@@ -1467,7 +1468,7 @@ def _undo_restore_motion_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> Lis
         raise _Skip("its pictures are still being made — change it back in Props when they are there")
     if entry.get("state") != "pending" and authored(now) != authored(entry.get("written")):
         raise _Skip(REASON_CHANGED, keys=[now["kind"]])
-    motion_props.store(pid, before["kind"], before["spec"], light=copy.deepcopy(before["light"]))
+    motion_props.store(pid, before["kind"], before["spec"], light="auto" if inv.get("automatic") else copy.deepcopy(before["light"]))
     return []
 
 

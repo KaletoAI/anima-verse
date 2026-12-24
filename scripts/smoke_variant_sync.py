@@ -50,6 +50,9 @@ q) Whoever keeps a model keeps motion, size, light and box computed with it. In 
 p) [2] World Dev builds in the base: a mill at (250, 0) with a loft, and a table in it. The model is a list of answers; the run, its tools and its journal are the real
    ones. While the run is open no export is written, and the variant has no mill. Accepted: written on the next tick, and the variant's next tick brings
    it with the ids of the place, the room and the table.
+t) A sign and a screen say SHUT here and OPEN in the base, each with a model for it, 2 x 1 m. The base makes both 4 x 2 m: the variant takes the size, keeps its
+   models, and notes that their light is the one of 2 x 1 m. An export of such a prop does not say that. The admin changes the text in the prop editor: the
+   new model gets the light its size gives. A light dimmed to 0.5 before that stays 0.5.
 r) Undo puts things back where they were. A base of its own: P has ground, hall, shed, loft; the lamp has the variants 1 and 2, in this order, so 1 is the default
    model; world prop w1 shows 2. Its export 2: hall and lamp variant 1 are gone, variant 3 is new, w1 shows 3. After the sync the variant says so. The undo
    keeps nothing back: four rooms with the hall in second place, the variants 1 and 2, w1 shows 2.
@@ -660,7 +663,55 @@ def undo_later(root):
     return out
 
 
-ROLES = {f.__name__: f for f in (make_lane, change_lane, lane_state, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
+def edit_as_admin(root, kind, prop, changes):
+    """Save the sign or screen in the prop editor, by its route: what its light is, and what the spec it has now gives by itself."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.core import motion_props, sign_props
+    from app.core.auth_dependency import require_admin
+    from app.routes.prop_variants import router
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[require_admin] = lambda: {"role": "admin"}
+    spec = {**(sign_props.signs(prop)[0] if kind == "sign" else motion_props.of_prop(prop)[1]), **json.loads(changes)}
+    said = TestClient(app).put(f"/world/props/{prop}/variants/0/" + ("sign" if kind == "sign" else "motion"), json=spec if kind == "sign" else {"kind": kind, "spec": spec})
+    assert said.status_code == 200, said.text
+    return light_of(root, kind, prop)
+
+
+def light_of(root, kind, prop):
+    from app.core import motion_props, props, sign_mesh, sign_props
+    spec = sign_props.signs(prop)[0] if kind == "sign" else motion_props.of_prop(prop)[1]
+    made = sign_mesh.build(spec) if kind == "sign" else motion_props.build(prop, kind, spec)
+    entry = props._variant_list(props.read_sidecar(prop, read_only=True))[0]
+    return {"light": entry.get("light"), "computed": sign_props.final_light(spec, made["light"]), "noted": "model_facts" in entry}
+
+
+def dim(root, prop, intensity):
+    from app.core import props
+    return bool(props.set_variant_light(prop, 0, {**props.variant_light(prop, 0), "intensity": float(intensity)}))
+
+
+def make_sign(root, changes="{}"):
+    from app.core import sign_props
+    spec = sign_props.check_spec({"text": "OPEN", "size_m": [2, 1], "colors": ["#ff0000"], **json.loads(changes)})
+    if sign_props.signs("neon"):
+        sign_props.store("neon", 0, spec)
+    else:
+        sign_props.create("Neon", [spec], prop_id="neon")
+    return True
+
+
+def packed(root, prop):
+    """The records of this prop in an export of its own, as they travel."""
+    import io
+    import zipfile
+    from app.core import content_io
+    with zipfile.ZipFile(io.BytesIO(content_io.export_prop_to_zip(prop))) as pack:
+        return ["model_facts" in entry for entry in json.loads(pack.read("files/sidecar.json"))["model_variants"]]
+
+
+ROLES = {f.__name__: f for f in (edit_as_admin, light_of, dim, make_sign, packed, make_lane, change_lane, lane_state, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
                                  hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base, build_these, built_state, conflicts_of_props, bytes_of_props,
                                  dev_build, dev_accept, follow, named_place)}
 
@@ -964,6 +1015,23 @@ def main():
         for prop in ("four", "five", "holo", "string"):
             run(night, "take_the_base", prop, "own")
         check("q) with every own version given up it is the base", run(night, "built_state"), theirs)
+
+        print("t) an out-of-date model is built anew by hand")
+        run(street, "make_sign"), run(street, "build_these", json.dumps({"one": {"frames": [{"text": "OPEN", "colors": ["#ff0000"]}], "size_m": [2, 1]}}))
+        run(street, "write_export"), run(night, "again")
+        run(night, "make_sign", json.dumps({"text": "SHUT"})), run(night, "build_these", json.dumps({"one": shut}))
+        run(street, "make_sign", json.dumps({"size_m": [4, 2]})), run(street, "build_these", json.dumps({"one": {"size_m": [4, 2]}}))
+        run(street, "write_export"), run(night, "again")
+        by_hand = copy_world(night, "by-hand")
+        for kind, prop, changes in (("sign", "neon", {"text": "SOON"}), ("screen", "one", {"frames": [{"text": "SOON", "colors": ["#00ff00"]}]})):
+            before = run(night, "light_of", kind, prop)
+            check(f"t) {kind}: the light belongs to the smaller model, and that is noted", (before["light"] == before["computed"], before["noted"]), (False, True))
+            check(f"t) {kind}: an export of the prop says nothing of that", run(night, "packed", prop), [False])
+            after = run(night, "edit_as_admin", kind, prop, json.dumps(changes))
+            check(f"t) {kind}: saved in the editor, it has the light of its new model", (after["light"] == after["computed"], after["noted"]), (True, False))
+            run(by_hand, "dim", prop, "0.5")
+            after = run(by_hand, "edit_as_admin", kind, prop, json.dumps(changes))
+            check(f"t) {kind}: a light set by hand stays", (after["light"] or {}).get("intensity"), 0.5)
 
         print("r) undo puts things back where they were")
         lane = folder / "lane"
