@@ -196,6 +196,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from app.core import world_dev_runs as wr
 from app.core.keyed_lock import keyed_lock
 from app.core.log import get_logger
+from app.core.world_partition import DERIVED, side_of_table
 
 logger = get_logger("world_dev_undo")
 
@@ -1177,6 +1178,8 @@ def _restore_character(name: str, snap: Dict[str, Any]) -> bool:
                             # A cascade row still there (foreign keys off on
                             # the deleting connection) is the same row.
                             continue
+                        if side_of_table(tbl) == DERIVED:
+                            continue    # computed anew from what is back
                         # The key went to another row since: nothing is
                         # stored (the transaction rolls back).
                         raise _Skip(REASON_CHANGED,
@@ -1714,6 +1717,12 @@ def _undo_delete_prop(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip
     return []
 
 
+def _own_rows(rows: Dict[str, Any]) -> Any:
+    """The rows without the derived ones: a background job computes those from
+    the rest whenever it likes (the vector of a memory), nobody changed them."""
+    return _norm({tbl: found for tbl, found in rows.items() if side_of_table(tbl) != DERIVED})
+
+
 def _undo_recreate_character(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["_Skip"]:
     from app.models.character import (character_row_exists,
                                       get_character_current_location)
@@ -1728,7 +1737,7 @@ def _undo_recreate_character(entry: Dict[str, Any], inv: Dict[str, Any]) -> List
             return _recreate_exists(entry)
         settled = _restore_character(name, snap)
         # Read back through the same reader the snapshot used.
-        if not settled and _norm(character_rows(name)) != _norm(snap.get("rows") or {}):
+        if not settled and _own_rows(character_rows(name)) != _own_rows(snap.get("rows") or {}):
             raise _Skip(REASON_INEXACT, keys=["database rows"])
     try:
         from app.core import linked_characters, sync_topics

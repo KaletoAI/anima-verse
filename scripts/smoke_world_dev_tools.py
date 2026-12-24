@@ -1483,7 +1483,12 @@ CLOAK = ((next(e for e in wr.entries(run17) if e["tool"] == "create_character")
 # Ragna's own memory with an embedding row: memory_embeddings has no
 # character column — it goes by ON DELETE CASCADE with its memory, and its
 # vector is a BLOB. The snapshot has to bring both back.
+# The background job that computes a real vector is stopped here, or it would
+# write into the rows compared below; further down it is played by hand.
+from app.core import memory_situational  # noqa: E402
+_embed, memory_situational.schedule_embedding = memory_situational.schedule_embedding, lambda *a: None
 memory_model.add_memory("Demo Ragna", "I came down from the north")
+memory_situational.schedule_embedding = _embed
 mem_rowid = get_connection().execute(
     "SELECT id FROM memories WHERE character_name='Demo Ragna'").fetchone()[0]
 get_connection().execute(
@@ -1542,7 +1547,36 @@ check("(ah) turn 3: cross-turn deletes again ok", all(d.ok for d in d3), d3)
 prev17 = wu.discard_preview(run17)
 check("(ah) preview: only the two areas (location and Ragna are net absent)",
       prev17 == [f"terrain area {TA} (water)", f"height area {HA} (4.0 m)"], prev17)
+# While Ragna is put back the background job writes the vector of the memory
+# again. It is computed from the memory, so nobody changed anything: the
+# discard is complete. The same change to the memory itself is one.
+_restore = wu._restore_character
+
+
+def _meanwhile(sql):
+    def restore(name, snap):
+        settled = _restore(name, snap)
+        get_connection().execute(sql, (int(mem_rowid),))
+        get_connection().commit()
+        return settled
+    return restore
+
+
+wu._restore_character = _meanwhile("UPDATE memories SET content='from the south' WHERE id=?")
+_mine = [e for e in wr.entries(run17, turn=3) if e["tool"] == "delete_created"
+         and (e.get("inverse") or {}).get("op") == "recreate_character"]
+try:
+    wu._undo_recreate_character(_mine[0], _mine[0]["inverse"])
+    said = "nothing"
+except wu._Skip as skip:
+    said = str(skip)
+check("(ah) a memory somebody changed meanwhile is reported", said != "nothing", said)
+from app.models.character import delete_character  # noqa: E402
+delete_character("Demo Ragna")
+wu._restore_character = _meanwhile(
+    "UPDATE memory_embeddings SET model_id='demo-other', vector=x'0909' WHERE memory_id=?")
 rep = wu.undo(run17)
+wu._restore_character = _restore
 check("(ah) discard complete", rep["complete"], rep)
 check("(ah) discard: everything absent, the cloak deleted",
       get_location_by_id(LH) is None and terrain.get_area(TA) is None
