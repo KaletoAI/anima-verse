@@ -5,7 +5,7 @@ Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_release_random.p
 
 A base and a variant in temp folders, 50 families of four: a leader, a body that stays linked, a body that is unlinked and linked here at random, a single
 character: 200 characters. All are released and come with age 20. Then 25 steps; in each every family gets up to two changes in the base (another age, deleted, another person under the
-name, a body unlinked, deleted or made again) and up to three decisions here (exclude, include, withdraw, release, own, unlink, link, an age by the admin), before or after the export. Most
+name, a body unlinked, linked again, deleted or made again) and up to three decisions here (exclude, include, withdraw, release, own, unlink, link, an age by the admin, a swap of who stands in the world for the family), before or after the export. Most
 exports are read by a sync, some are not, and some syncs are undone at once. The seeds are fixed, 0 to 3, so a failure comes again.
 
 The model knows the base, what was decided here, and these rules:
@@ -17,6 +17,7 @@ Of the variant itself it asks only what is no decision: whose body one is here, 
   active       one is active and neither follows nor is own with such an age
   retired      the opposite error: one is retired although it does or is
   another age  an own one that is no body has another age than the one entered or kept
+  family       of those of a family who are not retired not exactly one stands in the world; somebody without a leader and without bodies is a family of one, so never dormant
   no reason    one is retired, and the page does not say why
   said         a release or an "own" is refused although the rules allow it, or the other way round; also an "own" without an accepted age
 And the test says something: in every seed at least 20 links, and each kind of decision went through.
@@ -46,7 +47,7 @@ def names(number):
 # --- the base ----------------------------------------------------------------------------------------------------------
 
 def moves(root, listed):
-    """What happens in the base, and its export: [["make", name, age, leader] | ["age", name, age] | ["unlink", name, age] | ["delete", name]].
+    """What happens in the base, and its export: [["make", name, age, leader] | ["age", name, age] | ["unlink", name, age] | ["link", name, leader] | ["delete", name]].
     Deleted is the row alone, also that of a leader whose body stays: no route does that, but an export can say it."""
     from app.core import linked_characters
     from app.core.db import transaction
@@ -59,6 +60,8 @@ def moves(root, listed):
             gate.underneath(name, {"linked_to": "", "age": more[0]})
         elif what == "age":
             gate.underneath(name, {"age": more[0]})
+        elif what == "link":
+            gate.underneath(name, {"linked_to": more[0], "age": None})
         else:
             age, leader = more
             assert gate.make(name, age, "human-default", **({"linked_to": leader} if leader else {}))
@@ -88,6 +91,9 @@ class Base:
         if leader and lead in self.people and self.dice.random() < 0.3:
             self.people[name] = (self.people[lead][0], "")
             self.moves.append(["unlink", name, self.people[name][0]])
+        elif name in (body, loose) and not leader and lead in self.people and self.dice.random() < 0.4:
+            self.people[name] = (None, lead)
+            self.moves.append(["link", name, lead])
         elif not leader and self.dice.random() < 0.6:
             self.people[name] = (self.dice.choice((16, 16, 20, 22)), "")
             self.moves.append(["age", name, self.people[name][0]])
@@ -133,6 +139,13 @@ def world(root, base_root, seed):
 
     def linked_here(name):
         return linked.leader_of(name) or ""
+
+    def status(name):
+        row = get_connection().execute("SELECT COALESCE(status,'') FROM characters WHERE name=?", (name,)).fetchone()
+        return row[0] if row else None
+
+    def family_of(head):
+        return [head, *(name for name in everybody if linked_here(name) == head)]
 
     def fail(kind, name, step, *what):
         failures.append([kind, name, step, what, story[name][-14:], story[leader_of.get(name, name)][-14:]])
@@ -213,10 +226,15 @@ def world(root, base_root, seed):
             if not character.save_character_profile(name, {**character.get_character_profile(name), "age": age}):
                 return
             has_age[name] = age
+        elif what == "swap":
+            standing = [one for one in family_of(names(int(name[5:7]))[0]) if status(one) == ""]
+            other = [one for one in family_of(names(int(name[5:7]))[0]) if status(one) == "dormant"]
+            if not standing or not other or not linked.swap_presence(standing[0], dice.choice(other))["ok"]:
+                return
         elif not name.endswith("loose"):
             return
         elif what == "unlink":
-            if not linked_here(name):
+            if not linked_here(name) or status(name) == "":       # one that stands for its family is not unlinked
                 return
             was, shown = active(name), character.get_character_profile(name).get("age")
             if not linked.unlink(name)["ok"]:
@@ -235,14 +253,19 @@ def world(root, base_root, seed):
 
     def look(step):
         reasons = {one["name"]: one["blocked"] for one in variant_page.characters()}
-        for name, raw, status in get_connection().execute("SELECT name, profile_json, COALESCE(status,'') FROM characters").fetchall():
+        for name, raw, now in get_connection().execute("SELECT name, profile_json, COALESCE(status,'') FROM characters").fetchall():
             should, age = active(name), json.loads(raw).get("age")
-            if (status != "retired") != should:
+            if (now != "retired") != should:
                 fail("retired" if should else "active", name, step, decided[name], reasons.get(name))
             if decided[name] == OWN and not linked_here(name) and age != has_age[name]:
                 fail("another age", name, step, age, has_age[name])
-            if status == "retired" and not reasons.get(name):
+            if now == "retired" and not reasons.get(name):
                 fail("no reason", name, step, decided[name])
+        for head in everybody:
+            if not linked_here(head):
+                stands = {name: status(name) for name in family_of(head)}
+                if set(stands.values()) != {"retired"} and list(stands.values()).count("") != 1:
+                    fail("family", head, step, stands)
 
     for number in range(FAMILIES):
         lead, body, loose, alone = names(number)
@@ -266,7 +289,7 @@ def world(root, base_root, seed):
             if turn == first:
                 for number in range(FAMILIES):
                     for _ in range(dice.randrange(4)):
-                        act(dice.choice(names(number)), step, dice.choice(("exclude", "include", "withdraw", "release", "release", "own", "own", "own", "age")))
+                        act(dice.choice(names(number)), step, dice.choice(("exclude", "include", "withdraw", "release", "release", "own", "own", "own", "age", "swap", "swap")))
                     loose = names(number)[2]
                     if dice.random() < 0.6:
                         act(loose, step, "unlink" if linked_here(loose) else "link")
@@ -302,7 +325,7 @@ def main():
             worlds.run(mine, "fill")
             got = worlds.run(mine, "world", str(base), str(seed), script=__file__, noisy=True)
         kinds = collections.Counter(one[0] for one in got["failures"])
-        seen = {kind: got["done"].get(kind, 0) for kind in ("exclude", "include", "withdraw", "release", "own", "unlink", "link", "age", "undo")}
+        seen = {kind: got["done"].get(kind, 0) for kind in ("exclude", "include", "withdraw", "release", "own", "unlink", "link", "age", "swap", "undo")}
         never = [kind for kind, count in seen.items() if count < (LINKS if kind == "link" else 1)]
         ok = not kinds and not never
         bad += not ok
