@@ -2976,7 +2976,7 @@ export function MapTab() {
             step with the library. */}
         {primary === 'props' ? (
           <div className="ga-map-tray-section">
-            <HiddenHere kinds={['world_prop', 'world_light']} />
+            <HiddenHere kinds={['world_prop', 'world_light']} second />
             <OwnWorldProps worldProps={worldProps} marks={marks} selectedId={selWp}
               onSelect={(wp) => { setSelWp(wp.id); setView((v) => ({ ...v, cx: wp.x, cz: wp.z })) }} />
             <PropsPalette onPick={armProp} armedPropId={armedProp?.id || ''} />

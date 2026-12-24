@@ -524,9 +524,13 @@ export function LocationGallery({
       const fd = new FormData()
       fd.append('file', file)
       if (roomFilter) fd.append('room_id', roomFilter)
-      await fetch(`/world/locations/${encodeURIComponent(locationId)}/background/upload`, {
+      const res = await fetch(`/world/locations/${encodeURIComponent(locationId)}/background/upload`, {
         method: 'POST', body: fd, credentials: 'same-origin',
       })
+      if (!res.ok) {
+        const said = await res.json().catch(() => null)
+        throw new Error(typeof said?.detail === 'string' ? said.detail : `HTTP ${res.status}`)
+      }
       announceWrite(`/world/locations/${locationId}`)
       await reload()
       toast(t('Saved'))

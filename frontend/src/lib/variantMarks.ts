@@ -18,8 +18,24 @@ export interface VariantMarks extends Partial<Said> {
 }
 
 const AFTER_SAVE_MS = 300
-/** Requests that write nothing of the world, however they are sent. */
-const ONLY_ASKS = /(preview|compose)[^/]*$|^\/admin\/variant\/|^\/auth\//
+/** POST and PUT requests after which no object of the build is another one: they check, propose or play. Every other one counts as a save.
+ *  scripts/smoke_variant_marks.py f) finds a request that sounds like one of these and is not listed. */
+const NO_SAVE = [
+  /^\/(auth|account|play|queue|notifications|improvements|tts|diary)(\/|$)/,
+  /^\/admin\/(assist|observer|variant)\//,
+  /^\/api\/content\/(preview|character-intro-suggest)$/,
+  /^\/assets\/clips-inbox\/preview$/,
+  /^\/quests\/import\/(preview|suggest)$/,
+  /^\/rules\/influence-validate$/,
+  /^\/inventory\/items\/suggest-back-text$/,
+  /^\/world\/(compose-preview|compose-cache\/clear|imagegen-enhance-prompt)$/,
+  /^\/world\/props\/[^/]+\/(validate|check-placement)$/,
+  /^\/world\/rooms\/[^/]+\/description-sync$/,
+  /^\/world\/locations\/[^/]+\/(building-assistant|hull)\/propose$/,
+  /^\/characters\/[^/]+\/(resolve-tokens|outfit-batch\/estimate|hair\/describe-from-profile|base-body\/postprocess-preview\/[^/]+)$/,
+  /^\/characters\/[^/]+\/figure\/template\/[^/]+\/(suggest|preview)$/,
+  /^\/(characters|instagram)\/.+\/(detect-characters|suggest-animate-prompt)$/,
+]
 
 let current: VariantMarks = { failed: false }
 let questions = 0
@@ -41,7 +57,8 @@ export function askMarks(): void {
 }
 
 function onWritten(event: Event) {
-  if (ONLY_ASKS.test((event as CustomEvent<string>).detail)) return
+  const path = (event as CustomEvent<string>).detail.split('?')[0]
+  if (NO_SAVE.some((one) => one.test(path))) return
   clearTimeout(later)
   later = setTimeout(askMarks, AFTER_SAVE_MS)
 }

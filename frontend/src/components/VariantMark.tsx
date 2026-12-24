@@ -13,12 +13,13 @@ export function VariantMark({ mark, word }: { mark?: Mark; word?: string }) {
   return mark ? <span className="ga-variant-mark" title={t(MEANS[mark])}>{word ?? markWord(mark, t)}</span> : null
 }
 
-/** One line for a view: how many of these kinds are deleted here and still in the base, and the way to where they are brought back. */
-export function HiddenHere({ kinds }: { kinds: string[] }) {
+/** One line for a view: how many of these kinds are deleted here and still in the base, and the way to where they are brought back.
+ *  `second`: another line of the same view says when the marks could not be asked. */
+export function HiddenHere({ kinds, second }: { kinds: string[]; second?: boolean }) {
   const { t } = useI18n()
   const all = useVariantMarks()
   const count = kinds.reduce((sum, kind) => sum + (all?.hidden?.[kind] ?? 0), 0)
-  if (all?.failed) return <div className="ga-variant-hidden" role="status">
+  if (all?.failed) return second ? null : <div className="ga-variant-hidden" role="status">
     <span>{t('What is own here could not be asked.')}</span>
     <button type="button" className="ga-btn ga-btn-sm" onClick={askMarks}>{t('Try again')}</button>
   </div>

@@ -274,7 +274,7 @@ function entryRoomId(loc: Location): string {
 }
 
 /** What lies in a place and has no row when a variant has deleted it. */
-const HIDDEN_KINDS = ['place', 'room', 'placement', 'marker', 'room_light', 'room_item', 'facade_sign', 'npc_slot', 'gallery_image', 'place_model']
+const HIDDEN_KINDS = ['place', 'room', 'placement', 'marker', 'room_light', 'facade_sign', 'npc_slot', 'gallery_image', 'place_model']
 
 // Danger-level color (0 = no display, 1..5 increasingly red).
 const DANGER_COLORS = ['', '#6cc24a', '#d9c200', '#e0930b', '#e0560b', '#d62828']
