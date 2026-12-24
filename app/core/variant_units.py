@@ -474,7 +474,7 @@ def _automatic_description(entry: Mapping[str, Any]) -> Optional[str]:
 
 #: "#light" when somebody switched the light of a sign, screen, … off.
 NO_LIGHT = "none"
-_DIMS = ("width_m", "depth_m", "height_m")
+DIMS = ("width_m", "depth_m", "height_m")
 #: props.MODEL_FACTS_KEY: what was computed with a model whose spec says something newer by now.
 _FACTS = "model_facts"
 
@@ -522,7 +522,7 @@ def _take_built(record: Dict[str, Any]) -> Dict[str, Any]:
     built: Dict[str, Any] = {}
     if "motion" in record:
         built["motion"] = record.pop("motion")
-    dims = {name: record[name] for name in _DIMS if name in record}
+    dims = {name: record[name] for name in DIMS if name in record}
     if dims and (dims in (computed["dims"], facts.get("dims")) or computed["dims"] is None and "source" in (record.get("hologram") or {})):
         built["dims"] = {name: record.pop(name) for name in dims}
     light, automatic = record.pop("light", None), facts["light"] if "light" in facts else computed["light"]

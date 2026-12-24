@@ -862,7 +862,7 @@ def items_of(plan: Plan, variant_units: Units, new: Units) -> List[Dict[str, Any
 
 
 def named_decisions(decisions: Iterable[Decision], *states: Units) -> List[Dict[str, Any]]:
-    return [{"change": one.change, **entry} for one in decisions for entry in named([(*one.about, PRESENT)], *states)]
+    return [{"change": one.change, "field": one.field, **entry} for one in decisions for entry in named([(*one.about, PRESENT)], *states)]
 
 
 class Compared(NamedTuple):

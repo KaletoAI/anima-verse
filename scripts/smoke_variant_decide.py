@@ -28,7 +28,21 @@ i) A decision about something that changed since, in V or in N, is refused; so i
 j) Room item: the base takes 2 keys out of a room, V has 5 there and says they are hidden. Take: 5 stay, for players put 3 there; B forgets them.
 k) Without a decision the plan is that of make_plan.
 l) Every choice for every object in every case of smoke_variant_plan.py: carried out, either the object is in that list no more and there is nothing
-   left to write, or the decision is named as open.
+   left to write, or the decision is named as open. The same for every single field of every object, where besides no other deviation is lost. (The size of
+   a screen that is 5 m wide here is three fields and goes back as one: the base has it as it was built.)
+m) One field. "" means all of it, as above; what goes together goes together all the same.
+   Rule r, own text and own category ("old"/"a" in the base): take the text: "old", the category stays own. Both changed ("base"/"b" there): keep the text, take
+   the category: "ours", "b". The base changes the category after somebody decided about the text: still good, and one about all of r is out of date.
+   Lamp l1 was moved and turned here and has a height tag of its own: take its position, the tag stays. Sign "two", own text, own letters' build, own model: take
+   the text: the build stays own, and so the model, which is out of date. Screen with own frames, size and model: the same with the frames; then the size alone brings the
+   model as well. The model alone: it is made from frames and size, so all three are the base's. Own frames and own model only: the frames bring the model.
+   Own size and model and a conflict about the frames: the model cannot come, the size stays too, and the decision is named as open. With the frames
+   decided for the base in the same request all is the base's.
+n) What contradicts itself is refused, and nothing is planned. All of r and its text. World prop w1 shows a table in the base and the lamp's variant "two" here, which the base
+   switches off: prop and variant are own, and the variant is a conflict as well. Prop back to the base and the variant kept: they belong together, refused. "two" is off in the base and
+   on here, w1 shows "one", "three" and here "two". To keep that pick and give up that "two" is on: refused, for w1 could not show it. Two fields of r, decided differently: fine; one field
+   decided both ways: refused.
+   A field the list does not name, and one of an object that is only here: out of date.
 """
 import contextlib
 import io
@@ -37,9 +51,9 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 import smoke_variant_plan as plans  # noqa: E402
-from app.core.variant_decide import Decision, DecisionOutdated, States, about, choices, decide, mark  # noqa: E402
+from app.core.variant_decide import Contradiction, Decision, DecisionOutdated, States, _concerned, about, choices, decide, mark, parse  # noqa: E402
 from app.core.variant_plan import Wanted, World, make_plan  # noqa: E402
-from app.core.variant_units import ORDER, Joined  # noqa: E402
+from app.core.variant_units import FILES, ORDER, Joined, same  # noqa: E402
 
 FAILURES = []
 
@@ -64,8 +78,8 @@ class Case:
         self.b, self.n, self.v = base, Wanted(new, frozenset(waiting)), world(variant, in_use)
         self.plan = make_plan(self.b, self.n, variant, self.v.in_use)
 
-    def decision(self, change, kind, ident, take):
-        return Decision(change, kind, ident, take, mark(about(self.plan, change, (kind, ident)), States(self.b, self.n, self.v.units)))
+    def decision(self, change, kind, ident, take, field=""):
+        return Decision(change, kind, ident, take, mark(about(self.plan, change, (kind, ident), field), States(self.b, self.n, self.v.units)), field)
 
     def after(self, *decisions):
         """V, B, the decided plan and the next one."""
@@ -224,6 +238,10 @@ def main():
     check("the same plan", decide(case.b, case.n, case.v, []).plan, case.plan)
     print("l) the cases of the plan")
     every_case()
+    print("m) one field")
+    one_field()
+    print("n) contradictions")
+    contradictions()
     print(f"\n{len(FAILURES)} failures" if FAILURES else "\nall ok")
     return 1 if FAILURES else 0
 
@@ -238,28 +256,131 @@ def every_case():
     with contextlib.redirect_stdout(io.StringIO()):
         plans.main()
     plans.plan_of = plan_of
-    left, decided = [], 0
+    left, lost, decided, fields = [], [], 0, 0
     for label, base, new, variant, in_use, waiting in cases:
         case = Case(base, new, variant, in_use, waiting)
         lists = {"conflict": [c[:2] for c in case.plan.conflicts], "own": [u[:2] for u in case.plan.own], "only_here": case.plan.added, "hidden": case.plan.hidden}
         for change, objects in lists.items():
             for one in dict.fromkeys(objects):
-                for take in choices(case.plan, change, one):
-                    decided += 1
-                    done = decide(case.b, case.n, case.v, [case.decision(change, *one, take)])
+                for take, field in [(take, unit[2]) for take in choices(case.plan, change, one) for unit in [("", "", ""), *about(case.plan, change, one)]]:
+                    decided, fields = decided + 1, fields + bool(field)
+                    done = decide(case.b, case.n, case.v, [case.decision(change, *one, take, field)])
                     b, v = plans.carried_out(done.plan, base, variant)
                     following = make_plan(b, case.n, v, in_use)
-                    if not done.open and (about(following, change, one) or not following.empty):
-                        left.append((label, change, one, take))
-    check("nothing is left", (left, decided > 80), ([], True))
+                    if not done.open and (about(following, change, one, field) or not following.empty):
+                        left.append((label, change, one, take, field))
+                    going = {(*one, FILES), *_concerned(about(case.plan, change, one, field), States(case.b, case.n, variant))}
+                    if field:
+                        lost += [(label, change, take, field, unit) for unit in (*case.plan.own, *conflicts(case.plan))
+                                 if unit not in going and not same(unit, variant.get(unit), base.get(unit)) and not same(unit, variant.get(unit), v.get(unit))]
+    check("nothing is left", (left, decided > 160, fields > 60), ([], True, True))
+    check("a field takes nothing else along", lost, [])
 
 
-def refused(label, work):
+def one_field():
+    text, category = ("rule", "r", "text"), ("rule", "r", "category")
+    old, here = obj("rule", "r", text="old", category="a"), obj("rule", "r", text="ours", category="c")
+    case = Case(old, old, here)
+    v, b, done, following = case.after(("own", "rule", "r", "base", "text"))
+    check("an own text given up", (v[text], v[category], b == old, done.open, following.own, following.empty), ("old", "c", True, [], [category], True))
+    there = obj("rule", "r", text="base", category="b")
+    case = Case(old, there, here)
+    v, b, done, following = case.after(("conflict", "rule", "r", "variant", "text"), ("conflict", "rule", "r", "base", "category"))
+    check("one kept, one taken", (v[text], v[category], b == there, done.open, conflicts(following), following.own), ("ours", "b", True, [], [], [text]))
+    v, _, _, following = case.after(("conflict", "rule", "r", "base", "text"))
+    check("the other one is still open", (v[text], v[category], conflicts(following)), ("base", "c", [category]))
+    single, whole = case.decision("conflict", "rule", "r", "base", "text"), case.decision("conflict", "rule", "r", "base")
+    moved_on = Wanted({**there, category: "b2"}, frozenset())
+    check("another field changes in the base: still good", decide(case.b, moved_on, case.v, [single]).plan.set, {text: "base"})
+    refused("... and one about all of it is not", lambda: decide(case.b, moved_on, case.v, [whole]))
+    refused("the field itself changes", lambda: decide(case.b, Wanted({**there, text: "base 2"}, frozenset()), case.v, [single]))
+    refused("a field no list names", lambda: decide(case.b, case.n, case.v, [single._replace(field="zz")]))
+    refused("a field of what is only here", lambda: Case({}, {}, here).after(("only_here", "rule", "r", "base", "text")))
+    entry = {"change": "own", "kind": "rule", "id": "r", "take": "base", "mark": "x"}
+    check("a request: each field once, and without one all of it", [d.field for d in parse([entry, {**entry, "field": "text"}, {**entry, "field": "text"}])], ["", "text"])
+
+    place, tag = ("placement", "P/hall/l1", "#position"), ("placement", "P/hall/l1", "zz_tag")
+    case = Case(plans.units(), plans.units(), plans.units(lambda w: plans.room(w, "hall")["layout"]["props"][1].update(at=[0.2, 0], yaw=30, zz_tag="low")))
+    v, _, done, following = case.after(("own", "placement", "P/hall/l1", "base", "#position"))
+    check("a position", (v[place], v[tag], done.open, following.own), (plans.units()[place], "low", [], [tag]))
+
+    def sign(version, words, form):
+        def change(small):
+            entry = small["lamp"]["model_variants"][1]
+            del entry["screen"]
+            entry["sign"] = {"text": words, "form": form}
+            small["files"]["props/lamp/model-v2_1.glb"] = plans.file("model", version)
+        return plans.units(change)
+    words, form, model = ((*plans.SCREEN_B, f) for f in ("#text", "#form", FILES))
+    b, ours = sign(1, "OPEN", "flat"), sign(7, "SHUT", "raised")
+    v, _, done, following = Case(b, b, ours).after(("own", *plans.SCREEN_B, "base", "#text"))
+    check("the text of a sign", (v[words], v[form], v[model], done.open, done.plan.stale_media, sorted(following.own)),
+          (b[words], ours[form], ours[model], [], [plans.SCREEN_B], sorted([form, model])))
+
+    def screen(version, shown="OPEN", metres=(1, 1)):
+        def change(small):
+            small["lamp"]["model_variants"][1]["screen"].update(frames=[{"text": shown}], size_m=list(metres))
+            small["files"]["props/lamp/model-v2_1.glb"] = plans.file("model", version)
+        return plans.units(change)
+    frames, size = ((*plans.SCREEN_B, f) for f in ("screen.frames", "screen.size_m"))
+    b, ours = screen(1), screen(7, "SHUT", (3, 2))
+    case = Case(b, b, ours)
+    check("three values", sorted(case.plan.own), sorted([frames, size, model]))
+    v, _, done, following = case.after(("own", *plans.SCREEN_B, "base", "screen.frames"))
+    check("the frames of a screen", (v[frames], v[size], v[model], done.open, done.plan.stale_media, sorted(following.own)),
+          (b[frames], [3, 2], ours[model], [], [plans.SCREEN_B], sorted([size, model])))
+    v, _, done, following = Case(b, b, v).after(("own", *plans.SCREEN_B, "base", "screen.size_m"))
+    check("... then the size: the model comes", (v == b, done.open, following.own, following.empty), (True, [], [], True))
+    v, _, done, following = case.after(("own", *plans.SCREEN_B, "base", FILES))
+    check("the model, with what it is made from", (v == b, done.open, following.own), (True, [], []))
+    v, _, done, following = Case(b, b, screen(7, "SHUT")).after(("own", *plans.SCREEN_B, "base", "screen.frames"))
+    check("own frames only: the model comes", (v == b, done.open, following.own), (True, [], []))
+    there = screen(1, "SALE")
+    case = Case(b, there, ours)
+    check("a conflict beside it", (conflicts(case.plan), sorted(case.plan.own)), ([frames], sorted([size, model])))
+    v, after, done, following = case.after(("own", *plans.SCREEN_B, "base", FILES))
+    check("... the model cannot come: all stays", (v == ours, after == b, [(d.about, d.field) for d in done.open]), (True, True, [(plans.SCREEN_B, FILES)]))
+    v, _, done, _ = case.after(("own", *plans.SCREEN_B, "base", FILES), ("conflict", *plans.SCREEN_B, "base", "screen.frames"))
+    check("... both", (v == there, done.open), (True, []))
+
+
+def contradictions():
+    text = ("rule", "r", "text")
+    case = Case(obj("rule", "r", text="old", category="a"), obj("rule", "r", text="base", category="b"), obj("rule", "r", text="ours", category="c"))
+    for take in ("base", "variant"):
+        refused(f"all of it and a field, {take}", lambda: case.after(("conflict", "rule", "r", "base"), ("conflict", "rule", "r", take, "text")), Contradiction, "single field")  # noqa: B023
+    check("two fields, two answers", case.after(("conflict", "rule", "r", "base", "text"), ("conflict", "rule", "r", "variant", "category"))[0],
+          {**case.v.units, text: "base"})
+
+    both = [case.decision("conflict", "rule", "r", take, "text")._asdict() for take in ("base", "variant")]
+    refused("one field, two answers", lambda: decide(case.b, case.n, case.v, parse([{**d, "id": d["object_id"]} for d in both])), Contradiction, "belong together")
+
+    def shows(prop, position, on=True, name="two"):
+        def change(small):
+            small["world_props"][0].update(prop_id=prop, variant=position)
+            small["lamp"]["model_variants"][1].update(name=name, active=on)
+        return plans.units(change)
+    case = Case(shows("table", 0), shows("table", 0, on=False), shows("lamp", 1))
+    one = ("world_prop", "w1")
+    check("own, and a conflict as well", (conflicts(case.plan), sorted(case.plan.own)), ([(*one, "variant")], [(*one, "prop_id"), (*one, "variant")]))
+    refused("a prop and its variant", lambda: case.after(("own", *one, "base", "prop_id"), ("conflict", *one, "variant", "variant")), Contradiction, "belong together")
+    v, _, done, following = case.after(("own", *one, "base", "prop_id"))
+    check("the prop brings its variant", (v == case.n.units, done.open, following.own), (True, [], []))
+    lamps = lambda position, on: plans.units(lambda w: (w["world_props"][0].update(variant=position), w["lamp"]["model_variants"][1].update(active=on)))  # noqa: E731
+    case = Case(lamps(0, False), lamps(1, False), lamps(1, True))       # position 1 is "three" where "two" is off
+    check("switched on here, and shown", (conflicts(case.plan), case.plan.own), ([(*one, "variant")], [(*plans.SCREEN_B, "active")]))
+    keep, off = ("conflict", *one, "variant", "variant"), ("own", *plans.SCREEN_B, "base", "active")
+    refused("shown, and switched off", lambda: case.after(keep, off), Contradiction, "belong together")
+    v, _, done, _ = case.after(("conflict", *one, "base", "variant"), off)
+    check("both the base's", (v == case.n.units, done.open), (True, []))
+
+
+def refused(label, work, kind=DecisionOutdated, words="not as it was"):
     try:
         work()
         check(label, "accepted", "refused")
-    except DecisionOutdated as e:
-        check(label, "not as it was" in str(e))
+    except kind as e:
+        check(label, words in str(e))
 
 
 if __name__ == "__main__":

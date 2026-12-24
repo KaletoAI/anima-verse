@@ -4,7 +4,7 @@ A world has thousands of units and an export hundreds of objects. So a compariso
 rows it shows: :func:`look_ahead` / :func:`look_back` answer with numbers per list and kind, :func:`rows` with one page of one list.
 
 Lists: new, changed, deleted, parked (what a sync does, decisions included) · conflict, own, only_here, hidden (what an admin can decide about,
-core.variant_decide) · stale_media · held (what the base holds back until a character is released, with the characters).
+core.variant_decide; a row with several values has a mark for each, to decide about that one alone) · stale_media · held (what the base holds back until a character is released, with the characters).
 """
 import hashlib
 import json
@@ -161,7 +161,8 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
             about = variant_decide.about(plan, change, one)
             entry = variant_sync.named(about, units, new, compared.base)[0]
             values = [{"field": unit[2], "base": _shown(unit, states.b), "new": _shown(unit, states.n), "variant": _shown(unit, states.v),
-                       "reason": reasons.get(unit, "") if change == "conflict" else ""} for unit in about]
+                       "reason": reasons.get(unit, "") if change == "conflict" else "",
+                       **({"mark": variant_decide.mark(variant_decide.about(plan, change, one, unit[2]), states)} if len(about) > 1 else {})} for unit in about]
             lists[change].append({**entry, "values": values, "mark": variant_decide.mark(about, states), "choices": list(variant_decide.choices(plan, change, one))})
         lists[change].sort(key=lambda e: (e["kind"], e["id"]))
     lists["held"] = _read_base().held

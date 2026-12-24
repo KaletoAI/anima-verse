@@ -27,6 +27,9 @@ f) Not now: another sync 409, an open run 409 (and run_open), in German.
 g) The base runs other code: GET engine_matches false with both stamps, preview and sync 422. The base is away: reachable false, 422, and GET is still 200.
 h) Files that are lost: named, with the hint in German. A full disk 507, anything else 500 with a text.
 i) A sync at work: GET is answered meanwhile and says running.
+j) One field. The rule r1 ("be kind", "world") has a text and a category of its own here: one row under "own" with two values, and each has a mark. All of it and
+   its text in one request: 422 for preview and sync, in German, and nothing is written. A wrong mark for the text: outdated, with the field. The text alone: "be kind" again, the
+   category stays, and is the only value of the row then, without a mark of its own.
 """
 import asyncio
 import json
@@ -201,7 +204,7 @@ def rename(root, name):
 
 def variant(root, number):
     from app.core import variant_apply, variant_sync, world_dev_runs
-    from app.models import world
+    from app.models import rules, world
     newest = int(number)
 
     def hall():
@@ -338,6 +341,30 @@ def variant(root, number):
             go_on.set()
         check("i) it ends well", (await running)[0], 200)
         check("no run is left", world_dev_runs.open_run(), None)
+
+        rules.update_rule("r1", {"text": "be bold", "category": "house", "message": ""})      # else the old text comes along as the message
+
+        def rule():
+            found = next(r for r in rules.load_rules() if r["id"] == "r1")
+            return found["text"], found["category"]
+        _, look = await post("/preview")
+        own = (await rows(look, "own", kind="rule")).json()["rows"][0]
+        check("j) two values", ([(v["field"], v["new"], v["variant"]) for v in own["values"]], len({own["mark"], *(v.get("mark") for v in own["values"])})),
+              ([("category", "world", "house"), ("text", "be kind", "be bold")], 3))
+        whole = {"change": "own", "kind": "rule", "id": "r1", "take": "base", "mark": own["mark"]}
+        single = {**whole, "field": "text", "mark": own["values"][1].get("mark", "")}
+        check("j) all of it and a field", [(status, answer["detail"].split(":")[1].split()[:2]) for status, answer in [
+            await post(path, {"decisions": [whole, single]}, "de") for path in ("/preview", "/sync")]], [(422, ["Du", "hast"])] * 2)
+        check("j) ... nothing is written", rule(), ("be bold", "house"))
+        _, decided = await post("/preview", {"decisions": [{**single, "mark": "zz"}]})
+        check("j) outdated", [(o["id"], o["field"]) for o in decided["outdated"]], [("r1", "text")])
+        _, decided = await post("/preview", {"decisions": [single]})
+        check("j) preview", (decided["outdated"], decided["open"], counts(decided).get("changed")), ([], [], 1))
+        status, said = await post("/sync", {"decisions": [single]})
+        check("j) the text alone", (status, said.get("written"), said.get("open"), rule()), (200, True, [], ("be kind", "house")))
+        _, look = await post("/preview")
+        check("j) what is left", [(sorted(v), v["field"]) for v in (await rows(look, "own", kind="rule")).json()["rows"][0]["values"]],
+              [(["base", "field", "new", "reason", "variant"], "category")])
     asyncio.run(go())
     return FAILURES
 

@@ -86,6 +86,7 @@ class DecisionBody(BaseModel):
     id: str
     take: Literal["base", "variant"]
     mark: str
+    field: str = ""
 
 
 class Decisions(BaseModel):
