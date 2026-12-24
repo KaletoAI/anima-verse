@@ -7,7 +7,8 @@ forgets them, but for the ones that were set down or deleted since (core.variant
 
 A row keeps the entry as it was stored in the room, with everything no unit knows. An entry shows a variant of its prop by position, which the base
 may change; so the row says which one it is as well. ``status``: parked | placed | deleted; only "parked" waits for somebody. The world and the row are
-written one after the other, so the row says first where the object will be: one that stands there is not parked any more (:func:`settle_placed`).
+written one after the other, so the row says first where the object will be: one that stands there is not parked any more, and one that does not
+never got there (:func:`settle_placed`).
 Setting down and deleting take effect at once. They wait at the write gate, because a sync looks at these rows: not on the
 event loop.
 """
@@ -131,12 +132,16 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
         layout[_LISTS[kind]] = listed
         with transaction() as conn:
             conn.execute("UPDATE variant_parked SET target=? WHERE id=?", (json.dumps([place, room, own]), parked_id))
-        world_ops.update_location_with_extras(place, {"rooms": there["rooms"]})
-        places.invalidate()
-        now = _room(get_location_by_id(place), room) or {}
-        if _by_id((now.get("layout") or {}).get(_LISTS[kind]) or (), own) is None:
-            raise NoSpot("{name} could not be stored in {room}.", name=name, room=called)
-        _settle(parked_id, "placed")
+        try:
+            world_ops.update_location_with_extras(place, {"rooms": there["rooms"]})
+            places.invalidate()
+            now = _room(get_location_by_id(place), room) or {}
+            if _by_id((now.get("layout") or {}).get(_LISTS[kind]) or (), own) is None:
+                raise NoSpot("{name} could not be stored in {room}.", name=name, room=called)
+            _settle(parked_id, "placed")
+        except Exception:       # whatever comes later and is called the same is not this one
+            settle_placed()
+            raise
     logger.info("Parked %s %d stands in room %s of %s now, as %s", kind, parked_id, room, place, own)
     return {"place": place, "room": room, "object_id": own, **({"other_variant": True} if other_variant else {})}
 
@@ -150,7 +155,8 @@ def discard(parked_id: int) -> None:
 
 
 def settle_placed() -> None:
-    """The server ended after an object was set down and before its row said so: say it now. The id was free in the whole place then."""
+    """The server ended while an object was set down: say now whether it stands there. The id was free in the whole place then; later something else may
+    get it, so a row whose object does not stand there forgets where it was to go."""
     from app.models.world import get_location_by_id, world_write_lock
     noted = "SELECT id, kind, target FROM variant_parked WHERE status='parked' AND target IS NOT NULL"
     if not get_connection().execute(noted).fetchone():
@@ -160,6 +166,9 @@ def settle_placed() -> None:
             place, _, own = json.loads(target)
             if any(_by_id((room.get("layout") or {}).get(_LISTS[kind]) or (), own) for room in (get_location_by_id(place) or {}).get("rooms") or ()):
                 _settle(ident, "placed")
+            else:
+                with transaction() as conn:
+                    conn.execute("UPDATE variant_parked SET target=NULL WHERE id=?", (ident,))
 
 
 def _parked(parked_id: int) -> Tuple[str, str, Dict[str, Any], str]:

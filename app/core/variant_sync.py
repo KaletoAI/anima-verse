@@ -690,13 +690,14 @@ def settle_recovered() -> None:
 
 
 def _clear_the_way() -> None:
-    """What an earlier sync left: files on their way, a broken start, a freeze."""
+    """What an earlier sync left: files on their way, a broken start, a freeze. And what somebody set down stands in its room before that may go."""
     variant_freeze.refuse_open_run()
     try:
         _finish()
     except OSError as e:
         raise SyncBusy("The files of the last sync are not all in place yet: {error}", error=str(e)) from e
     _settle_owed()
+    variant_parked.settle_placed()
     if apply.drop_staged(get_connection(), get_storage_dir(), "This sync was broken off. Nothing of it was taken over."):
         remove_tree(get_storage_dir(), f"{variant.WORK_DIR}/{apply.STAGING}")
     variant_freeze.settle_freeze()

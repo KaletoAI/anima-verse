@@ -45,6 +45,10 @@ h) The lamp has variants "one" and "two" in the base; in the variant, l1 in the 
 i) The process ends between the write of the world and that of the row: l9 stands in the hall, and is on no list; setting it down or deleting it again is
    refused, the hall has it once. An undo as the first thing after such an end: shed and g9 are back, l9 stands in the hall only.
    It ends before the write of the world: l9 is still parked, and goes into the loft, once.
+   When the world was not written (the process ended and the list was asked for, the writer raised, or it lost the object), an unrelated lamp that is called l9
+   later says nothing about the parked one: both still wait. When the writer raised after it wrote, l9 stands there and waits no more.
+   l9 is set down in the loft and the process ends before the row is written; then the base deletes the loft. The sync parks l9 of the loft, and the old
+   row is "placed": l9 waits once.
 j) In the shed table t9 at (1, 1), turned by 90; on it tray t8 at (0.2, 0), not turned; on that cup c9 at (0.1, 0.1), turned by 10. A turn by 90 takes (x, z)
    to (z, -x). The tray is set down in the hall, then the undo: c9 on t9 at (0.2 + 0.1, 0 + 0.1) = (0.3, 0.1), turned by 10. Table deleted and tray set down, then
    the undo: c9 on nothing at (1 + 0.1, 1 - 0.3) = (1.1, 0.7), turned by 100. The undo names nothing as kept, and no row waits.
@@ -191,14 +195,39 @@ def set_down(root, ident, place, room):
 
 
 def set_down_dies(root, before):
-    """l9 into the hall, by a process that ends ``before`` "world" or "row" is written."""
+    """l9 into the hall, by a process that ends ``before`` "world" or "row" is written; "loft": the row, and into the loft."""
     from app.core import variant_parked, world_ops
     if before == "world":
         world_ops.update_location_with_extras = lambda *args, **more: os._exit(crash.DEAD)
     else:
         variant_parked._settle = lambda *args: os._exit(crash.DEAD)
-    variant_parked.set_down(1, "P", worlds.HALL)
+    variant_parked.set_down(1, "P", "p-loft-1" if before == "loft" else worlds.HALL)
     return "survived"
+
+
+def set_down_fails(root, how):
+    """l9 into the hall, while the writer of the world "raises", "loses" the object without a word, or raises "after" it wrote."""
+    from app.core import variant_parked, world_ops
+    write = world_ops.update_location_with_extras
+
+    def fails(*args, **more):
+        if how == "after":
+            write(*args, **more)
+        if how != "loses":
+            raise OSError("no space")
+    world_ops.update_location_with_extras = fails
+    try:
+        variant_parked.set_down(1, "P", worlds.HALL)
+    except (OSError, variant_parked.NoSpot) as e:
+        return type(e).__name__
+
+
+def no_loft(root):
+    from app.models import world
+    place = world.get_location_by_id("P")
+    place["rooms"] = [r for r in place["rooms"] if r["id"] != "p-loft-1"]
+    assert worlds.save(place)
+    return worlds.write_export(root)
 
 
 def lamps(root, *numbers):
@@ -290,7 +319,7 @@ def undo(root, how=""):
     return variant_undo.undo()["kept"]
 
 
-ROLES = {**worlds.ROLES, **{f.__name__: f for f in (make_lofty, furnish, no_shed, take_over, waiting, set_down, discard, fill_room, rooms, composed, delete_place, undo, set_down_dies, lamps, show_two, pile, shown_uids)},
+ROLES = {**worlds.ROLES, **{f.__name__: f for f in (make_lofty, furnish, no_shed, take_over, waiting, set_down, discard, fill_room, rooms, composed, delete_place, undo, set_down_dies, set_down_fails, no_loft, lamps, show_two, pile, shown_uids)},
          "dies": crash.dies, "recover": crash.recover}
 
 
@@ -425,6 +454,21 @@ def the_world(folder):
     early = worlds.copy_world(mine, "early")
     check("i) before the world is written", (dies(early, "world", "set_down_dies"), [r["id"] for r in run(early, "waiting")]), (crash.DEAD, [1, 2]))
     check("i) ... then into another room", (run(early, "set_down", 1, "P", loft)["object_id"], where(early, "l9")), ("l9", [loft]))
+
+    later = worlds.copy_world(mine, "later")
+    dies(later, "world", "set_down_dies"), run(later, "waiting"), run(later, "fill_room", hall, "lamp")
+    check("i) an unrelated l9 comes after a crash", [r["id"] for r in run(later, "waiting")], [1, 2])
+    for how, error in (("raises", "OSError"), ("loses", "NoSpot")):
+        failed = worlds.copy_world(mine, f"failed-{how}")
+        said = run(failed, "set_down_fails", how)
+        run(failed, "fill_room", hall, "lamp")
+        check(f"i) ... after the writer {how}", (said, [r["id"] for r in run(failed, "waiting")]), (error, [1, 2]))
+    failed = worlds.copy_world(mine, "failed-after")
+    check("i) the writer raises after it wrote", (run(failed, "set_down_fails", "after"), [r["id"] for r in run(failed, "waiting")], where(failed, "l9")), ("OSError", [2], [hall]))
+    again = worlds.copy_world(mine, "again")
+    dies(again, "loft", "set_down_dies"), run(base, "no_loft")
+    check("i) its new room goes with the next sync: it waits once", (run(again, "take_over")["counts"]["parked"], [[r[1], r[5]] for r in stored(again)]),
+          (1, [[f"P/{shed}/l9", "placed"], [f"P/{shed}/g9", "parked"], [f"P/{loft}/l9", "parked"]]))
 
     print("j) undo when what it stood on is somewhere else")
     whole = folder / "whole"

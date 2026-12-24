@@ -41,7 +41,6 @@ def undo() -> Dict[str, Any]:
     """Take the newest sync back, once, and switch the automatic off, which would take everything over again."""
     with syncs._one_at_a_time():
         syncs._clear_the_way()
-        variant_parked.settle_placed()
         root, conn = get_storage_dir(), get_connection()
         sync_id = syncs._undoable(conn)
         if sync_id is None:
