@@ -365,7 +365,8 @@ the export is right about it, and fails on a new one.
   exports/<number>/manifest.json  the records and the file list of one export
   blobs/<sha256>                every file once, always a copy and never a link
   current.json                  {number, signature}: the valid export, replaced last
-  hashes.json                   a cache, so that an unchanged file is not read again (JSON files always are)
+  hashes.json                   a cache, so that an unchanged file is not read again (JSON files always are, but for the characters' own in the check once a minute: what leaves of
+                                one is remembered in memory while its size, its times and the names of the characters stay the same)
 ```
 
 The last three exports stay, with the blobs they need. A reader calls `build_export.read_current(world_dir)` and finds the
@@ -490,6 +491,9 @@ On 2026-12-23, on a copy of a world of about 16 places (69 rooms) and 160 placed
 | "Write build export" with nothing changed | 0.3 | 0.3 | 0 |
 | Automatic check with nothing changed | 0.06 | 0.06 | 0 |
 | Automatic export after one edited place text | 0.12 | 0.12 | 0 |
+
+On 2026-12-24, on a made-up world of 40 characters with 24,000 files, half of them JSON records of 3 kB: the automatic check with nothing changed takes 0.4 s of CPU,
+0.9 s before it remembered the records, and 1.0 s for the first one after an export or a start. The memory it takes for that is about 8 MB.
 
 The first export needs about as much disk space again as the exported files. Three exports are kept, so a file that was
 replaced or deleted takes up space until no kept export needs it. The first export added about 20 MB of memory at its peak. In a

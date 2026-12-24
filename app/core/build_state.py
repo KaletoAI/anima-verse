@@ -78,7 +78,7 @@ class BuildState:
     ``settings`` are the texts stored in ``world_kv``; ``markers`` says which one-time migrations these records have behind them
     (partition.BUILD_MARKERS) and is not in the signature. ``characters`` and ``character_files``: core.build_characters; what
     of them arrives once is not in the signature either. ``sources`` is every file by its path below the storage folder,
-    ``rewritten`` holds the bytes of those that do not leave as they lie in the world."""
+    ``rewritten`` holds the bytes of those that do not leave as they lie in the world, without those :class:`Records` knew."""
     tables: Dict[str, List[Row]]
     config: Dict[str, Any]
     world_setup: Dict[str, Any]
@@ -464,13 +464,49 @@ def read_small_file(root: Path, path: str, look: Look) -> bytes:
     raise Moved(f"{path} changed while it was read")
 
 
+def _is_settled(look: Look) -> bool:
+    """Whether another change of this file would show in its stat."""
+    return time.time_ns() - max(look[1:3]) > _FRESH_NS
+
+
+class Records:
+    """What leaves of the JSON records of characters, for a check that comes back every minute: size and hash, None for one that stays. Good as long as the
+    file looks the same and the characters of the world have the same names, on which it depends too. In memory only, and only of the files the last
+    round saw. The bytes are not kept: who stores an export reads without it."""
+
+    def __init__(self) -> None:
+        self.names: AbstractSet[str] = frozenset()
+        self.known: Dict[str, Tuple[Look, Optional[Dict[str, Any]]]] = {}
+        self._seen: Dict[str, Tuple[Look, Optional[Dict[str, Any]]]] = {}
+
+    def begin(self, names: AbstractSet[str]) -> None:
+        """A round among these names."""
+        if names != self.names:
+            self.names, self.known = frozenset(names), {}
+        self._seen = {}
+
+    def has(self, path: str, look: Look) -> bool:
+        if path in self.known and self.known[path][0] == look:
+            self._seen[path] = self.known[path]
+            return True
+        return False
+
+    def learn(self, path: str, look: Look, info: Optional[Dict[str, Any]]) -> None:
+        if _is_settled(look):
+            self.known[path] = self._seen[path] = (look, info)
+
+    def end(self) -> None:
+        self.known = self._seen
+
+
 class HashCache:
     """The hash cache of ``hashes.json``: a file is read again only when its stat changed. JSON files are not in it: what
-    leaves of one depends on more than its own bytes, so they are read every time."""
+    leaves of one depends on more than its own bytes, so they are read every time, but for the ``records`` of characters when
+    there are some."""
     KEYS = ("size", "mtime_ns", "ctime_ns")
 
-    def __init__(self, root: Path, path: Optional[Path] = None):
-        self.root, self.path = root, path or root / EXPORT_DIR / "hashes.json"
+    def __init__(self, root: Path, path: Optional[Path] = None, records: Optional[Records] = None):
+        self.root, self.path, self.records = root, path or root / EXPORT_DIR / "hashes.json", records
         try:
             known = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -490,7 +526,7 @@ class HashCache:
         except FileNotFoundError as e:
             raise Moved(f"{path} went away") from e
         self.known.pop(path, None)
-        if time.time_ns() - max(look[1:3]) > _FRESH_NS:
+        if _is_settled(look):
             self.known[path] = {**dict(zip(self.KEYS, look)), "sha256": digest.hexdigest()}
             self.learned = True
         return digest.hexdigest()

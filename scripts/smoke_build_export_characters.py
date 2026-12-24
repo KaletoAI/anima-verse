@@ -44,6 +44,10 @@ appearance, soul text, model or T-pose, each. The automatic is silent about the 
 the new inventory. The export lists no folder of a refused character or an NPC and opens none of their files; the age check
 (variant_age.refusal_of) reads their profile through the general reader, which opens the soul texts, as before this stage.
 
+The check once a minute: demo-one has 4 JSON records that leave (T-pose, model, garment, skill). The first check after an export reads them, the next one none. One changed: that one,
+and the export it leads to holds the new bytes. A character more in the world: all 4, and the garment that names them does not any more. One deleted: nothing is
+remembered of it. A record as young as its clock tick is read every time.
+
 Damaged columns: demo-one's outfit pieces, schedule slots and the meta of two inventory items are no JSON. Each leaves empty, with one
 warning per column (3) in two rounds. Its config_json is none either: "profile not readable" for demo-one and its body, and no file of theirs.
 """
@@ -317,6 +321,45 @@ def main() -> int:
             change()
             seen.append(signature())
             check(label, seen[-1] not in seen[:-1])
+
+        print("i) The check once a minute")
+        fresh, build_state._FRESH_NS = build_state._FRESH_NS, -1
+        records, read_one = [], build_characters.read_small_file
+
+        def noted(folder, path, look):
+            if path.endswith(".json"):
+                records.append(path.split("/", 2)[2])
+            return read_one(folder, path, look)
+        build_characters.read_small_file = noted
+
+        def check_now():
+            records.clear()
+            return build_export.tick(), len(records)
+        garment = "garments/coat_f1.json"
+
+        def exported():
+            now = build_export.read_current(root)["character_files"][ONE]["models"].get(garment)
+            return now and json.loads(blob(export, now))["transfer"]["from_character"]
+        build_export.write_export()
+        check("all of them, then none", [check_now() for _ in range(3)], [("unchanged", 4), ("unchanged", 0), ("unchanged", 0)])
+        put(root, f"characters/{ONE}/{garment}", json.dumps({"transfer": {"from_character": "demo-rider", "from_tsig": "t2"}}))
+        check("one changed", (check_now(), list(records)), (("settling", 1), [garment]))
+        check("... and is exported", (check_now()[0], exported()), ("written", "demo-rider"))
+        check("the next export", [check_now() for _ in range(2)], [("unchanged", 4), ("unchanged", 0)])
+        with db.transaction() as conn:
+            person(conn, "demo-rider", {"age": 16})
+        check("one more name in the world", check_now(), ("settling", 4))
+        check("... whom the record does not name any more", (check_now()[0], exported()), ("written", build_characters.SOMEBODY))
+        check_now()
+        (root / f"characters/{ONE}/{garment}").unlink()
+        check("one deleted", check_now(), ("settling", 0))
+        kept = getattr(build_export._watch.hashes, "records", None)
+        check("nothing is remembered of it", kept and sorted(path.split("/", 2)[2] for path in kept.known), ["model3d/base00000001.json", "model_refs/tpose_base00000001.json", "skills/zz_skill.json"])
+        check("... and it is not exported", (check_now()[0], exported()), ("written", None))
+        build_state._FRESH_NS = 10 ** 18
+        check_now()
+        check("too young to tell a change", [check_now()[1] for _ in range(2)], [3, 3])
+        build_state._FRESH_NS, build_characters.read_small_file = fresh, read_one
 
         print("f) A leader that is refused takes its body along")
         edit_profile(ONE, age=16)

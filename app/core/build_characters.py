@@ -254,8 +254,10 @@ def _record(path: str, data: bytes, own: str, others: AbstractSet[str]) -> Optio
 def read_files(root: Path, people: Mapping[str, Person], seen: Mapping[str, Mapping[str, Look]], shown: Mapping[str, AbstractSet[str]],
                everybody: Iterable[str], hashes: HashCache) -> Folder:
     """The files that leave, hashed as they leave. ``everybody``: the names of all characters of the world."""
-    out = Folder({}, {}, {})
+    out, records = Folder({}, {}, {}), hashes.records
     known = {n.strip().casefold() for n in everybody} - {""}
+    if records is not None:
+        records.begin(known)
     for name, person in people.items():
         folder, others = folder_of(root, name), known - {name.strip().casefold()}
         groups: Dict[str, Dict[str, Any]] = {}
@@ -263,19 +265,29 @@ def read_files(root: Path, people: Mapping[str, Person], seen: Mapping[str, Mapp
             for path in paths:
                 source, how = f"{folder}/{path}", seen[name][path]
                 if source not in out.sources:
-                    if path.endswith(".json"):
+                    if path.endswith(".json") and records is not None and records.has(source, how):
+                        info = records.known[source][1]
+                        if info is None:
+                            continue
+                        out.sources[source] = info
+                    elif path.endswith(".json"):
                         data = read_small_file(root, source, how)
                         leaves = _record(path, data, name, others)
-                        if leaves is None:
+                        info = None if leaves is None else {"size": len(leaves), "sha256": hashlib.sha256(leaves).hexdigest()}
+                        if records is not None:
+                            records.learn(source, how, info)
+                        if info is None:
                             continue
                         if leaves != data:
                             out.rewritten[source] = leaves
-                        out.sources[source] = {"size": len(leaves), "sha256": hashlib.sha256(leaves).hexdigest()}
+                        out.sources[source] = info
                     else:
                         out.sources[source] = {"size": how[0], "sha256": hashes.of(source, how)}
                 groups.setdefault(group, {})[path] = out.sources[source]
         if groups:
             out.files[name] = groups
+    if records is not None:
+        records.end()
     return out
 
 

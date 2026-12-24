@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from app.core.build_names import RecordUnreadable, Refusal
-from app.core.build_state import (CHUNK, EXPORT_DIR, FORMAT, BuildState, ExportUnstable, HashCache, Moved,
+from app.core.build_state import (CHUNK, EXPORT_DIR, FORMAT, BuildState, ExportUnstable, HashCache, Moved, Records,
                                   collect_round, collect_state, file_infos, sync_dir, until_stable, write_json)
 from app.core.engine_stamp import engine_stamp
 from app.core.log import get_logger
@@ -266,7 +266,7 @@ class _Watch:
     """What the ticks remember between two exports. Losing it costs one more tick, never a change."""
     root: Path
     number: int                     # of the export it is compared with
-    hashes: HashCache               # so that a changed file is read once, not on every tick until it is exported
+    hashes: HashCache               # so that a file is read once, not on every tick; with the records of characters
     settling: Optional[str] = None  # the signature the last tick saw, when it differs from the export
 
 
@@ -360,7 +360,7 @@ def _follow() -> str:
             _requested.set()
             raise
     if _watch is None or (_watch.root, _watch.number) != (root, pointer["number"]):
-        _watch = _Watch(root, pointer["number"], HashCache(root))
+        _watch = _Watch(root, pointer["number"], HashCache(root, records=Records()))
     watch = _watch
     # Always the whole comparison: besides world.db and the build files it depends on the shared item library, the
     # templates and the soul files, which no change counter covers.
