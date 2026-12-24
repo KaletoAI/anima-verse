@@ -13,19 +13,19 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 8. In an ord
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
-from typing import AbstractSet, Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import AbstractSet, Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence
 
 from app.core import world_dev_tools as wt, write_gate
 from app.core.build_names import Refusal
 from app.core.log import get_logger
-from app.core.variant_units import CACHES, GROUPS, ORDER, PARENTS, PRESENT, RECORDS, Object, Units, lies_in, object_id, parent_of, parts_of, same
+from app.core.variant_units import CACHES, GROUPS, OF_THE_BASE, ORDER, PARENTS, PRESENT, RECORDS, Object, Units, lies_in, object_id, parent_of, parts_of, same
 
 logger = get_logger("world_dev_variant")
 
 OWN, ONLY_HERE, INSIDE = " · own version", " · only here", " · own version inside"
 #: Kind of a journal row -> kind of the object. The others are no part of the build.
 UNIT_KINDS = {"location": "place", "terrain": "terrain_area", "height": "height_area", "quest_template": "quest", "walk_bounds": "settings", "world_setting": "config",
-              **{kind: kind for kind in ("world_prop", "prop", "terrain_type", "item", "rule", "world_light", "scenery", "building_style")}}
+              **{kind: kind for kind in ("character", "world_prop", "prop", "terrain_type", "item", "rule", "world_light", "scenery", "building_style")}}
 #: Kinds that are no object but a bag of values: only the values themselves are told apart.
 _BAGS = ("config", "world_setup", "settings")
 #: What lies in a room changes with play, and a cache is nobody's.
@@ -54,29 +54,37 @@ def _object(kind: Optional[str], ident: Optional[str]) -> Optional[Object]:
     return unit_kind, {"config": "", "settings": "walk.bounds"}.get(unit_kind, ident)
 
 
-def look(kind: str, ident: Optional[str]) -> Units:
-    """What the target of a write is before it; nothing in an ordinary world."""
+def look(kind: str, ident: Optional[str]) -> Optional[Units]:
+    """What the target of a write is before it, None when that cannot be read; nothing in an ordinary world."""
     one = _object(kind, ident) if write_gate.applies() else None
-    return _base_and_now(one)[1] if one else {}
+    return _or_none(lambda: _now(one), None) if one else {}
 
 
-def _base_and_now(one: Object) -> Tuple[Units, Units]:
-    """Without them the write is done all the same, and its line says nothing."""
+def _now(one: Object) -> Units:
     from app.core import variant_base
+    return variant_base.object_now(*one)
+
+
+def _or_none(compare: Callable[[], Any], without: Any) -> Any:
+    """What a comparison says, or ``without``: a mark is a hint, and whatever goes wrong with it ends no write and no turn."""
     try:
-        return variant_base.object_base_and_now(*one)
-    except Exception as e:  # noqa: BLE001 — the mark is a hint, and what is written is written
-        logger.warning("%s %s could not be compared with the base: %s", *one, e, exc_info=not isinstance(e, (Refusal, OSError)))
-        return {}, {}
+        return compare()
+    except Exception as e:  # noqa: BLE001 — see above
+        logger.warning("Could not be compared with the base: %s", e, exc_info=not isinstance(e, (Refusal, OSError)))
+        return without(str(e) or type(e).__name__) if callable(without) else without
 
 
-def mark_of_write(kind: Optional[str], ident: Optional[str], before: Units) -> str:
-    """Of what differs from ``before``, or of the target itself when nothing does."""
+def mark_of_write(kind: Optional[str], ident: Optional[str], before: Optional[Units]) -> str:
+    """Of what differs from ``before`` (None: not known), or, when nothing does, what a list says of the target. Of a character much is never compared
+    (what it came with, where it is), so there nothing is said then."""
     one = _object(kind, ident) if write_gate.applies() else None
-    if one is None:
-        return ""
-    base, now = _base_and_now(one)
-    touched = {unit for unit in {**before, **now} if not same(unit, before.get(unit), now.get(unit))}
+    return "" if one is None or before is None else _or_none(lambda: _mark_of(one, before), "")
+
+
+def _mark_of(one: Object, before: Units) -> str:
+    from app.core import variant_base
+    base, now = variant_base.object_base(*one), _now(one)
+    touched = {unit for unit in {**before, **now} if not same(unit, before.get(unit), now.get(unit)) and unit[2] not in OF_THE_BASE.get(unit[0], ())}
     if one[0] in _BAGS:
         said = {OWN for unit in touched - {_ZONES} if not same(unit, now.get(unit), base.get(unit))}
         if _ZONES in touched:
@@ -86,7 +94,9 @@ def mark_of_write(kind: Optional[str], ident: Optional[str], before: Units) -> s
         # A write also spells out defaults of what lies beside its object: what only gained fields counts when nothing else happened.
         meant = {unit[:2] for unit in touched if unit in before or unit[2] == PRESENT}
         states = _states(base, now)
-        said = {states.get(about) for about in (meant or {unit[:2] for unit in touched} or {one})}
+        if not touched:
+            return "" if one[0] == "character" else states.get(one) or (INSIDE if any(inner != one for inner in states) else "")
+        said = {states.get(about) for about in (meant or {unit[:2] for unit in touched})}
     return next((mark for mark in (OWN, ONLY_HERE) if mark in said), "")
 
 
@@ -110,9 +120,15 @@ def _states(base: Units, now: Units) -> Dict[Object, str]:
         in_base, here = (*one, PRESENT) in base, (*one, PRESENT) in now
         if in_base != here:
             out[one] = ONLY_HERE if here else ""
-        elif not same(unit, now.get(unit), base.get(unit)):
+        elif unit[2] not in OF_THE_BASE.get(one[0], ()) and not same(unit, now.get(unit), base.get(unit)):
             out[one] = OWN
     return out
+
+
+def strongest(said: Iterable[str]) -> str:
+    """The mark for a call that wrote several rows."""
+    said = set(said)
+    return next((mark for mark in (OWN, ONLY_HERE, INSIDE) if mark in said), "")
 
 
 def marked(line: str, mark: str) -> str:
@@ -122,7 +138,7 @@ def marked(line: str, mark: str) -> str:
 
 
 class Marks(NamedTuple):
-    """What the lines of a list say. ``problem``: why they say nothing."""
+    """What the lines of a list say. ``problem``: a line that says why they say nothing."""
     base: Units = {}
     now: Units = {}
     states: Mapping[Object, str] = {}
@@ -147,14 +163,12 @@ class Marks(NamedTuple):
 
 def marks() -> Marks:
     """For all objects of the world; nothing is read in an ordinary one. Not with a lock in hand."""
+    return _or_none(_all_marks, lambda why: Marks(problem=f"own versions are not marked: {why}")) if write_gate.applies() else Marks()
+
+
+def _all_marks() -> Marks:
     from app.core import variant_base
-    if not write_gate.applies():
-        return Marks()
-    try:
-        base, now = variant_base.base_and_now()
-    except (Refusal, OSError, ValueError) as e:
-        logger.warning("The world could not be compared with the base: %s", e)
-        return Marks(problem=str(e))
+    base, now = variant_base.base_and_now()
     states, around = _states(base, now), set()
     for one in states:
         above = parent_of(*one)
@@ -223,13 +237,12 @@ def _listed(head: Iterable[str], lines: Sequence[str], hint: str) -> str:
 
 def _deviations() -> str:
     """The numbers of all that is not as the base has it, or why they cannot be told."""
-    from app.core import variant_parked, variant_sync
-    try:
+    def numbers() -> str:
+        from app.core import variant_parked, variant_sync
         counts = variant_sync.compare().plan.counts()
-    except (Refusal, OSError) as e:
-        return f"cannot be compared with the base now: {e}"
-    return (f"{counts['own']} own versions, {counts['only_here']} only here, {counts['hidden']} hidden, {counts['conflicts']} conflicts, "
-            f"{variant_parked.count()} parked")
+        return (f"{counts['own']} own versions, {counts['only_here']} only here, {counts['hidden']} hidden, {counts['conflicts']} conflicts, "
+                f"{variant_parked.count()} parked")
+    return _or_none(numbers, lambda why: f"cannot be compared with the base now: {why}")
 
 
 def overview_line() -> str:

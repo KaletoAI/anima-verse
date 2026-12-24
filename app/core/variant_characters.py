@@ -26,12 +26,13 @@ from pathlib import Path
 from typing import AbstractSet, Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core import build_characters, variant_age, world_partition as partition
-from app.core.build_state import HashCache, Moved, as_object, look_of, read_small_file
+from app.core.build_state import HashCache, Moved, as_object, look_of, read_small_file, until_stable
 from app.core.db import get_connection, transaction
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 from app.core.soul_sections import SECTION_FILE_MAP
 from app.core.timeutils import utc_now_iso
+from app.core.variant import WORK_DIR
 from app.core.variant_apply import OF_A_FIGURE, FileOp
 from app.core.variant_paths import CHARACTERS, is_name
 from app.core.variant_units import FILES, PRESENT, Unit, Units, join_character, split_character
@@ -59,6 +60,20 @@ def arrived_here(conn: sqlite3.Connection) -> List[str]:
         return []       # before the tables of this code are made
     return [name for name, profile in conn.execute("SELECT c.name, c.profile_json FROM characters c JOIN variant_characters v ON v.name = c.name "
                                                    "WHERE v.arrived AND v.state <> 'own' ORDER BY c.name").fetchall() if as_object(profile) is not None]
+
+
+def own_here(conn: sqlite3.Connection) -> List[str]:
+    """Who is of this world: made here, or gone on with as an own one."""
+    return [name for name, in conn.execute("SELECT name FROM characters WHERE name NOT IN (SELECT name FROM variant_characters WHERE arrived AND state <> 'own') "
+                                           "ORDER BY name").fetchall()]
+
+
+def read_one(conn: sqlite3.Connection, root: Path, name: str) -> Units:
+    """The units of one character, whoever's it is; none when it is not here or its row cannot be read."""
+    row = conn.execute("SELECT profile_json FROM characters WHERE name=?", (name,)).fetchone()
+    if row is None or as_object(row[0]) is None:
+        return {}
+    return until_stable(lambda: read_characters(conn, root, [name], HashCache(root, root / WORK_DIR / "hashes.json"))).units
 
 
 def read_characters(conn: sqlite3.Connection, root: Path, names: Iterable[str], hashes: HashCache) -> Read:

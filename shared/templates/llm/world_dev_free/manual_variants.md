@@ -11,9 +11,13 @@ There is no special tool for a change. Use the normal ones; the end of the resul
 | Mark | Meaning |
 |---|---|
 | `· own version` | the base has this object too, and here something of it is different |
-| `· only here` | the base does not have it |
+| `· only here` | the base does not have it; of a terrain kind the program ships: this world has a row of its own for it, and the base has none |
 | `· own version inside` | (`map_region`, `check_run`) the object is as the base has it, something in it is not |
 | no mark | as the base has it — also after you set a value back to the base's |
+
+Of a character only what makes it who it is follows the base and is compared: profile fields, look, personality and the other fixed soul texts. What it came
+with once (goals, beliefs, lessons, home, schedule, inventory, outfits, skills, settings) and what only this world knows (stats, place, known places) is its own
+here from the start and never gets a mark, not even on a character with an own version.
 
 An own version stays whatever the base does later: only the values you changed are kept, the others go on following the base. So
 change what the task asks for and nothing else, and never rebuild an object of the base under a new id: change the one that is there.

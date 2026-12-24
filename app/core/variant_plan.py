@@ -48,7 +48,7 @@ from typing import AbstractSet, Any, Dict, Iterable, Iterator, List, Mapping, Na
 from app.core import variant_age, variant_parked
 from app.core.build_files import cleaned
 from app.core.build_names import name_finder
-from app.core.build_state import Built, HashCache, ReadFile, Row, holders, read_rows, read_settings, read_without_characters, until_stable
+from app.core.build_state import Built, HashCache, Part, ReadFile, holders, read_part, read_rows, read_settings, read_without_characters, until_stable
 from app.core.character_name import name_key
 from app.core.variant import WORK_DIR
 from app.core.variant_references import references
@@ -290,7 +290,7 @@ def read_world(conn: sqlite3.Connection, root: Path) -> World:
 
 
 def _units_of(built: Built, config: Dict[str, Any], setup: Dict[str, Any], files: Sequence[ReadFile]) -> Tuple[Dict[str, Any], Units]:
-    """(the parsed JSON files, the units) of what read_without_characters() read."""
+    """(the parsed JSON files, the units) of what read_without_characters() or read_part() read."""
     documents = {file.path: document for file in files
                  if file.leaves is not None and _is_document(file.path) and (document := _parsed(file.leaves)) is not None}
     settings = dict(built.settings)
@@ -301,23 +301,19 @@ def _units_of(built: Built, config: Dict[str, Any], setup: Dict[str, Any], files
 _FOLDERS = {"place": ("locations", "world_gallery"), "item": ("items", "footwear", "jewellery"), "prop": ("props",)}
 
 
+#: Storage folder -> the hashes of its files, for :func:`read_object`: the file they lie in is as long as the world is big.
+_hashes: Dict[Path, HashCache] = {}
+
+
 def read_object(conn: sqlite3.Connection, root: Path, kind: str, ident: str) -> Units:
-    """V of one object that stands alone (a place, a prop, a row, the settings) with all that lies in it, as :func:`read_world` would say it. Of the rest of
-    the world only the props it shows are read. ExportUnstable when these files do not hold still."""
-    hashes = HashCache(root, root / WORK_DIR / "hashes.json")
-
-    def narrow(tables: Dict[str, List[Row]]) -> Any:
-        for table, rows in tables.items():
-            keys = (RECORDS[table].keys[0],) if table in RECORDS and RECORDS[table].kind == kind else ("location_id",) if (kind, table) == ("place", "rooms") else ()
-            tables[table] = [row for row in rows if any(row[key] == ident for key in keys)]
-        said = "\n".join(str(value) for rows in tables.values() for row in rows for value in row.values())
-
-        def asked(path: str) -> bool:
-            folder, owner = (*path.split("/"), "")[:2]
-            return owner == ident and folder in _FOLDERS.get(kind, ()) or folder == "props" and bool(owner) and owner in said
-        return asked
-
-    built, config, setup, files = until_stable(lambda: read_without_characters(conn, root, hashes, narrow))
+    """V of one object that stands alone (a place, a prop, a row, the settings) with all that lies in it, as :func:`read_world` would say it, without a look at
+    the rest of the world. ExportUnstable when its files do not hold still."""
+    hashes = _hashes.get(root)
+    if hashes is None:
+        hashes = _hashes[root] = HashCache(root, root / WORK_DIR / "hashes.json")
+    columns = {table: record.keys[0] for table, record in RECORDS.items() if record.kind == kind}
+    part = Part(ident, {**columns, **({"rooms": "location_id"} if kind == "place" else {})}, _FOLDERS.get(kind, ()), kind == "place", kind == "settings")
+    built, config, setup, files = until_stable(lambda: read_part(conn, root, hashes, part))
     return {unit: value for unit, value in _units_of(built, config, setup, files)[1].items() if lies_in(unit[:2], (kind, ident))}
 
 

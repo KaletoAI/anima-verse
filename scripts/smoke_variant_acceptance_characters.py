@@ -22,9 +22,10 @@ f) TAKE BACK, EXCLUDE, INCLUDE, RELEASE, DELETED THERE, OWN. Each counts at once
 g) MENTIONS. Before demo-far is released the text of P is listed; not while it is active, and again when it is retired. Left alone over the route: gone.
 i) ITS OWN. demo-late is released, and an admin makes a demo-late of this world before a sync: nobody comes, and the list never says of the one here that it came
    or that the base deleted it: not released, taken back, excluded, nor after the base deleted its one. "own" is a 422, and it stays active.
-h) NO OTHER WAY. No World Dev tool that writes speaks of a release, and none that an ordinary world has names a variant; in the whole program nothing but the route calls release().
+h) NO OTHER WAY. No module of World Dev names a decision about a character: release, withdraw, exclude, include, continue_as_own; in the whole program nothing but the route calls release().
 At no time is anybody active whose age is refused, and nothing starts a job.
 """
+import ast
 import json
 import os
 import re
@@ -41,6 +42,8 @@ import smoke_variant_sync as worlds  # noqa: E402
 
 check, FAILURES = worlds.check, worlds.FAILURES
 ONE, TWIN, ODD, LATE, FAR = "demo-one", "demo-twin", "Demo O'Zoë Two", "demo-late", "demo-far"
+#: What an admin decides about a character (variant_release).
+DECISIONS = ("release", "withdraw", "exclude", "include", "continue_as_own")
 REFUSED = {"demo-young": "under 18", "demo-none": "no age", "demo-range": "age is not a plain number", "demo-broken": "profile not readable"}
 STEPS = ("release", "withdraw", "exclude", "include", "own", "seen")
 URL = "/admin/variant"
@@ -261,13 +264,34 @@ def refusal(action, *args):
     return ""
 
 
+def decides(source):
+    """The decisions of variant_release that a module names, under whatever name it imports them."""
+    module, tree, names, found = "app.core.variant_release", ast.parse(source), {"app.core.variant_release"}, []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == module:
+            found += [one.name for one in node.names if one.name in (*DECISIONS, "*")]
+        elif isinstance(node, ast.ImportFrom) and node.module == "app.core":
+            names |= {one.asname or one.name for one in node.names if one.name == "variant_release"}
+        elif isinstance(node, ast.Import):
+            names |= {one.asname for one in node.names if one.name == module and one.asname}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in DECISIONS and ast.unparse(node.value) in names:
+            found.append(node.attr)
+        elif isinstance(node, ast.Call) and ast.unparse(node.func) == "getattr" and ast.unparse(node.args[0]) in names:
+            found.append("getattr")
+    return found
+
+
 def no_other_way():
-    from app.core.world_dev_tools import TOOLS
     print("h) no other way")
-    check("h) the tools are there", len(TOOLS) > 50)
-    speak = [name for name, tool in TOOLS.items() if re.search(r"releas|variant_|withdraw|exclud.*character", f"{name} {tool.signature} {tool.summary}")]
-    check("h) one that writes does not speak of it", [name for name in speak if TOOLS[name].write], [])
-    check("h) nor does any that is there in an ordinary world", [name for name in speak if TOOLS[name].only_in is None], [])
+    for source in ("from app.core import variant_release\nvariant_release.release('x')", "from app.core import variant_release as vr\nact = vr.exclude", "from app.core.variant_release import include as i",
+                   "import app.core.variant_release\napp.core.variant_release.continue_as_own('x')", "import app.core.variant_release as vr\nvr.withdraw('x')", "from app.core.variant_release import *",
+                   "from app.core import variant_release\ngetattr(variant_release, 'release')('x')"):
+        check("h) the look finds " + source.replace("\n", "; "), len(decides(source)), 1)
+    check("h) ... and nothing in a reader", decides("from app.core import variant_release\nvariant_release.released()\nlock.release()\nplan.include('x')"), [])
+    parts = sorted((ROOT / "app/core").glob("world_dev*.py"))
+    check("h) World Dev is there", len(parts) > 5)
+    check("h) it decides about nobody", {path.name: found for path in parts if (found := decides(path.read_text()))}, {})
     calls = {}
     for folder in ("app", "plugins"):
         for path in (ROOT / folder).rglob("*.py"):

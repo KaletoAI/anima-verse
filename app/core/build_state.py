@@ -20,13 +20,14 @@ last file is hashed; otherwise the round starts over. Nothing here writes, takes
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import stat
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import AbstractSet, Any, Callable, Dict, FrozenSet, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Set, Tuple
+from typing import AbstractSet, Any, Callable, Dict, FrozenSet, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core import play_origin
 from app.core import world_partition as partition
@@ -187,11 +188,16 @@ def read_rows(conn: sqlite3.Connection) -> Dict[str, List[Row]]:
     out: Dict[str, List[Row]] = {}
     for table in partition.build_tables():
         if table in present:
-            where = partition.ROW_FILTERS.get(table, "1")
-            cursor = conn.execute(f'SELECT * FROM "{table}" WHERE {where} ORDER BY rowid')
-            names = [column[0] for column in cursor.description]
-            out[table] = [dict(zip(names, tuple(row))) for row in cursor.fetchall()]
+            out[table] = _rows_of(conn, table)
     return out
+
+
+def _rows_of(conn: sqlite3.Connection, table: str, column: str = "", value: str = "") -> List[Row]:
+    """The build rows of a table; with a column only those that hold the value there."""
+    where = partition.ROW_FILTERS.get(table, "1") + (f' AND "{column}"=?' if column else "")
+    cursor = conn.execute(f'SELECT * FROM "{table}" WHERE {where} ORDER BY rowid', (value,) if column else ())
+    names = [found[0] for found in cursor.description]
+    return [dict(zip(names, tuple(row))) for row in cursor.fetchall()]
 
 
 def read_settings(conn: sqlite3.Connection) -> Dict[str, str]:
@@ -395,8 +401,9 @@ def look_of(info: os.stat_result) -> Look:
     return info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino
 
 
-def _scan(root: Path) -> Dict[str, Look]:
-    """Every finished file on the build side: path below the storage folder -> what stat says. Links are not followed."""
+def _scan(root: Path, records: Optional[Iterable[str]] = None) -> Dict[str, Look]:
+    """Every finished file on the build side: path below the storage folder -> what stat says. Links are not followed. With ``records`` only what lies in
+    these folders ("<build folder>/<record id>"), which need not exist."""
     from app.blender.refine import RAW_DIR_NAME
     out: Dict[str, Look] = {}
 
@@ -414,6 +421,14 @@ def _scan(root: Path) -> Dict[str, Look]:
                 out[path] = look_of(info)
 
     try:
+        for record in records or ():
+            folder = root / record
+            if not folder.name.startswith(".") and not folder.name.endswith(TEMPORARY) and folder.is_dir() and not folder.is_symlink():
+                with os.scandir(folder) as children:
+                    for child in children:
+                        visit(child, f"{record}/{child.name}", 2)
+        if records is not None:
+            return out
         with os.scandir(root) as entries:
             for entry in entries:
                 side = partition.side_of_entry(entry.name)
@@ -567,7 +582,10 @@ def read_files(root: Path, seen: Mapping[str, Look], chosen: Callable[[str], boo
 
 def _held_still(root: Path, before: Mapping[str, Look], choice: Callable[[Iterable[str]], Callable[[str], bool]]) -> None:
     """Moved when a file of the build state does not look like ``before`` any more."""
-    after = _scan(root)
+    _same_still(before, _scan(root), choice)
+
+
+def _same_still(before: Mapping[str, Look], after: Mapping[str, Look], choice: Callable[[Iterable[str]], Callable[[str], bool]]) -> None:
     # a folder that appeared meanwhile may belong to a record that was read: choose again, with what both looks saw
     chosen = choice({**before, **after})
     compared = lambda look: {p: v for p, v in look.items() if chosen(p) or p in (_CONFIG, _WORLD_SETUP)}  # noqa: E731
@@ -595,15 +613,11 @@ def read_built(conn: sqlite3.Connection, root: Path) -> Built:
     return Built(tables, settings, made, rooms_made)
 
 
-#: Takes the records nobody asked for out of the tables, in place -> which files belong to the others.
-Narrow = Callable[[Dict[str, List[Row]]], Callable[[str], bool]]
-
-
-def read_without_characters(conn: sqlite3.Connection, root: Path, hashes: HashCache,
-                            narrow: Narrow = lambda tables: lambda path: True) -> Tuple[Built, Dict[str, Any], Dict[str, Any], List[ReadFile]]:
+def read_without_characters(conn: sqlite3.Connection, root: Path,
+                            hashes: HashCache) -> Tuple[Built, Dict[str, Any], Dict[str, Any], List[ReadFile]]:
     """One round over a world whose characters do not matter, as a variant looks at itself: the records, the world config, the
     world setup, the files. Inside the caller's transaction, else in a read snapshot of its own. Raises Moved like
-    :func:`collect_round`, with ``narrow`` only because of the files it leaves."""
+    :func:`collect_round`."""
     before = _scan(root)
     snapshot = not conn.in_transaction
     if snapshot:
@@ -613,15 +627,77 @@ def read_without_characters(conn: sqlite3.Connection, root: Path, hashes: HashCa
     finally:
         if snapshot:
             conn.rollback()
-    asked = narrow(built.tables)
 
     def choice(seen: Iterable[str]) -> Callable[[str], bool]:
-        chosen = _file_choice(seen, built.tables, built.made.props, built.rooms_made, set(built.made.items))
-        return lambda path: asked(path) and chosen(path)
+        return _file_choice(seen, built.tables, built.made.props, built.rooms_made, set(built.made.items))
 
     files = list(read_files(root, before, choice(before), hashes, lambda name: False, lambda text: [], built.rooms_made))
     config, setup = _world_config(root), _read_object(root / _WORLD_SETUP)
     _held_still(root, before, choice)
+    return built, config, setup, files
+
+
+class Part(NamedTuple):
+    """One record of a world with all that lies in it: ``columns`` says in which column of which tables its id stands, ``folders`` which build folders have
+    a folder of that name; ``place``: it is a place; ``settings``: it is one of the stored settings."""
+    ident: str
+    columns: Mapping[str, str]
+    folders: Sequence[str]
+    place: bool = False
+    settings: bool = False
+
+
+_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+
+def _props_named(root: Path, tables: Mapping[str, List[Row]]) -> Set[str]:
+    """The props of the library whose id stands in one of these rows, as a value or in a JSON text."""
+    said = {text for rows in tables.values() for row in rows for value in row.values() if isinstance(value, str) for text in (value, *_STRING.findall(value))}
+    try:
+        return said & set(os.listdir(root / "props"))
+    except FileNotFoundError:
+        return set()
+
+
+def read_part(conn: sqlite3.Connection, root: Path, hashes: HashCache, part: Part) -> Tuple[Built, Dict[str, Any], Dict[str, Any], List[ReadFile]]:
+    """:func:`read_without_characters` for one record. Of everything else only the sidecars of the props it shows are read, without which a position in the list
+    of their variants says nothing; no other folder is looked into."""
+    from app.core.props import SIDECAR_NAME
+    own = [f"{folder}/{part.ident}" for folder in part.folders]
+    before = _scan(root, own)
+    snapshot = not conn.in_transaction
+    if snapshot:
+        conn.execute("BEGIN")
+    try:
+        tables = {table: _rows_of(conn, table, part.columns[table], part.ident) if table in part.columns else [] for table in partition.build_tables()}
+        shown = _props_named(root, tables)
+        settings = read_settings(conn) if part.settings else {}
+        made = play_origin.collect(conn, place=part.ident if part.place else "", props=shown | ({part.ident} if "props" in part.folders else set()))
+    finally:
+        if snapshot:
+            conn.rollback()
+    rooms_made = _rooms_made(root, made)
+    _drop_play(tables, made, rooms_made)
+    built = Built(tables, settings, made, rooms_made)
+
+    def sidecars() -> Dict[str, Look]:
+        out = {}
+        for path in (f"props/{prop}/{SIDECAR_NAME}" for prop in shown):
+            try:
+                info = os.lstat(root / path)
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            if stat.S_ISREG(info.st_mode):
+                out[path] = look_of(info)
+        return out
+
+    def choice(seen: Iterable[str]) -> Callable[[str], bool]:
+        return _file_choice(seen, tables, made.props, rooms_made, set(made.items))
+
+    seen = {**sidecars(), **before}
+    files = list(read_files(root, seen, choice(seen), hashes, lambda name: False, lambda text: [], rooms_made))
+    config, setup = _world_config(root), _read_object(root / _WORLD_SETUP)
+    _same_still(seen, {**sidecars(), **_scan(root, own)}, choice)
     return built, config, setup, files
 
 

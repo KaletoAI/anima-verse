@@ -153,7 +153,8 @@ def _ensure_backup(run_id: str) -> None:
 class _Step:
     """The journal row of one tool call (created lazily by the tool)."""
 
-    def __init__(self, ctx: ToolCtx, tool: str, args: Dict[str, Any]):
+    def __init__(self, ctx: ToolCtx, tool: str, args: Dict[str, Any], first: Optional["_Step"] = None):
+        """``first``: the step of the call, for a further row it writes."""
         self.ctx = ctx
         self.tool = tool
         self.args = args
@@ -164,9 +165,9 @@ class _Step:
         self.target_kind: Optional[str] = None
         self.target_id: Optional[str] = None
         self.inverse_op: Optional[str] = None
-        #: In a variant: the target before the write, and what its line says about it (world_dev_variant).
-        self.before: Dict[Any, Any] = {}
-        self.mark = ""
+        #: In a variant: the target before the write (None = not known), and what the rows of the call say about it (world_dev_variant).
+        self.before: Optional[Dict[Any, Any]] = {}
+        self.marks: List[str] = first.marks if first is not None else []
 
     def prepare(self) -> None:
         """The backup before the first write — called OUTSIDE the writer's
@@ -228,8 +229,10 @@ class _Step:
     def complete(self, written: Any, line: str, kind: Optional[str] = None) -> None:
         """The line is stored with its mark: the journal, the panel and the model read the same."""
         if kind is None and not line.startswith("failed: "):
-            self.mark = world_dev_variant.mark_of_write(self.target_kind, self.target_id, self.before)
-        wr.complete(self.ctx.run_id, self.seq, written, world_dev_variant.marked(line, self.mark), kind)
+            mark = world_dev_variant.mark_of_write(self.target_kind, self.target_id, self.before)
+            self.marks.append(mark)
+            line = world_dev_variant.marked(line, mark)
+        wr.complete(self.ctx.run_id, self.seq, written, line, kind)
         if kind:
             self.kind = kind
         self.done = True
@@ -392,7 +395,7 @@ def run_tool(ctx: ToolCtx, name: str, args: Any) -> ToolResult:
         seq = step.seq
         if not step.done:
             step.complete(None, line)
-    return ToolResult(True, world_dev_variant.marked(line, step.mark), step.wrote, seq)
+    return ToolResult(True, world_dev_variant.marked(line, world_dev_variant.strongest(step.marks)), step.wrote, seq)
 
 
 #: Refusal text for ``add_room_item`` (always unavailable in World Dev).
@@ -2887,7 +2890,7 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
     if weather["mode"] != "off":
         lines.insert(0, "weather: " + atmosphere.weather_text(weather) + marks.of_setting(("config", ""), "atmosphere.settings.weather"))
     if marks.problem:
-        lines.insert(0, f"own versions are not marked: {marks.problem}")
+        lines.insert(0, marks.problem)
     return "\n".join(_cap_lines(lines, "use a smaller box"))
 
 
@@ -10319,7 +10322,7 @@ def _update_character(step: _Step, args: Dict[str, Any]) -> str:
     def group_step() -> _Step:
         # One journal step per group: the call's own step first, then one
         # more row per further group (same tool and arguments).
-        return step if step.seq is None else _Step(step.ctx, step.tool, step.args)
+        return step if step.seq is None else _Step(step.ctx, step.tool, step.args, step)
 
     def picked(record: Dict[str, Any], keys) -> Dict[str, Any]:
         return {k: (copy.deepcopy(record[k]) if k in record else wu.ABSENT)
@@ -11868,7 +11871,7 @@ def _set_skill(step: _Step, args: Dict[str, Any]) -> str:
         multi = len(group["members"]) > 1
         for member, before, obj in todo:
             # The call's own step first, then one more row per further member.
-            mstep = step if not rows else _Step(step.ctx, step.tool, step.args)
+            mstep = step if not rows else _Step(step.ctx, step.tool, step.args, step)
             inverse = {"op": "restore_skill_config", "name": name, "skill": member,
                        "before": wu.ABSENT if before is None else before,
                        "had_dir": had_dir if not rows else True}

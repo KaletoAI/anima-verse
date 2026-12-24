@@ -18,7 +18,7 @@ from app.core.build_state import ExportUnstable
 from app.core.db import get_connection
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
-from app.core.variant_units import Object, Units, parent_of, same
+from app.core.variant_units import PRESENT, Object, Units, parent_of, same
 
 logger = get_logger("variant_base")
 
@@ -64,22 +64,28 @@ def carried_objects() -> Carried:
 
 
 def base_and_now() -> Tuple[Units, Units]:
-    """(B, V) of the whole variant. An object whose files are still on their way counts as unchanged. Waits like :func:`carried_objects`; ExportUnstable
+    """(B, V) of the whole variant; of a character of this world V says only that it is here. An object whose files are still on their way counts as unchanged. Waits like :func:`carried_objects`; ExportUnstable
     when the world does not hold still."""
+    from app.core.variant_characters import KIND, own_here
     from app.core.variant_plan import read_world
     with write_gate.writing():
         conn = get_connection()
-        base, now = apply.read_base(conn), read_world(conn, get_storage_dir()).units
+        base, now = apply.read_base(conn), {**read_world(conn, get_storage_dir()).units, **{(KIND, name, PRESENT): True for name in own_here(conn)}}
         moving = _moving(conn)
     return base, {**{unit: value for unit, value in now.items() if unit[:2] not in moving}, **{unit: value for unit, value in base.items() if unit[:2] in moving}}
 
 
-def object_base_and_now(kind: str, object_id: str) -> Tuple[Units, Units]:
-    """(B, V) of one object that stands alone, with all that lies in it, at this very moment. Never waits, so also with a lock in hand; ExportUnstable when
-    its files do not hold still."""
+def object_base(kind: str, object_id: str) -> Units:
+    """B of one object that stands alone, with all that lies in it."""
+    return apply.read_base_of(get_connection(), kind, object_id)
+
+
+def object_now(kind: str, object_id: str) -> Units:
+    """V of the same, at this very moment; of a character, also one of this world, what follows the base. Never waits, so also with a lock in hand;
+    ExportUnstable when its files do not hold still."""
+    from app.core.variant_characters import KIND, read_one
     from app.core.variant_plan import read_object
-    conn = get_connection()
-    return apply.read_base_of(conn, kind, object_id), read_object(conn, get_storage_dir(), kind, object_id)
+    return read_one(get_connection(), get_storage_dir(), object_id) if kind == KIND else read_object(get_connection(), get_storage_dir(), kind, object_id)
 
 
 def _moving(conn: sqlite3.Connection) -> AbstractSet[Object]:

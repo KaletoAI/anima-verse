@@ -28,7 +28,7 @@ Importing this module touches no storage and no database.
 """
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, FrozenSet, Iterator, List, Mapping, Optional, Set, Tuple
+from typing import AbstractSet, Any, Dict, FrozenSet, Iterator, List, Mapping, Optional, Set, Tuple
 
 PLAY_ORIGIN = "play"
 #: The key (or column) that carries :data:`PLAY_ORIGIN`.
@@ -183,8 +183,8 @@ def _outfit_items(conn) -> Set[str]:
         if _document(meta).get("obtained_from") == "outfit_creation"}
 
 
-def collect(conn) -> PlayMade:
-    """Everything play created in the world ``conn`` reads. Beside the marks it knows two traces of things made before
+def collect(conn, place: Optional[str] = None, props: Optional[AbstractSet[str]] = None) -> PlayMade:
+    """Everything play created in the world ``conn`` reads; with ``place`` of the rooms only those of that place, with ``props`` of the library only these. Beside the marks it knows two traces of things made before
     there were any: the object list of a quest run (until the run is deleted) and clothing whose inventory entry says
     ``outfit_creation``. Prop sidecars are files and come from the active storage folder."""
     from app.core import props as prop_store
@@ -193,9 +193,10 @@ def collect(conn) -> PlayMade:
     def ids(kind: str, key: str) -> Set[str]:
         return {str(ref[key]) for ref in objects.get(kind, []) if ref.get(key)}
 
-    items = {str(item_id) for item_id, meta in conn.execute("SELECT id, meta FROM items").fetchall()
+    items = {str(item_id) for item_id, meta in conn.execute(
+        "SELECT id, meta FROM items WHERE instr(meta, ?) OR instr(meta, '\"pages_source\"')", (f'"{ORIGIN_KEY}"',)).fetchall()
              if item_origin(meta) or _filled_by_play(meta)}
-    library = {pid for pid in prop_store._all_prop_ids()
+    library = {pid for pid in (prop_store._all_prop_ids() if props is None else props)
                if prop_store.read_sidecar(pid, read_only=True).get(ORIGIN_KEY) == PLAY_ORIGIN}
     world_props = {str(r[0]) for r in conn.execute(
         "SELECT id FROM world_props WHERE origin=?", (PLAY_ORIGIN,)).fetchall()}
@@ -211,7 +212,8 @@ def collect(conn) -> PlayMade:
                   for ref in objects.get("room_prop", []) if ref.get("place_id")}
     room_items: Dict[Tuple[str, str, str], int] = {}
     rooms: Set[Tuple[str, str]] = set()
-    for location_id, room_id, meta in conn.execute("SELECT location_id, id, meta FROM rooms").fetchall():
+    for location_id, room_id, meta in conn.execute(
+            "SELECT location_id, id, meta FROM rooms" + ("" if place is None else " WHERE location_id=?"), () if place is None else (place,)).fetchall():
         room = _document(meta)
         if room.get(ORIGIN_KEY) == PLAY_ORIGIN:
             rooms.add((str(location_id), str(room_id)))

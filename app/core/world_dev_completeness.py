@@ -786,5 +786,5 @@ def check_run_lines(run_id: str) -> Tuple[List[str], int, int]:
                 about.append((kind, ident))
     if lines:       # in a variant: whether the element is as the base has it
         marks = world_dev_variant.marks()
-        lines = [line + marks.of(*one) for line, one in zip(lines, about)]
+        lines = [marks.problem] * bool(marks.problem) + [line + marks.of(*one) for line, one in zip(lines, about)]
     return lines, complete, total

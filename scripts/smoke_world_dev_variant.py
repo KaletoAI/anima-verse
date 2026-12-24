@@ -14,7 +14,7 @@ b) In the variant: general, terrain, places and systems have the five tools, cha
    role may pin, and names each group of variant_units.GROUPS.
 c) WRITES, one after the other. A base object changed: "· own version". The value of the base again: nothing. A new object: "· only here". For a place, a table in a room, a lamp and
    a light in a room, a sign on a wall, a world prop, an area, a hill, a light on the map, a flight path, the text of a sign, the light of a prop, walk bounds, the
-   weather, a zone, a rule, a terrain kind. A screen that shows SHUT and then OPEN again was built anew: its model is not the base's, own version. What a tool deletes gets no mark, also when it stood next to objects of the variant.
+   weather, a zone, a rule, a terrain kind; a kind the program ships gets a row of this world, which is only here. A write that changes nothing says what map_region says. A screen that shows SHUT and then OPEN again was built anew: its model is not the base's, own version. What a tool deletes gets no mark, also when it stood next to objects of the variant.
    In every case the line in the journal is the one the model gets, and the mark stands in its first line.
 d) check_run names the new kiosk "· only here". map_region marks each kind of line; a place in which something differs, but not itself, is "· own version inside". world_overview begins
    with one line about the variant.
@@ -25,9 +25,14 @@ e) The base goes on: table t1 to (3, 1), where the variant has it at (2, 2): a c
 f) Ids: those of variant_page (what a decision is about). With the id of a room all in it, with a kind only that. An unknown kind, id or argument is refused.
 g) 60 lamps more: at most 1500 characters, and the lines shown plus the number behind "more:" are all there are.
    Own versions, by hand from the last write of each in c): config, hill, table, screen, sign, rule r1 (from smoke_variant_sync.py), flight path, walk bounds, lamp on the map: 9, and weather
-   with the zone, both in config: one object, two values. Only here: sign on the wall, kiosk, two lamps in rooms, prop, light in the hall, rule, area, kind, light, lamp on the map: 11.
+   with the zone, both in config: one object, two values. Only here: sign on the wall, kiosk, two lamps in rooms, prop, light in the hall, rule, area, kind, light, lamp on the map, the world's row of grass: 12.
+i) CHARACTERS, in a copy of the world. demo-one is released and comes, appearance "short", personality "calm". Appearance or personality changed: own version; the base's value again: nothing.
+   What arrives once (goals, home, schedule, inventory) or is this world's alone (where somebody stands) is never compared: nothing, also while the appearance is an own version. In one call with the
+   appearance: own version. A new character: only here, and so is a change of its appearance; its schedule: nothing.
+j) One object read alone (variant_plan.read_object, before and after each write) says what a look at the whole world says of it, for every object of the world that stands alone; only the
+   folders of that object are looked into.
 h) The base's folder is gone: the lists are refused, the status says so, none raises. What the base was at the last sync is kept in the variant: a write has its mark as before. When that cannot be
-   read either, a write goes through without one, and map_region says why nothing is marked.
+   read either, by a refusal or by an error nobody expected, a write goes through without one, and map_region and check_run say why nothing is marked.
 """
 import json
 import os
@@ -43,9 +48,10 @@ import smoke_variant_sync as worlds  # noqa: E402
 
 check = worlds.check
 HALL, SHED = worlds.HALL, worlds.SHED
-OWN, HERE, NOTHING = " · own version", " · only here", ""
+OWN, HERE, INSIDE, NOTHING = " · own version", " · only here", " · own version inside", ""
 READ = ("variant_status", "preview_variant_sync", "list_variant_overrides", "list_variant_conflicts", "list_variant_characters")
 GLOW = {"color": "#ffcc88", "intensity": 1, "range_m": 5}
+LOOKS = "{age} year old {gender}, "
 SQUARE = [[-900, -900], [900, -900], [900, 900], [-900, 900]]
 
 
@@ -168,6 +174,8 @@ def writes(root):
     do(NOTHING, "set_atmosphere_zone", id=one["zone"], label="Haze")
     do(HERE, "set_atmosphere_zone", label="Red", polygon=[[0, 0], [20, 0], [20, 20], [0, 20]], fog={"density": 0.02})
     do(HERE, "add_terrain_type", kind="moss", name="Moss", color="#335533")
+    do(HERE, "update_terrain_type", kind="grass", puddles=0.2)
+    do(INSIDE, "update_location", id="P", patch={"name": "Place"})
     do(HERE, "add_block_rule", name="No entry", message="Closed.", location_id="P", condition="stamina<10")
     lists = [run(*one_call[:1], **one_call[1]) for one_call in (("world_overview", {}), ("map_region", dict(min_x=-50, min_z=-50, max_x=310, max_z=300)), ("check_run", {}),
                                                                 ("list_variant_overrides", {}), ("map_region", dict(min_x=12, min_z=-2, max_x=18, max_z=2)),
@@ -181,6 +189,63 @@ def one_sign(place):
     return world.get_location_by_id(place)["map3d"]["facade_signs"][0]["id"]
 
 
+def single(root):
+    """Every object that stands alone, read by itself and as part of the whole world; and the folders that are looked into for a place, a lamp on the map and a prop."""
+    from app.core.db import get_connection
+    from app.core.variant_plan import read_object, read_world
+    from app.core.variant_units import lies_in, parent_of
+    from app.core.world_dev_variant import UNIT_KINDS
+    conn = get_connection()
+    units = read_world(conn, root).units
+    alone = sorted({unit[:2] for unit in units if unit[0] in UNIT_KINDS.values() and parent_of(*unit[:2]) is None})
+    differ = [one for one in alone if read_object(conn, root, *one) != {unit: value for unit, value in units.items() if lies_in(unit[:2], one)}]
+    looked, scandir = {}, os.scandir
+
+    def noted(path="."):
+        seen.add(os.path.relpath(path, root))
+        return scandir(path)
+    for one in (("place", "P"), ("world_prop", ids()["lamp"]), ("prop", "lamp")):
+        seen = set()
+        os.scandir = noted
+        try:
+            read_object(conn, root, *one)
+        finally:
+            os.scandir = scandir
+        looked[one[0]] = sorted(folder for folder in seen if not folder.startswith(".."))
+    return {"kinds": sorted({kind for kind, _ in alone}), "differ": differ, "looked": looked}
+
+
+def people(root):
+    """demo-one is released and comes; then World Dev writes to it and to a character of this world."""
+    from app.core import variant_release, variant_sync, world_dev_variant
+    variant_release.release("demo-one")
+    variant_sync.sync()
+    run, said = Run(), []
+
+    def do(expected, tool, **args):
+        said.append([expected, *run(tool, **args)])
+
+    def patch(expected, name="demo-one", **values):
+        do(expected, "update_character", name=name, patch={key.replace("__", ":"): value for key, value in values.items()})
+    slots = [{"hour": 8, "location": "R"}]
+    patch(OWN, character_appearance=LOOKS + "tall")
+    patch(NOTHING, character_appearance=LOOKS + "short")
+    patch(OWN, soul__character_personality="loud\n")
+    patch(NOTHING, soul__character_personality="calm\n")
+    patch(NOTHING, soul__character_goals="rest")
+    patch(NOTHING, home="R", schedule=slots)
+    do(NOTHING, "give_items", character="demo-one", items=[{"item_id": "item_key"}])
+    do(NOTHING, "place_character", name="demo-one", location_id="R")
+    patch(OWN, soul__character_goals="run", character_appearance=LOOKS + "tall")
+    patch(NOTHING, home="Q")
+    do(HERE, "create_character", data={"character_name": "demo-own", "age": 40, "character_appearance": LOOKS + "wide"})
+    patch(HERE, "demo-own", character_appearance=LOOKS + "narrow")
+    patch(NOTHING, "demo-own", home="R", schedule=slots)
+    marks = world_dev_variant.marks()
+    run.close()
+    return {"said": said, "marks": [marks.of("character", name) for name in ("demo-one", "demo-own")]}
+
+
 def goes_on(root):
     from app.core import build_export
     from app.models import world
@@ -192,7 +257,9 @@ def goes_on(root):
     assert worlds.save(place)
     assert worlds.save({**world.get_location_by_id("Q"), "name": "Pit"})
     assert worlds.save({**world.get_location_by_id("R"), "description": "Demo-one built this."})
-    assert gate.make("demo-one", 30, "human-default") and gate.make("demo-young", 17, "human-default")
+    assert gate.make("demo-one", 30, character_appearance=LOOKS + "short", height=170)
+    worlds.put(root, "characters/demo-one/soul/personality.md", "calm\n")
+    assert gate.make("demo-young", 17, "human-default")
     return build_export.write_export()["number"]
 
 
@@ -217,20 +284,22 @@ def reads(root):
 
 
 def alone(root):
-    from app.core import variant_base
+    from app.core import variant_base, variant_sync
     from app.core.build_names import Refusal
     run = Run()
     out = {"tools": [run(tool) for tool in READ], "write": run("update_location", id="P", patch={"name": "Alone"}), "overview": run("world_overview")}
 
-    def damaged(*args):
-        raise Refusal("not readable")
-    variant_base.base_and_now = variant_base.object_base_and_now = damaged
-    out |= {"blind": run("update_location", id="P", patch={"name": "Blind"}), "region": run("map_region", min_x=-50, min_z=-50, max_x=310, max_z=300)}
+    for how, error in (("refused", Refusal("not readable")), ("broken", TypeError("not readable"))):
+        def damaged(*args, error=error):
+            raise error
+        variant_base.base_and_now = variant_base.object_now = variant_sync.compare = damaged
+        out[how] = [run("update_location", id="P", patch={"name": how}), run("create_location", data={"name": f"Hut {how}", "rooms": [{"name": "Room"}]}, x=600, z=600 if how == "broken" else 700),
+                    run("map_region", min_x=-50, min_z=-50, max_x=310, max_z=300), run("check_run"), run("world_overview"), run("variant_status")]
     run.close()
     return out
 
 
-ROLES = {function.__name__: function for function in (town, offered, writes, goes_on, reads, alone)}
+ROLES = {function.__name__: function for function in (town, offered, writes, single, goes_on, reads, people, alone)}
 
 
 # --- the smoke ---------------------------------------------------------------------------------------------------------
@@ -290,8 +359,14 @@ def the_world(folder):
     check("walk bounds, weather, zones", (about("walk bounds "), about("weather: "), about("zone ")), ([OWN], [OWN], [NOTHING, HERE]))
     count = lambda text, word: int(re.search(rf"{word} (\d+)", text)[1])  # noqa: E731
     first = overrides.partition("\n")[0]
-    check("the first line of the overrides counts what the lines name", (count(first, "own version"), count(first, "only here"), count(first, "hidden")), (9, 11, 1))
-    check("... and the overview says the same", "9 own versions, 11 only here, 1 hidden, 0 conflicts, 0 parked" in overview, True)
+    check("the first line of the overrides counts what the lines name", (count(first, "own version"), count(first, "only here"), count(first, "hidden")), (9, 12, 1))
+    check("... and the overview says the same", "9 own versions, 12 only here, 1 hidden, 0 conflicts, 0 parked" in overview, True)
+
+    print("j) one object alone")
+    said = run(mine, "single")
+    check("read as in the whole world", (said["differ"], len(said["kinds"]) >= 10), ([], True))
+    print("         " + ", ".join(said["kinds"]))
+    check("only its own folders are looked into", said["looked"], {"place": ["world_gallery/P"], "world_prop": [], "prop": ["props/lamp"]})
 
     print("e) the base goes on")
     check("export 3", run(base, "goes_on"), 3)
@@ -314,7 +389,7 @@ def the_world(folder):
     status = after["variant_status"]
     check("after the sync", (status[1].startswith("last sync: took over export 3, "), status[1].endswith("(1 new, 2 changed, 1 deleted, 1 parked)"), status[2]),
           (True, True, "export of the base: none waits, this world stands at the newest one"))
-    check("... one parked", status[4], "not as the base has it: 8 own versions, 10 only here, 1 hidden, 1 conflicts, 1 parked")
+    check("... one parked", status[4], "not as the base has it: 8 own versions, 11 only here, 1 hidden, 1 conflicts, 1 parked")
     check("... nothing comes", after["preview_variant_sync"][0], "export 3 of the base: a sync would change nothing")
     looked = after["list_variant_conflicts"]
     check("... the conflict is still there", (looked[0], looked[1:3]), ("conflicts 1 (placement 1) · stands wrongly 1 (placement 1) · names somebody who is not here 1 (place 1)", conflict))
@@ -343,6 +418,15 @@ def the_world(folder):
     shown = many.splitlines()
     check("within the limit, and all are counted", (len(many) <= 1500, len(shown) - 2 + int(re.match(r"more: (\d+) — ", shown[-1])[1])), (True, 62))
 
+    print("i) characters")
+    crew = worlds.copy_world(mine, "crew")
+    said = run(crew, "people")
+    for expected, tool, ok, line, _ in said["said"]:
+        check(f"{tool}{expected or ' (nothing)'}", (ok, mark(line)), (True, expected))
+        if (ok, mark(line)) != (True, expected):
+            print("         " + line)
+    check("the marks of a list", said["marks"], [OWN, HERE])
+
     print("h) without its base")
     base.rename(folder / "elsewhere")
     said = run(mine, "alone", noisy=True)
@@ -352,9 +436,13 @@ def the_world(folder):
           (True, ["export of the base: the base cannot be read: The base has no build export"], "characters of the base: not known — list_variant_characters"))
     check("the overview too", said["overview"][2].startswith('variant of the base world "base": cannot be compared with the base now: '), True)
     check("a write still has its mark", (said["write"][1], mark(said["write"][2])), (True, OWN))
-    check("one that cannot be compared has none", (said["blind"][1], said["blind"][2]), (True, 'updated location P "Blind": name; complete'))
-    check("... and the map says why", said["region"][2].splitlines()[0], "own versions are not marked: not readable")
-    check("... on no other line", {mark(line) for line in said["region"][2].splitlines()[1:]}, {NOTHING})
+    for how in ("refused", "broken"):
+        write, new, region, elements, overview, status = said[how]
+        check(f"{how}: one that cannot be compared has none", ([write[1], new[1]], [mark(write[2]), mark(new[2])], write[2]), ([True] * 2, [NOTHING] * 2, f'updated location P "{how}": name; complete'))
+        for what, call in (("the map", region), ("check_run", elements)):
+            check(f"{how}: {what} says why", (call[1], call[2].splitlines()[0]), (True, "own versions are not marked: not readable"))
+            check("... on no other line", {mark(line) for line in call[2].splitlines()[1:]}, {NOTHING})
+        check(f"{how}: overview and status answer", (overview[1], status[1], "cannot be compared with the base now: not readable" in overview[2]), (True, True, True))
 
 
 def main():
