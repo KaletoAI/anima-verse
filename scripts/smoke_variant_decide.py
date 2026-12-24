@@ -20,6 +20,8 @@ g) The base deleted an item somebody holds: only "keep" can be chosen; then it i
 h) The small world of smoke_variant_plan.py: world prop w1 shows the lamp's variant "two" here ("one" in B and N); the base switches "two" off and
    calls the lamp "Light". That is a conflict of w1, and the lamp waits. Keep: "two" stays on, a deviation from now on, w1 still shows it, and the lamp
    is called "Light". Take: w1 shows "one", "two" is off, "Light".
+   Own frames of the lamp's screen "two" and an own model; the base has other frames and a new model: one conflict, the frames. Take: frames and model
+   are the base's. Keep: both stay. With frames alone in the base as they were, "take the base" of the deviation brings its model back as well.
 i) A decision about something that changed since, in V or in N, is refused; so is one about an object that is in no list.
 j) Room item: the base takes 2 keys out of a room, V has 5 there and says they are hidden. Take: 5 stay, for players put 3 there; B forgets them.
 k) Without a decision the plan is that of make_plan.
@@ -156,6 +158,22 @@ def main():
     check("keep", (v[pick], v.get(active), v[name], conflicts(following), sorted(following.own)), (plans.B, None, "Light", [], sorted([pick, active])))
     v, _, done, following = case.after(("conflict", "world_prop", "w1", "base"))
     check("take", (v[pick], v[active], v[name], conflicts(following), following.own, done.open), (plans.A, False, "Light", [], [], []))
+
+    def screen(text, version):
+        def change(small):
+            small["lamp"]["model_variants"][1]["screen"].update(frames=[{"text": text}])
+            small["files"]["props/lamp/model-v2_1.glb"] = plans.file("model", version)
+        return plans.units(change)
+    frames, model = (*plans.SCREEN_B, "#frames"), (*plans.SCREEN_B, "#files")
+    ours, theirs = screen("SHUT", 7), screen("SALE", 2)
+    case = Case(plans.units(), theirs, ours)
+    check("own frames: one conflict", conflicts(case.plan), [frames])
+    v, _, done, following = case.after(("conflict", *plans.SCREEN_B, "base"))
+    check("take: the model too", (v[frames], v[model], following.empty, following.own, done.open), (theirs[frames], theirs[model], True, [], []))
+    v, _, _, following = case.after(("conflict", *plans.SCREEN_B, "variant"))
+    check("keep: the model too", (v[frames], v[model], conflicts(following)), (ours[frames], ours[model], []))
+    v, _, _, following = Case(plans.units(), plans.units(), ours).after(("own", *plans.SCREEN_B, "base"))
+    check("a deviation given up: the model too", (v[frames], v[model], following.own), (plans.units()[frames], plans.units()[model], []))
 
     print("i) out of date")
     before = Case(obj("rule", "r", text="old"), obj("rule", "r", text="base"), obj("rule", "r", text="ours"))

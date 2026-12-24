@@ -10,6 +10,8 @@ stored: a decision changes B for ONE comparison, and the ordinary plan does the 
 A decision is about one object in one list (:data:`CHOICES`) and carries the :func:`mark` of what the admin saw. When the base or the variant
 says something else by now, it is refused.
 
+Who takes the base's frames, sign or screen takes its model, too: the variant's own was made for what it gives up.
+
 What players laid into rooms is never part of a decision about the room or place around it.
 
 Pure: no database, no storage.
@@ -19,7 +21,7 @@ import json
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from app.core.build_names import Refusal
-from app.core.variant_plan import IN_USE, Plan, Wanted, World, make_plan
+from app.core.variant_plan import IN_USE, Plan, Wanted, World, describes_model, make_plan
 from app.core.variant_units import CACHES, FILES, ID_LISTS, NOT_COMPARED, ORDER, PRESENT, Object, Unit, Units, object_id, parent_of, parts_of, same, showing
 
 BASE, VARIANT = "base", "variant"
@@ -133,6 +135,8 @@ class _Shifted:
             self._keep(units, concerned)
             return
         states, one = self.states, decision.about
+        if any(map(describes_model, concerned)):        # the variant's own model was made for what it gives up (_Comparison._fields)
+            concerned = list(dict.fromkeys([*concerned, (*one, FILES)]))
         for unit in concerned:
             if unit[0] != "room_item" or unit[2] not in NOT_COMPARED["room_item"]:      # what players took or laid down stays theirs
                 self._say(unit, states.v)

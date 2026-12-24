@@ -32,6 +32,8 @@ active and have a mesh. In a unit this position is the variant's uid, so that a 
 position outside that list, and one of a prop whose variants follow the seasons, names no variant and stays a number. A uid that
 has no position in the joined state keeps the stored number or goes; either way ``Joined.lost_picks`` names it.
 
+A description of a prop variant that follows from its sign, screen, hologram or effect is :data:`AUTOMATIC`, whatever it says.
+
 No unit holds what play or a clock wrote (:data:`NOT_UNITS`); :func:`join` takes that from the stored state.
 
 Pure: no database, no storage, no import that needs them at module level.
@@ -124,7 +126,10 @@ GROUPS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "placement": {"#position": ("at", "yaw", "offset_y", "on")},
     "world_prop": {"#position": ("x", "z", "yaw_deg", "offset_y")},
     # a sign: what it says and in which letters; and the build, whose parts allow only some of each other (sign_props.check_spec)
-    "prop_variant": {"#text": ("sign.text", "sign.glyphs", "sign.style"), "#form": ("sign.form", "sign.backplate", "sign.mount")},
+    # and a screen or hologram: what it shows and how, each with what "motion" tells the client about it
+    "prop_variant": {"#text": ("sign.text", "sign.glyphs", "sign.style"), "#form": ("sign.form", "sign.backplate", "sign.mount"),
+                     "#frames": ("screen.frames", "motion.frames", "motion.colors"),
+                     "#mode": ("screen.mode", "screen.scroll", "screen.ticker", "hologram.mode", "motion.mode", "motion.dir", "motion.speed_mps")},
     "world_light": {"#position": ("x", "z", "height_m")},
     "terrain_area": {"#shape": ("polygon", "meta.stroke")},
 }
@@ -440,6 +445,22 @@ def _translate(units: Units, change: Callable[[Unit, Any, Any], Any]) -> None:
                         del entry["variant"]
 
 
+#: The description of a prop variant that nobody wrote: it follows from the sign, screen, … and is made anew from the joined one.
+AUTOMATIC = ["automatic"]
+
+
+def _automatic_description(entry: Mapping[str, Any]) -> Optional[str]:
+    """What the builders of signs, screens, holograms and effects call this variant; None when it is none of them."""
+    try:
+        if entry.get("sign"):
+            from app.core.sign_props import automatic_description
+            return automatic_description(entry["sign"])
+        from app.core import motion_props
+        return next((motion_props.describe(kind, entry[kind]) for kind in motion_props.KINDS if entry.get(kind)), None)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):       # a spec that is not whole
+        return None
+
+
 # --- a record into units -----------------------------------------------------------------------------------------------
 
 def _own_id(kind: str, key: str, entry: Any) -> str:
@@ -456,6 +477,8 @@ def _split_object(units: Units, kind: str, parts: Tuple[str, ...], record: Dict[
     """Write the units of a record and of what lies in it; uses the record up."""
     ident = object_id(*parts)
     units[(kind, ident, PRESENT)] = True
+    if kind == "prop_variant" and record.get("description") and record["description"] == _automatic_description(record):
+        record["description"] = AUTOMATIC
     for path, (child, key) in ID_LISTS.get(kind, {}).items():
         listed = _get(record, path)
         if not isinstance(listed, list) or not listed:
@@ -866,6 +889,8 @@ class _Merge:
 
     def _entry(self, child: str, key: str, ident: str) -> Dict[str, Any]:
         record = self.record(child, ident)
+        if child == "prop_variant" and record.get("description") == AUTOMATIC:
+            record["description"] = _automatic_description(record) or ""
         return record if child == "npc_slot" else {key: parts_of(child, ident)[-1], **record}
 
     def _in_order(self, kind: str, ident: str, path: str, child: str) -> List[str]:

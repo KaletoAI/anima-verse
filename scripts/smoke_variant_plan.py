@@ -26,7 +26,8 @@ e) Items in rooms. A new one is set with its quantity 3. One the base took away:
    no conflict, and B forgets it; with an own note it is a conflict. Picked up: neither hidden nor deleted. Laid down by a player: neither
    added nor a reason to keep a room, but the item itself stays. Changed quantities in the base are no change.
 f) A screen with own frames, whose size and model the base changes: the size is taken, the model not, and it is in stale_media. With an own
-   model as well: B follows, the next plan has nothing. A deviating name of the variant is no reason to keep the model.
+   model as well: B follows, the next plan has nothing. Other frames in the base, two instead of one: one conflict, and the model, which was made
+   for the variant's frames, stays and is not stale. A deviating name of the variant is no reason to keep the model.
 g) Picks. V shows B at w1, the base switches B off: the prop waits as a whole ("in use" on the pick), the next plan says the same. The base
    lets w1 show C, V switched C off: not taken, a conflict. The base puts the table there instead: prop and variant come together or not at all,
    and then the lamp stays, too, although the base deleted it.
@@ -352,7 +353,7 @@ def own_frames():
     def model(version):
         return lambda w: w["files"].update({"props/lamp/model-v2_1.glb": file("model", version)})
 
-    frames, size, mesh = ((*SCREEN_B, f) for f in ("screen.frames", "screen.size_m", "#files"))
+    frames, size, mesh = ((*SCREEN_B, f) for f in ("#frames", "screen.size_m", "#files"))
     own_frames = screen(frames=[{"text": "SHUT"}])
     larger = every(screen(size_m=[2, 1]), model(2))
     says("size taken, model not", plan_of("own frames", new=larger, variant=own_frames), set={size: [2, 1]}, base={size: [2, 1]}, own=[frames], stale=[SCREEN_B])
@@ -360,6 +361,8 @@ def own_frames():
     says("... with an own model", rendered, set={size: [2, 1]}, own=[frames], stale=[SCREEN_B], base={size: [2, 1], mesh: units(larger)[mesh]})
     says("own frames, the base only made its model anew", plan_of("own frames, new model", new=model(2), variant=every(own_frames, model(7))), own=[frames],
          base={mesh: units(model(2))[mesh]})
+    both = plan_of("other frames in the base", new=every(screen(frames=[{"text": "SALE"}, {"text": "NOW"}]), model(2)), variant=every(own_frames, model(7)))
+    says("other frames there: one conflict, and the model stays", both, conflicts=[(*frames, BOTH)], base={mesh: units(model(2))[mesh]})
     says("own frames and nothing new", plan_of("own frames alone", variant=every(own_frames, model(7))), own=[frames, mesh], base={})
     says("an own name takes the model", plan_of("own name", new=model(2), variant=lambda w: w["lamp"]["model_variants"][1].update(name="mine")),
          set={mesh: units(model(2))[mesh]}, own=[(*SCREEN_B, "name")])
@@ -390,7 +393,7 @@ def picks():
                             w["files"].update({"props/lamp/model-v2_1.glb": file("model", 7)}))
     says("a description that waits makes no model stale", plan_of(
         "stale taken back", new=every(resized, switched(2)), variant=every(own_screen, shows(2))),
-        own=[pick, (*SCREEN_B, "screen.frames"), (*SCREEN_B, "#files")], conflicts=[(*pick, vp.IN_USE)], base={})
+        own=[pick, (*SCREEN_B, "#frames"), (*SCREEN_B, "#files")], conflicts=[(*pick, vp.IN_USE)], base={})
     second = {"id": "w2", "prop_id": "lamp", "x": 1.0, "z": 1.0, "variant": 2}
     newcomer = plan_of("new, cannot show it", new=lambda w: w["world_props"].append(dict(second)), variant=switched(2))
     check("a new one comes without", ([c[:3] + (c.reason,) for c in newcomer.conflicts], ("world_prop", "w2", "") in newcomer.set,

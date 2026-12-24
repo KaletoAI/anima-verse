@@ -213,6 +213,11 @@ def make_plan(base: Units, new: Wanted, variant: Units, in_use: AbstractSet[str]
     return _Comparison(base, {**new.units, **unchanged}, variant, in_use).plan()
 
 
+def describes_model(unit: Unit) -> bool:
+    """Whether the model of a prop variant is made from this."""
+    return unit[0] == "prop_variant" and (unit[2].split(".")[0] in _MODEL_KEYS or unit[2] in GROUPS["prop_variant"])
+
+
 class _Comparison:
     def __init__(self, base: Units, new: Units, variant: Units, in_use: AbstractSet[str]):
         self.b, self.n, self.v, self.in_use = base, new, variant, in_use
@@ -360,8 +365,7 @@ class _Comparison:
     # --- fields ---
 
     def _fields(self, units: List[Unit]) -> None:
-        described = [unit for unit in units if unit[0] == "prop_variant"
-                     and (unit[2].split(".")[0] in _MODEL_KEYS or unit[2] in GROUPS["prop_variant"])]
+        described = [unit for unit in units if describes_model(unit)]
         own_model = any(not same(unit, self.v.get(unit), self.b.get(unit)) and not same(unit, self.v.get(unit), self.n.get(unit))
                         for unit in described)
         shown = [unit for unit in (_prop_of(units[0]), (*units[0][:2], "variant")) if unit in units] if units else []

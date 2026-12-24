@@ -44,6 +44,8 @@ m) A pick whose variant is off, has no mesh or is gone: the stored number stays 
    reported. So is a number out of range that means a variant now.
 n) A sidecar without uids: two readers, split and the file written later name its variants the same. A new variant gets another
    uid than a deleted one with its stem had. A stored uid stays.
+p) A screen of two frames, 6 s each: frames, their number and colours are one unit, and the mode with the one the client is told. Its description, made by
+   itself, is the same as that of any other screen; one somebody wrote is not. Joined with other frames it names those, still with 6 s.
 o) Entries without an id lose their marks; a room entry that is a text; plan_width_m without a boundary; an empty key; leftover
    files (source-v2.png) block a stem; with at most 4 active variants the fifth has no position.
 """
@@ -207,6 +209,26 @@ def world(tmp):
     return tables, documents, {n: file(n) for n in names}, rest
 
 
+def screen_says_what_it_shows():
+    from app.core import motion_props
+    from app.core import variant_units as vu
+
+    def of(text, seconds, description=None):
+        spec = {"mode": "slideshow", "interval_s": seconds, "glitch": "none", "frames": [{"text": text}, {"text": "NOW"}]}
+        entry = {"stem": "model", "uid": A, "screen": spec, "motion": {"frames": 2, "colors": ["#ff0000"], "mode": "slideshow", "interval_s": seconds},
+                 "description": description or motion_props.describe("screen", spec)}
+        return vu.split({}, {}, {}, None, {}, {"props/sign/sidecar.json": {"name": "Sign", "model_variants": [entry]}}, {})
+    one, other, said = of("OPEN", 6), of("SHUT", 12), ("prop_variant", f"sign/{A}", "description")
+    check("frames and what is said about them are one unit", one["prop_variant", f"sign/{A}", "#frames"],
+          {"screen.frames": [{"text": "OPEN"}, {"text": "NOW"}], "motion.frames": 2, "motion.colors": ["#ff0000"]})
+    check("so are the modes", one["prop_variant", f"sign/{A}", "#mode"], {"screen.mode": "slideshow", "motion.mode": "slideshow"})
+    check("two automatic texts are the same", vu.same(said, one[said], other[said]))
+    check("one somebody wrote is not", vu.same(said, one[said], of("OPEN", 6, "a big screen")[said]), False)
+    mixed = {**one, ("prop_variant", f"sign/{A}", "#frames"): other["prop_variant", f"sign/{A}", "#frames"]}
+    text = vu.join(mixed).documents["props/sign/sidecar.json"]["model_variants"][0]["description"]
+    check("it is made from what comes out", ("SHUT" in text, "6 s" in text), (True, True))
+
+
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="variant-units-"))
     try:
@@ -263,8 +285,9 @@ def run(tmp):
     check("a variant's files", sorted(units["prop_variant", f"lamp/{B}", "#files"]["files"]),
           ["model_2.glb", "model_2.glb.areas.json", "model_2.json", "source_back.png"])
     check("... and its chosen models", units["prop_variant", f"lamp/{B}", "#files"]["selected"], {"full": "model_2.glb", "low": "__none__"})
-    check("a sign's words and letters are one unit", {u[2]: v for u, v in units.items() if u[:2] == ("prop_variant", f"lamp/{B}") and ("sign" in u[2] or u[2][0:1] == "#" and u[2] != "#files")},
+    check("a sign's words and letters are one unit", {u[2]: v for u, v in units.items() if u[:2] == ("prop_variant", f"lamp/{B}") and ("sign" in u[2] or u[2] in ("#text", "#form"))},
           {"#text": {"sign.text": "OPEN", "sign.style": "tube"}, "#form": {"sign.form": "band"}, "sign.size_m": [2, 1]})
+    screen_says_what_it_shows()
     check("a role with a slash", vu.parts_of("npc_slot", "L1/smith~1cook"), ("L1", "smith/cook"))
     check("... is an object", units.get(("npc_slot", "L1/smith~1cook", "role")), "Smith/Cook")
     check("a key with a dot", units.get(("place", "L1", "event_settings.a~1b.~0x~2")), 1)
