@@ -174,7 +174,7 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
 
 def _position(hint: variant_hints.Hint, plan: Plan, states: States, compared: variant_sync.Compared) -> Dict[str, Any]:
     """``other`` is None when it is about its own room or place. ``only_here_mark``: for the decision of the list only_here that gives the object up; "" when
-    there is none, because the base has one with this id as well."""
+    there is none, because the base has one with this id as well. ``mark``: "" when the hint cannot be dismissed (not checked)."""
     def called(one: Object) -> Dict[str, Any]:
         return shortened(variant_sync.named([(*one, PRESENT)], compared.world.units, compared.export.wanted.units, compared.base))[0]
 

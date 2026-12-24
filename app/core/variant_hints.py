@@ -11,12 +11,15 @@ added here does not make way. Nothing is moved: the page says it, and an admin m
   no file is written and no job started.
 * The mark of a hint says what B says about the other side, and nothing of what the variant says. A dismissed hint (table ``variant_dismissed``) comes
   back when that changes, and only then. A sync and its undo leave the table alone.
-* What cannot be computed is NOT_CHECKED for the additions it concerns; everything else is answered.
+* What cannot be computed is NOT_CHECKED for the additions it concerns; everything else is answered. That cannot be dismissed (its mark is ""): it goes when
+  the thing can be computed again.
 """
+import threading
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core import furnish_findings, variant_apply as apply, variant_decide, variant_sync
+from app.core.build_names import Refusal
 from app.core.db import get_connection, transaction
 from app.core.furnish_findings import Body
 from app.core.log import get_logger
@@ -34,9 +37,14 @@ _FINDINGS = {"prop_outside_room": OUTSIDE_ROOM, "wall_prop_off_wall": OFF_WALL, 
              "prop_in_elevator": IN_ELEVATOR}
 #: Numbers in a mark: millimetres, and thousandths of a degree.
 _DIGITS = 3
+#: How far around its position something of unknown size is taken to reach, in metres.
+_REACH_M = 30.0
 
 #: (the world, what, the error) that is in the log already: a page asks every few seconds.
-_told: Set[Tuple[Path, Object, str]] = set()
+_told: Dict[Tuple[Path, Object, str], bool] = {}
+#: Most entries of _told and of _composed; the oldest goes first.
+MOST_KEPT = 1000
+_lock = threading.Lock()
 
 
 class Hint(NamedTuple):
@@ -72,9 +80,11 @@ def dismiss(kind: str, object_id: str, what: str, other: Optional[Sequence[str]]
     conn = get_connection()
     base, units = apply.read_base(conn), read_world(conn, get_storage_dir()).units
     seen = Hint(kind, object_id, what, (other[0], other[1]) if other else None, mark)
+    name = variant_sync.named([(*seen.about, PRESENT)], units, base)[0]["name"]
+    if what == NOT_CHECKED:
+        raise Refusal("It cannot be told how {name} stands, so there is nothing to dismiss.", name=name)
     if seen not in _all(base, units):
-        raise variant_decide.DecisionOutdated("{name} is not as it was when you decided about it. Look at the preview again and decide anew.",
-                                              name=variant_sync.named([(*seen.about, PRESENT)], units, base)[0]["name"])
+        raise variant_decide.DecisionOutdated("{name} is not as it was when you decided about it. Look at the preview again and decide anew.", name=name)
     with transaction() as conn:
         conn.execute("INSERT INTO variant_dismissed (kind, object_id, what, other, mark) VALUES (?, ?, ?, ?, ?) "
                      "ON CONFLICT(kind, object_id, what, other) DO UPDATE SET mark=excluded.mark", (*seen.key, mark))
@@ -94,20 +104,39 @@ def _all(base: Units, units: Units) -> List[Hint]:
 
 
 class _Composed(NamedTuple):
-    """What was found in a place. ``key`` stands for all the composer read, as scene_recipe.compose_recorded() gives it."""
-    own: FrozenSet[Object]
+    """What was computed for a place. ``asked``: what it was asked for. ``key`` stands for all the composer read, as scene_recipe.compose_recorded() gives it."""
+    asked: FrozenSet[Object]
     reads: FrozenSet[str]
     key: str
-    found: Tuple[_Found, ...]
+    result: Tuple[Any, ...]
 
 
-#: Place -> the last answer: to compose one takes some 50 ms, and a page asks often.
-_composed: Dict[str, _Composed] = {}
+#: (which computation, place) -> the last answer: to compose one takes some 50 ms, and a page asks often.
+_composed: Dict[Tuple[str, str], _Composed] = {}
+
+
+def _keep(store: Dict[Any, Any], key: Any, value: Any) -> None:
+    with _lock:
+        store[key] = value
+        while len(store) > MOST_KEPT:
+            del store[next(iter(store))]
+
+
+def _remembered(which: str, place: Dict[str, Any], asked: Set[Object], compute: Callable[[], Iterator[Any]]) -> Tuple[Any, ...]:
+    """Out of memory as long as nothing the composer reads has changed."""
+    from app.core.scene_recipe import compose_recorded, narrowed_fingerprint
+    ident = str(place.get("id") or "")
+    known = _composed.get((which, ident))
+    if known is not None and known.asked == asked and known.key == narrowed_fingerprint(place, ident, known.reads):
+        return known.result
+    result, reads, key = compose_recorded(place, ident, lambda: tuple(compute()))
+    _keep(_composed, (which, ident), _Composed(frozenset(asked), reads, key, result))
+    return result
 
 
 class _Broken(NamedTuple):
-    """In place of a body that could not be computed. ``ring``: what it is within, None when that is not known either."""
-    ring: Optional[List[List[float]]] = None
+    """In place of a body that could not be computed. ``ring``: what it is within; None when it is nowhere, as far as anyone can tell."""
+    ring: Optional[List[List[float]]]
 
 
 class _Look:
@@ -129,70 +158,82 @@ class _Look:
         if not own:
             return []
         try:
-            return [found for found in self._composed_once(place, ident, own) if found[0] in own and (found[2] is None or self.of_base(found[2]))]
+            found = _remembered("inside", place, own, lambda: self._compose(place, ident, own))
+            return [one for one in found if one[0] in own and (one[2] is None or self.of_base(one[2]))]
         except Exception as e:  # noqa: BLE001 — whatever is wrong with one place says nothing about the others
             _tell(("place", ident), e)
             return [(one, NOT_CHECKED, None) for one in own]
 
-    def _composed_once(self, place: Dict[str, Any], ident: str, own: Set[Object]) -> Sequence[_Found]:
-        """Out of memory as long as nothing the composer reads has changed."""
-        from app.core.scene_recipe import compose_recorded, narrowed_fingerprint
-        known = _composed.get(ident)
-        if known is not None and known.own == own and known.key == narrowed_fingerprint(place, ident, known.reads):
-            return known.found
-        found, reads, key = compose_recorded(place, ident, lambda: tuple(self._compose(place, ident, own)))
-        _composed[ident] = _Composed(frozenset(own), reads, key, found)
-        return found
-
     def _compose(self, place: Dict[str, Any], ident: str, own: Set[Object]) -> Iterator[_Found]:
-        """The other side of a finding may be anything here."""
-        from app.core.room_recipe import compose_recipe
+        """Either side of a finding may be anything here."""
+        from app.core.room_recipe import boundary_points, compose_recipe
         from app.core.scene_recipe import compose_scene
-        for problem in compose_scene(place, read_only=True)["problems"]:
-            if problem["kind"] in _FINDINGS:
-                for prop in problem["prop_ids"]:
-                    yield ("placement", id_of(ident, problem["room_id"], prop)), _FINDINGS[problem["kind"]], None
+        rooms = [room for room in place.get("rooms") or () if isinstance(room, dict)]
+        problems = compose_scene(place, read_only=True)["problems"]
+        for problem in problems:
+            if problem["kind"] in _FINDINGS and problem["kind"] != "prop_in_doorway":
+                yield from _said_about(problem, ident)
             elif problem["kind"] == "room_outside_boundary":
                 for room in problem["room_ids"]:
                     yield ("room", id_of(ident, room)), OUTSIDE_PLACE, None
-        rooms = [room for room in place.get("rooms") or () if isinstance(room, dict)]
+        doors = [problem for problem in problems if problem["kind"] == "prop_in_doorway"]
+        of_base = [room for room in rooms if _is_reserved(room) or self.of_base(("room", id_of(ident, str(room.get("id") or ""))))]
+        if doors and any((room.get("layout") or {}).get("openings") for room in rooms if room not in of_base):   # the doors of the base alone
+            doors = [problem for problem in compose_scene({**place, "rooms": of_base}, read_only=True)["problems"] if problem["kind"] == "prop_in_doorway"]
+        for problem in doors:
+            yield from _said_about(problem, ident)
         plans = [(("room", id_of(ident, str(room.get("id") or ""))), *_plan(room)) for room in rooms if not _is_reserved(room)]
         for one, level, ring in plans:
             if one in own:
                 for other, other_level, other_ring in plans:
                     if other != one and level == other_level and furnish_findings.overlap_area(ring, other_ring) > furnish_findings.IN_EACH_OTHER_TOL_M2:
                         yield one, OVERLAPS, other
+        walled, boundary = _walled(place), boundary_points(place.get("map3d"))
         for room in rooms:
             name = str(room.get("id") or "")
-            placed = {parts_of(*one)[-1] for one in own if one[0] == "placement" and parent_of(*one) == ("room", id_of(ident, name))}
-            recipe = compose_recipe(room, [r for r in rooms if r is not room], map3d=place.get("map3d") or {}, read_only=True) if placed else None
-            for prop, with_prop in furnish_findings.placements_in_each_other(recipe or {}, placed):
+            here = "room", id_of(ident, name)
+            placed = {parts_of(*one)[-1] for one in own if one[0] == "placement" and parent_of(*one) == here}
+            is_open = _is_open(room)
+            if not placed and not (is_open and any(one in own for one, _ in walled)):
+                continue
+            recipe = compose_recipe(room, [r for r in rooms if r is not room], map3d=place.get("map3d") or {}, read_only=True) or {}
+            for prop, with_prop in furnish_findings.placements_in_each_other(recipe, placed):
                 yield ("placement", id_of(ident, name, prop)), OVERLAPS, ("placement", id_of(ident, name, with_prop))
+            for prop, body in furnish_findings.bodies_of(recipe).items() if is_open else ():
+                thing = "placement", id_of(ident, name, prop)
+                for other, walls in walled:
+                    if furnish_findings.in_each_other(body, walls):
+                        yield thing, IN_BUILDING, other
+                        yield other, IN_BUILDING, thing
+                if boundary and _is_ground(room) and furnish_findings.reaches_out(body, boundary):
+                    yield thing, OUTSIDE_PLACE, None
 
     # --- on the map ---
 
     def on_map(self, places: Sequence[Dict[str, Any]]) -> Iterator[_Found]:
-        """World props, the rooms they stand in, and places."""
-        if all(one[0] == "placement" for one in self.own):
-            return
+        """World props, what stands in the open around them, the rooms they stand in, and places."""
         from app.core.map_layout_apply import boundaries_overlap
         from app.models.world_props import list_world_props
         named = {("place", str(place.get("id") or "")): place for place in places}
+        in_the_open = [pair for one, place in named.items() if self.of_base(one) for pair in self._in_the_open(one, place)]
+        if not in_the_open and all(one[0] == "placement" for one in self.own):
+            return
         for one in self.own & named.keys():
             for other, place in named.items():
                 if self.of_base(other) and boundaries_overlap(_entry(named[one]), _entry(place)):
                     yield one, OVERLAPS, other
         rows = [(("world_prop", str(row["id"])), row) for row in list_world_props()]
         props = [(one, self._prop_body(one, row)) for one, row in rows if one in self.own or self.of_base(one)]
-        for one, body in props:
-            if one in self.own:
-                for other, other_body in props:
-                    if other not in self.own:
-                        yield from _meeting(one, body, OVERLAPS, other, other_body, flat=False)
+        for some, others in ((props, props + in_the_open), (in_the_open, props)):
+            for one, body in some:
+                if one in self.own:
+                    for other, other_body in others:
+                        if other not in self.own:
+                            yield from _meeting(one, body, OVERLAPS, other, other_body, flat=False)
         for one, place in named.items():
-            for room, body in self._walled(one, place):
+            for room, body in self._buildings(one, place):
                 owner = next((o for o in (one, room) if o in self.own), None)
-                if owner is None and not self.of_base(room):
+                if room not in self.own and not self.of_base(room):     # made in play
                     continue
                 for prop, prop_body in props:
                     if owner is None and prop in self.own:
@@ -200,12 +241,29 @@ class _Look:
                     elif owner is not None and prop not in self.own:
                         yield from _meeting(owner, body, IN_BUILDING, prop, prop_body)
 
+    def _in_the_open(self, one: Object, place: Dict[str, Any]) -> List[Tuple[Object, Any]]:
+        """What stands on the ground of a place of the base and in its rooms without walls, in world metres. Of the base's only when there is something own on
+        the map to compare it with. When it cannot be told, the place in its stead."""
+        if place.get("pos_x") is None or place.get("pos_z") is None:
+            return []
+        try:
+            rooms = {("room", id_of(one[1], str(room.get("id") or ""))) for room in place.get("rooms") or ()
+                     if isinstance(room, dict) and (room.get("layout") or {}).get("props") and _is_open(room)}
+            asked = {room for room in rooms if self.of_base(room)}
+            if not any(o[0] == "world_prop" for o in self.own):
+                asked &= {parent_of(*o) for o in self.own if o[0] == "placement"}
+            bodies = _remembered("in the open", place, asked, lambda: _open_bodies(place, asked)) if asked else ()
+            return [(thing, body) for thing, body in bodies if thing in self.own or self.of_base(thing)]
+        except Exception as e:  # noqa: BLE001 — as in in_place()
+            _tell(one, e)
+            return [(one, _Broken(_reach(place)))]
+
     def _prop_body(self, one: Object, row: Mapping[str, Any]) -> Any:
         try:
             return self._drawn(row)
         except Exception as e:  # noqa: BLE001 — one damaged record, and the page still answers
             _tell(one, e)
-            return _Broken()
+            return _Broken(_around(row["x"], row["z"]))
 
     def _drawn(self, row: Mapping[str, Any]) -> Optional[Body]:
         """As drawn; of a backdrop building its walls."""
@@ -228,33 +286,70 @@ class _Look:
             return body._replace(ring=[list(p) for p in building_props.world_ring(building["spec"], row["x"], row["z"], row["yaw_deg"])])
         return body
 
-    def _walled(self, one: Object, place: Mapping[str, Any]) -> List[Tuple[Object, Any]]:
-        """The rooms with walls on the ground, in world metres. When they cannot be told, the place in their stead."""
-        from app.core.scene_recipe import derive_scalars
-        from app.core.world_geometry import boundary_world_points, polygon_local_to_world
+    def _buildings(self, one: Object, place: Mapping[str, Any]) -> List[Tuple[Object, Any]]:
+        """_walled() in world metres. When it cannot be told, the place in its stead."""
         if place.get("pos_x") is None or place.get("pos_z") is None:
             return []
-        out: List[Tuple[Object, Any]] = []
         try:
-            at = float(place["pos_x"]), float(place["pos_z"]), float(place.get("yaw_deg") or 0)
-            storey = derive_scalars(place.get("map3d") or {}, 0)[2]
-            for room in place.get("rooms") or ():
-                if not isinstance(room, dict) or _is_reserved(room):
-                    continue
-                (level, ring), layout = _plan(room), room.get("layout") or {}
-                world = polygon_local_to_world(ring, *at) if level == 0 and not (layout.get("always_visible") or layout.get("no_walls")) else None
-                if world:
-                    out.append((("room", id_of(one[1], str(room.get("id") or ""))), Body([list(p) for p in world], 0.0, storey)))
+            return [(room, _on_map(body, place)) for room, body in _walled(place)]
         except Exception as e:  # noqa: BLE001 — as in in_place()
             _tell(one, e)
-            return [(one, _Broken([list(p) for p in boundary_world_points(place) or ()] or None))]
-        return out
+            return [(one, _Broken(_reach(place)))]
+
+
+def _said_about(problem: Mapping[str, Any], ident: str) -> Iterator[_Found]:
+    for prop in problem["prop_ids"]:
+        yield ("placement", id_of(ident, problem["room_id"], prop)), _FINDINGS[problem["kind"]], None
+
+
+def _walled(place: Mapping[str, Any]) -> List[Tuple[Object, Body]]:
+    """The rooms with walls that stand on the ground, in metres of the place."""
+    from app.core.scene_recipe import derive_scalars
+    storey = derive_scalars(place.get("map3d") or {}, 0)[2]
+    out = []
+    for room in place.get("rooms") or ():
+        if isinstance(room, dict) and not _is_reserved(room) and not _is_open(room):
+            level, ring = _plan(room)
+            if level == 0 and ring:
+                out.append((("room", id_of(str(place.get("id") or ""), str(room.get("id") or ""))), Body(ring, 0.0, storey)))
+    return out
+
+
+def _open_bodies(place: Mapping[str, Any], asked: Set[Object]) -> Iterator[Tuple[Object, Body]]:
+    """What stands in the rooms ``asked`` for, in world metres."""
+    from app.core.room_recipe import compose_recipe
+    rooms = [room for room in place.get("rooms") or () if isinstance(room, dict)]
+    for room in rooms:
+        parts = str(place.get("id") or ""), str(room.get("id") or "")
+        if ("room", id_of(*parts)) in asked:
+            recipe = compose_recipe(room, [r for r in rooms if r is not room], map3d=place.get("map3d") or {}, read_only=True) or {}
+            for prop, body in furnish_findings.bodies_of(recipe).items():
+                yield ("placement", id_of(*parts, prop)), _on_map(body, place)
+
+
+def _on_map(body: Body, place: Mapping[str, Any]) -> Body:
+    from app.core.world_geometry import polygon_local_to_world
+    ring = polygon_local_to_world(body.ring, float(place["pos_x"]), float(place["pos_z"]), float(place.get("yaw_deg") or 0))
+    return body._replace(ring=[list(p) for p in ring or ()])
+
+
+def _reach(place: Mapping[str, Any]) -> Optional[List[List[float]]]:
+    """What is within the boundary, or near the place when it has none."""
+    from app.core.world_geometry import boundary_world_points
+    return [list(p) for p in boundary_world_points(place) or ()] or _around(place["pos_x"], place["pos_z"])
+
+
+def _around(x: Any, z: Any) -> Optional[List[List[float]]]:
+    try:
+        return furnish_findings.footprint(float(x), float(z), 2 * _REACH_M, 2 * _REACH_M, 0.0)
+    except (TypeError, ValueError):
+        return None
 
 
 def _tell(one: Object, error: Exception) -> None:
     key = get_storage_dir(), one, repr(error)
     if key not in _told:
-        _told.add(key)
+        _keep(_told, key, True)
         logger.warning("The own objects in or at %s %s cannot be checked for their position", *one, exc_info=error)
 
 
@@ -265,7 +360,7 @@ def _meeting(one: Object, body: Any, what: str, other: Object, other_body: Any, 
     if isinstance(body, _Broken):
         yield one, NOT_CHECKED, None
     elif isinstance(other_body, _Broken):
-        if other_body.ring is None or furnish_findings.overlap_area(body.ring, other_body.ring):
+        if other_body.ring and furnish_findings.overlap_area(body.ring, other_body.ring):
             yield one, NOT_CHECKED, other
     elif (flat or not (body.flat or other_body.flat)) and furnish_findings.in_each_other(body, other_body):
         yield one, what, other
@@ -275,11 +370,21 @@ def _entry(place: Mapping[str, Any]) -> Dict[str, Any]:
     return {**{key: place.get(key) for key in ("pos_x", "pos_z", "yaw_deg")}, "boundary": (place.get("map3d") or {}).get("boundary")}
 
 
+def _is_ground(room: Mapping[str, Any]) -> bool:
+    from app.models.world import GROUND_ROOM_ID
+    return str(room.get("id") or "") == GROUND_ROOM_ID
+
+
+def _is_open(room: Mapping[str, Any]) -> bool:
+    """The ground, and a room on it that has no walls."""
+    layout = room.get("layout") or {}
+    return _is_ground(room) or not _is_reserved(room) and bool(layout.get("always_visible") or layout.get("no_walls")) and int(layout.get("level") or 0) == 0
+
+
 def _is_reserved(room: Mapping[str, Any]) -> bool:
     """The ground and the corridors: the server's, and as large as what they are in."""
-    from app.models.world import GROUND_ROOM_ID, is_floor_room
-    ident = str(room.get("id") or "")
-    return ident == GROUND_ROOM_ID or is_floor_room(ident)
+    from app.models.world import is_floor_room
+    return _is_ground(room) or is_floor_room(str(room.get("id") or ""))
 
 
 def _plan(room: Mapping[str, Any]) -> Tuple[int, List[List[float]]]:
@@ -301,23 +406,35 @@ class _Marks:
             self.units.setdefault(unit[:2], []).append(unit)
 
     def of(self, one: Object, what: str, other: Optional[Object]) -> str:
+        if what == NOT_CHECKED:
+            return ""
         said: Units = {}
+        if what == IN_DOORWAY:
+            said.update(self._next_door(parent_of(*one)))
+        within = set(_above(one))
         if other is None:
-            above: Optional[Object] = one
-            while (above := parent_of(*above)) is not None:
-                said[(*above, "#plan")] = self.base.get((*above, "#plan"))
+            said.update({(*above, "#plan"): self.base.get((*above, "#plan")) for above in within})
         while other is not None:
             said.update({unit: self.base[unit] for unit in self.units.get(other, ()) if unit[2] != PRESENT and not unit[2].endswith((ORDER, UNNAMED))})
             said.update(self._size(other))
-            if other[0] == "room" and one[0] != "room":     # where the room is in the world
-                above = parent_of(*other)
-                said[(*above, "#position")] = self.base.get((*above, "#position"))
+            for above in _above(other):     # where all of that is, unless ``one`` is in it too
+                if above not in within:
+                    name = "#plan" if above[0] == "room" else "#position"
+                    said[(*above, name)] = self.base.get((*above, name))
             on = (self.base.get((*other, "#position")) or {}).get("on") if other[0] == "placement" else None
             other = ("placement", id_of(*parts_of(*other)[:-1], str(on))) if on else None
             if other is not None and any(unit[:2] == other for unit in said):
                 break
         said = {unit: _rounded(value) for unit, value in said.items() if value is not None}
         return variant_decide.mark(list(said), variant_decide.States(said, Wanted({}, frozenset()), {}))
+
+    def _next_door(self, room: Object) -> Units:
+        """The plans of the rooms that have a wall in common with this one: a door may be stored with either."""
+        from app.core.room_recipe import share_a_wall
+        plans = {(*one, "#plan"): self.base.get((*one, "#plan")) or {} for one in self.units if one[0] == "room" and parent_of(*one) == parent_of(*room)}
+        layouts = {unit: {name.removeprefix("layout."): value for name, value in plan.items()} for unit, plan in plans.items()}
+        mine = layouts.get((*room, "#plan"), {})
+        return {unit: plans[unit] for unit, layout in layouts.items() if unit[:2] != room and share_a_wall(mine, layout)}
 
     def _size(self, other: Object) -> Units:
         """How large its prop is: set by hand, or built with its model. Without a variant of its own, that of each."""
@@ -329,6 +446,13 @@ class _Marks:
             built = ((self.base.get((*one, FILES)) or {}).get("built") or {}).get("dims") or {}
             out.update({(*one, name): self.base.get((*one, name), built.get(name)) for name in DIMS})
         return out
+
+
+def _above(one: Object) -> Iterator[Object]:
+    """What it is in: the room, the place."""
+    above: Optional[Object] = one
+    while (above := parent_of(*above)) is not None:
+        yield above
 
 
 def _rounded(value: Any) -> Any:

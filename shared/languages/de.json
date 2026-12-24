@@ -8995,6 +8995,7 @@
     "That did not work: {error}": "Das hat nicht geklappt: {error}",
     "This comparison is not kept any more. Load the preview again.": "Dieser Vergleich ist nicht mehr gespeichert. Lade die Vorschau neu.",
     "{name} is not as it was when you decided about it. Look at the preview again and decide anew.": "{name} ist nicht mehr so wie bei deiner Entscheidung. Sieh dir die Vorschau noch einmal an und entscheide neu.",
+    "It cannot be told how {name} stands, so there is nothing to dismiss.": "Es lässt sich nicht feststellen, wie {name} steht, darum gibt es nichts auszublenden.",
     "{name}: you decided about all of it and about a single field of it as well. Only one of the two can count.": "{name}: Du hast über alles und zusätzlich über ein einzelnes Feld davon entschieden. Nur eins von beiden kann gelten.",
     "{name}: you decided differently about things that belong together. Decide the same for all of them.": "{name}: Du hast über Dinge, die zusammengehören, unterschiedlich entschieden. Entscheide für alle gleich."
   }

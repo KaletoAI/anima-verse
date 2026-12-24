@@ -250,14 +250,24 @@ def in_each_other(a: Body, b: Body) -> bool:
             and overlap_area(a.ring, b.ring) > IN_EACH_OTHER_TOL_M2)
 
 
+def reaches_out(body: Body, ring: List[List[float]]) -> bool:
+    return _area(body.ring) - overlap_area(body.ring, ring) > OUTSIDE_TOL_M2
+
+
+def bodies_of(recipe: Dict[str, Any]) -> Dict[str, Body]:
+    """Id -> body of all that is placed in a room. Scattered copies are
+    nobody's placement."""
+    return {str(p["id"]): body for p in recipe.get("placements") or []
+            if p.get("id") and not p.get("scattered") and (body := body_of(p)) is not None}
+
+
 def placements_in_each_other(recipe: Dict[str, Any], ids: Set[str]) -> List[Tuple[str, str]]:
     """``(one of ids, another placement of this room)`` for all that stand in
     each other. Not one that stands on the other, directly or on something
     between, and nothing flat; scattered copies are nobody's placement."""
     placed = {str(p["id"]): p for p in recipe.get("placements") or []
               if p.get("id") and not p.get("scattered")}
-    bodies = {ident: body for ident, p in placed.items()
-              if (body := body_of(p)) is not None and not body.flat}
+    bodies = {ident: body for ident, body in bodies_of(recipe).items() if not body.flat}
 
     def stands_on(ident: str) -> Set[str]:
         under: Set[str] = set()

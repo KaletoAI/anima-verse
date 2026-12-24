@@ -48,7 +48,7 @@ here was the mirror image of the old model-yaw sign.
 import hashlib
 import json
 import math
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from app.core.log import get_logger
 from app.core.scatter_curves import scatter as _scatter_props
@@ -306,6 +306,42 @@ def _point_on_edge(outline: List[List[float]], i: int,
     return [a[0] + (b[0] - a[0]) * at, a[1] + (b[1] - a[1]) * at]
 
 
+def _shared_walls(outline: List[List[float]], other: List[List[float]]
+                  ) -> Iterator[Tuple[int, int, float, float]]:
+    """The walls two hulls have in common: ``(edge of outline, edge of other,
+    from, to)``, the stretch in metres along the edge of ``outline``."""
+    for i in range(len(outline)):
+        mine = _unit_edge(outline, i)
+        if not mine:
+            continue
+        ax, ay, ux, uy, alen = mine
+        for j in range(len(other)):
+            theirs = _unit_edge(other, j)
+            if not theirs:
+                continue
+            bx, by, vx, vy, _ = theirs
+            # Antiparallel within ~1°: two rooms meeting at a wall face
+            # each other (both hulls wound clockwise).
+            if abs(ux * vy - uy * vx) > 0.02 or ux * vx + uy * vy > -0.98:
+                continue
+            if abs((bx - ax) * uy - (by - ay) * ux) > SHARE_TOL_M:
+                continue
+            t0 = (bx - ax) * ux + (by - ay) * uy
+            b_end = other[(j + 1) % len(other)]
+            t1 = ((b_end[0] - ax) * ux + (b_end[1] - ay) * uy)
+            start = max(0.0, min(t0, t1))
+            end = min(alen, max(t0, t1))
+            if end - start >= MIN_SHARE_M:
+                yield i, j, start, end
+
+
+def share_a_wall(lay: Dict[str, Any], other: Dict[str, Any]) -> bool:
+    """Whether two rooms (their layouts) have a wall in common, so that a door
+    of the one may be a door of the other."""
+    return (int(lay.get("level") or 0) == int(other.get("level") or 0)
+            and any(_shared_walls(_abs_outline(lay), _abs_outline(other))))
+
+
 def _mirrored_openings(lay: Dict[str, Any],
                        siblings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The neighbours' openings that physically pierce THIS room's wall.
@@ -327,8 +363,6 @@ def _mirrored_openings(lay: Dict[str, Any],
     outline = _abs_outline(lay)
     if len(outline) < 3:
         return []
-    tol = SHARE_TOL_M
-    min_overlap = MIN_SHARE_M
     level = int(lay.get("level") or 0)
 
     out: List[Dict[str, Any]] = []
@@ -347,51 +381,29 @@ def _mirrored_openings(lay: Dict[str, Any],
         if not sib_openings:
             continue
 
-        for i in range(len(outline)):
-            mine = _unit_edge(outline, i)
-            if not mine:
-                continue
-            ax, ay, ux, uy, alen = mine
-            for j in range(len(sib_outline)):
-                theirs = _unit_edge(sib_outline, j)
-                if not theirs:
-                    continue
-                bx, by, vx, vy, _ = theirs
-                # Antiparallel within ~1°: two rooms meeting at a wall face
-                # each other (both hulls wound clockwise).
-                if abs(ux * vy - uy * vx) > 0.02 or ux * vx + uy * vy > -0.98:
-                    continue
-                if abs((bx - ax) * uy - (by - ay) * ux) > tol:
-                    continue
-                t0 = (bx - ax) * ux + (by - ay) * uy
-                b_end = sib_outline[(j + 1) % len(sib_outline)]
-                t1 = ((b_end[0] - ax) * ux + (b_end[1] - ay) * uy)
-                start = max(0.0, min(t0, t1))
-                end = min(alen, max(t0, t1))
-                if end - start < min_overlap:
-                    continue
-
-                for op in sib_openings:
-                    try:
-                        if int(op.get("edge") or 0) != j:
-                            continue
-                        at = float(op.get("at") or 0)
-                    except (TypeError, ValueError):
+        for i, j, start, end in _shared_walls(outline, sib_outline):
+            ax, ay, ux, uy, alen = _unit_edge(outline, i)
+            for op in sib_openings:
+                try:
+                    if int(op.get("edge") or 0) != j:
                         continue
-                    px, py = _point_on_edge(sib_outline, j, at)
-                    t = (px - ax) * ux + (py - ay) * uy
-                    if t < start - 1e-9 or t > end + 1e-9:
-                        continue  # the opening sits outside the shared stretch
-                    key = (sib_id, j, round(at, 6))
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    entry = dict(op)
-                    entry["edge"] = i
-                    entry["at"] = _r(max(0.0, min(1.0, t / alen)))
-                    entry["to"] = sib_id
-                    entry["mirrored"] = True
-                    out.append(entry)
+                    at = float(op.get("at") or 0)
+                except (TypeError, ValueError):
+                    continue
+                px, py = _point_on_edge(sib_outline, j, at)
+                t = (px - ax) * ux + (py - ay) * uy
+                if t < start - 1e-9 or t > end + 1e-9:
+                    continue  # the opening sits outside the shared stretch
+                key = (sib_id, j, round(at, 6))
+                if key in seen:
+                    continue
+                seen.add(key)
+                entry = dict(op)
+                entry["edge"] = i
+                entry["at"] = _r(max(0.0, min(1.0, t / alen)))
+                entry["to"] = sib_id
+                entry["mirrored"] = True
+                out.append(entry)
     return out
 
 
