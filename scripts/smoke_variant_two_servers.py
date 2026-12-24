@@ -3,7 +3,7 @@
 
 Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_variant_two_servers.py [seconds of writing, default 60]
 
-Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 3 and 4, acceptance points 2, 6, 8, 9, 10 and 12. Takes about five minutes: the automatics
+Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 3 and 4, acceptance points 2, 6, 8, 9, 10 and 12. Takes about three minutes: the automatics
 are waited for, not called. Everything goes through HTTP with a login, the variant is created by the route of the base and started with the commands that
 answers. Free ports, one temp folder, an instance without providers, and a proxy that does not exist. A database is only opened while its server is stopped.
 
@@ -12,7 +12,8 @@ THE WORLDS: the base of smoke_variant_sync.py (places P with ground, hall and sh
 a) FOR 60 SECONDS in both: the admin puts a lamp on the map (its id is noted) and moves a place (the base R, the variant Q); the player speaks a numbered line; in the
   variant the player also lays a coin down and picks it up. Meanwhile the base exports every 6 s and the variant syncs every 5 s by hand and every 30 s by itself.
   A write that was answered with 200 has to be there at the end, all others were answered with 409. The two admins move different places, so
-  the variant has the base's last R, its own last Q, all lamps of the base and all of its own; the base has none of the variant's. 5 coins, wherever they are.
+  Ten times a second the smoke looks which files the variant's server has open: below the base's folder only some of its export, never its database.
+  The variant has the base's last R, its own last Q, all lamps of the base and all of its own; the base has none of the variant's. 5 coins, wherever they are.
 b) THE AUTOMATICS, with nobody writing in the base: its admin calls P "New place", puts a table into the hall and one lamp on the map. The base looks every 60 s
   and writes what it finds unchanged the second time, the variant looks every 30 s: at most 60 + 60 + 30 s, and what the steps take. The player of the variant
   goes on playing. Then that client is told "world" and "scene", the map has another locations_rev, the name and the lamp, and the scene of P, for which the old
@@ -264,6 +265,17 @@ def main():
     return 1 if worlds.FAILURES else 0
 
 
+def open_files(server):
+    """What the server's process has open now, by real path."""
+    found = set()
+    for fd in Path(f"/proc/{server.server_pid()}/fd").iterdir():
+        try:
+            found.add(os.path.realpath(os.readlink(fd)))
+        except OSError:     # closed meanwhile
+            pass
+    return found
+
+
 def whole(folder, home, winter, seconds, servers, writers):
     def write(work, pause=0.25):
         writers.append(Writer(work, pause))
@@ -287,7 +299,13 @@ def whole(folder, home, winter, seconds, servers, writers):
     base_lamps, base_moves, base_lines = write(lamps(admin, 20.0)), write(moves(admin, "R", 50.0)), write(speaks(anna, "Anna"))
     own_lamps, own_moves, own_lines, own_coins = write(lamps(mine, -20.0)), write(moves(mine, "Q", -50.0)), write(speaks(berta, "Berta")), write(coins(berta, coin), 0.1)
     exports, syncs = write(again(admin, "/admin/build-export", "number"), 6.0), write(again(mine, "/admin/variant/sync", "written"), 5.0)
-    time.sleep(seconds)
+    seen, looks, until = set(), 0, time.monotonic() + seconds
+    while time.monotonic() < until:
+        seen |= open_files(variant)
+        looks += 1
+        time.sleep(0.1)
+    check("a) while both are written to the variant's server opens its own database, and of the base nothing but the export",
+          (looks > 5 * seconds, str(winter / "world.db") in seen, [p for p in seen if p.startswith(f"{home}/") and not p.startswith(f"{home}/build_export/")]), (True, True, []))
     for writer in writers:
         writer.end()
     number = admin.do("POST", "/admin/build-export", {})["number"]
@@ -393,7 +411,7 @@ def whole(folder, home, winter, seconds, servers, writers):
     check("d) what was acknowledged before", built - on_map(mine)[1], set())
 
     print("e) both are stopped")
-    held_open = {os.path.realpath(fd) for fd in Path(f"/proc/{variant.server_pid()}/fd").iterdir() if fd.is_symlink() and os.path.exists(fd)}
+    held_open = open_files(variant)
     check("e) the variant's server has its own database open, and nothing of the base",
           (str(winter / "world.db") in held_open, [path for path in held_open if path.startswith(f"{home}/")]), (True, []))
     for server in servers:

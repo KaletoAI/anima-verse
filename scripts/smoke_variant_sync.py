@@ -34,6 +34,13 @@ j) A file that changes between the plan and the rename stays, is reported, and i
 k) A rename that fails: committed, reported, a second sync finishes it first.
 m) What an admin writes after the first look and what a player lays down after the second is in the plan that counts: three looks.
 l) A place whose door leads to a room that is hidden here still composes.
+o) [3] A screen, 2 x 1 m, shows OPEN for 6 s and hangs at (20, 5). The variant lets it say SHUT. The base hangs it at (40, 5), turned by 90 degrees, and gives a picture
+   12 s: that comes, SHUT stays with its model and its colour, and the text that describes the screen by itself says both. No conflict. Then the base shows SALE and NOW:
+   a conflict about the frames and the colour of the light, which is theirs; nothing in the variant changes, and "motion", which tells the client how many frames
+   there are, is still the one of the variant's model. With "take the base" it is the base's screen, model included.
+p) [2] World Dev builds in the base: a mill at (250, 0) with a loft, and a table in it. The model is a list of answers; the run, its tools and its journal are the real
+   ones. While the run is open no export is written, and the variant has no mill. Accepted: written on the next tick, and the variant's next tick brings
+   it with the ids of the place, the room and the table.
 n) What a refusal says has one line in de.json, not two: json.load() would take the last one and hide the other.
 What an export may not contain: smoke_variant_paths.py. Writers at the same moment and what fails after the commit: smoke_variant_races.py.
 """
@@ -430,8 +437,121 @@ def surface_time(root, prop):
     return [int(model.stat().st_mtime), model_surface._source_of(model) == json.loads((root / f"props/{prop}/model.glb.surface.json").read_text())["source"]]
 
 
+def make_screen(root):
+    from app.core import motion_props
+    from app.models import world_props
+    motion_props.create("Wall screen", "screen", motion_props.check_screen({"size_m": [2, 1], "interval_s": 6, "frames": [{"text": "OPEN", "colors": ["#ff0000"]}]}), prop_id="screen")
+    world_props.save_world_prop({"id": "W1", "prop_id": "screen", "x": 20.0, "z": 5.0, "yaw_deg": 0.0, "offset_y": 2.0})
+    return write_export(root)
+
+
+def set_screen(root, changes, x=""):
+    """The admin edits the screen as the prop editor does; ``x`` moves it as well."""
+    from app.core import motion_props
+    from app.models import world_props
+    spec = motion_props.of_prop("screen")[1]
+    motion_props.store("screen", "screen", motion_props.check_screen({**spec, **json.loads(changes)}))
+    if x:
+        world_props.save_world_prop({"id": "W1", "prop_id": "screen", "x": float(x), "z": 5.0, "yaw_deg": 90.0, "offset_y": 2.0})
+    return True
+
+
+def screen_state(root):
+    from app.core import motion_props, props, variant, variant_sync
+    from app.models import world_props
+    entry = props._variant_list(props.read_sidecar("screen", read_only=True))[0]
+    row = next(p for p in world_props.list_world_props() if p["id"] == "W1")
+    return {"at": [row["x"], row["z"], row["yaw_deg"]], "frames": [f["text"] for f in entry["screen"]["frames"]], "interval": entry["screen"]["interval_s"],
+            "motion": [entry["motion"]["interval_s"], entry["motion"]["colors"]], "text": entry.get("description"),
+            "built": motion_props.build("screen", "screen", entry["screen"])["motion"] == entry["motion"],
+            "models": sorted(hashlib.sha256(p.read_bytes()).hexdigest() for p in (root / "props/screen").glob("*.glb")),
+            "conflicts": sorted([i["kind"], *sorted(i["fields"])] for i in variant_sync.preview()["items"] if i["change"] == "conflict") if variant.is_variant() else []}
+
+
+def take_the_base(root, prop):
+    """The admin chooses "Take the base" for the conflict about this prop."""
+    from app.core import variant_page, variant_sync
+    from app.core.variant_decide import parse
+    look = variant_page.look_ahead()
+    found = [row for row in variant_page.rows(look["token"], "conflict")["rows"] if row["id"].split("/")[0] == prop]
+    said = variant_sync.sync(parse([{"change": "conflict", "kind": row["kind"], "id": row["id"], "take": "base", "mark": row["mark"]} for row in found]))
+    return [len(found), said["open"]]
+
+
+def dev_manager(replies):
+    """The run state machine with a model that says these replies, one per step."""
+    from app.core import world_dev_agent
+    from app.core.llm_client import LLMChunk
+
+    class Model:
+        async def astream(self, messages):
+            reply = replies.pop(0)
+            yield LLMChunk(content=reply() if callable(reply) else reply)
+
+    async def active(model):
+        return ""
+    world_dev_agent._chat_active, world_dev_agent._chat_done = active, lambda task_id: None
+    manager = world_dev_agent.RunManager()
+    manager.llm_factory = lambda model, provider, max_tokens: (Model(), None)
+    return manager
+
+
+def dev_build(root):
+    """World Dev builds a mill with a loft and a table in it. The run stays open."""
+    import asyncio
+    from app.core import build_export, world_dev_runs
+    from app.models import world
+
+    def call(tool, args):
+        return f'<tool name="{tool}">{json.dumps(args)}</tool>'
+
+    def mill():
+        place = next(p for p in world.list_locations() if p["name"] == "Mill")
+        return place["id"], next(r["id"] for r in place["rooms"] if r.get("name") == "Loft")
+
+    def plan():
+        place, loft = mill()
+        return call("set_room_layout", {"location_id": place, "layout": {"rooms": [{"id": loft, "x": -3, "y": -2, "w": 6, "d": 4}]}})
+
+    def table():
+        place, loft = mill()
+        return call("place_room_prop", {"location_id": place, "room_id": loft, "prop_id": "table", "x": 2, "z": 2})
+    manager = dev_manager([call("create_location", {"data": {"name": "Mill", "rooms": [{"name": "Loft"}]}, "x": 250, "z": 0}), plan, table, "The mill stands."])
+
+    async def turn():
+        run_id = await manager.start("build a mill", "a model", "a provider", "u1", media_enabled=False)
+        for _ in range(1000):
+            if world_dev_runs.get_run(run_id)["status"] != "running" and not manager.is_busy(run_id):
+                return run_id
+            await asyncio.sleep(0.02)
+        raise AssertionError("the run does not end")
+    run_id = asyncio.run(turn())
+    number = build_export.current_number(root)
+    return {"run": run_id, "status": world_dev_runs.get_run(run_id)["status"], "steps": [s.get("line") for s in world_dev_runs.steps(run_id)],
+            "ticks": [build_export.tick() for _ in range(3)], "same number": build_export.current_number(root) == number}
+
+
+def dev_accept(root, run_id):
+    import asyncio
+    from app.core import build_export, world_dev_runs
+    asyncio.run(dev_manager([]).accept(run_id))
+    return [world_dev_runs.get_run(run_id)["status"], build_export.tick()]
+
+
+def follow(root):
+    from app.core import variant_sync
+    return variant_sync.tick()
+
+
+def named_place(root, name):
+    from app.models import world
+    return next(([p["id"], p["pos_x"], sorted((r["name"], r["id"], [(x["id"], x["prop_id"], x["at"]) for x in (r.get("layout") or {}).get("props") or []]) for r in p["rooms"])]
+                 for p in world.list_locations() if p["name"] == name), None)
+
+
 ROLES = {f.__name__: f for f in (make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
-                                 hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time)}
+                                 hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base,
+                                 dev_build, dev_accept, follow, named_place)}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------
@@ -660,6 +780,37 @@ def main():
         lines = (ROOT / "shared/languages/de.json").read_text().splitlines()
         counts = {text: sum(line.strip().startswith(json.dumps(text, ensure_ascii=False) + ":") for line in lines) for text in texts}
         check("n) one line each", {text: n for text, n in counts.items() if n > 1}, {})
+
+        print("o) a screen with frames of its own")
+        street = folder / "street"
+        street.mkdir()
+        run(street, "make_base"), run(street, "make_screen")
+        night = new_variant(folder, street, "night", json.loads((street / "build_export/world.json").read_text())["id"])
+        run(night, "fill")
+        run(night, "set_screen", json.dumps({"frames": [{"text": "SHUT", "colors": ["#0000ff"]}]}))
+        mine = run(night, "screen_state")
+        run(street, "set_screen", json.dumps({"interval_s": 12}), "40"), run(street, "write_export")
+        run(night, "again")
+        state = run(night, "screen_state")
+        check("o) [3] the base's place and time, the variant's frames and model", state, {
+            **mine, "at": [40.0, 5.0, 90.0], "interval": 12, "motion": [12, mine["motion"][1]], "text": 'screen slideshow 1 frame every 12 s: "SHUT"'})
+        check("o) what the client is told fits the frames", (state["built"], state["conflicts"]), (True, []))
+        run(street, "set_screen", json.dumps({"frames": [{"text": "SALE", "colors": ["#00ff00"]}, {"text": "NOW"}]})), run(street, "write_export")
+        run(night, "again")
+        check("o) [3] other frames in the base: a conflict, nothing changes", run(night, "screen_state"), {**state, "conflicts": [["prop_variant", "#frames"], ["prop_variant", "light.color"]]})
+        check("o) take the base", run(night, "take_the_base", "screen"), [1, []])
+        check("o) all of it is the base's, the model as well", run(night, "screen_state"), run(street, "screen_state"))
+
+        print("p) a run of World Dev in the base")
+        built = run(street, "dev_build")
+        check("p) three steps, and it waits for the admin", (len(built["steps"]), built["status"]), (3, "awaiting_review"))
+        check("p) [2] no export while it is open", (built["ticks"], built["same number"]), (["run open"] * 3, True))
+        check("p) [2] and nothing in the variant", (run(night, "follow"), run(night, "named_place", "Mill")), ("unchanged", None))
+        check("p) accepted, and written on the next tick", run(street, "dev_accept", built["run"]), ["accepted", "written"])
+        mill = run(street, "named_place", "Mill")
+        check("p) the mill: a loft with a table in it, and the ground", (mill[1], len(mill[2]), {name: [prop for _, prop, _ in props] for name, _, props in mill[2]}["Loft"]),
+              (250.0, 2, ["table"]))
+        check("p) [2] the variant follows: the same ids", (run(night, "follow"), run(night, "named_place", "Mill")), ("synced", mill))
 
         print("l) a door to a hidden room")
         house = folder / "house"
