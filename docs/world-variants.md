@@ -77,7 +77,8 @@ then, **N** = the base now and **V** = the variant now:
 
 If the base deletes a room or place that holds nothing of the variant but placed props and lights, it goes, and these are **parked**: put
 aside with their name and where they were, until an admin sets them down in another room or deletes them. The prop of a parked object
-stays that long. Anything else of the variant in it (a room, a picture, a marker, a change) keeps it, as a conflict.
+stays that long. Set down, an object shows the variant of its prop it showed before, wherever the base has put that in the list; if that
+variant cannot be shown any more, it gets the prop's default model, and the answer says so. Anything else of the variant in it (a room, a picture, a marker, a change) keeps it, as a conflict.
 
 It then freezes the world, copies the database, lays the new files ready and checks them, holds back every write of
 build data for a moment, compares again, writes all records in one transaction and renames the files into place. Chats
@@ -141,7 +142,7 @@ is **partial**: what somebody changed since stays and is named. For a place the 
 known places and positions of people are not brought back. Undo switches **Automatic off**, otherwise the next export
 would bring it all again; switch it on when the base is as you want it. After an update of the program the last sync cannot be
 undone any more, because a migration may have changed how things are stored; the page says so. What the sync parked stands in its room
-again, but for what was set down or deleted since.
+again, but for what was set down or deleted since; what stood on such a piece lies where it stood.
 
 ### Restore a backup by hand
 

@@ -3,6 +3,7 @@
 An undo is a sync as well, with the steps, the locks and the journal of core.variant_sync, whose own parts it uses: its base is the world
 after the last sync, its new state the world before it. So a unit somebody changed since stays, and is named.
 What the sync parked stands in its room again, but for what an admin has set down or deleted since: it would be there twice, or against their will.
+What stood on such a one lies where it stood, on the floor or on what is under it.
 """
 import hashlib
 import json
@@ -20,7 +21,7 @@ from app.core.variant_plan import Plan, Wanted, World, make_plan
 from app.core.variant_references import references
 from app.core.variant_sync import BaseUnreachable, NothingToUndo, OtherEngine
 from app.core.variant_things import of_play
-from app.core.variant_units import CACHES, PRESENT, Joined, Object, Unit, Units, parent_of, same
+from app.core.variant_units import CACHES, PRESENT, Joined, Object, Unit, Units, object_id, parent_of, parts_of, same
 
 logger = get_logger("variant_undo")
 
@@ -40,6 +41,7 @@ def undo() -> Dict[str, Any]:
     """Take the newest sync back, once, and switch the automatic off, which would take everything over again."""
     with syncs._one_at_a_time():
         syncs._clear_the_way()
+        variant_parked.settle_placed()
         root, conn = get_storage_dir(), get_connection()
         sync_id = syncs._undoable(conn)
         if sync_id is None:
@@ -62,14 +64,15 @@ def undo() -> Dict[str, Any]:
 
         def compute(world: World) -> syncs._Work:
             settled = {row.about for row in world.put_aside if row.sync_id == sync_id and row.status != "parked"}
-            plan, base = _undo_plan(journal, world, settled)
+            said = _without_support(journal, settled)
+            plan, base = _undo_plan(said, world, settled)
             target = plan.target(world.units)
             known = apply.read_base(get_connection())
             back = [unit for unit in journal.units if not of_play(unit) and unit[:2] not in settled]
-            kept = {unit for unit in back if unit[0] not in CACHES and not same(unit, target.get(unit), journal.before.get(unit))}
+            kept = {unit for unit in back if unit[0] not in CACHES and not same(unit, target.get(unit), said.before.get(unit))}
             answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": syncs.named(kept, world.units, target)}
             work = syncs._work(root, world, plan, base, known, {unit: journal.base_before.get(unit) for unit in back if unit not in kept},
-                         hashes, journal, answer)
+                         hashes, said, answer)
             unparked[:] = [unit[:2] for unit, _, after, _ in work.journal if unit[2] == PRESENT and after is not None]
             there = {op.path for op in work.ops} | work.new.files.keys() | work.new.documents.keys()
             lost = [FileOp(path, was, "") for path, now, was in files if not now and was and path not in there and not (root / path).exists()
@@ -96,6 +99,24 @@ def undo() -> Dict[str, Any]:
             logger.warning("Undo of sync %d: %d paths lead out of the build folders and are left alone: %s", sync_id, len(strange), ", ".join(map(repr, strange[:5])))
             result["kept_files"] = [*result["kept_files"], *strange]
         return result
+
+
+def _without_support(journal: Journal, settled: AbstractSet[Object]) -> Journal:
+    """What comes back and stood on something ``settled`` stands on what was under that, or on the floor, in the same spot."""
+    from app.core.room_recipe import compose_on_chain
+    before = dict(journal.before)
+    for unit in journal.units:
+        kind, ident, field = unit
+        if (kind, field) != ("placement", "#position") or unit[:2] in settled or unit not in before:
+            continue
+        room, seen = parts_of(kind, ident)[:2], set()
+        while (support := (kind, object_id(*room, str(before[unit].get("on") or "")), field)) in journal.before and support[:2] in settled - seen:
+            seen.add(support[:2])
+            here, under = before[unit], journal.before[support]
+            spot = compose_on_chain([{**under, "id": "under", "on": ""}, {**here, "id": "here", "on": "under"}], lambda prop, variant: {})[1]
+            before[unit] = {**{k: v for k, v in here.items() if k != "on"}, "at": [round(metres, 3) for metres in spot["at"]], "yaw": round(spot["yaw"], 1),
+                            **({"on": under["on"]} if under.get("on") else {})}
+    return journal._replace(before=before)
 
 
 def _undo_plan(journal: Journal, world: World, settled: AbstractSet[Object] = frozenset()) -> Tuple[Plan, Units]:

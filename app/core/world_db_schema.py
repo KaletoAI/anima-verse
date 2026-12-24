@@ -1171,7 +1171,8 @@ SCHEMA_STATEMENTS = [
         PRIMARY KEY (sync_id, path)
     )""",
     # What stood in a room the base deleted (core.variant_parked). was_in: names of what it was in, from the outside in, as a JSON list.
-    # entry: its entry in the room's list as it was stored, as JSON.
+    # entry: its entry in the room's list as it was stored, as JSON; variant_uid: which variant of its prop that shows, when it picks one.
+    # target: [place, room, id] somebody is setting it down as, as JSON.
     """CREATE TABLE IF NOT EXISTS variant_parked (
         id        INTEGER PRIMARY KEY AUTOINCREMENT,
         sync_id   INTEGER NOT NULL,
@@ -1180,6 +1181,8 @@ SCHEMA_STATEMENTS = [
         name      TEXT NOT NULL,
         was_in    TEXT NOT NULL,
         entry     TEXT NOT NULL,
+        variant_uid TEXT,
+        target    TEXT,
         status    TEXT NOT NULL CHECK(status IN ('parked', 'placed', 'deleted')),
         parked_at TEXT NOT NULL,
         done_at   TEXT

@@ -39,6 +39,15 @@ f) Undo right after the sync: every unit as before, no row left. After l9 was se
    admin deleted P: nothing can come back, both still wait.
 g) The process of a sync ends after its commit, before the first file is renamed: recover() finishes it and both rows are there, whole. It ends before
    the commit: no row.
+h) The lamp has variants "one" and "two" in the base; in the variant, l1 in the hall and l9 in the shed show position 1, "two". One export of the base puts
+   "two" first and deletes the shed. l9 is set down in the loft: both show position 0, which is "two", in the scene as well. A second sync writes nothing.
+   With "two" taken out of the variant's prop before: l9 stands in the loft with the default model, "one", without a variant, and the answer says other_variant.
+i) The process ends between the write of the world and that of the row: l9 stands in the hall, and is on no list; setting it down or deleting it again is
+   refused, the hall has it once. An undo as the first thing after such an end: shed and g9 are back, l9 stands in the hall only.
+   It ends before the write of the world: l9 is still parked, and goes into the loft, once.
+j) In the shed table t9 at (1, 1), turned by 90; on it tray t8 at (0.2, 0), not turned; on that cup c9 at (0.1, 0.1), turned by 10. A turn by 90 takes (x, z)
+   to (z, -x). The tray is set down in the hall, then the undo: c9 on t9 at (0.2 + 0.1, 0 + 0.1) = (0.3, 0.1), turned by 10. Table deleted and tray set down, then
+   the undo: c9 on nothing at (1 + 0.1, 1 - 0.3) = (1.1, 0.7), turned by 100. The undo names nothing as kept, and no row waits.
 """
 import json
 import os
@@ -181,6 +190,50 @@ def set_down(root, ident, place, room):
     return said
 
 
+def set_down_dies(root, before):
+    """l9 into the hall, by a process that ends ``before`` "world" or "row" is written."""
+    from app.core import variant_parked, world_ops
+    if before == "world":
+        world_ops.update_location_with_extras = lambda *args, **more: os._exit(crash.DEAD)
+    else:
+        variant_parked._settle = lambda *args: os._exit(crash.DEAD)
+    variant_parked.set_down(1, "P", worlds.HALL)
+    return "survived"
+
+
+def lamps(root, *numbers):
+    worlds.lamp_variants(root, *numbers)
+
+
+def show_two(root):
+    """l1 and l9 show what is at position 1."""
+    from app.models import world
+    place = world.get_location_by_id("P")
+    shown = [e for r in place["rooms"] for e in (r.get("layout") or {}).get("props") or () if e["id"] in ("l1", "l9")]
+    assert len(shown) == 2
+    for entry in shown:
+        entry["variant"] = 1
+    assert worlds.save(place)
+
+
+def pile(root):
+    """A cup on a tray on a table in the shed."""
+    from app.models import world
+    place = world.get_location_by_id("P")
+    shed = next(r for r in place["rooms"] if r["id"] == worlds.SHED)
+    shed["layout"].update(props=[{"id": "t9", "prop_id": "table", "at": [1.0, 1.0], "yaw": 90}, {"id": "t8", "prop_id": "table", "at": [0.2, 0.0], "yaw": 0, "on": "t9"},
+                                 {"id": "c9", "prop_id": "lamp", "at": [0.1, 0.1], "yaw": 10, "on": "t8"}])
+    assert worlds.save(place)
+
+
+def shown_uids(root):
+    """Placement -> the variant the scene shows."""
+    from app.core import scene_recipe
+    from app.models import world
+    scene = scene_recipe.compose_scene(world.get_location_by_id("P"), plan_width_m=60.0)
+    return {m["placement_id"]: m["variant_uid"][:4] for m in scene["models"] if m.get("id") == "lamp"}
+
+
 def discard(root, ident):
     from app.core import variant_parked
     try:
@@ -237,7 +290,7 @@ def undo(root, how=""):
     return variant_undo.undo()["kept"]
 
 
-ROLES = {**worlds.ROLES, **{f.__name__: f for f in (make_lofty, furnish, no_shed, take_over, waiting, set_down, discard, fill_room, rooms, composed, delete_place, undo)},
+ROLES = {**worlds.ROLES, **{f.__name__: f for f in (make_lofty, furnish, no_shed, take_over, waiting, set_down, discard, fill_room, rooms, composed, delete_place, undo, set_down_dies, lamps, show_two, pile, shown_uids)},
          "dies": crash.dies, "recover": crash.recover}
 
 
@@ -247,8 +300,8 @@ def run(root, role, *args):
     return worlds.run(root, role, *map(str, args), script=__file__)
 
 
-def dies(root, where):
-    return subprocess.run([sys.executable, __file__, "--in", str(root), "dies", where], cwd=ROOT, capture_output=True, text=True, timeout=600,
+def dies(root, where, role="dies"):
+    return subprocess.run([sys.executable, __file__, "--in", str(root), role, where], cwd=ROOT, capture_output=True, text=True, timeout=600,
                           env={**{k: v for k, v in os.environ.items() if k not in ("STORAGE_DIR", "INSTANCE_DIR")}, "PYTHONPATH": str(ROOT)}).returncode
 
 
@@ -338,6 +391,56 @@ def the_world(folder):
     check("g) after the commit", (dies(dead, "commit"), run(dead, "recover"), stored(dead)), (crash.DEAD, ["finished", []], [lamp_row, light_row]))
     dead = worlds.copy_world(ready, "dead-early")
     check("g) before it", (dies(dead, "staging"), run(dead, "recover"), stored(dead)), (crash.DEAD, ["dropped", []], []))
+
+    print("h) the base puts the variants in another order")
+    picky = folder / "picky"
+    picky.mkdir()
+    run(picky, "make_lofty"), run(picky, "lamps", 1, 2), run(picky, "write_export")
+    ours = worlds.new_variant(folder, picky, "ours", json.loads((picky / "build_export/world.json").read_text())["id"])
+    run(ours, "fill"), run(ours, "furnish"), run(ours, "show_two")
+    check("h) before", run(ours, "shown_uids"), {"l1": "2222", "l9": "2222"})
+    run(picky, "lamps", 2, 1), run(picky, "no_shed")
+    out = run(ours, "take_over")
+    check("h) the sync, and one more", (out["counts"]["parked"], out["counts"]["conflicts"], out["again"]), (2, 0, False))
+    check("h) the entry is as it was", stored(ours)[0][4], {**LAMP, "variant": 1})
+    less = worlds.copy_world(ours, "less-two")
+    check("h) set down", run(ours, "set_down", 1, "P", loft), {"place": "P", "room": loft, "object_id": "l9"})
+    now = {e["id"]: e.get("variant") for listed in run(ours, "rooms").values() for e in listed[0] if e["prop_id"] == "lamp"}
+    check("h) both show the same as before", (now, run(ours, "shown_uids")), ({"l1": 0, "l9": 0}, {"l1": "2222", "l9": "2222"}))
+    run(less, "lamps", 1)
+    check("h) it is gone: another one, and that is said", run(less, "set_down", 1, "P", loft), {"place": "P", "room": loft, "object_id": "l9", "other_variant": True})
+    check("h) ... the default model", ([e.get("variant") for e in run(less, "rooms")[loft][0]], run(less, "shown_uids")["l9"]), ([None], "1111"))
+
+    print("i) a crash while something is set down")
+    half = worlds.copy_world(mine, "half")
+    check("i) before its row is written", (dies(half, "row", "set_down_dies"), [r[5] for r in stored(half)]), (crash.DEAD, ["parked", "parked"]))
+    undone = worlds.copy_world(half, "half-undone")
+    check("i) it is on no list", ([r["id"] for r in run(half, "waiting")], [r[5] for r in stored(half)]), ([2], ["placed", "parked"]))
+    halves = [worlds.copy_world(undone, "half-down"), worlds.copy_world(undone, "half-deleted")]
+    check("i) once more is refused", (run(halves[0], "set_down", 1, "P", loft), run(halves[1], "discard", 1)),
+          (["NotParked", "This is not parked any more."], "This is not parked any more."))
+    where = lambda root, one: [room for room, listed in run(root, "rooms").items() for e in listed[0] if e["id"] == one]  # noqa: E731
+    check("i) it stands there once", [where(root, "l9") for root in (half, *halves)], [[hall]] * 3)
+    check("i) an undo first", (run(undone, "undo"), where(undone, "l9"), run(undone, "rooms")[shed], [r[5] for r in stored(undone)]), ([], [hall], [[], [LIGHT]], ["placed"]))
+    early = worlds.copy_world(mine, "early")
+    check("i) before the world is written", (dies(early, "world", "set_down_dies"), [r["id"] for r in run(early, "waiting")]), (crash.DEAD, [1, 2]))
+    check("i) ... then into another room", (run(early, "set_down", 1, "P", loft)["object_id"], where(early, "l9")), ("l9", [loft]))
+
+    print("j) undo when what it stood on is somewhere else")
+    whole = folder / "whole"
+    whole.mkdir()
+    run(whole, "make_lofty")
+    piled = worlds.new_variant(folder, whole, "piled", json.loads((whole / "build_export/world.json").read_text())["id"])
+    run(piled, "fill"), run(piled, "pile"), run(whole, "no_shed")
+    check("j) three wait", (run(piled, "take_over")["counts"]["parked"], [r[1].split("/")[-1] for r in stored(piled)]), (3, ["c9", "t8", "t9"]))
+    both = worlds.copy_world(piled, "piled-both")
+    run(piled, "set_down", 2, "P", hall)
+    cup = lambda root: next(e for e in run(root, "rooms")[shed][0] if e["id"] == "c9")  # noqa: E731
+    check("j) without the tray", (run(piled, "undo"), cup(piled), where(piled, "t8"), [r[5] for r in stored(piled)]),
+          ([], {"id": "c9", "prop_id": "lamp", "at": [0.3, 0.1], "yaw": 10, "on": "t9"}, [hall], ["placed"]))
+    run(both, "discard", 3), run(both, "set_down", 2, "P", hall)
+    check("j) without both", (run(both, "undo"), cup(both), run(both, "composed", "c9")[shed][0], [r[5] for r in stored(both)]),
+          ([], {"id": "c9", "prop_id": "lamp", "at": [1.1, 0.7], "yaw": 100}, [7.1, 0.7], ["placed", "deleted"]))
 
 
 def main():

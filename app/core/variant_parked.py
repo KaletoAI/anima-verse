@@ -5,20 +5,22 @@ Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4. Which obj
 placements and lights of rooms), and core.variant_sync writes them in its own transaction (:func:`park`). An undo brings them back and
 forgets them, but for the ones that were set down or deleted since (core.variant_undo). While something is parked, its prop stays.
 
-A row keeps the entry as it was stored in the room, with everything no unit knows. ``status``: parked | placed | deleted; only "parked" waits for
-somebody. Setting down and deleting take effect at once. They wait at the write gate, because a sync looks at these rows: not on the
+A row keeps the entry as it was stored in the room, with everything no unit knows. An entry shows a variant of its prop by position, which the base
+may change; so the row says which one it is as well. ``status``: parked | placed | deleted; only "parked" waits for somebody. The world and the row are
+written one after the other, so the row says first where the object will be: one that stands there is not parked any more (:func:`settle_placed`).
+Setting down and deleting take effect at once. They wait at the write gate, because a sync looks at these rows: not on the
 event loop.
 """
 import json
 import sqlite3
-from typing import Any, Dict, List, Mapping, NamedTuple, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from app.core import write_gate
 from app.core.build_names import Refusal, details
 from app.core.db import get_connection, transaction
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
-from app.core.variant_units import ID_LISTS, Object, parts_of
+from app.core.variant_units import ID_LISTS, Object, Units, parts_of
 
 logger = get_logger("variant_parked")
 
@@ -56,13 +58,16 @@ def rows(conn: sqlite3.Connection) -> Tuple[Row, ...]:
         "SELECT id, sync_id, kind, object_id, status, entry FROM variant_parked ORDER BY id").fetchall())
 
 
-def park(conn: sqlite3.Connection, sync_id: int, objects: Sequence[Mapping[str, Any]], stored: Mapping[str, List[Dict[str, Any]]]) -> None:
-    """In the transaction of the sync. ``objects`` as variant_sync.named() gives them, ``stored``: the rows of the world before the sync."""
+def park(conn: sqlite3.Connection, sync_id: int, objects: Sequence[Mapping[str, Any]], stored: Mapping[str, List[Dict[str, Any]]], units: Units) -> None:
+    """In the transaction of the sync. ``objects`` as variant_sync.named() gives them; ``stored`` and ``units``: the rows and the units of the world
+    before the sync."""
     now = utc_now_iso()
     for one in objects:
-        conn.execute("INSERT INTO variant_parked (sync_id, kind, object_id, name, was_in, entry, status, parked_at) VALUES (?, ?, ?, ?, ?, ?, 'parked', ?)",
+        shown = units.get((one["kind"], one["id"], "variant"))
+        conn.execute("INSERT INTO variant_parked (sync_id, kind, object_id, name, was_in, entry, variant_uid, status, parked_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, 'parked', ?)",
                      (sync_id, one["kind"], one["id"], one["name"], json.dumps(one["inside"], ensure_ascii=False),
-                      json.dumps(_entry(stored, one["kind"], one["id"]), ensure_ascii=False), now))
+                      json.dumps(_entry(stored, one["kind"], one["id"]), ensure_ascii=False), shown if isinstance(shown, str) else None, now))
 
 
 def _entry(stored: Mapping[str, List[Dict[str, Any]]], kind: str, ident: str) -> Dict[str, Any]:
@@ -80,18 +85,21 @@ def unpark(conn: sqlite3.Connection, sync_id: int, objects: Sequence[Object]) ->
 
 def waiting() -> List[Dict[str, Any]]:
     """What is parked now, the oldest first. ``inside`` names what it was in, from the outside in."""
+    settle_placed()
     return [{"id": ident, "kind": kind, "name": name, "prop_id": str(json.loads(entry).get("prop_id") or ""), "inside": json.loads(was_in), "parked_at": at}
             for ident, kind, name, was_in, entry, at in get_connection().execute(
                 "SELECT id, kind, name, was_in, entry, parked_at FROM variant_parked WHERE status='parked' ORDER BY id").fetchall()]
 
 
-def set_down(parked_id: int, place: str, room: str) -> Dict[str, str]:
+def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
     """Put a parked object into a room, on the floor in the middle of it; the admin moves it from there. Yaw, height and variant stay. What it stood
-    on is not there, and it gets a new id when its own is taken in this place."""
+    on is not there, and it gets a new id when its own is taken in this place. When its variant cannot be shown any more, it has the default model
+    of its prop, and the answer says ``other_variant``."""
     from app.core import places, world_ops
     from app.models.world import get_location_by_id, world_write_lock
     with write_gate.writing(), world_write_lock:
-        kind, name, entry = _parked(parked_id)
+        settle_placed()
+        kind, name, entry, uid = _parked(parked_id)
         there = get_location_by_id(place)
         target = _room(there, room)
         if there is None or target is None:
@@ -106,6 +114,12 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, str]:
         while own in taken:
             own = world_ops._place_id(None)
         entry = {**{k: v for k, v in entry.items() if k not in ("on", "support_reason")}, "id": own, "at": list(at)}
+        position = _position(str(entry.get("prop_id") or ""), uid) if uid else None
+        other_variant = bool(uid) and position is None
+        if position is not None:
+            entry["variant"] = position
+        elif other_variant:
+            entry = {k: v for k, v in entry.items() if k not in ("variant", "variant_uid", "definition_revision")}     # the last two: of what it showed
         layout = target.setdefault("layout", {})
         listed = [*(layout.get(_LISTS[kind]) or ()), entry]
         if kind == "room_light" and len(listed) > world_ops.MAX_ROOM_LIGHTS:
@@ -115,6 +129,8 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, str]:
         if fits is None or fits.get("scatter_count") != entry.get("scatter_count"):
             raise NoSpot("{room} cannot take {name}: it holds as much as a room can.", room=called, name=name)
         layout[_LISTS[kind]] = listed
+        with transaction() as conn:
+            conn.execute("UPDATE variant_parked SET target=? WHERE id=?", (json.dumps([place, room, own]), parked_id))
         world_ops.update_location_with_extras(place, {"rooms": there["rooms"]})
         places.invalidate()
         now = _room(get_location_by_id(place), room) or {}
@@ -122,20 +138,42 @@ def set_down(parked_id: int, place: str, room: str) -> Dict[str, str]:
             raise NoSpot("{name} could not be stored in {room}.", name=name, room=called)
         _settle(parked_id, "placed")
     logger.info("Parked %s %d stands in room %s of %s now, as %s", kind, parked_id, room, place, own)
-    return {"place": place, "room": room, "object_id": own}
+    return {"place": place, "room": room, "object_id": own, **({"other_variant": True} if other_variant else {})}
 
 
 def discard(parked_id: int) -> None:
     """Delete a parked object. An undo of its sync does not bring it back."""
-    with write_gate.writing():
+    from app.models.world import world_write_lock
+    with write_gate.writing(), world_write_lock:        # not while somebody sets it down
+        settle_placed()
         _settle(parked_id, "deleted")
 
 
-def _parked(parked_id: int) -> Tuple[str, str, Dict[str, Any]]:
-    row = get_connection().execute("SELECT kind, name, entry FROM variant_parked WHERE id=? AND status='parked'", (parked_id,)).fetchone()
+def settle_placed() -> None:
+    """The server ended after an object was set down and before its row said so: say it now. The id was free in the whole place then."""
+    from app.models.world import get_location_by_id, world_write_lock
+    noted = "SELECT id, kind, target FROM variant_parked WHERE status='parked' AND target IS NOT NULL"
+    if not get_connection().execute(noted).fetchone():
+        return
+    with write_gate.writing(), world_write_lock:
+        for ident, kind, target in get_connection().execute(noted).fetchall():
+            place, _, own = json.loads(target)
+            if any(_by_id((room.get("layout") or {}).get(_LISTS[kind]) or (), own) for room in (get_location_by_id(place) or {}).get("rooms") or ()):
+                _settle(ident, "placed")
+
+
+def _parked(parked_id: int) -> Tuple[str, str, Dict[str, Any], str]:
+    row = get_connection().execute("SELECT kind, name, entry, variant_uid FROM variant_parked WHERE id=? AND status='parked'", (parked_id,)).fetchone()
     if row is None:
         raise NotParked("This is not parked any more.")
-    return row[0], row[1], json.loads(row[2])
+    return row[0], row[1], json.loads(row[2]), row[3] or ""
+
+
+def _position(prop: str, uid: str) -> Optional[int]:
+    """Where this variant is now among those the prop shows."""
+    from app.core import props
+    shown = [props.variant_uid_of(prop, one["variant"]) for one in props.active_variant_tiers(prop)]
+    return shown.index(uid) if uid in shown else None
 
 
 def _settle(parked_id: int, status: str) -> None:

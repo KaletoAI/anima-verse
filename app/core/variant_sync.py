@@ -457,7 +457,7 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             if action == "sync" and work.only_notes:
                 action = "follow"
             apply.write_journal(conn, sync_id, (*work.journal, *people) if action in ("sync", "undo") else (), work.ops, staged)
-            variant_parked.park(conn, sync_id, named([(*one, PRESENT) for one in work.plan.parked], work.world.units), stored.rows)
+            variant_parked.park(conn, sync_id, named([(*one, PRESENT) for one in work.plan.parked], work.world.units), stored.rows, work.world.units)
             counts = {**work.counts(), "stale_media": work.stale_media}
             conn.execute("UPDATE variant_syncs SET action=?, status='committed', counts=?, unsettled=? WHERE id=?",
                          (action, json.dumps(counts), int(action in ("sync", "undo")), sync_id))

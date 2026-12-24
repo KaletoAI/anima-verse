@@ -517,7 +517,7 @@ class _Comparison:
 
     @staticmethod
     def _waits(root: Object, props: AbstractSet[str]) -> bool:
-        """Whether something parked needs it. A parked entry shows a variant by its position, so all variants of its prop stay."""
+        """Whether something parked needs it. What is parked shows one variant of its prop, and nobody says here which; so all of them stay."""
         return root[0] in ("prop", "prop_variant") and parts_of(*root)[0] in props
 
     def _delete_the_others(self, kept: Mapping[Object, str]) -> None:

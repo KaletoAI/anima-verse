@@ -9,6 +9,7 @@ sync is undone. The seeds are fixed, 0 to 99, so a failure comes again. The numb
 
 After a sync
   own value lost      a field the variant changed says something else, and not what the base says either. Left out is what is parked
+  parked wrongly      something parked is no placement or light, or is the base's as well, or its room or it is still there. None parked at all is a failure, too: then this said nothing
   untouched changed   a field nobody changed says something else
   not as planned      a unit is not what the plan said. Left out is the pick of a new object that shows a prop variant this world does not have: it comes without
   not settled         the next plan with the same export writes something, or has other conflicts
@@ -256,6 +257,9 @@ def differ(one, two):
     return [(unit, one.get(unit), two.get(unit)) for unit in {**one, **two} if not same(unit, one.get(unit), two.get(unit))]
 
 
+counted_parked = []
+
+
 def follow(dice, found):
     """One world, ROUNDS syncs; ``found(rule, detail)`` for everything that does not hold."""
     base = Author(dice, first_world(dice), "n")
@@ -268,6 +272,12 @@ def follow(dice, found):
         waiting |= {before.units[(*one, "prop_id")] for one in plan.parked if (*one, "prop_id") in before.units}
         after, now_known, journal = carried_out(variant_sync._work(FOLDER, before, plan, known, known, plan.base, HASHES), known)
 
+        for one in plan.parked:
+            counted_parked.append(one)
+            place, room, _ = one[1].split("/")
+            if one[0] not in ("placement", "room_light") or (*one, "") in known or (*one, "") not in before.units or (*one, "") in after.units \
+                    or ("room", f"{place}/{room}", "") in after.units:
+                found("parked wrongly", one)
         for unit in {**before.units, **known}:
             b, n, v, now = known.get(unit), wanted.units.get(unit), before.units.get(unit), after.units.get(unit)
             if unit[0] == "room_item" or unit[:2] in plan.parked or unit[2].endswith(ORDER) or same(unit, now, v):
@@ -312,8 +322,10 @@ def main():
             counted[rule] += 1
             examples.setdefault(rule, (seed, detail))      # noqa: B023 — called in this round
         follow(random.Random(seed), found)
-    print(f"{number} worlds, {number * ROUNDS} syncs and their undos in {time.monotonic() - begun:.1f} s")
-    for rule in ("own value lost", "untouched changed", "not as planned", "not settled", "pieces", "undo not exact", "undo pieces", "undo loses"):
+    print(f"{number} worlds, {number * ROUNDS} syncs and their undos in {time.monotonic() - begun:.1f} s, {len(counted_parked)} things parked")
+    if not counted_parked and number >= 100:
+        counted["parked wrongly"], examples["parked wrongly"] = 1, (first, "nothing was parked")
+    for rule in ("own value lost", "parked wrongly", "untouched changed", "not as planned", "not settled", "pieces", "undo not exact", "undo pieces", "undo loses"):
         print(f"  {'FAIL' if counted[rule] else 'ok  '} {rule}: {counted[rule]}")
         if counted[rule]:
             print(f"         seed {examples[rule][0]}: {str(examples[rule][1])[:1500]}")
