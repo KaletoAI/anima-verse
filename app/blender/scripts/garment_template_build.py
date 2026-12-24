@@ -4140,6 +4140,26 @@ def _wrap_twin(cid):
     return -1
 
 
+#: The two copies of a side-seam vertex are welded when they lie this close.
+SEAM_WELD_M = 0.004
+
+
+def _weld_side_seams(bm, verts):
+    """Weld the two side seams of a ``wrap``: each side-seam vertex onto its twin (``_wrap_twin``), nothing else.
+    Tilda's wool skirt (2026-12-24, waist 56 cm, a deep hollow back): the columns are laid at equal ANGLES round the
+    waist's centre, so over the spine, 45 mm from it, neighbours stand 3.6 mm apart — merging whatever lies within
+    ``SEAM_WELD_M`` took a waistband vertex with it and the cut failed. Where only twins meet, the weld is the one
+    ``remove_doubles`` made (the same copy survives, the islands keep their bytes)."""
+    found = bmesh.ops.find_doubles(bm, verts=verts, dist=SEAM_WELD_M)["targetmap"]
+    if any(_wrap_twin(a.index) != b.index for a, b in found.items()):
+        found = {}
+        for v in verts:
+            t = _wrap_twin(v.index)
+            if t > v.index and (verts[t].co - v.co).length <= SEAM_WELD_M:
+                found[verts[t]] = v
+    bmesh.ops.weld_verts(bm, targetmap=found)
+
+
 def _stamp_wrap_uv_layers(me, fpart, fseams=(), *, merge_count=0, recalc_normals=False):
     """Stamp ``uv_part``, ``uv_seam`` and ``uv_cid`` custom int layers onto ``me`` via bmesh, optionally merging the
     first ``merge_count`` vertices (the wrap branch's two side seams) and recalculating face normals."""
@@ -4158,7 +4178,7 @@ def _stamp_wrap_uv_layers(me, fpart, fseams=(), *, merge_count=0, recalc_normals
         if e is not None:
             e[lay_seam] = 1
     if merge_count > 0:
-        bmesh.ops.remove_doubles(bm, verts=bm.verts[:merge_count], dist=0.004)
+        _weld_side_seams(bm, bm.verts[:merge_count])
     if recalc_normals:
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(me)

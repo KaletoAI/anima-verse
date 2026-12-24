@@ -87,6 +87,11 @@ channel distance from white exceeds ``WHITE_TOL`` (24); the synthetic answers pa
     means' (which would land on (150, 40, 40)); the island's Lab = Lab(200, 60, 60) + (-5, -5, -5) (+-0.6 per
     channel after the uint8 round trip); ``by`` "base", ``de_before`` = |(-5, -5, -5)| = 8.66, ``de_after`` 0.0 (not clamped). With
     the item's ``plain`` 0.03 (< FABRIC_MIN_PLAIN 0.05: an all-over pattern) -> ``by`` "mean" as in [5].
+[12] A thin island painted a hair too wide (``EDGE_CM`` 0.25; Ylva's narrow briefs 2026-12-24). A 400 x 20 strip (8 000 px)
+    at 20 px/cm -> the free rim is 5 px, the spill zone starts at 20 px. Painted 2 px (1 mm) too wide all round:
+    404 x 24 = 9 696 px -> iou 8 000 / 9 696 = 0.825 as before, iou_edge 1.0 -> passes. Painted 8 px (4 mm) too wide:
+    416 x 36 = 14 976 px, of them 410 x 30 = 12 300 within the rim -> 2 676 px count -> iou_edge = 8 000 / 10 676 =
+    0.749 -> rejected with "iou 0.75 < 0.90" (spill 0).
 """
 import os
 import sys
@@ -320,6 +325,17 @@ check("[11] by base, de_before 8.66, de_after 0", inf11["by"] == "base" and abs(
 _, inf11b = ctp.colour_match(img5, m5, item, matte=None, base=({**base_i, "plain": 0.03}, base_a))
 check("[11] an all-over item (plain 0.03) -> by mean, de_before 16.53", inf11b["by"] == "mean"
       and abs(inf11b["de_before"] - 16.53) <= 0.05, str(inf11b))
+
+# [12] a thin island painted a hair too wide
+m12 = np.zeros((500, 500), bool)
+m12[240:260, 50:450] = True
+for grow, want_ok, want_iou, want_edge, want_why in ((2, True, 0.825, 1.0, ""), (8, False, 0.534, 0.749, "iou 0.75 < 0.90")):
+    a12 = np.full((500, 500, 3), 255, np.uint8)
+    a12[240 - grow:260 + grow, 50 - grow:450 + grow] = GREY
+    ok12, met12, why12 = ctp.gate(a12, m12, m12.astype(np.uint8), 20.0)
+    check(f"[12] {grow} px too wide -> {'passes' if want_ok else want_why}", ok12 is want_ok and why12 == want_why
+          and abs(met12["iou"] - want_iou) <= 0.001 and abs(met12["iou_edge"] - want_edge) <= 0.001
+          and met12["spill"] == 0.0, f"{why12!r} {met12}")
 
 print()
 if FAILS:

@@ -48,6 +48,10 @@ BLEED_CM = 1.0
 POCKET_CM = 3.0
 #: Foreground closer than this to an island is a smeared edge, not spill.
 SPILL_CM = 1.0
+#: ``gate``: paint this close outside an island is no IoU error — the cut takes it away. Ylva's narrow briefs
+#: (2026-12-24: a waistband 2 cm high, painted 1.5 mm too wide all round; coverage 0.99, spill 0) read IoU 0.86: on a
+#: thin part the outline is a large share of the area, on a wide panel the same rim costs 0.01.
+EDGE_CM = 0.25
 #: ``colour_match``: the largest mean shift (dE76).
 CLAMP_DE = 25.0
 #: Enters the cut atlas key (``csig``): bump when anything here changes the atlas. 2 (2026-11-20): the post-processing
@@ -402,7 +406,8 @@ def drop_strays(arr: np.ndarray, fg: np.ndarray, mask: np.ndarray) -> tuple[np.n
 def gate(img: np.ndarray, mask: np.ndarray, labels: np.ndarray, px_per_cm: float,
          tol: int = WHITE_TOL) -> tuple[bool, dict, str]:
     """``(ok, metrics, reason)`` of a registered answer against the island mask: ``coverage`` (share of the mask that
-    is foreground), ``island_coverage`` (the worst island's share; ``islands`` = per label id), ``iou``, ``spill``
+    is foreground), ``island_coverage`` (the worst island's share; ``islands`` = per label id), ``iou``, ``iou_edge``
+    (the IoU without the foreground within ``EDGE_CM`` outside the mask: the value the IoU gate judges), ``spill``
     (foreground beyond ``SPILL_CM`` outside the mask, as a share of the mask area). ``reason`` = the first failing
     gate in that order as ``"<name> <value> < <limit>"`` (``">"`` for spill), "" when it passes; every failure is in
     ``metrics["failures"]``. ``tol``: the answer's foreground threshold (``answer_white_tol``, the registration's
@@ -419,17 +424,21 @@ def gate(img: np.ndarray, mask: np.ndarray, labels: np.ndarray, px_per_cm: float
         per[str(int(lid))] = round(float((fg & isl).sum() / isl.sum()), 4)
     r = max(1, int(round(float(px_per_cm) * SPILL_CM)))
     spill_px = int((fg & ~dilate(mask, r)).sum())
+    edge = max(1, int(round(float(px_per_cm) * EDGE_CM)))
+    union_edge = area + int((fg & ~dilate(mask, edge)).sum())
     met = {
         "coverage": round(inter / area, 4) if area else 0.0,
         "island_coverage": min(per.values()) if per else 0.0,
         "iou": round(inter / union, 4) if union else 0.0,
+        "iou_edge": round(inter / union_edge, 4) if union_edge else 0.0,
         "spill": round(spill_px / area, 4) if area else 1.0,
         "islands": per,
     }
     fails = []
     for name in ("coverage", "island_coverage", "iou"):
-        if met[name] < CUT_GATE[name]:
-            fails.append(f"{name} {met[name]:.2f} < {CUT_GATE[name]:.2f}")
+        value = met["iou_edge"] if name == "iou" else met[name]
+        if value < CUT_GATE[name]:
+            fails.append(f"{name} {value:.2f} < {CUT_GATE[name]:.2f}")
     if met["spill"] > CUT_GATE["spill"]:
         fails.append(f"spill {met['spill']:.2f} > {CUT_GATE['spill']:.2f}")
     met["failures"] = fails

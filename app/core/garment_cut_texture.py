@@ -2301,7 +2301,7 @@ def _post_job(answer: bytes, islands: dict, size: int, px_per_cm: float, job: st
     if job == "back":
         gates.extend(post.weave_gates(weave, refs.get("front_weave")))
     failures = list(met["failures"]) + [g["text"] for g in gates if not g["ok"]]
-    metrics = {"iou": met["iou"], "coverage": met["coverage"], "island_coverage": met["island_coverage"],
+    metrics = {"iou": met["iou"], "iou_edge": met["iou_edge"], "coverage": met["coverage"], "island_coverage": met["island_coverage"],
                "spill": met["spill"], "registration": reg_info, "islands": met["islands"],
                "gates": gates, "fabric": answer["fabric"], "detail": answer["detail"], "weave": weave,
                "failures": failures}
