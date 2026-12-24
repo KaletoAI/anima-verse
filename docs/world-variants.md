@@ -102,8 +102,9 @@ the base its description, both stay. These belong together and are compared as a
 | Plan of a room | position, size, level, outline, doors and windows |
 | Shape of a terrain area | the polygon |
 | A viaduct, train line or flight path | its whole `spec` |
-| Frames of a screen | the frames, and their number and colours as the client is told them |
-| Mode of a screen or hologram | the mode with its scrolling and ticker settings |
+| Frames of a screen | the list |
+| Mode of a screen | the mode with its scrolling and ticker settings |
+| Model of a sign, screen, hologram or effect | its files and what was computed with them: what the client is told about its motion, size, light |
 | A sign's text with its lettering; its form with plate and mount | the whole value |
 | A quest | each of its lists (roles, steps, setup effects, rewards) |
 | A list without ids | the whole list |
@@ -113,8 +114,10 @@ Rooms, placements, lamps and other lists with ids are compared entry by entry; t
 list is `app/core/variant_units.py`.
 
 The description a sign, screen, hologram or effect gives itself is no own version either: it is made anew from what the
-sync leaves. The model of a sign or screen belongs to what it was made from: as long as the variant has frames, a text or a
-size of its own, its model stays, and with "Take the base" for them the base's model comes along.
+sync leaves. As long as the variant has frames, a text or a size of its own, it keeps its own model with all that was
+computed with it. What the base changed in the description is taken over all the same; the prop is then listed under "Model
+out of date" until somebody builds it anew. "Take the base" brings the base's model as soon as nothing in the variant
+describes the model differently any more. If the base makes a hologram of a screen, all of it is one decision.
 
 Not compared at all: time stamps, computed values, and how many pieces of an item lie in a room and where. Picking
 something up is no own version.

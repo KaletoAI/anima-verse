@@ -12,8 +12,8 @@ THE WORLDS: the base of smoke_variant_sync.py (places P with ground, hall and sh
 a) FOR 60 SECONDS in both: the admin puts a lamp on the map (its id is noted) and moves a place (the base R, the variant Q); the player speaks a numbered line; in the
   variant the player also lays a coin down and picks it up. Meanwhile the base exports every 6 s and the variant syncs every 5 s by hand and every 30 s by itself.
   A write that was answered with 200 has to be there at the end, all others were answered with 409. The two admins move different places, so
+  the variant has the base's last R, its own last Q, all lamps of the base and all of its own; the base has none of the variant's. 5 coins, wherever they are.
   Ten times a second the smoke looks which files the variant's server has open: below the base's folder only some of its export, never its database.
-  The variant has the base's last R, its own last Q, all lamps of the base and all of its own; the base has none of the variant's. 5 coins, wherever they are.
 b) THE AUTOMATICS, with nobody writing in the base: its admin calls P "New place", puts a table into the hall and one lamp on the map. The base looks every 60 s
   and writes what it finds unchanged the second time, the variant looks every 30 s: at most 60 + 60 + 30 s, and what the steps take. The player of the variant
   goes on playing. Then that client is told "world" and "scene", the map has another locations_rev, the name and the lamp, and the scene of P, for which the old
