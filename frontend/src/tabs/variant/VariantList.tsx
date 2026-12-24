@@ -116,9 +116,10 @@ export function VariantList({ look, change, decisions, onDecide, onDismiss, bloc
         return <tr key={keyOf(change, row) + (isHint ? JSON.stringify([row.what, row.other?.kind, row.other?.id]) : '')} data-object={`${row.kind}:${row.id}`}>
           <td>{t(KINDS[row.kind] ?? row.kind)}</td>
           <td className="ga-variant-name" title={row.id}>{row.inside.length > 0 && <span className="ga-sched-muted">{row.inside.join(' › ')} › </span>}{nameOf(row, t)}
-            {change === 'parked' && <span className="ga-sched-muted"> {ownId(row.id)}</span>}</td>
+            {(change === 'parked' || row.apart) && <span className="ga-sched-muted"> {row.apart ?? ownId(row.id)}</span>}</td>
           {more && <td className="ga-variant-what">{isHint ? <>{t(whatIsWrong(row))}{row.other && <>{' '}{t(KINDS[row.other.kind] ?? row.other.kind)}{' '}
-            <strong title={row.other.id}>{[...row.other.inside, nameOf(row.other, t)].join(' › ')}</strong></>}</>
+            <strong title={row.other.id}>{[...row.other.inside, nameOf(row.other, t)].join(' › ')}</strong>
+            {row.other.apart && <span className="ga-sched-muted"> {row.other.apart}</span>}</>}</>
             : row.characters ? row.characters.join(', ')
             : row.values ? row.values.map((value) => <div key={value.field} className="ga-variant-value" data-field={value.field}><div>
               {value.reason && <div>{reasonOf(row, value.reason)}</div>}

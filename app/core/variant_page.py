@@ -22,7 +22,7 @@ from app.core.paths import get_storage_dir
 from app.core.variant_decide import Decision, States
 from app.core.variant_names import cut, named
 from app.core.variant_plan import Plan, read_world
-from app.core.variant_units import AUTOMATIC, FILES, IMAGE, LOOSE_FILE, NO_LIGHT, PRESENT, Object, Unit, Units, automatic_text
+from app.core.variant_units import AUTOMATIC, FILES, IMAGE, LOOSE_FILE, NO_LIGHT, PRESENT, Object, Unit, Units, automatic_text, parts_of
 
 ROWS = 50
 #: How many comparisons are kept: one per open page, about.
@@ -130,7 +130,21 @@ def _hashes_in(value: Any) -> List[str]:
     return [h for v in value for h in _hashes_in(v)] if isinstance(value, list) else []
 
 
+def _tell_apart(entries: Sequence[Dict[str, Any]]) -> None:
+    """What reads the same in one list says ``apart``: its own id, or the whole one when that is the same too."""
+    alike: Dict[Any, List[Dict[str, Any]]] = {}
+    for entry in [e for row in entries for e in (row, row.get("other")) if e]:
+        alike.setdefault((entry["kind"], entry.get("type"), cut(entry["name"]), *map(cut, entry["inside"])), []).append(entry)
+    for same in alike.values():
+        whole = {e["id"]: parts_of(e["kind"], e["id"])[-1] for e in same}
+        if len(whole) > 1:
+            for entry in same:
+                entry["apart"] = whole[entry["id"]] if len(set(whole.values())) == len(whole) else entry["id"]
+
+
 def _keep(lists: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
+    for entries in lists.values():
+        _tell_apart(entries)
     token = secrets.token_hex(8)
     with _lock:
         _looks[token] = _Look(get_storage_dir(), lists)

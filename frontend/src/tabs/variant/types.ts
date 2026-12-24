@@ -26,6 +26,8 @@ export interface VariantState {
   lost_files: string[]
   lost_hint: string
   retired: Array<{ name: string; reason: string }>
+  /** Whose place was deleted by a sync or an undo, and who belongs nowhere since. */
+  homeless: string[]
   /** How many objects are parked. */
   parked: number
 }
@@ -50,6 +52,8 @@ export interface Named {
   type?: 'viaduct' | 'train_line' | 'flight_path'
   /** What it lies in, from the outside in. */
   inside: string[]
+  /** In a list: what tells it from others that read the same there. */
+  apart?: string
 }
 
 export interface Preview extends Look {

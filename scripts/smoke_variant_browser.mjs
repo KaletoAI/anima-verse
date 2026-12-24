@@ -24,11 +24,13 @@
  *             so afterwards. Conflicts (5): shed, rule and t1, and two positions.
  *            a. The rule: "Take the base" for the text, then "Keep the variant" for all of it: 1 decision, that for all. Then again for the text: 1, that one. And the category
  *               kept: 2. Nothing is asked of the shed. t1: under Own version its prop goes back to the base, under Conflicts its variant is kept: Preview is refused, for the two belong together. Taken back.
- *               With an invented answer: files, chosen models and pictures have words and their real names, two orders are told apart, and nothing shows an inner name.
+ *               The lists are said to be out of date then, and are loaded again by themselves once one decision is taken back.
+ *               With an invented answer: two lamps that read the same show their ids, on both sides of a position. Files, chosen models and pictures have words and their real names, two orders are told apart, and nothing shows an inner name.
  *            b. Position: the lamp in the den is kept, its row is gone at once. "Take the base" for the one in the hall is counted: 3, and it is pressed in Only here as well.
  *            c. Parked (2): one is set down in the barn, the other deleted after a question that names its id; with an open World Dev run both buttons are off. The list is empty.
  *               "Set down" is green only with a room. Two rooms with one name (invented) show their ids, the others do not. That it looks different now is said (invented answer).
- *            d. Sync now asks about 2 objects (the rule and the lamp). Then the rule is an own version with its category alone, beside t1, and two conflicts are left (the shed and t1).
+ *            d. Sync now asks about 2 objects (the rule and the lamp). While it runs the shed is kept as well: that decision is still there afterwards. The answer of the
+ *               state names a person without a place (invented), and so does the page. Then the rule is an own version with its category alone, beside t1, and two conflicts are left (the shed and t1).
  *            e. The question of Undo names what was parked.
  *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
  *             14 pages of rules. "rule 77" finds rule 770 to 779 (77 itself is not new). A rule of 5000 characters is cut to 160.
@@ -286,8 +288,21 @@ cases.run(main, "rebuild", "more")
   await counted(2)
   await press('Preview')
   await main.getByRole('alert').getByText('you decided differently about things that belong together').waitFor()
+  const before = main.getByText('The lists are those of an earlier comparison and not up to date.')
+  await before.waitFor()
   await shot('own-contradiction')
+  await fits('a contradiction')
+  await sub('Conflicts').click()
+  await before.waitFor()
+  await t1.getByRole('button', { name: 'Keep the variant' }).click()
+  await counted(1)
+  await before.waitFor({ state: 'detached' })
+  assert.equal(await main.getByRole('alert').count(), 0, 'one is taken back, and the refusal is still there')
+  await t1.getByRole('button', { name: 'Keep the variant' }).click()
+  await press('Preview')
+  await before.waitFor()
   await press('Drop decisions')
+  await before.waitFor({ state: 'detached' })
   assert.equal(await main.getByRole('alert').count(), 0, 'nothing is decided, and the refusal is still there')
   step('a contradiction is refused')
 
@@ -304,6 +319,13 @@ cases.run(main, "rebuild", "more")
   assert.deepEqual(await invented.locator('[data-field] [role=group]').evaluateAll(all => all.map(one => one.getAttribute('aria-label'))), Object.values(names).map(name => 'Decision: ' + name))
   assert.equal(await invented.locator('[data-field] [title]').count(), 0, 'an inner name as a tooltip')
   await shot('own-names')
+  await page.unroute(listed)
+  const lampAt = (id, more = {}) => ({ kind: 'placement', id: 'P/hall/' + id, name: 'Lamp', inside: ['Place', 'Hall'], apart: id, ...more })
+  await page.route(listed, route => route.fulfill({ json: { total: 2, rows: ['l1', 'l2'].map(id => lampAt(id, { what: 'overlaps', mark: 'm', only_here_mark: 'm', other: lampAt('b' + id) })) } }))
+  await press('Position (2)')
+  await main.locator('tr[data-object="placement:P/hall/l2"]').waitFor()
+  assert.deepEqual((await main.locator('tr[data-object]').allInnerTexts()).map(one => one.match(/\bb?l[12]\b/g)), [['l1', 'bl1'], ['l2', 'bl2']])
+  await shot('own-same-names')
   await page.unroute(listed)
   await sub('Overview').click()
   await sub('Conflicts (5)').click()
@@ -388,11 +410,28 @@ cases.run(main, "rebuild", "more")
   await counted(3)
   step('set down, and deleted')
 
+  await sub('Conflicts').click()
   await press('Sync now')
   const dialog = page.getByRole('dialog', { name: 'Sync now' })
   assert.ok((await dialog.innerText()).includes('For 2 objects'))
+  const syncing = url => url.pathname === '/admin/variant/sync'
+  let go
+  const held = new Promise(done => { go = done })
+  await page.route(syncing, async route => { await held; await route.continue() })
+  await page.route(quiet, async route => { const said = await route.fetch(); await route.fulfill({ response: said, json: { ...await said.json(), homeless: ['demo-four'] } }) })
   await dialog.getByRole('button', { name: 'Sync now' }).click()
-  await main.getByText('Decisions for the next sync').waitFor({ state: 'detached', timeout: 60_000 })
+  await main.getByRole('button', { name: 'Sync is running…' }).waitFor()
+  const shed = main.locator('tr[data-object="room:P/shed"]').getByRole('button', { name: 'Keep the variant' })
+  await shed.click()
+  await counted(4)
+  go()
+  await counted(1)
+  assert.equal(await pressed(shed), 'true', 'what was decided during the sync is lost')
+  await main.getByText('they have no place now: demo-four.').waitFor()
+  await shot('own-decided-meanwhile')
+  await page.unroute(syncing)
+  await page.unroute(quiet)
+  await press('Drop decisions')
   await sub('Conflicts (2)').waitFor()
   await sub('Overrides').click()
   await press('Own version (2)')

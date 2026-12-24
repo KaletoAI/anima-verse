@@ -48,6 +48,8 @@ export function VariantTab() {
   const [loadError, setLoadError] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [previewError, setPreviewError] = useState('')
+  /** The last comparison did not work, so the lists are still those of the one before. */
+  const [stale, setStale] = useState(false)
   const [last, setLast] = useState<Look | null>(null)
   const [decisions, setDecisions] = useState<ReadonlyMap<string, Decision>>(new Map())
   const [outdated, setOutdated] = useState<Preview['outdated']>([])
@@ -76,9 +78,12 @@ export function VariantTab() {
     }
   }, [inLang])
 
+  const looks = useRef(0)
   const look = useCallback(async (chosen: ReadonlyMap<string, Decision>) => {
+    const mine = ++looks.current
     try {
       const said = await apiPost<Preview>(`${URL}/preview${inLang}`, { decisions: [...chosen.values()] })
+      if (mine !== looks.current) return        // a later one answers
       const without = (all: ReadonlyMap<string, Decision>) => {
         const old = said.outdated.map((one) => keyOf(one.change, one)).filter((key) => all.has(key) && all.get(key) === chosen.get(key))
         return old.length ? new Map([...all].filter(([key]) => !old.includes(key))) : all
@@ -90,8 +95,11 @@ export function VariantTab() {
       setPreviewed(left)
       if (said.outdated.length) setOutdated(said.outdated)
       setPreviewError('')
+      setStale(false)
     } catch (e) {
+      if (mine !== looks.current) return
       setPreviewError((e as Error).message)
+      setStale(true)
     }
   }, [inLang])
 
@@ -128,8 +136,8 @@ export function VariantTab() {
   const sync = () => act('sync', async () => {
     const said = await apiPost<{ number: number; written: boolean; counts: Record<string, number>; open: Preview['open']; kept_files?: string[]; unfinished?: string }>(
       `${URL}/sync${inLang}`, { decisions: [...decisions.values()] })
-    const open = new Set(said.open.map((one) => keyOf(one.change, one)))         // these are still to be carried out
-    decided.current = new Map([...decisions].filter(([key]) => open.has(key)))
+    const open = new Set(said.open.map((one) => keyOf(one.change, one)))         // these are still to be carried out, as is what was decided meanwhile
+    decided.current = new Map([...decided.current].filter(([key, one]) => open.has(key) || decisions.get(key) !== one))
     setDecisions(decided.current)
     await look(decided.current)
     if (said.unfinished) return { failed: true, text: t('The sync counts, but not all of its files are in place yet: {error}').replace('{error}', said.unfinished), files: said.kept_files }
@@ -153,6 +161,14 @@ export function VariantTab() {
     return null
   })
 
+  /** Lists from before a comparison that failed are loaded again: it may have been these decisions. */
+  const choose = (next: ReadonlyMap<string, Decision>) => {
+    decided.current = next
+    setDecisions(next)
+    setPreviewError('')
+    if (stale) void look(next)
+  }
+
   /** About all of a row, or about one value of it: whichever comes later replaces the other. */
   const decide = (change: Decidable, row: Row, take: Take | null, value?: Value) => {
     const about = { change, kind: row.kind, id: row.id, field: value?.field ?? '' }, mark = value ? value.mark : row.mark
@@ -160,8 +176,7 @@ export function VariantTab() {
       && (!about.field || !one.field || one.field === about.field)
     const next = new Map([...decisions].filter(([, one]) => !replaced(one)))
     if (take && mark) next.set(keyOf(change, about), { ...about, take, mark })
-    setDecisions(next)
-    setPreviewError('')
+    choose(next)
     setOutdated((all) => all.filter((one) => !replaced(one)))       // decided anew
   }
 
@@ -243,6 +258,7 @@ export function VariantTab() {
       {state.lost_hint || t('Not all files of the last sync are in place yet. The server tries again by itself.')}
       {state.lost_files.length > 0 && <Files files={state.lost_files} />}
     </p>}
+    {state.homeless.length > 0 && <p className="ga-field-warn">{t('The place of these characters was deleted, and they have no place now: {names}.').replace('{names}', () => state.homeless.join(', '))}</p>}
     {state.run_open && <p className="ga-field-warn">{t('A World Dev run is open. Accept or discard it first.')}</p>}
 
     <div className="ga-variant-filter">
@@ -256,7 +272,7 @@ export function VariantTab() {
       </label>
       {decisions.size > 0 && <span className="ga-field-warn">
         {t('Decisions for the next sync: {count}').replace('{count}', String(decisions.size))}{' '}
-        <button type="button" className="ga-btn ga-btn-sm" onClick={() => { setDecisions(new Map()); setOutdated([]); setPreviewError('') }}>{t('Drop decisions')}</button>
+        <button type="button" className="ga-btn ga-btn-sm" onClick={() => { choose(new Map()); setOutdated([]) }}>{t('Drop decisions')}</button>
       </span>}
     </div>
     {state.undo_hint && <p className="ga-form-hint">{state.undo_hint}</p>}
@@ -275,6 +291,7 @@ export function VariantTab() {
         className={`ga-btn ga-btn-sm${sub === one.id ? ' ga-btn-primary' : ''}`}>{t(one.label)}{one.count ? ` (${one.count})` : ''}</button>)}
     </nav>
     {previewError && previewError !== answer?.text && <p role="alert" className="ga-status-danger">{previewError}</p>}
+    {stale && preview && sub !== 'characters' && sub !== 'parked' && <p className="ga-field-warn">{t('The lists are those of an earlier comparison and not up to date. If decisions contradict each other, take one of them back; the lists are then loaded again.')}</p>}
     {previewed !== decisions && (sub === 'changes' || sub === 'overview') && decisions.size + previewed.size > 0
       && <p className="ga-field-warn">{t('Your decisions have changed. “Preview” shows what the sync does with them.')}</p>}
     {sub !== 'overview' && sub !== 'characters' && sub !== 'parked' && !preview && !previewError && <p>{t('Comparing…')}</p>}

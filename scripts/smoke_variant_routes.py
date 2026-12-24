@@ -31,7 +31,9 @@ j) One field. The rule r1 ("be kind", "world") has a text and a category of its 
    its text in one request: 422 for preview and sync, in German, and nothing is written. A wrong mark for the text: outdated, with the field. The text alone: "be kind" again, the
    category stays, and is the only value of the row then, without a mark of its own.
 k) Parked objects and hints; how they are resolved is in smoke_variant_conflicts.py. Nothing is parked; of the rooms the hall alone has a floor plan (shed and cell
-   are gone, no place has a boundary). A row put into the table is counted by GET. Setting down, deleting and dismissing: 409 in an open run and beside a sync. A
+   are gone, no place has a boundary). A row put into the table is counted by GET.
+   Two lamps l1 and l2 in rooms called the same, and an own l3 beside the base's l4: what reads the same in one list says its own id, its whole id when that is the same too, and nothing else says one.
+   Setting down, deleting and dismissing: 409 in an open run and beside a sync. A
    run or a sync that begins while they wait at the gate: 409 as well, and the object is still parked. A
    room that is not there and an object that is not parked: 422, a hint that is not there: 409, one that says "not checked": 422. All in German. Deleted: counted no more.
 """
@@ -250,6 +252,20 @@ def rename(root, name):
     return worlds.write_export(root)
 
 
+def same_names():
+    from app.core import variant_page
+
+    def lamp(ident, other=None, name="Lamp", inside="Hall"):
+        return {"kind": "placement", "id": ident, "name": name, "inside": ["Place", inside], **({"other": other} if other else {})}
+
+    alike = [lamp("P/a/l1"), lamp("P/a/l2"), lamp("P/a/l5", name="Table"), lamp("P/a/l6", inside="Shed"), lamp("P/a/l1", lamp("P/a/l4"))]
+    twice = [lamp("P/a/l1"), lamp("P/b/l1"), lamp("P/a/l2", name="x" * 200 + "1"), lamp("P/a/l3", name="x" * 200 + "2")]
+    kept = variant_page._keep({"own": alike, "hidden": twice, "position": [lamp("P/a/l3", lamp("P/a/l4")), lamp("P/a/l3", lamp("P/a/l7", name="Bed"))]})
+    told = {change: [(r.get("apart"), (r.get("other") or {}).get("apart")) for r in variant_page.rows(kept["token"], change)["rows"]] for change in ("own", "hidden", "position")}
+    check("k) what reads the same is told apart", told, {"own": [("l1", None), ("l2", None), (None, None), (None, None), ("l1", "l4")],
+                                                        "hidden": [("P/a/l1", None), ("P/b/l1", None), ("l2", None), ("l3", None)], "position": [("l3", "l4"), ("l3", None)]})
+
+
 def variant(root, number):
     from app.core import variant_apply, variant_sync, world_dev_runs
     from app.models import rules, world
@@ -421,6 +437,7 @@ def variant(root, number):
             answer = await admin.request(method, URL + path, params={"lang": "de"}, json=body)
             return answer.status_code, answer.json()
         _, said = await ask("GET", "/parked")
+        same_names()
         check("k) nothing is parked", (said, (await state())["parked"]),
               ({"parked": [], "rooms": [{"place": "P", "place_name": "New place", "room": worlds.HALL, "room_name": "Our hall"}]}, 0))
         from app.core.db import transaction
