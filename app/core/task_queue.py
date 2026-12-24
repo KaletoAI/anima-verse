@@ -338,13 +338,20 @@ class TaskQueue:
                         "payload": payload})
         return out
 
-    def is_making(self, task_type: str, makes: Sequence[str]) -> bool:
-        """Whether an open tracked task was started for exactly this (``track_start(makes=…)``)."""
+    def is_making(self, makes: Sequence[str]) -> bool:
+        """Whether an open task makes exactly this: one started for it (``track_start(makes=…)``) or one that says so (:meth:`now_making`)."""
         with self._connect() as conn:
             return conn.execute(
-                "SELECT 1 FROM tasks WHERE task_type=? AND payload=? "
-                "AND status IN ('pending','running') LIMIT 1",
-                (task_type, json.dumps({"makes": list(makes)}))).fetchone() is not None
+                "SELECT 1 FROM tasks WHERE status IN ('pending','running') AND json_valid(payload) "
+                "AND json_extract(payload, '$.makes')=json(?) LIMIT 1",
+                (json.dumps(list(makes)),)).fetchone() is not None
+
+    def now_making(self, task_id: str, makes: Sequence[str]) -> None:
+        """A queued task says what it makes, once it knows; its payload keeps everything else."""
+        with self._write_lock, self._connect() as conn:
+            conn.execute("UPDATE tasks SET payload=json_set(payload, '$.makes', json(?)) WHERE task_id=? AND json_valid(payload)",
+                         (json.dumps(list(makes)), task_id))
+            conn.commit()
 
     def update_task_progress(self, task_id: str, progress: Dict[str, Any]) -> None:
         """Replace the task's progress JSON completely."""
@@ -957,7 +964,7 @@ class TaskQueue:
                 track_activate() later to start the timer when actual
                 processing begins.
             makes: What the task makes, as ``is_making`` is asked for it.
-            alone: Start nothing while another task of this type makes the same.
+            alone: Start nothing while another task makes the same.
 
         Returns task_id, "" when ``alone`` refused it.
         """
@@ -980,7 +987,7 @@ class TaskQueue:
 
         payload = json.dumps({"makes": list(makes)}) if makes else "{}"
         with self._write_lock:
-            if alone and self.is_making(task_type, makes):
+            if alone and self.is_making(makes):
                 return ""
             if start_running:
                 self._track_start_times[task_id] = time.monotonic()

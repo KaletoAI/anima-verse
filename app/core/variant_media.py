@@ -54,7 +54,7 @@ def _runs(what: str, *of: str) -> bool:
     from app.core import house_props, item_mesh, location_model3d, props
     from app.core.task_queue import get_task_queue
     if what in ("gallery", "item image"):
-        return get_task_queue().is_making("image_gen", (what, *of))
+        return get_task_queue().is_making((what, *of))
     if what == "item mesh":
         return (item_mesh.mesh_meta(*of) or {}).get("status") == "running"
     if what == "place model":

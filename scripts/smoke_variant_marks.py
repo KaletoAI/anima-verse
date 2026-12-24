@@ -21,7 +21,7 @@ e) MEDIA. The base has a stool "an oak stool" with a model, an oak built by the 
    What runs is known by the thing itself, not by its name: asked by its job without a comparison (a job that is none: 422), other tasks for "Place" and "Cup" count for nothing. The same request again: 409, nothing begun;
    without ``once``, as the dialogs send it, it begins. Requests for the sign with the uid of another variant: 409. With an own front of P and of its hall, a picture of the cup and a model of the stool: left are day of P,
    day of the hall, front and model of the shed, and from the new pictures the back of P, the models of P and of the hall and the mesh of the cup. With an own back the model takes both views; with an own model its row is
-   gone. Media off: said, and the six rows stay.
+   gone. Media off: said, and the six rows stay. What Improvements renders in the task of its step counts too, while it renders and no longer.
 f) IN THE PAGES: a request is a save unless variantMarks.ts lists it. Every request of the pages with a word like check, preview, suggest or detect in its path is listed there, except the two that write; saves are not listed.
    And no line "hidden here" counts a kind that has no marks (room_item, door_model).
 """
@@ -353,7 +353,34 @@ def media(root, cup):
     return out
 
 
-ROLES = {**worlds.ROLES, **first.ROLES, **{f.__name__: f for f in (marked, ask, asked, big, timed, furnish, describe, views, media)}}
+def by_the_queue(root, cup):
+    """Improvements renders the picture of the cup in the task of its step: [while it renders, asked for a second time meanwhile, afterwards]."""
+    import threading
+    from app.core import item_images, task_queue
+    from app.imagegen import routing
+    from app.models import inventory
+    queue, renders, go_on = task_queue.get_task_queue(), threading.Event(), threading.Event()
+
+    def render(*args, **more):
+        renders.set()
+        assert go_on.wait(30)
+        return ([], None), None         # no picture came: nothing is stored
+    routing.run_routed = render
+    queue.register_handler("improvement_step", lambda payload: item_images.generate_item_image_sync(cup, raise_errors=True, track=False))
+    queue.start()
+    step = queue.submit("improvement_step", {"improvement_id": "i1", "candidate_key": f"item:{cup}"}, max_retries=0)
+    making = lambda: queue.is_making(("item image", cup))  # noqa: E731
+    assert renders.wait(30)
+    out = [making(), item_images.start_task(inventory.get_item(cup), alone=True)]
+    go_on.set()
+    for _ in range(300):
+        if queue.task_status(step) == "completed":
+            break
+        time.sleep(0.02)
+    return [*out, making()]
+
+
+ROLES = {**worlds.ROLES, **first.ROLES, **{f.__name__: f for f in (marked, ask, asked, big, timed, furnish, describe, views, media, by_the_queue)}}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------
@@ -511,6 +538,7 @@ def main():
             ["place model", "P", "", "front2.png", None], ["place model", "P", HALL, "hallfront.png", None]], key=in_order)])
         check("these run", said["running later"], sorted(later))
         check("nor a second time of these", said["twice later"], [[409] * 4, []])
+        check("a picture Improvements renders is being made as well", run(follower(shop, "idle"), "by_the_queue", cup), [True, "", False])
         check("with the back it has", said["with its back"], [{"back": "back2.png"}])
         check("gone with a model of its own", said["with its model"], [])
         check("media off is said", (said["on"], said["off"]), (True, [False, 6]))

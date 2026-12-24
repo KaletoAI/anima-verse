@@ -129,13 +129,18 @@ def item_subject(item: Dict[str, Any], item_id: str) -> str:
     return f"{base}, isolated object on green background, product photography, sharp focus, realistic"
 
 
+def _makes(item_id: str) -> Tuple[str, str]:
+    """What a task that renders the picture of this item makes (``TaskQueue.is_making``)."""
+    return "item image", str(item_id)
+
+
 def start_task(item: Dict[str, Any], *, alone: bool = False) -> str:
     """Register the tracked task of one item picture. With ``alone`` "" while a
     picture of this item is being made already."""
     from app.core.task_queue import get_task_queue
     name = str(item.get("name") or item["id"])
     return get_task_queue().track_start("image_gen", f"Item image: {name}", agent_name=name,
-                                        makes=("item image", str(item["id"])), alone=alone)
+                                        makes=_makes(item["id"]), alone=alone)
 
 
 def generate_item_image_sync(
@@ -168,7 +173,8 @@ def generate_item_image_sync(
     ``raise_errors`` preserves generation exceptions for synchronous queue
     consumers: load must remain typed, and failures must not look successful.
     ``track`` registers a tracked ``image_gen`` task in the task queue unless
-    the caller already runs inside a tracked queue task (e.g. Improvements);
+    the caller already runs inside a tracked queue task (e.g. Improvements),
+    which then says that it makes this picture;
     ``task_id`` is one the caller has started with :func:`start_task`.
     """
     from app.imagegen import magic_prompt as _magic
@@ -194,6 +200,10 @@ def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
         except Exception as exc:  # noqa: BLE001
             logger.debug("Item image [%s]: track_start failed: %s", item_id, exc)
             task_id = ""
+    elif not track:
+        from app.core.task_queue import current_task_id, get_task_queue
+        if current_task_id():
+            get_task_queue().now_making(current_task_id(), _makes(item_id))
 
     ok = False
     track_error = ""
