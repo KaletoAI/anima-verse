@@ -363,8 +363,8 @@ def the_world(folder):
     check("a) the numbers", {k: out["counts"][k] for k in ("new", "deleted", "parked", "conflicts", "only_here")}, {"new": 0, "deleted": 1, "parked": 2, "conflicts": 0, "only_here": 0})
     check("a) a second sync writes nothing; no conflict, no job", (out["again"], out["conflicts"], out["called"]), (False, 0, []))
     check("a) the rows", stored(mine), [lamp_row, light_row])
-    check("a) what the page gets", run(mine, "waiting"), [{"id": 1, "kind": "placement", "name": "Lamp", "prop_id": "lamp", "inside": ["Place", "Shed"]},
-                                                         {"id": 2, "kind": "room_light", "name": "Glow", "prop_id": "", "inside": ["Place", "Shed"]}])
+    check("a) what the page gets", run(mine, "waiting"), [{"id": 1, "kind": "placement", "object_id": f"P/{shed}/l9", "name": "Lamp", "prop_id": "lamp", "inside": ["Place", "Shed"]},
+                                                         {"id": 2, "kind": "room_light", "object_id": f"P/{shed}/g9", "name": "Glow", "prop_id": "", "inside": ["Place", "Shed"]}])
     check("a) the shed is gone", shed in run(mine, "rooms"), False)
 
     print("b) set down")

@@ -9036,7 +9036,12 @@
     "Mode of the screen": "Modus des Bildschirms",
     "Outline of the area": "Umriss der Fläche",
     "Light of the prop": "Licht des Requisits",
-    "Order of the entries": "Reihenfolge der Einträge",
-    "Entries without an id": "Einträge ohne ID"
+    "Order: {list}": "Reihenfolge: {list}",
+    "Entries without an id: {list}": "Einträge ohne ID: {list}",
+    "Facade signs": "Fassadenschilder",
+    "File: {name}": "Datei: {name}",
+    "Chosen model: {name}": "Gewähltes Modell: {name}",
+    "Details of the pictures: {name}": "Angaben zu den Bildern: {name}",
+    "Own objects parked: {count}.": "Eigene Objekte geparkt: {count}."
   }
 }

@@ -6,7 +6,7 @@ import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { setUnsavedGuard } from '../../lib/unsavedGuard'
 import { ParkedList } from './ParkedList'
 import { VariantLists } from './VariantList'
-import { countOf, groupOf, keyOf, nameOf, type Decidable, type Decision, type Look, type Named, type Parked, type Preview, type Row, type Spot, type Take, type Value,
+import { countOf, fieldOf, keyOf, nameOf, type Decidable, type Decision, type Look, type Named, type Parked, type Preview, type Row, type Spot, type Take, type Value,
   type VariantState } from './types'
 
 const URL = '/admin/variant'
@@ -256,7 +256,7 @@ export function VariantTab() {
       </label>
       {decisions.size > 0 && <span className="ga-field-warn">
         {t('Decisions for the next sync: {count}').replace('{count}', String(decisions.size))}{' '}
-        <button type="button" className="ga-btn ga-btn-sm" onClick={() => { setDecisions(new Map()); setOutdated([]) }}>{t('Drop decisions')}</button>
+        <button type="button" className="ga-btn ga-btn-sm" onClick={() => { setDecisions(new Map()); setOutdated([]); setPreviewError('') }}>{t('Drop decisions')}</button>
       </span>}
     </div>
     {state.undo_hint && <p className="ga-form-hint">{state.undo_hint}</p>}
@@ -291,7 +291,8 @@ export function VariantTab() {
         <div className="ga-fieldset-title">{t(lastSync.action === 'undo' ? 'Last step: undo' : lastSync.action === 'create' ? 'Last step: created' : 'Last step: sync')}</div>
         <p>{lastSync.finished_at && formatDateTime(lastSync.finished_at, clock)}{' '}
           {wasDone && t('{new} new, {changed} changed, {deleted} deleted').replace('{new}', String(state.counts.new ?? 0))
-            .replace('{changed}', String(state.counts.changed ?? 0)).replace('{deleted}', String(state.counts.deleted ?? 0))}</p>
+            .replace('{changed}', String(state.counts.changed ?? 0)).replace('{deleted}', String(state.counts.deleted ?? 0))}
+          {wasDone && lastSync.action === 'sync' && !!state.counts.parked && `. ${t('Own objects parked: {count}.').replace('{count}', String(state.counts.parked))}`}</p>
         {lastSync.error && <p className="ga-status-danger">{lastSync.error}</p>}
         {wasDone && lastSync.action !== 'create' && !last && <button type="button" className="ga-btn ga-btn-sm" onClick={() => void showLast()}>{t('Show what changed')}</button>}
         {wasDone && last && <VariantLists look={last} lists={DONE} />}
@@ -324,7 +325,7 @@ const DONE = [
 
 function Names({ names }: { names: Array<Named & { field?: string }> }) {
   const { t } = useI18n()
-  return <Files files={names.map((one) => [...one.inside, nameOf(one, t)].join(' › ') + (one.field ? `: ${groupOf(one.kind, one.field, t) || one.field}` : ''))} />
+  return <Files files={names.map((one) => [...one.inside, nameOf(one, t)].join(' › ') + (one.field ? `: ${fieldOf(one.kind, one.field, t).words}` : ''))} />
 }
 
 /** A list that may be long: the first ones, and how many more there are. */

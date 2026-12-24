@@ -50,12 +50,14 @@ def room(ident, x, w, d, *props):
     return {"id": ident, "name": ident.title(), "layout": {"x": x, "y": 0, "w": w, "d": d, "props": list(props)}}
 
 
-def make_town(root):
+def make_town(root, more=""):
     from app.core import props
     from app.models import rules
     for name in ("table", "lamp"):
         props.create_prop(name=name.title(), prop_id=name, width_m=1.0, depth_m=1.0, height_m=1.0)
         worlds.give_model(root, name, name)
+    if more:
+        worlds.lamp_variants(root, "1", "2")
     assert worlds.save({"id": "P", "name": "Place", "pos_x": 0.0, "pos_z": 0.0, "rooms": [
         {"id": "__ground__", "name": ""}, room("hall", 0, 6, 4, placed("t1", "table")), room("den", 10, 4, 4), room("shed", 20, 3, 3), room("attic", 30, 3, 3), room("barn", 40, 4, 4)]})
     rules.add_rule({"id": "r1", "type": "custom", "text": "be kind", "category": "world"})
@@ -76,7 +78,7 @@ def set_rule(text, **more):
 
 
 def own(root, more=""):
-    """``more``, for smoke_variant_browser.mjs: the category of the rule too, and a second lamp in the attic."""
+    """``more``, for smoke_variant_browser.mjs: the category of the rule too, and a second lamp in the attic and the table t1 shows the lamp's second variant."""
     set_rule("be bold", **({"category": "house"} if more else {}))
 
     def change(rooms):
@@ -85,12 +87,17 @@ def own(root, more=""):
             rooms[name]["layout"].setdefault("props", []).append(lamp)
         if more:
             rooms["attic"]["layout"]["props"].append(placed("a8", "lamp", (2, 2)))
+            rooms["hall"]["layout"]["props"][0].update(prop_id="lamp", variant=1)
         return rooms
     edit(change)
 
 
 def rebuild(root, more=""):
+    """``more``: the category too, and the lamp's second variant is switched off."""
     set_rule("be calm", **({"category": "yard"} if more else {}))
+    if more:
+        path = root / "props/lamp/sidecar.json"
+        path.write_text(path.read_text().replace('"stem": "model-v2", "active": true', '"stem": "model-v2", "active": false'))
 
     def change(rooms):
         rooms["den"]["layout"]["w"] = 3

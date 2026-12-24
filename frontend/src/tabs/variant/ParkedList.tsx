@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
-import { KINDS, type Parked, type Spot } from './types'
+import { KINDS, ownId, type Parked, type Spot } from './types'
 
 const keyOf = (spot: Spot) => JSON.stringify([spot.place, spot.room])
 
@@ -30,11 +30,15 @@ export function ParkedList({ state, blocked, onSetDown, onDelete }: {
     return () => abort.abort()
   }, [state, lang])
 
-  const nameOf = (spot: Spot) => `${spot.place_name} › ${spot.room_name || t('Ground')}`
+  const plainName = (spot: Spot) => `${spot.place_name} › ${spot.room_name || t('Ground')}`
+  const names = (said?.rooms ?? []).map(plainName)
+  const twice = new Set(names.filter((name, i) => names.indexOf(name) !== i))
+  /** With the ids where two rooms are called the same. */
+  const nameOf = (spot: Spot) => plainName(spot) + (twice.has(plainName(spot)) ? ` (${spot.place} › ${spot.room})` : '')
 
   return <div className="ga-variant-list">
     <ConfirmDialog open={asking !== null} danger title={t('Delete')} confirmLabel={t('Delete')}
-      message={t('“{name}” is deleted for good. “Undo last sync” does not bring it back.').replace('{name}', () => asking?.name ?? '')}
+      message={t('“{name}” is deleted for good. “Undo last sync” does not bring it back.').replace('{name}', () => asking ? `${asking.name} (${ownId(asking.object_id)})` : '')}
       onConfirm={() => { if (asking) onDelete(asking); setAsking(null) }} onClose={() => setAsking(null)} />
     <p className="ga-form-hint">{t('These are your own objects. They stood in a room or place that the base has deleted. Choose a room for each and set it down there, or delete it. Both take effect at once, without a sync. Until then they are nowhere in the world.')}</p>
     {error && <p role="alert" className="ga-status-danger">{t('Failed to load')}: {error}</p>}
@@ -46,14 +50,14 @@ export function ParkedList({ state, blocked, onSetDown, onDelete }: {
         const spot = said.rooms.find((room) => keyOf(room) === chosen[one.id])
         return <tr key={one.id} data-parked={one.id}>
           <td>{t(KINDS[one.kind] ?? one.kind)}</td>
-          <td className="ga-variant-name">{one.name}</td>
+          <td className="ga-variant-name">{one.name}<span className="ga-sched-muted"> {ownId(one.object_id)}</span></td>
           <td>{one.inside.join(' › ')}</td>
           <td><div className="ga-variant-filter">
             <select className="ga-input" aria-label={t('New room')} value={spot ? keyOf(spot) : ''} onChange={(e) => setChosen({ ...chosen, [one.id]: e.target.value })}>
               <option value="">{t('Choose a room…')}</option>
               {said.rooms.map((room) => <option key={keyOf(room)} value={keyOf(room)}>{nameOf(room)}</option>)}
             </select>
-            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={blocked || !spot} onClick={() => { if (spot) onSetDown(one, spot, nameOf(spot)) }}>{t('Set down')}</button>
+            <button type="button" className={`ga-btn ga-btn-sm${spot ? ' ga-btn-primary' : ''}`} disabled={blocked || !spot} onClick={() => { if (spot) onSetDown(one, spot, nameOf(spot)) }}>{t('Set down')}</button>
             <button type="button" className="ga-btn ga-btn-sm" disabled={blocked} onClick={() => setAsking(one)}>{t('Delete')}</button>
           </div></td>
         </tr>

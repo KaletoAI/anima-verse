@@ -9,7 +9,7 @@ export interface VariantState {
   /** Why no sync is possible, in the reader's language; "" when one is. */
   error: string
   last_sync: { action: 'create' | 'sync' | 'undo'; number: number; status: string; finished_at: string | null; error: string } | null
-  counts: Partial<Record<'new' | 'changed' | 'deleted', number>>
+  counts: Partial<Record<'new' | 'changed' | 'deleted' | 'parked', number>>
   /** The export this world stands at, and the newest one of the base. */
   number: number
   base_number: number
@@ -78,8 +78,8 @@ export interface Row extends Named {
   only_here_mark?: string
 }
 
-/** GET /admin/variant/parked. */
-export interface Parked extends Omit<Named, 'id'> { id: number; prop_id: string }
+/** GET /admin/variant/parked. `id` is that of the parked row, `object_id` the one the object had. */
+export interface Parked extends Omit<Named, 'id'> { id: number; object_id: string; prop_id: string }
 export interface Spot { place: string; place_name: string; room: string; room_name: string }
 
 export interface Decision {
@@ -120,11 +120,31 @@ const GROUPS: Record<string, string> = {
   '#light': 'Light of the prop', '#files': 'Files', '#image': 'Picture',
 }
 
-/** The words for a value the server groups; "" for a plain field, which has its name in the record. */
-export function groupOf(kind: string, field: string, t: (en: string) => string): string {
-  if (field === '#files' && kind !== 'file' && kind !== 'ui_file') return t('Model')
-  if (GROUPS[field]) return t(GROUPS[field])
-  if (field.endsWith('.#order')) return t('Order of the entries')
-  if (field.endsWith('.#unnamed')) return t('Entries without an id')
-  return field.startsWith('#') ? t('File') + ' ' + field.slice(field.indexOf('.') + 1) : ''
+/** The lists whose entries are objects of their own. */
+const LISTS: Record<string, string> = {
+  rooms: 'Rooms', 'map3d.facade_signs': 'Facade signs', npc_slots: 'NPC slots', 'layout.props': 'Props', 'layout.markers': 'Markers', 'layout.lights': 'Lights',
+  items: 'Items', model_variants: 'Variants',
 }
+
+/** What names a file or an entry about files, with the name behind it. */
+const LOOSE: Array<[start: string, words: string]> = [['#files.', 'File: {name}'], ['#selected.', 'Chosen model: {name}'], ['#gallery.', 'Details of the pictures: {name}']]
+
+/** A name as it is stored: the server writes ".", "#" and "~" inside one in another way, because it joins names with a ".". */
+const plain = (name: string) => name.split('.').map((one) => one === '~3' ? '' : one.replace(/~2/g, '#').replace(/~1/g, '.').replace(/~0/g, '~')).join('.')
+
+/** What the page calls a value. `grouped`: these are words of the page; else it is the name in the record. */
+export function fieldOf(kind: string, field: string, t: (en: string) => string): { words: string; grouped: boolean } {
+  const said = (words: string) => ({ words, grouped: true })
+  if (field === '#files' && kind !== 'file' && kind !== 'ui_file') return said(t('Model'))
+  if (GROUPS[field]) return said(t(GROUPS[field]))
+  for (const [end, words] of [['.#order', 'Order: {list}'], ['.#unnamed', 'Entries without an id: {list}']]) {
+    const list = field.slice(0, -end.length)
+    if (field.endsWith(end)) return said(t(words).replace('{list}', () => LISTS[list] ? t(LISTS[list]) : plain(list)))
+  }
+  for (const [start, words] of LOOSE)
+    if (field.startsWith(start)) return said(t(words).replace('{name}', () => plain(field.slice(start.length))))
+  return { words: plain(field), grouped: false }
+}
+
+/** The own id of an object, without those it lies in. */
+export const ownId = (id: string) => (id.split('/').pop() ?? '').replace(/~1/g, '/').replace(/~0/g, '~')

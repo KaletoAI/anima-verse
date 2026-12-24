@@ -71,7 +71,7 @@ print("READY " + json.dumps(ready))
     const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 }, locale: 'en-US' })).newPage()
     const errors = []
     page.on('pageerror', e => errors.push(String(e)))
-    page.on('console', m => { if (m.type() === 'error' && !/status of (400|409)/.test(m.text())) errors.push(m.text()) })
+    page.on('console', m => { if (m.type() === 'error' && !/status of (400|409|422)/.test(m.text())) errors.push(m.text()) })
     const login = await page.request.post(base + '/auth/login', { data: { username: 'admin', password } })
     assert.equal(login.status(), 200, await login.text())
 

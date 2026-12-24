@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
-import { KINDS, groupOf, keyOf, nameOf, type Change, type Decidable, type Decision, type Look, type Row, type Take, type Value } from './types'
+import { KINDS, fieldOf, keyOf, nameOf, ownId, type Change, type Decidable, type Decision, type Look, type Row, type Take, type Value } from './types'
 
 const ROWS = 50
 
@@ -37,9 +37,12 @@ function whatIsWrong(row: Row): string {
 
 function FieldName({ kind, field }: { kind: string; field: string }) {
   const { t } = useI18n()
-  const words = groupOf(kind, field, t)
-  return words ? <strong title={field}>{words}</strong> : <code>{field}</code>
+  const { words, grouped } = fieldOf(kind, field, t)
+  return grouped ? <strong>{words}</strong> : <code>{words}</code>
 }
+
+/** Whether the column beside the name has something for this row; a new, deleted or parked object is named and that is all. */
+const saysMore = (row: Row) => !!row.what || !!row.characters?.length || !!row.values?.some((value) => value.reason || value.field) || !!row.fields?.some(Boolean)
 
 /** "Keep the variant" and "Take the base", as far as they are offered. */
 function Choice({ label, takes, decided, onTake }: { label: string; takes: Take[]; decided?: Take; onTake: (take: Take | null) => void }) {
@@ -90,6 +93,7 @@ export function VariantList({ look, change, decisions, onDecide, onDismiss, bloc
 
   if (!groups.length) return <p className="ga-hint">{t('Nothing here.')}</p>
   const all = groups.reduce((sum, group) => sum + group.count, 0)
+  const more = page?.rows.some(saysMore)
   const reasonOf = (row: Row, reason: string) => t(reason === 'in use' && row.kind === 'item' ? HELD_ITEM : REASONS[reason] ?? reason)
 
   return <div className="ga-variant-list">
@@ -103,7 +107,7 @@ export function VariantList({ look, change, decisions, onDecide, onDismiss, bloc
     </div>
     {error && <p role="alert" className="ga-status-danger">{error}</p>}
     {page && <table className="ga-sched-table">
-      <thead><tr><th>{t('Object type')}</th><th>{t('Name')}</th><th>{t(change === 'held' ? 'Waits for' : 'What')}</th>{onDecide && <th>{t('Decision')}</th>}</tr></thead>
+      <thead><tr><th>{t('Object type')}</th><th>{t('Name')}</th>{more && <th>{t(change === 'held' ? 'Waits for' : 'What')}</th>}{onDecide && <th>{t('Decision')}</th>}</tr></thead>
       <tbody>{page.rows.map((row) => {
         const isHint = change === 'position'
         const decided = decisions?.get(keyOf(isHint ? 'only_here' : change, row))?.take
@@ -111,8 +115,9 @@ export function VariantList({ look, change, decisions, onDecide, onDismiss, bloc
         const several = (row.values?.length ?? 0) > 1
         return <tr key={keyOf(change, row) + (isHint ? JSON.stringify([row.what, row.other?.kind, row.other?.id]) : '')} data-object={`${row.kind}:${row.id}`}>
           <td>{t(KINDS[row.kind] ?? row.kind)}</td>
-          <td className="ga-variant-name" title={row.id}>{row.inside.length > 0 && <span className="ga-sched-muted">{row.inside.join(' › ')} › </span>}{nameOf(row, t)}</td>
-          <td className="ga-variant-what">{isHint ? <>{t(whatIsWrong(row))}{row.other && <>{' '}{t(KINDS[row.other.kind] ?? row.other.kind)}{' '}
+          <td className="ga-variant-name" title={row.id}>{row.inside.length > 0 && <span className="ga-sched-muted">{row.inside.join(' › ')} › </span>}{nameOf(row, t)}
+            {change === 'parked' && <span className="ga-sched-muted"> {ownId(row.id)}</span>}</td>
+          {more && <td className="ga-variant-what">{isHint ? <>{t(whatIsWrong(row))}{row.other && <>{' '}{t(KINDS[row.other.kind] ?? row.other.kind)}{' '}
             <strong title={row.other.id}>{[...row.other.inside, nameOf(row.other, t)].join(' › ')}</strong></>}</>
             : row.characters ? row.characters.join(', ')
             : row.values ? row.values.map((value) => <div key={value.field} className="ga-variant-value" data-field={value.field}><div>
@@ -126,10 +131,10 @@ export function VariantList({ look, change, decisions, onDecide, onDismiss, bloc
                 </dl>
               </>}
             </div>
-            {onDecide && several && value.field && value.mark && <Choice label={`${t('Decision')}: ${groupOf(row.kind, value.field, t) || value.field}`} takes={takes}
+            {onDecide && several && value.field && value.mark && <Choice label={`${t('Decision')}: ${fieldOf(row.kind, value.field, t).words}`} takes={takes}
               decided={decisions?.get(keyOf(change, { ...row, field: value.field }))?.take} onTake={(take) => onDecide(row, take, value)} />}
             </div>)
-              : (row.fields ?? []).filter(Boolean).map((field) => <FieldName key={field} kind={row.kind} field={field} />)}</td>
+              : (row.fields ?? []).filter(Boolean).map((field) => <FieldName key={field} kind={row.kind} field={field} />)}</td>}
           {onDecide && <td>{isHint ? <div className="ga-variant-choice" role="group" aria-label={t('Decision')}>
             {row.mark && <button type="button" className="ga-btn ga-btn-sm" disabled={blocked} onClick={() => onDismiss?.(row)}>{t('Keep the variant')}</button>}
             {row.only_here_mark && <Choice label={t('Decision')} takes={['base']} decided={decided} onTake={(take) => onDecide(row, take)} />}

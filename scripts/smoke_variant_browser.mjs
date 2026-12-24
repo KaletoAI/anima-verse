@@ -19,13 +19,16 @@
  *            2c. What the page says about dropped decisions goes when the hall is decided anew, and with "Drop decisions".
  *            2d. What came: the ground area is called "Grass", the scenery "Viaduct" and "Train line". Why an undo is not possible is said.
  *            5. No list is wider than the page, also at 900 px.
- *   OWN OBJECTS  (the worlds of smoke_variant_conflicts.py; the rule differs in two values, and two lamps stand in the attic) Preview: Changes lists the two lamps
- *             under Parked. Sync now does not ask, and says that 2 objects have no room now. Conflicts (4): shed and rule, and two positions.
+ *   OWN OBJECTS  (the worlds of smoke_variant_conflicts.py; the rule differs in two values, two lamps stand in the attic, and the table t1 shows the lamp's second variant, which the base switches off) Preview: Changes lists the two
+ *             lamps under Parked, told apart by their ids a8 and a9, without an empty column "What". Sync now does not ask, and says that 2 objects have no room now; the overview says
+ *             so afterwards. Conflicts (5): shed, rule and t1, and two positions.
  *            a. The rule: "Take the base" for the text, then "Keep the variant" for all of it: 1 decision, that for all. Then again for the text: 1, that one. And the category
- *               kept: 2. Nothing is asked of the shed.
+ *               kept: 2. Nothing is asked of the shed. t1: under Own version its prop goes back to the base, under Conflicts its variant is kept: Preview is refused, for the two belong together. Taken back.
+ *               With an invented answer: files, chosen models and pictures have words and their real names, two orders are told apart, and nothing shows an inner name.
  *            b. Position: the lamp in the den is kept, its row is gone at once. "Take the base" for the one in the hall is counted: 3, and it is pressed in Only here as well.
- *            c. Parked (2): one is set down in the barn, the other deleted after a question; with an open World Dev run both buttons are off. The list is empty.
- *            d. Sync now asks about 2 objects (the rule and the lamp). Then the rule is an own version with its category alone, one conflict is left (the shed).
+ *            c. Parked (2): one is set down in the barn, the other deleted after a question that names its id; with an open World Dev run both buttons are off. The list is empty.
+ *               "Set down" is green only with a room. Two rooms with one name (invented) show their ids, the others do not. That it looks different now is said (invented answer).
+ *            d. Sync now asks about 2 objects (the rule and the lamp). Then the rule is an own version with its category alone, beside t1, and two conflicts are left (the shed and t1).
  *            e. The question of Undo names what was parked.
  *   LARGE     780 rules and 78 places with 24 props each; 100 rules and 10 places are taken over, 60 rules changed here. New: 680 rules and 68 places,
  *             14 pages of rules. "rule 77" finds rule 770 to 779 (77 itself is not new). A rule of 5000 characters is cut to 160.
@@ -240,7 +243,7 @@ await withAdminBrowser({ name: 'variant-own', shots, prepare: worlds + `
 import smoke_variant_conflicts as cases
 main = root.parent / "main"
 main.mkdir()
-cases.run(main, "make_town")
+cases.run(main, "make_town", "more")
 said = {"base": str(main), "base_id": json.loads((main / "build_export/world.json").read_text())["id"], "name": "Winter", "created_at": "2026-01-01T00:00:00+00:00"}
 (root / "variant.json").write_text(json.dumps(said))
 cases.run(root, "fill")
@@ -251,6 +254,10 @@ cases.run(main, "rebuild", "more")
   const press = (name) => main.getByRole('button', { name, exact: true }).click()
   const sub = (name) => main.locator('.ga-subtabs button', { hasText: name })
   const fits = async (where) => assert.ok(await main.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), where + ': wider than the page')
+  const clear = async (what) => assert.ok(await main.evaluate((el) => {        // the fixed buttons on the right edge
+    const edge = Math.min(...[...document.querySelectorAll('button[title="Help"], button[title="Translate"], button[title="Prompt Help"]')].map(one => one.getBoundingClientRect().left))
+    return Number.isFinite(edge) && [...el.querySelectorAll('p')].every(one => one.getBoundingClientRect().right <= edge)
+  }), what + ': text under the fixed buttons')
   const counted = (n) => main.getByText('Decisions for the next sync: ' + n).waitFor()
   const pressed = (button) => button.getAttribute('aria-pressed')
   await page.goto(base + '/game-admin#/variant')
@@ -258,13 +265,50 @@ cases.run(main, "rebuild", "more")
   await press('Parked (2)')
   await main.locator('tr[data-object="placement:P/attic/a9"]').waitFor()
   assert.equal(await sub('Parked').count(), 0, 'nothing is parked yet')
+  const column = (name) => main.getByRole('columnheader', { name, exact: true })
+  assert.deepEqual([await column('Name').count(), await column('What').count()], [1, 0], 'an empty column')
+  assert.deepEqual((await main.locator('tr[data-object] .ga-variant-name .ga-sched-muted:last-child').allInnerTexts()).map(one => one.trim()).sort(), ['a8', 'a9'])
   await shot('own-changes-parked')
   await press('Sync now')
   await main.getByText('Own objects without a room now: 2.').waitFor({ timeout: 60_000 })
   await sub('Parked (2)').waitFor()
+  await sub('Overview').click()
+  await main.getByText('Own objects parked: 2.').waitFor()
+  await shot('own-overview')
   step('parked by a sync')
 
-  await sub('Conflicts (4)').click()
+  await sub('Conflicts (5)').click()
+  const t1 = main.locator('tr[data-object="placement:P/hall/t1"]')
+  await t1.getByRole('button', { name: 'Keep the variant' }).click()
+  await sub('Overrides').click()
+  await press('Own version (1)')
+  await t1.locator('[data-field="prop_id"]').getByRole('button', { name: 'Take the base' }).click()
+  await counted(2)
+  await press('Preview')
+  await main.getByRole('alert').getByText('you decided differently about things that belong together').waitFor()
+  await shot('own-contradiction')
+  await press('Drop decisions')
+  assert.equal(await main.getByRole('alert').count(), 0, 'nothing is decided, and the refusal is still there')
+  step('a contradiction is refused')
+
+  const listed = url => url.pathname === '/admin/variant/rows'
+  const names = { '#files.props/lamp/extra~1glb': 'File: props/lamp/extra.glb', '#selected.model-v3~1old': 'Chosen model: model-v3.old', '#gallery.image_types': 'Details of the pictures: image_types',
+    'layout.props.#order': 'Order: Props', 'layout.markers.#order': 'Order: Markers', 'layout.lights.#unnamed': 'Entries without an id: Lights', 'texts.a~1b': 'texts.a.b', '#plan': 'Floor plan' }
+  await page.route(listed, route => route.fulfill({ json: { total: 1, rows: [{ kind: 'room', id: 'P/zz', name: 'Room', inside: [], mark: 'm', choices: ['base', 'variant'],
+    values: Object.keys(names).map(field => ({ field, base: '1', new: '2', variant: '3', reason: 'both changed', mark: field })) }] } }))
+  await sub('Overview').click()
+  await sub('Conflicts (5)').click()
+  const invented = main.locator('tr[data-object="room:P/zz"]')
+  await invented.waitFor()
+  assert.deepEqual(await invented.locator('[data-field]').evaluateAll(all => all.map(one => one.querySelector('strong, code').innerText)), Object.values(names))
+  assert.deepEqual(await invented.locator('[data-field] [role=group]').evaluateAll(all => all.map(one => one.getAttribute('aria-label'))), Object.values(names).map(name => 'Decision: ' + name))
+  assert.equal(await invented.locator('[data-field] [title]').count(), 0, 'an inner name as a tooltip')
+  await shot('own-names')
+  await page.unroute(listed)
+  await sub('Overview').click()
+  await sub('Conflicts (5)').click()
+  step('every value has a name of its own')
+
   const rule = main.locator('tr[data-object="rule:r1"]')
   const text = rule.locator('[data-field="text"]').getByRole('button', { name: 'Take the base' }), whole = rule.locator('td').last().getByRole('button', { name: 'Keep the variant' })
   await text.click()
@@ -287,6 +331,7 @@ cases.run(main, "rebuild", "more")
   await den.getByText('It reaches out of its room, through a wall.').waitFor()
   assert.match(await hall.innerText(), /takes up the same space as this object of the base: Prop in a room Place › Hall › Table/)
   await shot('own-position')
+  await clear('position')
   await fits('position')
   await den.getByRole('button', { name: 'Keep the variant' }).click()
   await main.getByText('Lamp stays where it is.').waitFor()
@@ -298,12 +343,26 @@ cases.run(main, "rebuild", "more")
   assert.equal(await pressed(main.locator('tr[data-object="placement:P/hall/h9"]').getByRole('button')), 'true')
   step('a hint is dismissed, and one object given up')
 
+  const waiting = url => url.pathname === '/admin/variant/parked', rows = main.locator('tr[data-parked]')
+  await page.route(waiting, async route => { const said = await (await route.fetch()).json(); said.rooms.push({ place: 'P2', place_name: 'Place', room: 'barn2', room_name: 'Barn' }); await route.fulfill({ json: said }) })
   await sub('Parked (2)').click()
-  const rows = main.locator('tr[data-parked]')
   await rows.first().waitFor()
-  assert.equal(await rows.first().getByRole('button', { name: 'Set down' }).isDisabled(), true, 'no room is chosen')
+  const offered = (await rows.first().locator('option').allInnerTexts()).slice(1)
+  assert.deepEqual(offered.filter(one => one.includes('Barn')), ['Place › Barn (P › barn)', 'Place › Barn (P2 › barn2)'])
+  assert.ok(offered.includes('Place › Hall'), 'ids only where they are needed')
+  await shot('own-parked-same-names')
+  await page.unroute(waiting)
+  await sub('Overview').click()
+  await sub('Parked (2)').click()
+  await rows.first().waitFor()
+  const ids = (await rows.locator('.ga-variant-name .ga-sched-muted').allInnerTexts()).map(one => one.trim())
+  assert.deepEqual([...ids].sort(), ['a8', 'a9'])
+  const down = rows.first().getByRole('button', { name: 'Set down' }), green = () => down.evaluate(one => one.classList.contains('ga-btn-primary'))
+  assert.deepEqual([await down.isDisabled(), await green()], [true, false], 'no room is chosen')
   await rows.first().getByLabel('New room').selectOption({ label: 'Place › Barn' })
+  assert.deepEqual([await down.isDisabled(), await green()], [false, true])
   await shot('own-parked')
+  await clear('parked')
   await fits('parked')
   const quiet = url => url.pathname === '/admin/variant'
   await page.route(quiet, async route => { const said = await route.fetch(); await route.fulfill({ response: said, json: { ...await said.json(), run_open: true } }) })
@@ -311,13 +370,17 @@ cases.run(main, "rebuild", "more")
   for (const name of ['Set down', 'Delete']) assert.equal(await rows.first().getByRole('button', { name }).isDisabled(), true, name)
   await page.unroute(quiet)
   await main.getByText('A World Dev run is open.').waitFor({ state: 'detached', timeout: 25_000 })
-  await rows.first().getByRole('button', { name: 'Set down' }).click()
+  const placing = url => url.pathname.endsWith('/place')
+  await page.route(placing, async route => { const said = await route.fetch(); await route.fulfill({ response: said, json: { ...await said.json(), other_variant: true } }) })
+  await down.click()
   await main.getByText('Lamp stands in Place › Barn now.').waitFor()
+  await main.getByText('It looks different: the variant of the prop it showed is not available any more').waitFor()
+  await page.unroute(placing)
   await sub('Parked (1)').waitFor()
   await shot('own-set-down')
   await rows.first().getByRole('button', { name: 'Delete' }).click()
   const sure = page.getByRole('dialog', { name: 'Delete' })
-  assert.ok((await sure.innerText()).includes('does not bring it back'))
+  assert.ok((await sure.innerText()).includes(`“Lamp (${ids[1]})” is deleted for good. “Undo last sync” does not bring it back.`))
   await shot('own-delete-asks')
   await sure.getByRole('button', { name: 'Delete' }).click()
   await main.getByText('Lamp is deleted.').waitFor()
@@ -330,9 +393,9 @@ cases.run(main, "rebuild", "more")
   assert.ok((await dialog.innerText()).includes('For 2 objects'))
   await dialog.getByRole('button', { name: 'Sync now' }).click()
   await main.getByText('Decisions for the next sync').waitFor({ state: 'detached', timeout: 60_000 })
-  await sub('Conflicts (1)').waitFor()
+  await sub('Conflicts (2)').waitFor()
   await sub('Overrides').click()
-  await press('Own version (1)')
+  await press('Own version (2)')
   assert.deepEqual(await rule.locator('[data-field]').evaluateAll(all => all.map(one => one.dataset.field)), ['category'])
   await shot('own-synced')
   await press('Undo last sync')
@@ -341,7 +404,7 @@ cases.run(main, "rebuild", "more")
   await shot('own-undo-asks')
   await undo.getByRole('button', { name: 'Undo last sync' }).click()
   await main.getByText('The last sync is undone.').waitFor({ timeout: 60_000 })
-  await sub('Conflicts (3)').click()
+  await sub('Conflicts (4)').click()
   await press('Position (1)')
   await page.setViewportSize({ width: 900, height: 900 })
   await hall.waitFor()

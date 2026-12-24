@@ -3646,7 +3646,9 @@ fieldset:disabled .ga-atm-map { pointer-events: none; }
 
 /* Variant: a world that follows another one. */
 .ga-variant { font-size: 13px; display: flex; flex-direction: column; gap: 12px; }
-.ga-variant p { margin: 0; }
+/* The right edge belongs to the fixed Help buttons: running text ends before them. */
+.ga-variant p, .ga-variant > [role="status"], .ga-variant > [role="alert"] { margin: 0; max-width: 90ch; }
+.ga-variant .ga-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .ga-variant > * { flex: none; }
 .ga-variant > .ga-atm-grid { align-items: start; }
 .ga-variant-path { overflow-wrap: anywhere; }

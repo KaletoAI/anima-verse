@@ -106,11 +106,11 @@ def rooms() -> List[Dict[str, str]]:
 
 
 def waiting() -> List[Dict[str, Any]]:
-    """What is parked now, the oldest first. ``inside`` names what it was in, from the outside in."""
+    """What is parked now, the oldest first. ``inside`` names what it was in, from the outside in; ``object_id`` is the one it had there."""
     settle_placed()
-    return [{"id": ident, "kind": kind, "name": name, "prop_id": str(json.loads(entry).get("prop_id") or ""), "inside": json.loads(was_in), "parked_at": at}
-            for ident, kind, name, was_in, entry, at in get_connection().execute(
-                "SELECT id, kind, name, was_in, entry, parked_at FROM variant_parked WHERE status='parked' ORDER BY id").fetchall()]
+    return [{"id": ident, "kind": kind, "object_id": object_id, "name": name, "prop_id": str(json.loads(entry).get("prop_id") or ""), "inside": json.loads(was_in), "parked_at": at}
+            for ident, kind, object_id, name, was_in, entry, at in get_connection().execute(
+                "SELECT id, kind, object_id, name, was_in, entry, parked_at FROM variant_parked WHERE status='parked' ORDER BY id").fetchall()]
 
 
 def set_down(parked_id: int, place: str, room: str) -> Dict[str, Any]:
