@@ -69,6 +69,10 @@ def known(value):
     names = json.loads((get_storage_dir().parent / "names.json").read_text())
     if value.startswith("@base:"):
         return names[value[6:]]
+    if value.startswith("@own:"):       # what the open run wrote, by the kind and the number in its journal, also when it is gone
+        from app.core import world_dev_runs as wr
+        kind, _, number = value[5:].partition(":")
+        return list(dict.fromkeys(row["target_id"] for row in wr.steps(wr.open_run()["id"]) if row["kind"] == "write" and row["target_kind"] == kind))[int(number or 0)]
     lists = {"@new:area": terrain.list_areas, "@new:hill": heightfield.list_height_areas, "@new:light": world_lights.list_world_lights, "@new:lamp": world_props.list_world_props}
     if value in lists:
         return max(lists[value](), key=lambda row: row["id"] not in names.values() and row["id"] != "w1")["id"]
@@ -79,7 +83,7 @@ def known(value):
 
 def dev(root, spec):
     """A run, or what follows in one, through the agent. spec: turns [[[tool, args], ...], ...], end accept | discard, run, media, frozen (before), click (an admin freezes during the run),
-    fail (the turn in which the model breaks after its calls), stop (an admin stops during a sync), busy (the undo of the sync is refused n times), dies (the process, at a point of the sync)."""
+    fail (the turn in which the model breaks after its calls), stop (an admin stops during a sync), busy (the undo of the sync is refused n times), no_files (from before the sync, here and in the base), dies (the process, at a point of the sync)."""
     from app.core import variant_apply, variant_sync, variant_undo, world_dev_media, world_dev_runs as wr, world_dev_undo as wu, world_ops
     from app.models.world import is_world_frozen, set_world_frozen
     spec = json.loads(spec)
@@ -95,6 +99,10 @@ def dev(root, spec):
         variant_apply.backup = lambda *args: os._exit(DEAD)
     if spec.get("dies") == "late":
         variant_apply.place_files = lambda *args: os._exit(DEAD)
+    if spec.get("no_files"):
+        def gone(*args):
+            raise FileNotFoundError
+        variant_apply.copy_checked = gone
     left, undo = [spec.get("busy", 0)], variant_undo.undo
 
     def busy(*args, **kwargs):
@@ -304,12 +312,11 @@ def other_run(root, status):
             conn.execute("INSERT INTO world_dev_runs (id, status, created_at) VALUES ('run1', ?, '2026-01-01')", (status,))
 
 
-def engine(root, how):
-    """The last sync was made by another version of the program, or by this one again."""
+def engine(root):
+    """The last sync was made by another version of the program."""
     from app.core.db import transaction
     with transaction() as conn:
-        conn.execute("UPDATE variant_syncs SET engine=? || engine WHERE action='sync'", ("x",)) if how == "other" else \
-            conn.execute("UPDATE variant_syncs SET engine=substr(engine, 2) WHERE action='sync'")
+        conn.execute("UPDATE variant_syncs SET engine='x' || engine WHERE action='sync'")
 
 
 def with_people(root):
@@ -532,20 +539,30 @@ def the_world(folder):
 
     print("f) an undo that does not work")
     ordinary = [[KIOSK, rename("Crest")], [["reset_to_base", {"kind": "place", "id": "R"}], SYNC, ["update_location", {"id": "P", "patch": {"name": "Mine"}}]]]
-    for how in ("busy", "engine", "tab"):
-        run = copy(f"undo-{how}")
+    for how in ("engine", "files"):
+        run = copy(f"never-{how}")
         said = go(run, "dev", {"turns": ordinary})
         if how == "engine":
-            go(run, "engine", "other")
-        said = go(run, "dev", {"run": said["run"], "end": "discard", "busy": int(how != "engine")}, noisy=True)
+            go(run, "engine")
+        said = go(run, "dev", {"run": said["run"], "end": "discard", "no_files": how == "files"}, noisy=True)
+        check(f"{how}: it stays for good", (said["status"], said["again"], said["frozen"], said["automatic"], said["owed"]), ("rollback_incomplete", False, False, False, 0))
+        reasons = [one["reason"] for one in said["report"]["skipped"]]
+        check("... with its reason, and what came before it", ("".join(reasons[:1]).startswith("undo failed: "), reasons[1:]), (True, ["the sync of this run stays for good, and so does what the run did before it"] * 2))
+        check("... Mine went, Crest stays", ["Mine" in json.dumps(world(run)["locations"]), "Kiosk" in json.dumps(world(run)["locations"])], [False, True])
+        if how == "engine":
+            check("... so says the preview", (said["preview"][0].startswith("the sync with export 4 of the base cannot be taken back: "), "(2 steps)" in said["preview"][0], "again" in said["preview"][0], len(said["preview"])),
+                  (True, True, False, 1))
+            print("         " + said["preview"][0])
+        said = go(run, "dev", {"run": said["run"], "end": "discard"})
+        check("... not discarded again", said["report"], "RunStateError: run is rollback_incomplete, cannot discard")
+    for how in ("busy", "tab"):
+        run = copy(f"undo-{how}")
+        said = go(run, "dev", {"turns": ordinary})
+        said = go(run, "dev", {"run": said["run"], "end": "discard", "busy": 1}, noisy=True)
         check(f"{how}: it stays", (said["status"], said["again"], said["frozen"], said["automatic"], said["owed"]), ("rollback_incomplete", True, False, False, 0))
         check("... with what came before it", [one["reason"].partition(" — ")[0][:41] for one in said["report"]["skipped"]],
               [said["report"]["skipped"][0]["reason"].partition(" — ")[0][:41]] + ["waits for the sync of this run, which is "] * 2)
         check("... and says why", said["report"]["skipped"][0]["reason"].startswith("undo failed: "), True)
-        if how == "engine":
-            check("... so does the preview", (said["preview"][0].startswith("the sync with export 4 of the base cannot be taken back: "), "(2 steps)" in said["preview"][0], len(said["preview"])), (True, True, 1))
-            print("         " + said["preview"][0])
-            go(run, "engine", "this")
         if how == "busy":
             go(run, "other_run", "awaiting_review")
             refused = go(run, "dev", {"run": said["run"], "end": "discard"})
@@ -618,6 +635,52 @@ def the_world(folder):
     go(keep, "dev", {"turns": [turn, [SYNC]], "end": "accept"})
     said = go(keep, "calls", [["list_variant_overrides", {}]])["said"][0][1]
     check("hidden after a sync as well", re.search(r"hidden (\d+)", said.splitlines()[0])[1], str(len(hidden) - 1))
+
+    print("m) delete_created after the sync")
+    own = [["location", "@own:location"], ["location", "@own:location:1"], ["terrain", "@own:terrain"], ["height", "@own:height"], ["world_prop", "@own:world_prop"], ["terrain_type", "clay"], ["rule", "@own:rule"]]
+    built = [["place_character", {"name": "demo-two", "location_id": "R"}], ["create_location", {"data": {"name": "Hut", "rooms": [{"name": "Den"}]}, "x": 100, "z": 30}],
+             next(one for one in build if "Barn" in json.dumps(one)), *(next(one for one in build if one[0] == tool) for tool in ("add_terrain_area", "add_height_area", "place_world_prop", "add_terrain_type")),
+             ["add_block_rule", {"name": "No entry", "message": "Closed.", "location_id": "R", "condition": "stamina<10"}]]
+    delete = [["delete_created", {"kind": kind, "id": ident}] for kind, ident in own]
+    units = {"location": "place", "terrain": "terrain_area", "height": "height_area"}
+    give_up = [["reset_to_base", {"kind": units.get(kind, kind), "id": ident}] for kind, ident in own]
+    calm = lambda one, two: {key: value for key, value in differ(one, two).items() if key not in PLAY}  # noqa: E731
+    run = copy("given-up")
+    said = go(run, "dev", {"turns": [[*built, *give_up, SYNC, *delete]], "end": "discard"})
+    check("given up, synced", [kind for _, kind, _ in said["turns"][0][:-len(own)]], ["write"] * len(built) + ["read"] * len(own) + ["write"])
+    for (kind, _), (_, how, line) in zip(own, said["turns"][0][-len(own):]):
+        check(f"gone already: {kind}", (how, "does not exist any more" in line or "cannot be deleted now" in line), ("refused", True))
+    check("... the discard leaves nothing", (said["status"], calm(undone, world(run))), ("rolled_back", {}))
+    coins = lambda root: sorted(re.findall(r'"item_id": "item_[^"]*", [^{}]*"quantity": (\d+)', "".join(world(root)["locations"])))  # noqa: E731
+    for end in ("accept", "discard"):
+        run = copy(f"after-{end}")
+        said = go(run, "dev", {"turns": [[*built, SYNC, *delete]], "end": end})
+        done = dict(zip([(kind, ident) for kind, ident in own], said["turns"][0][-len(own):]))
+        hut, barn = done[("location", "@own:location")], done[("location", "@own:location:1")]
+        check("the place holds what the sync laid there", (hut[1], "holds 1 item" in hut[2]), ("refused", True))
+        check("the place that holds nothing goes", (barn[1], "before the sync" in barn[2]), ("write", True))
+        check("the rule stays", (done[("rule", "@own:rule")][1], "before the sync" in done[("rule", "@own:rule")][2]), ("refused", True))
+        check("the others go", [done[(kind, ident)][1] for kind, ident in own[2:-1]], ["write"] * 4)
+        if end == "discard":
+            check("... and the discard is exact", (said["status"], calm(undone, world(run))), ("rolled_back", {}))
+        else:
+            rows = "".join(world(run)["locations"])
+            check("... accepted with all that lay about", (said["status"], '"Hut"' in rows, '"Barn"' in rows, coins(run)), ("accepted", True, False, coins(twin)))
+
+    print("n) the sync of a turn that failed stays")
+    run = copy("stays")
+    said = go(run, "dev", {"turns": [[KIOSK], [SYNC]], "fail": 1, "busy": 1}, noisy=True)
+    check("said in the note", ("the sync stays and the automatic sync is switched off" in said["note"], "was taken back" in said["note"], said["automatic"]), (True, False, False))
+    said = go(run, "dev", {"run": said["run"], "end": "discard"})
+    check("... and the discard takes it back", (said["status"], differ(undone, world(run))), ("rolled_back", {}))
+
+    print("o) somebody the run put into a place the base deleted")
+    run = copy("placed")
+    said = go(run, "dev", {"turns": [[["place_character", {"name": "demo-three", "location_id": "Q"}], ["place_character", {"name": "demo-two", "location_id": "R"}], SYNC]]})
+    lost = [line for line in said["preview"] if "demo-" in line]
+    check("the preview names them", [("demo-three" in line, "does not put them back" in line) for line in lost], [(True, True)])
+    said = go(run, "dev", {"run": said["run"], "end": "discard"})
+    check("... and so it is", [one["reason"] for one in said["report"]["skipped"] if "demo-" in one["line"]][0][:13], "changed since")
 
     print("l) media")
     run = copy("media")

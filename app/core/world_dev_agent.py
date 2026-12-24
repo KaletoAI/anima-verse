@@ -1159,6 +1159,8 @@ class RunManager:
                       "skipped": [{"seq": 0, "line": "undo", "reason": f"undo failed: {e}"}]}
         if report.get("sync_undone"):
             note += " — the sync with the base was taken back and the automatic sync is switched off"
+        elif report.get("sync_stays"):
+            note += " — the sync stays and the automatic sync is switched off"
         run = await asyncio.to_thread(self._get, run_id)
         new_skips = list(report.get("skipped") or [])
         if new_skips:

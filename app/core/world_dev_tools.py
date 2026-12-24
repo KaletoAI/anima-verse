@@ -11957,6 +11957,18 @@ _CREATE_OPS = {"location": ("delete_location", "id"),
 _SAME_TURN_ONLY = {"prop", "item", "secret", "rule", "event", "quest_template"}
 
 
+def _refuse_place_with_items(ident: str) -> None:
+    """World Dev puts no item into a room, so what lies in a place the run
+    created came with the sync (from a place the base deleted) or from
+    somebody else, and would be lost with it."""
+    from app.models.world import get_location_by_id
+    items = sum(len(room.get("items") or []) for room in (get_location_by_id(ident) or {}).get("rooms") or []
+                if isinstance(room, dict))
+    if items:
+        raise ToolRefusal(f"location {ident} holds {items} item{'' if items == 1 else 's'} this run did not put there "
+                          "— it stays")
+
+
 def _creating_entry(run_id: str, kind: str, ident: str,
                     turn: Optional[int] = None) -> Optional[Dict[str, Any]]:
     op, key = _CREATE_OPS[kind]
@@ -11983,19 +11995,26 @@ def _delete_created(step: _Step, args: Dict[str, Any]) -> str:
     if kind not in _CREATE_OPS:
         raise ToolRefusal("kind must be one of " + ", ".join(_CREATE_OPS))
     creating = _creating_entry(step.ctx.run_id, kind, ident, turn=step.ctx.turn)
-    if creating is None:
-        earlier = _creating_entry(step.ctx.run_id, kind, ident)
-        if earlier is None:
-            raise ToolRefusal(f"{_kind_label(kind)} {ident!r} was not created by this run (or is "
-                              "already removed) — only those can be deleted")
+    earlier = None if creating is not None else _creating_entry(step.ctx.run_id, kind, ident)
+    if creating is None and earlier is None:
+        raise ToolRefusal(f"{_kind_label(kind)} {ident!r} was not created by this run (or is "
+                          "already removed) — only those can be deleted")
+    # A sync of a variant in between ends the shortcut below as a turn does:
+    # the undo reaches the sync first and needs the world it left behind, so
+    # the deletion is a step of its own with its own inverse.
+    synced = wu.synced_since(step.ctx.run_id, int((creating or earlier)["seq"]))
+    if creating is None or synced:
+        when = "before the sync" if synced else "in an earlier turn"
         if kind in _SAME_TURN_ONLY:
             # No exact re-creation exists for these (the writers stamp a new
             # created_at / id / row order), so a turn rollback could not
             # bring one back: only the same turn deletes one.
-            raise ToolRefusal(f"{_kind_label(kind)} {ident} was created in an earlier turn — "
+            raise ToolRefusal(f"{_kind_label(kind)} {ident} was created {when} — "
                               "it cannot be deleted now (a rollback of this turn could not "
                               "re-create it exactly); the discard of the run removes it")
-        return _delete_earlier(step, kind, ident, earlier)
+        if kind == "location" and synced:
+            _refuse_place_with_items(ident)
+        return _delete_earlier(step, kind, ident, creating or earlier, when)
     if kind == "item":
         from app.models.inventory import find_item_location
         where = find_item_location(ident)
@@ -13339,14 +13358,15 @@ def _delete_location_row(step: _Step, ident: str, line: str) -> str:
 
 
 def _delete_earlier(step: _Step, kind: str, ident: str,
-                    creating: Dict[str, Any]) -> str:
-    """delete_created of an element this run created in an EARLIER turn.
+                    creating: Dict[str, Any], when: str = "in an earlier turn") -> str:
+    """delete_created of an element this run created in an EARLIER turn, or
+    before the sync of a variant (``when`` says which).
     The creating step stays; this call journals a write of its own whose
     inverse re-creates the element exactly from a snapshot taken under the
     writer's lock right before the delete (world_dev_undo recreate_*).
     Whatever such a snapshot could not restore exactly is refused up front."""
     seq = creating["seq"]
-    line = f"deleted {_kind_label(kind)} {ident} (created in step #{seq}, an earlier turn)"
+    line = f"deleted {_kind_label(kind)} {ident} (created in step #{seq}, {when.removeprefix('in ')})"
     if kind == "location":
         return _delete_location_row(step, ident, line)
     if kind in _AREA_KINDS:

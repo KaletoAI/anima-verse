@@ -2738,11 +2738,13 @@ def _hairstyle_preview_lines(entries: List[Dict[str, Any]], deleted: set) -> Lis
 
 #: The inverse of sync_variant. It takes back what the whole world was given at
 #: once, so a step before it finds its own values only when it has been undone:
-#: one that cannot be undone now (another program version, files gone, busy)
-#: keeps its entry, and every older entry waits with it (:data:`REASON_WAITS`).
+#: one that cannot be undone now (busy, no room on the disk) keeps its entry, and every older entry waits with it (:data:`REASON_WAITS`).
 #: The run ends ``rollback_incomplete`` and can be discarded again
 #: (:func:`has_synced`).
 VARIANT_SYNC_OP = "undo_variant_sync"
+#: An undo that can never work (variant_undo.for_good) is asked for no second
+#: time: with the whole run its entry and every older one are closed.
+REASON_STAYS = "the sync of this run stays for good, and so does what the run did before it"
 REASON_WAITS = "waits for the sync of this run, which is not taken back yet — discard the run again"
 
 
@@ -2779,7 +2781,12 @@ def _undo_variant_sync(entry: Dict[str, Any], inv: Dict[str, Any]) -> List[_Skip
 def has_synced(run_id: str) -> bool:
     """Whether the run has a sync that is not taken back. When it was
     discarded already, it can be discarded again."""
-    return any(e["op"] == VARIANT_SYNC_OP for e in wr.entry_digests(run_id))
+    return synced_since(run_id, 0)
+
+
+def synced_since(run_id: str, seq: int) -> bool:
+    """Whether a sync of the run that is not taken back came after step ``seq``."""
+    return any(e["op"] == VARIANT_SYNC_OP and int(e["seq"]) > seq for e in wr.entry_digests(run_id))
 
 
 _HANDLERS: Dict[str, Callable[[Dict[str, Any], Dict[str, Any]], List[_Skip]]] = {
@@ -3091,8 +3098,9 @@ def undo(run_id: str, turn: Optional[int] = None) -> Dict[str, Any]:
     delete_location of a place such a held character stands in or lives in
     (read live when the character is skipped; label
     :data:`CHARACTER_HOLDER`), and except the sync of a variant that could not
-    be taken back with all before it (:data:`VARIANT_SYNC_OP`). ``sync_undone``
-    is in the report, True, when one was. Occupant records of
+    be taken back with all before it (:data:`VARIANT_SYNC_OP`; closed with
+    the whole run when it never can). ``sync_undone`` or ``sync_stays`` is in
+    the report, True, when one was taken back or could not be. Occupant records of
     characters this undo deleted are dropped at the end, and so are the
     ``item still in use`` records of items a final cleanup pass deletes
     (held only by an older element of the run that the walk removed later).
@@ -3119,7 +3127,7 @@ def undo(run_id: str, turn: Optional[int] = None) -> Dict[str, Any]:
     # run-created place the walk reaches after it (= older), see _HOLDING_OPS.
     unread_holders: List[str] = []
     # The sync of a variant that could not be taken back holds all before it.
-    sync_stays = sync_undone = False
+    sync_stays = for_good = sync_undone = False
     if turn is not None:
         from app.core import world_dev_variant  # lazy: it imports this module
         world_dev_variant.forget_turn(run_id, turn)
@@ -3128,7 +3136,9 @@ def undo(run_id: str, turn: Optional[int] = None) -> Dict[str, Any]:
         seq = int(entry["seq"])
         if sync_stays:
             if entry.get("inverse") or entry.get("state") == "pending":
-                skipped.append(_skip_dict(entry, _Skip(REASON_WAITS)))
+                skipped.append(_skip_dict(entry, _Skip(REASON_STAYS if for_good else REASON_WAITS)))
+            if for_good:
+                wr.mark_undone(run_id, seq)
             continue
         target = _target_of(entry.get("inverse") or {})
         if target is not None and target in foreign:
@@ -3196,7 +3206,12 @@ def undo(run_id: str, turn: Optional[int] = None) -> Dict[str, Any]:
                          exc_info=True)
             skips = [_skip_dict(entry, _Skip(f"undo failed: {e}"))]
             if is_sync:
+                from app.core import variant_undo
                 sync_stays = True
+                # A later turn alone keeps it: the earlier turns wait as well.
+                for_good = (turn is None or turn <= 1) and variant_undo.for_good(e)
+                if for_good:
+                    wr.mark_undone(run_id, seq)
                 skipped.extend(skips)
                 continue
             if str(inv_now.get("op") or "") in _HOLDING_OPS:
@@ -3263,7 +3278,8 @@ def undo(run_id: str, turn: Optional[int] = None) -> Dict[str, Any]:
     logger.info("world-dev undo %s (turn %s): %d reversed, %d skipped",
                 run_id, turn, len(reversed_seqs), len(skipped))
     return {"reversed": reversed_seqs, "skipped": skipped,
-            "complete": is_complete(skipped), **({"sync_undone": True} if sync_undone else {})}
+            "complete": is_complete(skipped), **({"sync_undone": True} if sync_undone else {}),
+            **({"sync_stays": True} if sync_stays else {})}
 
 
 #: inverse op -> (target kind, key of the inverse naming the target; a
@@ -4085,7 +4101,7 @@ def _around_the_sync(entries: List[Dict[str, Any]]) -> Tuple[List[str], List[Dic
         waiting = sum(1 for e in older if e.get("inverse"))
         return [f"the sync with export {number} of the base cannot be taken back: {refusal} It stays"
                 + (f", and so does what the run did before it ({waiting} steps)" if waiting else "")
-                + ". The automatic sync is switched off; the discard can be tried again"], newer
+                + ". The automatic sync is switched off"], newer
     touched = world_dev_variant.touched_by_sync(sync_id)
     left = []
     for entry in older:
@@ -4095,7 +4111,34 @@ def _around_the_sync(entries: List[Dict[str, Any]]) -> Tuple[List[str], List[Dic
         elif str(inv.get("op") or "").startswith("delete_"):
             left.append({**entry, "written": None})
     return [f"the sync with export {number} of the base is taken back: {world_dev_variant.counts_of_sync(sync_id)}; "
-            "the automatic sync is switched off"], newer + left
+            "the automatic sync is switched off", *_not_put_back(newer, older)], newer + left
+
+
+def _not_put_back(newer: List[Dict[str, Any]], older: List[Dict[str, Any]]) -> List[str]:
+    """One line per character the run had placed before the sync and who stands
+    elsewhere since, because the base deleted that place or room: the undo of
+    the sync leaves people where they are, and that of the placement leaves
+    alone what changed since (:func:`_undo_restore_placement`). Walked like
+    :func:`simulated_places`, over the placements of the run after the sync."""
+    from app.models.character import character_row_exists, read_placement
+    sims: Dict[str, Dict[str, Any]] = {}
+    lines: List[str] = []
+    done: set = set()
+    for at, entry in enumerate(newer + older):
+        inv, written = entry.get("inverse") or {}, entry.get("written")
+        name = str(inv.get("name") or "")
+        if inv.get("op") != "restore_placement" or name in done or not character_row_exists(name):
+            continue
+        if name not in sims:
+            sims[name] = _norm(read_placement(name))
+        want = _norm(written.get("placement") or {}) if written is not None else None
+        if want is None or all(want.get(key) == sims[name].get(key) for key in ("profile", "pos")):
+            sims[name] = _norm(inv.get("before") or {})
+        elif at >= len(newer):
+            done.add(name)
+            lines.append(f'"{name}" stands elsewhere since the sync — the discard does not put them back where '
+                         "they were before the run")
+    return lines
 
 
 def discard_preview(run_id: str) -> List[str]:

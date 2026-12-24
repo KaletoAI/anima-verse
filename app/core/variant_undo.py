@@ -34,6 +34,15 @@ logger = get_logger("variant_undo")
 _OF_CHARACTERS = (characters.KIND, OF_A_FIGURE)
 
 
+class FilesGone(BaseUnreachable):
+    """Neither this world nor the base has the files from before the sync."""
+
+
+def for_good(error: Exception) -> bool:
+    """Whether an undo that ended like this can never work: the newest sync stays the newest, a program does not go back, files do not come back."""
+    return isinstance(error, (NothingToUndo, FilesGone))
+
+
 def _as_it_was(op: FileOp, saved: Optional[Path]) -> FileOp:
     """A JSON file or a text that shall say what it said before the sync comes back as the file it was, down to the order of its keys."""
     try:
@@ -127,7 +136,9 @@ def undo(sync_id: Optional[int] = None, run_id: Optional[str] = None) -> Dict[st
         try:
             result = syncs._carry_out("undo", before[0] if before else 0, compute, find, also=also, run_id=run_id)
         except (Swept, ValueError) as e:
-            raise BaseUnreachable("The files from before the sync are not there any more: {error}", error=str(e)) from e
+            # The base may hold them, when it can be reached again.
+            reached = link is None or (link.base / build_export.EXPORT_DIR / "blobs").is_dir()
+            raise (FilesGone if reached else BaseUnreachable)("The files from before the sync are not there any more: {error}", error=str(e)) from e
         if strange:
             logger.warning("Undo of sync %d: %d paths lead out of the build folders and are left alone: %s", sync_id, len(strange), ", ".join(map(repr, strange[:5])))
             result["kept_files"] = [*result["kept_files"], *strange]
