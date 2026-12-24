@@ -3643,3 +3643,20 @@ fieldset:disabled .ga-atm-map { pointer-events: none; }
 .ga-bd-palette { grid-column: 1 / -1; }
 .ga-bd-palette > div { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .ga-bd-palette > div > span { display: inline-flex; gap: 2px; align-items: center; }
+
+/* Variant: a world that follows another one. */
+.ga-variant { font-size: 13px; display: flex; flex-direction: column; gap: 12px; }
+.ga-variant p { margin: 0; }
+.ga-variant > * { flex: none; }
+.ga-variant > .ga-atm-grid { align-items: start; }
+.ga-variant-path { overflow-wrap: anywhere; }
+.ga-variant-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.ga-variant-filter > .ga-input { width: auto; min-width: 200px; }
+.ga-variant-what > code { margin-right: 8px; }
+.ga-variant-what dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 10px; margin: 2px 0 6px; }
+.ga-variant-what dt { color: var(--text-muted, #8b949e); }
+.ga-variant-what dd { margin: 0; overflow-wrap: anywhere; }
+.ga-variant-choice { display: flex; gap: 6px; white-space: nowrap; }
+.ga-variant-counts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0; }
+.ga-variant-counts dt { color: var(--text-muted, #8b949e); font-size: 12px; }
+.ga-variant-counts dd { margin: 0; font-size: 18px; }

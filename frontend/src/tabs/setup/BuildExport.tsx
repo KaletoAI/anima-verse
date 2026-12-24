@@ -4,6 +4,8 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { formatBytes } from '../../lib/formatBytes'
+import { useIsVariant } from '../../lib/variant'
+import { CreateVariant } from './CreateVariant'
 
 /** GET /admin/build-export. `number` is null while no export was ever finished. */
 interface BuildExportState {
@@ -34,6 +36,7 @@ export function BuildExport() {
   const { t, lang } = useI18n()
   const inLang = `?lang=${encodeURIComponent(lang)}`      // the server says its refusals in this language
   const clock = useClockSettings()
+  const isVariant = useIsVariant()
   const [state, setState] = useState<BuildExportState | null>(null)
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState<'' | 'write' | 'mark'>('')
@@ -77,6 +80,7 @@ export function BuildExport() {
     return t('Marked as made in play: {count}').replace('{count}', String(marked))
   })
 
+  if (isVariant) return <p>{t('This world is a variant. It follows the build export of its base and writes none itself.')} {t('See the tab “Variant”.')}</p>
   if (!state && !loadError) return <div>{t('Loading…')}</div>
 
   const refused = state?.characters.filter((c) => c.refusal) ?? []
@@ -165,6 +169,8 @@ export function BuildExport() {
           {answerOf('mark')}
         </div>
       </section>}
+
+      {isVariant === false && <CreateVariant onCreated={() => void load()} />}
     </div>
   )
 }

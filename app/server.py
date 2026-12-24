@@ -152,6 +152,7 @@ from app.routes import game_admin as game_admin_route
 from app.routes import world_setup as world_setup_route
 from app.routes import world_settings as world_settings_route
 from app.routes import build_export as build_export_route
+from app.routes import variant as variant_route
 from app.routes import storyteller as storyteller_route
 from app.routes import observer as observer_route
 from app.routes import play as play_route
@@ -1387,6 +1388,7 @@ app.include_router(game_admin_route.router)
 app.include_router(world_setup_route.router)
 app.include_router(world_settings_route.router)
 app.include_router(build_export_route.router)
+app.include_router(variant_route.router)
 app.include_router(storyteller_route.router)
 app.include_router(quests_route.router)
 app.include_router(observer_route.router)

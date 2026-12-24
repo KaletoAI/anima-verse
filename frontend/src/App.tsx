@@ -9,6 +9,7 @@ import { SleepToggle } from './components/SleepToggle'
 import { GameClock } from './components/GameClock'
 import { useAuth } from './lib/AuthGate'
 import { hasUnsavedWork } from './lib/unsavedGuard'
+import { useIsVariant } from './lib/variant'
 import { HelpProvider } from './help/HelpContext'
 import { HelpPanel } from './help/HelpPanel'
 import { TranslatePanel } from './help/TranslatePanel'
@@ -72,7 +73,11 @@ export default function App() {
     go(id)
   }, [go])
 
-  const ActiveComponent = TABS.find((tab) => tab.id === active)?.Component
+  const isVariant = useIsVariant()
+  const tabs = TABS.filter((tab) => !tab.variantOnly || isVariant)
+  const ActiveComponent = tabs.find((tab) => tab.id === active)?.Component
+  // A link to a tab this world does not have opens what an unknown one opens.
+  useEffect(() => { if (isVariant === false && !ActiveComponent) go('characters') }, [isVariant, ActiveComponent, go])
 
   return (
     <HelpProvider>
@@ -104,7 +109,7 @@ export default function App() {
         </div>
       </header>
       <nav className="ga-tabs" role="tablist">
-        {TABS.map((tab) => (
+        {tabs.map((tab) => (
           <button
             key={tab.id}
             role="tab"
@@ -124,7 +129,7 @@ export default function App() {
             </Suspense>
           </ErrorBoundary>
         ) : (
-          <div className="ga-placeholder">{t('Unknown tab')}</div>
+          <div className="ga-placeholder">{isVariant === null ? t('Loading…') : t('Unknown tab')}</div>
         )}
       </main>
       {leaveTo ? (

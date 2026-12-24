@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ConfirmDialog, Field } from '@anima/player-ui'
+import { useI18n } from '../../i18n/I18nProvider'
+import { apiGet, apiPost } from '../../lib/api'
+import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
+import { setUnsavedGuard } from '../../lib/unsavedGuard'
+import { VariantLists } from './VariantList'
+import { countOf, keyOf, type Decidable, type Decision, type Look, type Named, type Preview, type Row, type Take, type VariantState } from './types'
+
+const URL = '/admin/variant'
+const POLL_MS = 10_000
+
+type Sub = 'overview' | 'changes' | 'conflicts' | 'overrides' | 'waiting' | 'characters'
+interface Answer { failed: boolean; text: string; names?: Named[]; files?: string[] }
+
+const CHANGES = [
+  { change: 'new' as const, label: 'New', hint: 'The base has added these. A sync brings them.' },
+  { change: 'changed' as const, label: 'Changed', hint: 'The base has changed these and this variant has not. A sync takes the changes over.' },
+  { change: 'deleted' as const, label: 'Deleted', hint: 'A sync removes these, with everything in them. People who stand there are moved, and things players laid there go to the nearest place.' },
+  { change: 'stale_media' as const, label: 'Model out of date', hint: 'After the sync these still show a model that was made for another description. No sync makes a model or a picture; start it where the object is edited.' },
+]
+const CONFLICTS = [
+  { change: 'conflict' as const, label: 'Conflicts', hint: 'Base and variant say different things here. Until you decide, this variant stays as it is. “Keep the variant” makes it an own version.' },
+]
+const OVERRIDES = [
+  { change: 'own' as const, label: 'Own version', hint: 'Changed in this variant and not in the base. They stay. “Take the base” gives up the own version.' },
+  { change: 'only_here' as const, label: 'Only here', hint: 'Added in this variant. They stay. “Take the base” deletes them, because the base does not have them.' },
+  { change: 'hidden' as const, label: 'Hidden', hint: 'Deleted in this variant, but still in the base. They stay hidden. “Take the base” brings them back.' },
+]
+const WAITING = [
+  { change: 'held' as const, label: 'Waiting', hint: 'These belong to characters of the base or name them. Characters are not taken over yet, so these wait and are not in this variant. Of a prop only the pictures of these characters wait.' },
+]
+
+/**
+ * Game-Admin → Variant, only in a world that follows another one: where it stands, what a sync would do, what is to be decided.
+ * Decisions are collected here and take effect with the next sync, so one undo takes them all back.
+ */
+export function VariantTab() {
+  const { t, lang } = useI18n()
+  const inLang = `?lang=${encodeURIComponent(lang)}`
+  const clock = useClockSettings()
+  const [state, setState] = useState<VariantState | null>(null)
+  const [loadError, setLoadError] = useState('')
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [previewError, setPreviewError] = useState('')
+  const [last, setLast] = useState<Look | null>(null)
+  const [decisions, setDecisions] = useState<ReadonlyMap<string, Decision>>(new Map())
+  /** The decisions the shown preview was made with. */
+  const [previewed, setPreviewed] = useState<ReadonlyMap<string, Decision>>(decisions)
+  const [sub, setSub] = useState<Sub>('overview')
+  const [busy, setBusy] = useState<'' | 'preview' | 'sync' | 'undo' | 'automatic'>('')
+  const [answer, setAnswer] = useState<Answer | null>(null)
+  const [asking, setAsking] = useState<'' | 'sync' | 'undo'>('')
+  const decided = useRef(decisions)
+  useEffect(() => { decided.current = decisions }, [decisions])
+
+  useEffect(() => {
+    setUnsavedGuard(() => decided.current.size > 0)
+    return () => setUnsavedGuard(null)
+  }, [])
+
+  const load = useCallback(async () => {
+    try {
+      setState(await apiGet<VariantState>(URL + inLang))
+      setLoadError('')
+    } catch (e) {
+      setLoadError((e as Error).message)
+    }
+  }, [inLang])
+
+  const look = useCallback(async (chosen: ReadonlyMap<string, Decision>) => {
+    try {
+      setPreview(await apiPost<Preview>(`${URL}/preview${inLang}`, { decisions: [...chosen.values()] }))
+      setPreviewed(chosen)
+      setPreviewError('')
+    } catch (e) {
+      setPreviewError((e as Error).message)
+    }
+  }, [inLang])
+
+  useEffect(() => {
+    void load()
+    const again = setInterval(() => { if (!document.hidden) void load() }, POLL_MS)
+    return () => clearInterval(again)
+  }, [load])
+
+  // Another export, or a sync that was not started here: the shown comparison is no longer the right one.
+  const stands = state && !state.running ? `${state.number}/${state.base_number}/${state.last_sync?.finished_at}/${state.reachable}/${state.engine_matches}` : ''
+  useEffect(() => { if (stands) void look(decided.current) }, [stands, look])
+
+  const act = async (kind: 'sync' | 'undo' | 'automatic', work: () => Promise<Answer | null>) => {
+    setBusy(kind)
+    setAnswer(null)
+    try {
+      setAnswer(await work())
+    } catch (e) {
+      setAnswer({ failed: true, text: (e as Error).message })
+    }
+    setLast(null)
+    await load()
+    setBusy('')
+  }
+
+  const sync = () => act('sync', async () => {
+    const said = await apiPost<{ number: number; written: boolean; counts: Record<string, number>; open: Named[]; kept_files?: string[]; unfinished?: string }>(
+      `${URL}/sync${inLang}`, { decisions: [...decisions.values()] })
+    decided.current = new Map()
+    setDecisions(decided.current)
+    await look(decided.current)
+    if (said.unfinished) return { failed: true, text: t('The sync counts, but not all of its files are in place yet: {error}').replace('{error}', said.unfinished), files: said.kept_files }
+    const text = said.written ? t('Export {number} is taken over: {new} new, {changed} changed, {deleted} deleted.')
+      .replace('{number}', String(said.number)).replace('{new}', String(said.counts.new)).replace('{changed}', String(said.counts.changed))
+      .replace('{deleted}', String(said.counts.deleted)) : t('There was nothing to take over.')
+    return said.open.length ? { failed: true, text: `${text} ${t('Not carried out, because something else here needs them:')}`, names: said.open, files: said.kept_files }
+      : { failed: false, text, files: said.kept_files }
+  })
+
+  const undo = () => act('undo', async () => {
+    const said = await apiPost<{ restored: number; kept: Named[]; kept_files?: string[] }>(`${URL}/undo${inLang}`, {})
+    await look(decided.current)
+    const text = t('The last sync is undone. Automatic is off.')
+    return { failed: false, text: said.kept.length ? `${text} ${t('Changed since, so these stay:')}` : text, names: said.kept, files: said.kept_files }
+  })
+
+  const setAutomatic = (on: boolean) => act('automatic', async () => {
+    await apiPost(`${URL}/automatic${inLang}`, { on })
+    return null
+  })
+
+  const decide = (change: Decidable, row: Row, take: Take | null) => {
+    const next = new Map(decisions)
+    if (take && row.mark) next.set(keyOf(change, row), { change, kind: row.kind, id: row.id, take, mark: row.mark })
+    else next.delete(keyOf(change, row))
+    setDecisions(next)
+  }
+
+  const showPreview = async () => {
+    setBusy('preview')
+    await look(decisions)
+    setSub('changes')
+    setBusy('')
+  }
+
+  const showLast = async () => {
+    try {
+      setLast(await apiGet<Look>(`${URL}/last${inLang}`))
+    } catch (e) {
+      setAnswer({ failed: true, text: (e as Error).message })
+    }
+  }
+
+  if (!state) return <div className="ga-page-scroll">{loadError
+    ? <><span role="alert" className="ga-status-danger">{t('Failed to load')}: {loadError}</span> <button type="button" className="ga-btn ga-btn-sm" onClick={() => void load()}>{t('Reload')}</button></>
+    : t('Loading…')}</div>
+
+  const given = [...decisions.values()].filter((decision) => decision.take === 'base').length
+  const subs: Array<{ id: Sub; label: string; count?: number }> = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'changes', label: 'Changes', count: countOf(preview, 'new', 'changed', 'deleted') },
+    { id: 'conflicts', label: 'Conflicts', count: countOf(preview, 'conflict') },
+    { id: 'overrides', label: 'Overrides', count: countOf(preview, 'own', 'only_here', 'hidden') },
+    { id: 'waiting', label: 'Waiting', count: countOf(preview, 'held') },
+    { id: 'characters', label: 'Characters', count: state.retired.length },
+  ]
+  const blocked = busy !== '' || state.running || state.run_open
+  const lastSync = state.last_sync
+
+  return <div className="ga-page-scroll ga-variant">
+    <ConfirmDialog open={asking === 'undo'} danger title={t('Undo last sync')} confirmLabel={t('Undo last sync')}
+      message={t('Everything the last sync brought or removed goes back, your decisions with it. Automatic is switched off, otherwise the next export would bring it all again.\n\nWhat somebody has changed since stays. Of places the sync deleted, homes, schedules, known places and the positions of people are not brought back.')}
+      onConfirm={() => { setAsking(''); void undo() }} onClose={() => setAsking('')} />
+    <ConfirmDialog open={asking === 'sync'} danger title={t('Sync now')} confirmLabel={t('Sync now')}
+      message={t('For {count} objects you chose “Take the base”. What this variant has of its own there is replaced or deleted. “Undo last sync” brings it back until the next sync.')
+        .replace('{count}', String(given))}
+      onConfirm={() => { setAsking(''); void sync() }} onClose={() => setAsking('')} />
+
+    <div className="ga-atm-grid">
+      <Field label={t('Variant')}><span>{state.name}</span></Field>
+      <Field label={t('Follows')}><code className="ga-variant-path">{state.base}</code></Field>
+      <Field label={t('Taken over')}><span>{state.number ? t('Export {number}').replace('{number}', String(state.number)) : '—'}</span></Field>
+      <Field label={t('Newest export of the base')}><span className={state.waiting ? 'ga-field-warn' : undefined}>
+        {state.base_number ? t('Export {number}').replace('{number}', String(state.base_number)) : '—'}</span></Field>
+    </div>
+    {loadError && <p role="alert" className="ga-status-danger">{t('Failed to load')}: {loadError}</p>}
+    {state.error && <p role="alert" className="ga-status-danger">{state.error}</p>}
+    {state.unfinished && <p role="alert" className="ga-status-danger">
+      {state.lost_hint || t('Not all files of the last sync are in place yet. The server tries again by itself.')}
+      {state.lost_files.length > 0 && <Files files={state.lost_files} />}
+    </p>}
+    {state.run_open && <p className="ga-field-warn">{t('A World Dev run is open. Accept or discard it first.')}</p>}
+
+    <div className="ga-variant-filter">
+      <button type="button" className="ga-btn" disabled={busy !== '' || state.running} onClick={() => void showPreview()}>{busy === 'preview' ? t('Comparing…') : t('Preview')}</button>
+      <button type="button" className="ga-btn ga-btn-primary" disabled={blocked || !!state.error} onClick={() => { if (given) setAsking('sync'); else void sync() }}>
+        {busy === 'sync' || state.running ? t('Sync is running…') : t('Sync now')}</button>
+      <button type="button" className="ga-btn" disabled={blocked || !state.can_undo} onClick={() => setAsking('undo')}>{busy === 'undo' ? t('Undoing…') : t('Undo last sync')}</button>
+      <label className="ga-check-row" title={t('Takes a new export of the base over by itself. Conflicts and own versions stay as they are.')}>
+        <input type="checkbox" checked={state.automatic} disabled={busy !== ''} onChange={(e) => void setAutomatic(e.target.checked)} />
+        {t('Automatic')}
+      </label>
+      {decisions.size > 0 && <span className="ga-field-warn">
+        {t('Decisions for the next sync: {count}').replace('{count}', String(decisions.size))}{' '}
+        <button type="button" className="ga-btn ga-btn-sm" onClick={() => setDecisions(new Map())}>{t('Drop decisions')}</button>
+      </span>}
+    </div>
+    {answer && <div role={answer.failed ? 'alert' : 'status'} className={answer.failed ? 'ga-status-danger' : 'ga-status-ok'}>
+      {answer.text}
+      {!!answer.names?.length && <Names names={answer.names} />}
+      {!!answer.files?.length && <div>{t('These files were changed meanwhile and stay as they are:')}<Files files={answer.files} /></div>}
+    </div>}
+
+    <nav className="ga-subtabs" aria-label={t('Variant')}>
+      {subs.map((one) => <button key={one.id} type="button" aria-pressed={sub === one.id} onClick={() => setSub(one.id)}
+        className={`ga-btn ga-btn-sm${sub === one.id ? ' ga-btn-primary' : ''}`}>{t(one.label)}{one.count ? ` (${one.count})` : ''}</button>)}
+    </nav>
+    {previewError && <p role="alert" className="ga-status-danger">{previewError}</p>}
+    {previewed !== decisions && (sub === 'changes' || sub === 'overview') && decisions.size + previewed.size > 0
+      && <p className="ga-field-warn">{t('Your decisions have changed. “Preview” shows what the sync does with them.')}</p>}
+    {sub !== 'overview' && sub !== 'characters' && !preview && !previewError && <p>{t('Comparing…')}</p>}
+
+    {sub === 'overview' && <>
+      {!state.waiting && !state.error && <p>{t('This variant stands at the newest export of the base.')}</p>}
+      {state.waiting && <p>{t('The base has a newer export. A sync takes it over.')}</p>}
+      {preview && preview.groups.length > 0 && <dl className="ga-variant-counts">
+        {[...CHANGES, ...CONFLICTS, ...OVERRIDES, ...WAITING].filter((list) => countOf(preview, list.change) > 0)
+          .map((list) => <div key={list.change}><dt>{t(list.label)}</dt><dd>{countOf(preview, list.change)}</dd></div>)}
+      </dl>}
+      {lastSync && <section className="ga-fieldset">
+        <div className="ga-fieldset-title">{t(lastSync.action === 'undo' ? 'Last step: undo' : lastSync.action === 'create' ? 'Last step: created' : 'Last step: sync')}</div>
+        <p>{lastSync.finished_at && formatDateTime(lastSync.finished_at, clock)}{' '}
+          {t('{new} new, {changed} changed, {deleted} deleted').replace('{new}', String(state.counts.new ?? 0))
+            .replace('{changed}', String(state.counts.changed ?? 0)).replace('{deleted}', String(state.counts.deleted ?? 0))}</p>
+        {lastSync.error && <p className="ga-status-danger">{lastSync.error}</p>}
+        {lastSync.action !== 'create' && !last && <button type="button" className="ga-btn ga-btn-sm" onClick={() => void showLast()}>{t('Show what changed')}</button>}
+        {last && <VariantLists look={last} lists={DONE} />}
+      </section>}
+    </>}
+    {sub === 'changes' && preview && <>
+      {preview.open.length > 0 && <div className="ga-field-warn">{t('These decisions cannot be carried out, because something else here needs the object:')}<Names names={preview.open} /></div>}
+      <VariantLists look={preview} lists={CHANGES} />
+    </>}
+    {sub === 'conflicts' && preview && <VariantLists look={preview} lists={CONFLICTS} decisions={decisions} onDecide={decide} />}
+    {sub === 'overrides' && preview && <VariantLists look={preview} lists={OVERRIDES} decisions={decisions} onDecide={decide} />}
+    {sub === 'waiting' && preview && <VariantLists look={preview} lists={WAITING} />}
+    {sub === 'characters' && <>
+      <p className="ga-form-hint">{t('In a variant a character is active only when its age is a plain number of 18 or more. This holds for animals and temporary NPCs too and cannot be switched off. The characters below take no part until you enter such an age under Characters; then they come back by themselves.')}</p>
+      {state.retired.length === 0 ? <p className="ga-hint">{t('Every character has an accepted age.')}</p>
+        : <table className="ga-sched-table"><thead><tr><th>{t('Name')}</th><th>{t('Reason')}</th></tr></thead>
+          <tbody>{state.retired.map((one) => <tr key={one.name}><td>{one.name}</td><td>{t(one.reason)}</td></tr>)}</tbody></table>}
+    </>}
+  </div>
+}
+
+const DONE = [
+  { change: 'new' as const, label: 'New', hint: 'These have come.' },
+  { change: 'changed' as const, label: 'Changed', hint: 'These were changed.' },
+  { change: 'deleted' as const, label: 'Deleted', hint: 'These are gone.' },
+  { change: 'stale_media' as const, label: 'Out of date', hint: 'Pictures or models of these were made for another description than the one they have since this sync. Start new ones where the object is edited.' },
+]
+
+function Names({ names }: { names: Named[] }) {
+  return <Files files={names.map((one) => [...one.inside, one.name || one.id].join(' › '))} />
+}
+
+/** A list that may be long: the first ones, and how many more there are. */
+function Files({ files }: { files: string[] }) {
+  return <ul style={{ margin: 0, paddingLeft: 18 }}>
+    {files.slice(0, 20).map((file, i) => <li key={i}>{file}</li>)}
+    {files.length > 20 && <li>+{files.length - 20}</li>}
+  </ul>
+}

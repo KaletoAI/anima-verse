@@ -72,6 +72,8 @@ UNRESOLVED = {
         "reads the files the same scan found, config.json and world_setup.json",
     ("entry", "app/core/variant_sync.py", "_left_behind"):
         "walks the folder of a prop, place or item that goes",
+    ("entry", "app/core/variant_sync.py", "read_export"):
+        "build_export/blobs; it is this world's own folder where a variant is created from it",
     ("entry", "app/core/variant_sync.py", "_patched_file"):
         "reads config.json or world_setup.json",
     ("entry", "app/core/variant_refresh.py", "_thumbnails"):

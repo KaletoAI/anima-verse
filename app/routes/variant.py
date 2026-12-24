@@ -1,0 +1,156 @@
+"""Game-Admin -> Variant, and "Create variant" of a base (Setup -> Build export).
+
+The work is core.variant_sync, core.variant_page and core.variant_create; this module maps it to HTTP. Admin-only (prefix /admin is on the
+auth gate's admin list, the dependency is the second layer). Plain ``def`` routes: all of it reads a world or copies files, which belongs
+into a worker thread. An ordinary world answers {variant: false} and refuses the rest.
+"""
+import errno
+from typing import Any, Callable, Dict, List, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from app.core import build_export, variant_create, variant_page, variant_sync, world_dev_runs
+from app.core.auth_dependency import require_admin
+from app.core.build_names import Refusal
+from app.core.build_state import ExportUnstable
+from app.core.i18n import t
+from app.core.log import get_logger
+from app.core.paths import get_storage_dir
+from app.core.variant import WORK_DIR, VariantDamaged, is_variant
+from app.core.variant_apply import BACKUPS
+from app.core.variant_decide import DecisionOutdated, parse
+
+logger = get_logger("variant_route")
+
+router = APIRouter(prefix="/admin/variant", tags=["variant"], dependencies=[Depends(require_admin)])
+
+#: What passes by itself or with another look; every other refusal is 422.
+_NOT_NOW = (variant_sync.SyncBusy, DecisionOutdated, variant_page.LookGone, build_export.ExportBusy)
+
+
+def _said(refusal: Refusal, lang: str) -> str:
+    return t(refusal.template, lang).format(**refusal.params)
+
+
+def _answer(work: Callable[[], Dict[str, Any]], lang: str) -> Dict[str, Any]:
+    """The answer, or what went wrong in the reader's language; the log has the trace."""
+    try:
+        return work()
+    except ExportUnstable as e:
+        raise HTTPException(503, _said(e, lang)) from e
+    except Refusal as e:
+        raise HTTPException(409 if isinstance(e, _NOT_NOW) else 422, _said(e, lang)) from e
+    except Exception as e:  # noqa: BLE001
+        logger.exception("A request about the variant failed")
+        if isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EDQUOT):
+            raise HTTPException(507, t("The disk is full.", lang)) from e
+        raise HTTPException(500, t("That did not work: {error}", lang).format(error=e)) from e
+
+
+@router.get("")
+def get_variant(lang: str = "en") -> Dict[str, Any]:
+    """Asked every few seconds by an open page."""
+    try:
+        if not is_variant():
+            return {"variant": False}
+    except VariantDamaged as e:
+        raise HTTPException(500, str(e)) from e
+
+    def state() -> Dict[str, Any]:
+        now = variant_page.overview()
+        problem, last, lost = now["problem"], now["last"], now["lost_files"]
+        return {
+            "variant": True, "name": now["name"], "base": now["base"], "reachable": not isinstance(problem, variant_sync.BaseUnreachable),
+            "engine_matches": now["engine_matches"], "error": _said(problem, lang) if problem else "",
+            "last_sync": {k: last[k] for k in ("action", "number", "status", "finished_at", "error")} if last else None,
+            "counts": last["counts"] if last else {}, "number": now["number"], "base_number": now["base_number"],
+            "waiting": bool(now["base_number"]) and now["base_number"] != now["number"], "automatic": now["automatic"], "can_undo": now["undoable"],
+            "running": now["running"], "run_open": world_dev_runs.open_run() is not None, "unfinished": now["unfinished"], "lost_files": lost,
+            "lost_hint": t(variant_sync.LOST, lang).format(files=", ".join(lost[:5]), folder=f"{WORK_DIR}/{BACKUPS}") if lost else "",
+            "retired": now["retired"]}
+    return _answer(state, lang)
+
+
+class DecisionBody(BaseModel):
+    change: Literal["conflict", "own", "only_here", "hidden"]
+    kind: str
+    id: str
+    take: Literal["base", "variant"]
+    mark: str
+
+
+class Decisions(BaseModel):
+    decisions: List[DecisionBody] = []
+
+    def parsed(self) -> List[Any]:
+        return parse(d.model_dump() for d in self.decisions)
+
+
+@router.post("/preview")
+def post_preview(body: Decisions, lang: str = "en") -> Dict[str, Any]:
+    """What a sync with these decisions would do: numbers per list and kind, and a token for GET /rows."""
+    return _answer(lambda: variant_page.look_ahead(body.parsed()), lang)
+
+
+@router.get("/last")
+def get_last(lang: str = "en") -> Dict[str, Any]:
+    """What the last sync or undo changed, the same way."""
+    return _answer(_in_variant(variant_page.look_back), lang)
+
+
+@router.get("/rows")
+def get_rows(token: str, change: str, kind: str = "", text: str = "", offset: int = 0, lang: str = "en") -> Dict[str, Any]:
+    return _answer(lambda: variant_page.rows(token, change, kind, text, max(0, offset)), lang)
+
+
+@router.post("/sync")
+def post_sync(body: Decisions, lang: str = "en") -> Dict[str, Any]:
+    return _answer(lambda: _and_forget(variant_sync.sync(body.parsed())), lang)
+
+
+@router.post("/undo")
+def post_undo(lang: str = "en") -> Dict[str, Any]:
+    return _answer(_in_variant(lambda: _and_forget(variant_sync.undo())), lang)
+
+
+def _and_forget(result: Dict[str, Any]) -> Dict[str, Any]:
+    variant_page.forget()
+    return result
+
+
+def _in_variant(work: Callable[[], Dict[str, Any]]) -> Callable[[], Dict[str, Any]]:
+    def checked() -> Dict[str, Any]:
+        if not is_variant():
+            raise variant_sync.NoVariant("This world is no variant.")
+        return work()
+    return checked
+
+
+class Automatic(BaseModel):
+    on: bool
+
+
+@router.post("/automatic")
+def post_automatic(body: Automatic, lang: str = "en") -> Dict[str, Any]:
+    def switch() -> Dict[str, Any]:
+        variant_sync.set_automatic(body.on)
+        return {"automatic": variant_sync.automatic()}
+    return _answer(_in_variant(switch), lang)
+
+
+class NewVariant(BaseModel):
+    name: str
+    target: str
+    port: int = 8001
+
+
+@router.post("/create")
+def post_create(body: NewVariant, lang: str = "en") -> Dict[str, Any]:
+    """Writes a build export of this world and creates the variant from it. Nothing is started: the answer holds the commands."""
+    def create() -> Dict[str, Any]:
+        if world_dev_runs.open_run() is not None:
+            raise variant_sync.RunOpen("A World Dev run is open. Accept or discard it first.")
+        made = variant_create.create_apart(get_storage_dir().resolve(), body.target.strip(), body.name, body.port)
+        return {**made, "notes": [t(note, lang) for note in made["notes"]]}
+    return _answer(create, lang)

@@ -22,6 +22,8 @@ const ObserverTab = lazy(() => import('./observer/ObserverTab').then((m) => ({ d
 const MindTab = lazy(() => import('./mind/MindTab').then((m) => ({ default: m.MindTab })))
 const PosesTab = lazy(() => import('./poses/PosesTab').then((m) => ({ default: m.PosesTab })))
 
+const VariantTab = lazy(() => import('./variant/VariantTab').then((m) => ({ default: m.VariantTab })))
+
 export type TabId =
   | 'setup'
   | 'characters'
@@ -44,11 +46,14 @@ export type TabId =
   | 'observer'
   | 'mind'
   | 'poses'
+  | 'variant'
 
 interface TabSpec {
   id: TabId
   label: string // English source — translated via t() at render time.
   Component: ComponentType
+  /** Only in a world that is a variant (lib/variant.ts). */
+  variantOnly?: boolean
 }
 
 export const TABS: TabSpec[] = [
@@ -73,6 +78,7 @@ export const TABS: TabSpec[] = [
   { id: 'observer', label: 'Observer', Component: ObserverTab },
   { id: 'mind', label: 'Mind', Component: MindTab },
   { id: 'poses', label: 'Poses', Component: PosesTab },
+  { id: 'variant', label: 'Variant', Component: VariantTab, variantOnly: true },
 ]
 
 const TAB_IDS: ReadonlySet<string> = new Set(TABS.map((t) => t.id))

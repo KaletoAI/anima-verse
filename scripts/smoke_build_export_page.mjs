@@ -10,6 +10,8 @@
  *                                     the lists as they were known
  *   d  marking                        the answer stands behind "Mark as made in play" and not behind the other button; it stays
  *                                     when the list of suspects is empty afterwards. A refused mark: its error stands there too
+ *   f  an ordinary world has the form "Create variant" below everything; not while it is unknown whether it is one. A variant has one line and no
+ *      button at all
  *   e  every request carries ?lang=de, so that the server can say its refusal in German
  */
 import assert from 'node:assert/strict'
@@ -34,6 +36,7 @@ const react = {
 }
 const jsx = (type, props) => (typeof type === 'function' ? type(props) : { type, props })
 const answers = [], asked = []
+let isVariant = false
 const answer = (method) => async (path) => {
   asked.push(`${method} ${path}`)
   const next = answers.shift()
@@ -47,6 +50,8 @@ const imports = {
   '../../lib/api': { apiGet: answer('GET'), apiPost: answer('POST') },
   '../../lib/clockFormat': { formatDateTime: (v) => v, useClockSettings: () => ({}) },
   '../../lib/formatBytes': { formatBytes: (v) => `${v} B` },
+  '../../lib/variant': { useIsVariant: () => isVariant },
+  './CreateVariant': { CreateVariant: ({ onCreated }) => ({ type: 'form', props: { children: 'CREATE', onCreated } }) },
 }
 const module = { exports: {} }
 runInNewContext(ts.transpileModule(source, { compilerOptions: {
@@ -97,6 +102,14 @@ answers.push({ marked: 1 }, { ...known, suspects: [] })
 page = await press(page, 'Mark as made in play')
 assert.ok(text(page).includes('[Marked as made in play: 1]'), 'd: the answer stays with an empty list')
 assert.ok(!beside(page, 'Write build export').includes('Marked'), 'd: not beside the other button')
+// f
+assert.ok(text(page).endsWith('CREATE'), 'f: the form comes last')
+isVariant = null
+assert.ok(!text(render()).includes('CREATE'), 'f: not known yet')
+isVariant = true
+page = render()
+assert.equal(text(page), '[This world is a variant. It follows the build export of its base and writes none itself.] [See the tab “Variant”.]', 'f: a variant')
+assert.ok(!all(page).some((n) => n.type === 'button' || n.type === 'form'), 'f: nothing to press')
 // e
 assert.deepEqual(asked.filter((path) => !path.endsWith('?lang=de')), [], 'e: the language')
 assert.equal(answers.length, 0, 'every answer was asked for')

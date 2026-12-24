@@ -6,11 +6,13 @@ The world is built in ``<target>.creating`` beside the target and gets its name 
 play state, no user, no character: the first start makes an admin. variant.json is there from the start, for the filling reads it, and so
 what a killed process leaves can never run as an ordinary world.
 
-The storage folder is chosen per process: :func:`create` belongs in one of its own (scripts/create_variant.py), :func:`check` does not.
+The storage folder is chosen per process: :func:`create` belongs in one of its own (scripts/create_variant.py, :func:`create_apart`), :func:`check` does not.
 """
+import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -97,6 +99,49 @@ def create(base: Union[str, Path], target: Union[str, Path], name: str, port: in
     paths.init(target)
     return {"path": str(target), "files": len(files), "bytes": sum(files), "seconds": round(time.monotonic() - begun, 3),
             "commands": start_commands(target, port), "notes": list(NOTES)}
+
+
+def create_apart(base: Union[str, Path], target: Union[str, Path], name: str, port: int) -> Dict[str, Any]:
+    """:func:`create` in a process of its own, for a server that has its own world open. Raises what that raises: a Refusal, else an OSError or
+    RuntimeError with its text."""
+    from app.core.build_export import write_export
+    try:
+        check(base, target, name, port)
+    except (variant_sync.BaseUnreachable, variant_sync.EngineDiffers):
+        pass        # the export that is written next is a good one; everything else is asked before anything is written
+    write_export()
+    check(base, target, name, port)
+    env = {**os.environ, "PYTHONPATH": str(REPO), "INSTANCE_DIR": str(paths.get_instance_dir())}
+    env.pop("STORAGE_DIR", None)
+    done = subprocess.run([sys.executable, "-c", "from app.core.variant_create import _answer; _answer()", json.dumps([str(base), str(target), name, port])],
+                          cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    line = next((text for text in reversed(done.stdout.splitlines()) if text.startswith(_ANSWER)), "")
+    if not line:
+        logger.error("Creating the variant %s ended with %s:\n%s", target, done.returncode, done.stderr[-4000:])
+        raise RuntimeError(f"the process that creates the variant ended with {done.returncode}")
+    said = json.loads(line[len(_ANSWER):])
+    if "refused" in said:
+        raise Refusal(said["refused"], **said["params"])
+    if "error" in said:
+        logger.error("Creating the variant %s failed:\n%s", target, done.stderr[-4000:])
+        raise OSError(said["errno"], said["error"]) if said["errno"] else RuntimeError(said["error"])
+    return said
+
+
+#: Before the one line of :func:`_answer` that counts.
+_ANSWER = "=> "
+
+
+def _answer() -> None:
+    """The other side of :func:`create_apart`."""
+    try:
+        said = create(*json.loads(sys.argv[1]))
+    except Refusal as e:
+        said = {"refused": e.template, "params": e.params}
+    except Exception as e:  # noqa: BLE001 — the server says it
+        logger.exception("The variant could not be created")
+        said = {"error": (e.strerror if isinstance(e, OSError) else "") or str(e) or type(e).__name__, "errno": e.errno if isinstance(e, OSError) else None}
+    print(_ANSWER + json.dumps(said, default=str), flush=True)
 
 
 def _remove_empty(folders: List[Path]) -> None:

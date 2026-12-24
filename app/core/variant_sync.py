@@ -18,6 +18,7 @@ into the world in core.variant_apply, which caches go in core.variant_refresh. H
   as files are missing it stays owed: with them in place it is done once more.
 * **Undo** is a sync as well: its base is the world after the last sync, its new state the world before it. So a unit somebody changed
   since stays, and is named.
+* **Decisions** of an admin about conflicts and deviations come with the sync that carries them out, and go with its undo (core.variant_decide).
 * **A new world** (:func:`fill`) goes the same way with nothing on both other sides, in a process without a server: no freeze, no gate.
 * **The migrations of a boot** change what is stored without anybody having decided anything: core.variant_boot.
 
@@ -32,7 +33,7 @@ import threading
 import time
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.core import build_export, variant, variant_apply as apply, variant_refresh, world_partition as partition
 from app.core.build_names import Refusal
@@ -43,6 +44,7 @@ from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 from app.core.timeutils import utc_now_iso
 from app.core.variant_apply import CONFIG, WORLD_SETUP, FileOp, Journal, Staging, Swept
+from app.core.variant_decide import Decided, Decision, decide
 from app.core.variant_paths import check_manifest, is_hash, is_safe, remove_tree, way_is_open
 from app.core.variant_plan import Plan, Wanted, World, make_plan, read_world, wanted
 from app.core.variant_references import references
@@ -751,15 +753,17 @@ def _hashes() -> HashCache:
     return HashCache(root, root / variant.WORK_DIR / "hashes.json")
 
 
-def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Export], None] = lambda conn, export: None) -> Dict[str, Any]:
+def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Export], None] = lambda conn, export: None,
+               decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
     """``also`` writes in the same transaction."""
     for _ in range(ROUNDS):
         export, hashes = _read_export(), _hashes()
 
         def compute(world: World) -> Optional[_Work]:
             base = apply.read_base(get_connection())
-            plan = make_plan(base, export.wanted, world.units, world.in_use)     # noqa: B023 — called in this round
-            return None if plan.empty else _work(get_storage_dir(), world, plan, base, base, plan.base, hashes)      # noqa: B023
+            plan, compared, in_the_way = decide(base, export.wanted, world, decisions)     # noqa: B023 — called in this round
+            answer = {"open": named_decisions(in_the_way, world.units, export.wanted.units)}       # noqa: B023
+            return None if plan.empty else _work(get_storage_dir(), world, plan, compared, base, plan.base, hashes, answer=answer)      # noqa: B023
 
         def find(sha256: str) -> Optional[Path]:
             blob = export.blobs / sha256         # noqa: B023
@@ -775,7 +779,7 @@ def _take_over(action: str, live: bool, also: Callable[[sqlite3.Connection, Expo
             with transaction() as conn:
                 also(conn, export)
             _note_number(export.number)
-            return {"number": export.number, "written": False, "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0}
+            return {"number": export.number, "written": False, "counts": Plan({}, set(), {}, [], [], [], [], []).counts(), "seconds": 0.0, "open": []}
         return result
     raise BaseUnreachable("The build export of the base is not complete.")
 
@@ -797,11 +801,12 @@ def _taken(conn: sqlite3.Connection) -> int:
     return row[0] if row else 0
 
 
-def sync() -> Dict[str, Any]:
-    """Take over what is new in the base. Blocks: not on the event loop, and not inside the gate."""
+def sync(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
+    """Take over what is new in the base, and carry out what an admin decided; ``open`` names the decisions something stood in the way of.
+    Blocks: not on the event loop, and not inside the gate."""
     with _one_at_a_time():
         _clear_the_way()
-        return _take_over("sync", live=True)
+        return _take_over("sync", live=True, decisions=decisions)
 
 
 def fill() -> Dict[str, Any]:
@@ -854,7 +859,7 @@ def undo() -> Dict[str, Any]:
             known = apply.read_base(get_connection())
             back = [unit for unit in journal.units if not of_play(unit)]
             kept = {unit for unit in back if unit[0] not in CACHES and not same(unit, target.get(unit), journal.before.get(unit))}
-            answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": _named(kept, world.units, target)}
+            answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": named(kept, world.units, target)}
             work = _work(root, world, plan, base, known, {unit: journal.base_before.get(unit) for unit in back if unit not in kept},
                          hashes, journal, answer)
             there = {op.path for op in work.ops} | work.new.files.keys() | work.new.documents.keys()
@@ -932,7 +937,7 @@ def _name(one: Object, *states: Units) -> str:
     return parts_of(kind, ident)[-1]
 
 
-def _named(units: Iterable[Unit], *states: Units) -> List[Dict[str, Any]]:
+def named(units: Iterable[Unit], *states: Units) -> List[Dict[str, Any]]:
     """One entry per object: {kind, id, name, inside, fields}. ``inside`` names what it lies in, from the outside in."""
     fields: Dict[Object, List[str]] = {}
     for kind, ident, field in units:
@@ -948,7 +953,7 @@ def _named(units: Iterable[Unit], *states: Units) -> List[Dict[str, Any]]:
     return out
 
 
-def _items(plan: Plan, variant_units: Units, new: Units) -> List[Dict[str, Any]]:
+def items_of(plan: Plan, variant_units: Units, new: Units) -> List[Dict[str, Any]]:
     """What a sync would do and what it leaves alone, for a page to show."""
     states = (variant_units, new)
 
@@ -961,19 +966,39 @@ def _items(plan: Plan, variant_units: Units, new: Units) -> List[Dict[str, Any]]
     for change, units in (("new", outermost(plan.set)), ("changed", [u for u in (*plan.set, *plan.drop) if u[:2] not in whole]),
                           ("deleted", outermost(plan.drop)), ("own", plan.own), ("only_here", [(*one, PRESENT) for one in plan.added]),
                           ("hidden", [(*one, PRESENT) for one in plan.hidden]), ("stale_media", [(*one, PRESENT) for one in plan.stale_media])):
-        out += [{"change": change, **entry} for entry in _named(units, *states)]
+        out += [{"change": change, **entry} for entry in named(units, *states)]
     for conflict in plan.conflicts:
         out += [{"change": "conflict", **entry, "reason": conflict.reason, "base": conflict.base, "new": conflict.new, "variant": conflict.variant}
-                for entry in _named([conflict[:3]], *states)]
+                for entry in named([conflict[:3]], *states)]
     return out
 
 
-def preview() -> Dict[str, Any]:
-    """What :func:`sync` would do now. Writes nothing but the hash cache."""
-    export = _read_export()
+def named_decisions(decisions: Iterable[Decision], *states: Units) -> List[Dict[str, Any]]:
+    return [{"change": one.change, **entry} for one in decisions for entry in named([(*one.about, PRESENT)], *states)]
+
+
+class Compared(NamedTuple):
+    """The three states as they are now, and the plan of a sync without decisions."""
+    export: Export
+    base: Units
+    world: World
+    plan: Plan
+
+    def with_decisions(self, decisions: Sequence[Decision]) -> Decided:
+        return decide(self.base, self.export.wanted, self.world, decisions)
+
+
+def compare() -> Compared:
+    """Writes nothing but the hash cache."""
+    export, base = _read_export(), apply.read_base(get_connection())
     world = read_world(get_connection(), get_storage_dir())
-    plan = make_plan(apply.read_base(get_connection()), export.wanted, world.units, world.in_use)
-    return {"number": export.number, "counts": plan.counts(), "items": _items(plan, world.units, export.wanted.units)}
+    return Compared(export, base, world, make_plan(base, export.wanted, world.units, world.in_use))
+
+
+def preview() -> Dict[str, Any]:
+    """What :func:`sync` would do now."""
+    export, _, world, plan = compare()
+    return {"number": export.number, "counts": plan.counts(), "items": items_of(plan, world.units, export.wanted.units)}
 
 
 def automatic() -> bool:
