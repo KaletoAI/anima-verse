@@ -12,7 +12,7 @@ of it by hand and says which units the plan names.
 After EVERY case the plan is carried out (join of the target, taken apart again; B with Plan.base in it) and two things must hold:
   settled   the plan of the result is empty, and names the same conflicts: a conflict is found again, a taken change is not
   nothing of V's own is lost   each unit in which V differed from B, or that only V had, says the same as before. Left out are the
-            entries of items in rooms, which move with their room (Task 5 of the plan), and what is equal to N
+            entries of items in rooms, which move with their room (Task 5 of the plan), what is parked, and what is equal to N
 
 a) The table of § 4, one unit each: the name of P.      B V N -> result
      same same same -> empty;  B B N -> set, B = N;  B V B -> own;  B N N -> B = N alone;  B V N -> "both changed", nothing written
@@ -20,8 +20,8 @@ b) Objects. Only in N: taken with all in it, B gets every unit. Only in V: added
    when N changes it or puts something in it (then only B follows), and forgotten when N deletes it. In B alone: B forgets it.
 c) The same new id on both sides: "same id", V stays; equal ones: only B follows. The same picture name with other bytes: "file exists".
 d) Deleted in the base. Untouched: the place goes with its rooms, placements, picture; counts deleted 1. It stays, with everything in it, as
-   ONE conflict when V put a lamp into it, renamed something in it, or has something elsewhere that needs it: a door to the shed, a vase
-   on the table, a rule about the place. When the base's own rule still names it, that keeps nothing. An item in use: "in use".
+   ONE conflict when V put a marker into it, renamed something in it, or has something elsewhere that needs it: a door to the shed, a vase
+   on the table, a rule about the place. With nothing but a lamp of V in it it goes, and the lamp is parked (more: smoke_variant_parked.py). When the base's own rule still names it, that keeps nothing. An item in use: "in use".
 e) Items in rooms. A new one is set with its quantity 3. One the base took away: 2 keys as laid go; with 1 key left, or moved, the entry stays,
    no conflict, and B forgets it; with an own note it is a conflict. Picked up: neither hidden nor deleted. Laid down by a player: neither
    added nor a reason to keep a room, but the item itself stays. Changed quantities in the base are no change.
@@ -44,7 +44,7 @@ k) A real export and a real world: wanted(export) and current(base) are the same
    is not in it. A blob that is not what its name says is refused, a missing one is a FileNotFoundError.
 m) The variant dims the light of a screen, switches it off, or makes the screen 5 m wide; the size is one thing, so all three sides are its own. While the base
    stays as it is, only that is an own version. The base shows other frames, with the model for them: the model is taken and what was set by hand stays.
-l) counts() for a plan with one of each: new 1 (a room with a table), changed 1, deleted 1, conflicts 1, own 1, only_here 1, hidden 1.
+l) counts() for a plan with one of each: new 1 (a room with a table), changed 1, deleted 1, conflicts 1, own 1, only_here 1, hidden 1; parked 0.
 """
 import copy
 import hashlib
@@ -133,11 +133,11 @@ def plan_of(label, base=None, new=None, variant=None, in_use=(), waiting=()):
     plan = vp.make_plan(b, wanted, v, set(in_use))
     check(f"{label}: the states are untouched", (b, n, v) == before)
     b2, v2 = carried_out(plan, b, v)
-    second = vp.make_plan(b2, wanted, v2, set(in_use))
+    second = vp.make_plan(b2, wanted, v2, set(in_use), {v[(*one, "prop_id")] for one in plan.parked if (*one, "prop_id") in v})
     names = [c[:3] + (c.reason,) for c in plan.conflicts]
     check(f"{label}: settled", (second.set, second.drop, second.base, [c[:3] + (c.reason,) for c in second.conflicts]), ({}, set(), {}, names))
     lost = [u for u, value in v.items() if not vu.same(u, value, b.get(u)) and not vu.same(u, value, n.get(u))
-            and u[0] != "room_item" and not vu.same(u, value, v2.get(u))]
+            and u[0] != "room_item" and u[:2] not in plan.parked and not vu.same(u, value, v2.get(u))]
     check(f"{label}: nothing of the variant is lost", lost, [])
     refused = {c[:3] for c in plan.conflicts if (*c[:2], "") in plan.set}
     earlier = vu.join(v).lost_picks
@@ -148,7 +148,7 @@ def plan_of(label, base=None, new=None, variant=None, in_use=(), waiting=()):
 def says(label, plan, **want):
     """Every part of a plan; one that is not named has to be empty. ``base`` is compared when it is named."""
     got = {"set": plan.set, "drop": plan.drop, "own": plan.own, "added": plan.added, "hidden": plan.hidden,
-           "conflicts": [c[:3] + (c.reason,) for c in plan.conflicts], "stale": plan.stale_media}
+           "conflicts": [c[:3] + (c.reason,) for c in plan.conflicts], "stale": plan.stale_media, "parked": plan.parked}
     if "base" in want:
         got["base"] = plan.base
     check(label, {k: v for k, v in got.items() if v or k in want}, want)
@@ -274,13 +274,17 @@ def deletions():
     kept = [("place", "P", "", GONE)]
 
     own_lamp = put("hall", id="mine", prop_id="lamp", at=[3, 2])
+    own_marker = lambda w: room(w, "hall")["layout"].update(markers=[{"id": "mine", "group": "seat", "at": [3, 2]}])  # noqa: E731
+    mine = {u for u in units(own_lamp) if u[1] == "P/hall/mine"}
     for label, change, extra in (
-            ("an own placement", own_lamp, {"added": [("placement", "P/hall/mine")]}),
+            ("an own marker", own_marker, {"added": [("marker", "P/hall/mine")]}),
             ("a renamed room", lambda w: room(w, "shed").update(name="Barn"), {}),
             ("a moved table", lambda w: room(w, "hall")["layout"]["props"][0].update(at=[3, 3]), {})):
         says(f"{label} keeps the place", plan_of(label, new=without_place, variant=change), conflicts=kept, drop={u for u in all_of_it if u[0] == "rule"}, **extra)
-    says("a room with an own placement stays", plan_of("own in hall", new=without_room("hall"), variant=own_lamp), added=[("placement", "P/hall/mine")],
+    says("a room with an own marker stays", plan_of("own in hall", new=without_room("hall"), variant=own_marker), added=[("marker", "P/hall/mine")],
          conflicts=[("room", "P/hall", "", GONE)])
+    says("a place with an own placement goes, and that is parked", plan_of("own placement", new=without_place, variant=own_lamp),
+         parked=[("placement", "P/hall/mine")], drop=all_of_it | mine)
     says("a room something was hidden in goes", plan_of("hidden in hall", new=without_room("hall"), variant=lambda w: room(w, "hall")["layout"]["props"].pop()),
          drop={u for u in units() if u[1].startswith("P/hall")} - {u for u in units() if u[1] == "P/hall/l1"}
          - {("room", "P/hall", "layout.props.#order")})
@@ -546,7 +550,7 @@ def numbers():
 
     plan = plan_of("one of each", new=base_side, variant=variant_side)
     # the place P is touched too: its order of rooms names the attic
-    check("one of each", plan.counts(), {"new": 1, "changed": 2, "deleted": 1, "conflicts": 1, "own": 1, "only_here": 1, "hidden": 1})
+    check("one of each", plan.counts(), {"new": 1, "changed": 2, "deleted": 1, "conflicts": 1, "own": 1, "only_here": 1, "hidden": 1, "parked": 0})
 
 
 def on_disk(root, files):

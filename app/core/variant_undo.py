@@ -2,14 +2,15 @@
 
 An undo is a sync as well, with the steps, the locks and the journal of core.variant_sync, whose own parts it uses: its base is the world
 after the last sync, its new state the world before it. So a unit somebody changed since stays, and is named.
+What the sync parked stands in its room again, but for what an admin has set down or deleted since: it would be there twice, or against their will.
 """
 import hashlib
 import json
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import AbstractSet, Any, Dict, List, Optional, Tuple
 
-from app.core import build_export, variant, variant_apply as apply, variant_sync as syncs
+from app.core import build_export, variant, variant_apply as apply, variant_parked, variant_sync as syncs
 from app.core.db import get_connection
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
@@ -57,16 +58,19 @@ def undo() -> Dict[str, Any]:
         link = variant.link()
         before = conn.execute("SELECT number FROM variant_syncs WHERE id<? AND status='done' ORDER BY id DESC LIMIT 1",
                               (sync_id,)).fetchone()
+        unparked: List[Object] = []         # what stands in its room again
 
         def compute(world: World) -> syncs._Work:
-            plan, base = _undo_plan(journal, world)
+            settled = {row.about for row in world.put_aside if row.sync_id == sync_id and row.status != "parked"}
+            plan, base = _undo_plan(journal, world, settled)
             target = plan.target(world.units)
             known = apply.read_base(get_connection())
-            back = [unit for unit in journal.units if not of_play(unit)]
+            back = [unit for unit in journal.units if not of_play(unit) and unit[:2] not in settled]
             kept = {unit for unit in back if unit[0] not in CACHES and not same(unit, target.get(unit), journal.before.get(unit))}
             answer = {"restored": len({unit[:2] for unit in back} - {unit[:2] for unit in kept}), "kept": syncs.named(kept, world.units, target)}
             work = syncs._work(root, world, plan, base, known, {unit: journal.base_before.get(unit) for unit in back if unit not in kept},
                          hashes, journal, answer)
+            unparked[:] = [unit[:2] for unit, _, after, _ in work.journal if unit[2] == PRESENT and after is not None]
             there = {op.path for op in work.ops} | work.new.files.keys() | work.new.documents.keys()
             lost = [FileOp(path, was, "") for path, now, was in files if not now and was and path not in there and not (root / path).exists()
                     and _owner_is_there(path, work.new)]
@@ -81,6 +85,7 @@ def undo() -> Dict[str, Any]:
 
         def also(own: sqlite3.Connection) -> None:
             own.execute("UPDATE variant_syncs SET status='undone' WHERE id=?", (sync_id,))
+            variant_parked.unpark(own, sync_id, unparked)
             own.execute("INSERT INTO world_kv (key, value) VALUES (?, '0') ON CONFLICT(key) DO UPDATE SET value='0'", (syncs.AUTOMATIC,))
 
         try:
@@ -93,11 +98,12 @@ def undo() -> Dict[str, Any]:
         return result
 
 
-def _undo_plan(journal: Journal, world: World) -> Tuple[Plan, Units]:
-    """B' = the world as the sync left it, N' = as it was before, V = now; what the sync did not touch is the same on all sides."""
+def _undo_plan(journal: Journal, world: World, settled: AbstractSet[Object] = frozenset()) -> Tuple[Plan, Units]:
+    """B' = the world as the sync left it, N' = as it was before, V = now; what the sync did not touch is the same on all sides, and so is
+    what was parked and is ``settled`` since."""
     base, new = dict(world.units), dict(world.units)
     for unit in journal.units:
-        if of_play(unit):
+        if of_play(unit) or unit[:2] in settled:
             continue
         for side, said in ((base, journal.after), (new, journal.before)):
             if unit in said:
@@ -125,7 +131,7 @@ def _undo_plan(journal: Journal, world: World) -> Tuple[Plan, Units]:
             if unit not in known and not picks_anew(unit) and (in_what_came(unit[:2]) or unit[:2] in points and unit[2] != PRESENT):
                 base.pop(unit, None)
                 new.pop(unit, None)
-    return make_plan(base, Wanted(new, frozenset()), world.units, world.in_use), base
+    return make_plan(base, Wanted(new, frozenset()), world.units, world.in_use, world.parked_props, park=False), base
 
 
 def _owner_is_there(path: str, new: Joined) -> bool:

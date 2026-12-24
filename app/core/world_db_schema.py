@@ -12,7 +12,8 @@ Conventions:
 - Foreign keys enabled, ON DELETE CASCADE where appropriate
 """
 
-SCHEMA_VERSION = 18  # 18: variant_base, variant_syncs, variant_undo, variant_files (the sync of a world variant)
+SCHEMA_VERSION = 19  # 19: variant_parked, variant_dismissed (what a sync put aside, and hints an admin has seen)
+#                     18: variant_base, variant_syncs, variant_undo, variant_files (the sync of a world variant)
 #                     17: world_props.origin (made in play, app/core/play_origin.py)
 #                     16: quest_stories, quest_story_chapters, quest_runs.story_id/chapter_index (quest stage 4)
 #                     15: quest_judgements (quest stage 3)
@@ -1168,6 +1169,30 @@ SCHEMA_STATEMENTS = [
         before_sha256 TEXT NOT NULL,
         state         TEXT NOT NULL,
         PRIMARY KEY (sync_id, path)
+    )""",
+    # What stood in a room the base deleted (core.variant_parked). was_in: names of what it was in, from the outside in, as a JSON list.
+    # entry: its entry in the room's list as it was stored, as JSON.
+    """CREATE TABLE IF NOT EXISTS variant_parked (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        sync_id   INTEGER NOT NULL,
+        kind      TEXT NOT NULL,
+        object_id TEXT NOT NULL,
+        name      TEXT NOT NULL,
+        was_in    TEXT NOT NULL,
+        entry     TEXT NOT NULL,
+        status    TEXT NOT NULL CHECK(status IN ('parked', 'placed', 'deleted')),
+        parked_at TEXT NOT NULL,
+        done_at   TEXT
+    )""",
+    # Hints about additions an admin has dismissed: what the hint says (what), about which object of the base (other), and what the
+    # base said about that one then (mark).
+    """CREATE TABLE IF NOT EXISTS variant_dismissed (
+        kind      TEXT NOT NULL,
+        object_id TEXT NOT NULL,
+        what      TEXT NOT NULL,
+        other     TEXT NOT NULL,
+        mark      TEXT NOT NULL,
+        PRIMARY KEY (kind, object_id, what, other)
     )""",
     # Two-phase journal: a write step is inserted 'pending' BEFORE the write
     # (with its inverse when the target is known) and completed 'done' with

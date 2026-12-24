@@ -13,6 +13,8 @@ says something else by now, it is refused.
 The base's model comes with its frames, sign or screen, unless something else here still describes the model otherwise: then the
 variant's own stays until somebody builds it anew (``stale_media``), and the decision is carried out all the same.
 
+"Take the base" about a deleted room lets the variant's additions in it go with it: nothing of them is parked.
+
 What players laid into rooms is never part of a decision about the room or place around it.
 
 Pure: no database, no storage.
@@ -22,7 +24,7 @@ import json
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from app.core.build_names import Refusal
-from app.core.variant_plan import IN_USE, Plan, Wanted, World, describes_model, is_another_thing, keeps_model, make_plan
+from app.core.variant_plan import IN_USE, PARKED, Plan, Wanted, World, describes_model, is_another_thing, keeps_model, make_plan
 from app.core.variant_units import CACHES, FILES, ID_LISTS, NOT_COMPARED, ORDER, PRESENT, Object, Unit, Units, object_id, parent_of, parts_of, same, showing
 
 BASE, VARIANT = "base", "variant"
@@ -88,8 +90,8 @@ def about(plan: Plan, change: str, one: Object) -> List[Unit]:
 
 
 def choices(plan: Plan, change: str, one: Object) -> Tuple[str, ...]:
-    """An item somebody holds cannot go."""
-    held = change == "conflict" and any(c[:3] == (*one, PRESENT) and c.reason == IN_USE for c in plan.conflicts)
+    """An item somebody holds cannot go, nor can the prop of something parked."""
+    held = change == "conflict" and any(c[:3] == (*one, PRESENT) and c.reason in (IN_USE, PARKED) for c in plan.conflicts)
     return (VARIANT,) if held else CHOICES.get(change, ())
 
 
@@ -207,7 +209,7 @@ def outdated(plan: Plan, states: States, decisions: Sequence[Decision]) -> List[
 
 def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]) -> Decided:
     """The plan of a sync with these decisions in it. DecisionOutdated when one is about something else than what is there."""
-    plan = make_plan(base, new, world.units, world.in_use)
+    plan = make_plan(base, new, world.units, world.in_use, world.parked_props)
     if not decisions:
         return Decided(plan, base, [])
     states = States(base, new, world.units)
@@ -218,7 +220,7 @@ def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]
     for decision in decisions:
         shifted.apply(decision, about(plan, decision.change, decision.about))
     shifted.settle_models()
-    after = make_plan(shifted.base, Wanted(states.n, frozenset()), world.units, world.in_use)
+    after = make_plan(shifted.base, Wanted(states.n, frozenset()), world.units, world.in_use, world.parked_props)
     target, said = after.target(world.units), dict(after.base)
 
     def follow(unit: Unit) -> None:
@@ -235,7 +237,7 @@ def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]
                 follow(unit)
         else:
             in_the_way.append(decision)
-    return Decided(Plan(after.set, after.drop, said, after.own, after.added, after.hidden, after.conflicts, after.stale_media),
+    return Decided(Plan(after.set, after.drop, said, after.own, after.added, after.hidden, after.conflicts, after.stale_media, after.parked),
                    shifted.base, in_the_way)
 
 

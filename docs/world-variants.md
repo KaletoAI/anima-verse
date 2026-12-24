@@ -75,6 +75,10 @@ then, **N** = the base now and **V** = the variant now:
 | only in V | an addition; it stays |
 | in B, not in V | hidden; it stays away, whatever the base changes in it |
 
+If the base deletes a room or place that holds nothing of the variant but placed props and lights, it goes, and these are **parked**: put
+aside with their name and where they were, until an admin sets them down in another room or deletes them. The prop of a parked object
+stays that long. Anything else of the variant in it (a room, a picture, a marker, a change) keeps it, as a conflict.
+
 It then freezes the world, copies the database, lays the new files ready and checks them, holds back every write of
 build data for a moment, compares again, writes all records in one transaction and renames the files into place. Chats
 and play go on meanwhile. A build write that has to wait more than 15 seconds is answered with 409 and nothing of it is
@@ -136,7 +140,8 @@ something up is no own version.
 is **partial**: what somebody changed since stays and is named. For a place the sync had deleted, the homes, schedules,
 known places and positions of people are not brought back. Undo switches **Automatic off**, otherwise the next export
 would bring it all again; switch it on when the base is as you want it. After an update of the program the last sync cannot be
-undone any more, because a migration may have changed how things are stored; the page says so.
+undone any more, because a migration may have changed how things are stored; the page says so. What the sync parked stands in its room
+again, but for what was set down or deleted since.
 
 ### Restore a backup by hand
 
@@ -189,7 +194,7 @@ next sync.
 - **Conflicts are not stored** but found anew by every comparison: the state of the base is not advanced for them. They
   come back until the two sides agree or an admin decides.
 - **Nothing with own content is deleted.** If the base deletes something that holds or carries something of the variant,
-  it stays as a conflict. An item somebody holds stays, too.
+  it stays as a conflict, or what it holds is parked. An item somebody holds stays, too.
 - **What is hidden is quiet**: there is no message when the base changes it. If something new in the base refers to it,
   a door into a hidden room for example, that is taken over and leads nowhere.
 - **Characters do not come over**, nor do the items only they hold, and rules and quests that name them. They wait for a
@@ -401,7 +406,7 @@ import (a run that is open goes on). A world that is no variant has none of this
 `scripts/smoke_world_partition.py`, `scripts/smoke_variant_age.py`, `scripts/smoke_play_origin.py`,
 `scripts/smoke_build_export.py`, `scripts/smoke_build_export_triggers.py`, `scripts/smoke_build_export_routes.py`,
 `scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`,
-`scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_paths.py`,
+`scripts/smoke_variant_units.py`, `scripts/smoke_variant_plan.py`, `scripts/smoke_variant_parked.py`, `scripts/smoke_variant_decide.py`, `scripts/smoke_variant_paths.py`,
 `scripts/smoke_variant_sync.py`, `scripts/smoke_variant_crash.py`, `scripts/smoke_variant_races.py`, `scripts/smoke_variant_create.py`,
 `scripts/smoke_variant_follow.py`, `scripts/smoke_variant_routes.py`, `scripts/smoke_variant_browser.mjs` and, with two real servers,
 `scripts/smoke_variant_two_servers.py`.

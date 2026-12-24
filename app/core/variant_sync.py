@@ -17,6 +17,7 @@ all and who waits for whom.
   What players laid there goes along: to the ground, or into the nearest place that stays. Undo brings it back. The commit owes this too
   (``variant_syncs.unsettled``), until all of it is done: at the end of the sync, else at the next boot or sync (:func:`_settle_owed`). As long
   as files are missing it stays owed: with them in place it is done once more.
+* **What is parked** (core.variant_parked) is noted in the same transaction that takes its room away.
 * **Undo** is a sync as well (core.variant_undo).
 * **Decisions** of an admin about conflicts and deviations come with the sync that carries them out, and go with its undo (core.variant_decide).
 * **A new world** (:func:`fill`) goes the same way with nothing on both other sides, in a process without a server: no freeze, no gate.
@@ -36,7 +37,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
-from app.core import build_export, variant, variant_apply as apply, variant_freeze, variant_refresh, world_partition as partition
+from app.core import build_export, variant, variant_apply as apply, variant_freeze, variant_parked, variant_refresh, world_partition as partition
 from app.core.build_names import Refusal
 from app.core.build_state import HashCache, holders, read_rows, read_settings
 from app.core.db import get_connection, transaction
@@ -456,6 +457,7 @@ def _commit(sync_id: int, work: _Work, staged: Mapping[str, str], also: Callable
             if action == "sync" and work.only_notes:
                 action = "follow"
             apply.write_journal(conn, sync_id, (*work.journal, *people) if action in ("sync", "undo") else (), work.ops, staged)
+            variant_parked.park(conn, sync_id, named([(*one, PRESENT) for one in work.plan.parked], work.world.units), stored.rows)
             counts = {**work.counts(), "stale_media": work.stale_media}
             conn.execute("UPDATE variant_syncs SET action=?, status='committed', counts=?, unsettled=? WHERE id=?",
                          (action, json.dumps(counts), int(action in ("sync", "undo")), sync_id))
@@ -849,7 +851,7 @@ def items_of(plan: Plan, variant_units: Units, new: Units) -> List[Dict[str, Any
     whole = {unit[:2] for unit in (*plan.set, *plan.drop) if unit[2] == PRESENT}
     out = []
     for change, units in (("new", outermost(plan.set)), ("changed", [u for u in (*plan.set, *plan.drop) if u[:2] not in whole]),
-                          ("deleted", outermost(plan.drop)), ("own", plan.own), ("only_here", [(*one, PRESENT) for one in plan.added]),
+                          ("deleted", outermost(plan.drop)), ("parked", [(*one, PRESENT) for one in plan.parked]), ("own", plan.own), ("only_here", [(*one, PRESENT) for one in plan.added]),
                           ("hidden", [(*one, PRESENT) for one in plan.hidden]), ("stale_media", [(*one, PRESENT) for one in plan.stale_media])):
         out += [{"change": change, **entry} for entry in named(units, *states)]
     for conflict in plan.conflicts:
@@ -877,7 +879,7 @@ def compare() -> Compared:
     """Writes nothing but the hash cache."""
     export, base = _read_export(), apply.read_base(get_connection())
     world = read_world(get_connection(), get_storage_dir())
-    return Compared(export, base, world, make_plan(base, export.wanted, world.units, world.in_use))
+    return Compared(export, base, world, make_plan(base, export.wanted, world.units, world.in_use, world.parked_props))
 
 
 def preview() -> Dict[str, Any]:

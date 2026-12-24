@@ -68,7 +68,7 @@ TABLES: Dict[str, str] = assign({
         "quest_story_chapters",
         # work lists, run journals and telemetry of this server
         "hub_ops", "room_furnish", "improvements", "improvement_steps", "world_dev_runs", "world_dev_journal",
-        "variant_base", "variant_syncs", "variant_undo", "variant_files",
+        "variant_base", "variant_syncs", "variant_undo", "variant_files", "variant_parked", "variant_dismissed",
         "world_dev_turns", "world_dev_media", "world_dev_media_baseline", "pose_candidates", "transition_misses",
         "llm_call_stats", "decision_stats", "model_capabilities",
         # legacy tables nothing writes any more (image data lies in files: world_gallery/<id>/*.json, image sidecars)

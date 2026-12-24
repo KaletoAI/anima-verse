@@ -8,7 +8,7 @@ three variants, world props, items, pictures and players' things. Three times in
 sync is undone. The seeds are fixed, 0 to 99, so a failure comes again. The numbers follow from the rules alone: each of these counts 0.
 
 After a sync
-  own value lost      a field the variant changed says something else, and not what the base says either
+  own value lost      a field the variant changed says something else, and not what the base says either. Left out is what is parked
   untouched changed   a field nobody changed says something else
   not as planned      a unit is not what the plan said. Left out is the pick of a new object that shows a prop variant this world does not have: it comes without
   not settled         the next plan with the same export writes something, or has other conflicts
@@ -259,17 +259,18 @@ def differ(one, two):
 def follow(dice, found):
     """One world, ROUNDS syncs; ``found(rule, detail)`` for everything that does not hold."""
     base = Author(dice, first_world(dice), "n")
-    known = units_of(joined(base.state))
+    known, waiting = units_of(joined(base.state)), set()        # waiting: the props of what is parked
     mine = Author(dice, copy.deepcopy(base.state), "v")
     for _ in range(ROUNDS):
         mine.change(dice.randint(0, 4)), mine.play(dice.randint(0, 4)), base.change(dice.randint(1, 5))
         before, wanted = world_of(joined(mine.state)), Wanted(units_of(joined(base.state)), frozenset())
-        plan = make_plan(known, wanted, before.units, before.in_use)
+        plan = make_plan(known, wanted, before.units, before.in_use, waiting)
+        waiting |= {before.units[(*one, "prop_id")] for one in plan.parked if (*one, "prop_id") in before.units}
         after, now_known, journal = carried_out(variant_sync._work(FOLDER, before, plan, known, known, plan.base, HASHES), known)
 
         for unit in {**before.units, **known}:
             b, n, v, now = known.get(unit), wanted.units.get(unit), before.units.get(unit), after.units.get(unit)
-            if unit[0] == "room_item" or unit[2].endswith(ORDER) or same(unit, now, v):
+            if unit[0] == "room_item" or unit[:2] in plan.parked or unit[2].endswith(ORDER) or same(unit, now, v):
                 continue
             if not same(unit, v, b) and not same(unit, v, n):
                 found("own value lost", (unit, b, n, v, now))
@@ -279,7 +280,7 @@ def follow(dice, found):
         for entry in differ(plan.target(before.units), after.units):
             if entry[0][0] != "room_item" and entry[0] not in without_pick:
                 found("not as planned", entry)
-        again = make_plan(now_known, wanted, after.units, after.in_use)
+        again = make_plan(now_known, wanted, after.units, after.in_use, waiting)
         if not again.empty or {c[:3] for c in again.conflicts} != {c[:3] for c in plan.conflicts}:
             found("not settled", (again.set, again.drop, again.base, plan.conflicts, again.conflicts))
         if coins(before) != coins(after) and after.stored.rows["rooms"]:

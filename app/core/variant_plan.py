@@ -16,6 +16,9 @@ A conflict never advances B, so every later comparison finds it again; nothing h
 
 * The base deleted something. It goes with everything in it, unless it holds content of the variant (an addition or a deviation), or
   something that stays points to it and the base does not: then all of it stays, as one conflict. So does an item in use.
+* Loose things (:data:`PARKABLE`) make sense in another room. When additions of these kinds are all that holds something the base deleted, it goes,
+  and they are ``parked`` (core.variant_parked). What a parked one points to stays; its prop stays with all its variants as long as it is
+  parked, as a conflict (``PARKED``) that can only be kept. An undo parks nothing.
 * Both sides added the same id: a conflict of the whole object, unless they are equal.
 * Items in rooms: players pick them up and lay them down, so neither an entry only here nor a missing one says anything. One the base
   took away goes if it lies as it was laid (number and places); else it is the variant's from now on.
@@ -33,10 +36,11 @@ import hashlib
 import json
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field as with_default
 from pathlib import Path
 from typing import AbstractSet, Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
+from app.core import variant_parked
 from app.core.build_files import cleaned
 from app.core.build_names import name_finder
 from app.core.build_state import HashCache, holders, read_rows, read_settings, read_without_characters, until_stable
@@ -45,7 +49,9 @@ from app.core.variant_references import references
 from app.core.variant_units import (FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, ID_LISTS, Joined, Object,
                                     Unit, Units, showing, is_shared_document, join, parent_of, parts_of, same, split)
 
-BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE = "both changed", "deleted in base", "same id", "file exists", "in use"
+BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE, PARKED = "both changed", "deleted in base", "same id", "file exists", "in use", "parked"
+#: Kinds that make sense in another room than the one they are in.
+PARKABLE = ("placement", "room_light")
 
 #: What the model of a prop variant is made from. A sign's own groups belong to it.
 _MODEL_KEYS = ("screen", "hologram", "effect", "sign", "house", "building")
@@ -79,7 +85,7 @@ class Wanted(NamedTuple):
 @dataclass(frozen=True)
 class Plan:
     """``set`` and ``drop`` turn V into the wanted state (:meth:`target`). ``base`` is what B says afterwards, None for a unit that is no
-    more. A dropped place or room takes the items players laid there along: they are in ``drop`` as well."""
+    more. A dropped place or room takes the items players laid there along: they are in ``drop`` as well, and so is what is ``parked``."""
     set: Units
     drop: Set[Unit]
     base: Dict[Unit, Any]
@@ -88,6 +94,7 @@ class Plan:
     hidden: List[Object]
     conflicts: List[Conflict]
     stale_media: List[Object]
+    parked: List[Object] = with_default(default_factory=list)
 
     @property
     def empty(self) -> bool:
@@ -108,7 +115,7 @@ class Plan:
         whole = {unit[:2] for unit in touched if unit[2] == PRESENT}
         return {"new": outermost(self.set), "changed": len({unit[:2] for unit in touched} - whole), "deleted": outermost(self.drop),
                 "conflicts": len(self.conflicts), "own": len({unit[:2] for unit in self.own}), "only_here": len(self.added),
-                "hidden": len(self.hidden)}
+                "hidden": len(self.hidden), "parked": len(self.parked)}
 
 
 # --- the states --------------------------------------------------------------------------------------------------------
@@ -154,11 +161,13 @@ def wanted(manifest: Mapping[str, Any], blobs: Path) -> Wanted:
 class World(NamedTuple):
     """The active world at one moment. ``units`` is V. ``stored`` is what lies there, with everything play put into it, as
     variant_units.join wants it; ``on_disk`` the hash of every build file, config.json and world_setup.json included; ``in_use`` the
-    items in inventories, clothing and outfits."""
+    items in inventories, clothing and outfits; ``parked_props`` the props of what is parked; ``put_aside`` all that was ever parked."""
     units: Units
     stored: Joined
     on_disk: Dict[str, str]
     in_use: AbstractSet[str]
+    parked_props: AbstractSet[str] = frozenset()
+    put_aside: Tuple[variant_parked.Row, ...] = ()
 
 
 def current(conn: sqlite3.Connection, root: Path) -> Units:
@@ -177,12 +186,13 @@ def read_world(conn: sqlite3.Connection, root: Path) -> World:
             conn.execute("BEGIN")
         try:
             rows = read_rows(conn)
-            return (*read_without_characters(conn, root, hashes), rows, read_settings(conn), frozenset(holders(conn, rows["items"])))
+            return (*read_without_characters(conn, root, hashes), rows, read_settings(conn), frozenset(holders(conn, rows["items"])),
+                    variant_parked.rows(conn))
         finally:
             if snapshot:
                 conn.rollback()
 
-    built, config, setup, files, rows, kept, in_use = until_stable(attempt)
+    built, config, setup, files, rows, kept, in_use, put_aside = until_stable(attempt)
     if hashes.learned:
         hashes.save(file.path for file in files)
     documents = {file.path: document for file in files
@@ -202,16 +212,19 @@ def read_world(conn: sqlite3.Connection, root: Path) -> World:
     for path in ("config.json", "world_setup.json"):
         if (root / path).is_file():
             on_disk[path] = hashlib.sha256((root / path).read_bytes()).hexdigest()
-    return World(units, Joined(rows, config, setup, kept.pop("walk.bounds", None), kept, whole, infos), on_disk, in_use)
+    return World(units, Joined(rows, config, setup, kept.pop("walk.bounds", None), kept, whole, infos), on_disk, in_use,
+                 frozenset(row.prop_id for row in put_aside if row.status == "parked" and row.prop_id), put_aside)
 
 
 # --- the comparison ----------------------------------------------------------------------------------------------------
 
-def make_plan(base: Units, new: Wanted, variant: Units, in_use: AbstractSet[str]) -> Plan:
-    """``in_use``: the items in inventories, clothing and outfits of the variant. What the base holds back counts as unchanged, so what
-    the variant has of it stays as it is."""
+def make_plan(base: Units, new: Wanted, variant: Units, in_use: AbstractSet[str], parked_props: AbstractSet[str] = frozenset(), *,
+              park: bool = True) -> Plan:
+    """``in_use``: the items in inventories, clothing and outfits of the variant; ``parked_props``: the props of what is parked already. What
+    the base holds back counts as unchanged, so what the variant has of it stays as it is. Without ``park`` a loose thing keeps the room it
+    is in, like any other addition."""
     unchanged = {unit: value for unit, value in base.items() if unit[:2] in new.held}
-    return _Comparison(base, {**new.units, **unchanged}, variant, in_use).plan()
+    return _Comparison(base, {**new.units, **unchanged}, variant, in_use, parked_props, park).plan()
 
 
 def describes_model(unit: Unit) -> bool:
@@ -236,8 +249,8 @@ def is_another_thing(described: Sequence[Unit], *sides: Units) -> bool:
 
 
 class _Comparison:
-    def __init__(self, base: Units, new: Units, variant: Units, in_use: AbstractSet[str]):
-        self.b, self.n, self.v, self.in_use = base, new, variant, in_use
+    def __init__(self, base: Units, new: Units, variant: Units, in_use: AbstractSet[str], parked_props: AbstractSet[str], park: bool):
+        self.b, self.n, self.v, self.in_use, self.parked_props, self.park = base, new, variant, in_use, parked_props, park
         self.set: Units = {}
         self.drop: Set[Unit] = set()
         self.base: Dict[Unit, Any] = {}
@@ -247,6 +260,7 @@ class _Comparison:
         self.conflicts: List[Conflict] = []
         self.own_models: Dict[Object, List[Unit]] = {}      # variants described otherwise here -> the units that describe them
         self.gone: List[Object] = []        # the base deleted it, the variant has it
+        self.within: Dict[Object, List[Object]] = {}        # one of those -> the outermost additions in it
         self.units: Dict[Object, List[Unit]] = {}
         for unit in {**base, **new, **variant}:
             self.units.setdefault(unit[:2], []).append(unit)
@@ -268,12 +282,17 @@ class _Comparison:
             self._delete_the_others(kept)
             if not self._picks(kept):       # what they take back may point to something that was to go
                 break
+        props, parked = self._props_of_parked(kept), []
         for root, reason in kept.items():
+            if self._waits(root, props):
+                reason = PARKED         # whatever else keeps it: it cannot go
             if reason:
                 self._conflict((*root, PRESENT), reason)
+        for root, additions in self.within.items():
+            (self.added if root in kept else parked).extend(additions)
         self._forget_dropped_in_orders()
         return Plan(self.set, self.drop, self.base, self.own, self.added, self.hidden, self.conflicts,
-                    [one for one in self.own_models if self._is_stale(one)])
+                    [one for one in self.own_models if self._is_stale(one)], parked)
 
     def _with_all_in_it(self, one: Object) -> Iterator[Object]:
         yield one
@@ -491,6 +510,16 @@ class _Comparison:
                 kept[root] = IN_USE
         return kept
 
+    def _props_of_parked(self, kept: Mapping[Object, str]) -> Set[str]:
+        """Of what is parked already, and of what this plan parks."""
+        return {*self.parked_props, *(str(self.v[(*one, "prop_id")]) for root, additions in self.within.items() if root not in kept
+                                      for one in additions if (*one, "prop_id") in self.v)}
+
+    @staticmethod
+    def _waits(root: Object, props: AbstractSet[str]) -> bool:
+        """Whether something parked needs it. A parked entry shows a variant by its position, so all variants of its prop stay."""
+        return root[0] in ("prop", "prop_variant") and parts_of(*root)[0] in props
+
     def _delete_the_others(self, kept: Mapping[Object, str]) -> None:
         for root in self.gone:
             if root not in kept:
@@ -504,16 +533,17 @@ class _Comparison:
                     self.base.pop(unit, None)
 
     def _holds_content(self, root: Object) -> bool:
-        """Whether there is an addition or a deviation in it; names the additions."""
+        """Whether there is an addition or a deviation in it that keeps it. Notes the additions, which are parked when it goes."""
         found = False
+        self.within[root] = []
         for part in self._with_all_in_it(root):
             in_base, _, in_variant = self._there(part)
             if not in_variant or part[0] in CACHES or part[0] == "room_item" and not in_base:
                 continue
             if not in_base:
-                found = True
+                found = found or not self.park or part[0] not in PARKABLE
                 if self._there(parent_of(*part))[0]:
-                    self.added.append(part)
+                    self.within[root].append(part)
             elif self._deviates(part):
                 found = True
         return found
@@ -527,8 +557,10 @@ class _Comparison:
         after = references({**{u: v for u, v in self.v.items() if u not in self.drop}, **going, **self.set})
         said = references({**self.n, **going})
 
+        parked = {one for additions in self.within.values() for one in additions}
+
         def stays(source: Object) -> bool:
-            if root_of.get(source) is None or root_of[source] in kept:
+            if root_of.get(source) is None or root_of[source] in kept or source in parked:
                 return True
             # what players laid down is moved when the room goes
             return source[0] == "room_item" and (not self._there(source)[0] or self._moved(source))
@@ -536,11 +568,12 @@ class _Comparison:
         found = True
         while found:
             found = False
+            props = self._props_of_parked(kept)
             for part, root in root_of.items():
-                if root not in kept and any(
+                if root not in kept and (self._waits(root, props) or any(
                         root_of.get(source) != root and stays(source)
                         and not (self._there(source)[1] and source in said.get(part, ()))
-                        for source in after.get(part, ())):
+                        for source in after.get(part, ()))):
                     kept[root] = DELETED
                     found = True
 

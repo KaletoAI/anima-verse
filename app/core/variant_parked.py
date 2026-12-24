@@ -1,0 +1,168 @@
+"""What stood in a room or place of the base that a sync took away: put aside with its name and where it was, until an admin sets it down
+somewhere else or deletes it.
+
+Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 4. Which objects are parked is decided in core.variant_plan (loose things only:
+placements and lights of rooms), and core.variant_sync writes them in its own transaction (:func:`park`). An undo brings them back and
+forgets them, but for the ones that were set down or deleted since (core.variant_undo). While something is parked, its prop stays.
+
+A row keeps the entry as it was stored in the room, with everything no unit knows. ``status``: parked | placed | deleted; only "parked" waits for
+somebody. Setting down and deleting take effect at once. They wait at the write gate, because a sync looks at these rows: not on the
+event loop.
+"""
+import json
+import sqlite3
+from typing import Any, Dict, List, Mapping, NamedTuple, Sequence, Tuple
+
+from app.core import write_gate
+from app.core.build_names import Refusal, details
+from app.core.db import get_connection, transaction
+from app.core.log import get_logger
+from app.core.timeutils import utc_now_iso
+from app.core.variant_units import ID_LISTS, Object, parts_of
+
+logger = get_logger("variant_parked")
+
+#: Kind -> the list of a room's layout its entries are in.
+_LISTS = {kind: path.removeprefix("layout.") for path, (kind, _) in ID_LISTS["room"].items() if path.startswith("layout.")}
+
+
+class NotParked(Refusal):
+    """It was set down or deleted already, or an undo brought it back."""
+
+
+class NoSpot(Refusal):
+    """It cannot stand there."""
+
+
+class Row(NamedTuple):
+    """What a sync and an undo have to know of a parked object. ``prop_id`` is "" for a light."""
+    id: int
+    sync_id: int
+    kind: str
+    object_id: str
+    status: str
+    prop_id: str
+
+    @property
+    def about(self) -> Object:
+        return self.kind, self.object_id
+
+
+def rows(conn: sqlite3.Connection) -> Tuple[Row, ...]:
+    """All that was ever parked. The first start with a new version asks before the table is there."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='variant_parked'").fetchone():
+        return ()
+    return tuple(Row(*said, str(json.loads(entry).get("prop_id") or "")) for *said, entry in conn.execute(
+        "SELECT id, sync_id, kind, object_id, status, entry FROM variant_parked ORDER BY id").fetchall())
+
+
+def park(conn: sqlite3.Connection, sync_id: int, objects: Sequence[Mapping[str, Any]], stored: Mapping[str, List[Dict[str, Any]]]) -> None:
+    """In the transaction of the sync. ``objects`` as variant_sync.named() gives them, ``stored``: the rows of the world before the sync."""
+    now = utc_now_iso()
+    for one in objects:
+        conn.execute("INSERT INTO variant_parked (sync_id, kind, object_id, name, was_in, entry, status, parked_at) VALUES (?, ?, ?, ?, ?, ?, 'parked', ?)",
+                     (sync_id, one["kind"], one["id"], one["name"], json.dumps(one["inside"], ensure_ascii=False),
+                      json.dumps(_entry(stored, one["kind"], one["id"]), ensure_ascii=False), now))
+
+
+def _entry(stored: Mapping[str, List[Dict[str, Any]]], kind: str, ident: str) -> Dict[str, Any]:
+    place, room, own = parts_of(kind, ident)
+    row = next(row for row in stored["rooms"] if (row["location_id"], row["id"]) == (place, room))
+    return next(entry for entry in details("rooms", row)["layout"][_LISTS[kind]] if isinstance(entry, dict) and entry.get("id") == own)
+
+
+def unpark(conn: sqlite3.Connection, sync_id: int, objects: Sequence[Object]) -> None:
+    """In the transaction of an undo: these stand in their room again."""
+    conn.executemany("DELETE FROM variant_parked WHERE sync_id=? AND kind=? AND object_id=? AND status='parked'", [(sync_id, *one) for one in objects])
+
+
+# --- what the page calls -----------------------------------------------------------------------------------------------
+
+def waiting() -> List[Dict[str, Any]]:
+    """What is parked now, the oldest first. ``inside`` names what it was in, from the outside in."""
+    return [{"id": ident, "kind": kind, "name": name, "prop_id": str(json.loads(entry).get("prop_id") or ""), "inside": json.loads(was_in), "parked_at": at}
+            for ident, kind, name, was_in, entry, at in get_connection().execute(
+                "SELECT id, kind, name, was_in, entry, parked_at FROM variant_parked WHERE status='parked' ORDER BY id").fetchall()]
+
+
+def set_down(parked_id: int, place: str, room: str) -> Dict[str, str]:
+    """Put a parked object into a room, on the floor in the middle of it; the admin moves it from there. Yaw, height and variant stay. What it stood
+    on is not there, and it gets a new id when its own is taken in this place."""
+    from app.core import places, world_ops
+    from app.models.world import get_location_by_id, world_write_lock
+    with write_gate.writing(), world_write_lock:
+        kind, name, entry = _parked(parked_id)
+        there = get_location_by_id(place)
+        target = _room(there, room)
+        if there is None or target is None:
+            raise NoSpot("This room is not there any more.")
+        called = str(target.get("name") or there.get("name") or room)
+        at = _middle(there, target)
+        if at is None:
+            raise NoSpot("{room} has no floor plan, so nothing can be set down there.", room=called)
+        taken = {str(e.get("id")) for r in there.get("rooms") or () for listed in ("props", "lights", "markers")
+                 for e in (r.get("layout") or {}).get(listed) or () if isinstance(e, dict)}
+        own = world_ops._place_id(entry.get("id"))
+        while own in taken:
+            own = world_ops._place_id(None)
+        entry = {**{k: v for k, v in entry.items() if k not in ("on", "support_reason")}, "id": own, "at": list(at)}
+        layout = target.setdefault("layout", {})
+        listed = [*(layout.get(_LISTS[kind]) or ()), entry]
+        if kind == "room_light" and len(listed) > world_ops.MAX_ROOM_LIGHTS:
+            raise NoSpot("{room} has {count} lights already, and more are not possible.", room=called, count=world_ops.MAX_ROOM_LIGHTS)
+        # the writer cuts off what is too much, without a word
+        fits = _by_id((world_ops.sanitize_room_lights if kind == "room_light" else world_ops._sanitize_props)(listed), own)
+        if fits is None or fits.get("scatter_count") != entry.get("scatter_count"):
+            raise NoSpot("{room} cannot take {name}: it holds as much as a room can.", room=called, name=name)
+        layout[_LISTS[kind]] = listed
+        world_ops.update_location_with_extras(place, {"rooms": there["rooms"]})
+        places.invalidate()
+        now = _room(get_location_by_id(place), room) or {}
+        if _by_id((now.get("layout") or {}).get(_LISTS[kind]) or (), own) is None:
+            raise NoSpot("{name} could not be stored in {room}.", name=name, room=called)
+        _settle(parked_id, "placed")
+    logger.info("Parked %s %d stands in room %s of %s now, as %s", kind, parked_id, room, place, own)
+    return {"place": place, "room": room, "object_id": own}
+
+
+def discard(parked_id: int) -> None:
+    """Delete a parked object. An undo of its sync does not bring it back."""
+    with write_gate.writing():
+        _settle(parked_id, "deleted")
+
+
+def _parked(parked_id: int) -> Tuple[str, str, Dict[str, Any]]:
+    row = get_connection().execute("SELECT kind, name, entry FROM variant_parked WHERE id=? AND status='parked'", (parked_id,)).fetchone()
+    if row is None:
+        raise NotParked("This is not parked any more.")
+    return row[0], row[1], json.loads(row[2])
+
+
+def _settle(parked_id: int, status: str) -> None:
+    with transaction() as conn:
+        if not conn.execute("UPDATE variant_parked SET status=?, done_at=? WHERE id=? AND status='parked'", (status, utc_now_iso(), parked_id)).rowcount:
+            raise NotParked("This is not parked any more.")
+
+
+def _by_id(entries: Sequence[Any], ident: str) -> Any:
+    return next((entry for entry in entries if isinstance(entry, dict) and entry.get("id") == ident), None)
+
+
+def _room(place: Any, room: str) -> Any:
+    return _by_id((place or {}).get("rooms") or (), room)
+
+
+def _middle(place: Mapping[str, Any], room: Mapping[str, Any]) -> Any:
+    """A point inside the room in the frame of its ``at``: metres from its min corner, on the ground those of the place. None without a floor plan."""
+    from app.core.room_recipe import boundary_points, tessellate
+    from app.core.world_geometry import polygon_interior_point
+    from app.models.world import GROUND_ROOM_ID
+    if room["id"] == GROUND_ROOM_ID:
+        return polygon_interior_point(boundary_points(place.get("map3d")))
+    layout = room.get("layout") or {}
+    width, depth = float(layout.get("w") or 0), float(layout.get("d") or 0)
+    if width <= 0 or depth <= 0:        # a corridor, or nobody drew it
+        return None
+    drawn = layout.get("outline")
+    corners = drawn if isinstance(drawn, list) and len(drawn) >= 3 else [[0.0, 0.0], [width, 0.0], [width, depth], [0.0, depth]]
+    return polygon_interior_point(tessellate(corners, layout.get("outline_curves"))[0])

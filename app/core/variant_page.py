@@ -3,7 +3,7 @@
 A world has thousands of units and an export hundreds of objects. So a comparison is kept here under a token, and the page fetches the
 rows it shows: :func:`look_ahead` / :func:`look_back` answer with numbers per list and kind, :func:`rows` with one page of one list.
 
-Lists: new, changed, deleted (what a sync does, decisions included) · conflict, own, only_here, hidden (what an admin can decide about,
+Lists: new, changed, deleted, parked (what a sync does, decisions included) · conflict, own, only_here, hidden (what an admin can decide about,
 core.variant_decide) · stale_media · held (what the base holds back until a character is released, with the characters).
 """
 import hashlib
@@ -26,7 +26,7 @@ ROWS = 50
 #: How many comparisons are kept: one per open page, about.
 KEEP = 4
 _TEXT = 160
-_AHEAD = ("new", "changed", "deleted", "stale_media")
+_AHEAD = ("new", "changed", "deleted", "parked", "stale_media")
 #: Key of a manifest -> kind of the records it holds back, their table, and what names one.
 _HELD = (("held_items", "item", "items", ("name",)), ("held_rules", "rule", "rules", ("name", "text")), ("held_quests", "quest", "quest_templates", ("title", "name")))
 
