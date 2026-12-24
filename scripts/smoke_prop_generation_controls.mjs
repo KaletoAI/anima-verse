@@ -25,12 +25,14 @@ const compile = async (name, imports) => {
 const operations = await compile('propOperations.ts', {});
 // Child components are not executed: inspect the real parent's React elements.
 const child = () => null;
+const builders = ['Fence', 'House', 'Motion', 'Plant', 'Rock', 'Sign', 'Tree'].map(kind => `${kind}BuildPanel`);
 const { PropAssets } = await compile('PropAssets.tsx', {
+  ...Object.fromEntries(builders.map(name => [`./${name}`, { [name]: child }])),
   './propOperations': operations,
   './PropModelPanel': { PropModelPanel: child },
   './PropVariantStrip': { PropVariantStrip: child },
   './PropWorkspaceDialog': { PropWorkspaceDialog: child },
-  './propTypes': { PROP_EXTRA_VIEWS: ['back', 'left', 'right'] },
+  './propTypes': { PROP_EXTRA_VIEWS: ['back', 'left', 'right'], PROP_VARIANT_GENERATORS: [{ id: 'img2mesh', label: 'img2mesh' }] },
   '../../components/SliderInput': { SliderInput: child },
   './variantFields': { DESC_ROWS_OPEN: 5, DESC_ROWS_REST: 2, DIM_FIELDS: [], SINK_LIMIT_M: 5 },
   './usePropWorkspace': { VIEW_LABEL: { back: 'Back view', left: 'Left view', right: 'Right view' } },
@@ -47,8 +49,12 @@ const render = (variants, max, busy, selected = 0) => {
   let tree;
   function Probe() { tree = PropAssets({ workspace }); return null; }
   renderToStaticMarkup(React.createElement(Probe));
-  const buttons = React.Children.toArray(tree.props.children).filter(node => node.type === 'button');
-  return { button: buttons[0], appendButton: buttons[1], calls };
+  const labelled = (node, label) => {
+    if (Array.isArray(node)) return node.map(child => labelled(child, label)).find(Boolean);
+    if (!React.isValidElement(node)) return undefined;
+    return node.type === 'button' && node.props.children === label ? node : labelled(node.props.children, label);
+  };
+  return { button: labelled(tree, 'Regenerate'), appendButton: labelled(tree, '+ Generate new variant'), calls };
 };
 const firstPending = render([row('A', 0)], 2, [0]);
 assert.equal(firstPending.button.props.disabled, true, 'running prop gates Regenerate');
