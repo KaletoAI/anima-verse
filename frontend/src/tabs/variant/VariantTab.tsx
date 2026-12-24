@@ -36,7 +36,7 @@ const CONFLICTS = [
 const OVERRIDES = [
   { change: 'own' as const, label: 'Own version', hint: 'Changed in this variant and not in the base. They stay. “Take the base” gives up the own version. If you give up only the model of an object, your own values it is made from, such as its text or its size, go with it.' },
   { change: 'only_here' as const, label: 'Only here', hint: 'Added in this variant. They stay. “Take the base” deletes them, because the base does not have them.' },
-  { change: 'hidden' as const, label: 'Hidden', hint: 'Deleted in this variant, but still in the base. They stay hidden. “Take the base” brings them back.' },
+  { change: 'hidden' as const, label: 'Hidden here', hint: 'Deleted in this variant, but still in the base. They stay hidden. “Take the base” brings them back.' },
 ]
 const WAITING = [
   { change: 'held' as const, label: 'Waiting', hint: 'These belong to characters of the base or name them, so they are not in this variant. Release the characters they wait for under “Characters”, and the next sync brings them. Of a prop only the pictures of these characters wait.' },

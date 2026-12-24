@@ -25,7 +25,8 @@ e) MEDIA. The base has a stool "an oak stool" with a model, an oak built by the 
    gone. Media off: said, and the six rows stay. What Improvements renders in the task of its step counts too, while it renders and no longer; when the database of the queue is locked, it renders without
    that note.
 f) IN THE PAGES: a request is a save unless variantMarks.ts lists it. Every request of the pages with a word like check, preview, suggest or detect in its path is listed there, except the two that write; saves are not listed.
-   And no line "hidden here" counts a kind that has no marks (room_item, door_model).
+   And no line "hidden here" counts a kind that has no marks (room_item, door_model). What is sent with fetch says that it wrote, but for the catalogs of the marketplace and the picture of a profile, whose
+   second request says it. The German of the three sentences with "hidden" says "ausgeblendet".
 g) SEEN. The base shows of P one picture by day and one from the front (its model was made from it), of the hall one by day; the ground shows the front. Then other texts for all three here. An own picture of each: made by the
    requests of "Own media" (the render is a constant), and in another variant uploaded and given its type. Both times: what shows P, the hall and the ground takes the own one, the stable pick and 20 random ones alike;
    no picture is listed any more; the 3D model is made from the own front, by its row and by Improvements. Given back to the base in a sync: the three of the base are seen again, nothing of them is own.
@@ -606,6 +607,15 @@ def in_the_pages():
                 wrong.append(f"{path.name}: {said}")
     check(f"each of {seen} requests that sound like a question is listed as one, or known to write", (wrong, seen > 30), ([], True))
     check("a save is none", [path for path in SAVES if asks(path)], [])
+    quiet = [path.name for path, text in source.items() for said in re.findall(r"\bfetch\(([^;]*?method: '(?:POST|PUT|PATCH|DELETE)'[^;]*?)\)\n", text) if "announceWrite" not in text
+             and not re.match(r"\s*['`]/api/content/", said) and path.name not in ("api.ts", "FieldImage.tsx")]
+    check("an upload or a stream sent by hand says that it wrote", quiet, [])
+    check("the lights of the map as well", re.findall(r"kinds=\{\['world_light'\]\}|markOf\(marks, 'world_light', row\.id\)", source[ROOT / "frontend/src/tabs/world/LightEditors.tsx"]),
+          ["kinds={['world_light']}", "markOf(marks, 'world_light', row.id)"])
+    german = json.loads((ROOT / "shared/languages/de.json").read_text())
+    page = "".join(text for path, text in source.items() if path.parent.name == "variant" or path.name.startswith(("VariantMark", "variantMarks")))
+    said = [german.get(key, "") for key in dict.fromkeys(re.findall(r"'([^'\n]*[Hh]idden[^'\n]*)'", page)) if key != "hidden"]
+    check("in German hidden is one word", (len(said), [one for one in said if "ausgeblendet" not in one]), (3, []))
     counted = {kind for text in source.values() for kinds in re.findall(r"(?:kinds=\{|HIDDEN_KINDS = )\[(.*?)\]", text) for kind in re.findall(r"'(\w+)'", kinds)}
     known = {*(record.kind for record in vu.RECORDS.values()), *vu.PARENTS, "prop", "character", "viaduct", "train_line", "flight_path"} - {"room_item", "door_model", "scenery"}
     check("no line counts a kind that has no marks", (sorted(counted - known), len(counted) > 10), ([], True))

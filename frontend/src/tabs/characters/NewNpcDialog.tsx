@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet } from '../../lib/api'
+import { announceWrite, apiGet } from '../../lib/api'
 import { usePersistentState } from '../../lib/usePersistentState'
 import { ModelPicker, type PickerOption } from '../../components/ModelPicker'
 import type { LocationRef } from '../../lib/refs'
@@ -172,6 +172,7 @@ export function NewNpcDialog({
     } finally {
       setRunning(false)
       abortRef.current = null
+      announceWrite('/npc/generate')
       if (createdName) onCreated(createdName)
     }
   }

@@ -31,7 +31,7 @@ import type { ChannelDeclaration, ChannelOverrides } from './collisionChannelsMo
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { ApiError, apiDelete, apiGet, apiPost } from '../../lib/api'
+import { ApiError, announceWrite, apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { MeshBackendDialog } from '../../components/MeshBackendDialog'
 import { Model3DViewer } from './Model3DViewer'
@@ -498,6 +498,7 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
           const errs: string[] = Array.isArray(body?.detail?.errors) ? body.detail.errors : []
           throw new Error(errs.length ? errs.join(' · ') : (body?.detail?.toString?.() || `HTTP ${res.status}`))
         }
+        announceWrite(`/characters/${enc}`)
         const warn: string[] = Array.isArray(body?.warnings) ? body.warnings : []
         await load()
         toast(warn.length ? `${t('Saved')} — ${warn.join(' · ')}` : t('Saved'))

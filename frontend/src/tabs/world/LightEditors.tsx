@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
+import { HiddenHere, VariantMark } from '../../components/VariantMark'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { markOf, useVariantMarks } from '../../lib/variantMarks'
 
 /**
  * Paket 3 lights in Game-Admin (contract § C3 "Lights v24", § A9c): the light object of a light WITHOUT a model —
@@ -155,6 +157,7 @@ export function RoomLightsEditor({ lights, onChange }: { lights: RoomLight[]; on
 /** The world lights (§ A9c): each saved on its own, at once. */
 export function WorldLightsPanel() {
   const { t } = useI18n()
+  const marks = useVariantMarks()
   const { toast } = useToast()
   const [rows, setRows] = useState<WorldLight[] | null>(null)
   const [drafts, setDrafts] = useState<Record<string, WorldLight>>({})
@@ -195,13 +198,14 @@ export function WorldLightsPanel() {
   return <section>
     <div className="ga-form-section-label">{t('World lights')} ({rows.length})</div>
     <p className="ga-hint">{t('Lights on the world map without a model (world metres; height above the ground). Each light is saved on its own, at once.')}</p>
+    <HiddenHere kinds={['world_light']} />
     <ConfirmDialog open={confirmDelete !== null} title={t('Remove this light?')} message={confirmDelete || ''}
       confirmLabel={t('Remove')} danger onConfirm={() => { if (confirmDelete) void remove(confirmDelete) }} onClose={() => setConfirmDelete(null)} />
     {rows.map((row) => {
       const d = drafts[row.id] ?? row
       const dirty = drafts[row.id] !== undefined
       return <fieldset key={row.id} className="ga-atm-section">
-        <legend>{row.label || row.id}{' '}
+        <legend>{row.label || row.id} <VariantMark mark={markOf(marks, 'world_light', row.id)} />{' '}
           <button type="button" className="ga-btn ga-btn-xs" disabled={!dirty} onClick={() => { void saveRow(d) }}>{t('Save')}</button>{' '}
           <button type="button" className="ga-btn ga-btn-xs" onClick={() => setConfirmDelete(row.id)}>{t('Remove')}</button></legend>
         {form(d, (next) => setDrafts((cur) => ({ ...cur, [row.id]: next })))}

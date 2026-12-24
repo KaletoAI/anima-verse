@@ -93,7 +93,7 @@ World Dev run is open or a sync is running.
 ### Marks in the other views
 
 What a variant has of its own carries a small word behind its name: in the lists of places, rooms, props and characters, at the variants of a prop, and on the map at places, painted and
-raised ground, props, railways and air traffic.
+raised ground, props, lights (their list is in Setup → Atmosphere), railways and air traffic.
 
 | Word | Meaning |
 |---|---|
@@ -102,7 +102,7 @@ raised ground, props, railways and air traffic.
 | partly own | as in the base, but something in it is not: a room of a place, something that lies in a room |
 | one variant is own | the same for a prop: the prop is the base's, and one of its variants is not |
 
-What is deleted here has no row anywhere. A view says "1 hidden here" instead, with a button to Variant → Overrides → Hidden, where it can be brought back.
+What is deleted here has no row anywhere. A view says "1 hidden here" instead, with a button to Variant → Overrides → Hidden here, where it can be brought back.
 `GET /admin/variant/marks` compares once more for every question (0.05–0.25 s with 16 places and 160 props); a view asks when it opens and after something was saved on the page, never in
 between. A request that only checks, proposes or previews is no save (the list `NO_SAVE` in `frontend/src/lib/variantMarks.ts`; a new one belongs there). What a sync changes while a view is open shows there the next time it asks. An ordinary world is not asked at all.
 

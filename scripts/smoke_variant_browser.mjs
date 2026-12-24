@@ -48,10 +48,10 @@
  *            f. In German and at 900 px nothing is wider than the page.
  *   MARKS  (the world of smoke_variant_marks.py, role "views"; nothing here is polled, and an ordinary world is asked for no mark in any of these views)
  *            a. Locations: Place and Mill partly own, Kiosk only here; in Place the hall and the shed partly own. 1 hidden (the lamp l1). One question for the view; Save of a new name of the Mill asks once more
- *               and it is an "own version". The button beside "1 hidden here" opens Variant, Overrides, Hidden, with the lamp. The Variant tab opens as always the next time.
+ *               and it is an "own version". The button beside "1 hidden here" opens Variant, Overrides, Hidden here, with the lamp. The Variant tab opens as always the next time.
  *            b. Map: the same words behind the names on the canvas. Terrain: 1 hidden, the new area only here. Heights: the hill own. Props: 1 hidden (the light), two lamps on the map (own, only here), the palette with
- *               "one variant is own" for the board and the sign and "only here" for the new sign. Railways: viaduct and train only here. Air traffic: the drone own.
- *            c. Props: as in the palette, and the variant of the board itself is own. Characters: demo-new only here.
+ *               "one variant is own" for the open sign, nothing for the board (built anew with the same result) and "only here" for the new sign. Railways: viaduct and train only here. Air traffic: the drone own.
+ *            c. Props: as in the palette, and the variant of the sign itself is own. Characters: demo-new only here. Setup, Atmosphere: the light only here, 1 hidden.
  *            b2. A prop is open and its model is generated (invented): the page validates it again and again, and asks for no marks.
  *            d. A question that fails (invented): the marks shown stay, a line says so, once per view, and "Try again" asks. An upload that is refused (invented) is said, and asks for no marks.
  *   OWN MEDIA  (its worlds "furnish" and "describe"; the requests that take a job, and what runs, are answered by this file) Nine rows: seven of 1 job, the stool 2, the sign none.
@@ -787,7 +787,7 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
 
   await hidden.getByRole('button', { name: 'Show in Variant' }).click()
   await page.locator('.ga-variant tr[data-object="placement:P/hall/l1"], .ga-variant tr[data-object^="placement:P/"]').first().waitFor({ timeout: 30_000 })
-  assert.equal(await page.locator('.ga-variant button[aria-pressed="true"]', { hasText: 'Hidden (3)' }).count(), 1)
+  assert.equal(await page.locator('.ga-variant button[aria-pressed="true"]', { hasText: 'Hidden here (3)' }).count(), 1)
   await shot('marks-to-hidden')
   await page.goto(base + '/game-admin#/world')
   await list.first().waitFor()
@@ -815,7 +815,7 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
   await tray.locator('.ga-props-palette-card').first().waitFor()
   assert.deepEqual((await items.allInnerTexts()).map(one => one.replace(/\s+/g, ' ')).sort(), ['Lamp only here', 'Lamp own version'])
   const cards = tray.locator('.ga-props-palette-card')
-  assert.deepEqual([await marksIn(cards, 'Board'), await marksIn(cards, 'Open sign'), await marksIn(cards, 'New sign'), await marksIn(cards, 'Table')], [['one variant is own'], ['one variant is own'], ['only here'], []])
+  assert.deepEqual([await marksIn(cards, 'Board'), await marksIn(cards, 'Open sign'), await marksIn(cards, 'New sign'), await marksIn(cards, 'Table')], [[], ['one variant is own'], ['only here'], []])
   await items.filter({ hasText: 'own version' }).click()
   await page.locator('.ga-map-chip .ga-variant-mark', { hasText: 'own version' }).waitFor()
   await shot('marks-map-props')
@@ -829,26 +829,26 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
   step('the map')
 
   await page.goto(base + '/game-admin#/props')
-  await list.filter({ hasText: 'Board' }).locator('.ga-variant-mark').waitFor()
-  assert.deepEqual([await marksIn(list, 'Board'), await marksIn(list, 'New sign'), await marksIn(list, 'Table')], [['one variant is own'], ['only here'], []])
-  await list.filter({ hasText: 'Board' }).click()
+  await list.filter({ hasText: 'Open sign' }).locator('.ga-variant-mark').waitFor()
+  assert.deepEqual([await marksIn(list, 'Open sign'), await marksIn(list, 'New sign'), await marksIn(list, 'Table')], [['one variant is own'], ['only here'], []])
+  await list.filter({ hasText: 'Open sign' }).click()
   await page.locator('.prop-workspace-container .ga-variant-mark', { hasText: 'own version' }).first().waitFor()
   await shot('marks-props')
-  let boardRuns = true, checks = 0
+  let signRuns = true, checks = 0
   await page.route(url => url.pathname === '/world/props', async one => {
-    const answer = await one.fetch(), said = await answer.json(), board = said.props.find(prop => prop.name === 'Board').id
-    await one.fulfill({ response: answer, json: { ...said, pending: boardRuns ? [board] : [], generating_variants: boardRuns ? { [board]: [0] } : {} } })
+    const answer = await one.fetch(), said = await answer.json(), sign = said.props.find(prop => prop.name === 'Open sign').id
+    await one.fulfill({ response: answer, json: { ...said, pending: signRuns ? [sign] : [], generating_variants: signRuns ? { [sign]: [0] } : {} } })
   })
   page.on('request', (r) => { if (/^\/world\/props\/[^/]+\/validate$/.test(new URL(r.url()).pathname)) checks++ })
   await page.reload()
-  await list.filter({ hasText: 'Board' }).click()
+  await list.filter({ hasText: 'Open sign' }).click()
   await page.locator('.prop-workspace-container .ga-variant-mark', { hasText: 'own version' }).first().waitFor()
   await page.waitForTimeout(1500)
   const opened = [asked.length, checks]
   await page.waitForTimeout(10_000)
   assert.ok(checks - opened[1] >= 2, 'the draft is checked again and again: ' + checks)
   assert.equal(asked.length, opened[0], 'a check is no save')
-  boardRuns = false
+  signRuns = false
   await page.waitForTimeout(4000)
   assert.equal(asked.length, opened[0] + 1, 'once when the job has ended')
   await page.unroute(url => url.pathname === '/world/props')
@@ -856,7 +856,14 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
   await page.goto(base + '/game-admin#/characters')
   await list.filter({ hasText: 'demo-new' }).locator('.ga-variant-mark', { hasText: 'only here' }).waitFor()
   await shot('marks-characters')
-  step('props and characters')
+  await page.evaluate(() => { sessionStorage.setItem('ga-setup-subtab', 'atmosphere'); localStorage.setItem('ga-setup-subtab', 'atmosphere') })
+  await page.goto(base + '/game-admin#/setup')
+  const light = page.locator('fieldset.ga-atm-section legend')
+  await light.locator('.ga-variant-mark').first().waitFor()
+  assert.deepEqual([await light.locator('.ga-variant-mark').allInnerTexts(), (await hidden.innerText()).startsWith('1 hidden here')], [['only here'], true])
+  await light.locator('.ga-variant-mark').first().scrollIntoViewIfNeeded()
+  await shot('marks-lights')
+  step('props, characters and lights')
 
   const route = url => url.pathname === '/admin/variant/marks'
   await page.route(route, one => one.fulfill({ status: 409, json: { detail: 'not now' } }))
@@ -896,7 +903,7 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
   await page.locator('header select').selectOption('de')
   await page.goto(base + '/game-admin#/world')
   await list.filter({ hasText: 'Kiosk' }).locator('.ga-variant-mark', { hasText: 'nur hier' }).waitFor()
-  await page.getByText('1 hier versteckt').waitFor()
+  await page.getByText('1 hier ausgeblendet').waitFor()
   await shot('marks-german')
   await page.goto(base + '/game-admin#/map')
   await mode('Props')
