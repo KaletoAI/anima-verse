@@ -41,6 +41,8 @@ async def speak(request: Request) -> Dict[str, Any]:
     if not text.strip():
         raise HTTPException(status_code=400, detail="text is required")
 
+    from app.core.variant_gate import require_active
+    require_active(character_name)
     service = get_tts_service()
     if not service.enabled:
         return {"error": "TTS is disabled"}

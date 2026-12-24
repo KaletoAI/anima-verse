@@ -24,6 +24,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
+from app.core.variant_gate import inactive_reason
+
 logger = logging.getLogger(__name__)
 
 #: Bumped when the picture is rendered differently for the same inputs. 2: EEVEE (Cycles fallback) under a uniform
@@ -177,7 +179,7 @@ def state(character_name: str, item_id: str, *, start: bool = True) -> Dict[str,
     with _lock:
         if key in _failed:
             return {"state": "failed", "key": key, "error": _failed[key]}
-        if key not in _inflight and start:
+        if key not in _inflight and start and not inactive_reason(character_name):
             t = threading.Thread(target=_render, args=(character_name, item_id, src), daemon=True,
                                  name=f"template-front-{key}")
             _inflight[key] = t

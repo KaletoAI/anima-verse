@@ -56,6 +56,8 @@ export function LinkedCharacterPanel({
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
+  const statusLabel = (status: string) =>
+    status === 'dormant' ? t('dormant') : status === 'retired' ? t('retired') : t('present')
   const [state, setState] = useState<LinkState | null>(null)
   const [leader, setLeader] = useState('')
   const [shared, setShared] = useState<string[]>([])
@@ -152,14 +154,14 @@ export function LinkedCharacterPanel({
           <div className="ga-pp-f ga-pp-w3">
             <span className="ga-pp-label">{t('Status')}</span>
             <span>
-              <span className="ga-chip">{state.status === 'dormant' ? t('dormant') : t('present')}</span>
+              <span className="ga-chip">{statusLabel(state.status)}</span>
             </span>
           </div>
           <div className="ga-pp-f ga-pp-w3">
             <span className="ga-pp-label">&nbsp;</span>
             {linked ? (
               <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
-                title={state.status === 'dormant' ? '' : t('Stands in the world right now — revert first.')}
+                title={state.status !== 'present' ? '' : t('Stands in the world right now — revert first.')}
                 onClick={() => run(() => apiDelete(`/characters/${enc}/link`), 'Unlinked')}>
                 {t('Unlink')}
               </button>
@@ -205,7 +207,7 @@ export function LinkedCharacterPanel({
                     {state.bodies.map((b) => (
                       <button key={b.name} type="button" className="ga-btn ga-btn-sm"
                         onClick={() => onOpen(b.name)}>
-                        {b.name}{b.status === 'dormant' ? ` · ${t('dormant')}` : ''}
+                        {b.name}{b.status !== 'present' ? ` · ${statusLabel(b.status)}` : ''}
                       </button>
                     ))}
                   </span>

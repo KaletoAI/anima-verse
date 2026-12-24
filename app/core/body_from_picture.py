@@ -21,6 +21,8 @@ from app.core import body_shape
 from app.core.log import get_logger
 from app.core.template_fit import shape_body, skin as skin_mod
 
+from app.core.variant_gate import needs_active
+
 logger = get_logger("body_from_picture")
 
 NO_BODY = "There is no body from the picture yet — switch to Picture and build the base model first"
@@ -60,6 +62,7 @@ def state(character_name: str) -> Dict[str, Any]:
         return dict(run) if run else {"id": "", "part": "", "running": False, "error": "", "result": None}
 
 
+@needs_active
 def start(character_name: str, part: str, gender: Optional[float] = None, age: Optional[float] = None) -> Dict[str, Any]:
     """Start a conversion in the background. ``part``: a slider group (``shape_body.GROUPS``), ``SKIN`` = the skin tone,
     ``OWN_HEAD`` = the picture body's head itself, ``OWN_TEXTURE`` = its texture alone (no slider moves). ``gender`` / ``age``: where the draft's sliders stand (None = the profile's);

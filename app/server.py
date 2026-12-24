@@ -699,6 +699,12 @@ async def lifespan(app: FastAPI):
     # Importing the package registers the built-in improvement types.
     import app.core.improvements.types  # noqa: F401
 
+    # The age gate of a world variant: whoever has no accepted age is retired
+    # before anybody acts. Not in a try: a server that could not check does not start.
+    from app.core.variant_gate import settle_all
+    for _name, _what in settle_all().items():
+        logger.info("Age gate at boot: %s %s", _name, _what)
+
     # Linked characters: exactly one member of each family stands in the
     # world. Runs AFTER the packages loaded (get_skill_manager above), so a
     # registered `linked.expected_present` provider is asked; the periodic
@@ -1405,6 +1411,21 @@ async def media_generation_disabled_handler(_request, exc: MediaGenerationDisabl
     return JSONResponse(status_code=409,
                         content={"detail": str(exc) or
                                  "Media generation is disabled for this world"})
+
+
+from app.core.variant_gate import AgeRefused, CharacterRetired
+
+
+# The age gate of a world variant: an entry that would let a retired character
+# act, speak or be rendered answers 409, a write it refuses 422.
+@app.exception_handler(CharacterRetired)
+async def character_retired_handler(_request, exc: CharacterRetired):
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@app.exception_handler(AgeRefused)
+async def age_refused_handler(_request, exc: AgeRefused):
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
 # Static files (the legacy vanilla-JS UI in templates/index.html was removed)

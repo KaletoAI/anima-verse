@@ -43,8 +43,8 @@ def _mentions(text: str, name: str) -> bool:
 def _known_names() -> list:
     """Every character name of the world, longest first; [] without a world."""
     try:
-        from app.models.character import list_available_characters
-        return sorted(list_available_characters(include_dormant=True), key=len, reverse=True)
+        from app.models.character import list_existing_characters
+        return sorted(list_existing_characters(), key=len, reverse=True)
     except Exception as e:
         logger.debug("character names for the rewrite check unavailable: %s", e)
         return []

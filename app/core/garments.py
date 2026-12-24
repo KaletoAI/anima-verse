@@ -179,6 +179,7 @@ from urllib.parse import quote
 
 from app.core import model_geometry
 from app.core.log import get_logger
+from app.core.variant_gate import needs_active
 
 logger = get_logger("garments")
 
@@ -4516,6 +4517,7 @@ def _position_locked(character_name: str, job: "_Job") -> Dict[str, Any]:
             "behind": current.item_id if current is not None else None}
 
 
+@needs_active
 def start_garment(character_name: str, item_id: str, *, steps: Union[None, str, Iterable[str]] = None,
                   view: Optional[str] = None, force: bool = False,
                   state: Optional[str] = None, only: bool = False,

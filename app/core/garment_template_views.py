@@ -35,6 +35,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.core.log import get_logger
 
+from app.core.variant_gate import needs_active
+
 logger = get_logger("garment_template_views")
 
 VIEWS = ("front", "back")
@@ -517,6 +519,7 @@ class Busy(RuntimeError):
     """Another hub-job flow of the same piece runs (``piece_jobs``): the route answers 409 with this text."""
 
 
+@needs_active
 def start(character_name: str, item_id: str, view: str, *,
           run: Optional[Callable[[str, str, str], Path]] = None) -> bool:
     """Start ``generate`` of one view in a thread; False when that view already runs. Raises ``Busy`` while

@@ -291,6 +291,16 @@ def _resolve_target_name_v2(zf: zipfile.ZipFile) -> Tuple[str, Dict[str, Any]]:
     return name, manifest
 
 
+def _packed_profile(zf: zipfile.ZipFile, character_name: str) -> Dict[str, Any]:
+    """The profile the pack would store for ``character_name``, {} when there is none that can be read."""
+    try:
+        row = next(r for r in json.loads(zf.read("db/characters.json")) if r.get("name") == character_name)
+        profile = json.loads(row.get("profile_json") or "{}")
+    except (ValueError, TypeError, AttributeError, StopIteration):
+        return {}
+    return profile if isinstance(profile, dict) else {}
+
+
 def _wipe_db_for_character(conn, character_name: str) -> None:
     """Remove all DB rows owned by character_name across all known tables.
 
@@ -412,6 +422,12 @@ def import_character_from_zip(
         "SELECT 1 FROM characters WHERE name=?", (character_name,)
     ).fetchone())
 
+    # The age gate of a world variant, before anything is wiped.
+    from app.core import variant_gate
+    from app.models.character import RETIRED_STATUS
+    if "db/characters.json" in zf.namelist():
+        variant_gate.check(character_name, _packed_profile(zf, character_name))
+
     already_exists = char_dir.exists() or db_row_exists
     if already_exists and not overwrite:
         raise FileExistsError(
@@ -471,8 +487,17 @@ def import_character_from_zip(
                 return
             if not isinstance(rows, list):
                 return
+            settled = []
             with transaction() as t_conn:
+                if table == "characters":
+                    # Retired belongs to the world the pack comes from; here the age decides again.
+                    rows = [{**r, "status": ""} if isinstance(r, dict) and r.get("status") == RETIRED_STATUS else r
+                            for r in rows]
                 db_stats[table] = _restore_table(t_conn, table, rows)
+                if table in ("characters", "character_state"):
+                    # The state row comes last and may name a place: settled again, before anybody sees it.
+                    settled = variant_gate.settle_on(t_conn, character_name)
+            variant_gate.finish(settled)
 
         if "characters" in db_tables:
             _restore_named("characters")
@@ -579,6 +604,8 @@ def import_character_from_zip(
             db_stats["intro_memory"] = seed_intro_memory(character_name, intro_text)
         except Exception as e:
             logger.warning("Fresh import: intro memory seed failed for %s: %s", character_name, e)
+
+    variant_gate.settle(character_name)
 
     logger.info(
         "Import: %s — %d files, db: %s (mode=%s)",

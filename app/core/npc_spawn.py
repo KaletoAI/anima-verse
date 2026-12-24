@@ -785,6 +785,11 @@ def _fill_bound_slot(name: str, slot: Dict[str, Any], where: str,
                        role, where, name)
         return ""
 
+    from app.core.variant_gate import is_retired
+    if is_retired(name):
+        logger.info("Slot '%s' at %s: its NPC '%s' is retired, it has no accepted age", role, where, name)
+        return ""
+
     area_id = str((home or {}).get("area_id") or "").strip()
     if get_character_status(name) == POOLED_STATUS:
         if is_awaiting_assets(name):

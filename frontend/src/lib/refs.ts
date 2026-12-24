@@ -30,8 +30,11 @@ export interface CharacterRef {
    *  feature. Surfaces that must not offer NPCs filter on this. */
   temporary?: boolean
   /** Lifecycle status: '' in the world, 'dormant' for a linked family
-   *  member that stands nowhere right now (listed so the admin can edit it). */
+   *  member that stands nowhere right now (listed so the admin can edit it),
+   *  'retired' for one without an accepted age in a world variant. */
   status?: string
+  /** Why a retired character is not active; no other row has it. */
+  reason?: string
 }
 
 export async function loadLocations(): Promise<LocationRef[]> {

@@ -40,7 +40,7 @@ from app.core.keyed_lock import keyed_lock
 from app.core.linked_characters import bodies_of, create_linked, leader_of
 from app.core.log import get_logger
 from app.core.timeutils import game_time
-from app.models.character import DORMANT_STATUS, get_character_status, is_temporary_npc
+from app.models.character import DORMANT_STATUS, RETIRED_STATUS, get_character_status, is_temporary_npc
 from app.models.inventory import (add_to_inventory, find_item_location, get_carried_item_ids,
                                   get_item, remove_from_inventory)
 
@@ -220,6 +220,8 @@ def _describe_body(body: str, leader: str, lang: str) -> Dict[str, Any]:
             actions.append({"id": "revert", "label": t("Revert now", lang), "primary": True})
         elif get_character_status(body) == DORMANT_STATUS:
             status = t("Dormant — {leader} stands in the world.", lang).format(leader=leader)
+        elif get_character_status(body) == RETIRED_STATUS:
+            status = t("Retired in this world — no accepted age.", lang)
         else:
             status = t("Not transformed", lang)
         cards.append({"id": row["id"], "title": t("From {leader}", lang).format(leader=leader),

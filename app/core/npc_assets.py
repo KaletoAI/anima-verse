@@ -704,7 +704,10 @@ def _place(name: str, location_id: str, room_id: str,
         logger.info("npc_assets(%s): pooled for another reason (%r) — this "
                     "job does not place it", name, reason)
         return
-    set_character_status(name, "")
+    from app.core.variant_gate import is_retired
+    if not set_character_status(name, "") and is_retired(name):
+        logger.info("npc_assets(%s): retired, it has no accepted age — not placed", name)
+        return
     where = location_id or str((home or {}).get("area_id") or "")
     if (location_id or home) and not place_npc(name, location_id, room_id,
                                                radius_m, home):

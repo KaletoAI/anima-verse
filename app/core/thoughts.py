@@ -306,6 +306,8 @@ class ThoughtRunner:
         thought_context_override: The current turn's already-built context,
             supplied with system_prompt_override to reuse its room offer.
         """
+        from app.core.variant_gate import require_active
+        require_active(character_name)
         from app.models.character import (
             get_character_profile,
             get_character_appearance)

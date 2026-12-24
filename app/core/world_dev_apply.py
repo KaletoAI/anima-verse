@@ -243,11 +243,18 @@ def apply_character(char_data: Dict[str, Any],
             if k in soul_field_map:
                 profile.pop(k, None)
 
+        from app.core import variant_gate
+
+        def refused_age() -> None:
+            variant_gate.check(char_name, profile)      # AgeRefused is a ValueError with the reason
+
         if must_be_new:
             if _row_exists(char_name):
                 raise ValueError(f"Character '{char_name}' already exists")
+            refused_age()
             if on_claim is not None:
                 on_claim()
+        refused_age()
         if not save_character_profile(char_name, profile, create_new=_is_new):
             raise ValueError(f"The profile of '{char_name}' was not stored")
 

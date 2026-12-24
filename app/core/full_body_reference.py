@@ -79,6 +79,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from app.core.log import get_logger
+from app.core.variant_gate import needs_active
 
 logger = get_logger("full_body_reference")
 
@@ -439,6 +440,7 @@ def _start(character_name: str, slot: str, run) -> None:
     threading.Thread(target=work, daemon=True, name=f"full-body-ref-{character_name}").start()
 
 
+@needs_active
 def start_base(character_name: str) -> None:
     """Check, then generate the plain body's reference in a worker thread. ValueError / MissingInput /
     RuntimeError (``ALREADY_RUNNING``) before anything starts."""

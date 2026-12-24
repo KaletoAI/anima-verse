@@ -756,6 +756,10 @@ def record_utterance(*, speaker: str, content: str,
 
     if not speaker:
         return None
+    from app.core.variant_gate import inactive_reason
+    if inactive_reason(speaker):
+        logger.warning("%s is retired in this world — not heard", speaker)
+        return None
 
     stamp = ts or utc_now_iso()
     addr = list(addressees or [])

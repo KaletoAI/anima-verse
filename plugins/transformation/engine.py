@@ -46,7 +46,7 @@ from app.core.prompt_templates import render
 from app.core.timeutils import game_time
 from app.models.character import (DORMANT_STATUS, clear_pose_intent,
                                   get_character_current_location, get_character_current_room,
-                                  get_character_profile, get_character_status, set_pose_intent,
+                                  get_character_profile, get_character_status, is_out_of_world, set_pose_intent,
                                   set_state_flag)
 from app.models.inventory import get_carried_item_ids
 
@@ -116,7 +116,7 @@ def _ensure_condition(leader: str) -> None:
     off condition is logged once (the panel shows it) and never forced."""
     with keyed_lock("transformation", leader):
         row = store.get_active(leader)
-        if row is None or get_character_status(row.body) == DORMANT_STATUS:
+        if row is None or is_out_of_world(get_character_status(row.body)):
             return
         d = store.get_definition(row.def_id) or {}
         want = str(d.get("condition_id") or "").strip()

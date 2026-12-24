@@ -677,13 +677,17 @@ class SchedulerManager:
                         "action": action_type}
 
         # Dormant check: a linked character's family member that stands
-        # nowhere (``characters.status = 'dormant'``) does not act. Its job is
-        # skipped, never deleted — it runs again once that body is back.
+        # nowhere (``characters.status = 'dormant'``) does not act, nor does a
+        # retired character (no accepted age in a world variant). Its job is
+        # skipped, never deleted — it runs again once that character is back.
         if agent:
+            from app.core.variant_gate import inactive_reason
             from app.models.character import DORMANT_STATUS, get_character_status
-            if get_character_status(agent) == DORMANT_STATUS:
-                logger.info("Job %s skipped: %s is dormant", job_id, agent)
-                self._log_execution(job_id, "skipped", {"reason": "character dormant"},
+            away = ("retired" if inactive_reason(agent)
+                    else "dormant" if get_character_status(agent) == DORMANT_STATUS else "")
+            if away:
+                logger.info("Job %s skipped: %s is %s", job_id, agent, away)
+                self._log_execution(job_id, "skipped", {"reason": f"character {away}"},
                                     manual=manual)
                 # Same re-anchor as the sleep skip: the occurrence counts as
                 # consumed, or the dispatcher would retry it every 30s.
@@ -692,13 +696,13 @@ class SchedulerManager:
                         "timestamp": utc_now_iso(),
                         "game_timestamp": game_time().canonical(),
                         "success": False,
-                        "skipped": "dormant",
+                        "skipped": away,
                     }
                     try:
                         self._save_jobs_for_character(agent)
                     except Exception as e:
                         logger.error("Saving last_execution failed: %s", e)
-                return {"status": "skipped", "reason": "character_dormant",
+                return {"status": "skipped", "reason": f"character_{away}",
                         "action": action_type}
 
         try:

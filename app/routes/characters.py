@@ -110,10 +110,11 @@ def _roster_rows() -> List[Dict[str, Any]]:
     underscore names are no characters, a POOLED NPC is not in the world. A
     DORMANT character (a linked family member standing nowhere right now) IS
     listed — the admin edits it while it is dormant — with its ``status``, so
-    the list can show the badge.
+    the list can show the badge. So is a RETIRED one (a character without an
+    accepted age in a world variant), with the ``reason``: no other row has it.
     """
     from app.core.db import get_connection
-    from app.models.character import DORMANT_STATUS, _is_real_character, is_out_of_world
+    from app.models.character import DORMANT_STATUS, RETIRED_STATUS, _is_real_character, is_out_of_world
     from app.models.character_template import get_template
     try:
         rows = get_connection().execute(
@@ -144,7 +145,7 @@ def _roster_rows() -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for name, status, tmpl_col, blob_ok, blob_type, blob_value in rows:
         if not _is_real_character(name) or (
-                is_out_of_world(status) and status != DORMANT_STATUS):
+                is_out_of_world(status) and status not in (DORMANT_STATUS, RETIRED_STATUS)):
             continue
         if not blob_ok:
             template = ""            # an unreadable blob has no template
@@ -154,6 +155,9 @@ def _roster_rows() -> List[Dict[str, Any]]:
             template = (tmpl_col or "").strip()
         out.append({"name": name, "template": template,
                     "temporary": _temporary(template), "status": status})
+        if status == RETIRED_STATUS:
+            from app.core.variant_gate import inactive_reason
+            out[-1]["reason"] = inactive_reason(name)
     return out
 
 
@@ -5675,6 +5679,7 @@ async def import_character(
     overwrite=true, existing DB rows and the char dir are wiped first.
     """
     from app.core.character_io import import_character_from_zip
+    from app.core.variant_gate import AgeRefused
 
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only ZIP files are allowed")
@@ -5683,6 +5688,8 @@ async def import_character(
                                        what="Character ZIP")
     try:
         return import_character_from_zip(content, overwrite=overwrite)
+    except AgeRefused as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except FileExistsError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
@@ -5836,10 +5843,12 @@ async def memory_consolidate_now(character_name: str,
     the 6h background cycle). Synchronous; returns the removal counts.
     A dormant character exists; a linked body's run is its MIND's."""
     import asyncio as _aio
-    from app.models.character import list_available_characters
-    if character_name not in list_available_characters(include_dormant=True):
+    from app.core.variant_gate import require_active
+    from app.models.character import list_existing_characters
+    if character_name not in list_existing_characters():
         raise HTTPException(status_code=404,
                             detail=f"Character '{character_name}' not found")
+    require_active(character_name)
     from app.core.memory_service import handle_memory_consolidation
     return await _aio.to_thread(handle_memory_consolidation,
                                 {"character_name": character_name})

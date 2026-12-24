@@ -438,7 +438,9 @@ def revive_from_pool(name: str, location_id: str, room_id: str = "",
 
     # Back into the roster BEFORE the placement: the location setter runs the
     # ordinary arrival side effects, and those read the roster.
-    set_character_status(name, "")
+    from app.core.variant_gate import is_retired
+    if not set_character_status(name, "") and is_retired(name):
+        return False        # no accepted age in a world variant: it does not wake
     if location_id or home:
         from app.core.npc_home import place_npc
         if not place_npc(name, location_id, room_id, radius_m, home):

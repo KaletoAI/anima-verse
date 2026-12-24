@@ -87,6 +87,7 @@ from typing import Any, Dict, Optional, Tuple
 import numpy as np
 
 from app.core.log import get_logger
+from app.core.variant_gate import needs_active
 
 logger = get_logger("base_skin")
 
@@ -630,6 +631,7 @@ def apply_skin_step(character_name: str, *, raise_load: bool = False) -> Dict[st
         return record
 
 
+@needs_active
 def start_skin_step(character_name: str) -> None:
     """``apply_skin_step`` in a worker thread; the front counts as running
     from THIS moment (the UI polls ``base_info``)."""

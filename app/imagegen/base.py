@@ -126,6 +126,16 @@ class MediaGenerationDisabled(RuntimeError):
     """
 
 
+def require_media_character(name: str) -> None:
+    """Refuse a job of a character that is retired in a world variant (``app.core.variant_gate``). The error is both a
+    ``CharacterRetired`` and a :class:`MediaGenerationDisabled`: like the switch it buys no retry and no cooldown."""
+    from app.core import variant_gate
+
+    class CharacterMediaRefused(variant_gate.CharacterRetired, MediaGenerationDisabled):
+        pass
+    variant_gate.require_active(name, CharacterMediaRefused)
+
+
 def media_generation_enabled() -> bool:
     """The world's master switch for image, video and 3D-mesh generation
     (``image_generation.enabled``, Admin → Settings → Media Generation).

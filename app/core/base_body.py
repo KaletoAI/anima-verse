@@ -99,6 +99,7 @@ from urllib.parse import quote
 from app.imagegen import routing as _image_routing
 from app.core import view_facing, view_postprocess
 from app.core.log import get_logger
+from app.core.variant_gate import needs_active
 
 logger = get_logger("base_body")
 
@@ -1576,6 +1577,7 @@ def generate_base_images(character_name: str, *, view: Optional[str] = None,
         return results
 
 
+@needs_active
 def start_base_images(character_name: str, *, view: Optional[str] = None,
                       force: bool = False) -> None:
     """Run ``generate_base_images`` in a worker thread. The requested views
@@ -2108,6 +2110,7 @@ def generate_base_model(character_name: str, *, force: bool = False,
                                                  "failed_at": utc_now()}
 
 
+@needs_active
 def start_base_model(character_name: str, *, force: bool = False) -> bool:
     """Run ``generate_base_model`` in a worker thread under model3d's
     per-character generation guard and lock. False when a 3D model
@@ -5333,6 +5336,7 @@ def shape_view_state(character_name: str) -> Dict[str, Any]:
         return {"running": dict(run) if run else None, "last": dict(last) if last else None}
 
 
+@needs_active
 def start_shape_view(character_name: str, view: str) -> Dict[str, Any]:
     """Start the forced render of ``view`` of the body shape the WANTED figure stands on, in a worker thread
     (``render_shape_views(force=True)``): ``{"status": "started", shape, view, jobs}``. ``ValueError`` for a view

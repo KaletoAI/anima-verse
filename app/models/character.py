@@ -570,9 +570,14 @@ POOLED_STATUS = "pooled"
 #: payload, no earshot list and never recycled, wiped or capped.
 DORMANT_STATUS = "dormant"
 
+#: ``characters.status`` of a character without an accepted age in a world
+#: variant (``app.core.variant_gate``, the only writer): it exists with its
+#: chats, memories and things, but is out of every roster until its age is valid.
+RETIRED_STATUS = "retired"
+
 #: Every status that means "exists, but stands nowhere in the world". A
 #: character in the world has the empty status.
-OUT_OF_WORLD_STATUSES = frozenset((POOLED_STATUS, DORMANT_STATUS))
+OUT_OF_WORLD_STATUSES = frozenset((POOLED_STATUS, DORMANT_STATUS, RETIRED_STATUS))
 
 
 def is_out_of_world(status: str) -> bool:
@@ -611,6 +616,11 @@ def _expression_profile_write(save):
             try:
                 row = get_connection().execute("SELECT profile_json FROM characters WHERE name=?", (character_name,)).fetchone()
                 old = json.loads(row[0] or "{}") if row else {}
+                from app.core import variant_gate
+                refused = variant_gate.refuses_change(old if row else None, profile)
+                if refused:
+                    logger.error("Profile not stored: %s", variant_gate.refusal_text(character_name, refused))
+                    return False
                 selected = str(profile.get("expression_set") or "")
                 changed = row is None or selected != str(old.get("expression_set") or "")
                 with catalog_txn("expression") if changed and selected else nullcontext():
@@ -776,10 +786,13 @@ def save_character_profile(character_name: str, profile: Dict[str, Any],
     profile_to_store = profile
 
     # Write to the DB.
+    from app.core import variant_gate
     now = utc_now_iso()
     _stored = True
+    _settled: list = []
     try:
         with transaction() as conn:
+            _status = variant_gate.status_on(conn, character_name)
             # Read existing config_json so the config patch can be merged
             existing_config: Dict[str, Any] = {}
             _crow = _read_config_json_row(conn, character_name)
@@ -873,6 +886,7 @@ def save_character_profile(character_name: str, profile: Dict[str, Any],
                     f"WHERE character_name=?",
                     values,
                 )
+            _settled = variant_gate.settle_saved(conn, character_name, profile_to_store, _status)
     except Exception as e:
         logger.error("save_character_profile DB error for %s: %s",
                      character_name, e, exc_info=True)
@@ -895,6 +909,7 @@ def save_character_profile(character_name: str, profile: Dict[str, Any],
     if _stored:
         from app.core.linked_characters import note_saved
         note_saved(character_name, _linked_to, profile_to_store.get("shared_soul_sections"))
+        variant_gate.finish(_settled)
 
     # A re-dressed temporary NPC needs its pictures again — see
     # npc_assets.on_outfit_description_changed for the rule (and for why the
@@ -939,8 +954,8 @@ def list_temporary_npcs() -> List[str]:
 
 
 def get_character_status(character_name: str) -> str:
-    """Lifecycle status of the character row: '' (in the world), 'pooled' or
-    'dormant' (see ``OUT_OF_WORLD_STATUSES``)."""
+    """Lifecycle status of the character row: '' (in the world), 'pooled',
+    'dormant' or 'retired' (see ``OUT_OF_WORLD_STATUSES``)."""
     if not character_name:
         return ""
     try:
@@ -980,9 +995,15 @@ def _notify_prop_presence(location_id: str, room_id: str) -> None:
 
 
 def set_character_status(character_name: str, status: str) -> bool:
-    """Set the row's lifecycle status. '' puts a character back in the world."""
+    """Set the row's lifecycle status. '' puts a character back in the world.
+
+    In a world variant a character without an accepted age stays (or becomes)
+    retired: the status asked for is only remembered, and the answer is False."""
     if not character_name:
         return False
+    from app.core import variant_gate
+    if variant_gate.is_variant() and character_row_exists(character_name):
+        return _set_status_in_variant(character_name, (status or "").strip())
     if status:
         _interrupt_prop_action(character_name, "pooled")
     old_presence = (get_character_current_location(character_name), get_character_current_room(character_name))
@@ -997,6 +1018,26 @@ def set_character_status(character_name: str, status: str) -> bool:
     except Exception as e:
         logger.error("set_character_status(%s, %r): %s", character_name, status, e)
         return False
+
+
+def _set_status_in_variant(character_name: str, status: str) -> bool:
+    """:func:`set_character_status` behind the age gate."""
+    from app.core import variant_gate
+    if status:
+        _interrupt_prop_action(character_name, "pooled")
+    old_presence = (get_character_current_location(character_name), get_character_current_room(character_name))
+    try:
+        with transaction() as conn:
+            changes = variant_gate.write_status(conn, character_name, status)
+    except Exception as e:
+        logger.error("set_character_status(%s, %r): %s", character_name, status, e)
+        return False
+    variant_gate.finish(changes)
+    if variant_gate.is_retired(character_name):
+        logger.warning("set_character_status(%s, %r): retired, it has no accepted age", character_name, status)
+        return False
+    _notify_prop_presence(*old_presence)
+    return True
 
 
 def list_pooled_characters() -> List[str]:
@@ -1501,6 +1542,9 @@ def save_character_config(character_name: str, config: Dict[str, Any]) -> bool:
                 now,
                 now,
             ))
+            from app.core import variant_gate
+            _settled = variant_gate.settle_row(conn, character_name)
+        variant_gate.finish(_settled)
         return True
     except Exception as e:
         logger.error("save_character_config DB error for %s: %s",
@@ -1678,6 +1722,9 @@ def write_known_locations(character_name: str, value: Optional[List[Any]]) -> bo
                 conn.execute("UPDATE characters SET config_json=? WHERE name=?",
                              (json.dumps(cfg, ensure_ascii=False) if cfg else "{}",
                               character_name))
+                from app.core import variant_gate
+                settled = variant_gate.settle_row(conn, character_name)
+            variant_gate.finish(settled)
             return True
         except Exception as e:
             logger.error("write_known_locations failed for %s: %s", character_name, e,
@@ -2516,6 +2563,10 @@ def _write_character_pos(character_name: str, x: Optional[float], z: Optional[fl
     leaves the stored one alone."""
     if not character_name:
         return
+    if x is not None:
+        from app.core.variant_gate import is_retired
+        if is_retired(character_name):
+            return      # stands nowhere; a report or a step still on its way does not put it back
     sess, seq = (origin if origin else (None, None))
     keep = yaw is KEEP_YAW
     try:
@@ -4247,13 +4298,14 @@ def character_exists(name: str) -> bool:
     plan-character-import-fresh-start.md.
 
     A DORMANT character exists (it stands nowhere, but everybody's
-    relationships with and memories of it stay); a pooled NPC does not.
+    relationships with and memories of it stay), a RETIRED one as well; a
+    pooled NPC does not.
     """
     n = (name or "").strip().lower()
     if not n:
         return False
     try:
-        return n in {c.lower() for c in list_available_characters(include_dormant=True)}
+        return n in {c.lower() for c in list_existing_characters()}
     except Exception:
         return False
 
@@ -4297,6 +4349,22 @@ def list_available_characters(include_pooled: bool = False, *, include_dormant: 
     return [r[0] for r in rows if _is_real_character(r[0])
             and (include_pooled or not is_out_of_world(r[1])
                  or (include_dormant and r[1] == DORMANT_STATUS))]
+
+
+def list_existing_characters(*, strict: bool = False) -> List[str]:
+    """Everybody the admin may know and edit: the roster plus the dormant and
+    the retired. For the question whether a character exists, never for who
+    may act or be rendered — a retired one may not."""
+    out_of_world = OUT_OF_WORLD_STATUSES - {DORMANT_STATUS, RETIRED_STATUS}
+    try:
+        rows = get_connection().execute(
+            "SELECT name, COALESCE(status,'') FROM characters ORDER BY name ASC").fetchall()
+    except Exception as e:
+        if strict:
+            raise
+        logger.error("list_existing_characters DB error: %s", e, exc_info=True)
+        return []
+    return [r[0] for r in rows if _is_real_character(r[0]) and r[1] not in out_of_world]
 
 
 def list_character_places() -> Dict[str, Tuple[str, str]]:
@@ -5542,6 +5610,8 @@ def write_effect_profile(conn, character_name: str, profile: dict, *, runtime: d
                 body[key] = value
         conn.execute("UPDATE characters SET profile_json=?,updated_at=? WHERE name=?",
                      (json.dumps(body, ensure_ascii=False), utc_now_iso(), character_name))
+        from app.core import variant_gate
+        variant_gate.finish(variant_gate.settle_row(conn, character_name))
 
 
 def adjust_status_effects(character_name: str, deltas: Dict[str, int],
@@ -5718,6 +5788,9 @@ def release_prop_action_state(character_name: str, execution_id: str) -> bool:
                 sql += ",pos_x=?,pos_z=?,pos_session=NULL,pos_seq=NULL,pos_yaw=?"
                 args.extend((round(point[0], 2), round(point[1], 2), stand_yaw))
             conn.execute(sql + " WHERE character_name=?", (*args, character_name))
+            from app.core import variant_gate
+            _settled = variant_gate.settle_row(conn, character_name)
+        variant_gate.finish(_settled)
         if woke:
             # Existing canonical lifecycle is DB-only; finish it before another
             # sleeper can replace this generation's sleep_start bookkeeping.

@@ -627,6 +627,7 @@ def _undo_restore_character(entry: Dict[str, Any], inv: Dict[str, Any]) -> List[
     w_prof = written.get("profile") if isinstance(written, dict) else None
     w_cfg = written.get("config") if isinstance(written, dict) else None
     changed: List[str] = []
+    refused: Any = ""
     with keyed_lock("character_profile", name):
         if not name or not character_row_exists(name):
             raise _Skip(REASON_GONE)
@@ -637,7 +638,14 @@ def _undo_restore_character(entry: Dict[str, Any], inv: Dict[str, Any]) -> List[
             if restore:
                 was = {k: (copy.deepcopy(prof[k]) if k in prof else ABSENT)
                        for k in restore}
+                kept_age = prof.get("age")
                 _apply_keys(prof, restore)
+                from app.core import variant_gate
+                refused = "age" in restore and variant_gate.refuses(name, prof)
+                if refused:     # everything but the age the gate of a world variant refuses
+                    prof["age"] = kept_age
+                    restore.pop("age")
+                    was.pop("age")
                 if not save_character_profile(name, prof):
                     raise RuntimeError(f"profile of {name} was not stored")
                 # Inside the profile lock, right after the save (D12): a
@@ -657,6 +665,8 @@ def _undo_restore_character(entry: Dict[str, Any], inv: Dict[str, Any]) -> List[
                 _apply_keys(cfg, restore)
                 if not save_character_config(name, cfg):
                     raise RuntimeError(f"config of {name} was not stored")
+    if refused:
+        raise _Skip(variant_gate.refusal_text(name, refused), keys=["profile.age", *changed])
     if changed:
         raise _Skip(REASON_CHANGED, keys=changed)
     return []
@@ -1116,9 +1126,11 @@ def character_snapshot(name: str) -> Dict[str, Any]:
             "has_dir": _character_dir(name).is_dir(), "file_bytes": total}
 
 
-def _restore_character(name: str, snap: Dict[str, Any]) -> None:
+def _restore_character(name: str, snap: Dict[str, Any]) -> bool:
     """Store a :func:`character_rows` + :func:`character_files` snapshot
-    again: every row under its rowid in ONE transaction, then the files."""
+    again: every row under its rowid in ONE transaction, then the files.
+    True when the age gate of a world variant changed the stored rows."""
+    from app.core import linked_characters, variant_gate
     import base64
     from app.core.db import transaction
     from app.models.character_template import invalidate_source_file
@@ -1156,8 +1168,11 @@ def _restore_character(name: str, snap: Dict[str, Any]) -> None:
                 conn.execute(f'INSERT INTO "{tbl}" ({col_sql}) VALUES '
                              f'({", ".join("?" for _ in cols)})',
                              tuple(_cell_in(row[c]) for c in cols))
+        settled = variant_gate.settle_on(conn, name)
+    linked_characters.invalidate()
+    variant_gate.finish(settled)
     if not snap.get("has_dir"):
-        return
+        return bool(settled)
     root = _character_dir(name)
     root.mkdir(parents=True, exist_ok=True)
     root_res = root.resolve()
@@ -1176,6 +1191,7 @@ def _restore_character(name: str, snap: Dict[str, Any]) -> None:
         tmp.write_bytes(base64.b64decode(b64))
         tmp.replace(target)
         invalidate_source_file(target)
+    return bool(settled)
 
 
 def _recreate_exists(entry: Dict[str, Any]) -> List["_Skip"]:
@@ -1692,9 +1708,9 @@ def _undo_recreate_character(entry: Dict[str, Any], inv: Dict[str, Any]) -> List
             # The DB sweep is one transaction and runs before the files go:
             # a row still there means the delete removed nothing.
             return _recreate_exists(entry)
-        _restore_character(name, snap)
+        settled = _restore_character(name, snap)
         # Read back through the same reader the snapshot used.
-        if _norm(character_rows(name)) != _norm(snap.get("rows") or {}):
+        if not settled and _norm(character_rows(name)) != _norm(snap.get("rows") or {}):
             raise _Skip(REASON_INEXACT, keys=["database rows"])
     try:
         from app.core import linked_characters, sync_topics

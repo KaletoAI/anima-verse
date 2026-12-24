@@ -9949,6 +9949,10 @@ def _create_character(step: _Step, args: Dict[str, Any]) -> str:
                                   f"data.{key}) — send it once")
             draft[key] = copy.deepcopy(args[arg])
     raw_name = _str(draft, "character_name", required=True)
+    from app.core import variant_gate
+    refused = variant_gate.refuses(raw_name, {"age": draft.get("age")})
+    if refused:
+        raise ToolRefusal(variant_gate.refusal_text(raw_name, refused))
     # No template given = the full NPC template; human-default is a minimal
     # template (no memory, relationships or outfits) and only on request.
     template = _str(draft, "template") or "human-roleplay"
@@ -10097,10 +10101,18 @@ def _create_character(step: _Step, args: Dict[str, Any]) -> str:
             + _warn_suffix([str(w) for w in result.get("warnings") or []]
                            + (worn[2] if worn else [])
                            + compliance_warnings)
+            + _retired_suffix(name)
             # No silent gap: what the new character still lacks (Task 9).
             + completeness.suffix(completeness.character_gaps(name)))
     step.complete({"name": name, "items": items}, line)
     return line
+
+
+def _retired_suffix(name: str) -> str:
+    """Says that the age gate of a world variant keeps the new character out of the world."""
+    from app.core import variant_gate
+    reason = variant_gate.inactive_reason(name)
+    return f"; {variant_gate.RETIRED_TEXT.format(name=name, reason=reason)}" if reason else ""
 
 
 def _soul_norm(text: str) -> str:
@@ -10257,6 +10269,10 @@ def _update_character(step: _Step, args: Dict[str, Any]) -> str:
     if home_data:
         _check_home_targets(home_data,
                             (get_character_config(name) or {}).get("home_location"))
+    from app.core import variant_gate
+    refused = variant_gate.refuses(name, {**prof0, **prof_patch})
+    if refused:
+        raise ToolRefusal(variant_gate.refusal_text(name, refused))
 
     step.prepare()
     lines: List[str] = []

@@ -120,6 +120,14 @@ unreadable profile are refused; a linked body counts with the age of its leader.
 its name and the reason and nothing else. There is no switch and no parameter for this. Temporary NPCs are not listed at
 all. Accepted characters are listed by name only too; the export holds no profile and no media of anybody.
 
+**In a variant nobody without such an age is active** (`app/core/variant_gate.py`; animals and temporary NPCs included). A write
+that gives a refused age, or takes an accepted one away, is refused (422). A character without an accepted age has the status
+`retired`: it stands nowhere, is in no roster, cannot be taken over, does not speak, runs no scheduled job, and nothing is
+rendered or meshed for it (409); the result of a job that was running is dropped. Chats, memories and inventory stay, and the
+Game-Admin lists the character with the reason. With an accepted age it gets back the status it had before (kept as
+`retired_from` in the meta of `character_state`), not its place. Every writer of the table `characters` settles this in its own
+transaction, and the server settles all of them at boot. A world that is no variant has none of this.
+
 ## When it is written
 
 - **By hand:** Game-Admin → Setup → **Build export** → "Write build export".
@@ -183,4 +191,4 @@ That world had no items, rules, quests or permanent characters. Those rules are 
 
 `scripts/smoke_world_partition.py`, `scripts/smoke_variant_age.py`, `scripts/smoke_play_origin.py`,
 `scripts/smoke_build_export.py`, `scripts/smoke_build_export_triggers.py`, `scripts/smoke_build_export_routes.py`,
-`scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`.
+`scripts/smoke_build_export_page.mjs`, `scripts/smoke_variant_identity.py`, `scripts/smoke_variant_gate.py`.

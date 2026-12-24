@@ -193,10 +193,10 @@ def family_of(name: str) -> List[str]:
 
 
 def present_member(name: str) -> Optional[str]:
-    """The family member that is not dormant, or None when all are."""
-    from app.models.character import DORMANT_STATUS, get_character_status
+    """The family member that is not dormant (or retired), or None when all are."""
+    from app.models.character import DORMANT_STATUS, RETIRED_STATUS, get_character_status
     for member in family_of(name):
-        if get_character_status(member) != DORMANT_STATUS:
+        if get_character_status(member) not in (DORMANT_STATUS, RETIRED_STATUS):
             return member
     return None
 
@@ -206,7 +206,11 @@ def placement_owner(name: str) -> str:
     member standing in the world — so a DORMANT member's place is that
     member's (``""`` while nobody of the family stands anywhere); everybody
     else is its own placement owner. Every location/room setter routes a
-    write for ``name`` to this character."""
+    write for ``name`` to this character. A retired character
+    (``variant_gate``) has none: ``""``."""
+    from app.core.variant_gate import is_retired
+    if is_retired(name):
+        return ""
     if not name or len(family_of(name)) < 2:
         return name
     from app.models.character import DORMANT_STATUS, get_character_status
@@ -308,8 +312,8 @@ def delete_refusal(name: str) -> str:
                 "unlink or delete the linked characters first.")
     leader = leader_of(name)
     if leader:
-        from app.models.character import DORMANT_STATUS, get_character_status
-        if (get_character_status(name) != DORMANT_STATUS
+        from app.models.character import DORMANT_STATUS, RETIRED_STATUS, get_character_status
+        if (get_character_status(name) not in (DORMANT_STATUS, RETIRED_STATUS)
                 and get_character_status(leader) == DORMANT_STATUS):
             return (f"{name} stands in the world for {leader} right now — "
                     "revert first.")
@@ -369,6 +373,9 @@ def place_at(name: str, location_id: str, room_id: str = "") -> bool:
     from app.core.keyed_lock import keyed_lock
     from app.models.character import (_place_on_return, _write_character_pos,
                                       get_character_profile, save_character_profile)
+    from app.core.variant_gate import is_retired
+    if is_retired(name):
+        return False
     loc_id = (location_id or "").strip()
     room = (room_id or "").strip()
     if loc_id and not room:
@@ -623,6 +630,11 @@ def swap_presence(from_name: str, to_name: str, *, items: Any = (),
     if mind_of(src) != mind_of(dst):
         return _fail(f"{src} and {dst} are not linked characters of one family.")
     leader = mind_of(src)
+    from app.core import variant_gate
+    for who in (src, dst):
+        reason = variant_gate.inactive_reason(who)
+        if reason:
+            return _fail(variant_gate.RETIRED_TEXT.format(name=who, reason=reason))
     with keyed_lock("linked_family", leader):
         if is_out_of_world(get_character_status(src)):
             return _fail(f"{src} does not stand in the world.")
@@ -651,9 +663,13 @@ def swap_presence(from_name: str, to_name: str, *, items: Any = (),
                     _drop_offmap(src_blob)
                     _write_presence(conn, dst, "", dict(src_state), dst_blob)
                     _write_presence(conn, src, DORMANT_STATUS, dict(_UNPLACED), src_blob)
+                    settled = variant_gate.settle_on(conn, leader)
             except Exception as e:  # noqa: BLE001 — rolled back, nothing changed
                 logger.error("swap %s -> %s failed and was rolled back: %s", src, dst, e)
                 return _fail("The swap could not be stored.")
+    variant_gate.finish(settled)
+    if any(c.name == dst for c in settled):
+        return _fail(variant_gate.RETIRED_TEXT.format(name=dst, reason=variant_gate.inactive_reason(dst)))
     loc = src_state.get("current_location") or ""
     room = src_state.get("current_room") or ""
     _notify_prop_presence(loc, room)
@@ -718,6 +734,7 @@ def _restore(member: str, family: List[str]) -> bool:
              "current_room": rec.get("room") or "",
              "pos_x": rec.get("pos_x"), "pos_z": rec.get("pos_z"),
              "pos_yaw": rec.get("pos_yaw")}
+    from app.core import variant_gate
     from app.core.keyed_lock import keyed_lock
     with keyed_lock("character_profile", member):
         with transaction() as tx:
@@ -726,6 +743,10 @@ def _restore(member: str, family: List[str]) -> bool:
             blob["place"] = None
             _drop_offmap(blob)
             _write_presence(tx, member, "", state, blob)
+            settled = variant_gate.settle_on(tx, member)
+    if settled:
+        variant_gate.finish(settled)
+        return False
     from app.models.character import _notify_prop_presence
     _notify_prop_presence(state["current_location"], state["current_room"])
     try:
@@ -755,13 +776,18 @@ def _take_out(member: str) -> None:
 
 
 def _repair_family(leader: str) -> bool:
+    from app.core.variant_gate import is_retired
     from app.models.character import get_character_status, is_out_of_world
-    family = [leader] + bodies_of(leader)
+    family = [m for m in [leader] + bodies_of(leader) if not is_retired(m)]
+    if not family:
+        return False        # a retired family stands nowhere until its age is valid
     changed = False
     from app.core.keyed_lock import keyed_lock
     with keyed_lock("linked_family", leader):
         present = [m for m in family if not is_out_of_world(get_character_status(m))]
         expected = _expected_present(leader, family)
+        if expected not in family:
+            expected = family[0]
         if not present:
             if _restore(expected, family):
                 changed = True
@@ -918,10 +944,14 @@ def link(body: str, leader: str, *, shared: Any = DEFAULT_SHARED_SOUL) -> Dict[s
         code = swap_refusal(body)
         if code:
             return _fail(f"Cannot link {body} right now: {SWAP_REFUSAL_TEXT[code]}")
+    from app.core import variant_gate
     with keyed_lock("character_profile", body):
         profile = get_character_profile(body) or {}
         profile[PROFILE_KEY] = leader
         profile[SHARED_KEY] = sections
+        refused = variant_gate.refuses(body, profile)
+        if refused:
+            return _fail(variant_gate.refusal_text(leader, refused))
         stored = save_character_profile(body, profile)
     invalidate()
     if not stored:
@@ -940,8 +970,12 @@ def unlink(body: str) -> Dict[str, Any]:
     and room (arrival room when the leader has none). A PRESENT body is
     refused ("revert first"): its leader is the dormant one. The locked fields
     it showed (the leader's gender/age, read while still linked) become its
-    own stored values — an unlinked character needs its own.
+    own stored values — an unlinked character needs its own. A body that is
+    retired with its leader (``variant_gate``) can be unlinked too: it takes no
+    refused age along and stays retired until it is given one of its own.
     """
+    from app.core import variant_age
+    from app.core.variant_gate import is_retired
     from app.core.keyed_lock import keyed_lock
     from app.models.character import (DORMANT_STATUS, get_character_current_location,
                                       get_character_current_room, get_character_profile,
@@ -951,16 +985,23 @@ def unlink(body: str) -> Dict[str, Any]:
     leader = leader_of(body)
     if not leader:
         return _fail(f"{body or '(none)'} is not linked.")
-    if get_character_status(body) != DORMANT_STATUS:
+    retired = is_retired(body)
+    if not retired and get_character_status(body) != DORMANT_STATUS:
         return _fail(f"{body} stands in the world right now — revert first.")
     with keyed_lock("character_profile", body):
         profile = get_character_profile(body) or {}
         profile.pop(PROFILE_KEY, None)
         profile.pop(SHARED_KEY, None)
+        if retired and variant_age.refusal(profile):
+            profile.pop("age", None)
         stored = save_character_profile(body, profile)
     invalidate()
     if not stored:
         return _fail(f"{body} could not be saved.")
+    if is_retired(body):
+        set_character_status(body, "")      # refused, but it is what the body returns to
+        logger.info("Unlinked %s from %s, still retired", body, leader)
+        return {"ok": True, "error": ""}
     set_character_status(body, "")
     place_at(body, get_character_current_location(leader) or "",
              get_character_current_room(leader) or "")
@@ -1023,18 +1064,19 @@ def describe(name: str) -> Dict[str, Any]:
     """The link state for the editor: ``{leader, bodies, shared_soul_sections,
     status, shareable, candidates, body_candidates}``.
 
-    ``bodies`` = ``[{name, status}]`` of a leader; ``status`` is ``dormant`` or
-    ``present``; ``candidates`` = the characters ``name`` may be linked to (none
+    ``bodies`` = ``[{name, status}]`` of a leader; ``status`` is ``dormant``,
+    ``present`` or, in a world variant, ``retired`` (``variant_gate``); ``candidates`` = the characters ``name`` may be linked to (none
     for a leader or a temporary NPC); ``body_candidates`` = the characters that
     may be linked to ``name`` as its bodies (not linked, leading nobody, no
     temporary NPC; none when ``name`` is itself a body or a temporary NPC).
     ``link`` still has the last word (an avatar, a refusal state).
     """
-    from app.models.character import (DORMANT_STATUS, get_character_status,
+    from app.models.character import (DORMANT_STATUS, RETIRED_STATUS, get_character_status,
                                       is_temporary_npc, list_available_characters)
 
     def _st(who: str) -> str:
-        return "dormant" if get_character_status(who) == DORMANT_STATUS else "present"
+        status = get_character_status(who)
+        return status if status in (DORMANT_STATUS, RETIRED_STATUS) else "present"
 
     leader = leader_of(name)
     bodies = bodies_of(name)

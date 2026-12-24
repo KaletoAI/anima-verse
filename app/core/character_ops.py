@@ -771,8 +771,8 @@ def build_memory_relationships(character_name: str,
     # Mind panel. A DORMANT partner exists (a linked family member that
     # stands nowhere right now) and stays listed.
     try:
-        from app.models.character import list_available_characters
-        existing = set(list_available_characters(include_dormant=True))
+        from app.models.character import list_existing_characters
+        existing = set(list_existing_characters())
     except Exception:
         existing = set()
 
@@ -824,8 +824,8 @@ def _known_character_or_404(name: str) -> str:
 
     A DORMANT character (a linked family member standing nowhere) exists.
     """
-    from app.models.character import list_available_characters
-    if name not in list_available_characters(include_dormant=True):
+    from app.models.character import list_existing_characters
+    if name not in list_existing_characters():
         raise HTTPException(status_code=404,
                             detail=f"Character '{name}' not found")
     return name
@@ -845,12 +845,12 @@ def build_relationship_addresses(character_name: str) -> Dict[str, Any]:
     character's family (leader first): they never get a pair with each other.
     """
     from app.core.linked_characters import family_of, leader_of
-    from app.models.character import list_available_characters
+    from app.models.character import list_existing_characters
     from app.models.relationship import (get_address, get_character_relationships,
                                          visible_to)
 
     _known_character_or_404(character_name)
-    existing = set(list_available_characters(include_dormant=True))
+    existing = set(list_existing_characters())
     family = family_of(character_name)
     outgoing_from = leader_of(character_name) or ""
     items: List[Dict[str, Any]] = []
@@ -1457,6 +1457,14 @@ def build_active_conditions(character_name: str) -> Dict[str, Any]:
     return {"character": character_name, "conditions": result}
 
 
+def _require_accepted_age(character_name: str, profile: Dict[str, Any]) -> None:
+    """422 with the reason when the age gate of a world variant refuses ``profile``."""
+    from app.core import variant_gate
+    refused = variant_gate.refuses(character_name, profile)
+    if refused:
+        raise HTTPException(status_code=422, detail=variant_gate.refusal_text(character_name, refused))
+
+
 def apply_profile_update(character_name: str, data: Dict[str, Any]) -> Dict[str, Any]:
     """Updates character profile fields (bulk update)."""
     from app.models.character import get_character_profile, save_character_profile
@@ -1543,6 +1551,7 @@ def apply_profile_update(character_name: str, data: Dict[str, Any]) -> Dict[str,
                 raise HTTPException(400, "Unknown expression set")
         before = {k: profile.get(k) for k in fields}
         profile.update(fields)
+        _require_accepted_age(character_name, profile)
         stored = save_character_profile(character_name, profile)
     if not stored:
         if fields.get("expression_set"):
@@ -2317,6 +2326,7 @@ def apply_template_switch(character_name: str, data: Dict[str, Any]) -> Dict[str
         profile["template"] = new_template_name
 
         # 5. Save
+        _require_accepted_age(character_name, profile)
         save_character_profile(character_name, profile)
     save_character_config(character_name, config)
 
@@ -2465,8 +2475,12 @@ async def create_character_core(request) -> Dict[str, Any]:
     if creator and creator.get("id"):
         _grant_to_creator(creator, character_name)
 
-    # Set as current character
-    set_current_character(character_name)
+    # Set as current character — not while the age gate of a world variant
+    # keeps it retired (a new character has no age yet).
+    from app.core import variant_gate
+    retired = variant_gate.inactive_reason(character_name)
+    if not retired:
+        set_current_character(character_name)
 
     return {
         "status": "success",
@@ -2474,6 +2488,7 @@ async def create_character_core(request) -> Dict[str, Any]:
         "template": template_name,
         "message": t("Character \"{name}\" created.", lang).format(
             name=character_name),
+        **({"retired": retired} if retired else {}),
     }
 
 
@@ -3414,8 +3429,8 @@ def wipe_character_memory(character_name: str) -> Dict[str, Any]:
     """
     # Existence check via the character LIST — get_character_profile returns
     # a default profile for unknown names (ghost-character pitfall).
-    from app.models.character import list_available_characters
-    if character_name not in list_available_characters(include_dormant=True):
+    from app.models.character import list_existing_characters
+    if character_name not in list_existing_characters():
         raise HTTPException(status_code=404,
                             detail=f"Character '{character_name}' not found")
 
@@ -3435,8 +3450,8 @@ def fresh_start_character(character_name: str, intro_text: str = "") -> Dict[str
     A dormant LEADER is refused with 409 ("revert first"); a linked body
     keeps its leader's mind and gets no intro memory (ruling R3).
     """
-    from app.models.character import list_available_characters
-    if character_name not in list_available_characters(include_dormant=True):
+    from app.models.character import list_existing_characters
+    if character_name not in list_existing_characters():
         raise HTTPException(status_code=404,
                             detail=f"Character '{character_name}' not found")
 
@@ -3563,6 +3578,8 @@ def start_gallery_animation(character_name: str, image_name: str,
     from app.core.explicit_backend import require_explicit_backend
     if not media_generation_enabled():
         raise MediaGenerationDisabled("Media generation is disabled for this world")
+    from app.core.variant_gate import require_active
+    require_active(character_name)
     image_path = gallery_still_path(character_name, image_name)
     prompt = str(data.get("prompt") or "").strip()
     if not prompt:

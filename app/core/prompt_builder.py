@@ -471,7 +471,9 @@ class PromptBuilder:
         persons = []
         avatar_name = self._avatar_name()
 
+        from app.imagegen.base import require_media_character
         for name in names:
+            require_media_character(name)       # nobody retired in a world variant gets into a picture
             if self._is_avatar_name(name):
                 appearance = get_user_appearance() or ""
                 gender = get_user_gender().strip().lower()

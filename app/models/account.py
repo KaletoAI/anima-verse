@@ -313,8 +313,18 @@ def apply_presence_transition(old_avatar: str, new_avatar: str) -> None:
                                          old_avatar or "-", new_avatar or "-")
 
 
+def _unless_retired(name: str) -> str:
+    """``name``, or "" for a character retired in a world variant: nobody controls it, not even by a fallback."""
+    from app.core.variant_gate import inactive_reason
+    return "" if inactive_reason(name) else name
+
+
 def _active_for_user(user: Optional[dict]) -> str:
     """Resolve settings, legacy settings, allowed characters, then account profile."""
+    return _unless_retired(_stored_active_for_user(user))
+
+
+def _stored_active_for_user(user: Optional[dict]) -> str:
     if user is not None:
         settings = user.get("settings") or {}
         if settings.get("avatar_released"):
@@ -354,12 +364,14 @@ def get_active_character_for_user(user_id: str) -> str:
     active = settings.get("active_character") or settings.get("current_character") or ""
     allowed = user.get("allowed_characters") or []
     if active and (user.get("role") == "admin" or active in allowed):
-        return active
-    return allowed[0] if allowed else ""
+        return _unless_retired(active)
+    return _unless_retired(allowed[0]) if allowed else ""
 
 
 def set_active_character(character_name: str):
-    """Set which character this player controls."""
+    """Set which character this player controls. Raises ``CharacterRetired`` for one retired in a world variant."""
+    from app.core.variant_gate import require_active
+    require_active(character_name)
     old = _raw_active_character()
     if _update_current_user_settings({
         "avatar_released": False,
@@ -461,6 +473,7 @@ def restore_avatar_on_login(user: Dict[str, Any]) -> None:
                 return
             if not resolved or (fresh.get("role") != "admin" and resolved not in allowed):
                 resolved = (allowed[0] if allowed else "").strip()
+            resolved = _unless_retired(resolved)
             # A fresh login ends a PLAYER's spectator mode, even without an allowed avatar.
             settings.update(avatar_released=False, spectator=False,
                             active_character=resolved, current_character=resolved)
@@ -585,6 +598,10 @@ def reap_orphaned_avatars() -> int:
 
 def get_default_character() -> str:
     """Return the character pre-selected at login."""
+    return _unless_retired(_stored_default_character())
+
+
+def _stored_default_character() -> str:
     us = _current_user_settings()
     if us is not None:
         dc = us.get("default_character") or us.get("current_character") or ""

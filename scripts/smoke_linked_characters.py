@@ -34,7 +34,7 @@ FIXTURE
 
 WHAT FOLLOWS BY HAND
 [A] Constants: DORMANT_STATUS "dormant", OUT_OF_WORLD_STATUSES {pooled,
-    dormant}; is_out_of_world: "dormant" True, "pooled" True, "" False;
+    dormant, retired}; is_out_of_world: "dormant" True, "pooled" True, "" False;
     LOCKED_PROFILE_FIELDS ("gender", "age"); SHAREABLE_SOUL_SECTIONS the seven
     without goals; DEFAULT_SHARED_SOUL ("soul", "beliefs", "lessons").
 [B] Validation (each refused, nothing stored, nobody linked):
@@ -229,7 +229,7 @@ from app.core import linked_characters as lc  # noqa: E402
 # ── [A] ─────────────────────────────────────────────────────────────────────
 section("[A] constants")
 check("DORMANT_STATUS", ch.DORMANT_STATUS, "dormant")
-check("OUT_OF_WORLD_STATUSES", set(ch.OUT_OF_WORLD_STATUSES), {"pooled", "dormant"})
+check("OUT_OF_WORLD_STATUSES", set(ch.OUT_OF_WORLD_STATUSES), {"pooled", "dormant", "retired"})
 check("is_out_of_world(dormant)", ch.is_out_of_world("dormant"), True)
 check("is_out_of_world(pooled)", ch.is_out_of_world("pooled"), True)
 check("is_out_of_world('')", ch.is_out_of_world(""), False)

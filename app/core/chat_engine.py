@@ -815,6 +815,9 @@ def run_chat_turn(
     from app.core.llm_queue import get_llm_queue, Priority
     from app.models.chat import save_message
     from datetime import datetime
+    from app.core.variant_gate import require_active
+    require_active(responder)
+    require_active(speaker)
 
     # When the addressed responder is player-controlled (an avatar), NO LLM
     # call may run — the user answers themselves. The incoming message is

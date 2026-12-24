@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Set
 
 from app.core.log import get_logger
+from app.core.variant_gate import needs_active
 
 logger = get_logger(__name__)
 
@@ -1454,13 +1455,15 @@ def cancel_character_timers(character_name: str) -> None:
 
 
 def _character_still_exists(character_name: str) -> bool:
-    """Whether the character's row still exists. Only a CONFIRMED missing row
+    """Whether the character's row still exists (and is not retired in a world
+    variant, ``variant_gate``). Only a CONFIRMED missing row
     means gone: a read error (a transiently locked DB, say) fires as before —
     the popped timer is not re-armed, so treating it as gone would drop the
     render of a character that exists."""
     try:
+        from app.core.variant_gate import inactive_reason
         from app.models.character import character_row_exists
-        return character_row_exists(character_name)
+        return character_row_exists(character_name) and not inactive_reason(character_name)
     except Exception as e:  # noqa: BLE001
         logger.warning("Model ref timer for %s: row check failed, firing anyway: %s",
                        character_name, e)
@@ -1564,6 +1567,7 @@ def _arm(character_name: str, kinds: tuple) -> None:
             timer.start()
 
 
+@needs_active
 def trigger_now(character_name: str, kinds: Optional[tuple] = None, *,
                 tpose_view: Optional[str] = None, force: bool = True,
                 blocking: bool = False, pieces=None, items=None, signature=None,

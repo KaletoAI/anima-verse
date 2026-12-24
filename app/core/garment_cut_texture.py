@@ -57,6 +57,8 @@ from PIL import Image, ImageDraw, ImageFont
 from app.core import cut_texture_post
 from app.core.log import get_logger
 
+from app.core.variant_gate import needs_active
+
 logger = get_logger("garment_cut_texture")
 
 #: The image occasion and the style use case of a cut-texture render (``app/imagegen/occasions.py``,
@@ -1614,7 +1616,8 @@ def _failure_reason(e: BaseException) -> str:
     return str(e) or type(e).__name__
 
 
-def _routed_render(item_id: str, side: str, prompt_for, template_png: Path, ref_png: Path, seed: int):
+def _routed_render(item_id: str, side: str, prompt_for, template_png: Path, ref_png: Path, seed: int,
+                   character_name: str = ""):
     """ONE routed img2img render of a job's template + its Picture 2 -> ``(answer bytes, backend, route, dialect,
     prompt)``. ``prompt_for(dialect)`` gives the job's prompt in the dialect of the backend the route lands on
     (``edit_prompt.dialect_of``) — chosen inside the render, so a re-run on the next entry gets its own wording."""
@@ -1645,7 +1648,8 @@ def _routed_render(item_id: str, side: str, prompt_for, template_png: Path, ref_
             # through the backend's GPU channel: never two generations on one backend at once
             return svc.run_on_backend_channel(
                 bb, lambda: bb.generate(composed.prompt, composed.negative, params, log_meta=log_meta),
-                task_type="garment_cut_texture", agent_name="system", label=f"Cut texture ({side}): {item_id}")
+                task_type="garment_cut_texture", agent_name="system", label=f"Cut texture ({side}): {item_id}",
+                character=character_name)
         return svc.run_on_backend(b, op=_op)
 
     (images, used), route = _routing.run_routed(CUT_OCCASION, _render, has_ref=True, pool=svc.pool)
@@ -2799,7 +2803,8 @@ def generate(character_name: str, item_id: str, *, only: str | None = None, appl
                 for attempt in _routing.gate_attempts(CUT_ATTEMPTS):
                     try:
                         answer, used, route, dialect, _prompt = _routed_render(
-                            item_id, job, ep.render, template_png, ref, attempt_seed(seed, attempt))
+                            item_id, job, ep.render, template_png, ref, attempt_seed(seed, attempt),
+                            character_name)
                     except Exception as e:  # noqa: BLE001 — a failure is never retried: it stops the flow
                         attempts.append({"attempt": attempt, "state": "failed", "reason": _failure_reason(e)})
                         if attempt > 1:
@@ -3065,6 +3070,7 @@ def select_cut(item_id: str) -> bool:
     return True
 
 
+@needs_active
 def start(character_name: str, item_id: str, *, run=None, only: str | None = None) -> bool:
     """Check SYNCHRONOUSLY (so the HTTP answer carries the reason), select the texture "cut" and start ``generate``
     in a thread; False when this piece's cut already runs. Raises ``MediaGenerationDisabled`` (media off),
@@ -3419,6 +3425,7 @@ def _set_build_step(character_name: str, item_id: str, step: str) -> None:
             entry["step"] = step
 
 
+@needs_active
 def build_start(character_name: str, item_id: str, *, explicit: bool) -> bool:
     """Start the Build step's run in a thread (``build_join`` waits for it): True when a thread started, False when
     one of the piece already runs (it is reused, never a second flow — a join that timed out left it running)."""

@@ -111,6 +111,8 @@ async def perform_act(actor: str, text: str, scope: str, *,
     Only the Act verb passes it — an act an NPC or a thought turn chose.
     The player's own action and the silence fallback are user-facing and
     stay on their model."""
+    from app.core.variant_gate import require_active
+    require_active(actor)
     with _ACTING_LOCK:
         busy = actor in _ACTING
         if not busy:

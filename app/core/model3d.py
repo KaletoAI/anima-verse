@@ -28,6 +28,7 @@ from urllib.parse import quote
 
 from app.imagegen.routing import ROUTE_META_KEYS
 from app.core.log import get_logger
+from app.core.variant_gate import needs_active
 from app.core.model_refs import current_outfit_state, find_ref_image
 from app.core.timeutils import utc_now_iso
 from app.imagegen.occasions import mesh_occasion_for_rig
@@ -4970,6 +4971,7 @@ def _rig_from_source(character_name: str, signature: str, source: Path, *,
 
 
 
+@needs_active
 def trigger_rerig(character_name: str, signature: str, *, backend_glob: str = "") -> Dict[str, Any]:
     """Track a caller-thread orchestration job, outside GPU workers."""
     from app.core.task_queue import get_task_queue
@@ -5171,6 +5173,7 @@ def _run(character_name: str, force: bool, backend_glob: str = "",
                 _generating.discard(character_name)
 
 
+@needs_active
 def trigger_generation(character_name: str, *, force: bool = False,
                        backend_glob: str = "",
                        prefer_cheapest: bool = False,
@@ -5791,6 +5794,7 @@ def after_base_face_change(character_name: str, signature: str) -> None:
         logger.warning("Model3D %s: follow-up of the base face change failed: %s", character_name, exc)
 
 
+@needs_active
 def trigger_face_retexture(character_name: str, signature: str, *,
                            backend_glob: str = '', params=None, photo=None, upscale: Optional[bool] = None, reference: str = "",
                            upscale_backend_glob: str = '') -> Dict[str, Any]:
@@ -6045,6 +6049,7 @@ MESHER_MISSING = ("The stored mesh was cleaned by an older version and the meshe
                   "— regenerate the model, or run the improvement \"Re-run face cleanup\" (cleans the stored mesh).")
 
 
+@needs_active
 def trigger_face_cleanup(character_name: str, signature: str) -> Dict[str, Any]:
     """Start "Re-apply face cleanup" for ``signature`` in a tracked thread on
     the character's shared generation guard: ``{status: "generating",

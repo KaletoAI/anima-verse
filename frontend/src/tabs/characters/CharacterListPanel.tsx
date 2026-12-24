@@ -203,6 +203,12 @@ export function CharacterListPanel({
                 {t('dormant')}
               </span>
             ) : null}
+            {c.status === 'retired' ? (
+              <span className="ga-chip" style={{ marginLeft: 6 }}
+                title={t('Not active in this world until the age is one plain number of 18 or more. Chats, memories and inventory stay.')}>
+                {t('retired')}{c.reason ? `: ${t(c.reason)}` : ''}
+              </span>
+            ) : null}
             <OpenStepsBadges info={openSteps[c.name]} />
           </span>
         </button>

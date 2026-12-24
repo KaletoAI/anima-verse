@@ -35,6 +35,8 @@ import logging
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.variant_gate import needs_active
+
 logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()

@@ -144,6 +144,12 @@ def _location_labels(location_id: str, room_id: str = "") -> Tuple[str, str]:
     return loc_name, (room_name or room_id or "(any room)")
 
 
+def _adult_line() -> str:
+    """What the prompt says about the age in a world variant, "" everywhere else."""
+    from app.core.variant import is_variant
+    return "\n\nEvery character of this world is an adult: `age` is one plain number, 18 or more." if is_variant() else ""
+
+
 def build_npc_schema_text(location_id: str, room_id: str = "",
                           template: str = "",
                           place_labels: Optional[Tuple[str, str]] = None) -> str:
@@ -170,7 +176,7 @@ def build_npc_schema_text(location_id: str, room_id: str = "",
     return sanitize_injected_markdown(load_schema(
         NPC_SCHEMA,
         world_setup_block=setup_block,
-        generable_fields=npc_generable_fields(template),
+        generable_fields=npc_generable_fields(template) + _adult_line(),
         existing_characters=existing,
         location_name=loc_name,
         room_name=room_name,
@@ -217,6 +223,13 @@ def validate_npc_fields(data: Dict[str, Any], template: str = "") -> List[str]:
             if not str(data.get(key) or "").strip():
                 label = field.get("label", key)
                 gaps.append(f"{key} — missing, {label} is required")
+
+    # A world variant takes nobody without an unambiguous adult age.
+    from app.core.variant_gate import age_gap
+    refused = age_gap(data)
+    if refused:
+        gaps = [g for g in gaps if not g.startswith("age —")]
+        gaps.append(f"age — {refused}; every character of this world is 18 or older, give one plain number")
 
     # Things the schema explicitly forbids: they cost tokens downstream and
     # would drag the NPC back into the systems it is supposed to stay out of.
@@ -392,6 +405,11 @@ def apply_npc(data: Dict[str, Any], location_id: str, room_id: str = "",
     name = str(payload.get("character_name") or "").strip()
     if not name:
         raise ValueError("character_name missing")
+
+    from app.core import variant_gate
+    refused = variant_gate.age_gap(payload)
+    if refused:
+        raise variant_gate.AgeRefused(variant_gate.refusal_text(name, refused))
 
     result = apply_character(payload, selected_template=tmpl_name,
                              created_by=created_by or "npc_generator")

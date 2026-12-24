@@ -21,7 +21,7 @@ from app.imagegen.backends.openai_mesh import (HAIR_CATEGORY, MESH2MESH_CATEGORY
                                                MESH_UPLOAD_MAX_BYTES, STRANDS_CATEGORY,
                                                STRANDS_IMAGE_CATEGORY)
 from app.imagegen.base import (BackendBusyError, GenerationCancelled, HubJobLost,
-                               MediaGenerationDisabled, media_generation_enabled)
+                               MediaGenerationDisabled, media_generation_enabled, require_media_character)
 from app.imagegen.selection import BackendPool
 
 from app.core.config import MAX_IMAGE_BACKENDS
@@ -678,7 +678,7 @@ class ImageService:
     @staticmethod
     def run_on_backend_channel(backend: ImageBackend, gen_fn, *,
                                task_type: str, agent_name: str = "",
-                               label: str = "", priority: int = -1):
+                               label: str = "", priority: int = -1, character: str = ""):
         """Run ``gen_fn()`` on the backend's per-backend GPU queue channel — the
         same serialization every image render uses, so two generations never run
         in parallel on one backend (video and mesh used to run straight off a
@@ -689,7 +689,8 @@ class ImageService:
         Public on the façade: every render occasion in the app goes through here,
         not only the ones inside this module. ``label`` defaults to the backend
         name (that is what the queue panel shows); ``priority`` defaults to
-        ``Priority.IMAGE_GEN``.
+        ``Priority.IMAGE_GEN``. ``character``: whose job it is, when
+        ``agent_name`` does not say it (the gate below only).
 
         Must NOT be called from inside a channel worker of the SAME backend: the
         worker holds one of the channel's permits while it blocks on the nested
@@ -714,6 +715,10 @@ class ImageService:
         if not media_generation_enabled():
             raise MediaGenerationDisabled(
                 "Media generation is disabled for this world")
+        # The second gate at this handoff: a character retired in a world variant gets no job, and the result of
+        # one that was running when it was retired is dropped (below).
+        character = character or agent_name
+        require_media_character(character)
         from app.core.llm_queue import get_llm_queue, Priority
         from app.imagegen import prompt_limit
         prio = Priority.IMAGE_GEN if priority < 0 else priority
@@ -742,6 +747,7 @@ class ImageService:
                 callable_fn=_in_channel,
                 agent_name=agent_name, label=(label or backend.name),
                 gpu_type=backend.api_type)
+            require_media_character(character)
             if not isinstance(result, prompt_limit.PromptOverLimit):
                 return result
             ctx.decisions[result.key] = prompt_limit.shorten(
@@ -763,7 +769,12 @@ class ImageService:
         ``HubJobLost`` (the submission gap). The returned dict carries
         ``blobs`` plus the backend metadata of the job (``files``, ``rig``,
         ``results``, ``backend`` name, ``job_id``, ``route`` meta)."""
-        if hub_stage is None or hub_stage.prepare() != "attach":
+        if hub_stage is None:
+            return None
+        # A job recorded for a character that is retired now is neither collected nor submitted.
+        inputs = getattr(getattr(hub_stage, "op", None), "inputs", None) or {}
+        require_media_character(str(inputs.get("character") or ""))
+        if hub_stage.prepare() != "attach":
             return None
         return hub_stage.collected() or hub_stage.collect()
 
@@ -3525,6 +3536,7 @@ class ImageService:
         input_data = self._parse_input(prompt)
         prompt_text = input_data.get("prompt", "")
         character_name = (input_data.get("agent_name") or "").strip()
+        require_media_character(character_name)
         # A render whose whole description is the character block of the
         # use-case style (the profile portrait) carries an empty prompt.
         if not (prompt_text or "").strip() and not str(input_data.get("style_character") or "").strip():

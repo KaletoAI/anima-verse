@@ -87,6 +87,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from app.core.variant_gate import needs_active
+
 #: Bump when the repair changes what it produces: every stored base body is then repaired again (on the CPU).
 #: 2: the matte floor of the body's roughness (Ruling A97).
 #: 3: outward winding + vertex normals (``orient``, Ruling A137).

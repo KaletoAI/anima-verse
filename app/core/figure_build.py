@@ -152,6 +152,8 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from app.core.single_flight import SerialFlight
 
+from app.core.variant_gate import needs_active
+
 logger = logging.getLogger(__name__)
 
 STEP_ORDER = ("plain_body", "base_repair", "tip_smoothing", "shape", "pieces", "template", "cut_texture", "pendant",
@@ -976,7 +978,13 @@ def start(character_name: str, *, reason: str, automatic: bool = False) -> Dict[
     A26 a; ``reason`` names it, the routes answer 409) / ``"deferred"`` (the
     same for an automatic start: it starts once the step is done — a
     deferral, never a failure). ``automatic``: started
-    by a trigger (``request``), not by a click (ruling 7a)."""
+    by a trigger (``request``), not by a click (ruling 7a). A character retired in a world variant
+    is ``"off"`` for a trigger; a click raises ``CharacterRetired`` (409)."""
+    from app.core import variant_gate
+    retired = variant_gate.inactive_reason(character_name)
+    if retired and automatic:
+        return {"status": "off", "reason": variant_gate.RETIRED_TEXT.format(name=character_name, reason=retired)}
+    variant_gate.require_active(character_name)
     try:
         profile = _read_profile(character_name)
     except Exception as e:  # noqa: BLE001 — a DB / decoding error is the Build's failure, never "current"
@@ -1302,13 +1310,14 @@ def _tracked(character_name: str, label: str):
 
 def _character_gone(character_name: str, *, quiet: bool = False) -> bool:
     """Whether the character's row is CONFIRMED missing — deleted since the Build was queued (a World Dev undo
-    of the create included). A read error is no verdict (False, logged): treating it as gone would drop the
+    of the create included), or retired in a world variant meanwhile (``variant_gate``), which gets no Build either. A read error is no verdict (False, logged): treating it as gone would drop the
     Build of a character that exists (same rule as ``model_refs._character_still_exists``). The worker's
     check logs a read error as a warning; the re-checks inside ``_run`` pass ``quiet`` (debug), so one
     Build logs it once."""
     try:
         from app.models.character import character_row_exists
-        return not character_row_exists(character_name)
+        from app.core.variant_gate import inactive_reason
+        return not character_row_exists(character_name) or bool(inactive_reason(character_name))
     except Exception as e:  # noqa: BLE001
         (logger.debug if quiet else logger.warning)(
             "Build %s: row check failed, building anyway: %s", character_name, e)
@@ -1730,7 +1739,9 @@ def _note_plain_body_outcome(character_name: str, identity: str, error: Any) -> 
 
 def _run_step_inner(character_name: str, step: Step, explicit: bool) -> str:
     from app.core import model3d
+    from app.imagegen.base import require_media_character
     try:
+        require_media_character(character_name)
         if step.name in SLOT_STEPS:
             with model3d.generation_slot(character_name):
                 return _RUNNERS[step.name](character_name, step, explicit)
@@ -2198,6 +2209,7 @@ REFIT_DUE = "Fit accepted — not assembled: {steps} still due — Build to fini
 REFIT_VIEWS_DUE = "views of the figure"
 
 
+@needs_active
 def refit(character_name: str, item_id: str) -> Dict[str, Any]:
     """The Figure tab's "Re-fit" of a piece whose fit on the body shape was refused (Rulings A23 b, FR-I2):
     a run of its own in the character's Build worker (``_run_refit``) that, under the ``build_lock`` (FR-minors),

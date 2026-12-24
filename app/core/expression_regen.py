@@ -21,6 +21,7 @@ from app.imagegen.routing import ROUTE_META_KEYS
 from app.core.config_schema import field_default
 from app.core.keyed_lock import keyed_lock
 from app.core.log import get_logger
+from app.core.variant_gate import inactive_reason
 from app.imagegen.base import media_generation_enabled
 
 logger = get_logger(__name__)
@@ -579,7 +580,7 @@ def _register(request):
 
 
 def _allowed(request, ignore_feature_gate):
-    if not media_generation_enabled():
+    if not media_generation_enabled() or inactive_reason(request.character):
         return False
     if ignore_feature_gate:
         return True
@@ -676,6 +677,9 @@ def _execute(request, aid, force=False):
             return existing
         if not media_generation_enabled():
             _finish(aid, "failed", error="Media generation is disabled")
+            return None
+        if inactive_reason(request.character):
+            _finish(aid, "failed", error="The character is retired in this world")
             return None
         _finish(aid, "running")
         folder = _get_expressions_dir(request.character)

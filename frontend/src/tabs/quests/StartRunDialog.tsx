@@ -70,7 +70,7 @@ export function StartRunDialog({
   }, [open, onClose])
 
   const inWorld = useMemo(
-    () => characters.filter((c) => !c.temporary && c.status !== 'dormant' && c.status !== 'pooled'),
+    () => characters.filter((c) => !c.temporary && !c.status),
     [characters],
   )
 

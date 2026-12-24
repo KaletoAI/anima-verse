@@ -107,16 +107,16 @@ def check_binding(kind: str, binding: dict) -> list[ConditionIssue]:
     """The issues of one role binding: a malformed binding, or no entity of that kind under it.
 
     Strict readers: a STORAGE failure raises. It is not evidence that the entity is gone, so a caller that
-    marks runs broken must not turn it into an issue. A dormant linked body exists; a pooled NPC does not."""
+    marks runs broken must not turn it into an issue. A dormant linked body and a retired character exist; a pooled NPC does not."""
     keys = _BINDING_KEYS.get(kind)
     if keys is None:
         return [ConditionIssue("bad_binding", f"Unknown role kind '{kind}'")]
     if not _filled(binding, keys):
         return [ConditionIssue("bad_binding", f"A {kind} binding needs {', '.join(keys)}")]
     if kind == "character":
-        from app.models.character import list_available_characters
+        from app.models.character import list_existing_characters
         name = binding["name"]
-        if name not in list_available_characters(include_dormant=True, strict=True):
+        if name not in list_existing_characters(strict=True):
             return [ConditionIssue("unknown_character", f"Character '{name}' does not exist")]
         return []
     if kind == "item":

@@ -167,7 +167,7 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
   }, [guard, onGuard])
 
   const inWorld = useMemo(
-    () => characters.filter((c) => !c.temporary && c.status !== 'dormant' && c.status !== 'pooled'),
+    () => characters.filter((c) => !c.temporary && !c.status),
     [characters],
   )
 
