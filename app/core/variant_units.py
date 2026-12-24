@@ -244,6 +244,14 @@ def parent_of(kind: str, ident: str) -> Optional[Object]:
     return parent, object_id(*parts[:-1])
 
 
+def lies_in(one: Object, outer: Object) -> bool:
+    """Whether ``one`` is that object or lies in it."""
+    here: Optional[Object] = one
+    while here is not None and here != outer:
+        here = parent_of(*here)
+    return here is not None
+
+
 def _key(name: Any) -> str:
     return str(name).replace("~", "~0").replace(".", "~1").replace("#", "~2") or "~3"
 

@@ -33,7 +33,7 @@ from app.core.timeutils import utc_now_iso
 from app.core.variant import WORK_DIR
 from app.core.variant_paths import CHARACTERS, checked, is_safe, make_way, remove_tree, up_to, way_is_open
 from app.core.world_partition import CHARACTER_FILE_GROUPS
-from app.core.variant_units import IN_A_PLACE, RECORDS, Unit, Units, parts_of
+from app.core.variant_units import IN_A_PLACE, RECORDS, Unit, Units, lies_in, object_id, parts_of
 
 logger = get_logger("variant_apply")
 
@@ -178,6 +178,14 @@ def read_base(conn: sqlite3.Connection) -> Units:
     """B: what the base said at the last sync."""
     return {(kind, ident, field): json.loads(value) for kind, ident, field, value in
             conn.execute("SELECT kind, object_id, field, value FROM variant_base WHERE kind<>?", (OF_A_FIGURE,)).fetchall()}
+
+
+def read_base_of(conn: sqlite3.Connection, kind: str, ident: str) -> Units:
+    """B of one object that stands alone, with all that lies in it."""
+    inside = object_id(ident, "")
+    return {(k, i, field): json.loads(value) for k, i, field, value in conn.execute(
+        "SELECT kind, object_id, field, value FROM variant_base WHERE kind<>? AND (kind=? AND object_id=? OR substr(object_id, 1, ?)=?)",
+        (OF_A_FIGURE, kind, ident, len(inside), inside)).fetchall() if lies_in((k, i), (kind, ident))}
 
 
 def write_base(conn: sqlite3.Connection, units: Mapping[Unit, Any]) -> None:

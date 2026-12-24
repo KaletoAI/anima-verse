@@ -369,7 +369,7 @@ def _render_system(building_models: str = "hull") -> str:
         SYSTEM_TEMPLATE,
         world_setup_block=world_setup_block(),
         tool_list="\n".join(f"- {line}" for line in wt.tool_list()),
-        manual_sections=", ".join(wt.MANUAL_SECTIONS),
+        manual_sections=", ".join(wt.manual_sections()),
         building_models=building_models)
 
 
@@ -1190,7 +1190,7 @@ class RunManager:
         result is pinned — a refused one follows the normal rule. Pinned
         results still count among the newest KEEP_RESULTS; one longer than
         MAX_PINNED_CHARS is stored cut, with a note naming the cut."""
-        spec = wt.TOOLS.get(tool)
+        spec = wt.available().get(tool)
         pinned = bool(spec is not None and spec.pinned and ok)
         key = tool + json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
         if pinned and len(line) > MAX_PINNED_CHARS:
@@ -1463,7 +1463,7 @@ class RunManager:
             except Exception as e:  # noqa: BLE001 — a non-refusal is a hard failure
                 logger.error("world-dev %s: tool %s raised: %s", run_id, name, e,
                              exc_info=True)
-                spec = wt.TOOLS.get(name)
+                spec = wt.available().get(name)
                 await self._emit(st, {"type": "step", "tool": name, "ok": False,
                                       "line": f"failed: {e}",
                                       "kind": "write" if spec and spec.write else "read"})

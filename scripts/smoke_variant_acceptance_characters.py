@@ -22,7 +22,7 @@ f) TAKE BACK, EXCLUDE, INCLUDE, RELEASE, DELETED THERE, OWN. Each counts at once
 g) MENTIONS. Before demo-far is released the text of P is listed; not while it is active, and again when it is retired. Left alone over the route: gone.
 i) ITS OWN. demo-late is released, and an admin makes a demo-late of this world before a sync: nobody comes, and the list never says of the one here that it came
    or that the base deleted it: not released, taken back, excluded, nor after the base deleted its one. "own" is a 422, and it stays active.
-h) NO OTHER WAY. No World Dev tool speaks of a release or names a variant; in the whole program nothing but the route calls release().
+h) NO OTHER WAY. No World Dev tool that writes speaks of a release, and none that an ordinary world has names a variant; in the whole program nothing but the route calls release().
 At no time is anybody active whose age is refused, and nothing starts a job.
 """
 import json
@@ -265,7 +265,9 @@ def no_other_way():
     from app.core.world_dev_tools import TOOLS
     print("h) no other way")
     check("h) the tools are there", len(TOOLS) > 50)
-    check("h) none speaks of it", [name for name, tool in TOOLS.items() if re.search(r"releas|variant_|withdraw|exclud.*character", f"{name} {tool.signature} {tool.summary}")], [])
+    speak = [name for name, tool in TOOLS.items() if re.search(r"releas|variant_|withdraw|exclud.*character", f"{name} {tool.signature} {tool.summary}")]
+    check("h) one that writes does not speak of it", [name for name in speak if TOOLS[name].write], [])
+    check("h) nor does any that is there in an ordinary world", [name for name in speak if TOOLS[name].only_in is None], [])
     calls = {}
     for folder in ("app", "plugins"):
         for path in (ROOT / folder).rglob("*.py"):

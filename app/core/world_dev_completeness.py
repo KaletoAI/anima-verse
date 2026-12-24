@@ -712,7 +712,9 @@ def check_run_lines(run_id: str) -> Tuple[List[str], int, int]:
     every element the run created or changed that still exists."""
     from app.core import world_dev_runs as wr
     from app.models.character import no_config_auto_create
+    from app.core import world_dev_variant
     lines: List[str] = []
+    about: List[Tuple[str, str]] = []       # the element of each line
     total = complete = 0
     media_on: Optional[bool] = None
     building_models = wr.building_models_of(run_id)
@@ -742,10 +744,12 @@ def check_run_lines(run_id: str) -> Tuple[List[str], int, int]:
             if not row.get("has_model"):
                 state = "mesh pending" if props.is_pending(ident) else "mesh missing"
                 lines.append(f'prop {ident} "{pname}": {state}')
+                about.append((kind, ident))
             else:
                 fitted = _fitted_size_line(run_id, ident, row)
                 if fitted:
                     lines.append(f'prop {ident} "{pname}": {fitted}')
+                    about.append((kind, ident))
             continue
         elif kind == "terrain_type":
             gaps, label = [], f"terrain kind {ident}"
@@ -772,10 +776,15 @@ def check_run_lines(run_id: str) -> Tuple[List[str], int, int]:
                     media_suffix = RUN_MEDIA_OFF + "; ".join(media)
         if gaps:
             lines.append(line + media_suffix)
+            about.append((kind, ident))
         else:
             # Media gaps never lower "complete" (the agent cannot fix them), but a
             # complete character still shows them.
             complete += 1
             if media_suffix:
                 lines.append(line + media_suffix)
+                about.append((kind, ident))
+    if lines:       # in a variant: whether the element is as the base has it
+        marks = world_dev_variant.marks()
+        lines = [line + marks.of(*one) for line, one in zip(lines, about)]
     return lines, complete, total

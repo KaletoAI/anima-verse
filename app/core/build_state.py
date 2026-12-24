@@ -595,11 +595,15 @@ def read_built(conn: sqlite3.Connection, root: Path) -> Built:
     return Built(tables, settings, made, rooms_made)
 
 
-def read_without_characters(conn: sqlite3.Connection, root: Path,
-                            hashes: HashCache) -> Tuple[Built, Dict[str, Any], Dict[str, Any], List[ReadFile]]:
+#: Takes the records nobody asked for out of the tables, in place -> which files belong to the others.
+Narrow = Callable[[Dict[str, List[Row]]], Callable[[str], bool]]
+
+
+def read_without_characters(conn: sqlite3.Connection, root: Path, hashes: HashCache,
+                            narrow: Narrow = lambda tables: lambda path: True) -> Tuple[Built, Dict[str, Any], Dict[str, Any], List[ReadFile]]:
     """One round over a world whose characters do not matter, as a variant looks at itself: the records, the world config, the
     world setup, the files. Inside the caller's transaction, else in a read snapshot of its own. Raises Moved like
-    :func:`collect_round`."""
+    :func:`collect_round`, with ``narrow`` only because of the files it leaves."""
     before = _scan(root)
     snapshot = not conn.in_transaction
     if snapshot:
@@ -609,9 +613,11 @@ def read_without_characters(conn: sqlite3.Connection, root: Path,
     finally:
         if snapshot:
             conn.rollback()
+    asked = narrow(built.tables)
 
     def choice(seen: Iterable[str]) -> Callable[[str], bool]:
-        return _file_choice(seen, built.tables, built.made.props, built.rooms_made, set(built.made.items))
+        chosen = _file_choice(seen, built.tables, built.made.props, built.rooms_made, set(built.made.items))
+        return lambda path: asked(path) and chosen(path)
 
     files = list(read_files(root, before, choice(before), hashes, lambda name: False, lambda text: [], built.rooms_made))
     config, setup = _world_config(root), _read_object(root / _WORLD_SETUP)

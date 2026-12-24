@@ -14,7 +14,7 @@ WHAT IS CHECKED, and where every expected value comes from
 ----------------------------------------------------------
 
 (a) Catalog vs registry (app/core/world_dev_roles.py vs world_dev_tools.TOOLS):
-    ``general`` may call every registered tool; every specialist names only
+    ``general`` may call every tool of this world (wt.available()); every specialist names only
     registered tools and holds world_overview, list_catalog, check_run and
     delete_created; every WRITE tool (TOOLS[n].write) belongs to at least one
     specialist; the pinned manuals of the brief: terrain = map, borders,
@@ -35,6 +35,12 @@ WHAT IS CHECKED, and where every expected value comes from
     building_models hull and mesh in a subprocess on a ``git archive`` of that
     commit equals the same render of this tree, and equals render_system(
     general) in this process.
+    Against bda97de25 (the commit before World Dev knew world variants) NOTHING
+    is set aside: in an ordinary world the system prompt of EVERY role (hull and
+    mesh, tool lines included), the tool list, the role catalog of the route, and the answers
+    to an unknown tool and an unknown manual section are byte-identical. Nor
+    does any of it name one of the tools that only a variant has
+    (scripts/smoke_world_dev_variant.py).
 (d) Enforcement, role terrain: [create_location "Demo X", read_manual map,
     read_manual naming, "Done."] -> create_location is refused with
     "error: create_location is not a tool of the Terrain role (terrain)",
@@ -103,6 +109,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 BASE_COMMIT = "80e6ae8f3"
+#: The whole input of the model is compared with this one. A tool, a manual
+#: section or a text that ordinary worlds are MEANT to get moves it.
+ORDINARY_COMMIT = "bda97de25"
 
 os.environ["ANIMATION_CLIPS_DIR"] = tempfile.mkdtemp(prefix="smoke_wd_roles_clips_")
 
@@ -215,10 +224,40 @@ print(json.dumps({bm: wa._render_system(bm) for bm in ("hull", "mesh")}))
 '''
 
 
-def render_in(tree: Path):
+ORDINARY_SNIPPET = r'''
+import json, tempfile
+from app.core import paths
+paths.init(tempfile.mkdtemp())
+from app.core import db
+db.init_schema()
+from app.core import world_dev_agent as wa, world_dev_roles as roles, world_dev_runs as wr, world_dev_tools as wt
+said = {f"prompt of {name} ({bm})": wa.render_system(role, bm)
+        for name, role in roles.ROLES.items() for bm in ("hull", "mesh")}
+said["tool list"] = "\n".join(wt.tool_list())
+said["role catalog"] = json.dumps(roles.catalog(), sort_keys=True)
+run = wr.create_run("demo", "m", "p", "u", 60, 300000, media_enabled=False)
+for what, tool, args in (("unknown tool", "zebra", {}), ("a tool of a variant", "variant_status", {}),
+                         ("unknown section", "read_manual", {"section": "zebra"}),
+                         ("the section of a variant", "read_manual", {"section": "variants"})):
+    said[what] = wt.run_tool(wt.ToolCtx(run, 1), tool, args).line
+print(json.dumps(said))
+'''
+
+
+def tree_of(commit: str) -> Path:
+    base = Path(tempfile.mkdtemp(prefix="smoke_wd_roles_base_"))
+    subprocess.run(["git", "-C", str(REPO), "archive", "-o", str(base / "base.tar"), commit,
+                    "app", "shared/templates", "shared/languages", "shared/config"],
+                   check=True)
+    with tarfile.open(base / "base.tar") as tar:
+        tar.extractall(base / "tree")
+    return base / "tree"
+
+
+def render_in(tree: Path, snippet: str = RENDER_SNIPPET):
     env = dict(os.environ, PYTHONPATH=str(tree))
     env.pop("STORAGE_DIR", None)
-    out = subprocess.run([sys.executable, "-c", RENDER_SNIPPET], cwd=str(tree), env=env,
+    out = subprocess.run([sys.executable, "-c", snippet], cwd=str(tree), env=env,
                          capture_output=True, text=True, timeout=300)
     if out.returncode != 0:
         raise RuntimeError(out.stderr[-2000:])
@@ -228,7 +267,8 @@ def render_in(tree: Path):
 def section_a():
     print("(a) role catalog vs the tool registry")
     general = wroles.get_role("general")
-    check("(a) general may call every tool", general.tool_names() == list(wt.TOOLS))
+    check("(a) general may call every tool of this world",
+          general.tool_names() == list(wt.available()) and len(wt.available()) > 80)
     specs = [r for r in wroles.ROLES.values() if r.specialist]
     check("(a) four specialists", [r.id for r in specs]
           == ["terrain", "places", "characters", "systems"], [r.id for r in specs])
@@ -293,7 +333,7 @@ def section_b():
         sizes.append((r.id, len(prompt), len(r.tool_names()), r.manuals))
     general = wa.render_system(wroles.get_role("general"), "hull")
     print("\n    prompt sizes (characters, hull mode, empty world setup):")
-    print(f"    general      {len(general):>6} chars, {len(wt.TOOLS)} tools, no manual")
+    print(f"    general      {len(general):>6} chars, {len(wt.available())} tools, no manual")
     for rid, n, k, manuals in sizes:
         on_demand = len(general) + sum(len(wt.render_manual(s)) for s in manuals)
         print(f"    {rid:<12} {n:>6} chars, {k} tools, manuals inline: {', '.join(manuals)}"
@@ -316,14 +356,7 @@ def _without_catalog(text: str) -> str:
 
 def section_c():
     print(f"(c) general is byte-identical to {BASE_COMMIT}")
-    base = Path(tempfile.mkdtemp(prefix="smoke_wd_roles_base_"))
-    archive = base / "base.tar"
-    subprocess.run(["git", "-C", str(REPO), "archive", "-o", str(archive), BASE_COMMIT,
-                    "app", "shared/templates", "shared/languages", "shared/config"],
-                   check=True)
-    with tarfile.open(archive) as tar:
-        tar.extractall(base / "tree")
-    old = render_in(base / "tree")
+    old = render_in(tree_of(BASE_COMMIT))
     new = render_in(REPO)
     for bm in ("hull", "mesh"):
         check(f"(c) system.md ({bm}) unchanged against {BASE_COMMIT} (tool catalog lines aside)",
@@ -333,6 +366,15 @@ def section_c():
     check("(c) render_system(general) is _render_system", here == {
         bm: wa._render_system(bm) for bm in ("hull", "mesh")})
     check("(c) and the same text as the subprocess render of this tree", here == new)
+    old, new = (render_in(tree, ORDINARY_SNIPPET) for tree in (tree_of(ORDINARY_COMMIT), REPO))
+    check("(c) the same things are compared", list(old) == list(new) and len(old) == 16, list(new))
+    for what in old:
+        check(f"(c) {what}: byte-identical to {ORDINARY_COMMIT}", old[what] == new.get(what),
+              (len(old[what]), len(new.get(what) or "")))
+    only = [n for n, s in wt.TOOLS.items() if s.only_in is not None]
+    check("(c) none of the variant's tools is named", bool(only) and not [
+        (what, n) for what, text in new.items() for n in only
+        if n in text and what != "a tool of a variant"], only)
 
 
 async def section_d():

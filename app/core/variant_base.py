@@ -63,6 +63,30 @@ def carried_objects() -> Carried:
         return _read()
 
 
+def base_and_now() -> Tuple[Units, Units]:
+    """(B, V) of the whole variant. An object whose files are still on their way counts as unchanged. Waits like :func:`carried_objects`; ExportUnstable
+    when the world does not hold still."""
+    from app.core.variant_plan import read_world
+    with write_gate.writing():
+        conn = get_connection()
+        base, now = apply.read_base(conn), read_world(conn, get_storage_dir()).units
+        moving = _moving(conn)
+    return base, {**{unit: value for unit, value in now.items() if unit[:2] not in moving}, **{unit: value for unit, value in base.items() if unit[:2] in moving}}
+
+
+def object_base_and_now(kind: str, object_id: str) -> Tuple[Units, Units]:
+    """(B, V) of one object that stands alone, with all that lies in it, at this very moment. Never waits, so also with a lock in hand; ExportUnstable when
+    its files do not hold still."""
+    from app.core.variant_plan import read_object
+    conn = get_connection()
+    return apply.read_base_of(conn, kind, object_id), read_object(conn, get_storage_dir(), kind, object_id)
+
+
+def _moving(conn: sqlite3.Connection) -> AbstractSet[Object]:
+    sync_id = apply.unfinished(conn)
+    return {unit[:2] for unit in apply.read_journal(conn, sync_id).units} if sync_id is not None else set()
+
+
 def _read() -> Carried:
     from app.core.variant_plan import read_world
     from app.models.inventory import is_shared_item
@@ -73,9 +97,7 @@ def _read() -> Carried:
     except ExportUnstable as e:     # when in doubt no job is started: the next scan looks again
         logger.info("The world does not hold still, everything of the base counts as unchanged for now: %s", e)
         now = base
-    sync_id = apply.unfinished(conn)
-    moving = {unit[:2] for unit in apply.read_journal(conn, sync_id).units} if sync_id is not None else set()
-    return _carried(base, now, moving, is_shared_item)
+    return _carried(base, now, _moving(conn), is_shared_item)
 
 
 class _Kept(NamedTuple):

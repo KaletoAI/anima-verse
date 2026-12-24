@@ -54,6 +54,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from app.core import world_dev_completeness as completeness
 from app.core import world_dev_runs as wr
 from app.core import world_dev_undo as wu
+from app.core import write_gate
 from app.core.log import get_logger
 
 logger = get_logger("world_dev_tools")
@@ -67,6 +68,8 @@ MAX_LIST_LINES = 30
 #: shared/templates/llm/world_dev_free/manual_<section>.md, Task 7).
 MANUAL_SECTIONS = ("locations", "layout", "map", "borders", "atmosphere", "lights", "weather", "characters",
                    "homes", "naming", "systems", "signs", "buildings", "motion")
+#: The section only a variant has (``manual_sections``).
+VARIANT_SECTION = "variants"
 
 
 class ToolRefusal(Exception):
@@ -89,6 +92,8 @@ class ToolSpec:
     #: A reference read (manual section, template schema): the agent history
     #: keeps its result whole instead of shrinking it.
     pinned: bool = False
+    #: Whether the tool exists in the world this process runs (None = in every one). Asked at each use, see ``available``.
+    only_in: Optional[Callable[[], bool]] = None
 
 
 @dataclass
@@ -101,14 +106,30 @@ class ToolResult:
     seq: Optional[int] = None
 
 
+#: Every registered tool, also those that do not exist in this world: whoever offers, lists or runs tools asks ``available``.
 TOOLS: Dict[str, ToolSpec] = {}
 
 
-def _tool(name: str, write: bool, signature: str, summary: str, pinned: bool = False):
+def _tool(name: str, write: bool, signature: str, summary: str, pinned: bool = False,
+          only_in: Optional[Callable[[], bool]] = None):
     def deco(fn):
-        TOOLS[name] = ToolSpec(name, write, signature, summary, fn, pinned)
+        TOOLS[name] = ToolSpec(name, write, signature, summary, fn, pinned, only_in)
         return fn
     return deco
+
+
+def available() -> Dict[str, ToolSpec]:
+    """The tools of this world, in registry order. One that is not among them is an unknown tool."""
+    return {name: spec for name, spec in TOOLS.items() if spec.only_in is None or spec.only_in()}
+
+
+def manual_sections() -> Tuple[str, ...]:
+    """The manual sections of this world."""
+    return (*MANUAL_SECTIONS, VARIANT_SECTION) if write_gate.applies() else MANUAL_SECTIONS
+
+
+def _manual_summary() -> str:
+    return "one manual section: " + ", ".join(manual_sections())
 
 
 # ── Journal step ─────────────────────────────────────────────────────────
@@ -143,6 +164,9 @@ class _Step:
         self.target_kind: Optional[str] = None
         self.target_id: Optional[str] = None
         self.inverse_op: Optional[str] = None
+        #: In a variant: the target before the write, and what its line says about it (world_dev_variant).
+        self.before: Dict[Any, Any] = {}
+        self.mark = ""
 
     def prepare(self) -> None:
         """The backup before the first write — called OUTSIDE the writer's
@@ -159,6 +183,7 @@ class _Step:
         # The element's media baseline at the run's first touch — before the
         # write (create-inverse = created by the run, plan Task 4).
         self._note_media_touch(target_kind, target_id, inverse)
+        self.before = world_dev_variant.look(target_kind, target_id)
         self.seq = wr.begin(self.ctx.run_id, self.ctx.turn, "write", self.tool,
                             self.args, target_kind, target_id, inverse)
         self.kind = "write"
@@ -201,7 +226,10 @@ class _Step:
             world_dev_media.defer(str(target_id), self.ctx.run_id)
 
     def complete(self, written: Any, line: str, kind: Optional[str] = None) -> None:
-        wr.complete(self.ctx.run_id, self.seq, written, line, kind)
+        """The line is stored with its mark: the journal, the panel and the model read the same."""
+        if kind is None and not line.startswith("failed: "):
+            self.mark = world_dev_variant.mark_of_write(self.target_kind, self.target_id, self.before)
+        wr.complete(self.ctx.run_id, self.seq, written, world_dev_variant.marked(line, self.mark), kind)
         if kind:
             self.kind = kind
         self.done = True
@@ -320,7 +348,8 @@ def _arg_depth_exceeds(value: Any, limit: int = MAX_ARG_DEPTH) -> bool:
 
 def run_tool(ctx: ToolCtx, name: str, args: Any) -> ToolResult:
     """Run ONE tool call as one journal step; see the module docstring."""
-    spec = TOOLS.get(name)
+    tools = available()
+    spec = tools.get(name)
     too_deep = _arg_depth_exceeds(args)
     if too_deep:
         # The journal row must not carry the arguments: dumping them is what
@@ -335,7 +364,7 @@ def run_tool(ctx: ToolCtx, name: str, args: Any) -> ToolResult:
                               f"{MAX_ARG_DEPTH} levels of objects/lists)")
         if spec is None:
             raise ToolRefusal(f"unknown tool {name!r} — tools: "
-                              + ", ".join(sorted(TOOLS)))
+                              + ", ".join(sorted(tools)))
         if not isinstance(args, dict):
             raise ToolRefusal("arguments must be a JSON object")
         line = spec.fn(step, args)
@@ -363,7 +392,7 @@ def run_tool(ctx: ToolCtx, name: str, args: Any) -> ToolResult:
         seq = step.seq
         if not step.done:
             step.complete(None, line)
-    return ToolResult(True, line, step.wrote, seq)
+    return ToolResult(True, world_dev_variant.marked(line, step.mark), step.wrote, seq)
 
 
 #: Refusal text for ``add_room_item`` (always unavailable in World Dev).
@@ -389,13 +418,15 @@ def tool_list(names: Optional[Any] = None,
     `names` narrows the list to those tools (a World Dev role,
     `world_dev_roles`); `summaries` replaces the summary of a tool by name
     (a specialist's read_manual offers only the sections it has not pinned).
-    Without arguments: every tool with its own summary."""
+    Without arguments: every tool with its own summary. Never a tool this
+    world does not have (`available`)."""
     out: List[str] = []
     wanted = None if names is None else set(names)
-    for s in TOOLS.values():
+    summaries = {"read_manual": _manual_summary(), **(summaries or {})}
+    for s in available().values():
         if wanted is not None and s.name not in wanted:
             continue
-        line = f"{s.signature} — {(summaries or {}).get(s.name, s.summary)}"
+        line = f"{s.signature} — {summaries.get(s.name, s.summary)}"
         if s.name in UNAVAILABLE_TOOLS:
             line += f" — NOT AVAILABLE: {UNAVAILABLE_TOOLS[s.name]}"
         out.append(line)
@@ -1727,6 +1758,9 @@ def _world_overview(step: _Step, args: Dict[str, Any]) -> str:
     lacking = _missing_media_line()
     if lacking:
         head.insert(-1, lacking)
+    in_variant = world_dev_variant.overview_line()
+    if in_variant:
+        head.insert(0, in_variant)      # at the end a long overview would cut it
     used = sum(len(h) + 1 for h in head)
     body = [f'{l.get("id")} "{_short(l.get("name"), 40)}" {_where(l)}' for l in locs]
     # The header is not capped by itself (a long terrain catalog), so the
@@ -2752,9 +2786,10 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
 
     from app.core import atmosphere
     from app.core.world_geometry import polygon_hits_aabb
+    marks = world_dev_variant.marks()
     for zone in atmosphere.get_zones():
         if polygon_hits_aabb(zone["polygon"], x0, z0, x1, z1):
-            add_ring(f"{_zone_line(zone)} {_fmt_box(_bbox(zone['polygon']))}", zone["polygon"])
+            add_ring(f"{_zone_line(zone)} {_fmt_box(_bbox(zone['polygon']))}" + marks.of_zone(zone["id"]), zone["polygon"])
     from app.core.terrain_types import effective_catalog
     catalog = effective_catalog()
     for a in list_areas():
@@ -2765,12 +2800,12 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
         add(f'terrain {a["id"]} {a.get("kind")}'
             + (f' "{_label(label, 40)}"' if label else "")
             + f" {_fmt_box(box)} z_order {a.get('z_order') or 0}"
-            + _area_extras(a, catalog), a)
+            + _area_extras(a, catalog) + marks.of("terrain", a["id"]), a)
     from app.core.walk_blockers import get_walk_bounds
     ring = get_walk_bounds()
     wbox = _bbox(ring) if ring else None
     if hits(wbox):
-        add_ring(f"walk bounds {len(ring)} points {_fmt_box(wbox)}", ring)
+        add_ring(f"walk bounds {len(ring)} points {_fmt_box(wbox)}" + marks.of("walk_bounds", "world"), ring)
     for h in list_height_areas():
         box = _bbox(h.get("polygon"))
         if not hits(box):
@@ -2778,7 +2813,7 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
         label = (h.get("meta") or {}).get("label")
         add(f'height {h["id"]}' + (f' "{_label(label, 40)}"' if label else "")
             + f" {_g(h.get('height_m'))} m falloff {_g(h.get('falloff_m'))} m"
-            + _shape_text(h.get("meta")) + " " + _fmt_box(box), h)
+            + _shape_text(h.get("meta")) + " " + _fmt_box(box) + marks.of("height", h["id"]), h)
     ground = None
     from app.core import facade_signs
     for loc in list_locations():
@@ -2789,10 +2824,10 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
             if ground is None:
                 ground = _placement_world()
             hull = _hull_text(loc)
-            lines.append("place " + _loc_line(loc, _place_extras(loc, ground) + _open_ground_text(loc) + (f" · {hull}" if hull else "")))
+            lines.append("place " + _loc_line(loc, _place_extras(loc, ground) + _open_ground_text(loc) + (f" · {hull}" if hull else "")) + marks.of("location", loc["id"]))
             for entry in (loc.get("map3d") or {}).get("facade_signs") or []:
                 lines.append(f'sign on {loc["id"]}: {facade_signs.describe(entry)}'
-                             + _signs_text(entry["prop_id"], entry.get("variant", 0)))
+                             + _signs_text(entry["prop_id"], entry.get("variant", 0)) + marks.of("facade_sign", loc["id"], str(entry.get("id") or "")))
     from app.models.world_props import list_world_props
     boxes: Optional[Dict[str, Dict[str, Any]]] = None
     for prop in list_world_props():
@@ -2801,7 +2836,7 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
             from app.core import building_props
             ring = building_props.world_ring(built["spec"], prop["x"], prop["z"], prop["yaw_deg"])
             if hits(_bbox(ring)):
-                lines.append(_building_line(prop, ring))
+                lines.append(_building_line(prop, ring) + marks.of("world_prop", prop["id"]))
                 for entry in (prop.get("building") or {}).get("signs") or []:
                     lines.append(f'sign on {prop["id"]}: {facade_signs.describe(entry)}'
                                  + _signs_text(entry["prop_id"], entry.get("variant", 0)))
@@ -2824,13 +2859,13 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
                          + (_signs_text(prop["prop_id"], vi) if vi is not None else "")
                          + (f" · light {_light_text(plight)}" if plight and plight.get("color") else "")
                          + _shelter_suffix(prop) + _motion_suffix(prop)
-                         + _box_suffix(boxes.get(prop["id"])))
+                         + _box_suffix(boxes.get(prop["id"])) + marks.of("world_prop", prop["id"]))
     from app.models.world_lights import list_world_lights
     for wlight in list_world_lights():
         if x0 <= wlight["x"] <= x1 and z0 <= wlight["z"] <= z1:
             lines.append(f'light {wlight["id"]} ({_g(wlight["x"])},{_g(wlight["z"])}) '
                          f'h {_g(wlight["height_m"])} m {_light_text(wlight.get("light"))}'
-                         + (f' "{_label(wlight["label"], 30)}"' if wlight.get("label") else ""))
+                         + (f' "{_label(wlight["label"], 30)}"' if wlight.get("label") else "") + marks.of("world_light", wlight["id"]))
     from app.core import viaduct
     from app.models.scenery import list_scenery
     scenery = list_scenery()
@@ -2839,18 +2874,20 @@ def _map_region(step: _Step, args: Dict[str, Any]) -> str:
             continue
         for r in (row, *(t for t in scenery if t["kind"] == "train_line" and t["spec"]["viaduct_id"] == row["id"])):
             lines.append(f"{'viaduct' if r is row else 'train line'} {r['id']}" + (f' "{_label(r["label"], 30)}"' if r["label"] else "")
-                         + f" {_scenery_text(r)}" + (f" path {_fmt_points(r['spec']['path'])}" if r is row else ""))
+                         + f" {_scenery_text(r)}" + (f" path {_fmt_points(r['spec']['path'])}" if r is row else "") + marks.of("scenery", r["id"]))
     from app.core import flight
     for row in scenery:
         if row["kind"] == "flight_path" and hits(_bbox([(x, z) for x, _y, z in flight.shape_of(row["spec"])])):
             pts = row["spec"]["points"]
             lines.append(f"flight path {row['id']}" + (f' "{_label(row["label"], 30)}"' if row["label"] else "") + f" {_scenery_text(row)}"
-                         + (" points " + " ".join(f"({_g(x)},{_g(y)},{_g(z)})" for x, y, z in pts) if pts else ""))
+                         + (" points " + " ".join(f"({_g(x)},{_g(y)},{_g(z)})" for x, y, z in pts) if pts else "") + marks.of("scenery", row["id"]))
     if not lines:
         return "nothing in this box"
     weather = atmosphere.resolve(atmosphere.get_settings())["weather"]
     if weather["mode"] != "off":
-        lines.insert(0, "weather: " + atmosphere.weather_text(weather))
+        lines.insert(0, "weather: " + atmosphere.weather_text(weather) + marks.of_setting(("config", ""), "atmosphere.settings.weather"))
+    if marks.problem:
+        lines.insert(0, f"own versions are not marked: {marks.problem}")
     return "\n".join(_cap_lines(lines, "use a smaller box"))
 
 
@@ -3460,15 +3497,15 @@ def _get_character(step: _Step, args: Dict[str, Any]) -> str:
 
 
 @_tool("read_manual", False, "read_manual{section}",
-       "one manual section: " + ", ".join(MANUAL_SECTIONS), pinned=True)
+       "one manual section", pinned=True)    # tool_list names them
 def _read_manual(step: _Step, args: Dict[str, Any]) -> str:
     from app.core import prompt_templates
     _only_keys(args, {"section"}, "read_manual")
     section = _str(args, "section", required=True)
     path = f"world_dev_free/manual_{section}.md"
-    if section not in MANUAL_SECTIONS or not prompt_templates.template_exists(path):
+    if section not in manual_sections() or not prompt_templates.template_exists(path):
         raise ToolRefusal(f"no manual section {section!r} — sections: "
-                          + ", ".join(MANUAL_SECTIONS))
+                          + ", ".join(manual_sections()))
     # A manual section is reference text the model asked for by name; it is
     # the one read the 1500-character result cap does not apply to.
     return render_manual(section)
@@ -3478,10 +3515,10 @@ def render_manual(section: str) -> str:
     """One manual section's text — what `read_manual` returns and what a
     World Dev role pins into its system prompt (`world_dev_roles`). The
     characters section lists the offered templates and which of them take
-    outfits."""
+    outfits, the variants section what is decided as one."""
     from app.core import prompt_templates
-    extra = ({"character_templates": character_templates()}
-             if section == "characters" else {})
+    extra = ({"character_templates": character_templates()} if section == "characters"
+             else world_dev_variant.manual_values() if section == VARIANT_SECTION else {})
     return prompt_templates.render(f"world_dev_free/manual_{section}.md", **extra)
 
 
@@ -13398,3 +13435,7 @@ def _delete_earlier_terrain_type(step: _Step, ident: str, creating: Dict[str, An
             raise RuntimeError(f"terrain kind {ident} was not deleted")
     step.complete(None, line)
     return line
+
+
+# The tools of a variant, at the end of the registry and of every list.
+from app.core import world_dev_variant  # noqa: E402 — it registers with what is defined above

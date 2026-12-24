@@ -42,6 +42,11 @@ HANDOFF_SUMMARY_CHARS = 1500
 #: Read tools every specialist gets to orient itself and to finish.
 _COMMON = ("world_overview", "list_catalog", "read_manual", "check_run", "delete_created")
 
+#: Read tools that exist only in a variant (`world_dev_variant`): a character
+#: sees who is here, the builders also what is not as the base has it.
+_VARIANT_PEOPLE = ("variant_status", "list_variant_characters")
+_VARIANT = _VARIANT_PEOPLE + ("preview_variant_sync", "list_variant_overrides", "list_variant_conflicts")
+
 
 @dataclass(frozen=True)
 class Role:
@@ -63,19 +68,19 @@ class Role:
     @property
     def remaining_manuals(self) -> Tuple[str, ...]:
         """Manual sections read_manual still offers (the unpinned ones)."""
-        return tuple(s for s in wt.MANUAL_SECTIONS if s not in self.manuals)
+        return tuple(s for s in wt.manual_sections() if s not in self.manuals)
 
     def tool_names(self) -> List[str]:
-        """The tools this role may call, in registry order (read_manual
-        only while a section remains unpinned)."""
+        """The tools this role may call in this world, in registry order
+        (read_manual only while a section remains unpinned)."""
         if self.tools is None:
-            return list(wt.TOOLS)
+            return list(wt.available())
         own = set(self.tools)
-        return [n for n in wt.TOOLS if n in own
+        return [n for n in wt.available() if n in own
                 and (n != "read_manual" or self.remaining_manuals)]
 
     def allows(self, tool: str) -> bool:
-        return self.tools is None or tool in self.tool_names()
+        return tool in self.tool_names()
 
 
 ROLES: Dict[str, Role] = {r.id: r for r in (
@@ -96,7 +101,7 @@ ROLES: Dict[str, Role] = {r.id: r for r in (
              "place_viaduct", "update_viaduct", "add_train_line", "update_train_line", "delete_scenery",
              "add_flight_path", "update_flight_path",
              "place_world_prop", "update_world_prop",
-             "set_prop_blocking", "set_prop_shelter", "delete_area", "delete_world_prop"),
+             "set_prop_blocking", "set_prop_shelter", "delete_area", "delete_world_prop") + _VARIANT,
          ("map", "borders", "atmosphere"),
          '<tool name="map_region">{"min_x": -60, "min_z": -60, "max_x": 60, "max_z": 60}</tool>'),
     Role("places", "Places",
@@ -114,7 +119,7 @@ ROLES: Dict[str, Role] = {r.id: r for r in (
              "place_viaduct", "update_viaduct", "add_train_line", "update_train_line", "delete_scenery",
              "add_flight_path", "update_flight_path",
              "set_prop_light", "place_light", "update_light", "delete_light",
-             "set_prop_shelter"),
+             "set_prop_shelter") + _VARIANT,
          ("locations", "layout", "lights"),
          '<tool name="create_location">{"data": {"name": "Fisherman\'s Hut", '
          '"rooms": [{"name": "Main room"}]}, "x": 120, "z": -340}</tool>'),
@@ -124,7 +129,7 @@ ROLES: Dict[str, Role] = {r.id: r for r in (
              "find_locations", "get_location", "find_characters", "get_character",
              "describe_template", "check_character", "find_items",
              "create_character", "update_character", "set_address", "add_secret",
-             "place_character", "set_skill", "create_item", "give_items"),
+             "place_character", "set_skill", "create_item", "give_items") + _VARIANT_PEOPLE,
          ("characters", "homes", "naming"),
          '<tool name="find_characters">{"query": "smith"}</tool>'),
     Role("systems", "Systems",
@@ -133,14 +138,15 @@ ROLES: Dict[str, Role] = {r.id: r for r in (
              "find_locations", "get_location", "find_characters", "get_character",
              "find_items",
              "add_block_rule", "add_event", "create_quest_template",
-             "update_quest_template", "create_item"),
+             "update_quest_template", "create_item") + _VARIANT,
          ("systems",),
          '<tool name="find_locations">{"query": "market"}</tool>'),
 )}
 
 
 def _check_registry() -> None:
-    """The role table against the tool registry (see the module docstring)."""
+    """The role table against the tool registry (see the module docstring) —
+    all of it, also what only some worlds have: no world is known yet."""
     for role in ROLES.values():
         if role.tools is None:
             continue
@@ -191,7 +197,7 @@ def refusal(role: Role, tool: str, args: Any) -> Optional[str]:
 
 
 def _names_in(text: str) -> set:
-    return {n for n in wt.TOOLS
+    return {n for n in wt.available()
             if re.search(r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])", text)}
 
 

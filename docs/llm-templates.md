@@ -359,7 +359,9 @@ from the turn's ROLE (`app/core/world_dev_roles.py`). Role `general` renders `sy
 read_manual still offers, '' when none), `foreign_tools` and `building_models`. The model reads the field rules on demand through
 the `read_manual` tool (`world_dev_tools`), which renders one section — without variables,
 except `manual_characters.md`, which gets `character_templates` (`[{name, label, outfits}]`
-of the templates `create_character` offers):
+of the templates `create_character` offers), and `manual_variants.md`, which gets `groups`
+(`[{kind, name, fields}]`, the values of `variant_units.GROUPS` that are decided as one). The section `variants`
+and the variant tools exist only in a world variant (`world_dev_tools.available` / `manual_sections`); an ordinary world's prompt names neither:
 
 | Template | Purpose |
 |---|---|
@@ -382,6 +384,7 @@ of the templates `create_character` offers):
 | `manual_homes.md` | Home, home room and daily schedule spellings and values; placing an existing character (`place_character`) and its refusals |
 | `manual_layout.md` | set_room_layout: floor plan, openings, plot openings, stairs, storey height |
 | `manual_naming.md` | Naming rules |
+| `manual_variants.md` | Only in a world variant: the marks `· own version` / `· only here`, what a sync does, conflicts and decisions, one sync per run, what is decided as one, what is refused, characters |
 | `manual_systems.md` | Access rules (`add_block_rule`): when a rule fits, the condition grammar, what cannot be built; world events (`add_event`): one-off happenings, TTL in game hours, global vs place; quests (`create_quest_template`, `update_quest_template`): draft templates and changing existing templates (only the admin readies or starts them), roles instead of fixed entities, steps as catalog conditions, `{role_key}` placeholders, `gm_notes` stay with the admin |
 
 ## Loader API

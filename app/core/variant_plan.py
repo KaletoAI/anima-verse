@@ -48,12 +48,12 @@ from typing import AbstractSet, Any, Dict, Iterable, Iterator, List, Mapping, Na
 from app.core import variant_age, variant_parked
 from app.core.build_files import cleaned
 from app.core.build_names import name_finder
-from app.core.build_state import HashCache, holders, read_rows, read_settings, read_without_characters, until_stable
+from app.core.build_state import Built, HashCache, ReadFile, Row, holders, read_rows, read_settings, read_without_characters, until_stable
 from app.core.character_name import name_key
 from app.core.variant import WORK_DIR
 from app.core.variant_references import references
 from app.core.variant_units import (BY_HAND, DIMS, FILES, IMAGE, LOOSE_FILE, ORDER, PRESENT, UNNAMED, CACHES, FOLLOWS_GLB, GROUPS, ID_LISTS, Joined, Object,
-                                    OF_THE_BASE, Unit, Units, completed, has_whole, showing, is_shared_document, join, parent_of, parts_of, same, split,
+                                    OF_THE_BASE, RECORDS, Unit, Units, completed, has_whole, showing, is_shared_document, join, lies_in, parent_of, parts_of, same, split,
                                     split_character)
 
 BOTH_CHANGED, DELETED, SAME_ID, FILE_EXISTS, IN_USE, PARKED = "both changed", "deleted in base", "same id", "file exists", "in use", "parked"
@@ -271,11 +271,7 @@ def read_world(conn: sqlite3.Connection, root: Path) -> World:
     built, config, setup, files, rows, kept, in_use, put_aside, people = until_stable(attempt)
     if hashes.learned:
         hashes.save((*(file.path for file in files), *people.files))
-    documents = {file.path: document for file in files
-                 if file.leaves is not None and _is_document(file.path) and (document := _parsed(file.leaves)) is not None}
-    settings = dict(built.settings)
-    units = split(built.tables, config, setup, settings.pop("walk.bounds", None), settings, documents,
-                  {file.path: file.info for file in files})
+    documents, units = _units_of(built, config, setup, files)
     infos = {file.path: file.info for file in files}
     whole = dict(documents)
     for path in [file.path for file in files if file.rewritten]:      # with what it says about rooms play made
@@ -291,6 +287,38 @@ def read_world(conn: sqlite3.Connection, root: Path) -> World:
             on_disk[path] = hashlib.sha256((root / path).read_bytes()).hexdigest()
     return World(units, Joined(rows, config, setup, kept.pop("walk.bounds", None), kept, whole, infos), on_disk, in_use,
                  frozenset(row.prop_id for row in put_aside if row.status == "parked" and row.prop_id), put_aside)
+
+
+def _units_of(built: Built, config: Dict[str, Any], setup: Dict[str, Any], files: Sequence[ReadFile]) -> Tuple[Dict[str, Any], Units]:
+    """(the parsed JSON files, the units) of what read_without_characters() read."""
+    documents = {file.path: document for file in files
+                 if file.leaves is not None and _is_document(file.path) and (document := _parsed(file.leaves)) is not None}
+    settings = dict(built.settings)
+    return documents, split(built.tables, config, setup, settings.pop("walk.bounds", None), settings, documents, {file.path: file.info for file in files})
+
+
+#: Kind -> the folders with a folder of files per object.
+_FOLDERS = {"place": ("locations", "world_gallery"), "item": ("items", "footwear", "jewellery"), "prop": ("props",)}
+
+
+def read_object(conn: sqlite3.Connection, root: Path, kind: str, ident: str) -> Units:
+    """V of one object that stands alone (a place, a prop, a row, the settings) with all that lies in it, as :func:`read_world` would say it. Of the rest of
+    the world only the props it shows are read. ExportUnstable when these files do not hold still."""
+    hashes = HashCache(root, root / WORK_DIR / "hashes.json")
+
+    def narrow(tables: Dict[str, List[Row]]) -> Any:
+        for table, rows in tables.items():
+            keys = (RECORDS[table].keys[0],) if table in RECORDS and RECORDS[table].kind == kind else ("location_id",) if (kind, table) == ("place", "rooms") else ()
+            tables[table] = [row for row in rows if any(row[key] == ident for key in keys)]
+        said = "\n".join(str(value) for rows in tables.values() for row in rows for value in row.values())
+
+        def asked(path: str) -> bool:
+            folder, owner = (*path.split("/"), "")[:2]
+            return owner == ident and folder in _FOLDERS.get(kind, ()) or folder == "props" and bool(owner) and owner in said
+        return asked
+
+    built, config, setup, files = until_stable(lambda: read_without_characters(conn, root, hashes, narrow))
+    return {unit: value for unit, value in _units_of(built, config, setup, files)[1].items() if lies_in(unit[:2], (kind, ident))}
 
 
 # --- the comparison ----------------------------------------------------------------------------------------------------

@@ -208,13 +208,28 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
     ``outdated`` those about something that has changed since: it is computed without them, while a sync refuses them."""
     compared = variant_sync.compare()
     plan, units, new = compared.plan, compared.world.units, compared.export.wanted.units
-    states = States(compared.base, compared.export.wanted, units)
+    states = _states(compared)
     old = variant_decide.outdated(plan, states, decisions)
     decided = compared.with_decisions([one for one in decisions if one not in old])
-    lists: Dict[str, List[Dict[str, Any]]] = {change: [] for change in (*_AHEAD, *variant_decide.CHOICES)}
+    lists: Dict[str, List[Dict[str, Any]]] = {change: [] for change in _AHEAD}
     for entry in variant_sync.items_of(decided.plan, units, new):
         if entry["change"] in _AHEAD:
             lists[entry.pop("change")].append(entry)
+    lists.update(to_decide(compared))
+    lists.update(to_look_at(compared))
+    lists["held"] = _still_held(_read_base().held, compared.export.wanted.carried.keys())
+    return {"number": compared.export.number, "open": shortened(variant_sync.named_decisions(decided.open, units, new)),
+            "outdated": shortened(variant_sync.named_decisions(old, units, new, compared.base)), **_keep(lists)}
+
+
+def _states(compared: variant_sync.Compared) -> States:
+    return States(compared.base, compared.export.wanted, compared.world.units)
+
+
+def to_decide(compared: variant_sync.Compared) -> Dict[str, List[Dict[str, Any]]]:
+    """The lists of variant_decide.CHOICES: conflicts and deviations, each row with its values and its mark."""
+    plan, units, new, states = compared.plan, compared.world.units, compared.export.wanted.units, _states(compared)
+    lists: Dict[str, List[Dict[str, Any]]] = {change: [] for change in variant_decide.CHOICES}
     reasons = {conflict[:3]: conflict.reason for conflict in plan.conflicts}
     for change, objects in (("conflict", {c[:2] for c in plan.conflicts}), ("own", {u[:2] for u in plan.own}), ("only_here", set(plan.added)), ("hidden", set(plan.hidden))):
         for one in objects:
@@ -225,12 +240,14 @@ def look_ahead(decisions: Sequence[Decision] = ()) -> Dict[str, Any]:
                        **({"mark": variant_decide.mark(variant_decide.single(about, unit[2]), states)} if len(about) > 1 else {})} for unit in about]
             lists[change].append({**entry, "values": values, "mark": variant_decide.mark(about, states), "choices": list(variant_decide.choices(plan, change, one))})
         lists[change].sort(key=lambda e: (e["kind"], e["id"]))
-    lists["position"] = [_position(hint, plan, states, compared) for hint in variant_hints.hints(compared.base, compared.world)]
-    said = _read_base()
-    lists["mention"] = variant_mentions.rows(units, _names(said), new, compared.base)
-    lists["held"] = _still_held(said.held, compared.export.wanted.carried.keys())
-    return {"number": compared.export.number, "open": shortened(variant_sync.named_decisions(decided.open, units, new)),
-            "outdated": shortened(variant_sync.named_decisions(old, units, new, compared.base)), **_keep(lists)}
+    return lists
+
+
+def to_look_at(compared: variant_sync.Compared) -> Dict[str, List[Dict[str, Any]]]:
+    """The lists position and mention."""
+    states = _states(compared)
+    return {"position": [_position(hint, compared.plan, states, compared) for hint in variant_hints.hints(compared.base, compared.world)],
+            "mention": variant_mentions.rows(compared.world.units, _names(_read_base()), compared.export.wanted.units, compared.base)}
 
 
 def _names(base: _Base) -> Set[str]:
