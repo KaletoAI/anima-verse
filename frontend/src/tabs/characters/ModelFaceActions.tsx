@@ -39,7 +39,8 @@ import { useToast } from '../../lib/Toast'
 import { clockSettings, formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import type { Model3DInfo, Model3DStatus } from './FieldModel3D'
 import { FaceSettings } from './FaceSettings'
-import { faceControlsOf, facePhotoOf } from './baseBodyModel'
+import { FACE_CONTROL_DEFAULTS, FACE_PHOTO_DEFAULTS, faceAdvancedChanged, faceControlsOf, facePhotoOf } from './baseBodyModel'
+import type { FaceControls, FacePhoto } from './baseBodyModel'
 
 /** The face cleanup of the retained source (server `model3d.face_cleanup_state`). */
 export interface FaceCleanupState {
@@ -244,7 +245,7 @@ export function ModelFaceActions({ character, st, face, signature, cleanup, hasM
   }
 
   // --- Face retexture (dialog with check + photo preview) ----------------
-  const [facePhoto, setFacePhoto] = useState({ balance: 1, tone_match: 1, skin_recolor: 1, brightness: 1 })
+  const [facePhoto, setFacePhoto] = useState<FacePhoto>(FACE_PHOTO_DEFAULTS)
   const [photoPreviewResult, setPhotoPreview] = useState<{ key?: string; original?: string; adjusted?: string; error?: string }>({})
   const photoPreviewRequest = useRef(0)
   const [faceOpen, setFaceOpen] = useState(false)
@@ -253,7 +254,8 @@ export function ModelFaceActions({ character, st, face, signature, cleanup, hasM
   const [upscaleBackend, setUpscaleBackend] = useState('')
   const [faceCheck, setFaceCheck] = useState<FaceRetextureCheck | null>(null)
   const [faceCheckError, setFaceCheckError] = useState('')
-  const [faceControls, setFaceControls] = useState({ strength: 1, feather: 0.18, render_resolution: 768, yaw: 0 })
+  const [faceControls, setFaceControls] = useState<FaceControls>(FACE_CONTROL_DEFAULTS)
+  const advanced = faceAdvancedChanged(facePhoto, faceControls)
   const [revertFaceOpen, setRevertFaceOpen] = useState(false)
 
   const faceSignature = face?.face_signature || signature
@@ -504,31 +506,12 @@ export function ModelFaceActions({ character, st, face, signature, cleanup, hasM
                     {faceViewFirst ? ` · ${t('+1 image job (face view)')}` : ''}
                   </div> : null}
                 </Field>
-                <Field label={`${t('Light balance')} ${Math.round(facePhoto.balance * 100)} %`}
-                  tip={t('Removes broad light from the face photo: side light and, on the hub (GLBFaceRetexture 1.2), the darker face edges that show as a shadow along the projection border. Features stay; nothing is mirrored.')}>
-                  <input type="range" min={0} max={100} step={5} value={facePhoto.balance * 100}
-                    disabled={busy || (!hubPhotoControls && faceReference !== 'face')}
-                    title={!hubPhotoControls && faceReference !== 'face' ? t('Light balance needs the face view (a cut-out head)') : undefined}
-                    onChange={e => setFacePhoto(v => ({ ...v, balance: e.target.valueAsNumber / 100 }))} />
-                </Field>
-                <Field label={`${t('Skin tone match')} ${Math.round(facePhoto.tone_match * 100)} %`}
-                  tip={t("Pulls the face's overall skin colour and brightness toward the model's own face skin, so the projection blends in without a seam. Runs on the hub (needs GLBFaceRetexture 1.1.1).")}>
-                  <input type="range" min={0} max={100} step={5} value={facePhoto.tone_match * 100}
-                    disabled={busy || !hubPhotoControls}
-                    title={!hubPhotoControls ? t('the face retexture backend does not support tone match (needs node GLBFaceRetexture >= 1.1)') : undefined}
-                    onChange={e => setFacePhoto(v => ({ ...v, tone_match: e.target.valueAsNumber / 100 }))} />
-                </Field>
                 <Field label={`${t('Skin colour correction')} ${Math.round(facePhoto.skin_recolor * 100)} %`}
                   tip={t("Recolours the model's own skin (face, neck, arms, hands) toward the photo's skin tone — for meshes that came out too red. Clothes and hair stay. Runs on the hub (needs GLBFaceRetexture 1.3).")}>
                   <input type="range" min={0} max={100} step={5} value={facePhoto.skin_recolor * 100}
                     disabled={busy || !faceCheck?.skin_recolor_supported}
                     title={!faceCheck?.skin_recolor_supported ? t('needs GLBFaceRetexture >= 1.3') : undefined}
                     onChange={e => setFacePhoto(v => ({ ...v, skin_recolor: e.target.valueAsNumber / 100 }))} />
-                </Field>
-                <Field label={`${t('Face brightness')} ${Math.round(facePhoto.brightness * 100)} %`}
-                  tip={t("Scales the photo's brightness before projection — lower it when the face looks too bright on the model.")}>
-                  <input type="range" min={50} max={150} step={5} value={facePhoto.brightness * 100} disabled={busy}
-                    onChange={e => setFacePhoto(v => ({ ...v, brightness: e.target.valueAsNumber / 100 }))} />
                 </Field>
                 {photoPreview.error ? <div role="alert">{t(photoPreview.error)}</div> : <div style={{ display: 'flex', gap: 12 }}>
                   <div>{t('Original')}{photoPreview.original ? <img src={photoPreview.original} alt={t('Original')} style={{ display: 'block', maxWidth: 160, maxHeight: 160 }} /> : null}</div>
@@ -568,8 +551,27 @@ export function ModelFaceActions({ character, st, face, signature, cleanup, hasM
                   </select>
                 </Field> : null}
               </fieldset>
-              <fieldset className="ga-fieldset">
-                <legend className="ga-fieldset-title">{t('Parameters')}</legend>
+              <details>
+                <summary style={{ cursor: 'pointer' }}>{t('Advanced')}{advanced ? ` · ${t('{n} not at the default').replace('{n}', String(advanced))}` : ''}</summary>
+                <Field label={`${t('Light balance')} ${Math.round(facePhoto.balance * 100)} %`}
+                  tip={t('Removes broad light from the face photo: side light and, on the hub (GLBFaceRetexture 1.2), the darker face edges that show as a shadow along the projection border. Features stay; nothing is mirrored.')}>
+                  <input type="range" min={0} max={100} step={5} value={facePhoto.balance * 100}
+                    disabled={busy || (!hubPhotoControls && faceReference !== 'face')}
+                    title={!hubPhotoControls && faceReference !== 'face' ? t('Light balance needs the face view (a cut-out head)') : undefined}
+                    onChange={e => setFacePhoto(v => ({ ...v, balance: e.target.valueAsNumber / 100 }))} />
+                </Field>
+                <Field label={`${t('Skin tone match')} ${Math.round(facePhoto.tone_match * 100)} %`}
+                  tip={t("Pulls the face's overall skin colour and brightness toward the model's own face skin, so the projection blends in without a seam. Runs on the hub (needs GLBFaceRetexture 1.1.1).")}>
+                  <input type="range" min={0} max={100} step={5} value={facePhoto.tone_match * 100}
+                    disabled={busy || !hubPhotoControls}
+                    title={!hubPhotoControls ? t('the face retexture backend does not support tone match (needs node GLBFaceRetexture >= 1.1)') : undefined}
+                    onChange={e => setFacePhoto(v => ({ ...v, tone_match: e.target.valueAsNumber / 100 }))} />
+                </Field>
+                <Field label={`${t('Face brightness')} ${Math.round(facePhoto.brightness * 100)} %`}
+                  tip={t("Scales the photo's brightness before projection — lower it when the face looks too bright on the model.")}>
+                  <input type="range" min={50} max={150} step={5} value={facePhoto.brightness * 100} disabled={busy}
+                    onChange={e => setFacePhoto(v => ({ ...v, brightness: e.target.valueAsNumber / 100 }))} />
+                </Field>
                 <div className="ga-form-row">
                   <Field label={t('Strength')} compact tip={t('How strongly the photo replaces the face texture (0–1).')}>
                     <input className="ga-input" style={{ width: 90 }} type="number" min={0} max={1} step={0.05}
@@ -592,7 +594,7 @@ export function ModelFaceActions({ character, st, face, signature, cleanup, hasM
                       onChange={e => setFaceControls(v => ({ ...v, yaw: e.target.valueAsNumber }))} />
                   </Field>
                 </div>
-              </fieldset>
+              </details>
             </div>
             <div className="ga-modal-footer">
               <button type="button" className="ga-btn" disabled={busy} onClick={() => setFaceOpen(false)}>{t('Cancel')}</button>

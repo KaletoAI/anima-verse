@@ -5084,7 +5084,7 @@
     "Makes the 3D input and the model for every combination of the outfit pieces in this inventory — for a humanoid the dressed views of its base body and the outfit model built on it, for an animal the T-pose reference and its mesh — per slot one piece or nothing, without changing what the character wears. Carried items are not part of these combinations, and combinations that already have a model are skipped.": "Erstellt die 3D-Eingabe und das Modell für jede Kombination der Outfit-Teile in diesem Inventar — bei einem Humanoiden die bekleideten Ansichten seines Grundkörpers und das darauf gebaute Outfit-Modell, bei einem Tier die T-Pose-Referenz und ihr Mesh — pro Slot ein Teil oder keines, ohne zu ändern, was der Charakter trägt. Getragene Gegenstände gehören nicht zu diesen Kombinationen, und Kombinationen, die schon ein Modell haben, werden übersprungen.",
     "Open Base body tab": "Tab Grundkörper öffnen",
     "Face settings": "Gesichtseinstellungen",
-    "Face retexture values": "Werte der Gesichtstextur-Korrektur",
+    "{n} not at the default": "{n} weicht vom Standard ab",
     "not saved": "nicht gespeichert",
     "Save face values": "Gesichtswerte speichern",
     "Defaults": "Standardwerte",

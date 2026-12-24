@@ -35,7 +35,7 @@ def recolored_fixture(size=16):
 
 
 def main():
-    assert validated_params({})['skin_recolor'] == 1
+    assert validated_params({})['skin_recolor'] == .5
     assert NEUTRAL['skin_recolor'] == 0
     for value in (False, float('nan'), -.01, 1.01):
         try:

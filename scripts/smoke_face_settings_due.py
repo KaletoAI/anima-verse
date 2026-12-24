@@ -12,11 +12,11 @@ no hub, no server, nothing renders. The profile store is a dict (``get_character
 
 Expected, by hand from the rule in ``model3d.face_settings_fingerprint``'s docstring (sha256 of
 ``json.dumps({"photo": …, "controls": …}, sort_keys=True, separators=(",", ":"))``, every number a float, the
-first 16 hex digits; the defaults are ``face_photo_adjust.DEFAULTS`` balance/tone_match/skin_recolor/brightness
-1.0 and ``face_retexture.validated_params`` strength 1, feather 0.18, render_resolution 768, yaw 0):
+first 16 hex digits; the defaults are ``face_photo_adjust.DEFAULTS`` balance/tone_match/brightness 1.0, skin_recolor 0.5
+and ``face_retexture.validated_params`` strength 1, feather 0.18, render_resolution 768, yaw 0):
 
 [1] Nothing stored → F0 = sha256('{"controls":{"feather":0.18,"render_resolution":768.0,"strength":1.0,"yaw":0.0},
-    "photo":{"balance":1.0,"brightness":1.0,"skin_recolor":1.0,"tone_match":1.0}}')[:16] (one line, no spaces).
+    "photo":{"balance":1.0,"brightness":1.0,"skin_recolor":0.5,"tone_match":1.0}}')[:16] (one line, no spaces).
     face_controls {strength: 0.8} stored → F1 = the same with "strength":0.8 — F1 != F0. The defaults saved again
     (the key is gone, deviations only) → F0 again. face_photo {balance: 0.5} → F2 = F0's text with "balance":0.5.
     An int 1 and a float 1.0 give the same text ("strength":1.0) — no spurious due after a dialog run.
@@ -28,7 +28,7 @@ first 16 hex digits; the defaults are ``face_photo_adjust.DEFAULTS`` balance/ton
     starting "face values changed — not applied yet: face + rig"; record current → kind "", face_due "".
 [4] ``_face_retexture_model`` (the face dialog / Run all path) up to its hub record (``hub_ops.create`` patched to
     capture the inputs and stop): the dialog's explicit controls {strength 0.6} and photo {balance 0, tone_match 1,
-    skin_recolor 1, brightness 1} on a LOCAL backend with a FRONT reference while balance 0.5 is remembered →
+    skin_recolor 0.5, brightness 1} on a LOCAL backend with a FRONT reference while balance 0.5 is remembered →
     face_controls stored {strength: 0.6}; the remembered balance stays 0.5 (a front run cannot express it);
     inputs.settings_fingerprint == fingerprint of {strength 0.6, balance 0.5} == ``face_settings_fingerprint``
     after the run (the SETTINGS, not the mode-rewritten balance 0 the run applies).
@@ -87,13 +87,13 @@ def sha16(text: str) -> str:
 
 C, BSIG = "Mia", "b0123456789a"
 F0 = sha16('{"controls":{"feather":0.18,"render_resolution":768.0,"strength":1.0,"yaw":0.0},'
-           '"photo":{"balance":1.0,"brightness":1.0,"skin_recolor":1.0,"tone_match":1.0}}')
+           '"photo":{"balance":1.0,"brightness":1.0,"skin_recolor":0.5,"tone_match":1.0}}')
 F1 = sha16('{"controls":{"feather":0.18,"render_resolution":768.0,"strength":0.8,"yaw":0.0},'
-           '"photo":{"balance":1.0,"brightness":1.0,"skin_recolor":1.0,"tone_match":1.0}}')
+           '"photo":{"balance":1.0,"brightness":1.0,"skin_recolor":0.5,"tone_match":1.0}}')
 F2 = sha16('{"controls":{"feather":0.18,"render_resolution":768.0,"strength":1.0,"yaw":0.0},'
-           '"photo":{"balance":0.5,"brightness":1.0,"skin_recolor":1.0,"tone_match":1.0}}')
+           '"photo":{"balance":0.5,"brightness":1.0,"skin_recolor":0.5,"tone_match":1.0}}')
 F4 = sha16('{"controls":{"feather":0.18,"render_resolution":768.0,"strength":0.6,"yaw":0.0},'
-           '"photo":{"balance":0.5,"brightness":1.0,"skin_recolor":1.0,"tone_match":1.0}}')
+           '"photo":{"balance":0.5,"brightness":1.0,"skin_recolor":0.5,"tone_match":1.0}}')
 
 store = {C: {"name": C}}
 profiles = Patch((character_model, "get_character_profile", lambda c, **k: json.loads(json.dumps(store.get(c) or {}))),
@@ -186,14 +186,14 @@ with profiles:
         return {"problems": [], "reference": "front"}
 
     with Patch((face_retexture, "check", fake_check),
-               (face_retexture, "runnable", lambda c, glob="": {"ok": True, "problems": []}),
+               (face_retexture, "runnable", lambda c, glob="", **k: {"ok": True, "problems": []}),
                (face_retexture, "photo_controls_supported", lambda c, glob="": False),
                (face_retexture, "flatten_photo", lambda raw, photo=None: b"flat"),
                (hub_ops, "create", create),
                (model3d, "get_model3d_dir", lambda c: _tmp / "m3d")):
         try:
             model3d._face_retexture_model(C, BSIG, params={**DEFAULT_CONTROLS, "strength": 0.6},
-                                          photo={"balance": 0, "tone_match": 1, "skin_recolor": 1, "brightness": 1})
+                                          photo={"balance": 0, "tone_match": 1, "skin_recolor": 0.5, "brightness": 1})
             check("[4] stopped at the hub record", False)
         except Stop:
             pass

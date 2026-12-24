@@ -31,7 +31,7 @@
  *     the CPU)"; {steps [front, back, mesh], hub_jobs 6} → "Run all (6 hub jobs)"; hub_jobs null → "Run all (cost
  *     unknown)".
  * [4] Face values (R3) over the server defaults (face_photo_adjust.DEFAULTS, face_retexture.validated_params):
- *     facePhotoOf({balance 0.5}) = {balance 0.5, tone_match 1, skin_recolor 1, brightness 1};
+ *     facePhotoOf({balance 0.5}) = {balance 0.5, tone_match 1, skin_recolor 0.5, brightness 1};
  *     faceControlsOf(null) = {strength 1, feather 0.18, render_resolution 768, yaw 0};
  *     faceSettingsInvalid: the defaults → null; yaw 200 → "Yaw goes from −180 to 180 degrees"; render_resolution
  *     300.5 → "Render resolution is a whole number from 256 to 2048"; brightness 0.4 → "Face brightness goes from
@@ -358,7 +358,10 @@ check('[3] unknown', m.chainRunAll({ steps: ['mesh'], hub_jobs: null, refit: fal
 
 // [4]
 check('[4] photo over defaults', m.facePhotoOf({ balance: 0.5 }),
-  { balance: 0.5, tone_match: 1, skin_recolor: 1, brightness: 1 });
+  { balance: 0.5, tone_match: 1, skin_recolor: 0.5, brightness: 1 });
+check('[4] only the skin colour correction stands outside "Advanced", which counts the changed ones',
+  [m.faceAdvancedChanged(m.facePhotoOf({ skin_recolor: 0.2 }), m.faceControlsOf({})),
+    m.faceAdvancedChanged(m.facePhotoOf({ brightness: 0.8 }), m.faceControlsOf({ feather: 0.5 }))], [0, 2]);
 const ctl = m.faceControlsOf(null);
 check('[4] control defaults', ctl, { strength: 1, feather: 0.18, render_resolution: 768, yaw: 0 });
 const photo = m.facePhotoOf(null);

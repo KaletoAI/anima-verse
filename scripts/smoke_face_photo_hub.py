@@ -14,7 +14,7 @@ from app.imagegen.backends.openai_mesh import OpenAIMeshBackend
 
 
 def main():
-    assert validated_params({}) == {'balance': 1., 'tone_match': 1., 'skin_recolor': 1., 'brightness': 1.}
+    assert validated_params({}) == {'balance': 1., 'tone_match': 1., 'skin_recolor': .5, 'brightness': 1.}
     for value in (False, float('nan'), -.01, 1.01):
         try:
             validated_params({'tone_match': value})

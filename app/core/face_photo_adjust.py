@@ -20,8 +20,9 @@ FIX = 'Use the face view as source or switch light balance off'
 
 
 #: Defaults when a character has no remembered values (user decision
-#: 2026-10-16: full light balance). NEUTRAL is the byte-exact identity.
-DEFAULTS = {'balance': 1.0, 'tone_match': 1.0, 'skin_recolor': 1.0, 'brightness': 1.0}
+#: 2026-10-16: full light balance; 2026-12-24: half the skin colour correction, the one value shown outside "Advanced").
+#: NEUTRAL is the byte-exact identity.
+DEFAULTS = {'balance': 1.0, 'tone_match': 1.0, 'skin_recolor': 0.5, 'brightness': 1.0}
 NEUTRAL = {'balance': 0.0, 'tone_match': 0.0, 'skin_recolor': 0.0, 'brightness': 1.0}
 SKIN_RECOLOR_UNSUPPORTED = 'needs GLBFaceRetexture >= 1.3'
 TONE_MATCH_UNSUPPORTED = ('the face retexture backend does not support tone match '

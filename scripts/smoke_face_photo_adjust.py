@@ -127,7 +127,7 @@ def integration(a):
             assert op.inputs['photo']==params
             expected=face.flatten_photo(raw,params)
             assert op.abs('inputs/photo.png').read_bytes()==expected
-            assert model3d.get_model3d_options('demo')['face_photo']=={'balance':.5,'brightness':.85}
+            assert model3d.get_model3d_options('demo')['face_photo']=={'balance':.5,'brightness':.85,'skin_recolor':1.}
             resumed=hub_ops.get(op.op_id)
             with patch.object(model3d,'_face_source_stages',side_effect=Stop) as stages:
                 try: hub_ops.resume(resumed,lambda:model3d._face_retexture_model('demo',sig,photo={'balance':0,'brightness':1},_op_ctx={'op':resumed}))
@@ -190,7 +190,7 @@ def integration(a):
             assert model3d.get_model3d_options('demo')['face_photo']=={'balance':0.0}
             model3d.set_model3d_options('demo',{'face_photo':{'balance':1,'brightness':1}})
             assert model3d.get_model3d_options('demo')['face_photo']=={}
-            assert validated_params(model3d.get_model3d_options('demo')['face_photo'])=={'balance':1.0,'brightness':1.0,'skin_recolor':1.,'skin_recolor':1.0,'tone_match':1.0}
+            assert validated_params(model3d.get_model3d_options('demo')['face_photo'])=={'balance':1.0,'brightness':1.0,'skin_recolor':.5,'tone_match':1.0}
             # Automatic correction (Improvements: photo=None) uses the remembered values.
             face_path.write_bytes(raw)
             face_path.with_suffix('.json').write_text(json.dumps({'image_sha256':hashlib.sha256(raw).hexdigest(),'reference_sha256':hashlib.sha256(photo()).hexdigest()}))
@@ -217,7 +217,7 @@ def integration(a):
             face_path.write_bytes(opaque.getvalue())
             face_path.with_suffix('.json').write_text(json.dumps({'image_sha256':hashlib.sha256(opaque.getvalue()).hexdigest(),'reference_sha256':hashlib.sha256(photo()).hexdigest()}))
             inputs=run()
-            assert inputs['reference']=='face' and inputs['photo']=={'balance':0.,'brightness':.8,'skin_recolor':1.,'tone_match':1.} and inputs['photo_reason']
+            assert inputs['reference']=='face' and inputs['photo']=={'balance':0.,'brightness':.8,'skin_recolor':.5,'tone_match':1.} and inputs['photo_reason']
             before=len(captured)
             refused=model3d.face_retexture_model('demo',sig,photo={'balance':.4,'brightness':.8})
             assert refused['ok'] is False and refused['problems'][0]['code']=='face_photo' and len(captured)==before
@@ -229,7 +229,7 @@ def integration(a):
                 try: model3d.generate_for_current_outfit('demo',signature=sig,force=True)
                 except Stop: pass
                 generated=captured[-1]
-                assert generated.inputs['photo']=={'balance':0.,'brightness':.8,'skin_recolor':1.,'tone_match':1.} and generated.inputs['photo_reason']
+                assert generated.inputs['photo']=={'balance':0.,'brightness':.8,'skin_recolor':.5,'tone_match':1.} and generated.inputs['photo_reason']
                 assert 'face_retexture' not in generated.inputs, generated.inputs
                 hub_ops.delete(generated)
     print('PASS: default full balance, remembered controls (dialog, Improvements, front keeps balance), frozen photo/resume, sidecar and isolated hub controls, generation face/front fallback, PNG preview and 409')

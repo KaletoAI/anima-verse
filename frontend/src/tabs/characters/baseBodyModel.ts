@@ -129,7 +129,7 @@ export interface FacePhoto { balance: number; tone_match: number; skin_recolor: 
 /** Its four controls (`face_retexture.validated_params` defaults). */
 export interface FaceControls { strength: number; feather: number; render_resolution: number; yaw: number }
 
-export const FACE_PHOTO_DEFAULTS: FacePhoto = { balance: 1, tone_match: 1, skin_recolor: 1, brightness: 1 }
+export const FACE_PHOTO_DEFAULTS: FacePhoto = { balance: 1, tone_match: 1, skin_recolor: 0.5, brightness: 1 }
 export const FACE_CONTROL_DEFAULTS: FaceControls = { strength: 1, feather: 0.18, render_resolution: 768, yaw: 0 }
 
 /** The stored values (only deviations are stored) over the defaults. */
@@ -138,6 +138,13 @@ export function facePhotoOf(stored: Partial<FacePhoto> | null | undefined): Face
 }
 export function faceControlsOf(stored: Partial<FaceControls> | null | undefined): FaceControls {
   return { ...FACE_CONTROL_DEFAULTS, ...(stored || {}) }
+}
+
+/** How many of the values under "Advanced" (all but the skin colour correction) are not the default. */
+export function faceAdvancedChanged(photo: FacePhoto, controls: FaceControls): number {
+  const values = { ...photo, ...controls }
+  const defaults = { ...FACE_PHOTO_DEFAULTS, ...FACE_CONTROL_DEFAULTS }
+  return (Object.keys(defaults) as Array<keyof typeof defaults>).filter((k) => k !== 'skin_recolor' && values[k] !== defaults[k]).length
 }
 
 /** Why the values cannot be saved (the server's bounds), null = they can. */

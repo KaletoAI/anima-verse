@@ -14,8 +14,9 @@
  *   Front (the T-pose front view); saved at once (POST …/model3d/options {face_source}); base and outfit bodies
  *   follow it. Under it the face view's state: current, or why the next run renders it first (+1 image job), and
  *   the face view itself with its own Regenerate (FaceViewTile — the image dialog, 1 image job).
- * - The face retexture values — light balance, skin tone match, skin colour correction, face brightness
- *   (`face_photo`) and strength, feather, render resolution, yaw (`face_controls`) — with Save
+ * - The face retexture values: the skin colour correction, and under "Advanced" (closed; it counts the values that are not
+ *   the default) light balance, skin tone match, face brightness (`face_photo`) and strength, feather, render resolution,
+ *   yaw (`face_controls`) — with Save
  *   (POST …/model3d/options {face_photo, face_controls}); only deviations from the defaults are stored. Until
  *   now they could only be set inside the "Face retexture…" dialog, i.e. while running it. A run without the
  *   dialog's values (the face step of a new model, Run all, the Improvements queue) uses the saved ones; the
@@ -31,7 +32,7 @@ import type { Model3DStatus } from './FieldModel3D'
 import { faceReferenceNotice } from './ModelFaceActions'
 import { FaceViewTile } from './FaceViewTile'
 import {
-  FACE_CONTROL_DEFAULTS, FACE_PHOTO_DEFAULTS, FACE_SETTINGS_NOTE, faceControlsOf, facePhotoOf, faceSettingsChanged,
+  FACE_CONTROL_DEFAULTS, FACE_PHOTO_DEFAULTS, FACE_SETTINGS_NOTE, faceAdvancedChanged, faceControlsOf, facePhotoOf, faceSettingsChanged,
   faceSettingsInvalid,
 } from './baseBodyModel'
 import type { FaceControls, FacePhoto } from './baseBodyModel'
@@ -90,6 +91,7 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
       : rigger.due ? t('The stored model was rigged by {name} — rig again to change it').replace('{name}', rigger.current)
         : rigger.current ? t('Stored model rigged by {name}').replace('{name}', rigger.current) : ''
 
+  const advanced = faceAdvancedChanged(photo, controls)
   const invalid = faceSettingsInvalid(photo, controls)
   const changed = faceSettingsChanged(saved, { photo, controls })
   const save = useCallback(async () => {
@@ -179,12 +181,14 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
         <span>{t('Improve face before rigging')}</span>
       </label>
       {dueLine ? <div className="ga-hint" role="status">{dueLine} — {t('Run all applies them')}</div> : null}
+      <div className="ga-form">
+        {slider('skin_recolor', 'Skin colour correction', "Recolours the model's own skin (face, neck, arms, hands) toward the photo's skin tone — for meshes that came out too red. Clothes and hair stay. Runs on the hub (needs GLBFaceRetexture 1.3).", 0, 100)}
+      </div>
       <details>
-        <summary style={{ cursor: 'pointer' }}>{t('Face retexture values')}{changed ? ` · ${t('not saved')}` : ''}</summary>
+        <summary style={{ cursor: 'pointer' }}>{t('Advanced')}{advanced ? ` · ${t('{n} not at the default').replace('{n}', String(advanced))}` : ''}</summary>
         <div className="ga-form" style={{ marginTop: 6 }}>
           {slider('balance', 'Light balance', 'Removes broad light from the face photo: side light and, on the hub (GLBFaceRetexture 1.2), the darker face edges that show as a shadow along the projection border. Features stay; nothing is mirrored.', 0, 100)}
           {slider('tone_match', 'Skin tone match', "Pulls the face's overall skin colour and brightness toward the model's own face skin, so the projection blends in without a seam. Runs on the hub (needs GLBFaceRetexture 1.1.1).", 0, 100)}
-          {slider('skin_recolor', 'Skin colour correction', "Recolours the model's own skin (face, neck, arms, hands) toward the photo's skin tone — for meshes that came out too red. Clothes and hair stay. Runs on the hub (needs GLBFaceRetexture 1.3).", 0, 100)}
           {slider('brightness', 'Face brightness', "Scales the photo's brightness before projection — lower it when the face looks too bright on the model.", 50, 150)}
           <div className="ga-form-row">
             {number('strength', 'Strength', 'How strongly the photo replaces the face texture (0–1).', 0, 1, 0.05)}
@@ -192,23 +196,23 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
             {number('render_resolution', 'Render resolution', 'Resolution of the render used to align the photo with the mesh (256–2048).', 256, 2048, 1)}
             {number('yaw', 'Yaw (degrees)', 'Turns only the alignment view. Leave at 0 unless the model does not face forward (−180–180).', -180, 180, 1)}
           </div>
-          <div className="ga-face-actions-row" style={{ alignItems: 'center', gap: 6 }}>
-            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={saving || !changed || !!invalid || !humanoid}
-              onClick={() => { void save() }}>{saving ? t('Saving…') : t('Save face values')}</button>
-            <button type="button" className="ga-btn ga-btn-sm" disabled={saving || !humanoid}
-              title={t('Puts the defaults into the fields — Save stores them')}
-              onClick={() => { setPhoto({ ...FACE_PHOTO_DEFAULTS }); setControls({ ...FACE_CONTROL_DEFAULTS }) }}>
-              {t('Defaults')}
-            </button>
-            {changed ? (
-              <button type="button" className="ga-btn ga-btn-sm" disabled={saving}
-                onClick={() => { setPhoto(saved.photo); setControls(saved.controls) }}>{t('Discard')}</button>
-            ) : null}
-          </div>
-          {invalid ? <div className="ga-hint" style={{ color: 'var(--danger, #f85149)' }}>{t(invalid)}</div> : null}
-          <div className="ga-hint">{t(FACE_SETTINGS_NOTE)}</div>
         </div>
       </details>
+      <div className="ga-face-actions-row" style={{ alignItems: 'center', gap: 6 }}>
+        <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={saving || !changed || !!invalid || !humanoid}
+          onClick={() => { void save() }}>{saving ? t('Saving…') : t('Save face values')}</button>
+        <button type="button" className="ga-btn ga-btn-sm" disabled={saving || !humanoid}
+          title={t('Puts the defaults into the fields — Save stores them')}
+          onClick={() => { setPhoto({ ...FACE_PHOTO_DEFAULTS }); setControls({ ...FACE_CONTROL_DEFAULTS }) }}>
+          {t('Defaults')}
+        </button>
+        {changed ? (
+          <button type="button" className="ga-btn ga-btn-sm" disabled={saving}
+            onClick={() => { setPhoto(saved.photo); setControls(saved.controls) }}>{t('Discard')}</button>
+        ) : null}
+      </div>
+      {invalid ? <div className="ga-hint" style={{ color: 'var(--danger, #f85149)' }}>{t(invalid)}</div> : null}
+      <div className="ga-hint">{t(FACE_SETTINGS_NOTE)}</div>
     </div>
   )
 }
