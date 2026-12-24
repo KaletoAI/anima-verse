@@ -158,6 +158,8 @@ def create_post(character_name: str,
     Bild-Metadaten (Prompt, Backend, Workflow etc.) werden in einer separaten
     JSON-Datei neben dem Bild gespeichert (gleicher Name, .json), nicht im Feed.
     """
+    from app.core.variant_gate import require_active
+    require_active(character_name)      # retired in a world variant while the caption was written
     timestamp = int(time.time())
     post_id = f"post_{timestamp}_{uuid.uuid4().hex[:8]}"
 

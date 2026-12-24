@@ -954,6 +954,11 @@ def run_chat_turn(
     except Exception as e:
         logger.error("run_chat_turn LLM error for %s: %s", responder, e)
         return ""
+    from app.core.variant_gate import inactive_reason
+    if inactive_reason(responder) or inactive_reason(speaker):
+        # Retired in a world variant while the model wrote: nothing is said, stored or done.
+        logger.info("run_chat_turn: %s or %s was retired during the turn — answer dropped", responder, speaker)
+        return ""
 
     # SINGLE chat mode: the chat model writes its tool calls INLINE
     # (``<tool name="…">…</tool>``), exactly as the streaming path's
@@ -1216,6 +1221,8 @@ def run_chat_turn(
 
             _stat_collector = get_stat_source_collector()
             def _bg_after_reply():
+                if inactive_reason(responder):
+                    return      # retired since the answer: no tools, no post-processing
                 with bind_stat_sources(_stat_collector):
                     _markers = (_caller_ctx.run(_run_tool_phase)
                                 if _needs_tool_phase else "")
@@ -1446,6 +1453,9 @@ def post_process_response(
     from app.core.chat_prompt import _extract_context_from_last_chat, find_mood_marker
 
     result = {"mood": None, "location": None, "activity": None}
+    from app.core.variant_gate import inactive_reason
+    if inactive_reason(character_name):
+        return result
     stat_context = (extraction_context or {}).get("stat_context")
     # Respond turns supply the original prose before cleaning and tool markers.
     prose = rp_response if rp_response is not None else re.sub(

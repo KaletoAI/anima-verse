@@ -77,6 +77,8 @@ def _react(kind: str, reference: str, actor: str, partner: str) -> None:
         response = llm_router.llm_call(task="pair_reaction", system_prompt=prompt[0], user_prompt=prompt[1],
                                        agent_name=partner, label=f"Pair reaction ({partner})",
                                        max_tokens=_MAX_TOKENS)
+        from app.core.variant_gate import require_active
+        require_active(partner)     # retired in a world variant while the model wrote
         text = getattr(response, "content", response)
         parsed = parse_reaction(text if isinstance(text, str) else "")
         if parsed is None:

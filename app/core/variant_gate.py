@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import json
 from functools import wraps
-from typing import Any, Callable, Dict, List, NamedTuple, Optional
+from pathlib import Path
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Set
 
 from app.core import read_scope, variant_age
 from app.core.log import get_logger
@@ -59,48 +60,69 @@ def _linked_to(profile: Dict[str, Any]) -> str:
     return str(profile.get("linked_to") or "").strip()
 
 
-def _verdict(profile: Dict[str, Any]) -> str:
-    """The refusal of a profile as it would be stored: a body is judged by its leader, not by an age of its own."""
-    leader = _linked_to(profile)
-    return variant_age.refusal_of(leader) if leader else variant_age.refusal(profile)
+def _verdict(stored: Dict[str, Any]) -> str:
+    """The refusal of a profile as it is stored: a body is judged by the age it states itself, then by its leader."""
+    leader = _linked_to(stored)
+    if leader:
+        return variant_age.own_refusal(stored) or variant_age.refusal_of(leader)
+    return variant_age.refusal(stored)
+
+
+def _stored(name: str) -> Optional[Dict[str, Any]]:
+    """The profile as it is in the row, {} for one that cannot be read, None without a row."""
+    from app.core.db import get_connection
+    row = get_connection().execute("SELECT profile_json FROM characters WHERE name=?", (name,)).fetchone()
+    if row is None:
+        return None
+    try:
+        stored = json.loads(row[0] or "{}")
+    except (TypeError, ValueError):
+        stored = {}
+    return stored if isinstance(stored, dict) else {}
 
 
 def refuses_change(old: Optional[Dict[str, Any]], profile: Dict[str, Any]) -> str:
     """Why ``profile`` must not replace the stored profile ``old`` (None = a new character), "" when it may.
 
-    Refused: a given age that is not accepted, and every way to take the accepted age from a character that has one. Not
-    refused: a new character without an age, and a retired one saved with the age it has; both are stored and stay retired.
+    Refused: a given age that is not accepted, every way to take the accepted age from a character that has one, and
+    linking as a way back in: neither side may be refused, and a refused body does not get its leader's age by leaving
+    it. Not refused: a new character without an age, and a retired one saved with the age it has; both stay retired.
     """
     if not is_variant():
         return ""
     old_leader = _linked_to(old) if old else ""
     leader = _linked_to(profile)
     if leader and leader == old_leader:
-        return ""           # a body stores no age: this write changes nothing about it
-    reason = _verdict(profile)
+        return ""           # a body's age is not written: this changes nothing about it (own_refused_age)
+    if leader:
+        if old is None:
+            return variant_age.own_refusal(profile)     # a refused leader retires the new body, see settle_on
+        return _verdict(old) or variant_age.refusal_of(leader)
+    reason = variant_age.refusal(profile)
     if not reason:
-        return ""
+        own = variant_age.own_refusal(old) if old_leader else ""
+        return own if own and profile.get("age") == (_stored(old_leader) or {}).get("age") else ""
     if old and not _verdict(old):
         return reason
-    if leader or reason == variant_age.NO_AGE:
+    if reason == variant_age.NO_AGE:
         return ""
     return "" if old and old.get("age") == profile.get("age") else reason
+
+
+def own_refused_age(name: str) -> Any:
+    """The refused age a linked body states in its own row, None when there is none. A save strips a body's age (it is
+    shown its leader's); this one has to stay, or the next save would make the body acceptable."""
+    if not is_variant():
+        return None
+    stored = _stored(name) or {}
+    return stored.get("age") if _linked_to(stored) and variant_age.own_refusal(stored) else None
 
 
 def refuses(name: str, profile: Dict[str, Any]) -> str:
     """``refuses_change`` against what is stored under ``name``."""
     if not is_variant():
         return ""
-    from app.core.db import get_connection
-    row = get_connection().execute("SELECT profile_json FROM characters WHERE name=?", (name,)).fetchone()
-    old = None
-    if row is not None:
-        try:
-            old = json.loads(row[0] or "{}")
-        except (TypeError, ValueError):
-            old = {}
-        old = old if isinstance(old, dict) else {}
-    return refuses_change(old, profile)
+    return refuses_change(_stored(name), profile)
 
 
 def age_gap(draft: Dict[str, Any]) -> str:
@@ -221,13 +243,13 @@ def status_on(conn, name: str) -> Optional[str]:
 
 def settle_saved(conn, name: str, profile: Dict[str, Any], status: Optional[str]) -> List[Change]:
     """``settle_on`` for the hot path, the profile save: a character that was active and still has an accepted age, or
-    still follows the same leader, needs no query. ``status`` is that of ``status_on`` before the write."""
+    still follows the same leader and states no refused age itself, needs no query. ``status`` is that of ``status_on`` before the write."""
     if not is_variant():
         return []
     if status is not None and status != RETIRED_STATUS:
         from app.core.linked_characters import leader_of
         leader = _linked_to(profile)
-        if (leader_of(name) == leader) if leader else not variant_age.refusal(profile):
+        if (leader_of(name) == leader and not variant_age.own_refusal(profile)) if leader else not variant_age.refusal(profile):
             return []
     return settle_on(conn, name)
 
@@ -399,6 +421,28 @@ def require_active(name: str, error: type = CharacterRetired) -> None:
     reason = inactive_reason(name)
     if reason:
         raise error(RETIRED_TEXT.format(name=name, reason=reason))
+
+
+def characters_in(values: Any) -> Set[str]:
+    """The characters in whose folders the files lie that ``values`` (the parameters of a render) name, links resolved."""
+    from app.models.character import get_user_characters_dir
+    root = get_user_characters_dir().resolve()
+    found: Set[str] = set()
+
+    def look(value: Any) -> None:
+        if isinstance(value, dict):
+            for item in value.values():
+                look(item)
+        elif isinstance(value, (list, tuple, set)):
+            for item in value:
+                look(item)
+        elif isinstance(value, Path) or isinstance(value, str) and ("/" in value or "\\" in value) and len(value) < 4096:
+            try:
+                found.add(Path(value).resolve().relative_to(root).parts[0])
+            except (ValueError, OSError, IndexError, RuntimeError):
+                pass        # no path, or one that lies elsewhere
+    look(values)
+    return found
 
 
 def needs_active(start: Callable) -> Callable:

@@ -116,7 +116,8 @@ The automatic compares signatures. Two things follow from what the signature cov
 ## The age rule
 
 A character is accepted only when its age is a plain number of 18 or more. "16-17", "18+", "ca. 20", an empty field and an
-unreadable profile are refused; a linked body counts with the age of its leader. The export lists a refused character with
+unreadable profile are refused. A linked body counts with the age of its leader, unless its own stored profile states a
+refused age: then it is refused, whatever the leader's age is. The export lists a refused character with
 its name and the reason and nothing else. There is no switch and no parameter for this. Temporary NPCs are not listed at
 all. Accepted characters are listed by name only too; the export holds no profile and no media of anybody.
 
@@ -126,7 +127,10 @@ that gives a refused age, or takes an accepted one away, is refused (422). A cha
 rendered or meshed for it (409); the result of a job that was running is dropped. Chats, memories and inventory stay, and the
 Game-Admin lists the character with the reason. With an accepted age it gets back the status it had before (kept as
 `retired_from` in the meta of `character_state`), not its place. Every writer of the table `characters` settles this in its own
-transaction, and the server settles all of them at boot. A world that is no variant has none of this.
+transaction, and the server settles all of them at boot. Linking is no way back: neither side may be refused, and a refused body
+that is unlinked does not get its leader's age. Who is retired while a model writes or an image renders says, does and leaves
+nothing; no render takes a file out of a retired character's folder; a retired character gets no role in a new quest run or
+import (a run that is open goes on). A world that is no variant has none of this.
 
 ## When it is written
 

@@ -44,7 +44,7 @@ from app.core.pose_catalog import PairPoseWithoutPartner
 from app.core.prompt_filters import load_filters
 from app.core.prompt_templates import render
 from app.core.timeutils import game_time
-from app.models.character import (DORMANT_STATUS, clear_pose_intent,
+from app.models.character import (clear_pose_intent,
                                   get_character_current_location, get_character_current_room,
                                   get_character_profile, get_character_status, is_out_of_world, set_pose_intent,
                                   set_state_flag)
@@ -296,8 +296,8 @@ def revert(leader: str, *, reason: str) -> Result:
             return {"ok": False, "reason": "not_transformed", "error": ""}
         item_id = str((row.snapshot or {}).get("item_id") or "")
         now = game_time()
-        already_back = (get_character_status(row.body) == DORMANT_STATUS
-                        and get_character_status(leader) != DORMANT_STATUS)
+        already_back = (is_out_of_world(get_character_status(row.body))
+                        and not is_out_of_world(get_character_status(leader)))
         if not already_back:
             if reason in _ITEM_NEEDED and item_id not in get_carried_item_ids(row.body):
                 return {"ok": False, "reason": "not_holding_item", "error": ""}

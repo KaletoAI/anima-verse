@@ -534,11 +534,13 @@ def reset_character(character_name: str, scope: str = SCOPE_MEMORY) -> Dict[str,
             result["character_state"] = "kept (dormant)"
         else:
             from app.core import variant_gate
-            came_from = variant_gate.retired_from(name)
             try:
-                result["character_state"] = _reset_mechanical_state(name)
-                if came_from is not None:       # a retired one stands nowhere and stays so
-                    variant_gate.remember(name, came_from)
+                came_from = variant_gate.retired_from(name)
+                try:
+                    result["character_state"] = _reset_mechanical_state(name)
+                finally:
+                    if came_from is not None:       # a retired one stands nowhere and stays so
+                        variant_gate.remember(name, came_from)
             except Exception as e:
                 result["character_state"] = None
                 result["errors"].append({"store": "character_state", "error": str(e)})

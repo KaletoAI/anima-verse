@@ -140,6 +140,14 @@ def placeholder_refusal(tool_input: Any) -> str:
             f'not a value — nothing was done. Send the real value instead.')
 
 
+def _retired_text(name: str) -> str:
+    """The refusal of every tool of a character that is retired in a world variant — also of one retired while the model
+    was still writing the call. '' for everybody else."""
+    from app.core.variant_gate import RETIRED_TEXT, inactive_reason
+    reason = inactive_reason(name)
+    return 'Error: ' + RETIRED_TEXT.format(name=name, reason=reason) if reason else ''
+
+
 def run_gated(name: str, skill_id: str, call: Callable[[], _Result], *,
               tool_input: Any = "", source: str = "", tool_name: str = "") -> _Result | str:
     """Recheck immediately before execution and charge only non-error results.
@@ -166,6 +174,10 @@ def run_gated(name: str, skill_id: str, call: Callable[[], _Result], *,
         record(character=name, tool=display_name, status=status, result=result,
                tool_input=tool_input, source=source,
                duration_ms=(perf_counter() - started) * 1000)
+    retired = _retired_text(name)
+    if retired:
+        outcome('blocked', retired)
+        return retired
     # Checked before anything else: a copied placeholder runs nothing.
     if refusal:
         outcome('error', refusal)
@@ -207,6 +219,11 @@ def run_tool(name: str, tool_name: str, call: Callable[[], _Result], *,
     if key in _running.get():
         return call()
     started = perf_counter()
+    retired = _retired_text(name)
+    if retired:
+        record(character=name, tool=tool_name, status='blocked', result=retired,
+               tool_input=tool_input, source=source, duration_ms=0)
+        return retired
     refusal = placeholder_refusal(tool_input)
     if refusal:
         record(character=name, tool=tool_name, status='error', result=refusal,

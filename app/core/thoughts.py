@@ -708,6 +708,13 @@ class ThoughtRunner:
                 _llm_queue.register_chat_done(_thought_state["task_id"])
                 _set_thought_task(None)
 
+        from app.core.variant_gate import inactive_reason
+        if inactive_reason(character_name):
+            # Retired in a world variant during the turn (its tools refuse by themselves, skill_gate).
+            logger.info("%s was retired during the thought — dropped", character_name)
+            _turn_info["skipped"] = True
+            return _turn_info
+
         # Process the result
         full_response = full_response.strip()
 

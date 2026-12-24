@@ -314,9 +314,10 @@ def apply_presence_transition(old_avatar: str, new_avatar: str) -> None:
 
 
 def _unless_retired(name: str) -> str:
-    """``name``, or "" for a character retired in a world variant: nobody controls it, not even by a fallback."""
-    from app.core.variant_gate import inactive_reason
-    return "" if inactive_reason(name) else name
+    """``name``, or "" for a character retired in a world variant: nobody controls it, not even by a fallback. Read on
+    every request, so only the status counts; the age is judged by ``set_active_character``."""
+    from app.core.variant_gate import is_retired
+    return "" if is_retired(name) else name
 
 
 def _active_for_user(user: Optional[dict]) -> str:

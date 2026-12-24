@@ -181,6 +181,9 @@ async def _perform_act(actor: str, text: str, scope: str,
         room_name=room_name, location=location, room=room_obj,
         active_events=active, recipients=recipients, user_action_text=text,
         overflow=overflow)
+    # Retired in a world variant while the storyteller wrote: nothing of it happened.
+    from app.core.variant_gate import require_active
+    require_active(actor)
 
     # Extract [EVENT_RESOLVED:…] marker
     marker = ""

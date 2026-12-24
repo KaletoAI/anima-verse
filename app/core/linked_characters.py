@@ -902,7 +902,8 @@ def link(body: str, leader: str, *, shared: Any = DEFAULT_SHARED_SOUL) -> Dict[s
 
     Refused: a self-link, an unknown character, a temporary NPC, a leader that
     is itself linked (no chains), a body that leads bodies of its own, a body
-    already linked to another leader, a section outside
+    already linked to another leader, a retired character on either side
+    (``variant_gate``), a section outside
     ``SHAREABLE_SOUL_SECTIONS``, a body that is some user's active character
     (:func:`avatar_owner`) and a present body in a refusal state
     (:func:`swap_refusal`). A body already linked to the same leader only gets
@@ -945,13 +946,14 @@ def link(body: str, leader: str, *, shared: Any = DEFAULT_SHARED_SOUL) -> Dict[s
         if code:
             return _fail(f"Cannot link {body} right now: {SWAP_REFUSAL_TEXT[code]}")
     from app.core import variant_gate
+    for who in (body, leader):          # linking is no way back in for a retired character
+        refused = variant_gate.inactive_reason(who)
+        if refused:
+            return _fail(variant_gate.RETIRED_TEXT.format(name=who, reason=refused))
     with keyed_lock("character_profile", body):
         profile = get_character_profile(body) or {}
         profile[PROFILE_KEY] = leader
         profile[SHARED_KEY] = sections
-        refused = variant_gate.refuses(body, profile)
-        if refused:
-            return _fail(variant_gate.refusal_text(leader, refused))
         stored = save_character_profile(body, profile)
     invalidate()
     if not stored:
@@ -971,11 +973,12 @@ def unlink(body: str) -> Dict[str, Any]:
     refused ("revert first"): its leader is the dormant one. The locked fields
     it showed (the leader's gender/age, read while still linked) become its
     own stored values — an unlinked character needs its own. A body that is
-    retired with its leader (``variant_gate``) can be unlinked too: it takes no
-    refused age along and stays retired until it is given one of its own.
+    retired (``variant_gate``) can be unlinked too: it keeps the refused age it
+    states itself, else it takes no refused age along, and stays retired until
+    it is given an accepted one.
     """
     from app.core import variant_age
-    from app.core.variant_gate import is_retired
+    from app.core.variant_gate import is_retired, own_refused_age
     from app.core.keyed_lock import keyed_lock
     from app.models.character import (DORMANT_STATUS, get_character_current_location,
                                       get_character_current_room, get_character_profile,
@@ -992,7 +995,10 @@ def unlink(body: str) -> Dict[str, Any]:
         profile = get_character_profile(body) or {}
         profile.pop(PROFILE_KEY, None)
         profile.pop(SHARED_KEY, None)
-        if retired and variant_age.refusal(profile):
+        own_age = own_refused_age(body)
+        if own_age is not None:
+            profile["age"] = own_age        # its own, never the leader's
+        elif retired and variant_age.refusal(profile):
             profile.pop("age", None)
         stored = save_character_profile(body, profile)
     invalidate()
@@ -1031,6 +1037,10 @@ def create_linked(leader: str, name: str) -> Dict[str, Any]:
     if its_leader:
         return _fail(f"{leader} is itself linked to {its_leader} — "
                      f"link to {its_leader} instead.")
+    from app.core import variant_gate
+    refused = variant_gate.inactive_reason(leader)
+    if refused:
+        return _fail(variant_gate.RETIRED_TEXT.format(name=leader, reason=refused))
     try:
         name = validate_character_name(name or "")
     except CharacterNameError as err:

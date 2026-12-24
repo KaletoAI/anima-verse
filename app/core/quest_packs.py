@@ -458,6 +458,7 @@ def import_pack(content: bytes, bindings: Any = None) -> Dict[str, Any]:
             issues.extend(_issue(f"bindings.{key}", str(f.code), str(f.message)) for f in found)
             continue
         final[key] = b
+    issues.extend(quest_engine.retired_role_issues(tpl, final))
     if issues:
         raise ImportRefused(issues)
     tpl["dependencies"] = [{"role": k, "binding": v} for k, v in final.items()]
@@ -501,6 +502,7 @@ def _install_props(embedded: Dict[str, bytes]) -> List[str]:
 
 def _import_story(data: Dict[str, Any], chosen: Dict[str, Dict[str, str]]) -> Dict[str, Any]:
     from app.core import quest_types
+    from app.core.variant_gate import RETIRED_TEXT, inactive_reason
     from app.models import quest_stories
     issues: List[Dict[str, str]] = []
     cast: List[str] = []
@@ -510,6 +512,10 @@ def _import_story(data: Dict[str, Any], chosen: Dict[str, Dict[str, str]]) -> Di
             code = "unbound" if name not in chosen else "unknown_character"
             issues.append(_issue(f"bindings.{name}", code,
                                  f"Cast member '{name}' is not bound to a character of this world"))
+            continue
+        reason = inactive_reason(b["name"])
+        if reason:
+            issues.append(_issue(f"bindings.{name}", "character_retired", RETIRED_TEXT.format(name=b["name"], reason=reason)))
             continue
         if b["name"] in cast:
             issues.append(_issue(f"bindings.{name}", "duplicate",

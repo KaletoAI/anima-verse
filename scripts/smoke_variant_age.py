@@ -20,11 +20,12 @@ WHAT FOLLOWS BY HAND
 [D] "no age": "", "   ", None, the field missing, and something that is no profile at all (None).
 [E] refusal_of on stored characters, all in the same world:
       Ada (30) ""; Ben (17) "under 18"; Cleo (no age) "no age".
-      A body answers for its leader, whatever its own row says (the body rows are written raw, because the profile
-      writer strips a body's age):
+      A body whose own row states a refused age is refused; any other answers for its leader (the body rows are written
+      raw, because the profile writer strips a body's age):
         BodyOfBen, own field 30, leader 17      -> "under 18"
         BodyOfAda, no own age, leader 30        -> ""
-        BodyYoung, own field 17, leader 30      -> ""   (the own field is dead data)
+        BodyYoung, own field 17, leader 30      -> "under 18"
+        BodyBlank, own field "", leader 30      -> ""
         BodyOfCleo, own field 30, leader no age -> "no age"
       Ada saved with 17 -> Ada and BodyOfAda "under 18" at once.
 [F] In doubt "profile not readable": an unknown name, "", a row whose JSON is broken, a row whose JSON is a list, a body
@@ -113,9 +114,10 @@ for name, fields in (("Ada", {"age": 30}), ("Ben", {"age": 17}), ("Cleo", {})):
 raw_row("BodyOfBen", json.dumps({"linked_to": "Ben", "age": 30}))
 raw_row("BodyOfAda", json.dumps({"linked_to": "Ada"}))
 raw_row("BodyYoung", json.dumps({"linked_to": "Ada", "age": 17}))
+raw_row("BodyBlank", json.dumps({"linked_to": "Ada", "age": ""}))
 raw_row("BodyOfCleo", json.dumps({"linked_to": "Cleo", "age": 30}))
 for name, want in (("Ada", ""), ("Ben", UNDER), ("Cleo", NO_AGE), ("BodyOfBen", UNDER), ("BodyOfAda", ""),
-                   ("BodyYoung", ""), ("BodyOfCleo", NO_AGE)):
+                   ("BodyYoung", UNDER), ("BodyBlank", ""), ("BodyOfCleo", NO_AGE)):
     check(f"refusal_of({name})", va.refusal_of(name), want)
 check("Ada saved as 17", save_character_profile("Ada", {"character_name": "Ada", "age": 17}), True)
 check("refusal_of(Ada) afterwards", va.refusal_of("Ada"), UNDER)

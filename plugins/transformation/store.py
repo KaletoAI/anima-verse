@@ -218,7 +218,7 @@ def delete_character_rows(conn, name: str) -> int:
     family repair would no longer expect the body and nothing could turn it
     back (the core refuses a re-init of a dormant leader anyway — this is the
     package's own guard)."""
-    from app.models.character import DORMANT_STATUS
+    from app.models.character import is_out_of_world
     count = conn.execute("DELETE FROM transformation_cooldown WHERE character_name=?",
                          (name,)).rowcount
     row = conn.execute("SELECT body FROM transformation_active WHERE character_name=?",
@@ -226,7 +226,7 @@ def delete_character_rows(conn, name: str) -> int:
     if row is not None:
         body = conn.execute("SELECT COALESCE(status,'') FROM characters WHERE name=?",
                             (row[0] or "",)).fetchone()
-        if body is not None and body[0] != DORMANT_STATUS:
+        if body is not None and not is_out_of_world(body[0]):
             logger.warning("reset of %s: %s stands in the world for it — the active "
                            "transformation is kept", name, row[0])
         else:

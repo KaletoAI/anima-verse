@@ -137,6 +137,9 @@ async def play_story_section(request: Request) -> StreamingResponse:
             status_code=400,
             detail="user_id, character_name und story_filename erforderlich")
 
+    from app.core.variant_gate import inactive_reason, is_retired, require_active
+    await asyncio.to_thread(require_active, character_name)
+
     # Load the story and section
     story = get_story(story_filename)
     if not story:
@@ -214,6 +217,8 @@ async def play_story_section(request: Request) -> StreamingResponse:
                     yield ": heartbeat\n\n"
                     continue
                 elif isinstance(event, ContentEvent):
+                    if is_retired(character_name):      # in a world variant, during the stream
+                        return
                     full_response += event.content
                     yield f"data: {json.dumps({'content': event.content})}\n\n"
 
@@ -222,6 +227,8 @@ async def play_story_section(request: Request) -> StreamingResponse:
                         for _sse in _tts.feed(event.content):
                             yield _sse
 
+            if inactive_reason(character_name):
+                return
             # --- Chunked TTS: remaining buffer and tasks ---
             if _tts:
                 for _sse in await _tts.flush():

@@ -9,6 +9,7 @@ Spec: ``docs/superpowers/specs/2026-12-23-world-variants-design.md``.
 """
 from __future__ import annotations
 
+import json
 import math
 import re
 from typing import Any, Dict, Optional, Set, Tuple
@@ -63,17 +64,30 @@ def refusal(profile: Dict[str, Any]) -> str:
     return "" if years >= ADULT_YEARS else UNDER_AGE
 
 
-def refusal_of(name: str) -> str:
-    """``refusal`` of a stored character; a linked body answers for its leader.
+def own_refusal(stored: Dict[str, Any]) -> str:
+    """Why the age that the STORED profile of a linked body states is refused, "" when it states none or an accepted one.
+    (``get_character_profile`` shows the leader's age instead, so ask with the row itself.)"""
+    reason = refusal(stored)
+    return "" if reason == NO_AGE else reason
 
+
+def refusal_of(name: str) -> str:
+    """``refusal`` of a stored character; a linked body without an age of its own answers for its leader.
+
+    A body whose own row states an age that is refused is refused, whatever its leader's age is (``own_refusal``).
     Read strictly and from the leader's own row: a missing character or leader, an unreadable profile and a leader that
     is itself linked (chains do not exist, so the data is damaged) are refused, never raised.
     """
+    from app.core.db import get_connection
     from app.models.character import get_character_profile
     try:
         profile = get_character_profile(name, strict=True)
         leader = str(profile.get("linked_to") or "").strip()
         if leader:
+            row = get_connection().execute("SELECT profile_json FROM characters WHERE name=?", (name,)).fetchone()
+            own = own_refusal(json.loads(row[0] or "{}"))
+            if own:
+                return own
             profile = get_character_profile(leader, strict=True)
             if profile.get("linked_to"):
                 raise ValueError(f"the leader {leader} is itself linked")

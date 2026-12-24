@@ -136,6 +136,22 @@ def require_media_character(name: str) -> None:
     variant_gate.require_active(name, CharacterMediaRefused)
 
 
+def require_media_inputs(params: Optional[Dict[str, Any]], log_meta: Optional[Dict[str, Any]]) -> None:
+    """:func:`require_media_character` for whom a render names (``log_meta["agent_name"]``; a name that is no character
+    passes) and for everybody whose folder one of its input files lies in. Outside a world variant one cached lookup."""
+    from app.core import variant_gate
+    from app.core.paths import StorageNotInitialised
+    from app.core.variant import is_variant
+    try:
+        if not is_variant():
+            return
+    except StorageNotInitialised:
+        return              # a tool without any world: no characters
+    require_media_character(str((log_meta or {}).get("agent_name") or ""))
+    for owner in sorted(variant_gate.characters_in(params)):
+        require_media_character(owner)
+
+
 def media_generation_enabled() -> bool:
     """The world's master switch for image, video and 3D-mesh generation
     (``image_generation.enabled``, Admin → Settings → Media Generation).
@@ -707,6 +723,9 @@ class ImageBackend(ABC):
         resolution (outfit, avatar) do not set the key.
         """
         import time as _time
+        # The age gate of a world variant, whatever way the caller came: nobody
+        # retired is rendered, and nobody who was retired during the render.
+        require_media_inputs(params, log_meta)
         # Include the LoRA activation words (per-world repository) centrally in
         # the prompt — applies to ALL backends/paths as soon as a LoRA is active.
         final_prompt, trigger_words = self._inject_lora_triggers(prompt, params)
@@ -765,6 +784,7 @@ class ImageBackend(ABC):
         finally:
             with self._jobs_lock:
                 self._active_jobs = max(0, self._active_jobs - 1)
+        require_media_inputs(params, log_meta)
 
         # Only downscale a real result list; empty/error results pass through.
         # Video backends return MP4 bytes — never run the image downscale on them.

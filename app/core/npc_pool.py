@@ -144,7 +144,8 @@ def pool_npc(name: str, reason: str = "") -> bool:
 
     Only a temporary NPC can be pooled — an ordinary character has a place in
     this world and never becomes spare parts. A DORMANT character (a linked
-    family member, ``linked_characters``) is never pooled either.
+    family member, ``linked_characters``) is never pooled either, nor is a
+    RETIRED one (``variant_gate``): its chats and memories stay.
     """
     from app.models.character import (DORMANT_STATUS, POOLED_STATUS,
                                       get_character_profile, get_character_status,
@@ -154,6 +155,10 @@ def pool_npc(name: str, reason: str = "") -> bool:
         return False
     if get_character_status(name) == DORMANT_STATUS:
         logger.warning("pool: '%s' is dormant, not a pool candidate", name)
+        return False
+    from app.core.variant_gate import inactive_reason
+    if inactive_reason(name):
+        logger.debug("pool: '%s' is retired, not a pool candidate", name)
         return False
     from app.models.character import _interrupt_prop_action
     _interrupt_prop_action(name, "pooled")
@@ -194,7 +199,9 @@ def pool_npc(name: str, reason: str = "") -> bool:
         profile.pop("npc_home", None)
         profile["npc_pooled_reason"] = (reason or "").strip()
         save_character_profile(name, profile)
-    set_character_status(name, POOLED_STATUS)
+    if not set_character_status(name, POOLED_STATUS):
+        logger.error("pool: '%s' could not be pooled", name)
+        return False
     logger.info("Temporary NPC '%s' pooled (%s)", name, reason or "expired")
 
     _enforce_pool_cap()

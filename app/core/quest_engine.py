@@ -765,6 +765,24 @@ def check_bindings(template: dict, bindings: dict, *, strict: bool = False) -> l
                     raise
                 logger.exception("validate of quest type %r failed", t.id)
                 issues.append(_issue(where, "bad_param", f"'{t.label}' could not check its parameters: {e}"))
+    if not strict:
+        issues.extend(retired_role_issues(template, bindings))
+    return issues
+
+
+def retired_role_issues(template: dict, bindings: dict) -> list[dict]:
+    """A character that is retired in a world variant gets no role: for everything that is about to start or to be
+    stored. The tick (``strict``) does not ask, a run that is open stays open."""
+    from app.core.variant_gate import RETIRED_TEXT, inactive_reason
+    issues: List[Dict[str, str]] = []
+    for role in template.get("roles") or []:
+        if not isinstance(role, dict) or role.get("kind") != "character":
+            continue
+        binding = bindings.get(role.get("key"))
+        name = str(binding.get("name") or "") if isinstance(binding, dict) else ""
+        reason = inactive_reason(name)
+        if reason:
+            issues.append(_issue(f"bindings.{role['key']}", "character_retired", RETIRED_TEXT.format(name=name, reason=reason)))
     return issues
 
 

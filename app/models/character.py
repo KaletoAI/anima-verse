@@ -784,9 +784,12 @@ def save_character_profile(character_name: str, profile: Dict[str, Any],
 
     # Store the stripped profile in the DB blob.
     profile_to_store = profile
+    from app.core import variant_gate
+    _own_age = variant_gate.own_refused_age(character_name) if _linked_to else None
+    if _own_age is not None:
+        profile_to_store = {**profile, "age": _own_age}
 
     # Write to the DB.
-    from app.core import variant_gate
     now = utc_now_iso()
     _stored = True
     _settled: list = []

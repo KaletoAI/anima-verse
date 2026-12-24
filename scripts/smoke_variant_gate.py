@@ -19,9 +19,22 @@ d) What retired means: out of roster, places, wilderness, chat turn, thought, ac
    (the callable is not run); a job that was running when its character was retired drops its result. The player who controlled it is a spectator, a
    leader's party is gone. The memory and the item are still there. character_exists stays True; the admin list shows it with the reason.
 e) A pooled NPC with a refused age does not wake: retired, remembered "pooled"; with a valid age it is pooled again.
+h) Linking is no way back in. Demo Own states 17 in its own row and is linked to an accepted leader (30): retired, "under 18", also after a save (which strips a
+   body's age, but not this one) and after a config write on a row that was changed underneath. Unlinked: 17 is still there, retired. A profile save that drops
+   the link and brings the leader's 30 along is refused. link() refuses a retired body (age 17; no age) and a retired leader; so does a profile save that sets
+   linked_to; create_linked refuses a retired leader. A body without an age of its own counts with its leader, and unlinked it takes the leader's age as ever.
+i) Retired while the model writes. Control first: the same call with nobody retired says, stores or runs 1 thing. Then 0: chat turn (answer "", no publication, no
+   message, no tool), its follow-up thread, a tool of any kind, thought (no post-processing), act (409, nothing perceived), story (the text ends), pair reaction,
+   Instagram post. The diary call: run_on_backend_channel without a name, generate() with log_meta["agent_name"]: not rendered, and dropped when it was
+   running. The same for a render for somebody else that takes a file out of a retired one's folder, by a link too. A name that is no character renders.
+j) Pooling a retired NPC answers False and its 1 summary and 1 message stay; a status that cannot be written answers False. A quest: start, cooldown repeat, quest import and story
+   import refuse a retired character for a role; the run that was open stays open after a tick. The transformation row of a retired body is deleted by a reset.
+   Who the player controls is asked of the status alone (0 age judgements), takeover judges. A re-init that raises keeps "pooled" as what it returns to.
+k) A real server (uvicorn in its own process, an instance without providers) on a world with one character of 17 and one of 30, both stored as active: afterwards
+   the statuses are "retired" and "", the roster has the second only, the admin list both.
 f) An ordinary world, compared with the code of e17974b47 (git archive): statuses, answers, roster rows, NPC prompt and NPC gaps are equal for all ages.
    In the variant the prompt has exactly one more line.
-g) The writers of the table `characters`, by an AST scan over app/ and plugins/: the functions named in WRITERS, no other. Each settles, or says here why not.
+g) The writers of the table `characters`, by an AST scan over app/ and plugins/ (INSERT, REPLACE, UPDATE; also by a table name that is a variable): the functions named in WRITERS, no other. Each settles, or says here why not.
 """
 import ast
 import asyncio
@@ -44,10 +57,13 @@ REFUSED = (17, "", None, "16-17", "ca. 20")     # None = the key is missing
 ACCEPTED = (18, "42")
 FAILURES = []
 
-#: Functions that insert into a table named by a variable and never into `characters`: each names its tables beside the statement.
+#: Functions that insert into or update a table named by a variable and never into `characters`: each names its tables beside the statement.
 NOT_CHARACTERS = {("app/core/hull_styles.py", "set_world_style"), ("app/core/pose_catalog.py", "_replace_world_rows"),
                   ("app/core/pose_catalog.py", "migrate_catalog_overlay_once"), ("app/core/variant_apply.py", "write_rows"),
-                  ("app/core/variant_sync.py", "_write_markers")}
+                  ("app/core/variant_sync.py", "_write_markers"),
+                  # UPDATE: intents, group_chats, parties / memories, state_history / the pose catalog overlay / parties, intents
+                  ("app/core/character_reset.py", "_prune_json_members"), ("app/core/game_calendar_migration.py", "_backfill_game_ts"),
+                  ("app/core/pose_catalog.py", "migrate_participants_once"), ("app/models/character.py", "_prune_party_memberships")}
 
 #: (file, function) -> why it needs no settle of its own; "" = its source settles.
 WRITERS = {
@@ -141,8 +157,38 @@ def ordinary(root):
         out.append([character.save_character_profile(name, profile), character.set_character_status(name, "pooled"), status(name),
                     character.set_character_status(name, ""), status(name), character.character_exists(name)])
         out.append(npc_ops.validate_npc_fields(aged(age, character_name="Someone New")))
+    from app.core import linked_characters as linked
+    make("Demo Lead", 30), make("Demo Young", 17), make("Demo Bare", None)
+    for body in ("Demo Young", "Demo Bare"):
+        out.append([linked.link(body, "Demo Lead"), status(body), json.loads(row(body)[1]).get("age"), linked.unlink(body), status(body), json.loads(row(body)[1]).get("age")])
+    backend, ran = fake_backend(lambda: None)
+    out += [[backend.generate("a hill", "", {"reference_images": {"1": str(user_file("Demo A"))}}, log_meta={"agent_name": who}) for who in ("Demo A", "", "Nobody")], len(ran)]
     out += [character.list_available_characters(), route._roster_rows(), npc_ops.build_npc_schema_text("nowhere")]
     return out
+
+
+def fake_backend(meanwhile):
+    """An image backend that answers at once, and the list of its renders; ``meanwhile()`` happens during each."""
+    from app.imagegen.base import ImageBackend
+    ran = []
+
+    class Demo(ImageBackend):
+        def check_availability(self):
+            return True
+
+        def _generate(self, prompt, negative_prompt, params):
+            ran.append(prompt)
+            meanwhile()
+            return [b"picture"]
+    return Demo("demo", "http://localhost", 0.0, "demo", "DEMO_"), ran
+
+
+def user_file(name):
+    from app.models.character import get_user_characters_dir
+    path = get_user_characters_dir() / name / "images" / "one.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x")
+    return path
 
 
 def client():
@@ -307,6 +353,29 @@ def families(root):
     check("b) each has the status it had", (status("Body"), status("Child")), ("dormant", ""))
     check("b) nobody active is refused", active_refused(), [])
 
+    make("Adult"), make("Demo Own"), make("Plain"), make("Bare", None), make("Minor")
+    own_age = lambda n: json.loads(row(n)[1]).get("age")  # noqa: E731
+    check("h) (linked)", (linked.link("Demo Own", "Adult")["ok"], linked.link("Plain", "Adult")["ok"], status("Demo Own"), own_age("Plain")), (True, True, "dormant", None))
+    underneath("Demo Own", {"age": 17})
+    character.save_character_config("Demo Own", {"x": 1})
+    check("h) an own refused age counts, whatever the leader's is", (status("Demo Own"), variant_gate.inactive_reason("Demo Own")), ("retired", "under 18"))
+    character.save_character_profile("Demo Own", {**character.get_character_profile("Demo Own"), "height": 170})
+    variant_gate.settle("Demo Own")
+    check("h) a save does not launder it", (status("Demo Own"), own_age("Demo Own")), ("retired", 17))
+    dropped = {k: v for k, v in character.get_character_profile("Demo Own").items() if k != "linked_to"}
+    check("h) nor does dropping the link with the leader's age", (character.save_character_profile("Demo Own", {**dropped, "age": 30}), status("Demo Own")), (False, "retired"))
+    check("h) unlinked it has its own again", (linked.unlink("Demo Own")["ok"], own_age("Demo Own"), status("Demo Own")), (True, 17, "retired"))
+    check("h) a body without one takes the leader's", (linked.unlink("Plain")["ok"], own_age("Plain"), status("Plain")), (True, 30, ""))
+    underneath("Minor", {"age": 17})
+    variant_gate.settle("Minor")
+    for body in ("Demo Own", "Minor", "Bare"):
+        check(f"h) {body} cannot be linked", (linked.link(body, "Adult")["ok"], linked.leader_of(body), status(body)), (False, None, "retired"))
+        given = {**character.get_character_profile(body), "linked_to": "Adult"}
+        check(f"h) {body}: nor by a profile save", (character.save_character_profile(body, given), status(body)), (False, "retired"))
+    check("h) a retired leader takes nobody", (linked.link("Plain", "Minor")["ok"], linked.create_linked("Minor", "Demo Small")["ok"], row("Demo Small"), status("Plain")),
+          (False, False, None, ""))
+    check("h) nobody active is refused", active_refused(), [])
+
     for name in ("Sixteen", "Broken", "Orphan", "Dog", "Fine"):
         make(name)
     underneath("Sixteen", {"age": 16}), underneath("Broken", "{no json"), underneath("Orphan", {"linked_to": "Nobody"})
@@ -423,6 +492,290 @@ def meaning(root):
     return FAILURES
 
 
+def during(root):
+    import threading as threads
+    from types import SimpleNamespace as Some
+    from unittest.mock import patch
+    from app.core import act_engine, chat_engine, llm_queue, llm_router, memory_situational, skill_gate, streaming, thoughts, variant_gate
+    from app.core.db import get_connection, transaction
+    from app.imagegen.base import MediaGenerationDisabled
+    from app.imagegen.service import ImageService as Service
+    from app.models import character, instagram, world
+    http = client()
+    admin = http["admin"][0]
+    world.upsert_location({"id": "P", "name": "Place", "pos_x": 0.0, "pos_z": 0.0, "rooms": [{"id": world.GROUND_ROOM_ID, "name": ""}]}, sync_world=False)
+    make("Gone"), make("Mate")
+    nothing = lambda: None  # noqa: E731
+
+    def retire():
+        underneath("Gone", {"age": 17})
+        variant_gate.settle("Gone")
+
+    def back():
+        underneath("Gone", {"age": 30})
+        variant_gate.settle("Gone")
+        for name in ("Gone", "Mate"):
+            character.save_character_current_location(name, "P")
+
+    def count(table):
+        return get_connection().execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+    def refused(call):
+        try:
+            got = call()
+            return asyncio.run(got) if asyncio.iscoroutine(got) else got
+        except variant_gate.CharacterRetired as e:
+            return "media" if isinstance(e, MediaGenerationDisabled) else "refused"
+
+    class Queue:
+        meanwhile = staticmethod(nothing)
+
+        def submit(self, **_):
+            Queue.meanwhile()
+            return Some(content='<tool name="Demo">{"x": 1}</tool> Hello there.', usage=None)
+
+        def submit_gpu_task(self, callable_fn, **_):
+            return callable_fn()
+
+        async def register_chat_active_async(self, *_, overflow=False, **__):
+            return ("t", chosen) if overflow else "t"
+
+        def register_chat_done(self, _):
+            pass
+    chosen = Some(model="demo", provider_name="demo", create_llm=lambda **_: object())
+    llm_queue.get_llm_queue = Queue
+    chat_engine.get_llm_queue = Queue
+
+    # the chat turn
+    ran, said, followups = [], [], []
+    context = {"llm": object(), "system_content": "s", "messages": [{"role": "user", "content": "Mate: hi"}], "moment_content": "", "room_mode": False, "mode": "single",
+               "tools_dict": {"Demo": lambda *_: skill_gate.run_tool("Gone", "Demo", lambda: ran.append(1) or "done")}, "tool_format": "tag", "tool_llm": None, "agent_config": {},
+               "agent_tools": [], "full_chat_history": [], "user_display_name": "Mate", "speaker": "Mate", "medium": "messaging"}
+
+    class Later:
+        """The follow-up thread, run when the test says so."""
+        def __init__(self, target=None, daemon=None, **_):
+            self.target = target
+
+        def start(self):
+            followups.append(self.target)
+
+    def turn(meanwhile, before_followup=nothing):
+        back()
+        ran.clear(), said.clear(), followups.clear()
+        Queue.meanwhile = staticmethod(meanwhile)
+        stored = count("chat_messages")
+        with patch.object(chat_engine, "build_chat_context", lambda *_, **__: dict(context)), patch.object(threads, "Thread", Later), \
+                patch.object(memory_situational, "build_situational_block", lambda *_, **__: ""):
+            answer = chat_engine.run_chat_turn("", "Gone", "Mate", "hello", publish_reply=lambda text: said.append(text) or Some(source=None))
+            before_followup()
+            for target in list(followups):
+                target()
+        Queue.meanwhile = staticmethod(nothing)
+        return answer, len(said), count("chat_messages") - stored, len(ran)
+    check("i) (a chat turn)", turn(nothing), ("Hello there.", 1, 4, 1))
+    check("i) retired while the model writes: nothing said, stored, done", turn(retire), ("", 0, 0, 0))
+    check("i) retired before the follow-up: no tool", turn(nothing, retire)[3], 0)
+    check("i) no post-processing", chat_engine.post_process_response("", "Gone", "hi", "**I feel glad**", {}, None, "Mate", []), {"mood": None, "location": None, "activity": None})
+    check("i) no tool of any kind", (str(skill_gate.run_tool("Gone", "Demo", lambda: ran.append(1)))[:6], str(skill_gate.run_gated("Gone", "demo", lambda: ran.append(1)))[:6], len(ran)),
+          ("Error:", "Error:", 0))
+
+    # the thought
+    processed = []
+
+    class Agent:
+        meanwhile = staticmethod(nothing)
+
+        def __init__(self, **_):
+            pass
+
+        async def stream(self, *_):
+            yield streaming.ContentEvent("A quiet thought")
+            Agent.meanwhile()
+
+    def think(meanwhile):
+        back()
+        processed.clear()
+        Agent.meanwhile = staticmethod(meanwhile)
+        with patch.object(streaming, "StreamingAgent", Agent), patch.object(llm_router, "resolve_llm", lambda *_, **__: chosen), \
+                patch.object(chat_engine, "post_process_response", lambda *_, **__: processed.append(1) or {}):
+            asyncio.run(thoughts.ThoughtRunner().run_thought_turn("Gone", system_prompt_override="s", suppress_notification=True))
+        return len(processed)
+    check("i) a thought: control, retired", (think(nothing), think(retire)), (1, 0))
+
+    # the act
+    def act(meanwhile):
+        back()
+
+        async def storyteller(*_, **__):
+            meanwhile()
+            return "The door opens.", []
+        with patch.object(act_engine, "_run_storyteller_agent", storyteller):
+            return refused(lambda: act_engine.perform_act("Gone", "opens the door", "room")) == "refused"
+    check("i) an act: control, retired", (act(nothing), act(retire)), (False, True))
+
+    # the story player
+    from app.routes import story as stories
+    demo = {"meta": {"tts": False, "visualize": False}, "sections": {"start": {"prompt": "x", "options_map": {}, "options_labels": {}}}}
+    states = []
+
+    async def resolve(*_, **__):
+        return chosen
+
+    def play(meanwhile):
+        back()
+        states.clear()
+        Agent.meanwhile = staticmethod(meanwhile)
+        with patch.object(stories, "get_story", lambda _: demo), patch.object(stories, "StreamingAgent", Agent), patch.object(llm_router, "resolve_llm_async", resolve), \
+                patch.object(stories, "save_story_state", lambda *a: states.append(a)), patch.object(stories, "get_story_state", lambda *_: None):
+            return admin.post("/story/play", json={"character_name": "Gone", "story_filename": "x.md"}).status_code, len(states)
+    check("i) a story: control, retired", (play(nothing), play(retire)), ((200, 1), (200, 0)))
+    with patch.object(stories, "get_story", lambda _: demo):
+        check("i) a new one is refused", admin.post("/story/play", json={"character_name": "Gone", "story_filename": "x.md"}).status_code, 409)
+
+    # the pair reaction, the post
+    from app.core import pair_reaction
+    from plugins.interact import reaction
+    answers = []
+
+    def react(meanwhile):
+        back()
+        answers.clear()
+
+        def write(**_):
+            meanwhile()
+            return Some(content="x")
+        with patch.object(reaction, "reaction_prompt", lambda *_: ("s", "u")), patch.object(llm_router, "llm_call", write), \
+                patch.object(reaction, "parse_reaction", lambda _: (True, "yes", 1, False)), patch.object(pair_reaction, "answer", lambda *a, **k: answers.append(a) or {}):
+            reaction._react("order", "1", "Mate", "Gone")
+        return len(answers)
+    check("i) a pair reaction: control, retired", (react(nothing), react(retire)), (1, 0))
+    back()
+    check("i) (a post)", isinstance(refused(lambda: instagram.create_post("Gone", "a.png", "hi")), dict))
+    retire()
+    check("i) a post", (refused(lambda: instagram.create_post("Gone", "a.png", "hi")), len(instagram.load_feed())), ("refused", 1))
+
+    # the diary call: the channel gets no name, only generate() knows it
+    happens = {"now": nothing}
+    backend, renders = fake_backend(lambda: happens["now"]())
+    picture = user_file("Gone")
+    link = root / "beside.png"
+    link.symlink_to(picture)
+
+    def draw(who, refs=None, now=nothing):
+        happens["now"] = now
+        renders.clear()
+        got = refused(lambda: Service.run_on_backend_channel(backend, lambda: backend.generate("a page", "", {"width": 1024, "height": 768, "reference_images": refs or {}},
+                      log_meta={"agent_name": who, "original_prompt": "a page", "auto_enhance": False}), task_type="secret_diary_presentation", label="Page illustration"))
+        return got, len(renders)
+    back()
+    check("i) (the diary)", draw("Gone", {"1": str(picture)}), ([b"picture"], 1))
+    check("i) the diary of one retired meanwhile is dropped", draw("Gone", now=retire), ("media", 1))
+    check("i) the diary of a retired one is not rendered", draw("Gone"), ("media", 0))
+    check("i) nor anybody with a file of it", [draw("Mate", {"1": refs}) for refs in (str(picture), picture, str(link), [str(picture)])], [("media", 0)] * 4)
+    check("i) a name that is no character, a file of somebody else", [draw("Key"), draw(""), draw("Mate", {"1": str(user_file("Mate"))}), draw("Mate", {"1": "http://localhost/Gone/a.png"})],
+          [([b"picture"], 1)] * 4)
+
+    # pooling
+    from app.core import npc_pool
+    from app.models.chat import save_message
+    make("Guest", template="npc-temporary")
+    with transaction() as conn:
+        conn.execute("INSERT INTO summaries (character_name, kind, date_key, partner, content) VALUES ('Guest', 'daily', 'Y0001-D001', '', 'A quiet day.')")
+    save_message({"role": "user", "content": "hello", "timestamp": "2026-01-01T00:00:00+00:00", "speaker": "Mate"}, character_name="Guest", partner_name="Mate")
+    underneath("Guest", {"age": 17})
+    variant_gate.settle("Guest")
+    traces = lambda: [get_connection().execute(f"SELECT COUNT(*) FROM {t} WHERE character_name='Guest'").fetchone()[0] for t in ("summaries", "chat_messages")]  # noqa: E731
+    check("j) a retired NPC is not pooled, nothing is lost", (traces(), npc_pool.pool_npc("Guest", "ttl"), status("Guest"), traces()), ([1, 1], False, "retired", [1, 1]))
+    make("Visitor", template="npc-temporary")
+    with patch.object(character, "set_character_status", lambda *_: False):
+        check("j) a status that is not written is no success", npc_pool.pool_npc("Visitor", "ttl"), False)
+
+    # quests
+    from app.core import quest_engine, quest_packs, quest_repeat, quest_types
+    from app.models import quest_stories, quests
+    quest_types.register()
+    back()
+    errand = {"summary": "", "roles": [{"key": "giver", "kind": "character", "description": "who asks"}, {"key": "place", "kind": "location", "description": "where"}],
+              "steps": [{"id": "s1", "text": "Go to {place}", "condition": {"type": "at_place", "params": {"place": "place"}}}], "state": "ready"}
+    bound = {"giver": {"name": "Gone"}, "place": {"location_id": "P"}}
+    opened = quests.create_template(title="Errand", **errand)
+    again = quests.create_template(title="Again", repeat={"mode": "cooldown", "cooldown_s": 3600}, dependencies=[{"role": k, "binding": v} for k, v in bound.items()], **errand)
+    run_id = quest_engine.start_run(opened["id"], bound)["id"]
+    quests.set_run_state(quest_engine.start_run(again["id"], bound)["id"], "done")
+    quest_pack = quest_packs.export_quest(again["id"])
+    story_pack = quest_packs.export_story(quest_stories.create_story(title="The fair", premise="A fair.", cast_names=["Gone", "Mate"], chapters=[{"goal": "Open", "quests": 1}])["id"])
+    retire()
+
+    def codes(call, error):
+        try:
+            call()
+            return []
+        except error as e:
+            return [i["code"] for i in e.issues]
+    check("j) no new run", codes(lambda: quest_engine.start_run(opened["id"], bound), quest_engine.QuestRefused), ["character_retired"])
+    with transaction() as conn:
+        conn.execute("UPDATE quest_runs SET ended_game_ts='Y0001-D001T00:00:00' WHERE template_id=?", (again["id"],))
+    from app.core.game_time import GameTime
+    from app.core.timeutils import set_game_time
+    set_game_time(GameTime.parse("Y0001-D010T12:00:00"))
+    with patch.object(quest_repeat, "_frozen", lambda: False):
+        check("j) no repeat", {k: v for k, v in quest_repeat.tick().items() if k != "skipped"}, {"started": [], "refused": [again["id"]]})
+    check("j) no import", codes(lambda: quest_packs.import_pack(quest_pack, bound), quest_packs.ImportRefused), ["character_retired"])
+    check("j) no story import", codes(lambda: quest_packs.import_pack(story_pack, {}), quest_packs.ImportRefused), ["character_retired"])
+    check("j) an open run is not judged", (quest_engine.check_bindings(quests.get_template(opened["id"]), bound, strict=True), quests.get_run(run_id)["state"]), ([], "open"))
+
+    # the transformation package, the takeover, the re-init
+    from plugins.transformation import store
+    store.ensure_schema()
+    with transaction() as conn:
+        conn.execute("INSERT INTO transformation_active (character_name, body, def_id, started_game) VALUES ('Mate', 'Gone', 'd', 'Y0001-D001T00:00:00')")
+    from plugins.transformation import engine
+    store.invalidate()
+    check("j) a leader whose body was retired is back already", (engine.revert("Mate", reason="expired")["ok"], count("transformation_active")), (True, 0))
+    with transaction() as conn:
+        conn.execute("INSERT INTO transformation_active (character_name, body, def_id, started_game) VALUES ('Mate', 'Gone', 'd', 'Y0001-D001T00:00:00')")
+    with transaction() as conn:
+        check("j) the row of a retired body goes", store.delete_character_rows(conn, "Mate"), 1)
+    from app.core import users, variant_age
+    from app.models import account
+    player = http["player"][1]
+    users.update_user(player, allowed_characters=["Mate"], settings={"active_character": "Mate"})
+    asked = []
+    with patch.object(variant_age, "refusal_of", lambda n: asked.append(n) or ""):
+        check("j) who is controlled: no age is judged", (account.get_active_character_for_user(player), len(asked)), ("Mate", 0))
+    check("j) a takeover judges", refused(lambda: account.set_active_character("Gone")), "refused")
+    from app.core import character_reset
+    character.set_character_status("Guest", "pooled")
+
+    def broken(name):
+        with transaction() as conn:
+            conn.execute("DELETE FROM character_state WHERE character_name=?", (name,))
+        raise RuntimeError("demo")
+    with patch.object(character_reset, "_reset_mechanical_state", broken):
+        result = character_reset.reset_character("Guest", character_reset.SCOPE_REINIT)
+    check("j) a re-init that raises keeps what it returns to", (variant_gate.retired_from("Guest"), [e["error"] for e in result["errors"] if e["store"] == "character_state"]), ("pooled", ["demo"]))
+    check("j) nobody active is refused", active_refused(), [])
+    return FAILURES
+
+
+def before_boot(root):
+    """Two characters stored as active, as a world that never knew the rule; and an admin's session."""
+    from app.core import sessions, users
+    from app.core.db import transaction
+    for name, age in (("Demo Small", 17), ("Demo Grown", 30)):
+        make(name)
+        underneath(name, {"age": age})
+    with transaction() as conn:
+        conn.execute("UPDATE characters SET status=''")
+    return sessions.create_session(users.create_user("demo-admin", "long-enough-1", role=users.ROLE_ADMIN))
+
+
+def after_boot(root):
+    from app.models import character
+    return [status("Demo Small"), status("Demo Grown"), character.list_available_characters()]
+
+
 def scheduled(manager, name):
     """The answer of the scheduler's job runner for a job of ``name``."""
     job = {"id": "j1", "character": name, "agent": name, "action": {"type": "send_message", "message": "x"}, "enabled": True}
@@ -438,7 +791,7 @@ def prompt(root):
     return npc_ops.build_npc_schema_text("nowhere")
 
 
-ROLES = {f.__name__: f for f in (ordinary, ways, families, meaning, prompt)}
+ROLES = {f.__name__: f for f in (ordinary, ways, families, meaning, during, before_boot, after_boot, prompt)}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------
@@ -456,13 +809,55 @@ def run(root, role, tree=ROOT):
     return json.loads(lines[-1][3:])
 
 
+def served(root, session, tree=ROOT):
+    """The answers of a real server on ``root``: the roster and the admin list. Only this process is stopped."""
+    import socket
+    import time
+    import urllib.request
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    work = root.parent / "server"
+    (work / "instance").mkdir(parents=True)
+    (work / "static").symlink_to(tree / "static")
+    (work / "instance" / "config.json").write_text(json.dumps({"providers": [], "server": {"port": port}}))
+    env = {**os.environ, "PYTHONPATH": str(tree), "STORAGE_DIR": str(root), "INSTANCE_DIR": str(work / "instance"), "ANIMATION_CLIPS_DIR": str(root.parent / "clips")}
+
+    def get(path):
+        ask = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"Cookie": f"av_session={session}"})
+        with urllib.request.urlopen(ask, timeout=20) as answer:
+            return json.loads(answer.read())
+    with open(work / "said", "w") as said:
+        server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.server:app", "--host", "127.0.0.1", "--port", str(port)], cwd=work, env=env, stdout=said, stderr=said)
+        try:
+            for _ in range(240):
+                if server.poll() is not None:
+                    break
+                try:
+                    get("/health")
+                    break
+                except OSError:
+                    time.sleep(0.5)
+            listed = get("/characters/list")["characters"]
+            return sorted((c["name"], c["status"], c.get("reason", "")) for c in listed)
+        except OSError as e:
+            return f"{e}: {(work / 'said').read_text()[-1500:]}"
+        finally:
+            server.terminate()
+            try:
+                server.wait(60)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+
+
 def writers():
     direct = re.compile(r'\b(INSERT(\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(\s+OR\s+\w+)?)\s+"?characters\b', re.I)
-    dynamic = re.compile(r'\b(INSERT(\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO)\s+"?$', re.I)
+    dynamic = re.compile(r'\b(INSERT(\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(\s+OR\s+\w+)?)\s+"?$', re.I)
     found, sources = set(), {}
     for path in [*sorted((ROOT / "app").rglob("*.py")), *sorted((ROOT / "plugins").glob("*/**/*.py"))]:
         text = path.read_text(encoding="utf-8")
-        if not re.search(r"characters|INTO", text):
+        if not re.search(r"characters|INTO|UPDATE", text, re.I):
             continue
         where = path.relative_to(ROOT).as_posix()
 
@@ -509,9 +904,16 @@ def main(only=""):
             (root / "variant.json").write_text(json.dumps({"base": str(folder / "ordinary"), "base_id": "demo-base", "name": name,
                                                            "created_at": "2026-01-01T00:00:00+00:00"}))
             return root
-        for role in (only and [only] or ("ways", "families", "meaning")):
-            print(role)
-            FAILURES.extend(run(variant(role), role) or [])
+        for role in (only and [only] or ("ways", "families", "meaning", "during")):
+            if role != "boot":
+                print(role)
+                FAILURES.extend(run(variant(role), role) or [])
+        if only in ("", "boot"):
+            print("k) a real server")
+            real = variant("real")
+            listed = served(real, run(real, "before_boot"))
+            check("k) the admin list", listed, [("Demo Grown", "", ""), ("Demo Small", "retired", "under 18")])
+            check("k) statuses and roster", run(real, "after_boot"), ["retired", "", ["Demo Grown"]])
         if only:
             return 1 if FAILURES else 0
         print("f) an ordinary world")
