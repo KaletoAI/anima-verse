@@ -251,7 +251,7 @@ def building_source_image(location_id: str) -> str:
 
     The active model's own source image first — regenerating a building means
     re-meshing the very picture it was made from.  Without one (or when that
-    file is gone) a gallery image typed ``"building-<view>"`` takes over;
+    file is gone, or a variant shows an own picture instead) a gallery image typed ``"building-<view>"`` takes over;
     those types are the marker ``location_model3d`` itself reads.
 
     Among those the FRONT wins: this feeds a single-image mesher, which
@@ -260,12 +260,13 @@ def building_source_image(location_id: str) -> str:
     newest of the other views stand in — newest within each group, so a
     re-rendered front still beats an older one.
     """
+    from app.core.variant_pictures import is_put_aside
     from app.core.view_prompts import building_view
     from app.models.world import get_gallery_dir, get_gallery_image_types
     gallery = get_gallery_dir(location_id)
     stored = str((building_model(location_id) or {}).get("source_image")
                  or "").strip()
-    if stored and (gallery / stored).exists():
+    if stored and (gallery / stored).exists() and not is_put_aside(location_id, stored):
         return stored
     front, front_mtime = "", -1.0
     other, other_mtime = "", -1.0

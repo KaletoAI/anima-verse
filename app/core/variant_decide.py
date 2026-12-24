@@ -17,6 +17,8 @@ variant's own stays until somebody builds it anew (``stale_media``), and the dec
 
 "Take the base" about a deleted room lets the variant's additions in it go with it: nothing of them is parked.
 
+An own picture of a place that goes is taken out of the backgrounds, and the base's of its kind are seen again (core.variant_pictures).
+
 What players laid into rooms is never part of a decision about the room or place around it.
 
 Pure: no database, no storage; only a refusal about an area looks up what its ground is called (core.variant_names).
@@ -28,6 +30,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Opt
 
 from app.core.build_names import Refusal
 from app.core.variant_names import called, named
+from app.core.variant_pictures import given_up
 from app.core.variant_plan import IN_USE, PARKED, Plan, Wanted, World, as_the_base_has_it, describes_model, is_another_thing, keeps_model, make_plan, one_size
 from app.core.variant_units import CACHES, FILES, ID_LISTS, NOT_COMPARED, ORDER, PRESENT, Object, Unit, Units, object_id, parent_of, parts_of, same, showing
 
@@ -283,7 +286,11 @@ def decide(base: Units, new: Wanted, world: World, decisions: Sequence[Decision]
     for decision, units in about_what:
         shifted.apply(decision, units)
     shifted.settle_models()
-    after = make_plan(shifted.base, Wanted(states.n, frozenset(), new.blocked), world.units, world.in_use, world.parked_props)
+    decided = {unit for _, units in shifted.taken for unit in units} | set(shifted.kept)
+    seen = {unit: value for unit, value in given_up([parts_of(*one.about) for one in decisions if one.change == "only_here" and one.kind == "gallery_image"], base, world.units).items()
+            if unit not in decided}
+    after = make_plan(shifted.base, Wanted(states.n, frozenset(), new.blocked), {**world.units, **seen}, world.in_use, world.parked_props)
+    after = replace(after, set={**{unit: value for unit, value in seen.items() if unit not in after.drop}, **after.set})
     target, said = after.target(world.units), dict(after.base)
 
     def follow(unit: Unit) -> None:

@@ -6,7 +6,7 @@ and which existing route makes it. An admin presses the button. Nothing is store
 * **Model out of date**: a sign, screen, hologram, effect or house is described otherwise than in the base and shows the model of the base. The server builds it from the
   description, without a job of a backend.
 * **Own medium missing**: the text a picture is made from differs from the base's, while the picture is the base's. For places and rooms that is one row per type of
-  picture (day, night, each view of the building), gone as soon as there is one of its own; for an item its picture, then its mesh, which is made from the picture; for a
+  picture (day, night, each view of the building), gone as soon as one of its own is what is seen, and none of the base beside it (core.variant_pictures); it is made in place of the base's; for an item its picture, then its mesh, which is made from the picture; for a
   prop variant whose model was made from a picture, both together. A place or room that shows the base's model gets a row for the 3D model when its text for the building or
   its picture from the front is its own; it is made from that picture, so the picture comes first.
 
@@ -24,7 +24,6 @@ from app.core.variant_units import AUTOMATIC, FILES, IMAGE, PRESENT, Object, Uni
 
 OUT_OF_DATE, MISSING = "out of date", "missing"
 _BUILT_HERE = ("sign", "screen", "hologram", "effect", "house")
-_PROMPTS = ("name", "description", "image_prompt_day", "image_prompt_night", "image_prompt_building")
 _FRONT, _SIDES = "building-front", ("building-back", "building-left", "building-right")
 MODEL_3D = "3D model"
 #: Models nobody made from a picture: uploaded, or built from the floor plan. Another text makes them no other.
@@ -153,23 +152,6 @@ def _items(base: Units, now: Units) -> Iterator[_Row]:
 
 # --- places and rooms --------------------------------------------------------------------------------------------------
 
-def _pictures(units: Units) -> Dict[Tuple[str, str], Dict[str, List[Object]]]:
-    """(place, room or "") -> type -> its pictures."""
-    out: Dict[Tuple[str, str], Dict[str, List[Object]]] = {}
-    for (kind, ident, field), value in units.items():
-        if kind == "gallery_image" and field == IMAGE and (value or {}).get("file"):
-            meta = value.get("meta") or {}
-            out.setdefault((parts_of(kind, ident)[0], str(meta.get("rooms") or "")), {}).setdefault(str(meta.get("image_types") or ""), []).append((kind, ident))
-    return out
-
-
-def _texts(units: Units, place: str, room: str) -> Dict[str, Any]:
-    """The record of a place as far as its pictures are made from it."""
-    def record(one: Object) -> Dict[str, str]:
-        return {field: str(units.get((*one, field)) or "") for field in _PROMPTS}
-    return {"id": place, **record(("place", place)), "rooms": [{"id": room, **record(("room", object_id(place, room)))}] if room else []}
-
-
 def _model_of_the_base(place: str, room: str, base: Units, now: Units) -> str:
     """The source of the model a place or room shows ("generated", "upload", …; "?" when it says none) while that is a file of the base, else ""."""
     from app.core.location_model3d import find_building_model
@@ -184,29 +166,35 @@ def _model_of_the_base(place: str, room: str, base: Units, now: Units) -> str:
 
 
 def _places(base: Units, now: Units) -> Iterator[_Row]:
-    from app.core.world_ops import resolve_gallery_subject
-    pictures = _pictures(now)
+    from app.core import variant_pictures as seen
+    of_place = {place: seen.pictures(now, place) for place in {parts_of(kind, ident)[0] for kind, ident, field in now if (kind, field) == ("gallery_image", IMAGE)}}
     models = {(place, "" if subject == "building" else subject) for kind, ident, field in now if (kind, field) == ("place_model", FILES) for place, subject in [parts_of(kind, ident)]}
-    for place, room in sorted({*pictures, *models}):
+    for place, room in sorted({(place, room) for place, found in of_place.items() for room, _ in found.values()} | models):
         about: Object = ("room", object_id(place, room)) if room else ("place", place)
         if (*about, PRESENT) not in base or (*about, PRESENT) not in now:
             continue
-        types, texts = pictures.get((place, room), {}), [_texts(units, place, room) for units in (now, base)]
+        types: Dict[str, List[str]] = {}
+        for name, (where, kind) in of_place.get(place, {}).items():
+            if where == room and not seen.put_aside(place, name, base, now):
+                types.setdefault(kind, []).append(name)
+        own = {kind: max((name for name in found if not seen.from_base(place, name, base, now)), default="") for kind, found in types.items()}      # the newest: its name has the time
 
-        def is_own(one: Object) -> bool:
-            return not same((*one, IMAGE), now.get((*one, IMAGE)), base.get((*one, IMAGE)))
+        def of_the_base(kind: str) -> List[str]:
+            """The base's pictures of this kind that are seen; when none of the kind is, all there are."""
+            return [name for name in seen.shown(place, (room, kind), base, now) or sorted(types.get(kind, ())) if seen.from_base(place, name, base, now)]
 
         def differs(kind: str) -> bool:
-            return resolve_gallery_subject(texts[0], room, kind) != resolve_gallery_subject(texts[1], room, kind)
+            return seen.own_text(place, (room, kind), base, now)
 
-        own = {kind: max((parts_of(*one)[1] for one in found if is_own(one)), default="") for kind, found in types.items()}      # the newest: its name has the time
         model = _model_of_the_base(place, room, base, now)
         front, its_model = own.get(_FRONT, ""), bool(model) and (bool(own.get(_FRONT)) or model not in _NOT_FROM_A_PICTURE and differs(_FRONT))
-        lacks = [kind for kind in sorted({*types, *([_FRONT] if its_model else [])}) if not own.get(kind) and differs(kind)]
+        lacks = [kind for kind in sorted({*types, *([_FRONT] if its_model else [])}) if (of_the_base(kind) or not own.get(kind)) and differs(kind)]
         for kind in lacks:
             if kind in _SIDES and _FRONT in lacks:      # made to match the front, so that one comes first
                 continue
-            body = {"room_id": room, "prompt_type": kind, "once": True, **({"front_reference": front} if front and kind in _SIDES else {})}
+            replaced = next((name for name in of_the_base(kind) if name in seen.shown(place, (room, kind), base, now)), "")
+            body = {"room_id": room, "prompt_type": kind, "once": True, **({"reference_image": replaced, "replace_source": True} if replaced else {}),
+                    **({"front_reference": front} if front and kind in _SIDES else {})}
             yield _Row(about, kind or "picture", MISSING, 1, ("gallery", place, room, kind), _request(_url("world", "locations", place, "gallery"), body))
         if its_model:
             views = {kind.removeprefix("building-"): own[kind] for kind in _SIDES if own.get(kind)}

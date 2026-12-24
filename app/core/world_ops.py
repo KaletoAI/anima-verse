@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import (Any, Callable, Dict, List, NamedTuple, Optional, Tuple,
                     TYPE_CHECKING)
 from app.core.log import get_logger
-from app.core import avatar_reports, scene_recipe, write_gate
+from app.core import avatar_reports, scene_recipe, variant_pictures, write_gate
 from app.core.play_origin import without_marks
 from app.core.scatter_curves import curve_map, tessellate
 from app.core.world_geometry import polygon_plan_width_m, polygon_signed_area
@@ -3426,12 +3426,14 @@ def delete_gallery_image(location_name: str, image_name: str) -> Dict[str, Any]:
     if not image_path.exists():
         raise HTTPException(status_code=404, detail="Bild nicht gefunden")
 
+    before = variant_pictures.kind_here(loc_id, image_name)
     image_path.unlink()
 
     # If the image was marked as a background, remove the marker
     remove_background_image(loc_id, image_name)
     remove_gallery_image_room(loc_id, image_name)
     remove_gallery_image_type(loc_id, image_name)
+    variant_pictures.show_own(loc_id, image_name, before)
 
     return {"status": "success", "deleted": image_name}
 
@@ -3447,7 +3449,9 @@ def assign_gallery_image_room(location_name: str, image_name: str,
     if not image_path.exists():
         raise HTTPException(status_code=404, detail="Bild nicht gefunden")
 
+    before = variant_pictures.kind_here(loc_id, image_name)
     set_gallery_image_room(loc_id, image_name, room_id)
+    variant_pictures.show_own(loc_id, image_name, before)
     return {"status": "success", "image": image_name, "room": room_id}
 
 
@@ -3470,7 +3474,9 @@ def assign_gallery_image_type(location_name: str, image_name: str,
     if not image_path.exists():
         raise HTTPException(status_code=404, detail="Bild nicht gefunden")
 
+    before = variant_pictures.kind_here(loc_id, image_name)
     set_gallery_image_type(loc_id, image_name, image_type)
+    variant_pictures.show_own(loc_id, image_name, before)
     return {"status": "success", "image": image_name, "type": image_type}
 
 
@@ -3626,6 +3632,7 @@ def save_uploaded_background(location_name: str, filename: str, content: bytes,
             set_gallery_image_room(location_name, image_name, room_id)
         except Exception as e:
             logger.debug("set_gallery_image_room beim Upload fehlgeschlagen: %s", e)
+    variant_pictures.show_own(loc_id, image_name)
     return {"status": "success", "image": image_name, "room_id": room_id}
 
 
@@ -3722,6 +3729,7 @@ async def generate_location_background(location_name: str,
             "backend": backend.name, "backend_type": backend.api_type,
             "model": getattr(backend, "model", "") or "", "loras": [],
             **route_meta(route)})
+    await asyncio.to_thread(variant_pictures.show_own, loc_id, image_name)
 
     logger.info("Image generated + marked as background: %s (%s) -> gallery/%s/%s",
                 location['name'], loc_id, loc_id, image_name)
@@ -4359,6 +4367,7 @@ async def generate_gallery_image_core(location_name: str, data: Dict[str, Any]) 
                 if prompt_type in ("day", "night") or _view:
                     set_gallery_image_type(loc_id, image_name, prompt_type)
 
+            await asyncio.to_thread(variant_pictures.show_own, loc_id, image_name)
             _tq.track_finish(_track_id)
             _gen_duration = time.time() - _gen_start
             logger.info("Image generated: %s (%s)/%s%s", location['name'], loc_id, image_name,
@@ -4609,6 +4618,7 @@ async def generate_time_variant_core(location_name: str, image_name: str,
                 "source": image_name,
                 **route_meta(route),
             })
+        await asyncio.to_thread(variant_pictures.show_own, loc_id, new_image_name)
 
         _tq.track_finish(_track_id)
         _gen_duration = time.time() - _gen_start

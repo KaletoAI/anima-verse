@@ -14,7 +14,7 @@ both have in common is the program's `shared/` folder, see [Limits](#limits-of-a
 Code: `app/core/variant_create.py` (a new variant), `app/core/variant_sync.py` (the order of a sync, the
 automatic), `app/core/variant_undo.py` (undo), `app/core/variant_freeze.py` (the freeze during a sync), `app/core/variant_units.py` (what is one unit), `app/core/variant_plan.py` (the comparison), `app/core/variant_release.py` and
 `app/core/variant_characters.py` (who may come from the base; how they arrive and are written),
-`app/core/variant_apply.py` (staging, transaction, renames, recovery), `app/core/variant_boot.py` (migrations are no
+`app/core/variant_pictures.py` (which pictures of a place are seen), `app/core/variant_apply.py` (staging, transaction, renames, recovery), `app/core/variant_boot.py` (migrations are no
 deviations), `app/core/write_gate.py` (who waits for whom), `app/core/variant_gate.py` (the age rule). Every module
 begins with the reasons for what it does.
 
@@ -116,6 +116,11 @@ between. A request that only checks, proposes or previews is no save (the list `
   has no row.
 - **3D model** of a place or room: the base has one and it is still in use here, but the picture from the front is an own one, or the text of the building is. The picture comes first; until
   there is one the row says so and has no button. Where the base has no model there is no row.
+
+**What is seen.** A picture that "Make" renders for a place or room takes the place of the base's: an own version of that picture. "Take the base" for it brings the base's back, and when the base changes its picture
+too, that is an ordinary conflict. A picture you upload, or render in the gallery, and give the type and room of one of the base stands beside it as a file of its own; while the text of that picture is an own one, only yours is shown: the
+base's is taken out of the backgrounds, or loses its type as a view of the building. It is shown again as soon as yours is deleted, has another type or room, or is given up with "Take the base". The row goes
+only when nothing of the base is shown for that type any more. Switching a picture on or off as a background by hand always counts.
 
 Each row says what making it costs in jobs and has a button "Make", which sends the same request as the button of the object's own editor, for exactly this medium. While it is made the
 row says so, and it goes as soon as the medium fits. The back and the sides of a building are offered once the front is an own one, because they are made to match it. While

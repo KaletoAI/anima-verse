@@ -17,7 +17,8 @@ e) MEDIA. The base has a stool "an oak stool" with a model, an oak built by the 
    by night, from the front and from the back and of its hall by day, and 3D models of P, its hall and its shed. Untouched: no row. Then other words for stool, oak, crate and cup, SHUT on the sign without building it,
    and other texts for P by day, the building of P, the hall by day and the shed. Expected, with the jobs: stool picture and model 2, sign 0 (out of date), cup picture 1, P day 1, P front 1, hall day 1, shed front 1 (the
    base has none, but a model), and the 3D models of P and of the shed 1 each, which wait for their picture: nine. None for the oak and the crate, whose words make no model; none for the night and the back of P, nor for the
-   mesh of the cup, which follow their pictures; none for the model of R, which has a front of its own and no model in the base. Each request makes exactly that medium by the existing route, never a new variant.
+   mesh of the cup, which follow their pictures; none for the model of R, which has a front of its own and no model in the base. Each request makes exactly that medium by the existing route, never a new variant; the front in place of the base's (the pictures by day are
+   no backgrounds here, so there is nothing to replace).
    What runs is known by the thing itself, not by its name: asked by its job without a comparison (a job that is none: 422), other tasks for "Place" and "Cup" count for nothing. The same request again: 409, nothing begun;
    without ``once``, as the dialogs send it, it begins. Requests for the sign with the uid of another variant: 409. With an own front of P and of its hall, a picture of the cup and a model of the stool: left are day of P,
    day of the hall, front and model of the shed, and from the new pictures the back of P, the models of P and of the hall and the mesh of the cup. With an own back the model takes both views; with an own model its row is
@@ -25,6 +26,11 @@ e) MEDIA. The base has a stool "an oak stool" with a model, an oak built by the 
    that note.
 f) IN THE PAGES: a request is a save unless variantMarks.ts lists it. Every request of the pages with a word like check, preview, suggest or detect in its path is listed there, except the two that write; saves are not listed.
    And no line "hidden here" counts a kind that has no marks (room_item, door_model).
+g) SEEN. The base shows of P one picture by day and one from the front (its model was made from it), of the hall one by day; the ground shows the front. Then other texts for all three here. An own picture of each: made by the
+   requests of "Own media" (the render is a constant), and in another variant uploaded and given its type. Both times: what shows P, the hall and the ground takes the own one, the stable pick and 20 random ones alike;
+   no picture is listed any more; the 3D model is made from the own front, by its row and by Improvements. Given back to the base in a sync: the three of the base are seen again, nothing of them is own.
+   Made and then changed in the base as well: a conflict of that picture, and the own one stays. Uploaded and then deleted, or given another type: the base's is seen again at once. With the text of the base an own picture is seen beside the
+   base's, as in any world. An ordinary world: shown side by side, and nothing is asked.
 """
 import asyncio
 import json
@@ -231,6 +237,136 @@ def describe(root, cup):
     world.set_gallery_image_type("R", "ridge.png", "building-front")
 
 
+SEEN = {"day.png": ("day", ""), "front.png": ("building-front", ""), "hall.png": ("day", HALL)}
+
+
+def pictured(root):
+    from app.models import world
+    worlds.make_base(root)
+    for name in SEEN:
+        worlds.put(root, f"world_gallery/P/{name}", f"the base's {name}")
+    worlds.put(root, "world_gallery/P/gallery_meta.json", json.dumps({"image_types": {name: kind for name, (kind, _) in SEEN.items()}, "rooms": {"hall.png": HALL}}))
+    worlds.put(root, "locations/P/model3d/building.glb", worlds.glb("building"), 1_700_000_000)
+    worlds.put(root, "locations/P/model3d/building.json", json.dumps({"source": "generated", "source_image": "front.png"}))
+    place = world.get_location_by_id("P")
+    place.update(description="a house", image_prompt_day="a house by day", image_prompt_building="a wooden house", background_images=["day.png", "hall.png"])
+    next(r for r in place["rooms"] if r["id"] == HALL).update(description="a hall", image_prompt_day="a hall by day")
+    assert worlds.save(place)
+    return worlds.write_export(root)
+
+
+def other_day(root):
+    worlds.put(root, "world_gallery/P/day.png", "the base's new day.png")
+    return worlds.write_export(root)
+
+
+def picks():
+    """What is seen of P, its hall and its ground: the stable pick, and the set of 20 random ones."""
+    from types import SimpleNamespace
+    from app.models import world
+    world.game_time = lambda: SimpleNamespace(is_day=lambda: True)
+
+    def said(**more):
+        path = world.get_background_path("P", **more)
+        return path.read_text() if path else None
+    return {name: [said(room=room, stable=True), sorted({said(room=room) for _ in range(20)})] for name, room in (("place", ""), ("hall", HALL), ("ground", "__ground__"))}
+
+
+def own_picture(how, name):
+    """An own picture beside this one of the base -> its name."""
+    from types import SimpleNamespace
+    from app.core import variant_media, world_ops
+    from app.imagegen import routing, service
+    kind, room = SEEN[name]
+    if how == "make":
+        about = ["room", f"P/{HALL}"] if room else ["place", "P"]
+        row = next(row for row in variant_media.rows()["rows"] if [row["kind"], row["id"]] == about and row["medium"] == kind)
+        backend = SimpleNamespace(name="none", api_type="none", model="")
+        service.get_image_service = lambda: SimpleNamespace(enabled=True, pool=None)
+        routing.run_routed = lambda *a, **k: ({"images": [f"own {name}".encode()], "backend": backend, "full_prompt": "a prompt", "params": {}, "warnings": []}, None)
+        return asyncio.run(world_ops.generate_gallery_image_core("P", row["make"]["body"]))["image"]
+    time.sleep(1.1)         # an uploaded picture is named by the second
+    mine = world_ops.save_uploaded_background("P", "x.png", f"own {name}".encode(), room)["image"]
+    world_ops.assign_gallery_image_type("P", mine, kind)
+    return mine
+
+
+def tell(texts=True):
+    from app.models import world
+    place = world.get_location_by_id("P")
+    if texts:
+        place.update(image_prompt_day="a house in the rain", image_prompt_building="a ruin")
+        next(r for r in place["rooms"] if r["id"] == HALL)["image_prompt_day"] = "a dark hall"
+    assert worlds.save(place)
+
+
+def deviations():
+    """What the lists name of pictures and of the place itself."""
+    from app.core import variant_page, variant_sync
+    lists = variant_page.to_decide(variant_sync.compare())
+    return {change: [row for row in rows if row["kind"] in ("gallery_image", "place")] for change, rows in lists.items()}
+
+
+def seen(root, how):
+    from app.core import variant_media, variant_sync
+    from app.core.improvements.types import subjects
+    from app.core.variant_decide import parse
+    calls = worlds.no_jobs() if how == "upload" else []
+    out = {"before": picks()}
+    tell()
+    mine = {name: own_picture(how, name) for name in SEEN}
+    out["seen"], out["listed"] = picks(), [[row["kind"], row["medium"], (row["make"] or {}).get("body", {}).get("source_image")] for row in variant_media.rows()["rows"]]
+    out["front"], out["source"] = mine["front.png"], subjects.building_source_image("P")
+    out["in place"] = [mine[name] == name for name in SEEN]
+    lists = deviations()
+    rows = [(change, row) for change in ("own", "only_here") for row in lists[change] if row["kind"] == "gallery_image" and row["id"].split("/")[1] in mine.values()]
+    variant_sync.sync(parse([{"change": change, "kind": row["kind"], "id": row["id"], "take": "base", "mark": row["mark"]} for change, row in rows]))
+    out["given back"] = [len(rows), picks()]
+    left = deviations()
+    out["left"] = [[change, row["kind"], row["fields"]] for change in ("conflict", "own", "only_here") for row in left[change]]
+    return [out, calls]
+
+
+def deleted(root):
+    from app.core import world_ops
+    tell(texts=False)
+    beside = own_picture("upload", "day.png")
+    out = {"same text": picks()["place"]}
+    world_ops.delete_gallery_image("P", beside)
+    tell()
+    for name in SEEN:
+        world_ops.delete_gallery_image("P", own_picture("upload", name))
+    out["deleted"] = picks()
+    moved = own_picture("upload", "day.png")
+    out["day"] = picks()["place"]
+    world_ops.assign_gallery_image_type("P", moved, "night")
+    out["night"] = picks()["place"]
+    world_ops.assign_gallery_image_room("P", own_picture("upload", "day.png"), SHED)
+    out["shed"] = picks()["place"]
+    return out
+
+
+def made_day(root):
+    tell()
+    return own_picture("make", "day.png")
+
+
+def after_that(root):
+    from app.core import variant_sync
+    variant_sync.sync()
+    return [[row["id"] for row in deviations()["conflict"]], picks()["place"]]
+
+
+def side_by_side(root):
+    from app.core import variant_base
+    asked = []
+    for name in ("object_base", "object_now"):
+        setattr(variant_base, name, lambda *a: asked.append(a))
+    tell()
+    own_picture("upload", "day.png")
+    return [picks()["place"], asked]
+
+
 def media(root, cup):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -329,9 +465,9 @@ def media(root, cup):
 
     for name, kind, room in (("front2.png", "building-front", ""), ("hallfront.png", "building-front", HALL)):
         worlds.put(root, f"world_gallery/P/{name}", name)
-        world.set_gallery_image_type("P", name, kind)
         if room:
             world.set_gallery_image_room("P", name, room)
+        world_ops.assign_gallery_image_type("P", name, kind)
     worlds.put(root, f"items/{cup}/red.png", "a red cup")
     assert inventory.replace_item_image(cup, "red.png")
     worlds.give_model(root, "stool", "a red stool")
@@ -343,7 +479,7 @@ def media(root, cup):
     out["twice later"] = make(now)
     finish()
     worlds.put(root, "world_gallery/P/back2.png", "back")
-    world.set_gallery_image_type("P", "back2.png", "building-back")
+    world_ops.assign_gallery_image_type("P", "back2.png", "building-back")
     out["with its back"] = [row["make"]["body"].get("view_images") for row in found() if named(row) == ["place", "P", "3D model"]]
     worlds.put(root, "locations/P/model3d/building_1700000100.glb", worlds.glb("our building"), int(time.time()) + 5)
     out["with its model"] = [named(row) for row in found() if named(row) == ["place", "P", "3D model"]]
@@ -393,7 +529,7 @@ def by_the_queue(root, cup):
     return [*out, renders.wait(30), ended(step)]
 
 
-ROLES = {**worlds.ROLES, **first.ROLES, **{f.__name__: f for f in (marked, ask, asked, big, timed, furnish, describe, views, media, by_the_queue)}}
+ROLES = {**worlds.ROLES, **first.ROLES, **{f.__name__: f for f in (marked, ask, asked, big, timed, furnish, describe, views, media, by_the_queue, pictured, other_day, seen, deleted, made_day, after_that, side_by_side)}}
 
 
 # --- outside -----------------------------------------------------------------------------------------------------------
@@ -532,7 +668,8 @@ def main():
         check("what is missing", said["changed"], sorted([lacks(*stool, 2), [*neon, "out of date", 0, False], *(lacks(*one, 1) for one in pictures),
               lacks("place", "P", "3D model", 1), lacks("room", SHED, "3D model", 1)]))
         check("a model is made from its picture", said["first the picture"], [["place", "P", "3D model"], ["room", SHED, "3D model"]])
-        begun = sorted([["place", "P", {"prompt_type": "day"}], ["place", "P", {"prompt_type": "building-front"}], ["place", "P", {"prompt_type": "day", "room_id": HALL}],
+        begun = sorted([["place", "P", {"prompt_type": "day"}], ["place", "P", {"prompt_type": "building-front", "reference_image": "front.png", "replace_source": True}],
+                        ["place", "P", {"prompt_type": "day", "room_id": HALL}],
                         ["place", "P", {"prompt_type": "building-front", "room_id": SHED}], ["item picture", cup, {}]], key=in_order)
         check("each request makes that one", said["made"], [[200] * 6 + [202], sorted([["prop", "stool", {"variant": 0, "view": "front", "variant_uid": said["uid"]}], *begun], key=in_order)])
         check("no new variant", said["variants"], 1)
@@ -547,7 +684,7 @@ def main():
         later = [["place", "P", "building-back"], ["place", "P", "3D model"], ["room", HALL, "3D model"], ["item", cup, "model"]]
         check("with some of its own", said["later"], sorted(lacks(*one, 1) for one in (*later, ["place", "P", "day"], ["room", HALL, "day"], ["room", SHED, "building-front"], ["room", SHED, "3D model"])))
         check("from the new pictures", said["made later"], [[200] * 4, sorted([
-            ["place", "P", {"prompt_type": "building-back", "front_reference": "front2.png"}], ["item mesh", cup, "red.png"],
+            ["place", "P", {"prompt_type": "building-back", "front_reference": "front2.png", "reference_image": "back.png", "replace_source": True}], ["item mesh", cup, "red.png"],
             ["place model", "P", "", "front2.png", None], ["place model", "P", HALL, "hallfront.png", None]], key=in_order)])
         check("these run", said["running later"], sorted(later))
         check("nor a second time of these", said["twice later"], [[409] * 4, []])
@@ -556,6 +693,33 @@ def main():
         check("gone with a model of its own", said["with its model"], [])
         check("media off is said", (said["on"], said["off"]), (True, [False, 6]))
         check("no job", said["jobs"], [])
+
+        print("g) seen")
+        town = folder / "pictures"
+        town.mkdir()
+        run(town, "pictured")
+        both = lambda say: {"place": [say("day.png"), [say("day.png")]], "hall": [say("hall.png"), [say("hall.png")]], "ground": [say("front.png"), [say("front.png")]]}  # noqa: E731
+        theirs, ours = both(lambda name: f"the base's {name}"), both(lambda name: f"own {name}")
+        for how in ("make", "upload"):
+            said, calls = run(follower(town, how), "seen", how)
+            check(f"{how}: at first the base's", said["before"], theirs)
+            check(f"{how}: the own ones are seen, and nothing else", said["seen"], ours)
+            check(f"{how}: only the 3D model is listed, made from the own front", said["listed"], [["place", "3D model", said["front"]]])
+            check(f"{how}: by Improvements as well", said["source"], said["front"])
+            check(f"{how}: {'in place of' if how == 'make' else 'beside'} the base's", said["in place"], [how == "make"] * 3)
+            check(f"{how}: given back, the base's are seen", said["given back"], [3, theirs])
+            check(f"{how}: only the texts are own", said["left"], [["own", "place", ["image_prompt_building", "image_prompt_day"]]])
+            check(f"{how}: no job", calls, [])
+        said = run(follower(town, "deletes"), "deleted")
+        check("with the text of the base both are seen", said["same text"][1], ["own day.png", "the base's day.png"])
+        check("deleted: the base's at once", said["deleted"], theirs)
+        check("another type, another room: the base's by day at once", (said["day"], said["night"], said["shed"]), (ours["place"], theirs["place"], theirs["place"]))
+        both_ways = follower(town, "both-ways")
+        ordinary = worlds.copy_world(town, "ordinary")
+        check("made", run(both_ways, "made_day"), "day.png")
+        run(town, "other_day")
+        check("changed in the base as well: a conflict, the own one stays", run(both_ways, "after_that"), [["P/day.png"], ours["place"]])
+        check("an ordinary world", run(ordinary, "side_by_side"), [["own day.png", ["own day.png", "the base's day.png"]], []])
     print(f"{len(worlds.FAILURES)} failures" + "".join(f"\n  {label}" for label in worlds.FAILURES))
     return 1 if worlds.FAILURES else 0
 
