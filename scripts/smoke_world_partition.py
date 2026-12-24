@@ -75,6 +75,10 @@ UNRESOLVED = {
         "copies the files of the collected state, which come from the build folders only",
     ("entry", "app/core/build_state.py", "read_small_file"):
         "reads a file the scan of the build folders or of a character's folder found",
+    ("entry", "app/core/build_state.py", "_scan"):
+        "looks into the folder of one record below a build folder, which read_part names",
+    ("entry", "app/core/build_state.py", "sidecars"):
+        "looks at props/<prop>/ and its sidecar, for the props one record shows",
     ("entry", "app/core/variant_plan.py", "read_world"):
         "reads the files the same scan found, config.json and world_setup.json",
     ("entry", "app/core/variant_sync.py", "_left_behind"):

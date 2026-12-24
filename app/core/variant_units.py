@@ -408,10 +408,10 @@ class _Shown:
 
     def of(self, prop: Any) -> List[str]:
         if prop not in self.known:
-            self.known[prop] = self._read(prop)
+            self.known[prop] = self._active(prop)
         return self.known[prop]
 
-    def _read(self, prop: Any) -> List[str]:
+    def _active(self, prop: Any) -> List[str]:
         sidecar = self.documents.get(f"props/{prop}/sidecar.json")
         listed = sidecar.get("model_variants") if isinstance(sidecar, dict) else None
         entries = [e for e in listed if isinstance(e, dict) and e.get("uid")] if isinstance(listed, list) else []
