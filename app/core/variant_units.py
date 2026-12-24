@@ -26,6 +26,8 @@ WHAT COUNTS AS EQUAL decides :func:`same`, never ``==``:
 * a missing key equals None, "", [], {} and the default in :data:`DEFAULTS`, or in :data:`INNER_DEFAULTS` inside a list that is one value. Not in ``config``: there "", [] and False say something
   against the shipped default, and only None and {} are nothing
 * an order is compared on the ids both sides have; a file by its hash
+* a model the server built from a description (sign, screen, hologram, effect, house) by what it shows: tier, hash, rotation, what it was built from. When it was built, and so
+  what its files are called, says nothing. What B says from before this was noted is compared by name and hash
 * what :data:`NOT_COMPARED` names is always the same: such a unit comes with a new object and stays as it is in one that exists
 
 A world prop, a placement, a sign and a row of a terrain area show a prop variant by its POSITION among the variants that are
@@ -240,7 +242,9 @@ _COMPOSITE = {*PARENTS, *(record.kind for record in RECORDS.values() if len(reco
 IN_A_PLACE = {"place", *(kind for kind in PARENTS if kind != "prop_variant")}
 _BUILDING = "building"
 #: What the entry of a file in a unit says beyond size and hash.
-_BESIDE_THE_FILE = ("path", "content", "variants", "source_created")
+_BESIDE_THE_FILE = ("path", "content", "variants", "source_created", "made")
+#: How the sidecar of a model names its source when the server built it from a description (props._publish_built_tiers).
+_BUILT_HERE = "_build"
 _STAMPS = ("created_at", "updated_at")
 _MISSING = object()
 
@@ -371,16 +375,39 @@ def _neutral(entry: Dict[str, Any]) -> Dict[str, Any]:
     return content
 
 
+def _by_what_they_show(files: Mapping[str, Any], selected: Any) -> Tuple[Dict[str, Any], Any, List[str]]:
+    """(the other files, the chosen models, the models the server built) with what a built model shows in the place of its name: each build gives
+    its files new names."""
+    left, shown = dict(files), {}
+    for sidecar, entry in files.items():
+        model = sidecar.removesuffix(".json") + ".glb"
+        if isinstance(entry, dict) and entry.get("made") and model in files:
+            shown[model] = json.dumps([entry["made"], files[model].get("sha256")], sort_keys=True)
+            del left[sidecar], left[model]
+    chosen = {tier: shown.get(name, name) for tier, name in selected.items()} if isinstance(selected, dict) else selected
+    return left, chosen or None, sorted(shown.values())
+
+
+def _same_models(one: Mapping[str, Any], chosen: Any, two: Mapping[str, Any], chosen_there: Any) -> bool:
+    return one.keys() == two.keys() and all(_same_file(one[name], two[name]) for name in one) and (chosen or None) == (chosen_there or None)
+
+
 def _same_files(a: Any, b: Any) -> bool:
     one, two = ({name: entry for name, entry in ((side or {}).get("files") or {}).items() if not name.endswith(FOLLOWS_GLB)}
                 for side in (a, b))
+    selected = [(side or {}).get("selected") for side in (a, b)]
     built = [dict((side or {}).get("built") or {}) for side in (a, b)]
     for name in ("dims", "light"):      # a size or light somebody set is a field of its own, and says nothing about the model
         if a and b and (name in built[0]) != (name in built[1]):
             for side in built:
                 side.pop(name, None)
-    return (one.keys() == two.keys() and all(_same_file(one[name], two[name]) for name in one)
-            and ((a or {}).get("selected") or None) == ((b or {}).get("selected") or None) and built[0] == built[1])
+    if built[0] != built[1]:
+        return False
+    if _same_models(one, selected[0], two, selected[1]):
+        return True
+    one, chosen, shown = _by_what_they_show(one, selected[0])
+    two, chosen_there, shown_there = _by_what_they_show(two, selected[1])
+    return bool(shown) and shown == shown_there and _same_models(one, chosen, two, chosen_there)
 
 
 def same(unit: Unit, a: Any, b: Any) -> bool:
@@ -765,11 +792,13 @@ def _variant_entry(path: str, prop: str, files: Mapping[str, Dict[str, Any]], do
                    stems: Mapping[Tuple[str, str], str]) -> Dict[str, Any]:
     """What a unit says of a file of a prop variant: where it lies, and for a sidecar that names files of variants
     (``source_file``, ``copied_from``) its content, whose stems these are, and when the source of a copy was made, as long as the
-    signature the copy remembers is that source's."""
+    signature the copy remembers is that source's. ``made``: what the sidecar of a model the server built says of it, but for the time."""
     out = {**files[path], "path": path}
     sidecar = documents.get(path)
     if not isinstance(sidecar, dict):
         return out
+    if str(sidecar.get("source") or "").endswith(_BUILT_HERE):
+        out["made"] = {key: value for key, value in sidecar.items() if key not in _STAMPS}
     named: Dict[str, str] = {}
 
     def note(name: str, stem: str) -> str:

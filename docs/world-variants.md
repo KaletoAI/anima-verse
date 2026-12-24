@@ -260,7 +260,7 @@ the base its description, both stay. These belong together and are compared as a
 | A sign's text with its lettering; its form with plate and mount | the whole value |
 | A quest | each of its lists (roles, steps, setup effects, rewards) |
 | A list without ids | the whole list |
-| Files | those of one prop variant, place model, picture, item or door model, with their entries in shared JSON files; compared by hash |
+| Files | those of one prop variant, place model, picture, item or door model, with their entries in shared JSON files; compared by hash. A model the server builds itself (sign, screen, hologram, effect, house) counts by what it shows, not by when it was built: changed and changed back it is no own version |
 
 Rooms, placements, lamps and other lists with ids are compared entry by entry; their order is one unit. The complete
 list is `app/core/variant_units.py`.

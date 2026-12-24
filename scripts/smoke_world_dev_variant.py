@@ -14,7 +14,7 @@ b) In the variant: general, terrain, places and systems have the five tools, cha
    role may pin, and names each group of variant_units.GROUPS.
 c) WRITES, one after the other. A base object changed: "· own version". The value of the base again: nothing. A new object: "· only here". For a place, a table in a room, a lamp and
    a light in a room, a sign on a wall, a world prop, an area, a hill, a light on the map, a flight path, the text of a sign, the light of a prop, walk bounds, the
-   weather, a zone, a rule, a terrain kind; a kind the program ships gets a row of this world, which is only here. A write that changes nothing says what map_region says. A screen that shows SHUT and then OPEN again was built anew: its model is not the base's, own version. What a tool deletes gets no mark, also when it stood next to objects of the variant.
+   weather, a zone, a rule, a terrain kind; a kind the program ships gets a row of this world, which is only here. A write that changes nothing says what map_region says. A screen that shows SHUT and then OPEN again was built anew and shows what the base's shows: nothing. What a tool deletes gets no mark, also when it stood next to objects of the variant.
    In every case the line in the journal is the one the model gets, and the mark stands in its first line.
 d) check_run names the new kiosk "· only here". map_region marks each kind of line; a place in which something differs, but not itself, is "· own version inside". world_overview begins
    with one line about the variant.
@@ -24,7 +24,7 @@ e) The base goes on: table t1 to (3, 1), where the variant has it at (2, 2): a c
    wrongly, R names demo-one; 1 parked; nothing waits; demo-one waits for a release, demo-young is refused.
 f) Ids: those of variant_page (what a decision is about). With the id of a room all in it, with a kind only that. An unknown kind, id or argument is refused.
 g) 60 lamps more: at most 1500 characters, and the lines shown plus the number behind "more:" are all there are.
-   Own versions, by hand from the last write of each in c): config, hill, table, screen, sign, flight path, walk bounds, lamp on the map: 8, and weather
+   Own versions, by hand from the last write of each in c): config, hill, table, sign, flight path, walk bounds, lamp on the map: 7, and weather
    with the zone, both in config: one object, two values. Not rule r1 (from smoke_variant_sync.py), which has no message: writing another rule leaves it as the base has it. Only here: sign on the wall, kiosk, two lamps in rooms, prop, light in the hall, rule, area, kind, light, lamp on the map, the world's row of grass: 12.
 i) CHARACTERS, in a copy of the world. demo-one is released and comes, appearance "short", personality "calm". Appearance or personality changed: own version; the base's value again: nothing.
    What arrives once (goals, home, schedule, inventory) or is this world's alone (where somebody stands) is never compared: nothing, also while the appearance is an own version. In one call with the
@@ -161,7 +161,7 @@ def writes(root):
     do(NOTHING, "update_flight_path", id=one["drone"], speed_mps=5)
     do(OWN, "update_flight_path", id=one["drone"], speed_mps=6)
     do(OWN, "update_screen", prop_id=one["board"], frames=[{"text": "SHUT"}])
-    do(OWN, "update_screen", prop_id=one["board"], frames=[{"text": "OPEN"}])
+    do(NOTHING, "update_screen", prop_id=one["board"], frames=[{"text": "OPEN"}])
     do(OWN, "update_sign", prop_id=one["sign"], text="SHUT")
     do(HERE, "create_sign", name="New sign", text="NEW", size_m=[2, 1], colors=["#ff2fa8"])
     do(OWN, "set_prop_light", prop_id="lamp", light=GLOW)
@@ -359,8 +359,8 @@ def the_world(folder):
     check("walk bounds, weather, zones", (about("walk bounds "), about("weather: "), about("zone ")), ([OWN], [OWN], [NOTHING, HERE]))
     count = lambda text, word: int(re.search(rf"{word} (\d+)", text)[1])  # noqa: E731
     first = overrides.partition("\n")[0]
-    check("the first line of the overrides counts what the lines name", (count(first, "own version"), count(first, "only here"), count(first, "hidden")), (8, 12, 1))
-    check("... and the overview says the same", "8 own versions, 12 only here, 1 hidden, 0 conflicts, 0 parked" in overview, True)
+    check("the first line of the overrides counts what the lines name", (count(first, "own version"), count(first, "only here"), count(first, "hidden")), (7, 12, 1))
+    check("... and the overview says the same", "7 own versions, 12 only here, 1 hidden, 0 conflicts, 0 parked" in overview, True)
 
     print("j) one object alone")
     said = run(mine, "single")
@@ -389,7 +389,7 @@ def the_world(folder):
     status = after["variant_status"]
     check("after the sync", (status[1].startswith("last sync: took over export 3, "), status[1].endswith("(1 new, 2 changed, 1 deleted, 1 parked)"), status[2]),
           (True, True, "export of the base: none waits, this world stands at the newest one"))
-    check("... one parked", status[4], "not as the base has it: 7 own versions, 11 only here, 1 hidden, 1 conflicts, 1 parked")
+    check("... one parked", status[4], "not as the base has it: 6 own versions, 11 only here, 1 hidden, 1 conflicts, 1 parked")
     check("... nothing comes", after["preview_variant_sync"][0], "export 3 of the base: a sync would change nothing")
     looked = after["list_variant_conflicts"]
     check("... the conflict is still there", (looked[0], looked[1:3]), ("conflicts 1 (placement 1) · stands wrongly 1 (placement 1) · names somebody who is not here 1 (place 1)", conflict))
@@ -401,8 +401,9 @@ def the_world(folder):
     print("f) ids")
     rows, lines = said["rows"], after["list_variant_overrides"]
     named = [[kind, ident] for change in ("own", "only_here", "hidden") for kind, ident in rows[change]]
-    found = [re.match(r"(?:own version|only here|hidden): (\w+)(?: ([^ ]+?))?(?::? |:?$)", line).groups("") for line in lines[1:-1]]
-    check("they are those of a decision", ([list(one) for one in found], len(named) - len(found)), (named[:len(found)], int(re.match(r"more: (\d+)", lines[-1])[1])))
+    found = [said_in.groups("") for line in lines[1:] if (said_in := re.match(r"(?:own version|only here|hidden): (\w+)(?: ([^ ]+?))?(?::? |:?$)", line))]
+    more = re.match(r"more: (\d+)", lines[-1])
+    check("they are those of a decision", ([list(one) for one in found], len(named) - len(found)), (named[:len(found)], int(more[1]) if more else 0))
     room, kind, same = (said["narrow"][how][2].splitlines() for how in ("room", "kind", "table"))
     check("a room", room[0], "only here 2 (placement 1, room_light 1) · hidden 1 (placement 1)")
     check("a kind", kind[0], "only here 1 (placement 1) · hidden 1 (placement 1)")

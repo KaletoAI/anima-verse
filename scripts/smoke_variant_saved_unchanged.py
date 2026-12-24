@@ -9,7 +9,10 @@ left them: only what an object cannot do without. The variant is made from that,
 Then the other way round: the base saves its rows, spelled out now, and the variant, bare, waits for nothing but takes nothing for a conflict.
 A hologram, an effect, a stack and a backdrop building in their rough box are among them (the full hull is a job of Blender, and never one of a save that changes nothing), and what has no tool of
 World Dev: poses, place types, transitions of clips, rules of stats, templates. Not saved here: the expressions, the other axis of the poses.
-Last what does differ: each default changed to another value is an own version of that one field.
+Then what does differ: each default changed to another value is an own version of that one field.
+A MODEL THE SERVER BUILT is what it shows, not when it was built: each build gives its files new names. A sign, screen, hologram and effect changed and changed back (above), a run that did so and is discarded, and
+one whose turn failed: the lists are empty; and when the base changes these texts afterwards, all four change and none is a conflict. B from before the variant noted what a model was built from: empty as well. By hand,
+what does count: the sign turned by 90 degrees, the model of the lamp uploaded anew with the same bytes under another name: two own versions, of the files alone.
 """
 import json
 import os
@@ -187,6 +190,58 @@ def spelled_out(root):
     return build_export.write_export()["number"]
 
 
+def built_models():
+    """[tool, what it is called with now, another value] of each model a tool builds from a description."""
+    from app.core import props
+    known, named = first.ids(), {prop["name"]: prop["id"] for prop in props.list_props(read_only=True)}
+    return [("update_sign", {"prop_id": known["sign"], "text": "OPEN"}, {"text": "SHUT"}), ("update_screen", {"prop_id": known["board"], "frames": [{"text": "OPEN"}]}, {"frames": [{"text": "SHUT"}]}),
+            ("update_hologram", {"prop_id": named["Ghost"], "source": {"text": "HI"}}, {"source": {"text": "HO"}}), ("update_effect", {"prop_id": named["Line"], "length_m": 6}, {"length_m": 7})]
+
+
+def built_again(root, how):
+    """All of them built anew by one run: discarded with the ``run``, failed in its ``turn``, or ``there`` and back."""
+    from app.core import world_dev_undo
+    run = first.Run()
+    for name, same, other in built_models():
+        for values in ({**same, **other}, same) if how == "there" else ({**same, **other},):
+            _, ok, line, _ = run(name, **values)
+            assert ok, line
+    changed = apart()
+    undone = {"run": lambda: world_dev_undo.undo(run.id), "turn": lambda: world_dev_undo.undo(run.id, 1), "there": lambda: {"complete": True}}[how]()
+    run.close()
+    return [sorted(row[0] for row in changed["own"]), undone["complete"], apart()]
+
+
+def other_texts(root):
+    """The base says something else on all four."""
+    from app.core import build_export
+    run = first.Run()
+    for name, same, other in built_models():
+        _, ok, line, _ = run(name, **{**same, **other})
+        assert ok, line
+    run.close()
+    return build_export.write_export()["number"]
+
+
+def from_before(root):
+    """B as it was stored before the facts of a built model were in it."""
+    from app.core.db import transaction
+    with transaction() as conn:
+        for kind, ident, text in conn.execute("SELECT kind, object_id, value FROM variant_base WHERE field='#files'").fetchall():
+            said = json.loads(text)
+            for entry in said.get("files", {}).values():
+                entry.pop("made", None)
+            conn.execute("UPDATE variant_base SET value=? WHERE kind=? AND object_id=? AND field='#files'", (json.dumps(said), kind, ident))
+    return apart()
+
+
+def really_other(root):
+    from app.core import props
+    assert props.set_rotation(first.ids()["sign"], {"x": 0, "y": 90, "z": 0}, 0)
+    assert props.save_uploaded_glb("lamp", (root / "props/lamp/model.glb").read_bytes())
+    return apart()
+
+
 def world_dev(root):
     """The same through the tools: a value is changed and changed back."""
     from app.core import building_props, props, walk_blockers
@@ -202,10 +257,6 @@ def world_dev(root):
     def there_and_back(what, name, other, **same):
         """``same``: all the tool needs, with the values that are there."""
         steps.append((f"{name} {what}", lambda: (tool(name, **{**same, **other}), tool(name, **same))))
-
-    def as_it_is(what, name, **same):
-        """A model built again has files of its own, also when its text was changed back."""
-        steps.append((f"{name} {what}", lambda: tool(name, **same)))
 
     def patch(what, name, before, after, **ident):
         there_and_back(what, name, {"patch": after}, patch=before, **ident)
@@ -242,11 +293,8 @@ def world_dev(root):
     there_and_back("table", "set_prop_blocking", {"blocks": False}, prop_id="table", blocks=True)
     there_and_back("table", "set_prop_shelter", {"shelter": True}, prop_id="table", shelter=False)
     there_and_back("sign", "set_prop_motion", {"kind": "sway"}, prop_id=known["sign"], kind="none")
-    as_it_is("sign", "update_sign", prop_id=known["sign"], text="OPEN")
-    as_it_is("board", "update_screen", prop_id=known["board"], frames=[{"text": "OPEN"}])
-    named = {prop["name"]: prop["id"] for prop in props.list_props(read_only=True)}
-    as_it_is("ghost", "update_hologram", prop_id=named["Ghost"], source={"text": "HI"})
-    as_it_is("line", "update_effect", prop_id=named["Line"], length_m=6)
+    for name, same, other in built_models():
+        there_and_back("", name, other, **same)
     for found in building_props.placed():
         key, before = ("levels", 2) if found["spec"]["kind"] == "stack" else ("storeys", 3)
         patch(found["spec"]["kind"], "update_building", {key: before}, {key: before + 1}, id=found["row"]["id"])
@@ -290,7 +338,7 @@ def other_values(root):
     return apart()
 
 
-ROLES = {f.__name__: f for f in (bare, editors, spelled_out, world_dev, waiting, other_values)}
+ROLES = {f.__name__: f for f in (bare, editors, spelled_out, world_dev, waiting, other_values, built_again, other_texts, from_before, really_other)}
 
 
 # --- from outside ------------------------------------------------------------------------------------------------------
@@ -300,7 +348,7 @@ def main():
         os.environ["ANIMATION_CLIPS_DIR"] = str(Path(folder) / "clips")
         (Path(folder) / "clips").mkdir()
         folder = Path(folder)
-        go = lambda root, role: worlds.run(root, role, script=__file__)  # noqa: E731
+        go = lambda root, role, *args: worlds.run(root, role, *args, script=__file__)  # noqa: E731
         base = folder / "base"
         base.mkdir()
         worlds.run(base, "town", script=first.__file__)
@@ -317,6 +365,20 @@ def main():
             ["item", "item_bare_thing", ["meta.rarity"]], ["marker", "B/b-1/m2", ["slot_axis", "spacing_m"]], ["npc_slot", "B/keeper", ["count_max"]], ["placement", "B/b-1/p3", ["cut_side"]],
             ["room", "B/b-1", ["#plan"]], ["room_light", "B/b-1/l1", ["flicker", "glow_m", "height_m", "intensity", "range_m", "when"]], ["room_light", "B/b-1/l2", ["kind"]]],
             {"conflict": [], "only_here": [], "hidden": []}))
+        print("models built anew")
+        for how in ("there", "run", "turn"):
+            check(f"nothing is an own version: {how}", go(worlds.copy_world(mine, how), "built_again", how), [[] if how == "there" else ["prop_variant"] * 4, True, NOTHING])
+        check("nor with a B from before", go(worlds.copy_world(mine, "before"), "from_before"), NOTHING)
+        found = go(worlds.copy_world(mine, "really"), "really_other")
+        check("another rotation, an uploaded model", sorted(row[::2] for row in found.pop("own")), [["prop_variant", ["#files"]]] * 2)
+        check("... and nothing else", found, {"conflict": [], "only_here": [], "hidden": []})
+        texts = worlds.copy_world(base, "texts")
+        go(texts, "other_texts")
+        for how in ("there", "run"):
+            link = folder / how / "variant.json"
+            link.write_text(json.dumps({**json.loads(link.read_text()), "base": str(texts)}))
+            counts, lists = go(folder / how, "waiting")
+            check(f"other texts in the base are no conflict: {how}", ([counts[name] for name in ("changed", "conflicts")], lists), ([4, 0], NOTHING))
         print("the base saves its rows")
         go(base, "spelled_out")
         counts, lists = go(mine, "waiting")
@@ -330,6 +392,6 @@ if __name__ == "__main__":
         from app.core import paths
         paths.init(Path(sys.argv[2]))      # open_world does it too; said here for smoke_scripts_storage_lint.py
         worlds.open_world(Path(sys.argv[2]))
-        print("=> " + json.dumps({**worlds.ROLES, **ROLES}[sys.argv[3]](Path(sys.argv[2]))))
+        print("=> " + json.dumps({**worlds.ROLES, **ROLES}[sys.argv[3]](Path(sys.argv[2]), *sys.argv[4:])))
     else:
         sys.exit(main())
