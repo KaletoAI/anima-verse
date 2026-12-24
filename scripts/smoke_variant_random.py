@@ -97,7 +97,7 @@ class Author:
     def change(self, times):
         places, dice = self.state["places"], self.dice
         for _ in range(times):
-            what = dice.randrange(17)
+            what = dice.randrange(18)
             rooms = [(p, r) for p in places.values() for r in p["rooms"] if r["id"] != "__ground__"]
             place = dice.choice(list(places.values())) if places else None
             home, room = dice.choice(rooms) if rooms else (None, None)
@@ -126,7 +126,7 @@ class Author:
                 placed.pop(dice.randrange(len(placed)))
             elif what == 9 and placed:
                 one = dice.choice(placed)
-                if dice.random() < 0.5:
+                if dice.random() < 0.5 or one["prop_id"] not in self.state["props"]:       # the base may place one that is hidden here
                     one["at"] = [dice.randint(0, 9), dice.randint(0, 9)]
                 else:
                     one["variant"] = dice.randrange(len(self.state["props"][one["prop_id"]]["model_variants"]))
@@ -164,6 +164,12 @@ class Author:
                     del self.state["files"][path]
                 else:
                     self.state["files"][path] = sha(self.new_id())
+            elif what == 17 and ident != "table":
+                del self.state["props"][ident]
+                self.state["files"] = {p: s for p, s in self.state["files"].items() if not p.startswith(f"props/{ident}/")}
+                for _, one in rooms:
+                    one["layout"]["props"] = [e for e in one["layout"].get("props") or () if e["prop_id"] != ident]
+                self.state["world_props"] = {i: one for i, one in self.state["world_props"].items() if one["prop_id"] != ident}
 
     def board(self, dice, times):
         """Work on the screen: build it anew, give it another model, set its size or one side of it by hand, or its light, or have either as it was built."""

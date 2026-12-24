@@ -300,7 +300,8 @@ def _work(root: Path, world: World, plan: Plan, base: Units, known_base: Units, 
     ops = apply.file_changes(old, new, world.on_disk)
     ops += _patched_file(root, world, CONFIG, old.config, new.config) + _patched_file(root, world, WORLD_SETUP, old.world_setup, new.world_setup)
     ops += _left_behind(root, plan, new, ops, hashes)
-    said = split(new.rows, new.config, new.world_setup, new.walk_bounds, new.settings, {**world.stored.documents, **new.documents},
+    documents = {path: document for path, document in world.stored.documents.items() if path in new.files}       # what goes says nothing any more
+    said = split(new.rows, new.config, new.world_setup, new.walk_bounds, new.settings, {**documents, **new.documents},
                  {**new.files, **{path: {"size": 0, "sha256": ""} for path in new.documents}})
     # An order says where an undo puts what goes from it, although the sync does not change it.
     above = {parent_of(*unit[:2]) for unit in plan.drop if unit[2] == PRESENT}

@@ -59,6 +59,9 @@ r) Undo puts things back where they were. A base of its own: P has ground, hall,
    keeps nothing back: four rooms with the hall in second place, the variants 1 and 2, w1 shows 2.
 s) A sync that another version of the program made (another engine stamp stands beside it) is not undone: refused, and status() says why before anybody asks.
    With the own stamp it is undone.
+u) Undo brings back what the sync deleted from the props. A base of its own; the prop vase has a model, a chosen one in selection.json, and stands nowhere; place Q has a chosen
+   building model and a prompt for its picture. The base deletes vase and Q: counts deleted 2. The undo keeps nothing back: units, files and B as before. An own prop urn, given up with
+   "Take the base": deleted 1, and the undo brings it back in the same way.
 n) What a refusal says has one line in de.json, not two: json.load() would take the last one and hide the other.
 What an export may not contain: smoke_variant_paths.py. Writers at the same moment and what fails after the commit: smoke_variant_races.py.
 """
@@ -654,6 +657,32 @@ def lane_state(root):
     return [[r["id"] for r in world.get_location_by_id("P")["rooms"]], variants, variants[row["variant"]]]
 
 
+def make_store(root):
+    """A prop nobody uses, and a place with models and pictures, with all files several objects share."""
+    make_base(root)
+    unused(root, "vase")
+    put(root, "locations/Q/model3d/building.glb", glb("a quarry"))
+    put(root, "locations/Q/model3d/selection.json", json.dumps({"building": {"full": "building.glb"}}))
+    put(root, "world_gallery/Q/prompts.json", json.dumps({"9.png": "a quarry"}))
+    return write_export(root)
+
+
+def unused(root, prop):
+    from app.core import props
+    props.create_prop(name=prop.title(), prop_id=prop, width_m=1.0, depth_m=1.0, height_m=1.0)
+    give_model(root, prop, prop)
+    put(root, f"props/{prop}/selection.json", json.dumps({"model": {"full": "model.glb"}}))
+
+
+def clear_store(root):
+    from app.core import props
+    from app.models import world
+    assert props.delete_prop("vase") and world.delete_location_row("Q")
+    for folder in ("world_gallery/Q", "locations/Q"):
+        shutil.rmtree(root / folder)
+    return write_export(root)
+
+
 def undo_later(root):
     """Undo a sync another version of the program made, then the same one as our own."""
     from app.core import variant_sync, variant_undo
@@ -732,7 +761,7 @@ def settle_badly(root):
     return variant_sync._settle_people(variant_sync._Settling({"Q"}, ["Demo"], set(), set())), placed
 
 
-ROLES = {f.__name__: f for f in (settle_badly, edit_as_admin, light_of, dim, make_sign, packed, make_lane, change_lane, lane_state, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
+ROLES = {f.__name__: f for f in (settle_badly, edit_as_admin, light_of, dim, make_sign, packed, make_lane, change_lane, lane_state, make_store, unused, clear_store, undo_later, make_base, change_base, write_export, fill, play, sync, again, undo, go_on, refused, freeze, meanwhile, busy, broken_rename,
                                  hidden_room, delete_shed, door_to_shed, rename_place, world_state, surface_time, make_screen, set_screen, screen_state, take_the_base, build_these, built_state, set_size, conflicts_of_props, bytes_of_props,
                                  dev_build, dev_accept, follow, named_place)}
 
@@ -1080,6 +1109,25 @@ def main():
         print("s) undo after an update of the program")
         run(side, "again")
         check("s) refused, then undone", run(side, "undo_later"), [[True, "OtherEngine"], [False, []]])
+
+        print("u) undo of a deletion")
+        store = folder / "store"
+        store.mkdir()
+        run(store, "make_store")
+        shop = new_variant(folder, store, "shop", json.loads((store / "build_export/world.json").read_text())["id"])
+        run(shop, "fill")
+
+        def there_and_back(label, sync, deleted):
+            before, known = run(shop, "world_state"), tables(shop)["variant_base"]
+            check(f"u) {label}", sync(), deleted)
+            kept, after = run(shop, "undo")["result"]["kept"], run(shop, "world_state")
+            check(f"u) {label}: nothing is kept back", kept, [])
+            check(f"u) {label}: units, files and B as before", (only_in(after["units"], before["units"]), only_in(after["files"].items(), before["files"].items()),
+                                                                only_in(tables(shop)["variant_base"], known)), (([], []),) * 3)
+        run(store, "clear_store")
+        there_and_back("vase and quarry", lambda: run(shop, "again")["counts"]["deleted"], 2)
+        run(shop, "again"), run(shop, "unused", "urn")
+        there_and_back("an own prop, given up", lambda: (run(shop, "take_the_base", "urn", "only_here"), (shop / "props/urn").exists()), ([[""], [], False], False))
 
         print("l) a door to a hidden room")
         house = folder / "house"
