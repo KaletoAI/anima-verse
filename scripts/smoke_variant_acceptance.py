@@ -20,9 +20,13 @@ THE BASE: worlds.make_base() (places P with hall and shed, Q, R; props table and
  4 "C3 nur in der Variante bauen, zweimal abgleichen: C3 bleibt." A stall with a counter and a lamp on it, built by the admin; the base changes something twice; two syncs that write. C3 reads the same, letter by letter.
  5 "Jeden Konfliktfall einmal auslösen und auflösen": scripts/smoke_variant_conflicts.py.
  6 "Chats, Erinnerungen, Spielzeit vor und nach dem Abgleich: gleich." Berta, 30, in the variant's hall with 5 coins, a line and a memory. In a frozen world the game time is the same to the second and every row of
-   play and characters too. In a running one the rows are the same, and the clock went on by no more than the time that passed (it stands during the sync).
+   play and characters too. In a running one the rows are the same, and the clock went on by no more than the time that passed (it stands during the sync). Left out of the rows of the
+   running one, for a sync stops and starts the clocks: game_time.anchor_real, .anchor_game, .factor, .anchors_frozen, .alive_real and motion_clock.anchor_real, .anchor_s, .anchors_frozen; the factor is what multiplies the time above.
+   The memories of Anna and Berta are written by a function (memory.add_memory): no route does it.
  7 "Figuren": scripts/smoke_variant_acceptance_characters.py. Here only: Anna never came.
- 8 "Basis vor und nach allen Schritten unverändert, abgesehen vom Bauabzug. Bauabzug und Exporte enthalten nichts aus der Variante." What the variant does lies between two looks at the base: every row, every file with its time.
+ 8 "Basis vor und nach allen Schritten unverändert, abgesehen vom Bauabzug. Bauabzug und Exporte enthalten nichts aus der Variante." Every row, every file with its time. The base is looked at before each step of its own and
+   must be what its last own step left; the look after the step is the next measure. So no step of the variant can hide in one of the base. Not looked at as files: build_export/ (searched below), world.db with -wal and -shm (its rows
+   are), task_queue.db with -wal and -shm, logs/ and .cache/.
    No file of the export, no row of the base, no exported place or prop knows Winter, its folder, SHUT, the stall or Berta. The same search finds all of them in the variant.
  9 "Beide Server laufen gleichzeitig, kein verlorener Schreibvorgang": scripts/smoke_variant_two_servers.py, with real servers.
 10 "Abbruch mitten im Abgleich": scripts/smoke_variant_crash.py at every step, and the two servers above with SIGKILL.
@@ -345,6 +349,13 @@ def the_points(folder, running):
     def base_did():
         seen[:] = [base.look()]
 
+    def in_base(step):
+        """A step of the base. What it is before it is what its last own step left: nothing the variant did in between is taken for the base's own."""
+        base_is_the_same("what the variant did up to the base's next step")
+        said = step()
+        base_did()
+        return said
+
     def base_is_the_same(when):
         now = base.look()
         check(f"8) the base after {when}: every row and every file", [worlds.only_in(now["rows"].items(), seen[0]["rows"].items()), worlds.only_in(now["files"].items(), seen[0]["files"].items())], [([], [])] * 2)
@@ -355,7 +366,7 @@ def the_points(folder, running):
     check("1) over the route", (made["path"], len(made["commands"])), (str(winter), 4))
     base_is_the_same("the creation")
     variant = world("winter")
-    here, there = variant.units(), base.units()
+    here, there = variant.units(), in_base(base.units)      # the one who asks lets the base note the hashes of its files
     check("1) the same build, but for the coin", (differ_in(here, there), len(here) > 50), ({coin}, True))
     used = [{name for name, rows in one.play().items() if rows} for one in (variant, base)]
     check("1) no play and nobody", used[0] - {"users", "user_sessions", "schema_meta", "world_kv"}, set())
@@ -381,43 +392,39 @@ def the_points(folder, running):
         return without_a_job(lambda: variant.admin.do("POST", "/admin/variant/sync", {}))
 
     def exported():
-        written = base.admin.do("POST", "/admin/build-export", {})["written"]
-        base_did()
-        return written
+        return in_base(lambda: base.admin.do("POST", "/admin/build-export", {}))["written"]
 
     print("2) building in the base, by World Dev")
     before = built(base.admin)
-    run, lines = base.admin.run(
+    run, lines = in_base(lambda: base.admin.run(
         ["create_location", {"data": {"name": "Mill", "rooms": [{"name": "Loft"}]}, "x": 250, "z": 0}],
         ["set_room_layout", {"location_id": "@Mill", "layout": {"rooms": [{"id": "@Mill/Loft", "x": -3, "y": -2, "w": 6, "d": 4}]}}],
         ["place_room_prop", {"location_id": "@Mill", "room_id": "@Mill/Loft", "prop_id": "table", "x": 2, "z": 2}],
         ["place_building", {"x": 300, "z": 100, **HOUSE}], ["place_world_prop", {"prop_id": "lamp", "x": 30, "z": 5}],
         ["set_atmosphere_zone", {"label": "Haze", "polygon": [[0, 0], [90, 0], [90, 90], [0, 90]], "fog": {"density": 0.01}}],
-        ["place_viaduct", {"path": [[0, 250], [200, 250]], **VIADUCT}], ["add_train_line", {"viaduct_id": "@viaduct", **TRAIN}], end="")
+        ["place_viaduct", {"path": [[0, 250], [200, 250]], **VIADUCT}], ["add_train_line", {"viaduct_id": "@viaduct", **TRAIN}], end=""))
     check("2) nothing was refused", [line for line in lines if line.startswith("error")], [])
-    check("2) no export of an open run", base.admin.ask("POST", "/admin/build-export", {})[0], 409)
-    check("2) ... nor by itself, and nothing in the variant", (base.tick()[0], by_itself()), ("run open", "unchanged"))
-    base.admin.do("POST", f"/world-dev/free/{run}/accept")
-    check("2) accepted, and written on the next tick", base.tick()[0], "written")
-    base_did()
+    check("2) no export of an open run", in_base(lambda: base.admin.ask("POST", "/admin/build-export", {}))[0], 409)
+    check("2) ... nor by itself, and nothing in the variant", (in_base(base.tick)[0], by_itself()), ("run open", "unchanged"))
+    in_base(lambda: base.admin.do("POST", f"/world-dev/free/{run}/accept"))
+    check("2) accepted, and written on the next tick", in_base(base.tick)[0], "written")
     first = built(base.admin)
     check("2) by itself", by_itself(), "synced")
     base_is_the_same("a sync")
 
     print("2) and in the Game-Admin")
-    base.admin.do("POST", "/world/buildings", {"spec": {"style": HOUSE["style"], "storeys": 5, "outline": [[-6, -5], [6, -5], [6, 5], [-6, 5]]}, "x": 340, "z": 100})
+    in_base(lambda: base.admin.do("POST", "/world/buildings", {"spec": {"style": HOUSE["style"], "storeys": 5, "outline": [[-6, -5], [6, -5], [6, 5], [-6, 5]]}, "x": 340, "z": 100}))
     place = next(one for one in base.admin.do("GET", "/world/locations")["locations"] if one["id"] == "P")
     place["rooms"].append({"name": "Den", "layout": {"x": 0, "y": 6, "w": 5, "d": 4, "props": [worlds.placed("d1", "table", (2, 2))]}})
-    base.admin.do("PUT", "/world/locations/P", place)
-    base.admin.do("POST", "/world/world-props", {"prop_id": "lamp", "x": 35.0, "z": 5.0, "yaw_deg": 0.0})
+    in_base(lambda: base.admin.do("PUT", "/world/locations/P", place))
+    in_base(lambda: base.admin.do("POST", "/world/world-props", {"prop_id": "lamp", "x": 35.0, "z": 5.0, "yaw_deg": 0.0}))
     settings = base.admin.do("GET", "/admin/world-settings")
     zones = settings["values"]["atmosphere"]["zones"]
     zones.append({**zones[0], "id": "zone_dusk", "label": "Dusk", "polygon": [[200, 0], [290, 0], [290, 90], [200, 90]]})
-    base.admin.do("PUT", "/admin/world-settings", {"values": settings["values"], "resets": [], "base_revision": settings["revision"]})
-    rail = base.admin.do("POST", "/world/scenery", {"kind": "viaduct", "spec": {**VIADUCT, "path": [[0, 300], [200, 300]], "style": "steel"}})["scenery"]["id"]
-    base.admin.do("POST", "/world/scenery", {"kind": "train_line", "spec": {**TRAIN, "viaduct_id": rail, "direction": "forward"}})
-    check("2) written when it is still the same on the second look", (base.tick()[0], by_itself(), base.tick()[0]), ("settling", "unchanged", "written"))
-    base_did()
+    in_base(lambda: base.admin.do("PUT", "/admin/world-settings", {"values": settings["values"], "resets": [], "base_revision": settings["revision"]}))
+    rail = in_base(lambda: base.admin.do("POST", "/world/scenery", {"kind": "viaduct", "spec": {**VIADUCT, "path": [[0, 300], [200, 300]], "style": "steel"}}))["scenery"]["id"]
+    in_base(lambda: base.admin.do("POST", "/world/scenery", {"kind": "train_line", "spec": {**TRAIN, "viaduct_id": rail, "direction": "forward"}}))
+    check("2) written when it is still the same on the second look", (in_base(base.tick)[0], by_itself(), in_base(base.tick)[0]), ("settling", "unchanged", "written"))
     check("2) by itself again", by_itself(), "synced")
     after, mine = built(base.admin), built(variant.admin)
     for label, new in (("World Dev", new_in(before, first)), ("Game-Admin", new_in(first, after))):
@@ -425,7 +432,7 @@ def the_points(folder, running):
         check(f"2) {label}: house and lamp, room, zone, viaduct, train", {kind: kinds.count(kind) for kind in kinds}, {"world prop": 2, "zone": 1, "viaduct": 1, "train_line": 1, "room": 2 if label == "World Dev" else 1})
         check(f"2) {label}: with the same ids and values in the variant", {one: mine.get(one) for one in new}, {one: after[one] for one in new})
     check("2) a table in each new room", sorted(after[one][1][0][1] for one in new_in(before, after) if one[0] == "room" and after[one][1]), ["table", "table"])
-    here, there = variant.units(), base.units()
+    here, there = variant.units(), in_base(base.units)      # the one who asks lets the base note the hashes of its files
     check("2) and all else is the same", differ_in(here, there), {coin, own_coin})
 
     print("3) the screen W1")
@@ -434,7 +441,7 @@ def the_points(folder, running):
     check("3) World Dev calls it an own version", [line.endswith("· own version") for line in lines], [True])
     ours = models(variant)
     row = next(row for row in base.admin.do("GET", "/world/world-props")["world_props"] if row["id"] == "W1")
-    base.admin.do("PUT", "/world/world-props/W1", {**{key: row[key] for key in ("prop_id", "offset_y")}, "x": 40.0, "z": 5.0, "yaw_deg": 90.0})
+    in_base(lambda: base.admin.do("PUT", "/world/world-props/W1", {**{key: row[key] for key in ("prop_id", "offset_y")}, "x": 40.0, "z": 5.0, "yaw_deg": 90.0}))
     check("3) exported, synced", (exported(), button()["written"]), (True, True))
     check("3) the new position, the own content", screen(variant.admin), {"at": [40.0, 5.0, 90.0], "frames": ["SHUT"]})
     check("3) with its own model", (models(variant), ours != models(base)), (ours, True))
@@ -450,7 +457,8 @@ def the_points(folder, running):
     as_built = c3(variant.admin)
     check("4) it is there", (len(as_built), "Counter" in str(stall), [len(room["layout"]["props"]) for room in as_built[0]["rooms"] if room.get("name") == "Counter"]), (1, True, [2]))
     for name in ("Ridge two", "Ridge three"):
-        base.admin.do("PUT", "/world/locations/R", {**next(one for one in base.admin.do("GET", "/world/locations")["locations"] if one["id"] == "R"), "name": name})
+        ridge = {**next(one for one in base.admin.do("GET", "/world/locations")["locations"] if one["id"] == "R"), "name": name}
+        in_base(lambda: base.admin.do("PUT", "/world/locations/R", ridge))
         check(f"4) {name}: exported, synced", (exported(), button()["written"]), (True, True))
         check(f"4) {name}: C3 as it was built", (c3(variant.admin) == as_built, name in str(variant.admin.do("GET", "/world/locations"))), (True, True))
     check("4) not in the base", c3(base.admin), [])
@@ -464,7 +472,7 @@ def the_points(folder, running):
     for frozen in (True, False):
         how = "frozen" if frozen else "running"
         variant.admin.do("POST", "/world/freeze" if frozen else "/world/unfreeze")
-        base.admin.do("POST", "/world/world-props", {"prop_id": "lamp", "x": 50.0 + frozen, "z": 5.0, "yaw_deg": 0.0})
+        in_base(lambda: base.admin.do("POST", "/world/world-props", {"prop_id": "lamp", "x": 50.0 + frozen, "z": 5.0, "yaw_deg": 0.0}))
         exported()
         before, clock, begun = quiet(variant), game_time(), time.monotonic()
         written, now, passed = button()["written"], game_time(), time.monotonic() - begun
