@@ -11964,7 +11964,8 @@ _SAME_TURN_ONLY = {"prop", "item", "secret", "rule", "event", "quest_template"}
 def _refuse_place_with_items(ident: str) -> None:
     """World Dev puts no item into a room, so what lies in a place the run
     created came with the sync (from a place the base deleted) or from
-    somebody else, and would be lost with it."""
+    somebody else, and would be lost with it. So would what lies in a place
+    of the base that is hidden."""
     from app.models.world import get_location_by_id
     items = sum(len(room.get("items") or []) for room in (get_location_by_id(ident) or {}).get("rooms") or []
                 if isinstance(room, dict))
@@ -12016,9 +12017,7 @@ def _delete_created(step: _Step, args: Dict[str, Any]) -> str:
             raise ToolRefusal(f"{_kind_label(kind)} {ident} was created {when} — "
                               "it cannot be deleted now (a rollback of this turn could not "
                               "re-create it exactly); the discard of the run removes it")
-        if kind == "location" and synced:
-            _refuse_place_with_items(ident)
-        return _delete_earlier(step, kind, ident, creating or earlier, when)
+        return _delete_earlier(step, kind, ident, creating or earlier, when, empty=synced)
     if kind == "item":
         from app.models.inventory import find_item_location
         where = find_item_location(ident)
@@ -13315,10 +13314,11 @@ def _character_delete_blockers(name: str) -> List[str]:
     return out
 
 
-def _delete_location_row(step: _Step, ident: str, line: str) -> str:
+def _delete_location_row(step: _Step, ident: str, line: str, empty: bool = False) -> str:
     """Delete one place with ``recreate_location`` as its inverse. Refused
-    while something names it, somebody stands in it or it has media. Shared by
-    cross-turn ``delete_created`` and hide_base_object of a variant."""
+    while something names it, somebody stands in it or it has media, with
+    ``empty`` also while items lie in it. Shared by cross-turn
+    ``delete_created`` and hide_base_object of a variant."""
     from app.models.world import (delete_location, get_location_by_id,
                                   world_write_lock)
     # The refusals first (re-checked under the lock below), then the
@@ -13330,6 +13330,8 @@ def _delete_location_row(step: _Step, ident: str, line: str) -> str:
         f"{n} (stands there)" for n, _room in wu.standing_in(ident)]
     if refs:
         raise ToolRefusal(f"location {ident} is still named by: " + "; ".join(refs))
+    if empty:
+        _refuse_place_with_items(ident)
     step.prepare()
     n_media = _remove_earlier_media(step, "location", ident)
     if n_media:
@@ -13342,6 +13344,8 @@ def _delete_location_row(step: _Step, ident: str, line: str) -> str:
             f"{n} (stands there)" for n, _room in wu.standing_in(ident)]
         if refs:
             raise ToolRefusal(f"location {ident} is still named by: " + "; ".join(refs))
+        if empty:
+            _refuse_place_with_items(ident)
         media = _location_media(ident)
         if media:
             raise ToolRefusal(f"location {ident} has images or models ("
@@ -13362,7 +13366,7 @@ def _delete_location_row(step: _Step, ident: str, line: str) -> str:
 
 
 def _delete_earlier(step: _Step, kind: str, ident: str,
-                    creating: Dict[str, Any], when: str = "in an earlier turn") -> str:
+                    creating: Dict[str, Any], when: str = "in an earlier turn", empty: bool = False) -> str:
     """delete_created of an element this run created in an EARLIER turn, or
     before the sync of a variant (``when`` says which).
     The creating step stays; this call journals a write of its own whose
@@ -13372,7 +13376,7 @@ def _delete_earlier(step: _Step, kind: str, ident: str,
     seq = creating["seq"]
     line = f"deleted {_kind_label(kind)} {ident} (created in step #{seq}, {when.removeprefix('in ')})"
     if kind == "location":
-        return _delete_location_row(step, ident, line)
+        return _delete_location_row(step, ident, line, empty)
     if kind in _AREA_KINDS:
         return _delete_area_row(step, kind, ident, line)
     if kind == "world_prop":

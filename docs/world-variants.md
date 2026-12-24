@@ -297,7 +297,7 @@ A run of World Dev builds here as in any world; its lines say `· own version` a
 - **A turn that fails** after the sync is taken back the same way, with its decisions; the next turn can sync again. If its sync cannot be taken back, the message of the turn says so: the sync stays, and
   Automatic is off.
 - **Deleting what the run built before its sync** works as for something of an earlier turn: not for a rule, and not for a place that holds something the run did not put there.
-- **Hiding** an object of the base is its ordinary deletion. World Dev does it only for what it can bring back exactly: places without pictures, areas, props and lights on
+- **Hiding** an object of the base is its ordinary deletion. World Dev does it only for what it can bring back exactly: places without pictures in which nothing lies, areas, props and lights on
   the map or in a room, signs on a house, viaducts, trains and flight paths, terrain kinds.
 - **Characters** are never decided by World Dev. A sync of a run brings one you released before, as the tab's does.
 - While a run is open, the tab's sync and undo and the automatic wait.

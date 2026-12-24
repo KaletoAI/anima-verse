@@ -28,8 +28,9 @@ g) CRASH in the sync, before its commit and after it: after the restart the disc
 h) FREEZE. Before the run on or off, clicked in the run or not, accepted or discarded: on when it was on or was clicked.
 i) While the run is open: the tab's sync and undo, one of another run, and the automatic are refused.
 j) HIDE. One of each kind; each is listed as hidden, also after the next sync; the discard brings all back. Refused: a character, a prop, a room, a place with a picture, one somebody lives in, one
-   that holds something of this world, what is only here, what is hidden already.
-k) CHARACTERS an admin released come with the sync of a run, and the discard retires them as the undo of the tab does.
+   that holds something of this world, what is only here, what is hidden already. A place where a coin of play lies: refused, also when the coin falls while the tool is on its way to delete. Neither writes.
+k) CHARACTERS an admin released come with the sync of a run, the preview of the discard names them, and the discard retires them as the undo of the tab does. In a world that has settled after export 4 (nobody stands in what goes) all
+   tables and files about characters say the same after the discard as before the run, but for demo-new; and of demo-new itself only "retired" is new against the state right after the sync, and the mark that the release is undone. The three others and demo-new: 4.
 l) MEDIA. A run with media on: what the sync changes about a place the run touched queues nothing.
 m) DELETE_CREATED after the sync, of what the run built before it, is one of an earlier turn. Given up and gone with the sync: refused, a discard leaves nothing. Else area, hill, lamp, clay and the barn go, the
    rule is refused, and so is the hut: next to Q, it holds the coin the sync laid there. Accepted, the coins are those of the other copy; discarded, the old world.
@@ -334,6 +335,29 @@ def release(root):
     variant_release.release("demo-new")
 
 
+def coin_falls(root, when):
+    """The mill holds a coin before the tool is called, or gets it once the first look is over: [ok, line, is it there, what was written]."""
+    from app.core import world_dev_runs as wr, world_dev_tools as wt
+    from app.models import inventory, world
+    mill, remove = known("@Mill"), wt._remove_earlier_media
+    loft = world.get_location_by_id(mill)["rooms"][0]["id"]
+    coin = next(item["id"] for item in inventory.list_items() if item["name"] == "Coin")
+
+    def falls(*args):
+        assert inventory.add_item_to_room(mill, loft, coin, 1)
+        return remove(*args) if args else 0
+    if when == "before":
+        falls()
+    else:
+        wt._remove_earlier_media = falls
+    run = first.Run()
+    said = run("hide_base_object", kind="place", id=mill)
+    writes = [row["kind"] for row in wr.steps(run.id)]
+    run.close()
+    lies = [entry["quantity"] for room in (world.get_location_by_id(mill) or {}).get("rooms") or [] for entry in room.get("items") or []]
+    return [said[1], said[2], lies, writes]
+
+
 def who(root):
     from app.core import variant_release
     from app.core.db import get_connection
@@ -347,7 +371,7 @@ def export_again(root, name):
     return build_export.write_export()["number"]
 
 
-ROLES = {f.__name__: f for f in (dev, boot, calls, more_base, names, later_base, on_the_tab, sync_and_undo, in_a_mood, moods, apart, tab_undo, every_refusal, others, other_run, engine, with_people, release, who, export_again)}
+ROLES = {f.__name__: f for f in (dev, boot, calls, more_base, names, later_base, on_the_tab, sync_and_undo, in_a_mood, moods, apart, tab_undo, every_refusal, others, other_run, engine, with_people, release, coin_falls, who, export_again)}
 
 
 # --- from outside ------------------------------------------------------------------------------------------------------
@@ -638,6 +662,9 @@ def the_world(folder):
     check("they are listed", re.search(r"hidden (\d+)", listed.splitlines()[0])[1], str(len(hidden) - 1))
     said = go(run, "dev", {"run": said["run"], "end": "discard"})
     check("the discard brings all back", (said["status"], differ(start, world(run))), ("rolled_back", {}))
+    for when in ("before", "meanwhile"):
+        ok, line, lies, writes = go(copy(f"coin-{when}", fresh), "coin_falls", when)
+        check(f"a coin fell {when}: the place stays", (ok, "holds 1 item" in line, lies, writes), (False, True, [1], ["refused"]))
     keep = copy("hidden", fresh)
     go(keep, "dev", {"turns": [turn, [SYNC]], "end": "accept"})
     said = go(keep, "calls", [["list_variant_overrides", {}]])["said"][0][1]

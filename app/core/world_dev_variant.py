@@ -685,7 +685,7 @@ def _hide_light(step: Any, ident: str, line: str) -> str:
 
 #: Kind -> the deletion of World Dev for it, whose inverse brings the object back exactly.
 _HIDES: Dict[str, Callable[[Any, str, str], str]] = {
-    "place": lambda step, ident, line: wt._delete_location_row(step, ident, line),
+    "place": lambda step, ident, line: wt._delete_location_row(step, ident, line, empty=True),
     "terrain_area": lambda step, ident, line: wt._delete_area(step, {"kind": "terrain", "id": ident}),
     "height_area": lambda step, ident, line: wt._delete_area(step, {"kind": "height", "id": ident}),
     "world_prop": lambda step, ident, line: wt._delete_world_prop(step, {"id": ident}),

@@ -62,7 +62,7 @@ A sync starts no picture, 3D model or text job. A model made from an older descr
 | `resolve_variant_conflict{id, keep, kind?}` | keep `variant` or `base`; `kind` only when several conflicts have that id |
 | `reset_to_base{kind, id, fields?}` | give up an own version, an object only here or a hidden one; `fields` gives up single values of an own version, named as `list_variant_overrides` names them |
 | `sync_variant{}` | carries out what is noted and takes over what waits |
-| `hide_base_object{kind, id}` | deletes one object of the base here, at once and without a sync |
+| `hide_base_object{kind, id}` | deletes one object of the base here, at once and without a sync; not a place in which items lie |
 
 The later decision about the same thing replaces the earlier one. `preview_variant_sync` counts in what is noted.
 
