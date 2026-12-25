@@ -436,16 +436,18 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
   return (
     <>
       <Modal title={title} busy={pending} onClose={() => guard(onClose)}
-          actions={data && draft ? (
+        actions={data && draft ? (
           <div style={{ margin: '0 auto 0 12px' }}>
             <SubTabs inline label={t('Template sections')} value={tab} onChange={setTab}
-            tabs={tabs.map((tb) => ({ id: tb.id, title: tb.tip, label: <>
-              <span className={`ga-model3d-status-dot ga-model3d-status-${tb.light}`}
-                style={{ width: 8, height: 8, flex: '0 0 8px', boxShadow: '0 0 0 1px rgba(255,255,255,0.55)', ...(tb.light === 'blue' ? { background: 'var(--accent, #6aa9ff)' } : {}) }} />
-              {tb.label}
-            </> }))} />
+              tabs={tabs.map((tb) => ({ id: tb.id, title: tb.tip, label: <>
+                <span className={`ga-model3d-status-dot ga-model3d-status-${tb.light}`}
+                  style={{ width: 8, height: 8, flex: '0 0 8px', boxShadow: '0 0 0 1px rgba(255,255,255,0.55)', ...(tb.light === 'blue' ? { background: 'var(--accent, #6aa9ff)' } : {}) }} />
+                {tb.label}
+              </> }))} />
           </div>
-        ) : null} style={{ maxWidth: 1480, width: '96vw', minHeight: 'min(70vh, 760px)', maxHeight: '92vh' }} bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, flex: 1, minHeight: 0 }}
+        ) : null}
+        style={{ maxWidth: 1480, width: '96vw', minHeight: 'min(70vh, 760px)', maxHeight: '92vh' }}
+        bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, flex: 1, minHeight: 0 }}
         footer={
           <>
             <button type="button" className="ga-btn" disabled={!data || pending} onClick={() => { void suggest() }}

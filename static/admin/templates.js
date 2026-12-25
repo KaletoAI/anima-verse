@@ -62,7 +62,7 @@ async function loadCharacters() {
 }
 
 /** `sent` = the text a save just stored: what was typed since then stays, unsaved.
- *  Answers whether the template is loaded; what follows must not cover the message of a load that failed. */
+ *  Answers '' when it is loaded, else why not: a save or delete before it says both. */
 async function loadFile(path, sent) {
   const generation = ++_fileGeneration;
   const before = _openPath === path ? _state.origin : '';
@@ -73,10 +73,10 @@ async function loadFile(path, sent) {
   setStatus('loading…');
   try {
     const r = await fetch('/admin/templates/file?path=' + encodeURIComponent(path));
-    if (r.status === 401 && window.AdminCore) { window.AdminCore.handleUnauthorized(r); return false; }
+    if (r.status === 401 && window.AdminCore) { window.AdminCore.handleUnauthorized(r); return 'load failed: not signed in'; }
     if (!r.ok) throw new Error(await r.text());
     const d = await r.json();
-    if (!isCurrentFile(path, generation)) return false;
+    if (!isCurrentFile(path, generation)) return 'another template was opened';
     const editor = document.getElementById('editor');
     const typedOn = sent !== undefined && editor.value !== sent;
     if (!typedOn) editor.value = d.content || '';
@@ -85,14 +85,15 @@ async function loadFile(path, sent) {
     renderDiff();
     setStatus('loaded', 'ok');
     await render();
-    return true;
+    return '';
   } catch (e) {
-    if (!isCurrentFile(path, generation)) return false;
+    if (!isCurrentFile(path, generation)) return 'another template was opened';
     // The same template again: its text can still be saved.
     _state.origin = before;
     updateOriginUi();
-    setStatus('load failed: ' + e.message, 'err');
-    return false;
+    const problem = 'load failed: ' + e.message;
+    setStatus(problem, 'err');
+    return problem;
   }
 }
 
@@ -113,13 +114,13 @@ async function saveFile() {
     if (!isCurrentFile(path, generation)) return;
     const reload = loadFile(path, content);
     const reloadGeneration = _fileGeneration;
-    const loaded = await reload;
+    const problem = await reload;
     if (!isCurrentFile(path, reloadGeneration)) return;
-    if (!loaded) {
+    if (problem) {
       _state.dirty = document.getElementById('editor').value !== content;
       _state.origin = 'override';
       updateOriginUi();
-      setStatus('saved, but the ' + document.getElementById('status').textContent, 'err');
+      setStatus('saved, but the ' + problem, 'err');
       return;
     }
     setStatus(_state.dirty ? 'saved — what you typed since is not' : 'saved', 'ok');
@@ -224,13 +225,13 @@ async function deleteOverride() {
     const next = _state.templates.some(t => t.path === path) ? path : (_state.templates[0]?.path || '');
     sel.value = next;
     let reloadGeneration;
-    let loaded = true;
+    let problem = '';
     if (next) {
       // The override is gone, whatever the load says.
       if (next === path) Object.assign(_state, { origin: 'shipped', base_changed: false });
       const reload = loadFile(next);
       reloadGeneration = _fileGeneration;
-      loaded = await reload;
+      problem = await reload;
     }
     else {
       reloadGeneration = ++_fileGeneration;
@@ -243,11 +244,11 @@ async function deleteOverride() {
       updateOriginUi();
     }
     if (!isCurrentFile(next, reloadGeneration)) return;
-    if (!loaded) {
+    if (problem) {
       // The editor still shows the text of the deleted override, which is stored nowhere now.
       if (next === path) _state.dirty = document.getElementById('editor').value !== _state.shipped;
       updateOriginUi();
-      setStatus('override deleted, but the ' + document.getElementById('status').textContent, 'err');
+      setStatus('override deleted, but the ' + problem, 'err');
       return;
     }
     setStatus('override deleted', 'ok');

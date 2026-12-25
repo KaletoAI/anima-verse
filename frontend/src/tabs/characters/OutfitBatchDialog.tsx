@@ -322,7 +322,7 @@ export function OutfitBatchDialog({
   return (
     <>
       <Modal title={`⚙ ${t('3D models for all outfit combinations')} — ${character}`}
-          onClose={onClose} style={{ maxWidth: 760, width: 'min(760px, 94vw)' }}
+        onClose={onClose} style={{ maxWidth: 760, width: 'min(760px, 94vw)' }}
         footer={
           <>
             <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>
