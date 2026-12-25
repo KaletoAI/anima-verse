@@ -32,10 +32,11 @@ EXPECTED NUMBERS (by hand)
 [1] The React sample below holds nine texts: One, Two, Three (ternary), Four five (joined), Six and Seven (table),
     Eight (typed field), Nine (prop), Ten eleven (state setter) - and one built text, in line 13. "raw", the unused
     "Label of nobody" and the fallback id are none.
-    The second sample holds eight: Twelve, Thirteen (the arguments of a plain function's parameter, two calls), Fourteen,
+    The second sample holds eleven: Twelve, Thirteen (the arguments of a plain function's parameter, two calls), Fourteen,
     Fifteen (tuples handed to a parameter and destructured in map), Sixteen, Seventeen (an `as const` tuple list),
-    Eighteen, Nineteen (Object.entries). The ids beside them ("x1", "one", "two") are none. Open are two: Answer.note,
-    which nothing here fills, and the parameter "word" of a function nobody calls.
+    Eighteen, Nineteen (Object.entries), Twenty and Twenty-one (one function called directly and handed to map), Twenty-two.
+    The ids beside them ("x1", "one", "two") are none. Open are three: Answer.note, which nothing here fills, the parameter
+    "word" of a function nobody calls, and "label", which is called once and then handed on where nobody sees its calls.
 [2] The Python sample holds five: A, B, C (both sides of an if), D (i18n.t under another name), E (a constant) and one
     built text. The t() of another module and a docstring are none. Open is one: row["reason"].
 [3] Every text of the repository has an entry that is not empty. Floor of the scan, so that a broken reader cannot pass:
@@ -295,11 +296,16 @@ const NAMES: Record<string, string> = { one: 'Eighteen', two: 'Nineteen' }
 const field = (label: string) => t(label)
 const choice = (choices: Array<[string, string]>) => choices.map(([id, text]) => id + t(text))
 export const unused = (word: string) => t(word)
+const title = (row: string) => t(row)
+export const both = [title('Twenty'), ...['Twenty-one'].map(title)]
+const label = (given: string) => t(given)
+export const kept = { first: label('Twenty-two'), later: label }
 export const all = [field('Twelve'), field('Thirteen'), choice(WAVES), t(answer.note),
   ([['Sixteen', 0], ['Seventeen', 1]] as const).map(([label, axis]) => t(label) + axis),
   Object.entries(NAMES).map(([key, name]) => key + t(name))]
 """
-WAYS_TEXTS = {"Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"}
+WAYS_TEXTS = {"Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen",
+              "Twenty", "Twenty-one", "Twenty-two"}
 
 PY = '''"""t("Docstring")"""
 from app.core.i18n import t as tr
@@ -387,7 +393,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "scripts") as tmp:       # inside th
 check("[1] React sample", set(texts) == TSX_TEXTS, f"{sorted(set(texts) ^ TSX_TEXTS)}")
 check("[1] built text in line 13", [one.rsplit(":", 1)[1] for one in built] == ["13"], str(built))
 check("[1] parameters and tuples", set(ways) == WAYS_TEXTS, f"{sorted(set(ways) ^ WAYS_TEXTS)}")
-check("[1] open ends", sorted(one.split("  ")[1] for one in ways_open) == ["Answer.note", "word"], str(ways_open))
+check("[1] open ends", sorted(one.split("  ")[1] for one in ways_open) == ["Answer.note", "label", "word"], str(ways_open))
 texts, built, opened = python_texts(PY, "sample")
 check("[2] Python sample", set(texts) == {"A", "B", "C", "D", "E"} and len(built) == 1 and opened == {"sample  row['reason']"},
       f"{texts} {built} {opened}")

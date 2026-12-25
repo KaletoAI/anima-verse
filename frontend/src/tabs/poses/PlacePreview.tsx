@@ -2381,6 +2381,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
           if (stirRef.current === stir) stirRef.current = null
           loop.dispose()
         })
+        tick(1 / 60)   // a scene mounted in a hidden browser tab gets no frame: it stands in its pose all the same
         stir()
       } catch (e) {
         setStatus(String(e))

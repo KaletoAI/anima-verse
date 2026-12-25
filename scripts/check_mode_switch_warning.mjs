@@ -30,7 +30,7 @@
  *     runs (a standing one runs by itself), “Delete stale” under “All outfits…” is used or the character no longer has the piece; Own mesh then costs hub jobs again."
  * [4] German (shared/languages/de.json through t): the dress → title "Modus auf „Accessoire“ umstellen?", message
  *     "Das eigene Mesh dieses Teils und seine Anpassungen (7 Dateien, 978 KB) bleiben gespeichert und gelten mit
- *     Eigenes Mesh wieder. Sie werden gelöscht, wenn die Verbesserung „Clean up orphaned derived files“ läuft (eine
+ *     Eigenes Mesh wieder. Sie werden gelöscht, wenn die Verbesserung „Verwaiste abgeleitete Dateien aufräumen“ läuft (eine
  *     dauerhafte läuft von selbst), „Veraltete löschen“ unter „Alle Outfits…“ benutzt wird oder der Character das Teil nicht mehr hat. Danach kostet Eigenes Mesh bis zu 14 Hub-Jobs (Mesh) plus die Anpassung auf der CPU.
  *     Gespeichert für Bea, Demo."; every English string of the helper and the select has a de.json key.
  * [5] Sources: the Save of the Wardrobe row (PieceItemSettings) asks `/own-mesh-files` only when it leaves Own mesh, shows
@@ -123,7 +123,7 @@ const tDe = (s) => de[s] ?? `<<missing ${s}>>`
 check('[4] German', m.switchOffWarning('own_mesh', 'accessory', dress, '', tDe), {
   title: 'Modus auf „Accessoire“ umstellen?',
   message: 'Das eigene Mesh dieses Teils und seine Anpassungen (7 Dateien, 978 KB) bleiben gespeichert und gelten '
-    + 'mit Eigenes Mesh wieder. Sie werden gelöscht, wenn die Verbesserung „Clean up orphaned derived files“ läuft (eine dauerhafte läuft von selbst), '
+    + 'mit Eigenes Mesh wieder. Sie werden gelöscht, wenn die Verbesserung „Verwaiste abgeleitete Dateien aufräumen“ läuft (eine dauerhafte läuft von selbst), '
     + '„Veraltete löschen“ unter „Alle Outfits…“ benutzt wird oder der Character das Teil nicht mehr hat. Danach kostet Eigenes Mesh bis zu 14 Hub-Jobs (Mesh) plus die Anpassung auf der CPU. '
     + 'Gespeichert für Bea, Demo.',
 })

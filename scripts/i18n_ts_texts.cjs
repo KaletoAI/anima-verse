@@ -270,12 +270,42 @@ function given(symbol, place, way) {
     })
   }
   const all = calls.get(symbol) ?? []
+  const passed = references(symbol)
+  for (const one of passed) {
+    const call = one.parent
+    const callee = ts.isCallExpression(call) && bare(call.expression)
+    if (callee && ts.isPropertyAccessExpression(callee) && EACH.has(callee.name.text)) {
+      if (place === 0 || callee.name.text === 'sort') follow(callee.expression, [ANY, ...way])
+    } else lost(one)
+  }
   for (const call of all) {
     const value = call.arguments[place]
     if (!value) continue
     isFunction(bare(value)) ? returned(bare(value), way) : follow(value, way)
   }
-  return all.length > 0
+  return all.length + passed.length > 0
+}
+
+/** Where a function is handed on as a value (rows.map(fn), a prop, a field) instead of being called. */
+let handed = null
+function references(symbol) {
+  if (!handed) {
+    handed = new Map()
+    each((node) => {
+      if (!ts.isIdentifier(node)) return
+      let at = node
+      while (ts.isParenthesizedExpression(at.parent) || ts.isAsExpression(at.parent) || ts.isNonNullExpression(at.parent)) at = at.parent
+      const up = at.parent
+      if (ts.isCallExpression(up) && up.expression === at) return
+      const value = ts.isCallExpression(up) || ts.isJsxExpression(up) || ts.isArrayLiteralExpression(up) || ts.isConditionalExpression(up)
+        || ts.isReturnStatement(up) || ts.isShorthandPropertyAssignment(up) || (ts.isPropertyAssignment(up) && up.initializer === at)
+        || (ts.isVariableDeclaration(up) && up.initializer === at) || (ts.isBinaryExpression(up) && up.right === at)
+      if (!value) return
+      const to = ts.isShorthandPropertyAssignment(up) ? checker.getShorthandAssignmentValueSymbol(up) : symbolOf(node)
+      if (to) (handed.get(to) ?? handed.set(to, []).get(to)).push(at)
+    })
+  }
+  return handed.get(symbol) ?? []
 }
 
 /** list.push(...): what else is put into a list. */
