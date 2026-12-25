@@ -3449,9 +3449,9 @@ def shape_rig_due(character_name: str, shape: str, bsig: str) -> bool:
 
 
 def shape_face_due(character_name: str, shape: str, bsig: str) -> bool:
-    """Whether the shape's static mesh (``shape_rig_due``) also misses its face: the run was stopped before the face
-    step because nobody wanted the shape (``stopped_before``), and the character still corrects the face before the
-    rig. Read-only."""
+    """Whether the shape's static mesh (``shape_rig_due``) also misses its face: the run ended before its face was
+    corrected — nobody wanted the shape, or the face job was interrupted (``stopped_before``) — and the character
+    still corrects the face before the rig. Read-only."""
     from app.core import model3d
     return (shape_rig_due(character_name, shape, bsig)
             and _ref_sidecar(outfit_body_path(character_name, shape)).get("stopped_before") == "face"

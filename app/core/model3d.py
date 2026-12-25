@@ -408,9 +408,11 @@ def _serial_model(function):
                             path = directory / f"{signature}.glb"
                             meta = _read_sidecar(path)
                             meta["rig_error"] = result.get("error") or "Rig generation failed"
-                            if result.get("stopped_before"):
-                                # Which stage an unwanted shape still misses (``base_body.shape_face_due``).
-                                meta["stopped_before"] = result["stopped_before"]
+                            stopped = result.get("stopped_before") or publication.get("stopped_before")
+                            if stopped:
+                                # The stage the mesh still misses: nobody wanted the shape, or the face job was
+                                # interrupted (``base_body.shape_face_due``).
+                                meta["stopped_before"] = stopped
                             _publish_sidecar(path, meta)
                             rig_error_published = True
                             key = (str(directory), signature)
@@ -4576,6 +4578,8 @@ def _character_mesh_stages(character_name: str, op) -> Dict[str, Any]:
                     raise ValueError(corrected.get("error") or "Face retexture failed")
                 face_status = op.result("bake")["face_meta"]
             except (GenerationCancelled, GpuTaskCancelled, MediaGenerationDisabled, HubJobLost):
+                if publication is not None:
+                    publication["stopped_before"] = "face"   # interrupted, no verdict: the next run repeats it
                 raise
             except Exception as exc:
                 face_status = {"status": "failed", "error": str(exc), "at": utc_now_iso()}
@@ -4586,11 +4590,12 @@ def _character_mesh_stages(character_name: str, op) -> Dict[str, Any]:
                 frozen = op.abs(f"inputs/unrigged/{signature}{suffix}")
                 _publish_model_bytes(out_dir / "unrigged" / f"{signature}{suffix}", frozen.read_bytes())
             if not op.done("rig"):
+                # The corrected source outlives a stop here and a failed rig: the next rig starts from it, without
+                # new face jobs.
+                _checkpoint_mesh(character_name, signature)
                 stop = _stop_unwanted(character_name, signature, "rig")  # Ruling A18
                 if stop is not None:
                     return stop
-                # The corrected source outlives a failed rig: a repeated rig starts from it, without new face jobs.
-                _checkpoint_mesh(character_name, signature)
             result = _rig_from_source(character_name, signature, corrected["source"],
                                       replacement_mask=corrected["mask"], op=op)
             if result.get("ok"):

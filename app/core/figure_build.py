@@ -2039,7 +2039,7 @@ def _dressed(character_name: str, wanted) -> str:
 
 def _run_shape(character_name: str, step: Step, explicit: bool = False) -> str:
     """The wanted meshed shape (``base_body.prepare_shape``). Ruling A18: the step pins that shape — a hair or
-    outfit change that wants another one stops the mesh before its next hub stage (``model3d.shape_guard``)
+    outfit change that wants another one stops it before its next picture or hub stage (``model3d.shape_guard``)
     and ends the step superseded (``StepSuperseded``)."""
     from app.core import base_body, figure, model3d
     _profile, wanted, _delivered, items = _now(character_name)

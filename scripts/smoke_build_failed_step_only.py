@@ -32,7 +32,7 @@ Expected orders, derived by hand (I = image job, M = mesh job, R = rig job; p = 
       Ms + Rs (fails); the next automatic Build, rig works: Rs alone, and the shape is stored with its parent record.
   [9] a shape view changed after a failed rig: not the rig alone — the mesh is not of the current views: Ms + Rs.
   [10] a cancelled dressed picture (from nothing): 1 I, nothing remembered.
-  [15] a base whose rig failed AND which is outdated is no base either, whatever the plan's reason; an automatic Build
+  [11] a base whose rig failed AND which is outdated is no base either, whatever the plan's reason; an automatic Build
       finishes it and never orders a shape on it. Rig failed, then the back view changes: reason "model", Mp + Rp (the
       mesh is not of the current views; fails again), no shape. Then the front's prompts are older: reason
       "older_prompts", 4 I + Mp + Rp (fails), no shape. World Dev calls the base absent each time, and the pending
@@ -46,7 +46,9 @@ Expected orders, derived by hand (I = image job, M = mesh job, R = rig job; p = 
   [14] the same with the face step on: Ms, no face. Worn again: the plan says "face + rig" = 2 jobs, ordered are F + Rs on
       the SAME mesh, 0 mesh jobs, and the shape carries its corrected face. Stopped again before the face: 0 orders of a
       mesh all the same. With a view changed after the stop the mesh is not of the current views: Ms + F + Rs.
-  [11] old code, pinned to d2ceaea6e: ``base_refresh_plan`` never reads ``rig_error``; no rig-only run, no shape memo.
+      The coat comes off while the FACE job runs: Ms + F, no rig. Worn again: the paid correction stays, so Rs alone, and
+      the shape carries its corrected face. The face job is cancelled: Ms + F; the next Build: F + Rs, no mesh.
+  [15] old code, pinned to d2ceaea6e: ``base_refresh_plan`` never reads ``rig_error``; no rig-only run, no shape memo.
 """
 import hashlib
 import json
@@ -66,7 +68,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 OLD_COMMIT = "d2ceaea6e"
 FAILS = []
 ORDERS = []
-FAIL = {"image": None, "mesh": None, "rig": None}
+FAIL = {"image": None, "face": None, "mesh": None, "rig": None}
 SERIAL = [0]
 HOOKS = {}   # name of an order -> what happens in the world while that job runs (once)
 
@@ -340,22 +342,22 @@ def main() -> int:
         check("[10] not remembered", base_body.shape_failure(name, shape, bsig), None)
         FAIL["image"] = None
 
-        print("[15] a failed rig on an outdated base")
+        print("[11] a failed rig on an outdated base")
         from app.core import world_dev_media
         from app.imagegen.base import BackendNotApplicableError
 
         def no_base(label, reason):
             plan = base_body.base_refresh_plan(name, missing=True)
-            check(f"[15] {label}: reason, no usable base", (plan["reason"], plan.get("unrigged")), (reason, True))
-            check(f"[15] {label}: World Dev sees no base",
+            check(f"[11] {label}: reason, no usable base", (plan["reason"], plan.get("unrigged")), (reason, True))
+            check(f"[11] {label}: World Dev sees no base",
                   world_dev_media._base_body_present(name, get_character_profile(name)), False)
-            check(f"[15] {label}: the pending change",
+            check(f"[11] {label}: the pending change",
                   [c.get("note") for c in figure.pending_changes(name) if c["key"] == figure.BODY_KEY],
                   [figure.BASE_UNRIGGED])
 
         drop_model(bsig)
         FAIL["rig"] = "rigger refused"
-        check("[15] mesh and rig", build(), ["Mp", "Rp"])
+        check("[11] mesh and rig", build(), ["Mp", "Rp"])
         base_back = model_refs.find_ref_image(name, "tpose_back", bsig)
         with Image.open(base_back) as opened:
             changed = opened.convert("RGBA")
@@ -363,15 +365,15 @@ def main() -> int:
         changed.save(base_back)
         figure.invalidate()
         no_base("another back view", "model")
-        check("[15] another back view: no shape", build(), ["Mp", "Rp"])
+        check("[11] another back view: no shape", build(), ["Mp", "Rp"])
         base_front = model_refs.find_ref_image(name, "tpose", bsig).with_suffix(".json")
         base_front.write_text(json.dumps({**json.loads(base_front.read_text()), "prompt_fingerprint": "older"}))
         figure.invalidate()
         no_base("older prompts", "older_prompts")
-        check("[15] older prompts: no shape", build(), PLAIN)
+        check("[11] older prompts: no shape", build(), PLAIN)
         FAIL["rig"] = BackendNotApplicableError(SimpleNamespace(name="fake-rig"), "mesh not applicable")
-        check("[15] not applicable: one rig", build(), ["Rp"])
-        check("[15] not applicable: remembered", build(), [])
+        check("[11] not applicable: one rig", build(), ["Rp"])
+        check("[11] not applicable: remembered", build(), [])
         FAIL["rig"] = "rigger refused"
         real_plan, real_step = base_body.base_refresh_plan, figure_build._RUNNERS["plain_body"]
 
@@ -388,15 +390,15 @@ def main() -> int:
         try:
             build(automatic=False)
         except OSError as e:
-            check("[15] the Build survives an unreadable plan", str(e), "")
+            check("[11] the Build survives an unreadable plan", str(e), "")
         finally:
             base_body.base_refresh_plan, figure_build._RUNNERS["plain_body"] = real_plan, real_step
-        check("[15] the rigger's error is the step's error",
+        check("[11] the rigger's error is the step's error",
               ((figure_build._last.get(name) or {}).get("failed") or {}).get("plain_body", {}).get("error"),
               "rigger refused")
         FAIL["rig"] = None
-        check("[15] the rig, then the shape", build(automatic=False), ["Rp"] + SHAPE)
-        check("[15] usable", real_plan(name, missing=True).get("unrigged"), None)
+        check("[11] the rig, then the shape", build(automatic=False), ["Rp"] + SHAPE)
+        check("[11] usable", real_plan(name, missing=True).get("unrigged"), None)
 
         def wear(on):
             worn = get_character_profile(name)
@@ -440,6 +442,9 @@ def main() -> int:
             """The hub face job and its bake, reduced to one order and a corrected source."""
             sig = op.inputs["signature"]
             ORDERS.append(("face", sig))
+            during("face")
+            if FAIL["face"] is not None:
+                raise FAIL["face"]
             face_from.append(hashlib.sha256(op.abs(f"inputs/unrigged/{sig}.glb").read_bytes()).hexdigest())
             meta = {"status": "applied"}
             op.path("source", f"{sig}.glb").write_bytes(glb())
@@ -493,11 +498,26 @@ def main() -> int:
         changed.save(back)
         check("[14] another view after the stop: a new mesh", build(), ["Ms", "F", "Rs"])
 
-        print(f"[11] old code {OLD_COMMIT}")
+        def face_status():
+            stored = json.loads((mdir / f"{shape}.json").read_text())
+            return stored.get("rig"), stored.get("rig_error"), (stored.get("face_retexture") or {}).get("status")
+
+        drop_model(shape)
+        check("[14] off during the face job: no rig", off_during("face"), ["Ms", "F"])
+        check("[14] worn again: the rig alone", build(), ["Rs"])
+        check("[14] with the correction paid before", face_status(), ("mixamo", None, "applied"))
+        drop_model(shape)
+        FAIL["face"] = GenerationCancelled("cancelled")
+        check("[14] the face job is cancelled", build(), ["Ms", "F"])
+        FAIL["face"] = None
+        check("[14] next: face and rig, no mesh", build(), ["F", "Rs"])
+        check("[14] corrected", face_status(), ("mixamo", None, "applied"))
+
+        print(f"[15] old code {OLD_COMMIT}")
         old = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/base_body.py"],
                              capture_output=True, text=True, check=True).stdout
         refresh = old.split("def base_refresh_plan(", 1)[1].split("\ndef ", 1)[0]
-        check("[11] the plan never reads the rig, no rig-only run, no shape memo",
+        check("[15] the plan never reads the rig, no rig-only run, no shape memo",
               ["rig_error" in refresh, "rerig_model" in old, "shape_failure" in old], [False, False, False])
 
     print("FAILED: " + ", ".join(FAILS) if FAILS else "ALL OK")
