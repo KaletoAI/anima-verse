@@ -70,11 +70,13 @@ tr:hover { background: #161b22; }
 }
 .cap-toggle:hover { border-color: #30363d; background: #21262d; }
 
-.save-indicator {
-    display: inline-block; color: #3fb950; font-size: 11px;
-    margin-left: 6px; opacity: 0; transition: opacity 0.3s;
+.draft-bar { margin-top: 4px; font-size: 12px; }
+.draft-bar button {
+    background: #21262d; color: #c9d1d9; border: 1px solid #30363d; border-radius: 6px;
+    padding: 2px 10px; font-size: 12px; cursor: pointer;
 }
-.save-indicator.show { opacity: 1; }
+.draft-bar button:disabled { opacity: .5; cursor: default; }
+.draft-bar button:first-child:not(:disabled) { background: #238636; border-color: #2ea043; color: #fff; }
 
 .badge-provider {
     display: inline-block; padding: 1px 6px; border-radius: 10px;

@@ -12,7 +12,7 @@ function insertDefault(btn) {
     const ta = td ? td.querySelector('.instruction-textarea') : null;
     if (ta && defaultToolInstruction) {
         ta.value = defaultToolInstruction;
-        ta.dispatchEvent(new Event('change'));
+        ta.dispatchEvent(new Event('input'));
     }
 }
 
@@ -24,6 +24,10 @@ async function loadData() {
     defaultToolInstruction = data.default_tool_instruction || '';
     suitEntries = data.routing_entries || [];
     suitGroupTasks = data.suitability_group_tasks || {};
+    capDrafts.forEach((record, pattern) => {
+        if (capEntries(pattern).length) record.load(pattern, capStored(pattern));
+        else dropCapDraft(pattern);
+    });
     suitRenderEntries();
 
     // Populate the provider filter.
@@ -108,12 +112,13 @@ function renderAll() {
 
     // Filter the models. Default: only the ones we actually know something
     // about — a suitability test or a capability somebody filled in. Without
-    // this the table lists every model every provider offers.
-    let filtered = allModels.slice();
-    if (search) filtered = filtered.filter(m => m.name.toLowerCase().includes(search) || m.provider.toLowerCase().includes(search));
-    if (provFilter) filtered = filtered.filter(m => m.provider === provFilter);
-    if (statusFilter === 'results') filtered = filtered.filter(m => m.has_result);
-    if (statusFilter === 'unknown') filtered = filtered.filter(m => !m.has_result);
+    // this the table lists every model every provider offers. A row with
+    // unsaved changes stays in view whatever the filter says.
+    const wanted = m => (!search || m.name.toLowerCase().includes(search) || m.provider.toLowerCase().includes(search))
+        && (!provFilter || m.provider === provFilter)
+        && (statusFilter !== 'results' || m.has_result)
+        && (statusFilter !== 'unknown' || !m.has_result);
+    const filtered = allModels.filter(m => wanted(m) || capDrafts.get(m.name)?.dirty);
 
     // Sort models
     if (sortField && sortDir !== 0) {
@@ -130,6 +135,12 @@ function renderAll() {
 
     renderModels(filtered);
     renderUnmatched(unmatchedEntries);
+    // The rows are new: the open drafts go back into theirs, the finished ones are over.
+    capDrafts.forEach((record, pattern) => {
+        if (!record.dirty && !record.saving) { dropCapDraft(pattern); return; }
+        placeCapBar(record, document.querySelector(`.cap-bar[data-model="${CSS.escape(pattern)}"]`));
+        paintCaps(record);
+    });
     // The Roleplay tab lists the same models (models-rp.js, loaded after this file).
     if (typeof rpRenderTable === 'function') rpRenderTable(search, provFilter);
     const withResult = allModels.filter(m => m.has_result).length;
@@ -168,10 +179,9 @@ function renderModels(models) {
             <td>${testBadge(caps, m.name)}</td>
             <td>${speedCell(caps)}</td>
             <td><input class="notes-input" data-model="${esc(m.name)}" value="${esc(caps.notes_de || '')}"
-                onchange="saveRow(this)" onblur="saveRow(this)" /></td>
+                oninput="editCap(this, {notes_de: this.value})" /><div class="cap-bar" data-model="${esc(m.name)}"></div></td>
             <td>
-                <button class="btn-instr${hasInstr}" title="Tool Instruction" onclick="toggleInstruction('${instrId}')">&#9881;</button>
-                <span class="save-indicator" id="save-${cssId(m.name)}">saved</span>
+                <button class="btn-instr${hasInstr}" data-model="${esc(m.name)}" title="Tool Instruction" onclick="toggleInstruction('${instrId}')">&#9881;</button>
             </td>
         `;
         body.appendChild(row);
@@ -187,7 +197,7 @@ function renderModels(models) {
                     <button class="btn-insert-default" onclick="insertDefault(this)" title="Insert default text">Insert default</button>
                 </div>
                 <textarea class="instruction-textarea" data-model="${esc(m.name)}"
-                    onchange="saveRow(this)" onblur="saveRow(this)"
+                    oninput="editCap(this, {tool_instruction: this.value})"
                     placeholder="Custom tool instruction for this model...">${esc(caps.tool_instruction || '')}</textarea>
             </td>
         `;
@@ -219,10 +229,9 @@ function renderUnmatched(entries) {
             <td>${capToggle(e.pattern, 'vision', caps.vision)}</td>
             <td>${capToggle(e.pattern, 'uncensored', caps.uncensored)}${refusalBadge(e.refusals_48h)}</td>
             <td><input class="notes-input" data-model="${esc(e.pattern)}" value="${esc(caps.notes_de || '')}"
-                onchange="saveRow(this)" onblur="saveRow(this)" /></td>
+                oninput="editCap(this, {notes_de: this.value})" /><div class="cap-bar" data-model="${esc(e.pattern)}"></div></td>
             <td>
-                <button class="btn-instr${hasInstr}" title="Tool Instruction" onclick="toggleInstruction('${instrId}')">&#9881;</button>
-                <span class="save-indicator" id="save-${cssId(e.pattern)}">saved</span>
+                <button class="btn-instr${hasInstr}" data-model="${esc(e.pattern)}" title="Tool Instruction" onclick="toggleInstruction('${instrId}')">&#9881;</button>
                 <button class="btn btn-danger" style="font-size:11px;padding:2px 8px;margin-left:4px;" onclick="armDeletePattern(this, '${escJs(e.pattern)}')">X</button>
             </td>
         `;
@@ -238,7 +247,7 @@ function renderUnmatched(entries) {
                     <button class="btn-insert-default" onclick="insertDefault(this)" title="Insert default text">Insert default</button>
                 </div>
                 <textarea class="instruction-textarea" data-model="${esc(e.pattern)}"
-                    onchange="saveRow(this)" onblur="saveRow(this)"
+                    oninput="editCap(this, {tool_instruction: this.value})"
                     placeholder="Custom tool instruction for this model...">${esc(caps.tool_instruction || '')}</textarea>
             </td>
         `;
@@ -341,43 +350,100 @@ function suitCurrent(result) {
 
 // reported = where an unstored value comes from ('provider' = its model
 // list, 'test' = the last test answered images): shown dimmed with a
-// tooltip; a click stores it for real.
+// tooltip; the first click takes it over as this page's own value.
 function capToggle(modelName, field, value, reported = '') {
     let cls, label;
     if (value === true) { cls = 'cap-yes'; label = 'Yes'; }
     else if (value === false) { cls = 'cap-no'; label = 'No'; }
     else { cls = 'cap-unknown'; label = '?'; }
     const source = reported ? ' cap-reported" title="' + (reported === 'test' ? 'From the last test' : 'Reported by the provider')
-        + ' — click to store a value' : '';
-    return `<span class="cap-toggle ${cls}${source}" data-model="${esc(modelName)}" data-field="${field}" data-value="${esc(reported ? capPredecessor(value) : value)}" onclick="toggleCap(this)">${label}</span>`;
+        + ' — click to set a value' : '';
+    return `<span class="cap-toggle ${cls}${source}" data-model="${esc(modelName)}" data-field="${field}" onclick="toggleCap(this)">${label}</span>`;
 }
 
-// The cycle is Yes -> No -> ? -> Yes; a reported value carries its
-// predecessor so that the first click stores exactly what is shown.
-function capPredecessor(value) {
-    return value === true ? 'null' : value === false ? 'true' : 'false';
+// ── Drafts: one per pattern, from its first edit until its row is painted clean again ──
+// The switches, the notes and the instruction of a pattern are one record with one Save. The same model can stand
+// in the table once per provider; every row of it shows the one draft.
+const capDrafts = new Map();
+
+function capEntries(pattern) {
+    return [...allModels.filter(m => m.name === pattern), ...unmatchedEntries.filter(e => e.pattern === pattern)];
 }
 
-async function toggleCap(el) {
-    const before = { cls: el.className, label: el.textContent, value: el.getAttribute('data-value'), title: el.getAttribute('title') };
-    const current = el.getAttribute('data-value');
-    let next;
-    if (current === 'true') next = false;
-    else if (current === 'false') next = null;
-    else next = true;
+// What is stored. A reported value is only shown, it is not stored: null.
+function capStored(pattern) {
+    const { capabilities: caps = {}, reported = {} } = capEntries(pattern)[0] || {};
+    const flag = field => (reported[field] ? null : caps[field] ?? null);
+    return { tool_calling: flag('tool_calling'), vision: flag('vision'), uncensored: flag('uncensored'),
+        notes_de: caps.notes_de || '', tool_instruction: caps.tool_instruction || '' };
+}
 
-    el.setAttribute('data-value', String(next));
-    el.removeAttribute('title');
-    if (next === true) { el.className = 'cap-toggle cap-yes'; el.textContent = 'Yes'; }
-    else if (next === false) { el.className = 'cap-toggle cap-no'; el.textContent = 'No'; }
-    else { el.className = 'cap-toggle cap-unknown'; el.textContent = '?'; }
+function dropCapDraft(pattern) {
+    capDrafts.get(pattern).close();
+    capDrafts.delete(pattern);
+}
 
-    if (await saveFromElement(el)) return;
-    // Refused: the switch shows what is stored.
-    el.className = before.cls;
-    el.textContent = before.label;
-    el.setAttribute('data-value', before.value);
-    if (before.title !== null) el.setAttribute('title', before.title);
+function editCap(el, patch) {
+    const pattern = el.getAttribute('data-model');
+    let record = capDrafts.get(pattern);
+    if (!record) {
+        record = window.AdminCore.recordDraft({
+            id: pattern, stored: capStored(pattern), save: (changed, draft) => saveCaps(pattern, draft), onChange: paintCaps,
+        });
+        capDrafts.set(pattern, record);
+    }
+    const row = el.closest('tr');
+    placeCapBar(record, (row.classList.contains('instruction-row') ? row.previousElementSibling : row).querySelector('.cap-bar'));
+    record.set(patch);
+}
+
+function placeCapBar(record, place) {
+    if (place && record.bar.parentElement !== place) place.appendChild(record.bar);
+}
+
+// The cycle is ? -> Yes -> No -> ?; it starts with the reported value where there is one, so that the first click
+// sets exactly what is shown.
+function toggleCap(el) {
+    const pattern = el.getAttribute('data-model');
+    const field = el.getAttribute('data-field');
+    const { capabilities: caps = {}, reported = {} } = capEntries(pattern)[0] || {};
+    const first = reported[field] ? caps[field] : true;
+    const now = (capDrafts.get(pattern)?.draft || capStored(pattern))[field];
+    editCap(el, { [field]: now === null ? first : now === first ? !first : null });
+}
+
+// Shows the draft in every row of its pattern; the field being typed in is left alone.
+function paintCaps(record) {
+    const { capabilities: caps = {}, reported = {} } = capEntries(record.id)[0] || {};
+    document.querySelectorAll('[data-model="' + CSS.escape(record.id) + '"]').forEach(el => {
+        const field = el.getAttribute('data-field');
+        if (el.classList.contains('cap-toggle')) {
+            const own = record.draft[field];
+            const from = own === null && reported[field] || '';
+            el.outerHTML = capToggle(record.id, field, from ? caps[field] : own, from);
+        } else if (el.classList.contains('btn-instr')) {
+            el.classList.toggle('has-instruction', !!record.draft.tool_instruction);
+        } else if (el !== document.activeElement && !el.classList.contains('cap-bar')) {
+            const text = record.draft[el.classList.contains('notes-input') ? 'notes_de' : 'tool_instruction'];
+            if (el.value !== text) el.value = text;
+        }
+    });
+}
+
+// The entry is stored as a whole: the server replaces all five fields.
+async function saveCaps(pattern, draft) {
+    const refused = await sendCapability('POST', { pattern, ...draft });
+    if (refused) throw new Error(refused);
+    capEntries(pattern).forEach(entry => {
+        const reported = { ...entry.reported };
+        const caps = { ...entry.capabilities, notes_de: draft.notes_de, tool_instruction: draft.tool_instruction };
+        ['tool_calling', 'vision', 'uncensored'].forEach(field => {
+            if (draft[field] === null && reported[field]) return; // still shown, still not stored
+            caps[field] = draft[field];
+            delete reported[field];
+        });
+        Object.assign(entry, { has_custom_entry: true, capabilities: caps, reported });
+    });
 }
 
 // Sends one change of the capability store: '' = done, otherwise why not
@@ -411,57 +477,6 @@ function showCapError(message) {
     }
     line.textContent = message;
     line.hidden = !message;
-}
-
-function saveRow(inputEl) {
-    saveFromElement(inputEl);
-}
-
-// True when it was stored; a refusal is shown and nothing on the page changes.
-async function saveFromElement(el) {
-    // Model name from the element or its row.
-    const modelName = el.getAttribute('data-model') || el.closest('tr').querySelector('[data-model]').getAttribute('data-model');
-
-    // Find every element for this model (main row + detail row)
-    const allEls = document.querySelectorAll('[data-model="' + CSS.escape(modelName) + '"]');
-    let tool_calling = null, vision = null, uncensored = null, notes_de = '', tool_instruction = '';
-
-    allEls.forEach(e => {
-        if (e.classList.contains('cap-toggle')) {
-            const val = e.getAttribute('data-value');
-            const parsed = val === 'true' ? true : val === 'false' ? false : null;
-            if (e.getAttribute('data-field') === 'tool_calling') tool_calling = parsed;
-            if (e.getAttribute('data-field') === 'vision') vision = parsed;
-            if (e.getAttribute('data-field') === 'uncensored') uncensored = parsed;
-        }
-        if (e.classList.contains('notes-input')) notes_de = e.value;
-        if (e.classList.contains('instruction-textarea')) tool_instruction = e.value;
-    });
-
-    const refused = await sendCapability('POST', { pattern: modelName, tool_calling, vision, uncensored, notes_de, tool_instruction });
-    showCapError(refused && modelName + ' was not saved: ' + refused);
-
-    if (!refused) {
-        const indicator = document.getElementById('save-' + cssId(modelName));
-        if (indicator) {
-            indicator.classList.add('show');
-            setTimeout(() => indicator.classList.remove('show'), 1500);
-        }
-        // Update local state.
-        const m = allModels.find(x => x.name === modelName);
-        if (m) {
-            m.has_custom_entry = true;
-            m.capabilities = { tool_calling, vision, uncensored, notes_de, tool_instruction };
-        }
-        // Highlight the instruction button when an instruction is set.
-        const instrId = 'instr-' + cssId(modelName);
-        const instrRow = document.getElementById(instrId);
-        if (instrRow) {
-            const btn = instrRow.previousElementSibling?.querySelector('.btn-instr');
-            if (btn) btn.classList.toggle('has-instruction', !!tool_instruction);
-        }
-    }
-    return !refused;
 }
 
 async function addPattern() {

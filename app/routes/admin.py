@@ -385,7 +385,7 @@ def _build_models_html() -> str:
     <button type="button" class="btn" onclick="suitDeleteOld(this)">Delete old test results</button>
 
     <h2>Available models</h2>
-    <p class="info-text">Click Tool/Vision to toggle the value. Edit notes directly — saved automatically.
+    <p class="info-text">Click Tool/Vision to toggle the value and edit the notes directly; each edited row has its own Save.
     By default only models with a result are listed: a suitability test, or a capability someone filled in.
     Switch the filter to "All models" to document a newly discovered one.</p>
     <table>

@@ -5,8 +5,8 @@
  * Usage:  node scripts/smoke_admin_refusals.mjs      (no server)
  *
  * [M] static/admin/models.js in a vm, the server answers what the case says. EXPECTED, DERIVED BY HAND:
- *     a toggle showing Yes, refused with 400 {detail: "pattern too short"} -> back to Yes ('true'), the line reads
- *       "<model> was not saved: pattern too short"; accepted afterwards -> No ('false'), the line is gone
+ *     a toggle showing Yes, clicked -> No, nothing sent, unsaved; Save refused with 400 {detail: "pattern too short"} -> still
+ *       No and unsaved, the row's bar reads "Error: pattern too short"; Save accepted -> No, clean, "Saved", 2 requests in all
  *     Add, refused with 422 [{msg: "field required"}] -> message, the typed pattern stays, no reload; accepted -> field
  *       empty, 1 reload
  *     Delete without an answer (fetch throws "offline") -> "… was not deleted: offline", no reload; accepted -> 1 reload
@@ -14,7 +14,7 @@
  * [S] sources: the moon of a gallery image opens the image dialog on the occasion "timevariant"; the Items tab reads
  *     again on the "generation" push instead of after 1.5 s, only while a render of its own is open, and its picture's
  *     address holds no clock; the click on "Reset to default" of the collision values neither saves nor sends.
- * The old code (pinned: d2ceaea6e) fails: the toggle stays at No, no line is shown, the pattern is gone; [S] all false.
+ * The old code (pinned: d2ceaea6e) fails: the click sends at once and the toggle stays at No when refused, no line is shown, the pattern is gone; [S] all false.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -35,18 +35,28 @@ const old = (path) => execFileSync('git', ['show', 'd2ceaea6e:' + path], { cwd: 
 async function modelsPage(source) {
   const byId = {};
   const attrs = { 'data-model': 'm1', 'data-field': 'vision', 'data-value': 'true' };
-  const toggle = { className: 'cap-toggle cap-yes', textContent: 'Yes', value: '',
+  const place = { appendChild(bar) { bar.parentElement = place; } };
+  const row = { classList: { contains: () => false }, querySelector: () => place };
+  const toggle = { className: 'cap-toggle cap-yes', textContent: 'Yes', value: '', closest: () => row,
+    set outerHTML(html) { this.textContent = />(Yes|No|\?)</.exec(html)[1]; },
     classList: { contains: (c) => toggle.className.split(' ').includes(c) },
     getAttribute: (n) => attrs[n] ?? null, setAttribute: (n, v) => { attrs[n] = v; }, removeAttribute: (n) => { delete attrs[n]; } };
   byId.newPattern = { value: '' };
   let answer;
   let reloads = 0;
+  let requests = 0;
+  const node = () => ({ children: [], style: {}, setAttribute() {}, addEventListener() {}, appendChild(c) { this.children.push(c); } });
   const ctx = vm.createContext({ console, setInterval() {}, setTimeout() {}, CSS: { escape: (s) => s },
-    fetch: async () => { if (answer instanceof Error) throw answer; return answer; },
+    window: { addEventListener() {}, removeEventListener() {} },
+    fetch: async () => { requests += 1; if (answer instanceof Error) throw answer; return answer; },
     document: { addEventListener() {}, getElementById: (id) => byId[id] ?? null, querySelectorAll: () => [toggle],
-      createElement: () => ({ setAttribute() {} }), querySelector: () => ({ after: (el) => { byId[el.id] = el; } }) } });
+      createElement: node, querySelector: () => ({ after: (el) => { byId[el.id] = el; } }) } });
+  vm.runInContext(readFileSync(join(ROOT, 'static/admin/admin-core.js'), 'utf8'), ctx);
   vm.runInContext(source.replace(/\nloadData\(\);\s*suitInit\(\);\s*$/, ''), ctx);
   ctx.loadData = () => { reloads += 1; };
+  vm.runInContext("allModels = [{ name: 'm1', provider: 'P', capabilities: { vision: true } }]", ctx);
+  const draft = () => vm.runInContext("typeof capDrafts === 'undefined' ? null : capDrafts.get('m1')", ctx);
+  const shown = () => [toggle.textContent, draft()?.dirty, draft()?.bar.children[3].textContent, requests];
   const said = (status, detail) => ({ ok: status < 300, status,
     json: async () => { if (detail === undefined) throw new Error('no JSON'); return { detail }; } });
   const line = () => (byId.capError && !byId.capError.hidden ? byId.capError.textContent : '');
@@ -54,9 +64,11 @@ async function modelsPage(source) {
   const settle = () => new Promise((r) => setImmediate(r));
   const run = async (a, fn) => { answer = a; try { await fn(); } catch { /* the old code lets it escape */ } await settle(); };
   await run(said(400, 'pattern too short'), () => ctx.toggleCap(toggle));
-  out.push([toggle.textContent, attrs['data-value'], line()]);
-  await run(said(200, ''), () => ctx.toggleCap(toggle));
-  out.push([toggle.textContent, attrs['data-value'], line()]);
+  out.push(shown());
+  await run(said(400, 'pattern too short'), () => draft().save());
+  out.push(shown());
+  await run(said(200, ''), () => draft().save());
+  out.push(shown());
   byId.newPattern.value = 'gem';
   await run(said(422, [{ msg: 'field required' }]), () => ctx.addPattern());
   out.push([byId.newPattern.value, reloads, line()]);
@@ -71,17 +83,17 @@ async function modelsPage(source) {
   return out;
 }
 const WANT = [
-  ['Yes', 'true', 'm1 was not saved: pattern too short'], ['No', 'false', ''],
+  ['No', true, '', 0], ['No', true, 'Error: pattern too short', 1], ['No', false, 'Saved', 2],
   ['gem', 0, 'gem was not added: field required'], ['', 1, ''],
   [1, 'gem was not deleted: offline'], [1, 'gem was not deleted: HTTP 500'], [2, ''],
 ];
-const LABELS = ['toggle refused', 'toggle stored', 'add refused', 'added', 'delete without an answer', 'delete refused', 'deleted'];
+const LABELS = ['toggle clicked', 'save refused', 'save stored', 'add refused', 'added', 'delete without an answer', 'delete refused', 'deleted'];
 console.log('[M] models.js');
 const page = 'static/admin/models.js';
 const got = await modelsPage(readFileSync(join(ROOT, page), 'utf8'));
 WANT.forEach((want, i) => eq(LABELS[i], got[i], want));
 const before = await modelsPage(old(page));
-eq('old code: refusals shown', [0, 2, 4, 5].filter((i) => JSON.stringify(before[i]) === JSON.stringify(WANT[i])), []);
+eq('old code: right', [0, 1, 3, 5, 6].filter((i) => JSON.stringify(before[i]) === JSON.stringify(WANT[i])), []);
 
 console.log('[S] sources');
 const T = 'frontend/src/tabs/';

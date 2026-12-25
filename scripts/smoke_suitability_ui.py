@@ -172,7 +172,7 @@ assert(both.includes('speed-turn slow') && both.includes('limit 20 s'), both);
 assert(ctx.speedCell({tested_suitability:{scorer_version:'suitability-4',projected_turn_s:5}}).includes('none'));
 assert.strictEqual(ctx.getSortValue({capabilities:{}}, 'speed'), Number.MAX_VALUE);
 const shown = ctx.capToggle('m', 'vision', false, 'provider');
-assert(shown.includes('cap-reported') && shown.includes('Reported by the provider') && shown.includes('data-value="true"'), shown);
+assert(shown.includes('cap-reported') && shown.includes('Reported by the provider'), shown);
 assert(ctx.capToggle('m', 'vision', true, 'test').includes('From the last test'));
 assert(!ctx.capToggle('m', 'vision', true).includes('cap-reported'));
 assert(rich.includes('Tools 9/11 · Helpers 2/3 · Vision 100%'), rich);
