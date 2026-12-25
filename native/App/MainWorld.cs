@@ -60,8 +60,47 @@ public partial class Main : Node3D
                     return new ConditionalAnswer(200, "", doc.RootElement.Clone());
                 });
             var cache = _locCache;
+            // Bench, offline run, shot and flight need the whole start ring in their first picture; the game shows its own
+            // place and lets the rest come.
+            bool live = !_options!.Bench && _options.Offline is null && _options.Shot is null && _options.Fly is null;
+            FigureManager? figures = null;
+            Task clips = Task.CompletedTask;
+            // The clips and the models of the first map start with the world; the figures appear once the world is shown.
+            void StartFigures(System.Text.Json.JsonElement map)
+            {
+                figures = new FigureManager(_source!, builder.Height!, Log, strict: false)
+                {
+                    // main.ts setTerrainMove + setGroundHeight: the ground word and the height sampler every figure walks on.
+                    GroundMoveAt = builder.FigureGroundMove,
+                    GroundYAt = builder.FigureGroundY,
+                    // npcs.setPlaceAt / setRoomStandAt: a pair's seat height and its room's stand (§ A8a).
+                    SeatYAt = builder.PairSeatY,
+                    RoomStandAt = builder.PairRoomStandY,
+                    // npcs.tickFigureTiers(camera.position) and setModelFocus (distance² to engine.target), main.ts.
+                    CameraPosition = () => _camera is { } c && IsInstanceValid(c) ? c.GlobalPosition : null,
+                    FocusTarget = () => _camera is { } c && IsInstanceValid(c) ? c.Target : null,
+                    // Task 29: the room placement reads every mounted location's view state and stands.
+                    Slots = () => builder.Slots,
+                    // Plan E3 Task 5: an NPC order walks on its location's navigation mesh.
+                    NavOf = loc => builder.Slots.TryGetValue(loc, out var navSlot) ? builder.NavFor(navSlot) : null,
+                    // Plan E3 Task 11: the avoidance agents out in the open, and the walls an avoided step is clamped against.
+                    OutdoorNav = () => builder.OutdoorNav,
+                    OrderWallsAt = builder.OrderWalls,
+                    // Plan E6 Task 4: a travel walks on the map of the footprint its drawn point is in.
+                    FootprintIdAt = (x, z) => builder.FootprintAt(x, z)?.Loc.Id ?? "",
+                    PrepareAvatarPlacement = map => builder.PrepareAvatarArrival(map),
+                    CamDist = () => _camera is { } c && IsInstanceValid(c) ? c.Distance : FigureManager.DefaultCamDist,
+                    Sight = SightNow,
+                };
+                figures.SetProcess(false);
+                world.AddChild(figures);
+                clips = figures.InitAsync();
+                figures.PreloadModels(map);
+            }
             var hooks = new WorldBuilder.BuildHooks
             {
+                MapReady = StartFigures,
+                OwnPlaceFirst = live,
                 Stage = boot.Report,
                 Bootstrap = fetch => BootRetry.RunAsync(fetch, AnimaApi.IsAuthError,
                     seconds => boot.SetNote(BootNote.Retry(seconds)), () => boot.SetNote(null),
@@ -124,58 +163,41 @@ public partial class Main : Node3D
                 // main.ts boot framing: the world_bounds centre on the ground, at the fit distance.
                 _camera!.FrameWorld(OverviewControl.WorldBoundsOf(builder.FirstMap!.Value), builder.Height!.GroundAt);
             }
-            Log("world " + stats.Summary());
-            var worldStatus = $"{stats.Buildings} buildings, {stats.Tiles} tiles, {stats.Primitives} primitives"
+            if (live) _ = LogFilledAsync(builder, stats);
+            else Log("world " + stats.Summary());
+            string WorldStatus() => $"{stats.Buildings} buildings, {stats.Tiles} tiles, {stats.Primitives} primitives"
                               + (stats.Failures > 0 ? $", {stats.Failures} locations failed (see log)" : "")
                               + (stats.Ground.Mode == "layers" ? $", ground {stats.Ground.Layers} layers / {stats.Ground.TexturesLoaded} textures"
                                                                 : ", plain ground");
             _groundSummary = stats.Ground.Summary();
             _waterSummary = stats.WaterSummary();
             _waterDrawn = stats.WaterMode == "drawn";
-            SetStatus(worldStatus + "   —   loading figures…");
+            SetStatus(WorldStatus() + "   —   loading figures…");
 
-            if (_options.Scatter)
+            async Task AddScatterAsync()
             {
+                if (!_options.Scatter) return;
                 // --scatter: the authored scatter AND the undergrowth (Task S3), anchored on the camera target.
-                SetStatus(worldStatus + "   —   loading scatter…");
+                SetStatus(WorldStatus() + "   —   loading scatter…");
                 var cam = _camera!;
                 _scatter = await ScatterLayer.CreateAsync(_source!, builder.Height!, builder.FirstMap!.Value,
-                                                          () => cam.Target, Log);
+                                                          () => cam.Target, Log, inline: !live);
                 if (_scatterPrefs != ScatterPrefs.Defaults) _scatter.Field.SetLod(ScatterPrefs.LodCfgOf(_scatterPrefs));
                 world.AddChild(_scatter);
                 _streamer.Scatter = _scatter;
             }
+            if (!live) await AddScatterAsync();
 
             // visible: the world stands and the camera looks at it — the next drawn frame shows it.
             boot.SetNote(BootNote.Characters);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             boot.Report("visible");
+            // The loading screen goes: from here on a model mount has its share of the frame (review 2026-12-25). A run that
+            // waited for the whole ring starts it with its figures.
+            if (live && builder.Models is { } shown) shown.Mounts.Active = true;
 
-            _figures = new FigureManager(_source!, builder.Height!, Log, strict: false)
-            {
-                // main.ts setTerrainMove + setGroundHeight: the ground word and the height sampler every figure walks on.
-                GroundMoveAt = builder.FigureGroundMove,
-                GroundYAt = builder.FigureGroundY,
-                // npcs.setPlaceAt / setRoomStandAt: a pair's seat height and its room's stand (§ A8a).
-                SeatYAt = builder.PairSeatY,
-                RoomStandAt = builder.PairRoomStandY,
-                // npcs.tickFigureTiers(camera.position) and setModelFocus (distance² to engine.target), main.ts.
-                CameraPosition = () => _camera is { } c && IsInstanceValid(c) ? c.GlobalPosition : null,
-                FocusTarget = () => _camera is { } c && IsInstanceValid(c) ? c.Target : null,
-                // Task 29: the room placement reads every mounted location's view state and stands.
-                Slots = () => builder.Slots,
-                // Plan E3 Task 5: an NPC order walks on its location's navigation mesh.
-                NavOf = loc => builder.Slots.TryGetValue(loc, out var navSlot) ? builder.NavFor(navSlot) : null,
-                // Plan E3 Task 11: the avoidance agents out in the open, and the walls an avoided step is clamped against.
-                OutdoorNav = () => builder.OutdoorNav,
-                OrderWallsAt = builder.OrderWalls,
-                // Plan E6 Task 4: a travel walks on the map of the footprint its drawn point is in.
-                FootprintIdAt = (x, z) => builder.FootprintAt(x, z)?.Loc.Id ?? "",
-                PrepareAvatarPlacement = map => builder.PrepareAvatarArrival(map),
-                CamDist = () => _camera is { } c && IsInstanceValid(c) ? c.Distance : FigureManager.DefaultCamDist,
-                Sight = SightNow,
-            };
-            world.AddChild(_figures);
+            _figures = figures!;
+            _figures.SetProcess(true);
             // The section view exists only while the server offers it (client_features, every poll below).
             ApplyClientFeatures(builder.FirstMap!.Value);
             var tags = _tags = new NameTags(_figures, () => Time.GetTicksMsec()) { CamDist = () => _camera?.Distance ?? 0 };
@@ -192,9 +214,10 @@ public partial class Main : Node3D
                 TakeAtmosphere(polled);
                 ApplyClientFeatures(polled);
             };
-            await _figures.InitAsync();
+            await clips;
             // The boot's own map places the first figures (main.ts npcs.update(firstMap)); the poll takes over.
             _figures.ApplyPolled(builder.FirstMap!.Value);
+            if (live) await AddScatterAsync();
             StartSync();
             // main.ts `setInterval(takeGameHour, 60_000)`: the clock is re-read from the latest polled map.
             var clock = new Godot.Timer { Name = "GameHour", WaitTime = GameHourIntervalS, Autostart = true };
@@ -211,7 +234,7 @@ public partial class Main : Node3D
             AddChild(timer);
             timer.Timeout += () =>
             {
-                SetStatus($"{worldStatus}, {FigureLine()}"
+                SetStatus($"{WorldStatus()}, {FigureLine()}"
                           + (_labelOverlay is { } lo && IsInstanceValid(lo)
                               ? $", {lo.LastShown} labels ({lo.LastCollectMs + lo.LastDrawMs:0.00} ms)" : "")
                           + (_scatter is not null ? $"\n{_scatter.Summary()}" : "")
@@ -224,7 +247,6 @@ public partial class Main : Node3D
             boot.Report("figures");
             boot.SetNote(null);
             boot.Report("arrival");
-            // The loading screen goes: from here on a model mount has its share of the frame (review 2026-12-25).
             if (builder.Models is { } models) models.Mounts.Active = true;
             Log("boot stages: " + boot.Describe());
             Log(diagnostics.Read());
@@ -292,6 +314,13 @@ public partial class Main : Node3D
             boot.SetNote(BootNote.Failed);
             if ((_options!.Bench && _options.QuitAfterBench) || _options.Offline is not null) GetTree().Quit(1);
         }
+    }
+
+    /// <summary>The numbers of a live start, once the rest of its start ring and the world props stand.</summary>
+    private async Task LogFilledAsync(WorldBuilder builder, WorldStats stats)
+    {
+        await builder.Filled;
+        if (!_stop.IsCancellationRequested && !Leaving) Log($"world {stats.Summary()} (whole after {_boot?.ElapsedMs ?? 0:0} ms)");
     }
 
     /// <summary><c>--fly</c>: the camera target's speed along the line (m/s) and the camera distance while flying (m).</summary>

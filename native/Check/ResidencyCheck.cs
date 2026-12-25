@@ -90,7 +90,7 @@ public static class ResidencyCheck
             using var revealDoc = JsonDocument.Parse(revealMap.ToJsonString());
             builder.SetStreamView(revealDoc.RootElement, new[] { (0.0, 0.0) });
             var revealing = builder.RevealAsync(revealDoc.RootElement, () => true);
-            await Wait(host, () => source.ShellRequested && source.DetailRequested);
+            await Wait(host, () => source.ShellRequested && source.DetailRequested && builder.Slots.ContainsKey("held-detail"));
             Need("R6 not ready during awaited mount", !ready.Contains("held-shell") && !ready.Contains("held-detail")
                 && builder.Slots["held-detail"].Ring == Ring.Far && !builder.Slots["held-detail"].Ready);
             builder.DropVanished(doc.RootElement);

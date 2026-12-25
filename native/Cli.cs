@@ -95,6 +95,7 @@ namespace AnimaNative;
 ///   --check photo                  free camera, exact restore, JPEG upload, HUD handoff and cancellation (Task 95)
 ///   --check propactions            the six prop-action scenarios of fixtures/propactions (Task 57)
 ///   --check residency              live location rings, pins and rollback (Task 44)
+///   --check start                  the start: own place first, indoor models side by side, figures with the world
 ///   --check update                 anonymous version check and verified AppImage swap on temporary files (Task 69)
 ///   --check loginlook              native title layout, focus, login errors and boot states (Task 74)
 ///   --check-bench               offline bench smoke: fixture world + a 2 s drive, then quit
@@ -347,11 +348,11 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
 
     private static bool IsSection(string v)
         => v is "graphics" or "grounddetail" or "loginlook" or "update" or "cache" or "verify" or "storeys" or "fidelity" or "props" or "light" or "signs" or "motion" or "blocks" or "weather" or "fog" or "zones" or "backdrop" or "terrain" or "stream" or "water"
-             or "scatter" or "veil" or "matrix" or "figures" or "shadow" or "placement" or "walk" or "bridges" or "pairs" or "clips" or "meshdata" or "rest" or "secondary" or "cloth" or "poseshapes" or "channels" or "channels-real" or "animals" or "travel" or "residency" or "embody" or "propactions" or "items" or "minimap" or "audio" or "resume" or "photo" or "nav" or "navcompare" or "orders";
+             or "scatter" or "veil" or "matrix" or "figures" or "shadow" or "placement" or "walk" or "bridges" or "pairs" or "clips" or "meshdata" or "rest" or "secondary" or "cloth" or "poseshapes" or "channels" or "channels-real" or "animals" or "travel" or "residency" or "start" or "embody" or "propactions" or "items" or "minimap" or "audio" or "resume" or "photo" or "nav" or "navcompare" or "orders";
 
     private static string CheckSection(string v) => IsSection(v)
         ? v : throw new ArgumentException("--check= knows only 'graphics', 'grounddetail', 'loginlook', 'update', 'verify', 'storeys', 'fidelity', 'props', 'light', 'signs', 'motion', 'blocks', 'weather', 'fog', 'zones', 'backdrop', "
-                                          + $"'terrain', 'stream', 'water', 'scatter', 'veil', 'matrix', 'figures', 'shadow', 'placement', 'walk', 'bridges', 'pairs', 'clips', 'meshdata', 'rest', 'secondary', 'cloth', 'poseshapes', 'channels', 'channels-real', 'animals', 'travel', 'residency', 'propactions', 'items', 'embody', 'minimap', 'photo', 'nav', 'navcompare', 'orders' and 'audio', got '{v}'");
+                                          + $"'terrain', 'stream', 'water', 'scatter', 'veil', 'matrix', 'figures', 'shadow', 'placement', 'walk', 'bridges', 'pairs', 'clips', 'meshdata', 'rest', 'secondary', 'cloth', 'poseshapes', 'channels', 'channels-real', 'animals', 'travel', 'residency', 'start', 'propactions', 'items', 'embody', 'minimap', 'photo', 'nav', 'navcompare', 'orders' and 'audio', got '{v}'");
 
     public static Viewport.Msaa ParseMsaa(string v) => v switch
     {

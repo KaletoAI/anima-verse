@@ -70,6 +70,8 @@ public sealed class BootTracker
     public IReadOnlyList<string> Done => BootProgress.Stages.Where(_done.Contains).ToList();
     /// <summary>The stages in the order they were reported (for the log and the check).</summary>
     public List<string> Order { get; } = new();
+    /// <summary>Since the start (ms).</summary>
+    public double ElapsedMs => _now() - _start;
     public double? TimeOf(string stage) => _times.GetValueOrDefault(stage);
 
     /// <summary><c>reportBootStage</c>: a stage is through; a repeat changes nothing.</summary>

@@ -18,6 +18,9 @@ public sealed partial class AnimaApi
     private readonly DiskCache? _byteCache;
     /// <summary>Task 64: derived animations use this SAME versioned origin store and LRU budget.</summary>
     public DiskCache? CacheStore => _byteCache;
+    /// <summary>How many files are downloaded side by side: models, figures and clips together. JSON is not counted.</summary>
+    public const int DownloadWidth = 12;
+    private readonly SemaphoreSlim _downloads = new(DownloadWidth);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _byteLocks = new(StringComparer.Ordinal);
     public BootMeasurements Measurements { get; } = new();
     private long _cacheHits, _revalidated, _fetched, _saved;
@@ -101,9 +104,17 @@ public sealed partial class AnimaApi
             }
             using var req = new HttpRequestMessage(HttpMethod.Get, uri);
             if (found?.Entry.Etag is { } etag) req.Headers.TryAddWithoutValidation("If-None-Match", etag);
-            double started = MonotonicMs;
-            using var stall = new CancellationTokenSource(_downloadStall);
-            var (res, body) = await Download(req, uri, stall);
+            HttpResponseMessage res;
+            byte[] body;
+            double started;
+            await _downloads.WaitAsync();
+            try
+            {
+                started = MonotonicMs;
+                using var stall = new CancellationTokenSource(_downloadStall);
+                (res, body) = await Download(req, uri, stall);
+            }
+            finally { _downloads.Release(); }
             using var answer = res;
             if (res.StatusCode == HttpStatusCode.NotModified && found is { } cached)
             {

@@ -57,8 +57,10 @@ public partial class ScatterLayer : Node3D
     }
 
     /// <summary><c>GET /play/terrain</c> + the worldmap's location outlines and game clock → both layers.</summary>
+    /// <param name="inline">The first window is sampled right here (before the first picture); false = on a worker, like every
+    /// later rebuild (the picture is out already).</param>
     public static async Task<ScatterLayer> CreateAsync(IWorldSource source, WorldHeight height, JsonElement worldmap,
-                                                       Func<Vector3> anchor, Action<string> log)
+                                                       Func<Vector3> anchor, Action<string> log, bool inline = true)
     {
         using var doc = await source.GetTerrainAsync();
         var terrain = TerrainPayload.Parse(doc.RootElement);
@@ -70,12 +72,11 @@ public partial class ScatterLayer : Node3D
         var locFp = TerrainPayload.LocationFootprints(worldmap);
         var a = anchor();
         layer.Field.SetAnchor(a.X, a.Z);
-        // The boot's window is sampled right here (before the first picture); every later rebuild goes to a worker.
-        layer.Field.SetTerrain(terrain, locFp, inline: true);
+        layer.Field.SetTerrain(terrain, locFp, inline);
         var all = new List<IReadOnlyList<P2>>(locFp);
         all.AddRange(terrain.PropFootprints());
         layer.Undergrowth.SetAreas(UndergrowthField.AreasOf(terrain), all);
-        layer.Undergrowth.SetAnchor(a.X, a.Z, inline: true);
+        layer.Undergrowth.SetAnchor(a.X, a.Z, inline);
         log($"scatter: terrain {terrain.Areas.Count} areas, {terrain.Types.Count} types, {terrain.PropBoxes.Count} prop boxes, "
             + $"{locFp.Count} location footprints; window {layer.Field.Cells.Count} cells");
         return layer;

@@ -315,8 +315,8 @@ public partial class FigureManager : Node3D
             // A solo furniture scene's clip clock is its order's (plan E5); when it goes, the clip's own pace.
             AdoptHeldFromOrder(fig!);
             if (!fresh && row.Name == PlayerDriven && HoldAvatarPlacement) continue;
-            if (row.HeightCm is > 30 and < 400) fig!.HeightM = row.HeightCm.Value / 100.0;
-            if (row.AnimationSets.Count > 0) fig!.Sets = row.AnimationSets;   // setCharacterSets: only a non-empty chain
+            if (HeightOf(row) is { } metres) fig!.HeightM = metres;
+            if (SetsOf(row) is { } sets) fig!.Sets = sets;   // setCharacterSets: only a non-empty chain
             fig!.Activity = IsPlayerDriven(row.Name) && _playerAnimation is { } animation ? animation : row.ActivityAnimation;
             fig.AvatarUrl = row.AvatarUrl;
             fig.IsAvatar = row.Name == AvatarName;
@@ -351,6 +351,11 @@ public partial class FigureManager : Node3D
             _figures.Remove(gone);
             _shown.Remove(gone);
             ForgetOrders(gone);
+        }
+        foreach (var name in _preloads.Keys.Where(n => !_rowByName.ContainsKey(n)).ToList())
+        {
+            _models.Cancel(PreloadKey(name));
+            _preloads.Remove(name);
         }
         UpdateStats();
         // Plan E7 Task 8: a foreign free leader's stop row on its drawn point — the server took its halt (S).
@@ -1076,9 +1081,9 @@ public partial class FigureManager : Node3D
     public int RetireStaleTemplates()
     {
         // Never while a template is being built: it may already bind a clip of a template this pass would free.
-        if (_figures.Values.Any(f => f.Loading) || PoolState == "loading") return 0;
+        if (_figures.Values.Any(f => f.Loading) || _preloading > 0 || PoolState == "loading") return 0;
         var live = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var info in _infos.Values)
+        foreach (var info in _infos.Values.Concat(_preloads.Values.Select(p => p.Known).OfType<ModelInfo>()))
         {
             live.Add(info.Url);
             if (info.LowUrl is { } low) live.Add(low);
@@ -1124,7 +1129,8 @@ public partial class FigureManager : Node3D
         {
             try
             {
-                var info = await FetchInfo(fig.CharacterName);
+                var (answered, info) = await TakePreloaded(fig.CharacterName, sig, rev);
+                if (!answered) info = await FetchInfo(fig.CharacterName);
                 if (!Alive(fig)) return;   // vanished while loading
                 if (info is null)
                 {
@@ -1185,6 +1191,73 @@ public partial class FigureManager : Node3D
         if (fig.WantedSig != sig || fig.WantedRev != rev) await LoadModelAsync(fig);
         else if (fig.WantedTier != fig.LoadedTier) await SyncTier(fig);
     }
+
+    /// <summary>A model on its way before its figure stands: the row's revision it was asked for, and the server's answer.</summary>
+    private sealed record Preload(string? Sig, string? Rev, Task<ModelInfo?> Info)
+    {
+        /// <summary>The answer once it is there: both editions of the model stay (<see cref="RetireStaleTemplates"/>).</summary>
+        public ModelInfo? Known => Info.IsCompletedSuccessfully ? Info.Result : null;
+    }
+
+    private readonly Dictionary<string, Preload> _preloads = new(StringComparer.Ordinal);
+    private int _preloading;
+
+    /// <summary>
+    /// The models of the first world map, fetched and built while the places are still going up: through the figures' own
+    /// queue, the avatar first, then by the way to it. The figure that appears later finds its template finished
+    /// (<see cref="LoadModelAsync"/>). A character that would not be drawn (no position, no placed location) is left out.
+    /// </summary>
+    public void PreloadModels(JsonElement map)
+    {
+        string avatar = Json.Str(map, "avatar");
+        var places = MapPlace.ParsePlaced(map);
+        (double X, double Z)? At(CharacterRow row)
+            => row.HasPos ? (row.PosX!.Value, row.PosZ!.Value) : places.TryGetValue(row.LocationId, out var p) ? (p.X, p.Z) : null;
+        var rows = CharacterRow.ParseList(map);
+        var centre = rows.Where(r => r.Name == avatar).Select(At).FirstOrDefault();
+        foreach (var row in rows)
+        {
+            if (At(row) is not { } at || _figures.ContainsKey(row.Name) || _preloads.ContainsKey(row.Name)) continue;
+            double way = centre is { } c ? (at.X - c.X) * (at.X - c.X) + (at.Z - c.Z) * (at.Z - c.Z) : 0;
+            var info = new TaskCompletionSource<ModelInfo?>();
+            _preloads[row.Name] = new Preload(row.ModelSig, row.ModelRev, info.Task);
+            _preloading++;
+            _ = Run(row, way, info);
+        }
+
+        async Task Run(CharacterRow row, double way, TaskCompletionSource<ModelInfo?> info)
+        {
+            await _models.Push(new FocusJob(() => way, async () =>
+            {
+                try
+                {
+                    var answer = await FetchInfo(row.Name);
+                    info.TrySetResult(answer);
+                    if (answer is not null && !_clipsStopped)
+                        await Templates.GetAsync(UrlFor(answer, FigureTier.Full), answer, SetsOf(row) ?? Array.Empty<string>(), HeightOf(row) ?? DefaultHeightM);
+                }
+                catch (Exception e) { _log($"figure {row.Name}: early load failed: {e.Message} — the figure asks again"); }
+            }, PreloadKey(row.Name), row.Name == avatar));
+            info.TrySetCanceled();   // failed or taken back before it began
+            _preloading--;
+        }
+    }
+
+    private static string PreloadKey(string name) => "preload " + name;
+
+    /// <summary>
+    /// The early answer for a figure, once. Not answered = ask the server: none, one for another revision of the model, one
+    /// that failed, or one still waiting in the queue (it is taken out, the figure's own job goes instead).
+    /// </summary>
+    private async Task<(bool Answered, ModelInfo? Info)> TakePreloaded(string name, string? sig, string? rev)
+    {
+        if (!_preloads.Remove(name, out var early) || _models.Cancel(PreloadKey(name)) || early.Sig != sig || early.Rev != rev) return (false, null);
+        try { return (true, await early.Info); }
+        catch (Exception) { return (false, null); }
+    }
+
+    private static double? HeightOf(CharacterRow row) => row.HeightCm is > 30 and < 400 ? row.HeightCm.Value / 100.0 : null;
+    private static IReadOnlyList<string>? SetsOf(CharacterRow row) => row.AnimationSets.Count > 0 ? row.AnimationSets : null;
 
     /// <summary>The browser's <c>setTimeout(fetchCharacterModel, 30 000)</c> after a transient failure.</summary>
     private void ScheduleRetry(Figure fig)

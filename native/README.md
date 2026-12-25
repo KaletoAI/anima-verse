@@ -419,9 +419,17 @@ Polling, push stream, boot stages (Task 10) — the browser's, ported to `Core/S
   call; server and user stay filled in, the screen says the session ended.
 - **Boot stages**: the login screen stays up as the loading screen (bar, stage in words, the retry/failed
   line) and fades at `visible`; the HUD gets the same `boot` messages. Native points: world (boot data in,
-  retried 1, 2, 4, 8, 15 s), scenes (start-ring recipes fetched), tiles (start ring + world props built),
-  visible (next frame), figures (first map's figures + their models), arrival (immediately after; no
-  embodied take-over yet). `boot stages: world … ms, …` in the log.
+  retried 1, 2, 4, 8, 15 s), scenes (start-ring recipes fetched), tiles (the own place stands: the avatar's, or
+  the one the start looks at), visible (next frame), figures (first map's figures + their models), arrival
+  (immediately after; no embodied take-over yet). `boot stages: world … ms, …` in the log. The other places of
+  the start ring and the world props follow after the picture (`WorldBuilder.Filled`; `world … (whole after … ms)`
+  in the log), the scatter too, on a worker. `--bench`, `--offline`, `--shot` and `--fly` still wait for the whole
+  ring, the world props and the scatter before `visible`.
+- **What starts when**: with `world` the clip listing, the clips and the models of the first map's characters
+  (`FigureManager.PreloadModels`, the avatar first), the scene recipes (8 at a time) and the surface library, all
+  beside the ground. A place asks for all its models at once, the nearest first (`WorldBuilder.RequestModels`).
+  Downloads side by side: 8 models of places and scenery (`ModelCache.DownloadWidth`), 12 files in all
+  (`AnimaApi.DownloadWidth`). `--check start` holds the answers back one by one and checks this.
 
 Labels and the performance readout (Task 11) — the browser's CSS2D layer as a screen-space overlay
 (`Ui/LabelOverlay.cs`, canvas layer 1, under the HUD; never takes the mouse):

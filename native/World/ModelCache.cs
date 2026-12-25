@@ -62,6 +62,19 @@ public sealed class ModelCache
     /// <summary>The main thread's budget for generating and placing models, pumped by the frame (<see cref="WorldBuilder.TickView"/>).</summary>
     public MountQueue Mounts { get; } = new();
 
+    /// <summary>How many models are downloaded side by side (the whole client: <see cref="AnimaApi.DownloadWidth"/>).</summary>
+    public const int DownloadWidth = 8;
+    private readonly NearestGate _downloads = new(DownloadWidth);
+
+    /// <summary>The bytes of a model once a download is free, the nearest first; null = the world went meanwhile.</summary>
+    private async Task<byte[]?> Download(string url)
+    {
+        int generation = _generation;
+        await _downloads.Enter(() => Nearest(url));
+        try { return generation == _generation ? await _source.GetBytesAsync(url) : null; }
+        finally { _downloads.Leave(); }
+    }
+
     /// <summary>Reads a parsed model's triangles; the check puts a failing one in.</summary>
     internal Func<GltfState, MeshFaces?[]> ReadFaces { get; init; } = GlbLoader.Faces;
 
@@ -94,7 +107,7 @@ public sealed class ModelCache
         if (!_faceless.Remove(url, out var meshes)) return template;
         try
         {
-            var bytes = await _source.GetBytesAsync(url);
+            if (await Download(url) is not { } bytes) return null;
             var faces = await Task.Run(() =>
             {
                 var (doc, state, _) = GlbLoader.Parse(GlbShare.Strip(GlbLoader.Prepare(bytes), _ => true).Glb, url);
@@ -144,8 +157,7 @@ public sealed class ModelCache
         int generation = _generation;
         try
         {
-            var bytes = await _source.GetBytesAsync(url);
-            if (generation != _generation) return null;
+            if (await Download(url) is not { } bytes || generation != _generation) return null;
             bool compressed = GlbMeshoptDecoder.IsCompressed(bytes);
             string[]? keys = null;
             MeshFaces?[]? faces = null;

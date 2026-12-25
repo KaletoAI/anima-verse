@@ -225,13 +225,24 @@ public sealed partial class WorldBuilder
         if (_rebuilding.Remove(id, out var previous)) Remounted?.Invoke(previous, slot);
     }
 
+    /// <summary>Starts the loads a placement pass is about to wait for one after another (<see cref="SceneModels.PlaceAsync"/>
+    /// joins them): the nearest come first, the order the pieces are placed in stays the recipe's.</summary>
+    private void RequestModels(Node3D group, IEnumerable<SceneModelSpec> specs, string tier)
+    {
+        foreach (var spec in specs)
+            if (ModelVariants.PickModelVariant(spec, tier) is { Length: > 0 } url)
+                _ = _models.GetAsync(url, faces: Nav.NavSource.IsObstacleSpec(spec), distance: DistanceOf(group, spec));
+    }
+
     /// <summary>Near owns indoor model records and door marks; primitives and room groups belong to the shell.</summary>
     private async Task MountDetailAsync(LocationSlot slot, WorldStats stats, Func<bool> alive)
     {
         if (slot.Scene is not { } scene || slot.Fade.Interior is null) return;
         var models = new ModelStats();
         string tier = LocationView.InteriorTier(Ring.Near, slot.AreaDetail, slot.Open);
-        foreach (var spec in scene.Models.Where(m => m.Role != "building" && !LocationView.IsOutdoor(scene, m.RoomId)))
+        var indoor = scene.Models.Where(m => m.Role != "building" && !LocationView.IsOutdoor(scene, m.RoomId)).ToList();
+        RequestModels(slot.Group, indoor, tier);
+        foreach (var spec in indoor)
         {
             Node3D parent = slot.Storeys.Rooms.TryGetValue(spec.RoomId, out var rg) ? rg.Node : slot.Fade.Interior;
             var rec = new PlacedModel { Spec = spec, Parent = parent, Url = ModelVariants.PickModelVariant(spec, tier),
@@ -290,7 +301,7 @@ public sealed partial class WorldBuilder
         stats.Models = new ModelStats();
         stats.Buildings = stats.BuildingsCompressed = stats.BuildingVertices = stats.BuildingIndices = 0;
         stats.CutPlacements = stats.CutSurfaces = stats.CutFallbacks = 0;
-        foreach (var slot in _slots.Values)
+        foreach (var slot in _slots.Values.ToArray())   // places come and go meanwhile in a live start
         {
             if (slot.Scene is not { } scene) continue;
             var models = stats.Models;

@@ -261,7 +261,7 @@ public sealed partial class WorldBuilder
 {
     /// <summary><c>HEIGHT_TILE_RADIUS_M</c> = <c>FOG_FAR_M</c> + 40 (the browser scene's heightTiles.ts).</summary>
     public const double TileRadiusM = HeightTiles.RadiusM;
-    private const int SceneConcurrency = 4;
+    private const int SceneConcurrency = 8;
     /// <summary>Keyframe 0 of the bench path, relative to the anchor: where the static tiers are measured from.</summary>
     public static readonly Vector3 StartCameraOffset = new(0, 24, 40);
     /// <summary><c>WORLD_PROP_LOD_SCALE</c> (worldProps.ts): landmarks keep their tiers 3× as far as scatter.</summary>
@@ -334,7 +334,8 @@ public sealed partial class WorldBuilder
     /// <summary>
     /// The boot's view of the build: <see cref="Stage"/> hears <c>world</c> (the boot data is in), <c>scenes</c>
     /// (every scene recipe of the start ring is fetched) and <c>tiles</c> (the start ring and the world props
-    /// stand); <see cref="Bootstrap"/> wraps the boot data fetch (the client's retry with its title notes);
+    /// stand, or with <see cref="OwnPlaceFirst"/> the own place); <see cref="Bootstrap"/> wraps the boot data fetch (the
+    /// client's retry with its title notes);
     /// <see cref="Locations3d"/> replaces the plain details request (the client's conditional cache).
     /// </summary>
     public sealed class BuildHooks
@@ -344,7 +345,17 @@ public sealed partial class WorldBuilder
         public Func<Task<JsonElement>>? Locations3d { get; init; }
         /// <summary>The boot's world map (main.ts <c>api.getWorldMap(showAll)</c>: the stored start view); default the source's.</summary>
         public Func<Task<JsonDocument>>? WorldMap { get; init; }
+        /// <summary>The map is there and <see cref="Height"/> stands: what needs no place starts here (clips, figures).</summary>
+        public Action<JsonElement>? MapReady { get; init; }
+        /// <summary>
+        /// The live start: <see cref="BuildAsync"/> comes back as soon as the own place stands (the avatar's, or the one the
+        /// start looks at), <c>tiles</c> then means that; the other places and the world props follow in <see cref="Filled"/>.
+        /// </summary>
+        public bool OwnPlaceFirst { get; init; }
     }
+
+    /// <summary>Completes when the start ring and the world props stand (or the world has gone) and the stats are final.</summary>
+    public Task Filled { get; private set; } = Task.CompletedTask;
 
     /// <summary>The boot data, the three requests at once (one failure fails the unit).</summary>
     public async Task<BootData> FetchBootDataAsync(Func<Task<JsonElement>>? locations3d = null,
@@ -385,6 +396,31 @@ public sealed partial class WorldBuilder
         _log($"anchor {stats.Anchor.Position()} ({stats.Anchor.Source}{(stats.Anchor.LocationId is { } id ? ", " + id : "")})");
 
         var height = Height = new WorldHeight(overview);
+        hooks?.MapReady?.Invoke(mapRoot);
+
+        // The view: the avatar opens its location, the stream points are its position and the camera focus.
+        var avatar = AvatarOf(mapRoot, locations);
+        var anchorXZ = (X: (double)stats.Anchor.X, Z: (double)stats.Anchor.Z);
+        var points = new List<(double X, double Z)>();
+        if (avatar.Pos is { } ap) points.Add(ap);
+        points.Add(anchorXZ);
+        _points = points;
+        var placed = locations.Where(l => l.IsPlaced).ToList();
+        stats.Locations = placed.Count;
+        _residencyStats = stats;
+        InitResidency(mapRoot, stats.Anchor.LocationId);
+        root.TreeExiting += StopResidency;
+        foreach (var loc in placed) { _known.Add(loc.Id); _residentPlaces[loc.Id] = loc; }
+        SyncStreamPins();
+        var jobs = placed.Where(loc => SceneView.RingFor(LocationView.PlaceDistance(loc, _points), Ring.Gone,
+                                    IsPinned(loc.Id), LocationView.FogFarM) != Ring.Gone)
+                         .OrderBy(loc => LocationView.PlaceDistance(loc, _points)).ToList();
+        stats.LocationsGone = placed.Count - jobs.Count;
+        // The recipes and the surface library come while the ground is made. A failed recipe stays uncached for the driver's
+        // bounded retry.
+        var recipes = PrimeScenes(jobs, stats);
+        var surfaces = SurfaceLibrary.LoadAsync(_source, _log);
+
         var keys = height.IndexedTilesNear(stats.Anchor.Position().X, stats.Anchor.Position().Z, TileRadiusM);
         foreach (var batch in HeightTiles.TileBatches(keys))
         {
@@ -420,17 +456,10 @@ public sealed partial class WorldBuilder
             stats.Waterfalls = RebuildWaterfalls(root);
 
         }
-        _library = await SurfaceLibrary.LoadAsync(_source, _log);
+        _library = await surfaces;
         _models = new ModelCache(_source, _log);
         _materials = new RecipeMaterials(_library);
 
-        // The view: the avatar opens its location, the stream points are its position and the camera focus.
-        var avatar = AvatarOf(mapRoot, locations);
-        var anchorXZ = (X: (double)stats.Anchor.X, Z: (double)stats.Anchor.Z);
-        var points = new List<(double X, double Z)>();
-        if (avatar.Pos is { } ap) points.Add(ap);
-        points.Add(anchorXZ);
-        _points = points;
         var camera = _tierCamera = _viewCamera = stats.Anchor.Position() + StartCameraOffset;
         _heightRevision = height.Revision;
 
@@ -442,35 +471,59 @@ public sealed partial class WorldBuilder
         root.AddChild(PropLights);
         Mirrors = new MirrorPanes();
         root.AddChild(Mirrors);
-        var placed = locations.Where(l => l.IsPlaced).ToList();
-        stats.Locations = placed.Count;
-        _residencyStats = stats;
-        InitResidency(mapRoot, stats.Anchor.LocationId);
-        root.TreeExiting += StopResidency;
-        foreach (var loc in placed) { _known.Add(loc.Id); _residentPlaces[loc.Id] = loc; }
-        SyncStreamPins();
-        var jobs = placed.Where(loc => SceneView.RingFor(LocationView.PlaceDistance(loc, _points), Ring.Gone,
-                                    IsPinned(loc.Id), LocationView.FogFarM) != Ring.Gone).ToList();
-        stats.LocationsGone = placed.Count - jobs.Count;
-        // Prime before scheduling mounts: failed fetches remain uncached for the driver's bounded retry.
-        await PrimeScenes(jobs, stats);
+        await recipes;
         hooks?.Stage?.Invoke("scenes");
         TickStreamRings();
+        if (hooks?.OwnPlaceFirst == true)
+        {
+            CreateWorldProps(root, mapRoot, height);
+            await OwnPlaceStands();
+            hooks.Stage?.Invoke("tiles");
+            Filled = FillLive();
+            return stats;
+        }
+        await FillAsync(() => CreateWorldProps(root, mapRoot, height), stats, camera);
+        hooks?.Stage?.Invoke("tiles");
+        return stats;
+
+        async Task FillLive()
+        {
+            try { await FillAsync(null, stats, camera); }
+            catch (Exception e) { _log($"the rest of the start ring failed: {e}"); }
+        }
+    }
+
+    /// <summary>The current pass of every pinned place (the avatar's, the opened, the one the start looks at) has ended; a place
+    /// that failed is retried later and holds nobody up.</summary>
+    private async Task OwnPlaceStands()
+    {
+        foreach (var id in _streamPins.Where(p => p.Key != "travel").Select(p => p.Value).OfType<string>().Distinct().ToArray())
+            while (Residency.HasJob(id)) await Residency.CurrentJob(id);
+    }
+
+    /// <summary>What the start waits for, or what follows it (<see cref="BuildHooks.OwnPlaceFirst"/>): the start ring, the world
+    /// props, the final numbers.</summary>
+    /// <param name="createProps">Creates the world prop layers once the places stand; null = they are there and load meanwhile.</param>
+    private async Task FillAsync(Action? createProps, WorldStats stats, Vector3 camera)
+    {
+        var props = createProps is null ? WorldProps!.TickAsync(camera) : null;
         await WhenResidencyIdle();
         await SnapshotLocationModels(stats);
-
-        await BuildWorldProps(root, mapRoot, height, stats, camera);
-        hooks?.Stage?.Invoke("tiles");
+        createProps?.Invoke();
+        await (props ?? WorldProps!.TickAsync(camera));
+        if (_residencyStopped) return;
+        stats.WorldPropRows = WorldProps!.Records.Count;
+        WorldProps.Stats.Culled = WorldProps.Records.Values.Count(r => r.Tier == 2);
+        lock (stats) Merge(stats.Models, WorldProps.Stats);
         _log($"recipe: {stats.Recipe.Primitives} primitives drawn ({stats.Recipe.Plates} plates, {stats.Recipe.Walls} walls, "
              + $"{stats.Recipe.Extras} extras; {stats.Recipe.ShellCopies} far-shell copies), {stats.Recipe.Skipped} skipped "
-             + $"({stats.Recipe.SkipSummary()}); surfaces {_library.Loaded} loaded / {_library.Failed} failed; "
+             + $"({stats.Recipe.SkipSummary()}); surfaces {_library!.Loaded} loaded / {_library.Failed} failed; "
              + $"{_materials.Count} materials");
         _log($"models: {stats.Models.Summary()}; {_models.Loaded} GLBs loaded ({_models.Bytes / 1048576.0:0.0} MiB), "
              + $"{_models.Failed} failed, {_models.Neutralized} materials' metalness neutralised; {stats.CutSummary()}");
         (stats.PropWaterSheets, stats.WaterGhosts) = WaterParts;
         _log($"water: {stats.WaterSummary()} {stats.WaterExtrasSummary()}");
         _residencyStats = new WorldStats(); // Boot accounting is a snapshot; live churn has its own ledger.
-        return stats;
     }
 
     /// <summary>The avatar's row: location (opened), room (its storey) and position (a stream point).</summary>
@@ -615,6 +668,14 @@ public sealed partial class WorldBuilder
 
         double width = LocationView.FootprintWidth(loc);
         const string buildingTier = "low", interiorTier = "low";
+        // Everything this place will show is asked for at once, not piece by piece: the far editions the shell stands on, and
+        // on its way to the near ring also the editions its next step mounts (MountDetailAsync, SwapTierAsync).
+        RequestModels(group, buildings, buildingTier);
+        if (Residency.Target(loc.Id) == Ring.Near)
+        {
+            RequestModels(group, buildings, LocationView.BuildingTier(Ring.Near, _viewCamera.DistanceTo(group.Position), width));
+            RequestModels(group, scene.Models.Where(m => m.Role != "building"), LocationView.InteriorTier(Ring.Near, scene.AreaDetail, open));
+        }
         var models = new ModelStats();
         var fade = new LocationFade { ShellArea = shellArea };
         var interior = hasInterior ? new Node3D { Name = "Interior" } : null;
@@ -1190,7 +1251,7 @@ public sealed partial class WorldBuilder
     /// <c>instanceTier(distance to the camera, 'low', scatter LOD × 3)</c>, hidden beyond 360 m; the variant by
     /// <c>pickModelVariant</c> (the row's <c>variant</c> first, then the tier).
     /// </summary>
-    private async Task BuildWorldProps(Node3D root, JsonElement map, WorldHeight height, WorldStats stats, Vector3 camera)
+    private void CreateWorldProps(Node3D root, JsonElement map, WorldHeight height)
     {
         WorldProps = new WorldPropsLayer(_models, height, PropLights, _log);
         root.AddChild(WorldProps);
@@ -1202,10 +1263,6 @@ public sealed partial class WorldBuilder
         Flights.SyncWorldMap(map);
         WorldProps.WaterChanged += SyncWorldPropWater;
         WorldProps.SyncWorldMap(map);
-        await WorldProps.TickAsync(camera);
-        stats.WorldPropRows = WorldProps.Records.Count;
-        WorldProps.Stats.Culled = WorldProps.Records.Values.Count(r => r.Tier == 2);
-        lock (stats) Merge(stats.Models, WorldProps.Stats);
     }
 
     /// <summary>Task 40: the sole runtime path replacing the static boot-only world props.</summary>
