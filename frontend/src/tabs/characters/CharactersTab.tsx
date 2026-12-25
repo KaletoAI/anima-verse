@@ -49,6 +49,7 @@ import {
   IMAGEGEN_TARGET,
   PROFILE_TARGET,
   bodyTarget,
+  draftValue,
   emptyFields,
   pendingFieldCount,
   queueFields,
@@ -693,6 +694,11 @@ export function CharactersTab() {
     [],
   )
 
+  const galleryViewers = useMemo(() => {
+    const names = draftValue<unknown>(buf, CONFIG_TARGET, 'gallery_allowed_viewers', cfg.gallery_allowed_viewers)
+    return Array.isArray(names) ? names.map(String).filter(Boolean) : []
+  }, [buf, cfg])
+
   /** The draft as the field tab reads it — laid OVER the server's values so a
    *  refetch beside it cannot eat unsaved work. */
   const templateDraft = useMemo(
@@ -1264,7 +1270,11 @@ export function CharactersTab() {
             ) : subTab === 'relationships' ? (
               <RelationshipAddresses key={selected} character={selected} />
             ) : subTab === 'gallery' ? (
-              <GalleryTab character={selected} />
+              <GalleryTab
+                character={selected}
+                viewers={galleryViewers}
+                onViewers={(next) => queueField('config', 'gallery_allowed_viewers', next)}
+              />
             ) : subTab === 'expressions' ? (
               // The template's own fields of this tab (the expression set
               // picker) lead the image list's header row, beside its action

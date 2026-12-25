@@ -58,7 +58,12 @@ const REGEN_POLL_MAX = 45  // × 4 s = 3 min
 const VIDEO_POLL_MS = 8000
 const VIDEO_POLL_MAX = 113  // × 8 s ≈ 15 min
 
-export function GalleryTab({ character }: { character: string }) {
+export function GalleryTab({ character, viewers, onViewers }: {
+  character: string
+  /** Who may browse this gallery: a field of the character sheet, stored by the sheet's Save. */
+  viewers: string[]
+  onViewers: (viewers: string[]) => void
+}) {
   const { t } = useI18n()
   const { toast } = useToast()
   const [data, setData] = useState<ImagesResp | null>(null)
@@ -227,7 +232,7 @@ export function GalleryTab({ character }: { character: string }) {
     <>
       {confirmDialog}
       <div style={{ marginBottom: 12 }}>
-        <GalleryAccess character={character} />
+        <GalleryAccess character={character} viewers={viewers} onChange={onViewers} />
       </div>
       <div className="ga-form" style={{ padding: 0 }}>
         {files.length === 0 ? (

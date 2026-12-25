@@ -1,64 +1,30 @@
 /**
- * GalleryAccess — welche anderen Charaktere die Galerie dieses Characters im
- * Player-UI durchsehen dürfen. Liste von Checkboxen; gespeichert im Config-Feld
- * `gallery_allowed_viewers`. Wird oben im Gallerie-Tab gezeigt.
- *
- * Quelle: GET /characters/{name}/config (gallery_allowed_viewers) + Character-
- * Roster. Speichern: POST /characters/{name}/config.
+ * GalleryAccess — which other characters may browse this character's gallery in the player UI: one checkbox each,
+ * stored as the config field `gallery_allowed_viewers`. A field of the character sheet like any other, so the sheet
+ * holds the value and its Save stores it.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet, apiPost } from '../../lib/api'
-import { useToast } from '../../lib/Toast'
 import { loadCharacters } from '../../lib/refs'
 
-export function GalleryAccess({ character }: { character: string }) {
+export function GalleryAccess({ character, viewers, onChange }: {
+  character: string
+  viewers: string[]
+  onChange: (viewers: string[]) => void
+}) {
   const { t } = useI18n()
-  const { toast } = useToast()
-  const [viewers, setViewers] = useState<string[]>([])
   const [roster, setRoster] = useState<string[]>([])
-  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     let cancelled = false
-    if (!character) return
-    ;(async () => {
-      try {
-        const [cfgResp, rosterData] = await Promise.all([
-          apiGet<{ config?: Record<string, unknown> }>(`/characters/${encodeURIComponent(character)}/config`),
-          loadCharacters(),
-        ])
-        if (cancelled) return
-        const gv = (cfgResp.config || {}).gallery_allowed_viewers
-        setViewers(Array.isArray(gv) ? gv.map((x) => String(x)).filter(Boolean) : [])
-        setRoster(rosterData.map((c) => c.name).filter((n) => n && n !== character))
-      } catch {
-        /* ignore — leere Liste */
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
+    loadCharacters()
+      .then((list) => { if (!cancelled) setRoster(list.map((c) => c.name).filter((n) => n && n !== character)) })
+      .catch(() => { /* no roster: the stored names below stay visible */ })
+    return () => { cancelled = true }
   }, [character])
 
-  const setViewersAndSave = useCallback(
-    async (next: string[]) => {
-      setViewers(next)
-      setSaving(true)
-      try {
-        await apiPost(`/characters/${encodeURIComponent(character)}/config`, {
-          fields: { gallery_allowed_viewers: next },
-        })
-        toast(t('Saved'))
-      } catch (e) {
-        toast(t('Error') + ': ' + (e as Error).message, 'error')
-      } finally {
-        setSaving(false)
-      }
-    },
-    [character, t, toast],
-  )
-
+  // A stored name that is no longer in the roster stays visible, so it can be unticked.
+  const gone = viewers.filter((v) => !roster.includes(v))
   return (
     <div className="ga-fieldset">
       <div className="ga-fieldset-title">{t('Gallery access')}</div>
@@ -66,43 +32,23 @@ export function GalleryAccess({ character }: { character: string }) {
         {t('Other characters allowed to browse this character’s gallery in the player UI. None checked = only the character itself.')}
       </p>
       <div className="ga-gallery-access">
-        {roster.length === 0 ? (
-          <span className="ga-sched-muted">{t('No other characters.')}</span>
-        ) : (
-          roster.map((name) => {
-            const on = viewers.includes(name)
-            return (
-              <label key={name} className="ga-check-row">
-                <input
-                  type="checkbox"
-                  checked={on}
-                  disabled={saving}
-                  onChange={() =>
-                    setViewersAndSave(on ? viewers.filter((x) => x !== name) : [...viewers, name])
-                  }
-                />
-                <span>{name}</span>
-              </label>
-            )
-          })
-        )}
-        {/* Gespeicherte Namen, die nicht (mehr) im Roster sind — sichtbar lassen,
-            damit man sie abwählen kann statt sie still zu verlieren. */}
-        {viewers
-          .filter((v) => !roster.includes(v))
-          .map((v) => (
-            <label key={v} className="ga-check-row">
+        {roster.length === 0 ? <span className="ga-sched-muted">{t('No other characters.')}</span> : null}
+        {[...roster, ...gone].map((name) => {
+          const on = viewers.includes(name)
+          return (
+            <label key={name} className="ga-check-row">
               <input
                 type="checkbox"
-                checked
-                disabled={saving}
-                onChange={() => setViewersAndSave(viewers.filter((x) => x !== v))}
+                checked={on}
+                onChange={() => onChange(on ? viewers.filter((x) => x !== name) : [...viewers, name])}
               />
               <span>
-                {v} <span className="ga-sched-muted">({t('not in roster')})</span>
+                {name}
+                {roster.includes(name) ? null : <span className="ga-sched-muted"> ({t('not in roster')})</span>}
               </span>
             </label>
-          ))}
+          )
+        })}
       </div>
     </div>
   )
