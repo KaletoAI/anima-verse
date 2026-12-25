@@ -30,6 +30,7 @@
  *             stands, the area is off; Save -> stored. Discard changes asks and puts the angle back.
  *   propwater water found again in the background (its file is written here): variant 2 opened while it is stale says so, and
  *             without a click shows it once the file is right, a name typed meanwhile stands. Level 40 of r1 while a detection
+ *             runs (the file is stale): Save -> refused, both edits stay. It
  *             finds r7 instead: Save -> 422, the page says that the edits of the area were dropped, the name stands; Save -> stored
  *   boundary  a corner of the 20 m plot dragged -> 0 writes, Save lights up; Save -> 1 write (the place), the corner stored
  *   map       Tavern set down (it gets the 10 m square) and turned by 90, Manor set down 40 m beside it -> 0 writes, "Save (2)"; Save ->
@@ -54,6 +55,9 @@
  *             and opens nothing; a bare number field is 7 x its font size wide (plus nothing: border-box). Two refused saves -> one
  *             message "x2" with role alert that still stands after 4 s and goes with its x. Server -> Agent loop leads to
  *             /admin/settings#_agent_loop with that page in the frame, also after a reload; the log opened at one turn (as the Agent loop does) keeps its query; "Back to Game-Admin" leads back
+ *   dialog    New character from the list: the focus stands in Name, 12 x Tab never leaves the dialog. Clean: Escape closes it and the
+ *             focus is on the button again. A name typed: Escape, the × and a click beside it each ask and take nothing; Escape
+ *             on the question closes the question alone; Discard closes both. 0 writes. The page behind does not scroll
  *   preset    choosing -> 0 writes; "Apply preset now" -> 1 write
  *   face      skin colour correction 40 %, then the source "Front view" -> 0 writes and the slider still says 40 (the source was
  *             stored at once before, and its reload put the slider back); another part of the tab asks; Save -> 1 write
@@ -518,6 +522,11 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await page.locator('input[type=number][aria-label="r1: Water level (cm)"]').fill('40')
     await settle()
     assert.equal(await bar.getByRole('button', { name: /^Save/ }).innerText(), 'Save (2)')
+    // Turned elsewhere meanwhile: the list is empty until the water is found again, and no edit is dropped for that.
+    publish({ source: { ...stored.source, size: 1 } })
+    await bar.getByRole('button', { name: 'Save (2)' }).click()
+    await settle()
+    assert.deepEqual([await bar.getByRole('button', { name: /^Save/ }).innerText(), await page.getByText('no longer found on the model').count()], ['Save (2)', 0])
     publish({ detected_at: '2026-01-03T00:00:00', regions: [{ ...stored.regions[0], id: 'r7' }] })
     await bar.getByRole('button', { name: 'Save (2)' }).click()
     await page.getByRole('alert').getByText('no longer found on the model').first().waitFor()
@@ -1176,6 +1185,37 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await check('LLM Templates', frame.locator('#editor'), 'Dashboard')
     await check('User management', frame.locator('#edit-username'), 'Shipped defaults', () => frame.getByRole('button', { name: 'Edit', exact: true }).first().click())
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+
+  await run('dialog', async () => {
+    await open('Characters')
+    const opener = page.getByRole('button', { name: 'New character' }).first()
+    const box = page.getByRole('dialog', { name: 'New character' }), question = page.getByRole('dialog', { name: 'Discard unsaved changes?' })
+    const name = box.getByPlaceholder('Character name')
+    const focusIn = target => target.evaluate(node => node.contains(document.activeElement))
+    await opener.click()
+    await box.waitFor()
+    assert.ok(await focusIn(name))
+    for (let i = 0; i < 12; i++) { await page.keyboard.press('Tab'); assert.ok(await focusIn(box), 'Tab ' + i) }
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).overflow), 'hidden')
+    await page.keyboard.press('Escape')
+    await box.waitFor({ state: 'detached' })
+    assert.ok(await focusIn(opener))
+    await opener.click()
+    await name.fill('Lena')
+    for (const leave of [() => page.keyboard.press('Escape'), () => box.getByRole('button', { name: 'Close' }).click(), () => page.mouse.click(5, 5)]) {
+      await leave()
+      await question.waitFor()
+      if (leave.toString().includes('5, 5')) await shot('dialog')
+      await page.keyboard.press('Escape')
+      await question.waitFor({ state: 'detached' })
+      assert.equal(await name.inputValue(), 'Lena')
+      assert.ok(await focusIn(box), 'the dialog has the focus again')
+    }
+    await page.keyboard.press('Escape')
+    await question.getByRole('button', { name: 'Discard' }).click()
+    await box.waitFor({ state: 'detached' })
+    assert.deepEqual([writes, await page.evaluate(() => getComputedStyle(document.body).overflow)], [[], 'visible'])
   })
 
   await run('preset', async () => {
