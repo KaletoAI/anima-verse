@@ -237,9 +237,10 @@ function activateIframe(key, url, title) {
 
 // ── Render Section ──
 function renderLoraTriggersEditor() {
+    syncLoraDrafts();
     const items = LORA_ENTRIES;
     let html = '<p class="hint" style="opacity:.7;margin-bottom:12px">'
-             + 'Changes here are saved immediately.</p><p class="hint">Central LoRA library of the instance — <b>every LoRA dropdown</b> (game admin + player UI) '
+             + 'Every entry has its own Save, which appears once it is edited; the Save of this page is not about the library.</p><p class="hint">Central LoRA library of the instance — <b>every LoRA dropdown</b> (game admin + player UI) '
              + 'feeds from this list, scoped to the selected backend. One entry per LoRA with the backends '
              + 'that have it; one activation word per LoRA: whenever an image uses the LoRA, '
              + 'the word is automatically prepended to the prompt.</p>';
@@ -260,62 +261,146 @@ function renderLoraTriggersEditor() {
     for (let i = 0; i < items.length; i++) {
         const it = items[i] || {};
         const ip = String(i);
-        const isManual = (it.source || 'manual') !== 'discovered';
-        const backends = Array.isArray(it.backends) ? it.backends : [];
-        const missingOn = Array.isArray(it.missing_on) ? it.missing_on : [];
-        html += '<div class="lora-row" style="display:flex;gap:8px;align-items:flex-start;margin-bottom:6px">';
-        // Column 1: LoRA name (free text; renaming a discovered entry makes
-        // it a manual claim — ltRename also warns on duplicate names).
-        html += '<input type="text" autocomplete="off" value="' + esc(it.lora || '') + '" '
+        const draft = loraDraftOf(it);
+        html += '<div class="lora-item" data-index="' + i + '"><div class="lora-row">';
+        // Column 1: LoRA name (free text; the server refuses a name that is taken).
+        html += '<input type="text" autocomplete="off" data-field="lora" value="' + esc(draft.lora) + '" '
               + 'placeholder="LoRA name (as the backend lists it)" style="flex:3;min-width:0" '
-              + 'onchange="ltRename(\'' + sJs(ip) + '\', this)">';
+              + 'oninput="editLora(\'' + sJs(ip) + '\', {lora: this.value})">';
         // Column 2: activation word.
-        html += '<input type="text" value="' + esc(it.word || '') + '" placeholder="Activation word" '
-              + 'style="flex:2;min-width:0" onchange="ltTouch(\'' + sJs(ip) + '\', \'word\', this.value)">';
-        // Column 3: backend associations. Discovered entries: sync-owned,
-        // read-only. Manual entries: editable chips; empty = all backends.
-        html += '<div style="flex:3;min-width:0;display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding-top:4px">';
-        if (!backends.length) {
-            html += '<span class="badge" style="font-size:10px;opacity:.7" '
-                  + 'title="Offered on every backend (each backend\'s LoRA filter still applies)">all backends</span>';
-        }
-        for (const bn of backends) {
-            const miss = missingOn.indexOf(bn) !== -1;
-            html += '<span class="badge" style="font-size:10px;'
-                  + (miss ? 'background:#5a1e1e;color:#f85149;text-decoration:line-through;'
-                          : 'background:#1f3a5f;color:#79c0ff;')
-                  + '" title="' + (miss ? 'The backend no longer lists this LoRA — still offered, marked (missing)'
-                                        : 'This backend has the LoRA') + '">'
-                  + esc(bn)
-                  + (isManual ? ' <a style="cursor:pointer;text-decoration:none" title="Remove backend" '
-                              + 'onclick="ltRemoveBackend(\'' + sJs(ip) + '\', \'' + sJs(bn) + '\')">✕</a>' : '')
-                  + '</span>';
-        }
-        if (isManual) {
-            let opts = '';
-            for (const be of ((CONFIG.image_generation && CONFIG.image_generation.backends) || [])) {
-                const bn = be.name || '';
-                if (bn && backends.indexOf(bn) === -1) {
-                    opts += '<option value="' + esc(bn) + '">' + esc(bn) + '</option>';
-                }
-            }
-            if (opts) {
-                html += '<select title="Assign a backend" style="font-size:10px;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:2px 4px" '
-                      + 'onchange="ltAddBackend(\'' + sJs(ip) + '\', this.value)">'
-                      + '<option value="">+ backend…</option>' + opts + '</select>';
-            }
-        }
-        html += '</div>';
+        html += '<input type="text" data-field="word" value="' + esc(draft.word) + '" placeholder="Activation word" '
+              + 'style="flex:2;min-width:0" oninput="editLora(\'' + sJs(ip) + '\', {word: this.value})">';
+        // Column 3: backend associations.
+        html += '<div class="lora-backends" style="flex:3;min-width:0;display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding-top:4px">'
+              + renderLoraBackends(i, draft.backends) + '</div>';
         // Column 4: origin badge.
-        const src = isManual ? 'manual' : 'discovered';
-        html += '<span style="flex:0 0 auto;padding-top:4px">'
-              + '<span class="badge" title="' + (src === 'discovered' ? 'Found by the backend scan' : 'Created/edited by hand') + '" '
-              + 'style="font-size:10px;' + (src === 'discovered' ? 'background:#1f3a5f;color:#79c0ff;' : '') + '">' + src + '</span>'
-              + '</span>';
+        html += '<span style="flex:0 0 auto;padding-top:4px">' + renderLoraSource(it) + '</span>';
         html += '<button class="btn btn-sm btn-danger" title="Delete" onclick="ltDelete(\'' + sJs(ip) + '\')">✕</button>';
-        html += '</div>';
+        html += '</div><div class="lora-bar"></div></div>';
     }
     return html;
+}
+
+// The backends of one entry. Discovered entries: sync-owned, read-only.
+// Manual entries: editable chips; empty = all backends.
+function renderLoraBackends(index, backends) {
+    const entry = LORA_ENTRIES[index];
+    const isManual = (entry.source || 'manual') !== 'discovered';
+    const missingOn = Array.isArray(entry.missing_on) ? entry.missing_on : [];
+    let html = '';
+    if (!backends.length) {
+        html += '<span class="badge" style="font-size:10px;opacity:.7" '
+              + 'title="Offered on every backend (each backend\'s LoRA filter still applies)">all backends</span>';
+    }
+    for (const bn of backends) {
+        const miss = missingOn.indexOf(bn) !== -1;
+        html += '<span class="badge" style="font-size:10px;'
+              + (miss ? 'background:#5a1e1e;color:#f85149;text-decoration:line-through;'
+                      : 'background:#1f3a5f;color:#79c0ff;')
+              + '" title="' + (miss ? 'The backend no longer lists this LoRA — still offered, marked (missing)'
+                                    : 'This backend has the LoRA') + '">'
+              + esc(bn)
+              + (isManual ? ' <a style="cursor:pointer;text-decoration:none" title="Remove backend" '
+                          + 'onclick="ltRemoveBackend(\'' + sJs(index) + '\', \'' + sJs(bn) + '\')">✕</a>' : '')
+              + '</span>';
+    }
+    if (isManual) {
+        let opts = '';
+        for (const be of ((CONFIG.image_generation && CONFIG.image_generation.backends) || [])) {
+            const bn = be.name || '';
+            if (bn && backends.indexOf(bn) === -1) {
+                opts += '<option value="' + esc(bn) + '">' + esc(bn) + '</option>';
+            }
+        }
+        if (opts) {
+            html += '<select title="Assign a backend" style="font-size:10px;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;padding:2px 4px" '
+                  + 'onchange="ltAddBackend(\'' + sJs(index) + '\', this.value)">'
+                  + '<option value="">+ backend…</option>' + opts + '</select>';
+        }
+    }
+    return html;
+}
+
+function renderLoraSource(entry) {
+    const found = entry.source === 'discovered';
+    return '<span class="badge lora-source" title="' + (found ? 'Found by the backend scan' : 'Created/edited by hand') + '" '
+        + 'style="font-size:10px;' + (found ? 'background:#1f3a5f;color:#79c0ff;' : '') + '">' + (found ? 'discovered' : 'manual') + '</span>';
+}
+
+// ── LoRA drafts: one per entry, from its first edit until the list is painted with it clean ──
+// Keyed by the stored name. They live beside the page, so a visit to another section keeps them.
+const LORA_DRAFTS = new Map();
+
+function loraFields(entry) {
+    return { lora: entry.lora || '', word: entry.word || '', backends: Array.isArray(entry.backends) ? entry.backends : [] };
+}
+
+function loraDraftOf(entry) {
+    const open = LORA_DRAFTS.get(entry.lora);
+    return open ? open.record.draft : loraFields(entry);
+}
+
+function editLora(index, patch) {
+    const entry = LORA_ENTRIES[index];
+    let open = LORA_DRAFTS.get(entry.lora);
+    if (!open) {
+        open = { entry };
+        open.record = window.AdminCore.recordDraft({
+            id: entry.lora, stored: loraFields(entry), save: changed => saveLora(open, changed),
+            onChange: () => followLora(open),
+        });
+        LORA_DRAFTS.set(entry.lora, open);
+    }
+    open.record.set(patch);
+}
+
+async function saveLora(open, changed) {
+    const { lora: renamed, ...rest } = changed;
+    const before = open.entry;
+    const { entry } = await loraRequest('/entry', 'PATCH',
+        { lora: before.lora, ...(renamed === undefined ? {} : { rename_to: renamed }), ...rest });
+    LORA_ENTRIES = LORA_ENTRIES.map(e => (e.lora === before.lora ? entry : e));
+    LORA_DRAFTS.delete(before.lora);
+    LORA_DRAFTS.set(entry.lora, open);
+    const taken = before.source === 'discovered' && entry.source !== 'discovered';
+    return { message: taken ? 'Saved — edited by hand, so the scan no longer removes this entry' : 'Saved' };
+}
+
+// After every change of a draft. An entry that was read or stored anew is what the draft is compared with from now on.
+function followLora(open) {
+    const index = LORA_ENTRIES.findIndex(e => LORA_DRAFTS.get(e.lora) === open);
+    if (index === -1) return;
+    if (!open.record.saving && LORA_ENTRIES[index] !== open.entry) {
+        open.entry = LORA_ENTRIES[index];
+        open.record.load(open.record.id, loraFields(open.entry)); // comes back here
+        return;
+    }
+    const item = document.querySelector('.lora-item[data-index="' + index + '"]');
+    if (!item) return;
+    const { draft, bar } = open.record;
+    item.querySelectorAll('input[data-field]').forEach(input => {
+        const text = draft[input.dataset.field];
+        if (input !== document.activeElement && input.value !== text) input.value = text;
+    });
+    item.querySelector('.lora-backends').innerHTML = renderLoraBackends(index, draft.backends);
+    const source = item.querySelector('.lora-source');
+    source.outerHTML = renderLoraSource(open.entry);
+    const place = item.querySelector('.lora-bar');
+    if (bar.parentElement !== place) place.appendChild(bar);
+}
+
+// Before the list is painted: finished drafts and those of a deleted entry are over.
+function syncLoraDrafts() {
+    LORA_DRAFTS.forEach(({ record }, name) => {
+        if (LORA_ENTRIES.some(e => e.lora === name) && (record.dirty || record.saving)) return;
+        record.close();
+        LORA_DRAFTS.delete(name);
+    });
+}
+
+// After it: the open ones go back into their rows.
+function placeLoraDrafts() {
+    [...LORA_DRAFTS.values()].forEach(followLora);
 }
 
 // The library never participates in CONFIG or the settings save lifecycle.
@@ -370,26 +455,14 @@ async function addLoraTrigger() {
 
 function ltAddBackend(index, name) {
     if (!name) return;
-    const e = LORA_ENTRIES[index];
-    return loraAction('/entry', 'PATCH', {lora: e.lora, backends: [...new Set([...(e.backends || []), name])]});
+    editLora(index, { backends: [...new Set([...loraDraftOf(LORA_ENTRIES[index]).backends, name])] });
 }
 
 function ltRemoveBackend(index, name) {
-    const e = LORA_ENTRIES[index];
-    return loraAction('/entry', 'PATCH', {lora: e.lora, backends: (e.backends || []).filter(b => b !== name)});
+    editLora(index, { backends: loraDraftOf(LORA_ENTRIES[index]).backends.filter(b => b !== name) });
 }
 
-function ltRename(index, input) {
-    return ltTouch(index, 'rename_to', input.value);
-}
-
-function ltTouch(index, field, value) {
-    const e = LORA_ENTRIES[index];
-    if ((field === 'rename_to' ? e.lora : e[field]) === value) return;
-    return loraAction('/entry', 'PATCH', {lora: e.lora, [field]: value});
-}
-
-// Library edits are saved at once, so the destructive ones ask first.
+// Deleting acts at once, so it asks first.
 async function ltDelete(index) {
     const name = LORA_ENTRIES[index].lora;
     if (!await askConfirm('Delete the LoRA entry "' + name + '"?', 'Delete')) return;
@@ -519,6 +592,7 @@ async function renderSection(key, pageId, reloadLibrary = true) {
     // Load the meta of image_preview fields (no <script> possible via innerHTML)
     populateImagePreviewMetas();
     populateTtsAliasFields();
+    placeLoraDrafts();
 }
 
 // Own page for a single sub-array (e.g. image_generation::backends).
@@ -539,6 +613,7 @@ function renderSubArrayPage(key) {
     content.innerHTML = html;
     populateImagePreviewMetas();
     populateTtsAliasFields();
+    placeLoraDrafts();
 }
 
 // Body of ONE sub-array (the editor dispatch), without any page chrome —
@@ -596,6 +671,7 @@ function renderPagedSection(key, pageId) {
     document.getElementById('content').innerHTML = html;
     populateImagePreviewMetas();
     populateTtsAliasFields();
+    placeLoraDrafts();
 }
 
 async function populateImagePreviewMetas() {

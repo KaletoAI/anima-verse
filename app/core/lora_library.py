@@ -143,7 +143,7 @@ def add_manual_entry(lora: str, word: str = "", backends: Sequence[str] = ()) ->
 def update_entry(lora: str, *, word: Optional[str] = None,
                  backends: Optional[Sequence[str]] = None,
                  rename_to: Optional[str] = None) -> dict:
-    """Only actual edits make a discovered entry manual (the editor's ltTouch)."""
+    """Only actual edits make a discovered entry manual (the editor sends changed fields only)."""
     updated = {}
     def update(items):
         entry = next((e for e in items if e.get("lora") == lora), None)
