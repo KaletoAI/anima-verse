@@ -171,10 +171,26 @@ export function MapCanvas({
   const [panning, setPanning] = useState(false)
 
   // Live values for the window/native listeners, which are installed once.
+  // `viewRef` runs ahead of `view` while a gesture is on: the page behind it is large, so it is told of the newest view
+  // once per animation frame, not once per pointer or wheel event.
   const viewRef = useRef(view)
-  viewRef.current = view
+  const shownRef = useRef(view)
+  if (shownRef.current !== view) {
+    shownRef.current = view
+    viewRef.current = view
+  }
   const emitRef = useRef(onViewChange)
   emitRef.current = onViewChange
+  const frameRef = useRef(0)
+  const moveTo = useCallback((next: View) => {
+    viewRef.current = next
+    if (frameRef.current) return
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = 0
+      if (viewRef.current !== shownRef.current) emitRef.current(viewRef.current)
+    })
+  }, [])
+  useEffect(() => () => { cancelAnimationFrame(frameRef.current); frameRef.current = 0 }, [])
   const clickRef = useRef(onBackgroundClick)
   clickRef.current = onBackgroundClick
 
@@ -213,11 +229,11 @@ export function MapCanvas({
       const r = el.getBoundingClientRect()
       const next = zoomAt(viewRef.current, e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP,
         e.clientX - r.left, e.clientY - r.top, r.width, r.height)
-      if (next !== viewRef.current) emitRef.current(next)
+      if (next !== viewRef.current) moveTo(next)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [])
+  }, [moveTo])
 
   // Pan on window listeners so a drag survives leaving the canvas. A press
   // that never travels past the slop stays a click on the ground.
@@ -233,7 +249,7 @@ export function MapCanvas({
         setPanning(true)
       }
       const v = viewRef.current
-      emitRef.current({
+      moveTo({
         cx: d.cx - dx / v.pxPerM, cz: d.cz - dy / v.pxPerM, pxPerM: v.pxPerM,
       })
     }
@@ -260,7 +276,7 @@ export function MapCanvas({
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
     }
-  }, [])
+  }, [moveTo])
 
   const onPointerDown = useCallback((e: ReactPointerEvent) => {
     // Only the ground pans: a child with its own drag stops propagation.
