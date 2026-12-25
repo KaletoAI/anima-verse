@@ -29,6 +29,11 @@
  *      last ANSWER throughout: nothing, running, running, done.
  * [G8] Source guard: the status polls below ask through pollGoesOn, and none of them ends on a missing answer
  *      (`!d?.pending`). On the old code (pinned: d2ceaea6e) none did.
+ * [G9] A hidden tab asks nothing. Period 5 s, hidden from 7 s to 22 s, run 30 s: 5 calls; 10, 15 and 20 are missed;
+ *      seen again at 22 → one call at once for the three; 25 and 30 call → [5, 22, 25, 30] s. Hidden from 6 s to 9 s
+ *      only: no tick was missed, nothing extra → [5, 10] s in 12 s. Stopped while hidden: seen again calls nothing.
+ * [G10] Source guard: the polls of review finding 4 stand on guardedInterval, no `setInterval(` of their own beside it
+ *      (FieldModel3D keeps one, the preview's, which has both checks). On d2ceaea6e all of them had one.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -78,6 +83,8 @@ function fakeTimers() {
   let now = 0;
   let seq = 0;
   const timers = new Map();
+  let hidden = false;
+  const watchers = new Set();
   const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   const add = (fn, ms, every) => { const id = ++seq; timers.set(id, { at: now + ms, fn, every: every ? ms : 0, seq: id }); return id; };
   return {
@@ -87,6 +94,12 @@ function fakeTimers() {
       clearTimeout: (id) => { timers.delete(id); },
       setInterval: (fn, ms) => add(fn, ms, true),
       clearInterval: (id) => { timers.delete(id); },
+      hidden: () => hidden,
+      onVisible: (fn) => { watchers.add(fn); return () => watchers.delete(fn); },
+    },
+    hide(on) {
+      hidden = on;
+      if (!on) for (const fn of [...watchers]) fn();
     },
     async advance(to) {
       await flush();
@@ -227,6 +240,48 @@ const { guardedInterval, debounced, throttled, pollGoesOn } = mod;
   }
   check('[G8] polls that end on a missing answer', bad, []);
   check('[G8] old code asked on', old, []);
+}
+
+// [G9]
+{
+  const run = async (hideAt, showAt, end) => {
+    const ft = fakeTimers();
+    const calls = [];
+    guardedInterval(async () => { calls.push(ft.now() / 1000); }, 5000, ft.timers);
+    await ft.advance(hideAt * 1000);
+    ft.hide(true);
+    await ft.advance(showAt * 1000);
+    ft.hide(false);
+    await ft.advance(end * 1000);
+    return calls;
+  };
+  check('[G9] hidden 7-22 s: call times', await run(7, 22, 30), [5, 22, 25, 30]);
+  check('[G9] hidden 6-9 s: call times', await run(6, 9, 12), [5, 10]);
+  const ft = fakeTimers();
+  let calls = 0;
+  const stop = guardedInterval(async () => { calls += 1; }, 5000, ft.timers);
+  ft.hide(true);
+  await ft.advance(12000);
+  stop();
+  ft.hide(false);
+  await ft.advance(30000);
+  check('[G9] stopped while hidden: calls', calls, 0);
+}
+// [G10]
+{
+  const files = { 'props/PropsTab.tsx': 0, 'map/SurfaceTexturesTab.tsx': 0, 'world/BuildingModelPanel.tsx': 0,
+    'characters/FieldModel3D.tsx': 1, 'characters/WardrobeGarment.tsx': 0, 'scheduler/SchedulerTab.tsx': 0,
+    'intents/IntentsTab.tsx': 0, 'quests/RunsView.tsx': 0, 'quests/StoriesView.tsx': 0 };
+  const count = (text) => (text.match(/\bsetInterval\(/g) || []).length;
+  const now = {};
+  const old = [];
+  for (const f of Object.keys(files)) {
+    const text = await readFile(join(ROOT, 'frontend/src/tabs', f), 'utf8');
+    now[f] = text.includes('guardedInterval(') ? count(text) : 'no guardedInterval';
+    if (!count(execFileSync('git', ['show', 'd2ceaea6e:frontend/src/tabs/' + f], { cwd: ROOT }).toString())) old.push(f);
+  }
+  check('[G10] own timers beside guardedInterval', now, files);
+  check('[G10] old code without one', old, []);
 }
 
 if (failures.length) {

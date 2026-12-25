@@ -4,7 +4,8 @@
  * timers.
  *
  * - `guardedInterval`: a tick that finds the previous `load` still pending is skipped, so a slow server never
- *   collects one more request per period. A rejected load releases the guard like a resolved one.
+ *   collects one more request per period. A rejected load releases the guard like a resolved one. While the browser
+ *   tab is hidden nothing is asked; a tick that fell into that time is made up as soon as the tab is seen again.
  * - `debounced`: trailing edge — a burst of calls becomes one run `ms` after the last call.
  * - `throttled`: leading edge — a call within `ms` of the last run is dropped.
  * - `pollGoesOn`: whether a status poll asks again.
@@ -15,6 +16,10 @@ export interface Timers {
   clearTimeout(id: unknown): void
   setInterval(fn: () => void, ms: number): unknown
   clearInterval(id: unknown): void
+  /** Is the browser tab hidden? */
+  hidden(): boolean
+  /** Call `fn` whenever the tab is seen again. Returns the way to stop that. */
+  onVisible(fn: () => void): () => void
 }
 
 const realTimers: Timers = {
@@ -22,6 +27,12 @@ const realTimers: Timers = {
   clearTimeout: (id) => globalThis.clearTimeout(id as ReturnType<typeof globalThis.setTimeout>),
   setInterval: (fn, ms) => globalThis.setInterval(fn, ms),
   clearInterval: (id) => globalThis.clearInterval(id as ReturnType<typeof globalThis.setInterval>),
+  hidden: () => document.hidden,
+  onVisible: (fn) => {
+    const seen = () => { if (!document.hidden) fn() }
+    document.addEventListener('visibilitychange', seen)
+    return () => document.removeEventListener('visibilitychange', seen)
+  },
 }
 
 /**
@@ -33,12 +44,16 @@ export function pollGoesOn<T>(answer: T | null | undefined, running: (answer: T)
   return answer === null || answer === undefined || running(answer)
 }
 
-/** Call `load` every `ms`, skipping a tick while the previous call has not settled. Returns the stop function. */
+/** Call `load` every `ms`, skipping a tick while the previous call has not settled or the tab is hidden. Returns the
+ *  stop function. */
 export function guardedInterval(load: () => Promise<unknown>, ms: number, timers: Timers = realTimers): () => void {
   let busy = false
   let stopped = false
+  let missed = false
   const tick = () => {
     if (busy || stopped) return
+    missed = timers.hidden()
+    if (missed) return
     busy = true
     let pending: Promise<unknown>
     try {
@@ -50,8 +65,10 @@ export function guardedInterval(load: () => Promise<unknown>, ms: number, timers
     pending.then(() => { busy = false }, () => { busy = false })
   }
   const id = timers.setInterval(tick, ms)
+  const offVisible = timers.onVisible(() => { if (missed) tick() })
   return () => {
     stopped = true
+    offVisible()
     timers.clearInterval(id)
   }
 }

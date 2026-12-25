@@ -70,6 +70,7 @@ import { ConfirmDialog, Modal } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost, apiUpload, setPieceState } from '../../lib/api'
+import { guardedInterval } from '../../lib/guardedPoll'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { useRecordDraft, useUnsavedScope } from '../../lib/useDraft'
@@ -560,8 +561,7 @@ export function TemplatePieceControls({ character, itemId, version = 0 }: {
   useEffect(() => { void load() }, [load, version])
   useEffect(() => {
     if (progress?.state !== 'running') return
-    const id = window.setInterval(() => { void load() }, 1500)
-    return () => window.clearInterval(id)
+    return guardedInterval(load, 1500)
   }, [progress?.state, load])
   const state = progress?.state
   const why = !progress ? '' : state === 'failed' && progress.error

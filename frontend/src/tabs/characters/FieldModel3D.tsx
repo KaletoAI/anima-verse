@@ -50,7 +50,7 @@ import { staleModelText } from './figureModel'
 import { ViewerSelect } from './StatePreviewRow'
 import type { ModelStaleReason } from './figureModel'
 import { useConfirm } from '../../lib/useConfirm'
-import { pollGoesOn } from '../../lib/guardedPoll'
+import { guardedInterval, pollGoesOn } from '../../lib/guardedPoll'
 
 /** What Blender measured in the actual geometry — as opposed to what the
  *  file's header claims. Absent until the model has been measured. */
@@ -311,7 +311,8 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
   const [jobOpen, setJobOpen] = useState(false)
   const [jobId, setJobId] = useState('')
   const [jobErrors, setJobErrors] = useState<string[]>([])
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  /** Stops the poll of a running job; null while none runs. */
+  const pollRef = useRef<(() => void) | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const texRef = useRef<HTMLInputElement>(null)
 
@@ -329,13 +330,15 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
 
   // Meshing takes minutes — poll until the backend reports it finished.
   const startPoll = useCallback(() => {
-    if (pollRef.current) clearInterval(pollRef.current)
+    pollRef.current?.()
     let n = 0
-    pollRef.current = setInterval(async () => {
+    pollRef.current = guardedInterval(async () => {
       n += 1
+      const poll = pollRef.current
       const d = await load()
-      if (!pollGoesOn(d, (a) => !!a.pending) || n >= 200) {
-        if (pollRef.current) clearInterval(pollRef.current)
+      if (pollRef.current === poll && (!pollGoesOn(d, (a) => !!a.pending) || n >= 200)) {
+        pollRef.current?.()
+        pollRef.current = null
         setBusy(false)
       }
     }, 5000)
@@ -360,7 +363,8 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
     })
     return () => {
       cancelled = true
-      if (pollRef.current) clearInterval(pollRef.current)
+      pollRef.current?.()
+      pollRef.current = null
     }
   }, [load, startPoll])
 
@@ -384,7 +388,8 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
       if (visible) void refresh()
     })
     if (previewRef.current) observer.observe(previewRef.current)
-    const timer = previewState === '' ? setInterval(() => void refresh(), 5000) : undefined
+    // The poll of a running job asks for the same thing.
+    const timer = previewState === '' ? setInterval(() => { if (!pollRef.current) void refresh() }, 5000) : undefined
     document.addEventListener('visibilitychange', refresh)
     return () => {
       cancelled = true

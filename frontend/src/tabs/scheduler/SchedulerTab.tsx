@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } f
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
+import { guardedInterval } from '../../lib/guardedPoll'
 import { useToast } from '../../lib/Toast'
 import { useUnsavedGuard } from '../../lib/useDraft'
 
@@ -258,8 +259,7 @@ export function SchedulerTab() {
 
   useEffect(() => {
     reload()
-    const id = window.setInterval(reload, POLL_INTERVAL_MS)
-    return () => window.clearInterval(id)
+    return guardedInterval(reload, POLL_INTERVAL_MS)
   }, [reload])
 
   // The world calendar drives the cron date fields; read defensively so a

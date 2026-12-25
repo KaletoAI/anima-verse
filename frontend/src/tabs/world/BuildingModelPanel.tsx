@@ -34,7 +34,7 @@ import { notifyModel3dChanged } from './topDownSnapshot'
 import type { GalleryResponse, Map3D, ScenePayload } from './worldTypes'
 import { useActiveMeasure } from './measureKit'
 import { HullBuilder, type HullStarted } from './HullBuilder'
-import { pollGoesOn } from '../../lib/guardedPoll'
+import { guardedInterval, pollGoesOn } from '../../lib/guardedPoll'
 
 /** A stored file with its placement; an undeclared building width falls back to the location's own. */
 export interface ModelEntry extends GalleryModel, PlacedModel {}
@@ -145,7 +145,8 @@ export function BuildingModelPanel({
   const [model3d, setModel3d] = useState<BuildingModelStatus | null>(null)
   // Which stored model the viewer shows ('' = follow the active one).
   const [preview, setPreview] = useState('')
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  /** Stops the running poll; null while none runs. */
+  const pollRef = useRef<(() => void) | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -163,13 +164,15 @@ export function BuildingModelPanel({
   // after ~2 min the poll merely slows down; the interval dies with the
   // component / on location switch.
   const startPoll = useCallback(() => {
-    if (pollRef.current) clearInterval(pollRef.current)
+    pollRef.current?.()
     let n = 0
     const tick = async () => {
       n += 1
+      const poll = pollRef.current
       const d = await load()
+      if (pollRef.current !== poll) return   // stopped or started anew meanwhile
       if (!pollGoesOn(d, (a) => !!a.pending)) {
-        if (pollRef.current) clearInterval(pollRef.current)
+        pollRef.current?.()
         pollRef.current = null
         // A generation just finished. Only this panel knew — the adjust
         // strip, the floor-plan preview and the scene payload kept their
@@ -179,11 +182,11 @@ export function BuildingModelPanel({
         return
       }
       if (n === 40) {
-        if (pollRef.current) clearInterval(pollRef.current)
-        pollRef.current = setInterval(tick, 15000)
+        pollRef.current?.()
+        pollRef.current = guardedInterval(tick, 15000)
       }
     }
-    pollRef.current = setInterval(tick, 3000)
+    pollRef.current = guardedInterval(tick, 3000)
   }, [load, locationId, roomId])
 
   useEffect(() => {
@@ -195,7 +198,8 @@ export function BuildingModelPanel({
     })
     return () => {
       gone = true
-      if (pollRef.current) clearInterval(pollRef.current)
+      pollRef.current?.()
+      pollRef.current = null
     }
   }, [load, startPoll])
 

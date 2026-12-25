@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
+import { guardedInterval } from '../../lib/guardedPoll'
 import { useToast } from '../../lib/Toast'
 import { useDiscardGuard } from '../../lib/useDraft'
 import { loadCharacters } from '../../lib/refs'
@@ -142,20 +143,18 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
   }, [reloadList])
 
   // A running story changes on its own (chapters written, runs ended): poll the list and the open story.
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      void reloadList()
-      if (detail && detail.id && (detail.state === 'running' || detail.state === 'halted')) {
-        const wanted = detail.id
-        fetchStory(wanted, lang).then((d) => {
-          // Another story was opened meanwhile: this answer is for nobody.
-          if (openIdRef.current !== wanted) return
-          show(d, dirtyRef.current)
-        }).catch(() => { /* next poll */ })
-      }
-    }, POLL_INTERVAL_MS)
-    return () => window.clearInterval(id)
-  }, [detail, lang, reloadList, show])
+  useEffect(() => guardedInterval(async () => {
+    const list = reloadList()
+    if (detail && detail.id && (detail.state === 'running' || detail.state === 'halted')) {
+      const wanted = detail.id
+      await fetchStory(wanted, lang).then((d) => {
+        // Another story was opened meanwhile: this answer is for nobody.
+        if (openIdRef.current !== wanted) return
+        show(d, dirtyRef.current)
+      }).catch(() => { /* next poll */ })
+    }
+    await list
+  }, POLL_INTERVAL_MS), [detail, lang, reloadList, show])
 
   useEffect(() => {
     onGuard?.(guard)

@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
+import { guardedInterval } from '../../lib/guardedPoll'
 import { useToast } from '../../lib/Toast'
 import { cancelRun, fetchRuns, questError, retryRun } from './api'
 import type { RunRow } from './api'
@@ -116,8 +117,7 @@ export function RunsView() {
 
   useEffect(() => {
     void reload()
-    const id = window.setInterval(() => { void reload() }, POLL_INTERVAL_MS)
-    return () => window.clearInterval(id)
+    return guardedInterval(reload, POLL_INTERVAL_MS)
   }, [reload])
 
   const changeFilter = (value: string) => {

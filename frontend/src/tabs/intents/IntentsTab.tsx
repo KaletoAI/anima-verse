@@ -5,6 +5,7 @@ import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../lib/api'
+import { guardedInterval } from '../../lib/guardedPoll'
 import { useToast } from '../../lib/Toast'
 import { useDiscardGuard } from '../../lib/useDraft'
 import { loadCharacters, loadLocations, type CharacterRef, type LocationRef } from '../../lib/refs'
@@ -321,8 +322,7 @@ export function IntentsTab() {
 
   useEffect(() => {
     reload()
-    const id = window.setInterval(reload, POLL_INTERVAL_MS)
-    return () => window.clearInterval(id)
+    return guardedInterval(reload, POLL_INTERVAL_MS)
   }, [reload])
 
   const resetForm = useCallback(() => {
