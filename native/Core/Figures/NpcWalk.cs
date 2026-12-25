@@ -22,7 +22,7 @@ public static class NpcWalk
 {
     /// <summary>
     /// <c>WALK_SPEED</c>: metres per real second, every figure (1.5 m/s since 2026-12-17, user decision; 1.4 from
-    /// 2026-12-10, 3.4 before). The server mirrors it as <c>_POS_WALK_SPEED_M_S</c> (app/routes/play.py).
+    /// 2026-12-10, 3.4 before). The server mirrors it as <c>_POS_WALK_SPEED_M_S</c> (app/core/avatar_position.py).
     /// </summary>
     public const double WalkSpeed = 1.5;
     /// <summary>

@@ -62,7 +62,7 @@ Case [5] — `app/routes/admin_settings.py` prompt filters (finding 5):
     catalog write above, with the same temp-file and leftover rules.
 
 Case [6] — the namespaces the routes actually use:
-  - ``play._pos_lock(name)`` IS ``keyed_lock("avatar_state", name)`` — the
+  - ``avatar_position.pos_lock(name)`` IS ``keyed_lock("avatar_state", name)`` — the
     position report and the room change must meet on the same lock.
   - ``keyed_lock("character_profile", name)`` is a DIFFERENT lock from the
     avatar-state one for the same name: the two guard different state and
@@ -76,7 +76,7 @@ and it runs on the event loop, while the play routes that write the same
 field run in the threadpool since 2026-08-24. What is assertable without a
 race harness is the LOCK IDENTITY, and it is the point: driven with stubs,
 the helper must take ``keyed_lock("avatar_state", <name>)`` — the very object
-``play._pos_lock`` returns — for each of the two names, and each write must
+``avatar_position.pos_lock`` returns — for each of the two names, and each write must
 happen while that name's lock is HELD (checked from inside the write stub, so
 a lock taken around the wrong span fails the check).
 """
@@ -366,12 +366,12 @@ def main() -> int:
         prompt_filters._SHARED_FILE = real_shared
 
     print("\n[6] the namespaces the routes agree on")
-    import app.routes.play as play_route
+    from app.core import avatar_position
     check("the position report's lock IS the avatar-state lock",
-          play_route._pos_lock("demo") is keyed_lock("avatar_state", "demo"),
+          avatar_position.pos_lock("demo") is keyed_lock("avatar_state", "demo"),
           True)
     check("the profile lock of the same name is a different one",
-          play_route._pos_lock("demo") is keyed_lock("character_profile", "demo"),
+          avatar_position.pos_lock("demo") is keyed_lock("character_profile", "demo"),
           False)
 
     print("\n[7] the chat stream's narrative room change takes the same lock")

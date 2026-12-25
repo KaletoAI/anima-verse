@@ -51,7 +51,7 @@ HAND-DERIVED EXPECTATIONS
       3 × 1 × 1.5 × 1.5 × 2 = 13.5 m — the old rule (p = 0.7, no terrain) gave
       max(5, 4.2, 6.3) = 6.3 m and refused a 10 m run in 2 s (3.5 m/s × road
       1.43, the user report of 2026-12-19); now 10 m in 2 s is ACCEPTED.
-      ``play.pos_step_allowance`` answers exactly these numbers, and with the
+      ``avatar_position.pos_step_allowance`` answers exactly these numbers, and with the
       condition the avatar's row says ``travel_speed_factor`` 2.5 — the number
       the client walks with.
 
@@ -108,7 +108,7 @@ from app.models import character as ch  # noqa: E402
 from app.models.account import set_active_character  # noqa: E402
 from app.models.world import (  # noqa: E402
     _load_world_data, _save_world_data, add_location, update_location_position)
-from app.routes import play as play_route  # noqa: E402
+from app.core import avatar_position  # noqa: E402
 from app.routes.play import play_pos  # noqa: E402
 
 FAILURES = []
@@ -159,9 +159,9 @@ def report(x, z, seq, t_ms, session):
 
 def park(x, z):
     ch.set_character_pos(AVATAR, x, z)
-    for store in (play_route._pos_report_at, play_route._pos_client_at,
-                  play_route._pos_session_current, play_route._pos_session_retired,
-                  play_route._pos_session_seq):
+    for store in (avatar_position._pos_report_at, avatar_position._pos_client_at,
+                  avatar_position._pos_session_current, avatar_position._pos_session_retired,
+                  avatar_position._pos_session_seq):
         store.pop(AVATAR, None)
 
 
@@ -205,8 +205,8 @@ ch.save_character_profile(AVATAR, {"current_location": "", "language": "en"},
 ch.set_character_pos(AVATAR, 500.0, 500.0)
 ch.set_known_locations(AVATAR, [])
 set_active_character(AVATAR)
-play_route._POS_REPORT_INTERVAL_S = 0.0
-play_route._POS_EVENT_INTERVAL_S = 0.0
+avatar_position._POS_REPORT_INTERVAL_S = 0.0
+avatar_position._POS_EVENT_INTERVAL_S = 0.0
 
 
 def main() -> int:
@@ -244,7 +244,7 @@ def main() -> int:
     travel_engine.cancel_journey(WALKER)
 
     print("\n[4] the position report scales with the factor")
-    allowance = getattr(play_route, "pos_step_allowance", None)
+    allowance = getattr(avatar_position, "pos_step_allowance", None)
     check("pos_step_allowance exists", callable(allowance), True)
     park(500.0, 500.0)
     report(500.0, 500.0, 1, 0.0, "sessGAIT01")

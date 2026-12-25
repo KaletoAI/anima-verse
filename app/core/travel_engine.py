@@ -219,7 +219,7 @@ def journey_gait(speed_m_s: float, walk_m_s: float) -> str:
 def travel_pace_factor(name: str, *, profile: Optional[Dict[str, Any]] = None) -> float:
     """The ``travel_speed`` rule factor ``name`` moves with — the ONE number a
     journey start, the worldmap payload (``travel_speed_factor``) and the
-    avatar's position check (``play.pos_step_allowance``) agree on.
+    avatar's position check (``avatar_position.pos_step_allowance``) agree on.
 
     A party moves at its slowest member: a LEADER's factor is the minimum over
     itself and its followers (the quantity's registered meaning). Each

@@ -271,7 +271,7 @@ HUD's travel request owns the motion from the sending on (`travelRequest` "begin
 **Run case** (review R3 K6): gait run 2.1 m/s, l = 3, the travel clock 2 s behind `MotionNow` ⇒ the drawn point is
 √(3² + (2.1·2)²) = √(9 + 17.64) = **5.16 m** from the server's point — more than `_POS_STEP_FLOOR_M` 5.0 — but the last
 accepted report's age Δt (client stamp) decides: `pos_step_allowance` = max(5.0, 3 · 1.4 · 1 · Δt, 3 · 1.5 · 1 · Δt) m
-(the `elapsed` terms of app/routes/play.py, pace factor 1: the travel speed 1.4 and `_POS_WALK_SPEED_M_S` 1.5 since
+(the `elapsed` terms of app/core/avatar_position.py, pace factor 1: the travel speed 1.4 and `_POS_WALK_SPEED_M_S` 1.5 since
 2026-12-17, 1.4 from 2026-12-10). It reaches 5.16 from Δt = 5.16 / 4.5 = **1.147 s** on ⇒ accepted, no 409 (5.16 / 4.2 =
 1.229 s at the 1.4 walk); the review's Δt 0.6 s gives max(5.0, 2.52, 2.7) = 5.0 < 5.16 ⇒ **409** (at 3.4 m/s it gave
 3 · 3.4 · 0.6 = 6.12 ⇒ accepted).

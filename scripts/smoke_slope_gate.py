@@ -339,7 +339,7 @@ from app.models.character import (  # noqa: E402
 from app.models.world import (  # noqa: E402
     _load_world_data, _save_world_data, add_location, get_location_by_id,
     list_locations, update_location_position)
-from app.routes import play as play_route  # noqa: E402
+from app.core import avatar_position  # noqa: E402
 from app.routes.play import play_pos  # noqa: E402
 
 FAILURES = []
@@ -510,7 +510,7 @@ def park(x: float, z: float, location_id: str = "") -> None:
     height gate has to work in as well."""
     set_character_pos(AVATAR, x, z)
     save_character_current_location(AVATAR, location_id, sync_pos=False)
-    play_route._pos_report_at.pop(AVATAR, None)
+    avatar_position._pos_report_at.pop(AVATAR, None)
 
 
 def refusal_of(res):
@@ -553,8 +553,8 @@ set_known_locations(AVATAR, [LEDGE, GROVE])
 set_active_character(AVATAR)
 # The throttle is the one rule about wall time and is not what this file
 # measures — both intervals off (tick and event), so no case has to sleep.
-play_route._POS_REPORT_INTERVAL_S = 0.0
-play_route._POS_EVENT_INTERVAL_S = 0.0
+avatar_position._POS_REPORT_INTERVAL_S = 0.0
+avatar_position._POS_EVENT_INTERVAL_S = 0.0
 
 
 def main() -> int:

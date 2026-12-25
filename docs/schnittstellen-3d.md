@@ -5872,7 +5872,7 @@ p = max(1, f)      G = max(1, schnellster speed_factor des Geländekatalogs)
 
 `f` is the avatar's `travel_speed` rule factor (`travel_engine.travel_pace_factor`) —
 the very `travel_speed_factor` its worldmap row hands the client, which walks the
-avatar at `1,5 m/s × f` and runs it at `3,5 m/s × f` (`play.pos_step_allowance`; `_POS_WALK_SPEED_M_S` = der native `NpcWalk.WalkSpeed`, seit 2026-12-17 1,5 m/s). **The client decides the speed, the server only refuses jumps (2026-12-19):** a slowing factor (exhaustion 0.7) never shrinks the allowance below 1×, because a report that arrives before the client has read the new factor must not be refused; and `G` covers the terrain pace the client applies on its own (`WalkGround.TerrainPace` — a road at 1.2–1.5 makes a run faster than 3,5 m/s), which the report does not name. A 2.5× hero's honest reports are judged against 2.5× the distance; the 5 m floor stays unscaled.
+avatar at `1,5 m/s × f` and runs it at `3,5 m/s × f` (`avatar_position.pos_step_allowance`; `_POS_WALK_SPEED_M_S` = der native `NpcWalk.WalkSpeed`, seit 2026-12-17 1,5 m/s). **The client decides the speed, the server only refuses jumps (2026-12-19):** a slowing factor (exhaustion 0.7) never shrinks the allowance below 1×, because a report that arrives before the client has read the new factor must not be refused; and `G` covers the terrain pace the client applies on its own (`WalkGround.TerrainPace` — a road at 1.2–1.5 makes a run faster than 3,5 m/s), which the report does not name. A 2.5× hero's honest reports are judged against 2.5× the distance; the 5 m floor stays unscaled.
 
 Boden, **Reisetempo-Term** und **Lauf-Term**, alle in ECHTEN Sekunden. Bis
 2026-11-05 trug der mittlere Term den Zeitfaktor der Spieluhr; seit Bewegung

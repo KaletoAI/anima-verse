@@ -176,7 +176,7 @@ from app.models.character import (  # noqa: E402
 from app.models.rules import add_rule, check_discover_rules  # noqa: E402
 from app.models.world import (  # noqa: E402
     _load_world_data, _save_world_data, add_location, update_location_position)
-from app.routes import play as play_route  # noqa: E402
+from app.core import avatar_position  # noqa: E402
 from app.routes.play import play_pos  # noqa: E402
 
 FAILURES = []
@@ -370,7 +370,7 @@ def park(x: float, z: float) -> None:
     report clock, so the next report is judged like a session's first one.
     Deliberately NOT a discovery path — that is what the route is for."""
     set_character_pos(AVATAR, x, z)
-    play_route._pos_report_at.pop(AVATAR, None)
+    avatar_position._pos_report_at.pop(AVATAR, None)
 
 
 # ── the world ───────────────────────────────────────────────────────────
@@ -403,8 +403,8 @@ set_active_character(AVATAR)
 
 # The throttle is about wall time and has its own smoke (smoke_play_pos [13]);
 # here it would only make the run sleep — both intervals (tick and event).
-play_route._POS_REPORT_INTERVAL_S = 0.0
-play_route._POS_EVENT_INTERVAL_S = 0.0
+avatar_position._POS_REPORT_INTERVAL_S = 0.0
+avatar_position._POS_EVENT_INTERVAL_S = 0.0
 
 # Determinism: neutralise the shared "Awareness" rule (probability 0.3).
 add_rule({"id": SHARED_AWARENESS_ID, "name": "Awareness (off for the smoke)",

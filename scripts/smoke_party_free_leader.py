@@ -236,13 +236,12 @@ def P5():
 
 @section
 def P6():
-    from fastapi import HTTPException
-    from app.routes import play
+    from app.core import avatar_position
     leader, (f0, _f1) = setup()
     try:
-        play._play_pos_report(f0, {"x": 1.0, "z": Z2, "reason": "tick"})
+        avatar_position.judge_report(f0, {"x": 1.0, "z": Z2, "reason": "tick"})
         got = "accepted"
-    except HTTPException as exc:
+    except avatar_position.PositionRefused as exc:
         got = (exc.status_code, (exc.detail or {}).get("reason"))
     check("P6 a follower's own report", got, (403, "party_follower"))
 

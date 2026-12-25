@@ -51,8 +51,7 @@ from app.core.keyed_lock import keyed_lock
 from app.core.db import transaction
 from app.core.timeutils import motion_time
 from app.core.worldmap_payload import build_worldmap_payload
-from app.routes import play
-from fastapi import HTTPException
+from app.core import avatar_position
 
 failures = []
 def check(label, got, want):
@@ -107,13 +106,13 @@ def report(body):
     # interval of the throttle, which is not what this file measures.
     body = dict(body)
     body.setdefault("reason", "tick")
-    if "demo" in play._pos_report_at:
+    if "demo" in avatar_position._pos_report_at:
         import time
-        play._pos_report_at["demo"] = min(play._pos_report_at["demo"], time.monotonic() - 2.0)
-    with play._pos_lock("demo"):
+        avatar_position._pos_report_at["demo"] = min(avatar_position._pos_report_at["demo"], time.monotonic() - 2.0)
+    with avatar_position.pos_lock("demo"):
         try:
-            return play._play_pos_report("demo", body)
-        except HTTPException as exc:
+            return avatar_position.judge_report("demo", body)
+        except avatar_position.PositionRefused as exc:
             return exc.status_code
 
 def stamped(session, seq, t_ms, x=0, z=0):
@@ -143,8 +142,8 @@ check("retired origin", get_avatar_sync_snapshot("demo")["origin"], {"session":B
 check("retired pos", get_avatar_sync_snapshot("demo")["pos"], {"x":1.,"z":0.})
 check("B step", stamped(B,2,340,2).get("ok"), True)
 # Independent accepted-order scenario, with a fresh process-local session inventory.
-for state in (play._pos_session_current, play._pos_session_retired,
-              play._pos_session_seq, play._pos_client_at):
+for state in (avatar_position._pos_session_current, avatar_position._pos_session_retired,
+              avatar_position._pos_session_seq, avatar_position._pos_client_at):
     state.pop("demo", None)
 check("same_session baseline", stamped(A,5,1000).get("ok"), True)
 import time
@@ -166,8 +165,8 @@ check("map foreign origin", rows["npc_other"]["pos_origin"], None)
 # cleared by every server writer.
 def facing():
     return get_avatar_sync_snapshot("demo")["yaw"]
-for state in (play._pos_session_current, play._pos_session_retired,
-              play._pos_session_seq, play._pos_client_at):
+for state in (avatar_position._pos_session_current, avatar_position._pos_session_retired,
+              avatar_position._pos_session_seq, avatar_position._pos_client_at):
     state.pop("demo", None)
 set_character_pos("demo", 1, 2)
 check("yaw report", report(dict(x=1, z=2, yaw=1.5)).get("ok"), True)

@@ -105,11 +105,11 @@ async def main():
             # A position report authenticated before release must not resurrect it.
             token = auth.current_user_ctx.set(stale_user)
             try:
-                from fastapi import HTTPException
+                from app.core import avatar_position
                 try:
-                    play._play_pos_sync(name, {"x": 5, "z": 6})
+                    avatar_position.take_report(name, {"x": 5, "z": 6})
                     raise AssertionError("stale report was accepted after release")
-                except HTTPException as error:
+                except avatar_position.PositionRefused as error:
                     assert error.status_code == 409 and error.detail["reason"] == "no_avatar"
             finally:
                 auth.current_user_ctx.reset(token)

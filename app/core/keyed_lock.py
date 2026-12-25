@@ -36,7 +36,7 @@ one between threads, so the lock ORDER stands (places-lock before
 ``character_profile``; two characters' profile locks only ever in sorted-name
 order; never a profile lock held across an LLM/HTTP/image call or a sleep).
 
-The one non-blocking user is ``routes/play.py`` (``_pos_lock(avatar)
+The one non-blocking user is ``core/avatar_position.py`` (``pos_lock(avatar)
 .acquire(blocking=False)``, a contended position report is dropped): it
 contends between two REQUEST threads and reads identically on an RLock,
 because a report never re-enters its own handler. Nothing asks a keyed lock

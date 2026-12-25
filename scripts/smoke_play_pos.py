@@ -501,7 +501,7 @@ from app.models.rules import add_rule, delete_rule  # noqa: E402
 from app.models.world import (  # noqa: E402
     GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
     delete_location, update_location_position)
-from app.routes import play as play_route  # noqa: E402
+from app.core import avatar_position  # noqa: E402
 from app.routes.play import play_enter_room, play_pos, play_travel  # noqa: E402
 
 FAILURES = []
@@ -626,11 +626,11 @@ def report(x: float, z: float, seq: int = None, t_ms: float = None,
 
 
 def report_sync(body: dict):
-    """The same report through ``_play_pos_sync`` directly — no event loop,
+    """The same report through ``take_report`` directly — no event loop,
     for the cases that replace ``time.monotonic`` (the loop reads it too)."""
     try:
-        return "ok", play_route._play_pos_sync(AVATAR, dict(body))
-    except HTTPException as exc:
+        return "ok", avatar_position.take_report(AVATAR, dict(body))
+    except avatar_position.PositionRefused as exc:
         return "refused", (exc.status_code, exc.detail)
     except Exception as exc:  # noqa: BLE001
         return "error", _Error(repr(exc))
@@ -678,11 +678,11 @@ def park(x: float, z: float, room: str = "") -> None:
     set_character_pos(AVATAR, x, z)
     if room:
         save_character_current_room(AVATAR, room)
-    play_route._pos_report_at.pop(AVATAR, None)
-    play_route._pos_client_at.pop(AVATAR, None)
-    play_route._pos_session_current.pop(AVATAR, None)
-    play_route._pos_session_retired.pop(AVATAR, None)
-    play_route._pos_session_seq.pop(AVATAR, None)
+    avatar_position._pos_report_at.pop(AVATAR, None)
+    avatar_position._pos_client_at.pop(AVATAR, None)
+    avatar_position._pos_session_current.pop(AVATAR, None)
+    avatar_position._pos_session_retired.pop(AVATAR, None)
+    avatar_position._pos_session_seq.pop(AVATAR, None)
 
 
 def refusal_of(res):
@@ -802,10 +802,10 @@ set_active_character(AVATAR)
 # Cases [13] and [25] put the REAL intervals back and replace the clock
 # itself (``FakeClock``), never racing the machine (E7 finding B5: with a
 # wall clock the outcome depended on how fast this box ran two calls).
-REAL_TICK_INTERVAL = play_route._POS_REPORT_INTERVAL_S
-REAL_EVENT_INTERVAL = getattr(play_route, "_POS_EVENT_INTERVAL_S", None)
-play_route._POS_REPORT_INTERVAL_S = 0.0
-play_route._POS_EVENT_INTERVAL_S = 0.0
+REAL_TICK_INTERVAL = avatar_position._POS_REPORT_INTERVAL_S
+REAL_EVENT_INTERVAL = getattr(avatar_position, "_POS_EVENT_INTERVAL_S", None)
+avatar_position._POS_REPORT_INTERVAL_S = 0.0
+avatar_position._POS_EVENT_INTERVAL_S = 0.0
 
 # Case [26]: the route must never read a stand height any more. Replaced for
 # the WHOLE run; every call is recorded and raises.
@@ -978,8 +978,8 @@ def main() -> int:
     check("the event interval is 0.2 s", REAL_EVENT_INTERVAL, 0.2)
     clock = FakeClock()
     real_monotonic = time.monotonic
-    play_route._POS_REPORT_INTERVAL_S = REAL_TICK_INTERVAL
-    play_route._POS_EVENT_INTERVAL_S = REAL_EVENT_INTERVAL
+    avatar_position._POS_REPORT_INTERVAL_S = REAL_TICK_INTERVAL
+    avatar_position._POS_EVENT_INTERVAL_S = REAL_EVENT_INTERVAL
     time.monotonic = clock
     try:
         park(0.0, 0.0)      # forgets the report clock: no baseline, first is free
@@ -1012,8 +1012,8 @@ def main() -> int:
               {"x": 0.0, "z": 1.5})
     finally:
         time.monotonic = real_monotonic
-        play_route._POS_REPORT_INTERVAL_S = 0.0
-        play_route._POS_EVENT_INTERVAL_S = 0.0
+        avatar_position._POS_REPORT_INTERVAL_S = 0.0
+        avatar_position._POS_EVENT_INTERVAL_S = 0.0
 
     print("\n[14] the two refusals that come before everything else")
     park(0.0, 0.0)
@@ -1196,7 +1196,7 @@ def main() -> int:
     # two handler runs is ≈ 0 — pinned here by setting the server baseline to
     # NOW, so the case measures the rule and not the machine.
     # allowance = max(5, 3 × 1.4 × 5.0, 3 × 1.5 × 5.0) = 22.5 m > 20 m.
-    play_route._pos_report_at[AVATAR] = time.monotonic()
+    avatar_position._pos_report_at[AVATAR] = time.monotonic()
     status, _payload = report(820.0, 803.0, seq=6, t_ms=7000.0)
     check("20 m over 5 s of CLIENT time is allowed", status, "ok")
     check("the avatar followed it", get_character_pos(AVATAR),
@@ -1206,7 +1206,7 @@ def main() -> int:
     # 5 m floor — refused. Both halves in one probe: (c) really was the
     # client's clock, and a client without the pair is judged as before.
     park(800.0, 803.0)
-    play_route._pos_report_at[AVATAR] = time.monotonic()
+    avatar_position._pos_report_at[AVATAR] = time.monotonic()
     res = report(820.0, 803.0)
     status, reason, pos, _loc, _msg = refusal_of(res)
     check("the same step on the SERVER's clock is refused", res[0], "refused")
@@ -1230,9 +1230,9 @@ def main() -> int:
     print("\n[22] one report at a time per avatar — the second is SUPERSEDED")
     import threading
     check("the same avatar always gets the SAME lock",
-          play_route._pos_lock(AVATAR) is play_route._pos_lock(AVATAR), True)
+          avatar_position.pos_lock(AVATAR) is avatar_position.pos_lock(AVATAR), True)
     check("another avatar gets its own",
-          play_route._pos_lock(AVATAR) is play_route._pos_lock("someone-else"),
+          avatar_position.pos_lock(AVATAR) is avatar_position.pos_lock("someone-else"),
           False)
     park(800.0, 805.0)
     held: list = []
@@ -1240,7 +1240,7 @@ def main() -> int:
     def _report_in_thread():
         held.append(report(800.0, 806.0))
 
-    lock = play_route._pos_lock(AVATAR)
+    lock = avatar_position.pos_lock(AVATAR)
     lock.acquire()
     worker = threading.Thread(target=_report_in_thread, daemon=True)
     worker.start()
@@ -1425,8 +1425,8 @@ def main() -> int:
     print("\n[25] the elapsed floor is 0.25 s")
     clock = FakeClock()
     real_monotonic = time.monotonic
-    play_route._POS_REPORT_INTERVAL_S = REAL_TICK_INTERVAL
-    play_route._POS_EVENT_INTERVAL_S = REAL_EVENT_INTERVAL
+    avatar_position._POS_REPORT_INTERVAL_S = REAL_TICK_INTERVAL
+    avatar_position._POS_EVENT_INTERVAL_S = REAL_EVENT_INTERVAL
     time.monotonic = clock
     try:
         park(0.0, -100.0)
@@ -1452,8 +1452,8 @@ def main() -> int:
               if status == "ok" else (status, payload), True)
     finally:
         time.monotonic = real_monotonic
-        play_route._POS_REPORT_INTERVAL_S = 0.0
-        play_route._POS_EVENT_INTERVAL_S = 0.0
+        avatar_position._POS_REPORT_INTERVAL_S = 0.0
+        avatar_position._POS_EVENT_INTERVAL_S = 0.0
 
     print("\n[27] every valid report is counted by its reason")
     from app.core import hot_path_stats

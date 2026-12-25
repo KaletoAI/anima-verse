@@ -29,7 +29,7 @@ that skipped every follower.
 LOCKS. The module lock covers only the change of the trail and of that state
 and hands out a COPY of the trail; the follower writes (each under its own
 ``character_profile`` lock) and the push run after it is released. The caller
-holds the leader's avatar-state lock (``play._pos_lock``, never waited for):
+holds the leader's avatar-state lock (``avatar_position.pos_lock``, never waited for):
 lock order ``avatar_state`` -> ``character_profile(<follower>)``. :func:`forget`
 is never called under ``keyed_lock("party_membership", "world")``.
 

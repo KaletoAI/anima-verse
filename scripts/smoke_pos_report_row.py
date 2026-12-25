@@ -9,7 +9,7 @@ Every accepted ``POST /play/pos`` report of an avatar is noted process-locally
 while the world is frozen (decision 10). Every row of ``build_worldmap_payload``
 carries ``pos_report`` = ``{n, at_s, reason}`` while the row's ``pos`` (2 places)
 is the noted point, else null. Throwaway storage; reports go straight into
-``_play_pos_report`` under the avatar lock (as smoke_pos_origin.py does).
+``avatar_position.judge_report`` under the avatar lock (as smoke_pos_origin.py does).
 
 Seed (wilderness, no location): walker at (0.5, 0.5), viewer at (1, 1), npc at
 (2, 2); the viewer has explored the 64 m cell (0, 0) around all of them, so its
@@ -67,7 +67,7 @@ paths.init(_tmp.name)
 paths.init_instance(Path(_tmp.name) / "instance")
 from app.core import db
 db.init_schema()
-from fastapi import HTTPException
+from app.core import avatar_position
 from app.core import users, auth_dependency as auth
 from app.core.keyed_lock import keyed_lock
 from app.core.exploration import mark_explored
@@ -77,7 +77,7 @@ from app.models.character import save_character_profile, set_character_pos, get_
 from app.models.world import set_world_frozen
 from app.core import avatar_reports
 from app.models.account import reap_orphaned_avatars, set_active_character
-from app.routes import play, account as account_routes, auth as auth_routes
+from app.routes import account as account_routes, auth as auth_routes
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -101,10 +101,10 @@ mark_explored("viewer", 1.0, 1.0)
 
 
 def report(x, z, clock, reason="tick"):
-    with patch.object(play.time, "monotonic", return_value=clock), play._pos_lock("walker"):
+    with patch.object(avatar_position.time, "monotonic", return_value=clock), avatar_position.pos_lock("walker"):
         try:
-            return play._play_pos_report("walker", {"x": x, "z": z, "reason": reason})
-        except HTTPException as exc:
+            return avatar_position.judge_report("walker", {"x": x, "z": z, "reason": reason})
+        except avatar_position.PositionRefused as exc:
             return exc.status_code
 
 

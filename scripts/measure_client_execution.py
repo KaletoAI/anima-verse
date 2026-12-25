@@ -209,7 +209,7 @@ TRAVEL_CHANGED_CALLERS = ("travel_engine.start_journey", "travel_engine.cancel_j
                           "travel_engine._settle_arrival")
 
 
-#: The reasons a ``/play/pos`` report names (``play.POS_REASONS``), one table
+#: The reasons a ``/play/pos`` report names (``avatar_position.POS_REASONS``), one table
 #: row each. Spelled out here: the script reads logs and imports no app code.
 POS_REASONS = ("tick", "stop", "room", "action", "location")
 

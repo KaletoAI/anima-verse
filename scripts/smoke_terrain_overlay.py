@@ -74,7 +74,7 @@ Fixture geometry:
         `kind_at(10, 10)` == `"barrier"` and `walk_kind_at(10, 10)` == `"barrier"`.
     - `AreaIndex(areas, overlay_kinds={"barrier", "slow"})`:
         `kind_at(10, 10)` == `"sand"`, `walk_kind_at(10, 10)` == `"barrier"`.
-    - `POST /play/pos` wilderness gate (`play._play_pos_report` at `(10, 10)`
+    - `POST /play/pos` wilderness gate (`avatar_position.judge_report` at `(10, 10)`
       for English character `"probe_walker"`): `walk_entry_at` names `"barrier"`
       (`"Barrier"`), so the 409 `"impassable"` message reads
       `"You cannot walk there — that is Barrier."` (never `"Sand"`) and the info
@@ -192,7 +192,7 @@ from app.models import heightfield as hf_store  # noqa: E402
 from app.models import terrain  # noqa: E402
 from app.models import world_props as wp  # noqa: E402
 from app.models.character import save_character_profile  # noqa: E402
-from app.routes import play as play_routes  # noqa: E402
+from app.core import avatar_position  # noqa: E402
 from app.routes.play import get_terrain_route  # noqa: E402
 from app.routes.world import (  # noqa: E402
     _put_walk_bounds_route_sync,
@@ -532,17 +532,17 @@ class _ListHandler(logging.Handler):
 
 
 _handler = _ListHandler()
-play_routes.logger.addHandler(_handler)
+avatar_position.logger.addHandler(_handler)
 _pos_detail = None
 try:
-    play_routes._play_pos_report(
+    avatar_position.judge_report(
         "probe_walker", {"x": 10.0, "z": 10.0, "reason": "stop"}
     )
-except HTTPException as exc:
+except avatar_position.PositionRefused as exc:
     if exc.status_code == 409:
         _pos_detail = exc.detail
 finally:
-    play_routes.logger.removeHandler(_handler)
+    avatar_position.logger.removeHandler(_handler)
 
 check(
     "POST /play/pos on barrier over sand -> 409 impassable naming 'Barrier'",

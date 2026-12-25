@@ -1382,6 +1382,7 @@ def part_h() -> None:
 
 def part_v() -> None:
     from app.core import pair_orders as PO
+    from app.core import avatar_position
     from app.routes import play as play_routes
     with patch.object(T, "_bake_route", _straight), _avatars("Ann", "Ben"):
         print("\n[V] two avatars: the walking one reports its arrival")
@@ -1396,12 +1397,12 @@ def part_v() -> None:
               and actor(o, "Ann").get("reports_arrival") is False, "Ben reports, Ann held and silent")
         at(2.0)
         check(PO.pos_report_mode("Ben", *pt(3.0)) == "quiet", "Ben at (103; 50): quiet")
-        answer = play_routes._play_pos_report("Ben", {"x": pt(3.0)[0], "z": pt(3.0)[1], "reason": "tick"})
+        answer = avatar_position.judge_report("Ben", {"x": pt(3.0)[0], "z": pt(3.0)[1], "reason": "tick"})
         check(answer.get("ok") is not False and at_point("Ben", 103.0, 50.0), f"written (got {answer}, {pos_of('Ben')})")
         check(invite_status(iid)[0] == "approaching" and order_of("Ben").get("order_id") == oid
               and order_of("Ben").get("kind") == "pair", "still approaching, the same pair order, no cancel")
         check(PO.pos_report_mode("Ann", *pt(0.0)) == "", "Ann's report: ''")
-        play_routes._play_pos_report("Ann", {"x": pt(0.0)[0], "z": pt(0.0)[1], "reason": "tick"})
+        avatar_position.judge_report("Ann", {"x": pt(0.0)[0], "z": pt(0.0)[1], "reason": "tick"})
         check(invite_status(iid)[0] == "approaching", "Ann's report aborts nothing")
         check(IE.check_can_pair("Ben", "Cid", "") == "Ben is travelling", "a foreign check: Ben is travelling")
         at(3.9671)
@@ -1411,7 +1412,7 @@ def part_v() -> None:
         ok = PO.arrived("Ben", oid, *pt(0.9), 0.0, "")
         check(ok == {"ok": True}, f"0.1 m off: ok (got {ok})")
         check(PO.pos_report_mode("Ben", *pt(0.9)) == "owned", "after the arrival: owned")
-        answer = play_routes._play_pos_report("Ben", {"x": pt(2.0)[0], "z": pt(2.0)[1], "reason": "tick"})
+        answer = avatar_position.judge_report("Ben", {"x": pt(2.0)[0], "z": pt(2.0)[1], "reason": "tick"})
         check(answer == {"ok": False, "server_owned": True} and at_point("Ben", 103.0, 50.0),
               f"the route answers server_owned, position unchanged (got {answer}, {pos_of('Ben')})")
         check(PO.settle_due() == 1 and IE.get_interaction("Ben") is not None, "the next settle binds")
