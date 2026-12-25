@@ -67,8 +67,8 @@ public static class PropLights
     /// <summary>Paket 3 D6: the view cone's margin over half the field of view, degrees.</summary>
     public const double ViewMarginDeg = 15;
     /// <summary>
-    /// Paket 3 D7: the most light pools shown at once — Godot clusters at most 32 decals (project setting
-    /// <c>max_clustered_elements</c> = 32 per element type); the pools nearest the viewer win.
+    /// Paket 3 D7: the most light pools shown at once (decals; the project setting <c>max_clustered_elements</c> holds 64 per
+    /// element type); the pools nearest the viewer win.
     /// </summary>
     public const int MaxPools = 32;
     /// <summary>Paket 3 D6: a source that holds a slot counts this much more (no flip-flop between equals).</summary>

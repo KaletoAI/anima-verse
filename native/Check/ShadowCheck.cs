@@ -192,7 +192,8 @@ public static class ShadowCheck
 
             // ---- H3 lights, scatter, fog ----
             int clustered = ProjectSettings.GetSetting("rendering/limits/cluster_builder/max_clustered_elements").AsInt32();
-            Expect("H3 cluster budget 32 ≥ the lamp slots and the light pools", clustered == 32 && clustered >= PropLights.MaxSlots
+            // Every slot may hold a point lamp, and a point lamp with a glow has a twin: 2 · 32 omnis.
+            Expect("H3 cluster budget 64 = the lamp slots with their twins, ≥ the light pools", clustered == 2 * PropLights.MaxSlots
                    && clustered >= PropLights.MaxPools, $"{clustered}");
             var tuft = ScatterShaders.Tuft("#6a8f3a", 0.2, 1);
             Expect("H3 scatter material carries the hemisphere term", HemiUniforms.Materials().Contains(tuft)

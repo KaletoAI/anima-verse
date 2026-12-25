@@ -1262,7 +1262,7 @@ interior keeps its flags through the fade. A bare group with a casting and a non
 flags at fade 1 and back at 0. **H2** the stage at noon with the gate on the world: the sun's caster mask is 1 << 18; one
 pass at loc-open's datum (camera distance 40) gives the 3 shell meshes the layer; a box 300 m along +x (light x at noon,
 beyond 78 m) and a box on the hemisphere layer at the target do not; the gate off gives the far box the layer, on again
-takes it away; freeing the far box drops the registry by one. **H3** `max_clustered_elements` = 32 ≥ 6; a scatter tuft
+takes it away; freeing the far box drops the registry by one. **H3** `max_clustered_elements` = 64 = 2 · 32 slots (a lamp and its twin); a scatter tuft
 material is bound to `av_hemi` and the textured two-sided shader prints the term; `--fog` defaults to compute, `pass` /
 `compute` parse; the pass quad is on layer 18 (1 << 17) and, headless, the overview camera keeps that layer (no compute).
 

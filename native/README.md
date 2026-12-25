@@ -639,8 +639,9 @@ carries the key, without `load`).
 
 **Target:** on the reference machine of the E3 gate (the laptop iGPU above), the `--bench-lights` run's median frame
 time at most **1.5 ms** above the plain `--bench` run of the same size and switches, and its P95 at most **3 ms**
-above. Godot clusters at most 32 lights per type and 32 decals (`max_clustered_elements` = 32), which is why the
-budget tops out at 32 and at most 32 light pools are drawn.
+above. The budget tops out at 32 lamps and 32 light pools; Godot clusters 64 lights per type (`max_clustered_elements` = 64),
+because a point lamp with a `glow_m` brings a second, negative one (`PropLights.NearRangeM`). `--check light` under
+`xvfb-run` draws 32 such lamps in one view (L12): at 32 half of them were dark.
 
 **Measurement:** not taken yet — it needs the GPU PC (this container's Godot runs headless on the dummy renderer).
 Enter the three results here with the date and the `gpu` key. **If the target is missed, the Graphics tab's default
@@ -1287,10 +1288,10 @@ computes every value of it:
   stand-ins, sprites, scatter, undergrowth, terrain never; outside an interior everything follows the shell flag of the
   crossfade (on below fade 0.4), and a location without an interior keeps its construction flags (`applyTileFade`
   returns early). Bench variant `shadow-full-view` switches the box off.
-- **Clustered lights** (Task 26c, `project.godot`): `rendering/limits/cluster_builder/max_clustered_elements` = 32
+- **Clustered lights** (Task 26c, `project.godot`): `rendering/limits/cluster_builder/max_clustered_elements` = 64
   (default 512). Godot clears, rasterises into and packs its cluster render buffer every frame in which ANY omni light is
-  visible; at 3816×1030 that buffer is 41.8 MB at 512 and 2.6 MB at 32. The world has at most the six prop lamps and no
-  spot lights, decals or probes. The lamps themselves follow the browser exactly (`pickLights`: a `when: night` lamp only
+  visible; at 3816×1030 that buffer is 41.8 MB at 512 and 5.2 MB at 64. The world has at most 32 lamp slots, each with a
+  near-field twin (64 omnis), or a spot instead, and 32 light-pool decals; no probes. The lamps themselves follow the browser exactly (`pickLights`: a `when: night` lamp only
   above night 0.3, an `always` lamp — most of them, by day too — only in a shown room and within range + 30 m); an
   empty or dark slot is hidden (Task 26b).
 - **MSAA** 4× by default (`--msaa=0|2|4|8`).

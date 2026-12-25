@@ -28,10 +28,11 @@ renderer/rendering_method="forward_plus"
 ; Task 26c: the clustered-element budget per type (Godot 4.7.2 cluster_builder_rd.cpp). The cluster render buffer is
 ; clusters × (5·N/32 + 5·N) × 4 bytes and is cleared, rasterised into and packed every frame in which ANY omni light is
 ; visible: at the default N = 512 and 3816×1030 (120 × 33 = 3960 clusters of 32 px) that is 41.8 MB cleared per frame
-; (2.6 MB at N = 32); the always-cleared cluster buffer drops from 3.8 to 2.6 MB. The world has at most 32 lamp slots per
-; type (PropLights.MaxSlots: omni or spot each) and 32 light-pool decals (PropLights.MaxPools, Paket 3), no probes, so 32
-; (Godot's minimum) clusters every one of them.
-limits/cluster_builder/max_clustered_elements=32
+; (5.2 MB at N = 64); the always-cleared cluster buffer drops from 3.8 to 2.7 MB. The world has at most 32 lamp slots
+; (PropLights.MaxSlots), each an omni or a spot, and an omni with a glow brings its near-field twin, a second (negative) omni:
+; 64 omnis. Godot drops what is above the limit: a dropped lamp is dark, a dropped twin burns its wall out. The 32 light-pool
+; decals (PropLights.MaxPools) fit too; no probes.
+limits/cluster_builder/max_clustered_elements=64
 
 [shader_globals]
 

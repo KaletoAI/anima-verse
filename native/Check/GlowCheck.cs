@@ -21,6 +21,8 @@ namespace AnimaNative.Check;
 ///     √(3/3) = 1 m) the wall is as bright as without the twin. A neon tube (emission 1.8) keeps its glow.
 /// L11 (<c>--check light</c>): a screen (emission 1.2) with its own light 4 cm in front of it looks the same with and without
 ///     that light; a matt wall beside it takes the light.
+/// L12 (<c>--check light</c>): the largest budget, 32 lamps with a glow, each with its near-field twin = 64 point lights in one
+///     view: the floor under every lamp looks the same. A light the engine drops leaves its floor dark, a dropped twin burns it out.
 /// W5 (<c>--check water</c>): the underwater ghost of a house standing in a canal is painted through the water and not
 ///     through a house in front of it.
 /// </summary>
@@ -75,10 +77,10 @@ public static class GlowCheck
 
     public static async Task<string> LightAsync(Node3D host)
     {
-        if (Headless) return "no renderer, L10/L11 left out";
+        if (Headless) return "no renderer, L10-L12 left out";
         var root = new Node3D { Name = "GlowCheck" };
         host.AddChild(root);
-        try { return await Lamp(root) + "; " + await Screen(root); }
+        try { return await Lamp(root) + "; " + await Screen(root) + "; " + await Many(root); }
         finally { root.QueueFree(); }
     }
 
@@ -134,6 +136,39 @@ public static class GlowCheck
         Expect("L10 beyond the twin's reach nothing changes", Math.Abs(At(plain, 1.05) - At(off, 1.05)) < .005 && At(plain, .4) > At(off, .4) + .05,
                $"1.05 m {At(plain, 1.05):0.000}/{At(off, 1.05):0.000}, 0.4 m {At(plain, .4):0.000}/{At(off, .4):0.000}");
         Expect("L10 neon keeps its glow", neon > 20, line);
+        return line;
+    }
+
+    /// <summary>
+    /// Intensity 3, range 2.4, 0.5 m above a floor of albedo 0.5; seen 0.35 m beside its foot: d² = 0.3725, d = 0.610, N·L = 0.819.
+    /// near = min(1.5, √(3/3), 2.4/2) = 1 → W(0.610/2.4) − 0.93 · W(0.610) = 0.9917 − 0.93 · 0.7422 = 0.3014, so the floor gets
+    /// 3 · 0.3014 / 0.3725 · 0.819 · 0.5 / π = 0.316 linear = 0.60 sRGB; without its twin 1.04 = white. 5 m apart, no lamp
+    /// reaches the next one's floor.
+    /// </summary>
+    private static async Task<string> Many(Node3D root)
+    {
+        var view = View(root, new Vector3(0, 30, 1), Vector3.Zero);
+        view.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Colors.Black } });
+        view.AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(60, 40) },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(.5f, .5f, .5f).LinearToSrgb(), Roughness = 1, MetallicSpecular = 0 } });
+        var pool = new PropLightPool();
+        view.AddChild(pool);
+        pool.SetBudget(PropLights.MaxSlots, PropLights.MaxSlots);
+        var feet = new List<Vector3>();
+        for (int i = 0; i < PropLights.MaxSlots; i++)
+        {
+            var foot = new Vector3(-17.5f + 5 * (i % 8), 0, -7.5f + 5 * (i / 8));
+            feet.Add(foot);
+            pool.Register(new ScenePropLight("#ffffff", 3, 2.4, "none", "always", 0.12, new P2(0, 0), 1), foot + new Vector3(0, .5f, 0), "");
+        }
+        var image = await Shot(root, view, "glow-many", () => pool.Tick(.5, Vector3.Zero, 1, new HashSet<string>()));
+        var camera = view.GetCamera3D();
+        // Towards the middle: from the camera a lamp hangs outwards over its foot, with its halo.
+        var seen = feet.Select(f => (double)image.GetPixelv((Vector2I)camera.UnprojectPosition(f + new Vector3(f.X > 0 ? -.35f : .35f, 0, 0))).G).ToList();
+        string line = $"L12 floor under {seen.Count} lamps {seen.Min():0.00}…{seen.Max():0.00}, dark {seen.Count(v => v < .5)}, burnt out {seen.Count(v => v > .7)}";
+        GD.Print("[glow] " + line);
+        Expect("L12 every lamp and every twin is drawn", pool.LastSlots.Count(s => s.SourceId.Length > 0) == PropLights.MaxSlots
+               && seen.All(v => Math.Abs(v - .60) < .06), line);
         return line;
     }
 
