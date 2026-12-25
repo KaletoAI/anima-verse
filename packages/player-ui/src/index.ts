@@ -11,6 +11,7 @@ export * from './I18nProvider';
 export * from './usePolling';
 export * from './EmptyState';
 export * from './icons';
+export * from './Modal';
 export * from './Toast';
 export * from './SubTabs';
 export * from './Lightbox';
