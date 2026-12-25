@@ -1204,7 +1204,9 @@ def variant_stale(character_name: str, item_id: str, fsig: str, step: str, view:
     """A190: whether the accepted WORN ``view`` was made on another base-view variant than its piece needs now
     (``shell_base_views.variant_for``: a shell piece on a haired plain body is worn bald, its side views with the
     arms up) — recorded as ``base_variant`` ("" for a view made before A190 or on the plain base view). Such a view
-    is stale: made again, the views after it with it. Taken by the user (Use this / Upload) is never stale so."""
+    is stale: made again, the views after it with it. Taken by the user (Use this / Upload) is never stale so. A view
+    copied in from another body (``garment_source.materialize``) keeps the figure it was made on: it is stale only when
+    that figure lacks what the piece needs (``shell_base_views.serves``)."""
     from app.core.garment_store import read_record
     kind = _kind_module(item_id)
     if (getattr(kind, "EDIT_STEPS", {}).get(step) or {}).get("source") != "base":
@@ -1216,6 +1218,8 @@ def variant_stale(character_name: str, item_id: str, fsig: str, step: str, view:
     if isinstance(record.get("user_accepted"), dict) or isinstance(record.get("copied_from"), dict):
         return False
     from app.core import shell_base_views
+    if record.get("copied_from"):
+        return not shell_base_views.serves(record, character_name, item_id, view)
     if str(record.get("base_variant") or "") != shell_base_views.variant_for(character_name, item_id, view):
         return True
     # A210 review M1: the same variant, but its content changed (the user picked another attempt) — unknown on

@@ -222,8 +222,8 @@ def fsig_inputs(character_name: str, item: Dict[str, Any], *,
     """What a clothing piece contributes to the garment fingerprint
     (``garment_store.garment_fsig``): its prompt fragment, its noun (the
     lower-cased name; the ghost prompt no longer says it since Ruling A57,
-    but it stays here so no stored fingerprint changes — a rename still
-    re-renders the ghost),
+    but it stays here so no stored fingerprint changes — a rename
+    refits the stored pictures under the new one, ``garment_source.picture_inputs``),
     slots, covers, partially covers and the pronouns of the character's
     profile. Worn OPEN (``state``, None → the profile's worn state,
     ``state_of``) the fragment says the open phrase (``fragment``) and

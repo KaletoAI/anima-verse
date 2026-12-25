@@ -1676,6 +1676,11 @@ def _fit_shell(character_name: str, item_id: str, kind: str, fsig: str, bsig: st
     else:
         rigged, unrigged, body_sha = body_snapshot["rigged"], with_partner(body_snapshot), body_snapshot["sha"]
     base_sha = body_sha if not body else base_body_sha(character_name, bsig)
+    if fsig == _fsig_or_empty(character_name, item_id, _state_in(character_name, item_id, profile)):
+        # The base views the group's images were made on stay with it (its frames) — a new body reads them again.
+        garment_source.ensure_current(character_name, item_id, fsig, bsig)
+        if not garment_source.is_materialized(character_name, item_id, fsig):
+            garment_source.keep_frames(character_name, item_id, fsig, bsig)
     fit_settings = garment_fit_settings.fit_settings(profile, item_id)
     ghosts = {v: _sha(_image(character_name, item_id, fsig, "ghost", v)) for v in views_used}
     base_record = {"kind": kind, "item_id": item_id, "fsig": fsig, "base_signature": bsig,
@@ -1711,6 +1716,9 @@ def _fit_shell(character_name: str, item_id: str, kind: str, fsig: str, bsig: st
                                               "created_at": utc_now_iso()})
     record = {**base_record, "accepted": True, "metrics": result.metrics, "report": result.report,
               "gates": {"ok": True, "reasons": []}, "frame": {"registered": False}, "created_at": utc_now_iso()}
+    if garment_source.is_materialized(character_name, item_id, fsig):
+        record.update(garment_source.fit_source(character_name, item_id, fsig,
+                                                garment_source.current_base_images(character_name, bsig)))
     return _publish_fit(character_name, item_id, kind, fsig, bsig, rigged, result, record, body=body,
                         schedule=schedule)
 
@@ -3874,7 +3882,8 @@ def refit_before_render(first: str, edit_chain: bool, materialized: bool) -> boo
 def _refit_from_source(character_name: str, item_id: str, kind: str, method: str, fsig: str, bsig: str,
                        profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Refit before re-render (``garment_source``): when the image group ``fsig`` has none of its own images
-    and the item has an accepted source made on another base, copy it in and fit it onto the current base on the
+    and the item has an accepted source (made on another base, or on this one before a change that reaches no
+    picture, e.g. a rename), copy it in and fit it onto the current base on the
     CPU (``_fit``; edit chain only). ``{ok: True, fsig, ran, refit: {source…}}`` when accepted; ``{ok: False,
     error, refit, attempt}`` when refused; None when there is nothing to refit from.
 
@@ -3902,7 +3911,7 @@ def _refit_from_source(character_name: str, item_id: str, kind: str, method: str
     gs.start(character_name, item_id, step)
     try:
         if not copied:
-            garment_source.materialize(character_name, item_id, kind, method, source["fsig"], fsig)
+            garment_source.materialize(character_name, item_id, kind, method, source["fsig"], fsig, profile=profile)
         _fit(character_name, item_id, kind, fsig, bsig, profile)
         ran = ["fit"]
     except Exception as e:  # noqa: BLE001 — any refusal or missing source: the piece's offer (Ruling A162)

@@ -773,7 +773,7 @@ def edit_fsig_on(character_name: str, item_id: str, kind: str, profile: Dict[str
     """The edit-chain fsig the item's CURRENT inputs (description, slots,
     ``GARMENT_VERSION``) would have on the base ``bsig`` / ``base_images``:
     equal to the fsig a group of images was rendered under exactly when
-    only the base differs (``garment_source.find_source``)."""
+    only the base differs (``garment_source._same_picture``)."""
     return _md5(_edit_payload(character_name, item_id, kind, profile, bsig=bsig, base_images=base_images))
 
 

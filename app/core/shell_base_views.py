@@ -62,6 +62,8 @@ WORN_BALD_LINE = "Their head stays completely bald with a smooth bare scalp."
 DRAFT_ARMS_UP_LINE = ("both arms raised straight up above the head, held close to the head, the whole flank and the "
                       "side of the chest fully visible.")
 VARIANT_DIR = "variants"
+#: Key of a copied worn view's record: the base view it was made on showed a bald figure (``garment_source``).
+MADE_BALD = "made_bald"
 SIDE_VIEWS = ("left", "right")
 
 
@@ -87,6 +89,21 @@ def variant_for(character_name: str, item_id: str, view: str, *,
     if view in SIDE_VIEWS:
         parts.append(ARMS_UP)
     return "+".join(parts)
+
+
+def serves(record: Dict[str, Any], character_name: str, item_id: str, view: str, *,
+           profile: Optional[Dict[str, Any]] = None) -> bool:
+    """Whether the worn ``view`` with ``record``, made on another body, shows everything the piece needs now: a shell
+    piece's view must be bald / arms up where ``variant_for`` asks for it — more than it asks for does no harm; any
+    other piece's view was made on the plain base view. One the user took by hand always serves."""
+    if isinstance(record.get("user_accepted"), dict):
+        return True
+    made = {p for p in str(record.get("base_variant") or "").split("+") if p}
+    if not _shell_piece(item_id):
+        return not made
+    if record.get(MADE_BALD):
+        made.add(BALD)
+    return {p for p in variant_for(character_name, item_id, view, profile=profile).split("+") if p} <= made
 
 
 def edit_text(variant: str) -> Tuple[str, str]:

@@ -1970,7 +1970,9 @@ def shell_views(character_name: str, item_id: str, fsig: str, bsig: str, *,
     """The two views ``build_shell`` reads, from the piece's stored files: per view the base body's figure mask (the
     bald base view the body was meshed from, flattened like the fit's), the accepted ghost view's mask in that frame
     and the ghost image. ``base_body.MissingInput`` when a view is missing; ``garment_source.FrameRefused`` when the
-    front cannot be framed. ``sides`` (A185, "Side views for the shell"): the left / right views too — the base side
+    front cannot be framed. Views copied in from another body (``garment_source.materialize``) are read in the frames
+    they were made on (``garment_source.source_frame``) — ``build_shell`` frames each view by its own figure mask.
+    ``sides`` (A185, "Side views for the shell"): the left / right views too — the base side
     view's figure mask and the piece-only side view's mask in its frame (both in the base side view's size)."""
     from PIL import Image
     from app.core import base_body, garment_source
@@ -1979,13 +1981,22 @@ def shell_views(character_name: str, item_id: str, fsig: str, bsig: str, *,
     from app.core.model_refs import find_ref_image, get_model_refs_dir
     out: Dict[str, Dict[str, Any]] = {}
     from app.core import shell_base_views
+    kept: Dict[str, Path] = {}
+    if garment_source.is_materialized(character_name, item_id, fsig):
+        for view in ("front", "back") + (SIDE_VIEWS if sides else ()):
+            frame = garment_source.source_frame(character_name, item_id, fsig, view)
+            if frame is None:
+                raise base_body.MissingInput(f"The base view the {view} images were made on is missing — make the "
+                                             f"worn {view} view again")
+            kept[view] = frame
     front = find_ref_image(character_name, base_body._kind("front"), bsig)
     back = find_ref_image(character_name, base_body._kind("back"), bsig)
     if front is None or back is None:
         raise base_body.MissingInput(base_body.BASE_IMAGES_MISSING)
     # A190: the frame of the base-view variant the worn views were made on (bald / arms up), when there is one
-    front = shell_base_views.base_for(character_name, item_id, "front", bsig, front, make=False)[0]
-    back = shell_base_views.base_for(character_name, item_id, "back", bsig, back, make=False)[0]
+    front = kept.get("front") or shell_base_views.base_for(character_name, item_id, "front", bsig, front,
+                                                            make=False)[0]
+    back = kept.get("back") or shell_base_views.base_for(character_name, item_id, "back", bsig, back, make=False)[0]
     # A198 (review 06B #2): an EMPTY drafted back (``garment_images.skipped_view``) has no ghost back by design —
     # nothing of the piece shows from behind: the back reads as an empty ghost mask over the base back.
     empty_back = bool(gi.skipped_view(character_name, item_id, fsig, "ghost", "back"))
@@ -1993,8 +2004,12 @@ def shell_views(character_name: str, item_id: str, fsig: str, bsig: str, *,
         ghost = gs.garment_path(character_name, item_id, fsig, "image", step="ghost", view=view)
         if not ghost.is_file() and not (view == "back" and empty_back):
             raise base_body.MissingInput(f"The ghost {view} image is missing — run the ghost step first")
-    body_f, ghost_f, _frame = garment_source.fit_masks(character_name, item_id, fsig, body_front=front,
-                                                        base_front=front)
+    if kept:
+        body_f, size_f = garment_source._flat_mask(Path(front), get_model_refs_dir(character_name))
+        ghost_f = gi._mask(gs.garment_path(character_name, item_id, fsig, "image", step="ghost", view="front"), size_f)
+    else:
+        body_f, ghost_f, _frame = garment_source.fit_masks(character_name, item_id, fsig, body_front=front,
+                                                            base_front=front)
     body_b, size_b = garment_source._flat_mask(Path(back), get_model_refs_dir(character_name))
     ghost_b_path = gs.garment_path(character_name, item_id, fsig, "image", step="ghost", view="back")
     if empty_back and not ghost_b_path.is_file():
@@ -2021,7 +2036,9 @@ def shell_views(character_name: str, item_id: str, fsig: str, bsig: str, *,
         worn = gs.garment_path(character_name, item_id, fsig, "image", step="worn", view=view)
         made_on = str(gs.read_record(worn.with_suffix(".json")).get("base_variant") or "")
         posed = shell_base_views.arms_up(made_on)
-        if made_on:
+        if kept:
+            base_s = kept[view]
+        elif made_on:
             hit = shell_base_views.current(character_name, view, bsig, made_on, base_s)
             if hit is None:
                 raise base_body.MissingInput(f"The {view} base view with the arms up is missing — run the worn "

@@ -13,7 +13,9 @@ the base images are rendered again under the same base signature (``base_body._p
 
     garments/images/{item}_{fsig}_base_{front,back}.png    copies of the base views
     garments/images/{item}_{fsig}_base_front.json          {bsig, base_images, origin_fsig, created_at
-                                                           [, materialized_from, materialized_at]}
+                                                           [, garment_version, materialized_from, materialized_at]}
+    garments/images/{item}_{fsig}_frame_{view}.png         a shell piece: the base-view VARIANT the worn view was
+                                                           made on (``shell_base_views``: bald, arms up)
 
 ``origin_fsig`` is the fsig the images were first rendered under. A group's copy is written when its first image
 step renders (``ensure_current``), by every fit of the current fsig that finds none (the base views of the current
@@ -24,16 +26,19 @@ REFIT (``find_source`` + ``materialize``; dispatched by ``garments._run_locked``
 image group has none of its own images yet):
 
 1. The last accepted source: the item's newest accepted edit-chain fit (base body; clothing — hair has no edit
-   chain any more, HairDeck needs no refit) whose image group (the fit's fsig) still holds every accepted image
-   final of the kind (``source_steps``), the prepared mesh and its base views; and whose images name the item's
-   CURRENT inputs: ``garment_store.edit_fsig_on`` with the group's own base (``bsig``, ``base_images``)
-   must give its ``origin_fsig`` — a changed description, slot list or ``GARMENT_VERSION`` is a re-render.
+   chain any more, HairDeck needs no refit) whose image group (the fit's fsig) still holds everything the piece's
+   own chain makes (``_parts``): every accepted image final and the prepared mesh, for a shell piece the worn and
+   piece-only views (its side views too) without cut-outs and mesh; and its base views; and whose images were made
+   from the item's CURRENT inputs (``_same_picture``). Only what reaches a prompt or a gate counts
+   (``picture_inputs``): a changed description or ``GARMENT_VERSION`` is a re-render, a rename, other covers or
+   pronouns, or slots of the same ghost text and gates are not (review 2026-12-25).
 2. Materialised: the source's image finals, prepared mesh and base view copies are COPIED into the current image
    group under their usual names (each record marked ``copied_from``, the base record ``materialized_from``).
    Copies, not hard links: an image step publishes its final with ``shutil.copyfile`` (in place). From here every
    existing reader works unchanged: the image / mesh steps of the current fsig are done, the fit and the per-body
    fits read the group as their own, and the old group is no longer named by anything (the GC removes it).
-3. The fit runs as usual (``garments._fit``, on the CPU). The FRAME is the group's own base copy (``fit_masks``).
+3. The fit runs as usual (``garments._fit``, on the CPU). The FRAME is the group's own base copy (``fit_masks``);
+   a shell is read in the frames its views were made on (``source_frame``, ``garment_shell.shell_views``).
 4. Accepted -> the fit record names its source (``source``: origin fsig, ``bsig``, ``base_images``,
    ``materialized_from``) and ``refitted: true``; the Wardrobe shows "Refitted from the previous base"
    with a Re-render action. Refused (gate, frame beyond the caps, a sleeve off its arm — ARMS —, a source file
@@ -282,6 +287,11 @@ BASE_STEP = "base"
 #: Marker key of a copied record (``materialize``).
 COPIED = "copied_from"
 MATERIALIZED = "materialized_from"
+#: The image "step" name of the kept base-view variants (``frame_copy``).
+FRAME_STEP = "frame"
+#: The item's contribution to the fingerprint (``garment_clothing.fsig_inputs``), as a fit record keeps it.
+KIND_INPUTS = ("prompt_fragment", "noun", "slots", "covers", "partially_covers", "pronouns", "state",
+               "prompt_fragment_back")
 FRAME_REFUSED = "The new base front's framing differs beyond the registration caps"
 
 
@@ -305,11 +315,69 @@ def source_steps(kind: str, method: str) -> Tuple[str, ...]:
     return gs.image_steps(kind)
 
 
+def _parts(character_name: str, item_id: str, kind: str, method: str,
+           profile: Optional[Dict[str, Any]]) -> Tuple[Tuple[Tuple[str, str], ...], bool]:
+    """``((image step, view), …), whether a generated mesh belongs to it`` — what the item's own chain makes
+    (``garments.shell_order``: a shell piece has no cut-outs and no mesh, and may have side views)."""
+    from app.core import garment_store as gs, garments
+    order = garments.shell_order(gs.steps_for(kind, method), kind, item_id, profile)
+    return (tuple((s, v) for s in order if s in gs.IMAGE_STEPS
+                  for v in garments._step_views(character_name, item_id, s, profile)), "mesh" in order)
+
+
 def base_copy(character_name: str, item_id: str, fsig: str, view: str) -> Path:
     """``images/{item}_{fsig}_base_{view}.png``. ValueError like ``garment_store.garment_path``."""
     from app.core import garment_store as gs
     image = gs.garment_path(character_name, item_id, fsig, "image", step="cutout", view=view)
     return image.with_name(f"{item_id}_{fsig}_{BASE_STEP}_{view}.png")
+
+
+def frame_copy(character_name: str, item_id: str, fsig: str, view: str) -> Path:
+    """``images/{item}_{fsig}_frame_{view}.png``: the base-view variant the worn ``view`` was made on."""
+    from app.core import garment_store as gs
+    image = gs.garment_path(character_name, item_id, fsig, "image", step="worn", view=view)
+    return image.with_name(f"{item_id}_{fsig}_{FRAME_STEP}_{view}.png")
+
+
+def _worn_record(character_name: str, item_id: str, fsig: str, view: str) -> Dict[str, Any]:
+    from app.core import garment_store as gs
+    return gs.read_record(gs.garment_path(character_name, item_id, fsig, "image", step="worn",
+                                          view=view).with_suffix(".json"))
+
+
+def source_frame(character_name: str, item_id: str, fsig: str, view: str) -> Optional[Path]:
+    """The kept base view the group's worn ``view`` was made on: its variant (``frame_copy``), for a view made on the
+    plain base view the base copy; None when it is not kept."""
+    from app.core import garment_store as gs
+    kept = frame_copy(character_name, item_id, fsig, view)
+    if kept.is_file():
+        return kept
+    if view not in gs.GARMENT_VIEWS or _worn_record(character_name, item_id, fsig, view).get("base_variant"):
+        return None
+    plain = base_copy(character_name, item_id, fsig, view)
+    return plain if plain.is_file() else None
+
+
+def keep_frames(character_name: str, item_id: str, fsig: str, bsig: str) -> int:
+    """Keep the base-view variants of ``bsig`` the group's worn views were made on with the group (a variant is
+    replaced in place). One that changed since is not kept. Returns the copies written."""
+    from app.core import base_body, garment_store as gs, shell_base_views
+    done = 0
+    for view in gs.GARMENT_VIEWS + gs.SIDE_VIEWS:
+        record = _worn_record(character_name, item_id, fsig, view)
+        variant = str(record.get("base_variant") or "")
+        target = frame_copy(character_name, item_id, fsig, view)
+        if not variant or target.is_file():
+            continue
+        path = shell_base_views.path_of(character_name, view, bsig, variant)
+        sha = base_body.file_sha256(path)
+        if not sha or (record.get("base_variant_sha256") or sha) != sha:
+            continue
+        gs.write_record(target.with_suffix(".json"), {"bsig": bsig, "view": view, "base_variant": variant,
+                                                      "sha256": sha})
+        _copy_file(path, target)
+        done += 1
+    return done
 
 
 def source_of(character_name: str, item_id: str, fsig: str) -> Dict[str, Any]:
@@ -346,10 +414,11 @@ def _copy_file(src: Path, dst: Path) -> None:
 
 
 def ensure_base_copy(character_name: str, item_id: str, fsig: str, *, bsig: str, expected: Dict[str, str],
-                     origin_fsig: str = "") -> bool:
+                     origin_fsig: str = "", version: Optional[int] = None) -> bool:
     """Keep the base views of ``bsig`` with the group ``fsig`` — when both are on disk with exactly the sha256
     of ``expected`` (the base views the group's images were made on). True when the group has its copies (now or
-    already). A group that has them is never rewritten."""
+    already). A group that has them is never rewritten. ``version``: the ``GARMENT_VERSION`` its images were made
+    under, when that is known."""
     from app.core import base_body, garment_store as gs
     from app.core.model_refs import find_ref_image
     from app.core.timeutils import utc_now_iso
@@ -370,7 +439,8 @@ def ensure_base_copy(character_name: str, item_id: str, fsig: str, *, bsig: str,
     # The front's record last: it makes the copies a source (``source_of``).
     gs.write_record(base_copy(character_name, item_id, fsig, "front").with_suffix(".json"),
                     {"bsig": bsig, "base_images": {v: expected[v] for v in gs.GARMENT_VIEWS},
-                     "origin_fsig": origin_fsig or fsig, "created_at": utc_now_iso()})
+                     "origin_fsig": origin_fsig or fsig, "created_at": utc_now_iso(),
+                     **({"garment_version": version} if version is not None else {})})
     return True
 
 
@@ -385,8 +455,61 @@ def current_base_images(character_name: str, bsig: str) -> Dict[str, str]:
 def ensure_current(character_name: str, item_id: str, fsig: str, bsig: str) -> bool:
     """``ensure_base_copy`` with the CURRENT base views of ``bsig`` — for a group of the current image fsig,
     whose fingerprint names exactly these views."""
+    from app.core import garment_store as gs
     return ensure_base_copy(character_name, item_id, fsig, bsig=bsig,
-                            expected=current_base_images(character_name, bsig))
+                            expected=current_base_images(character_name, bsig),
+                            version=gs.GARMENT_VERSION[CLOTHING])
+
+
+CLOTHING = "clothing"
+
+
+def _recorded_fsig(inputs: Dict[str, Any], bsig: str, base_images: Dict[str, str]) -> str:
+    """The fingerprint of a clothing group made today from the item inputs a fit record keeps (``KIND_INPUTS``) on the
+    base ``bsig`` / ``base_images`` — the group's own fsig proves inputs, base views and ``GARMENT_VERSION``."""
+    from app.core import garment_store as gs
+    return gs._md5({"kind": CLOTHING, **{k: inputs[k] for k in KIND_INPUTS if k in inputs},
+                    "version": gs.GARMENT_VERSION[CLOTHING], "bsig": bsig, "base_images": dict(base_images)})
+
+
+def _made_on(character_name: str, record: Dict[str, Any], fsig: str) -> Dict[str, Any]:
+    """``{bsig, base_images}`` of the group a fit ``record`` was made from: as it records them, else — a shell's
+    record does not — the base views on disk while the fsig proves them; {} otherwise."""
+    inputs = record.get("inputs") if isinstance(record.get("inputs"), dict) else {}
+    bsig = str(record.get("base_signature") or "")
+    if inputs.get("base_images"):
+        return {"bsig": bsig, "base_images": inputs["base_images"]}
+    images = current_base_images(character_name, bsig) if bsig else {}
+    return {"bsig": bsig, "base_images": images} if bsig and _recorded_fsig(inputs, bsig, images) == fsig else {}
+
+
+def picture_inputs(inputs: Dict[str, Any], piece: Dict[str, Any]) -> Dict[str, Any]:
+    """What of the item's fingerprint inputs reaches its pictures: the texts, the open state, and of the slots the
+    ghost text class (``garment_clothing.ghost_text_class``) and what the gates read (the waistband rule, the zones
+    the piece occupies). The name, the pronouns and what the piece covers are in no prompt and no gate."""
+    from app.core import garment_clothing, garment_gates
+    slots = list(inputs.get("slots") or [])
+    return {**{k: inputs.get(k) for k in ("prompt_fragment", "prompt_fragment_back", "state")},
+            "ghost_text": garment_clothing.ghost_text_class({**piece, "slots": slots}),
+            "waistband": garment_gates.waistband_piece(slots), "zones": garment_gates.occupied_zones(slots)}
+
+
+def _same_picture(character_name: str, item_id: str, kind: str, profile: Dict[str, Any], record: Dict[str, Any],
+                  origin: Dict[str, Any]) -> bool:
+    """Whether the group's pictures (``origin``: its base record) would be made from the same inputs today."""
+    from app.core import garment_store as gs
+    from app.models.inventory import get_item
+    bsig, images = str(origin.get("bsig") or ""), origin.get("base_images") or {}
+    if gs.edit_fsig_on(character_name, item_id, kind, profile, bsig=bsig, base_images=images) \
+            == origin.get("origin_fsig"):
+        return True
+    inputs = record.get("inputs") if isinstance(record.get("inputs"), dict) else {}
+    if "prompt_fragment" not in inputs or (origin.get("garment_version") != gs.GARMENT_VERSION[kind]
+                                           and _recorded_fsig(inputs, bsig, images) != origin.get("origin_fsig")):
+        return False
+    piece = (get_item(item_id) or {}).get("outfit_piece") or {}
+    return picture_inputs(inputs, piece) == picture_inputs(gs._kind_inputs(kind, character_name, profile, item_id),
+                                                           piece)
 
 
 def backfill(character_name: str) -> int:
@@ -401,17 +524,20 @@ def backfill(character_name: str) -> int:
             if path.suffix != ".glb" or path.parent != root:
                 continue
             record = gs.read_record(path.with_suffix(".json"))
-            inputs = record.get("inputs") if isinstance(record.get("inputs"), dict) else {}
             # Hair has no image chain (HairDeck needs no frame; an older hair method's leftovers are not kept).
             if (record.get("accepted") is not True or gs.fit_method(record) != gs.EDIT_CHAIN
                     or record.get("kind") == "hair"):
                 continue
             group = fsig
             try:
-                if source_of(character_name, item_id, group):
-                    continue
-                if ensure_base_copy(character_name, item_id, group, bsig=str(record.get("base_signature") or ""),
-                                    expected=inputs.get("base_images") or {}):
+                kept = source_of(character_name, item_id, group)
+                frames = 0 if kept.get(MATERIALIZED) else keep_frames(character_name, item_id, group,
+                                                                      str(record.get("base_signature") or ""))
+                made = {} if kept else _made_on(character_name, record, group)
+                if made and ensure_base_copy(character_name, item_id, group, bsig=made["bsig"],
+                                             expected=made["base_images"]):
+                    done += 1
+                elif frames:
                     done += 1
             except (OSError, ValueError) as e:
                 logger.warning("Base view copy %s/%s (%s) failed: %s", character_name, item_id, group, e)
@@ -437,14 +563,34 @@ def has_own_images(character_name: str, item_id: str, kind: str, method: str, fs
     return False
 
 
-def _complete(character_name: str, item_id: str, kind: str, method: str, group: str) -> bool:
-    """The group holds every accepted image final of the kind and its prepared mesh."""
-    from app.core import garment_store as gs
-    for step in source_steps(kind, method):
-        for view in gs.GARMENT_VIEWS:
-            if not _accepted(gs.garment_path(character_name, item_id, group, "image", step=step, view=view)):
-                return False
-    return _accepted(gs.garment_path(character_name, item_id, group, "prepared"))
+def _complete(character_name: str, item_id: str, kind: str, method: str, group: str,
+              profile: Dict[str, Any]) -> bool:
+    """The group holds every accepted image final of the piece's own chain (``_parts``; an empty back has none), each
+    worn view made on a base view that serves the piece now, and the prepared mesh its chain has."""
+    from app.core import garment_images, garment_store as gs, shell_base_views
+    images, mesh = _parts(character_name, item_id, kind, method, profile)
+    for step, view in images:
+        if garment_images.skipped_view(character_name, item_id, group, step, view):
+            continue
+        path = gs.garment_path(character_name, item_id, group, "image", step=step, view=view)
+        if not _accepted(path):
+            return False
+        if step == "worn" and not shell_base_views.serves(_copied_worn(character_name, item_id, group, view),
+                                                          character_name, item_id, view, profile=profile):
+            return False
+    return not mesh or _accepted(gs.garment_path(character_name, item_id, group, "prepared"))
+
+
+def _copied_worn(character_name: str, item_id: str, group: str, view: str) -> Dict[str, Any]:
+    """The worn view's record as a copy carries it. An accepted SHELL was made from views on a bald figure
+    (``shell_base_views.variant_for``), so its plain base view was bald: ``shell_base_views.MADE_BALD``."""
+    from app.core import garment_shell, garment_store as gs, shell_base_views
+    record = _worn_record(character_name, item_id, group, view)
+    fit = gs.read_record(gs.garment_path(character_name, item_id, group, "fit").with_suffix(".json"))
+    if (fit.get("accepted") is True and (fit.get("inputs") or {}).get("mesh_shape") == garment_shell.SHELL
+            and "base_variant" in record):
+        record = {**record, shell_base_views.MADE_BALD: True}
+    return record
 
 
 def find_source(character_name: str, item_id: str, kind: str, method: str, profile: Dict[str, Any],
@@ -472,24 +618,28 @@ def find_source(character_name: str, item_id: str, kind: str, method: str, profi
                 continue
     seen = set()
     for _mtime, fsig, path, record in sorted(fits, key=lambda f: f[0], reverse=True):
-        inputs = record.get("inputs") if isinstance(record.get("inputs"), dict) else {}
         group = fsig
         if not group or group == current or group in seen:
             continue
         seen.add(group)
         try:
             origin = source_of(character_name, item_id, group) or {
-                "bsig": str(record.get("base_signature") or ""), "base_images": inputs.get("base_images") or {},
-                "origin_fsig": group}
-            if gs.edit_fsig_on(character_name, item_id, kind, profile, bsig=str(origin.get("bsig") or ""),
-                               base_images=origin.get("base_images") or {}) != origin.get("origin_fsig"):
+                **_made_on(character_name, record, group), "origin_fsig": group}
+            if not origin.get("bsig") or not _same_picture(character_name, item_id, kind, profile, record, origin):
                 continue  # the piece's own inputs changed: a re-render
-            if not _complete(character_name, item_id, kind, method, group):
+            if not _complete(character_name, item_id, kind, method, group, profile):
                 continue
             if not ensure_base_copy(character_name, item_id, group, bsig=str(origin.get("bsig") or ""),
                                     expected=origin.get("base_images") or {},
-                                    origin_fsig=str(origin.get("origin_fsig") or group)):
+                                    origin_fsig=str(origin.get("origin_fsig") or group),
+                                    version=gs.GARMENT_VERSION[kind]):
                 continue  # the frame of its images is gone
+            if not origin.get(MATERIALIZED):
+                keep_frames(character_name, item_id, group, str(origin.get("bsig") or ""))
+            images, mesh = _parts(character_name, item_id, kind, method, profile)
+            if not mesh and any(source_frame(character_name, item_id, group, v) is None
+                                for s, v in images if s == "worn"):
+                continue  # a shell is read in the frame of every worn view
         except (OSError, ValueError) as e:
             logger.warning("Garment source %s/%s (%s) unusable: %s", character_name, item_id, group, e)
             continue
@@ -499,9 +649,11 @@ def find_source(character_name: str, item_id: str, kind: str, method: str, profi
     return None
 
 
-def materialize(character_name: str, item_id: str, kind: str, method: str, source: str, target: str) -> None:
-    """Copy the source group's image finals (+ records, marked ``copied_from``), its prepared mesh and its base
-    view copies (the base record last, marked ``materialized_from``) into the group ``target``."""
+def materialize(character_name: str, item_id: str, kind: str, method: str, source: str, target: str, *,
+                profile: Optional[Dict[str, Any]] = None) -> None:
+    """Copy the source group's image finals (+ records, marked ``copied_from``), its prepared mesh, its kept frames
+    and its base view copies (the base record last, marked ``materialized_from``) into the group ``target`` —
+    what the piece's own chain makes (``_parts``)."""
     from app.core import garment_store as gs
     from app.core.timeutils import utc_now_iso
 
@@ -510,17 +662,24 @@ def materialize(character_name: str, item_id: str, kind: str, method: str, sourc
         record = gs.read_record(src.with_suffix(".json"))
         gs.write_record(dst.with_suffix(".json"), {**record, **extra})
 
-    for step in source_steps(kind, method):
-        for view in gs.GARMENT_VIEWS:
-            copy(gs.garment_path(character_name, item_id, source, "image", step=step, view=view),
-                 gs.garment_path(character_name, item_id, target, "image", step=step, view=view),
-                 {COPIED: source})
-    copy(gs.garment_path(character_name, item_id, source, "prepared"),
-         gs.garment_path(character_name, item_id, target, "prepared"), {COPIED: source})
+    images, mesh = _parts(character_name, item_id, kind, method, profile)
+    for step, view in images:
+        path = gs.garment_path(character_name, item_id, source, "image", step=step, view=view)
+        if not path.is_file():
+            continue  # the piece-only view of an empty back (``_complete``)
+        extra = _copied_worn(character_name, item_id, source, view) if step == "worn" else {}
+        copy(path, gs.garment_path(character_name, item_id, target, "image", step=step, view=view),
+             {**extra, COPIED: source})
+        frame = frame_copy(character_name, item_id, source, view)
+        if step == "worn" and frame.is_file():
+            copy(frame, frame_copy(character_name, item_id, target, view), {COPIED: source})
+    if mesh:
+        copy(gs.garment_path(character_name, item_id, source, "prepared"),
+             gs.garment_path(character_name, item_id, target, "prepared"), {COPIED: source})
     copy(base_copy(character_name, item_id, source, "back"), base_copy(character_name, item_id, target, "back"),
          {COPIED: source})
     copy(base_copy(character_name, item_id, source, "front"), base_copy(character_name, item_id, target, "front"),
-         {MATERIALIZED: source, "materialized_at": utc_now_iso(),
+         {MATERIALIZED: source, "materialized_at": utc_now_iso(), "garment_version": gs.GARMENT_VERSION[kind],
           "limbs": source_limbs(character_name, item_id, source)})
     write_limb_source(character_name, item_id, source, target)
     logger.info("Garment %s/%s: source %s copied into %s", character_name, item_id, source, target)
@@ -528,12 +687,13 @@ def materialize(character_name: str, item_id: str, kind: str, method: str, sourc
 
 def drop_materialized(character_name: str, item_id: str, fsig: str) -> int:
     """Remove every file ``materialize`` copied into the group ``fsig`` (records marked ``copied_from`` /
-    ``materialized_from``: image finals, the prepared mesh, the base copies); rendered files stay. Returns the
+    ``materialized_from``: image finals, the prepared mesh, the base copies and frames); rendered files stay. Returns the
     files removed. The base record goes first: the group stops being a source at once."""
     from app.core import garment_store as gs
     paths = [base_copy(character_name, item_id, fsig, "front"), base_copy(character_name, item_id, fsig, "back")]
     paths += [gs.garment_path(character_name, item_id, fsig, "image", step=step, view=view)
-              for step in gs.IMAGE_STEPS for view in gs.GARMENT_VIEWS]
+              for step in gs.IMAGE_STEPS for view in gs.GARMENT_VIEWS + (gs.SIDE_VIEWS if step != "cutout" else ())]
+    paths += [frame_copy(character_name, item_id, fsig, view) for view in gs.GARMENT_VIEWS + gs.SIDE_VIEWS]
     paths.append(gs.garment_path(character_name, item_id, fsig, "prepared"))
     removed = 0
     limbs = gs.garment_path(character_name, item_id, fsig, "limbs")
