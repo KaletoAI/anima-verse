@@ -3994,12 +3994,15 @@ async def generate_time_variant(
         if ".." in image_name or "/" in image_name:
             raise HTTPException(status_code=400, detail="Invalid file name")
 
+        from app.core.lora_library import dialog_loras
+        try:
+            loras = dialog_loras(body.get("loras"))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
         return await world_ops.generate_time_variant_core(
             location_name, image_name, target_type=target_type,
-            backend_name=backend_name, custom_prompt=custom_prompt,
-            loras=[{"name": l["name"].strip(), "strength": float(l.get("strength") or 1.0)}
-                   for l in (body.get("loras") or [])
-                   if isinstance(l, dict) and str(l.get("name") or "").strip() not in ("", "None")])
+            backend_name=backend_name, custom_prompt=custom_prompt, loras=loras)
     except (HTTPException, MediaGenerationDisabled):
         # The media master switch reaches the server's 409 handler untouched.
         raise

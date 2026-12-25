@@ -236,7 +236,8 @@ def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
         # old class API (world_ops has used get_image_service() all along).
         from app.imagegen.service import get_image_service
         from app.imagegen.routing import route_meta, run_routed
-        from app.core.lora_library import LoraNotAllowedError
+        from app.core.lora_library import LoraNotAllowedError, dialog_loras
+        picked_loras = dialog_loras(overrides.get("loras"))
         img_service = get_image_service()
 
         # An explicit dialog pick renders there or nowhere; no pick = the "item"
@@ -284,30 +285,22 @@ def _generate_item_image(item_id: str, overrides: Dict[str, Any] | None, *,
             _model_val = (overrides.get("model_override") or "").strip()
             if _model_val and (explicit or first):
                 params["model"] = _model_val
-            # LoRA overrides: list of {name|file, strength} dicts from the dialog.
-            _loras = overrides.get("loras")
-            if isinstance(_loras, list) and _loras:
-                clean = []
-                for l in _loras:
-                    if isinstance(l, dict):
-                        _f = (l.get("name") or l.get("file") or "").strip()
-                        if _f:
-                            clean.append({"name": _f, "strength": float(l.get("strength") or 1.0)})
-                if clean and explicit:
-                    # The hard gate of an explicit pick: a LoRA the library does
-                    # not associate with this backend refuses the render.
-                    from app.core.lora_library import assert_loras_allowed
-                    assert_loras_allowed(b, clean)
-                elif clean:
-                    # A routed render may land on a backend the dialog did not
-                    # scope for: foreign entries are dropped, with one warning.
-                    from app.core.lora_library import (filter_allowed_loras,
-                                                       warn_dropped_loras)
-                    clean, dropped = filter_allowed_loras(b, clean)
-                    if dropped:
-                        warn_dropped_loras(b.name, dropped, "")
-                if clean:
-                    params["lora_inputs"] = clean
+            loras = picked_loras
+            if loras and explicit:
+                # The hard gate of an explicit pick: a LoRA the library does
+                # not associate with this backend refuses the render.
+                from app.core.lora_library import assert_loras_allowed
+                assert_loras_allowed(b, loras)
+            elif loras:
+                # A routed render may land on a backend the dialog did not
+                # scope for: foreign entries are dropped, with one warning.
+                from app.core.lora_library import (filter_allowed_loras,
+                                                   warn_dropped_loras)
+                loras, dropped = filter_allowed_loras(b, loras)
+                if dropped:
+                    warn_dropped_loras(b.name, dropped, "")
+            if loras:
+                params["lora_inputs"] = loras
             _log_meta = {"agent_name": item.get("name", item_id),
                          "original_prompt": p, "auto_enhance": False,
                          "compose": compose_meta or {"use_case": "item", "settings_applied": True}}

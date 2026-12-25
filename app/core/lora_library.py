@@ -31,6 +31,7 @@ Reconciliation rules per scanned backend B:
 """
 import copy
 import json
+import math
 import os
 import tempfile
 import threading
@@ -443,6 +444,32 @@ def warn_dropped_loras(backend_name: str, dropped: List[str],
             ", ".join(fresh), backend_name or "?",
             f" (render for {subject})" if subject else "")
     return fresh
+
+
+def dialog_loras(raw: Any) -> List[Dict[str, Any]]:
+    """The LoRA rows of an image dialog as ``[{name, strength}]``; the item route sends ``file`` for the name.
+    An empty or "None" slot is dropped, an absent strength is 1.0 and 0 stays 0. ValueError for a row that is
+    none, a name that is no text and a strength that is no finite number."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("loras must be a list of {name, strength}")
+    out: List[Dict[str, Any]] = []
+    for row in raw:
+        if not isinstance(row, dict):
+            raise ValueError("loras must be a list of {name, strength}")
+        name = row.get("name", row.get("file"))
+        if name is None:
+            continue
+        if not isinstance(name, str):
+            raise ValueError("a LoRA name must be a text")
+        if name.strip() in ("", "None"):
+            continue
+        strength = row.get("strength", 1.0)
+        if isinstance(strength, bool) or not isinstance(strength, (int, float)) or not math.isfinite(strength):
+            raise ValueError(f"the strength of LoRA '{name.strip()}' must be a number")
+        out.append({"name": name.strip(), "strength": float(strength)})
+    return out
 
 
 def assert_loras_allowed(backend: Any, loras: Any) -> None:

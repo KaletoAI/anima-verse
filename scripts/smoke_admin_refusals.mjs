@@ -12,7 +12,8 @@
  *     Delete without an answer (fetch throws "offline") -> "… was not deleted: offline", no reload; accepted -> 1 reload
  *     a 500 without JSON -> "HTTP 500"
  * [S] sources: the moon of a gallery image opens the image dialog on the occasion "timevariant"; the Items tab reads
- *     again on the "generation" push instead of after 1.5 s; "Reset to default" of the collision values sends nothing.
+ *     again on the "generation" push instead of after 1.5 s, only while a render of its own is open, and its picture's
+ *     address holds no clock; the click on "Reset to default" of the collision values neither saves nor sends.
  * The old code (pinned: d2ceaea6e) fails: the toggle stays at No, no line is shown, the pattern is gone; [S] all false.
  */
 import { execFileSync } from 'node:child_process';
@@ -84,13 +85,21 @@ eq('old code: refusals shown', [0, 2, 4, 5].filter((i) => JSON.stringify(before[
 
 console.log('[S] sources');
 const T = 'frontend/src/tabs/';
+/** The onClick of the button "Reset to default" ('' without one). */
+const resetClick = (s) => {
+  const button = s.slice(0, Math.max(0, s.indexOf("{t('Reset to default')}</button>"))).split('<button').pop();
+  return (button.match(/onClick=\{([\s\S]*)\}\s*>\s*$/) || ['', ''])[1];
+};
 const CHECKS = [
   ['the moon opens the image dialog', T + 'world/LocationGallery.tsx',
     (s) => /onGenerateNight=\{setNightTarget\}/.test(s) && /occasion="timevariant"/.test(s) && /variant_of: nightTarget/.test(s)],
   ['the item image comes by the push', T + 'items/ItemsTab.tsx',
-    (s) => /onTopics\(\['generation'\], onPush\)/.test(s) && /trackResult\(id\)/.test(s) && !/setTimeout\(reload/.test(s)],
+    (s) => /onTopics\(\['generation'\], onPush\)/.test(s) && /trackResult\(id\)/.test(s) && !/setTimeout\(reload/.test(s)
+      && /if \(!renders\.current\.size\) return/.test(s) && !/Date\.now\(/.test(s)],
   ...['CollisionChannels', 'CollisionScales'].map((n) => ['Reset to default of ' + n + ' fills the fields', T + 'characters/' + n + '.tsx',
-    (s) => s.includes('Puts the defaults into the fields')]),
+    (s) => { const click = resetClick(s); return !!click && !/save|api(?:Post|Put|Delete)/i.test(click); }]),
+  ['a channel declared while the draft is open has a value', T + 'characters/CollisionChannels.tsx',
+    (s) => s.includes('sameOverride(drafts[d.id] ?? stored[d.id], defaults[d.id])')],
 ];
 for (const [label, path, holds] of CHECKS) {
   eq(label, holds(readFileSync(join(ROOT, path), 'utf8')), true);

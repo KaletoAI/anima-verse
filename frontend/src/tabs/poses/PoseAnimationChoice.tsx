@@ -5,6 +5,7 @@ import { generatorName } from './generatedClip'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useConfirm } from '../../lib/useConfirm'
 
 /** One variant of a finished generation job, as the job listing carries it. */
 export interface AnimationCandidate {
@@ -30,7 +31,7 @@ export function PoseAnimationChoice({ taskId, poseKey, generator, candidates, on
   const { t } = useI18n()
   const { toast } = useToast()
   const [busy, setBusy] = useState(false)
-  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
 
   const boxRef = useRef<HTMLDivElement | null>(null)
   const busyRef = useRef(false)
@@ -40,7 +41,8 @@ export function PoseAnimationChoice({ taskId, poseKey, generator, candidates, on
     closeRef.current = onClose
   })
 
-  // Focus enters the dialog, Tab stays inside it, and focus returns on close.
+  // Focus enters the dialog, Tab stays inside it, and focus returns on close. It listens on the window, behind the
+  // question of ConfirmDialog (document), which keeps its own Esc.
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null
     boxRef.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
@@ -59,9 +61,9 @@ export function PoseAnimationChoice({ taskId, poseKey, generator, candidates, on
         first.focus()
       }
     }
-    document.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey)
       previousFocus?.focus()
     }
   }, [])
@@ -89,7 +91,6 @@ export function PoseAnimationChoice({ taskId, poseKey, generator, candidates, on
       toast(t('Error') + ': ' + (error as Error).message, 'error')
     } finally {
       setBusy(false)
-      setConfirmDiscard(false)
     }
   }
 
@@ -132,25 +133,13 @@ export function PoseAnimationChoice({ taskId, poseKey, generator, candidates, on
           </div>
         </div>
         <div className="ga-modal-footer" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-          {confirmDiscard ? (
-            <>
-              <span className="ga-form-hint" style={{ alignSelf: 'center' }}>
-                {t('Discard every variant of this job?')}
-              </span>
-              <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
-                onClick={() => setConfirmDiscard(false)}>{t('Cancel')}</button>
-              <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" disabled={busy}
-                onClick={() => { void discard() }}>{t('Discard all')}</button>
-            </>
-          ) : (
-            <>
-              <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
-                onClick={() => setConfirmDiscard(true)}>{t('Discard all')}</button>
-              <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={onClose}>
-                {t('Close')}
-              </button>
-            </>
-          )}
+          <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
+            onClick={() => ask({ title: t('Discard all'), confirmLabel: t('Discard all'), run: discard,
+              message: t('Discard every variant of this job?') })}>{t('Discard all')}</button>
+          <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={onClose}>
+            {t('Close')}
+          </button>
+          {confirmDialog}
         </div>
       </div>
     </div>, document.body,

@@ -164,7 +164,7 @@ export function CollisionChannels({ character, collision, overrides, declaration
   const setTeeth = (patch: Partial<TeethOptions>) => setEdited(previous => ({ ...previous, teeth: { ...previous.teeth, ...patch } }))
   const placed = (collision?.channels ?? []).length
   const defaults = Object.fromEntries(declarations.map(d => [d.id, overrideOf(null, d.id, d.cone_deg, d.tilt_deg)]))
-  const atDefaults = declarations.every(d => sameOverride(drafts[d.id], defaults[d.id])) && sameTeeth(teethDraft, TEETH_DEFAULTS)
+  const atDefaults = declarations.every(d => sameOverride(drafts[d.id] ?? stored[d.id], defaults[d.id])) && sameTeeth(teethDraft, TEETH_DEFAULTS)
 
   return (
     <fieldset className="ga-fieldset ga-model3d-group"

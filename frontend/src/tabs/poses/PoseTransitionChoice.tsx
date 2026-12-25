@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost } from '../../lib/api'
+import { useConfirm } from '../../lib/useConfirm'
 import { clipWindow } from './transitionSequence'
 import { TransitionSequencePreview } from './TransitionSequencePreview'
 import type { TransitionRequest } from './PoseTransitionDialog'
@@ -32,7 +33,7 @@ export function PoseTransitionChoice({ job, poses, listing, onClose, onDecided }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [stale, setStale] = useState(false)
-  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const { ask, dialog: confirmDialog } = useConfirm()
   const submitting = useRef(false)
   const box = useTransitionModal(onClose, busy)
   const request = job.request
@@ -50,18 +51,21 @@ export function PoseTransitionChoice({ job, poses, listing, onClose, onDecided }
   }, [job.affected_rule, request.start_pose, request.target_pose, request.start_role, request.target_role])
   const start = transitionClip(poses, listing, request.start_pose, request.cset, request.start_role)
   const target = transitionClip(poses, listing, request.target_pose, request.cset, request.target_role)
-  const decide = async (index?: number) => {
+  /** Sends one decision about the job; the rule may have changed meanwhile (409). */
+  const decide = async (send: () => Promise<unknown>) => {
     if (submitting.current) return
     submitting.current = true; setBusy(true); setError('')
     try {
-      await apiPost(`/poses/transition-jobs/${job.task_id}/${index === undefined ? 'discard' : 'choose'}`,
-        index === undefined ? {} : { index, kind: kind.trim(), expected_old_kind: rule!.old_kind })
+      await send()
       onDecided()
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.message === 'rule_changed') setStale(true)
       else setError((e as Error).message)
     } finally { submitting.current = false; setBusy(false) }
   }
+  const choose = (index: number) => decide(() => apiPost(`/poses/transition-jobs/${job.task_id}/choose`,
+    { index, kind: kind.trim(), expected_old_kind: rule!.old_kind }))
+  const discard = () => decide(() => apiPost(`/poses/transition-jobs/${job.task_id}/discard`, {}))
   const display = (value: number | number[] | undefined, unit: string) => value === undefined || value === null
     ? '—' : `${(Array.isArray(value) ? value : [value]).map((v) => Number(v).toFixed(2)).join(' / ')} ${unit}`
   return createPortal(<div className="ga-modal-backdrop" onClick={() => { if (!busy) onClose() }}>
@@ -103,18 +107,18 @@ export function PoseTransitionChoice({ job, poses, listing, onClose, onDecided }
                 <div>{candidate.warnings.map((warning) => <span key={warning} className="ga-badge" style={{ color: 'var(--warning, #ffc857)', marginRight: 6 }}>{t(warning)}</span>)}</div>
                 <div className="ga-hint">{t('Start time (s)')}: {startTime.toFixed(2)} · {t('Token budget')}: {candidate.params.max_tokens}</div>
                 <button type="button" className="ga-btn ga-btn-primary" disabled={busy || stale || !rule || !kind.trim()}
-                  onClick={() => { void decide(candidate.index) }}>{t('Use this')}</button>
+                  onClick={() => { void choose(candidate.index) }}>{t('Use this')}</button>
               </> : <p role="status">{t('Did not pass the check')}: {candidate.error}</p>}
             </div>
           })}
         </div>
       </div>
       <div className="ga-modal-footer">
-        {confirmDiscard ? <><span>{t('Discard every variant of this job?')}</span>
-          <button type="button" className="ga-btn" disabled={busy} onClick={() => setConfirmDiscard(false)}>{t('Cancel')}</button>
-          <button type="button" className="ga-btn ga-btn-danger" disabled={busy} onClick={() => { void decide() }}>{t('Discard all')}</button></>
-          : <button type="button" className="ga-btn" disabled={busy} onClick={() => setConfirmDiscard(true)}>{t('Discard all')}</button>}
+        <button type="button" className="ga-btn" disabled={busy}
+          onClick={() => ask({ title: t('Discard all'), confirmLabel: t('Discard all'), run: discard,
+            message: t('Discard every variant of this job?') })}>{t('Discard all')}</button>
         <button type="button" className="ga-btn" disabled={busy} onClick={onClose}>{t('Close')}</button>
+        {confirmDialog}
       </div>
     </div>
   </div>, document.body)

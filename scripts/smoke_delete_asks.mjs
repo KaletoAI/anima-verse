@@ -5,11 +5,12 @@
  * Usage:  node scripts/smoke_delete_asks.mjs      (no server; TypeScript from the workspace reads the sources)
  *
  * THE RULE. A DELETE is a call of apiDelete(…), of a function of an api.ts that returns one, or an apiPost(…) whose
- * address ends in /delete, /remove, /clear or /cleanup. A function that contains a delete outside of ask({…}) (lib/useConfirm) is a
+ * address ends in /delete, /remove, /clear, /cleanup, /wipe, /discard or /purge. A function that contains a delete outside of ask({…}) (lib/useConfirm) is a
  * bare delete itself, and so on upwards. A bare delete may be called from onConfirm (of a ConfirmDialog) only; from
  * an onClick, or handed to another component under any other name, it is a finding. "Bare" is per file and by name.
  *
- * No armed button either ("Really …", "Sure?", a state armed…/confirmDel…): that was the second kind of question.
+ * No armed button either: that was the second kind of question. Two signs of one: a label "Really …" / "Sure?", and a
+ * state named armed…, confirm…, asking… or …Armed that is not the `open` of a ConfirmDialog in the same file.
  *
  * EXPECTED, DERIVED BY HAND
  *   snippets:  onClick={() => apiDelete(u)}                       -> 1 finding
@@ -18,6 +19,9 @@
  *              the same, <ConfirmDialog onConfirm={del} />        -> 0
  *              del called by wrap, onClick={() => { void wrap() }} -> 1
  *              <Row onRemove={del} />                             -> 1
+ *              [confirmWipe] shown as {confirmWipe ? … : …}       -> 1 state
+ *              the same, <ConfirmDialog open={confirmWipe} />     -> 0
+ *              the same, open={confirmWipe !== null}              -> 0
  *   this tree: none but the exceptions listed below, each with its reason; every exception is still one.
  *   the old code (pinned: d2ceaea6e): the files read in the review are among the findings (OLD below).
  */
@@ -39,7 +43,7 @@ function eq(label, got, want) {
   console.log('  [FAIL] ' + label + ': got ' + g + ', want ' + JSON.stringify(want));
 }
 
-const DELETE_URL = /\/(?:delete|remove|clear|cleanup)[\x60'"]$/;
+const DELETE_URL = /(?:\/|[\x60'"])(?:delete|remove|clear|cleanup|wipe|discard|purge)[\x60'"]/;
 
 /** The unasked deletes of one source: ["line what", …]. wrappers = names imported from an api.ts that delete. */
 export function unasked(text, wrappers = new Set()) {
@@ -96,8 +100,28 @@ export function unasked(text, wrappers = new Set()) {
   return [...out];
 }
 
+/** The question states of one source that no ConfirmDialog opens on. */
+export function armedStates(text) {
+  const src = ts.createSourceFile('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const states = [];
+  const opens = new Set();
+  const names = (n) => { if (ts.isIdentifier(n)) opens.add(n.text); ts.forEachChild(n, names); };
+  const walk = (n) => {
+    if (ts.isVariableDeclaration(n) && ts.isArrayBindingPattern(n.name) && n.initializer && ts.isCallExpression(n.initializer)
+      && n.initializer.expression.getText(src) === 'useState') {
+      const name = n.name.elements[0]?.name?.getText(src) || '';
+      if (/^(?:armed|confirm|asking)|Armed$/.test(name)) states.push(name);
+    }
+    if (ts.isJsxAttribute(n) && n.name.getText(src) === 'open' && n.parent.parent.tagName.getText(src) === 'ConfirmDialog') names(n);
+    ts.forEachChild(n, walk);
+  };
+  walk(src);
+  return states.filter((s) => !opens.has(s));
+}
+
 const tree = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile() && /\.tsx?$/.test(f.name)).map((f) => join(f.parentPath, f.name));
+const states = (srcDir) => tree(srcDir).flatMap((f) => armedStates(readFileSync(f, 'utf8')).map((s) => relative(srcDir, f) + '#' + s));
 function findings(srcDir) {
   const files = tree(srcDir);
   const out = {};
@@ -126,15 +150,21 @@ const SNIPPETS = [
   ['handed on', 'function A() { const del = async () => { await apiDelete(u) }; return <Row onRemove={del} /> }', 1],
 ];
 for (const [label, text, n] of SNIPPETS) eq(label, unasked(text).length, n);
+const STATE = 'function A() { const [confirmWipe, setConfirmWipe] = useState(false); return ';
+eq('a state that changes the button', armedStates(STATE + '<b>{confirmWipe ? <i /> : <u />}</b> }'), ['confirmWipe']);
+eq('a state that opens the dialog', armedStates(STATE + '<ConfirmDialog open={confirmWipe} /> }'), []);
+eq('a state compared in open', armedStates(STATE + '<ConfirmDialog open={confirmWipe !== null} /> }'), []);
 
 const now = findings(join(ROOT, 'frontend/src'));
 const tmp = mkdtempSync(join(tmpdir(), 'delete-asks-'));
 let old;
+let oldStates;
 try {
   execFileSync('sh', ['-c', 'git archive d2ceaea6e frontend/src | tar -x -C "$1"', 'sh', tmp], { cwd: ROOT });
   old = findings(join(tmp, 'frontend/src'));
+  oldStates = states(join(tmp, 'frontend/src'));
 } finally { rmSync(tmp, { recursive: true, force: true }); }
-if (process.argv.includes('--list')) { console.log(JSON.stringify({ now, old: Object.keys(old) }, null, 1)); process.exit(0); }
+if (process.argv.includes('--list')) { console.log(JSON.stringify({ now, states: states(join(ROOT, 'frontend/src')), old: Object.keys(old), oldStates }, null, 1)); process.exit(0); }
 
 /** file#name of a bare delete that is called or handed on without ask(…), each with its reason. */
 const EXEMPT = {
@@ -167,6 +197,28 @@ const keys = (all) => new Set(Object.entries(all).flatMap(([f, list]) => list.ma
 console.log('this tree');
 eq('unasked deletes', [...keys(now)].filter((k) => !(k in EXEMPT)), []);
 eq('exceptions that are none any more', Object.keys(EXEMPT).filter((k) => !keys(now).has(k)), []);
+/** A question state without a ConfirmDialog in its file, each with its reason. */
+const LOCAL = 'throws away or converts a local draft';
+const STATES = {
+  'tabs/characters/CharactersTab.tsx#discardArmed': LOCAL,
+  'tabs/characters/FigureStored.tsx#confirm': 'opens StoredDeleteDialog, which lists every file',
+  'tabs/characters/TemplateCutTextureBox.tsx#confirm': 'puts a rejected answer on the figure, deletes nothing',
+  'tabs/characters/TemplateCutTextureBox.tsx#confirmBack': 'starts a job and names its cost, deletes nothing',
+  'tabs/map/MapTab.tsx#armedProp': 'the prop the next click on the map sets down',
+  'tabs/map/MapTab.tsx#discardArmed': LOCAL,
+  'tabs/map/TerrainTools.tsx#convArmed': LOCAL,
+  'tabs/props/usePropWorkspace.ts#discardArmed': LOCAL,
+  'tabs/variant/OwnMedia.tsx#asking': 'the row whose request is under way, no question',
+  'tabs/world/FurnishDialog.tsx#confirmClear': LOCAL,
+  'tabs/world/PlanPropStrip.tsx#confirmRemove': LOCAL,
+  'tabs/world/RoomLayoutEditor.tsx#armedProp': 'the prop the next click on the plan sets down',
+  'tabs/world/RoomLayoutEditor.tsx#armedVariant': 'the variant of that prop',
+  'tabs/world-dev/FreeModePanel.tsx#confirmDiscard': 'opens a dialog that lists what is undone',
+  'tabs/world-dev/FreeModePanel.tsx#confirmEmptyAccept': 'opens a dialog of its own, deletes nothing',
+};
+const nowStates = states(join(ROOT, 'frontend/src'));
+eq('question states without a dialog', nowStates.filter((s) => !(s in STATES)), []);
+eq('state exceptions that are none any more', Object.keys(STATES).filter((s) => !nowStates.includes(s)), []);
 /** What the reasons above lean on. */
 const text = (f) => readFileSync(join(ROOT, 'frontend/src', f), 'utf8');
 for (const f of ['components/ModelGallery.tsx', 'tabs/props/PropDetail.tsx', 'tabs/terrain/TerrainDetail.tsx']) {
@@ -187,6 +239,12 @@ const OLD = ['tabs/characters/CharacterListPanel.tsx', 'tabs/characters/Expressi
   'tabs/events/EventsTab.tsx', 'tabs/items/ItemsTab.tsx', 'tabs/map/SurfaceTexturesTab.tsx', 'tabs/poses/ClipInbox.tsx',
   'tabs/props/PropAreasPanel.tsx', 'tabs/props/PropVariantStrip.tsx', 'tabs/world/LocationGallery.tsx'];
 eq('files that deleted unasked and are clean now', OLD.filter((f) => !(f in old) || f in now), []);
+
+/** The wipe and the two "Discard all" were missed by the first round. */
+const OLD_LATE = ['tabs/characters/CharactersTab.tsx#confirmWipe', 'tabs/poses/PoseAnimationChoice.tsx#confirmDiscard',
+  'tabs/poses/PoseTransitionChoice.tsx#confirmDiscard'];
+eq('states that asked inline and are gone now', OLD_LATE.filter((s) => !oldStates.includes(s) || nowStates.includes(s)), []);
+eq('their deletes were unasked', OLD_LATE.map((s) => s.split('#')[0]).filter((f) => !(f in old) || f in now), []);
 
 if (failed) { console.log('\nFAILED (' + failed + ')'); process.exit(1); }
 console.log('\nOK');

@@ -738,6 +738,13 @@ async def generate_item_image_route(item_id: str, request: Request) -> Dict[str,
     except Exception:
         pass
 
+    from app.core.lora_library import dialog_loras
+    try:
+        if "loras" in overrides:
+            overrides["loras"] = dialog_loras(overrides["loras"])
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
     backend_name = str(overrides.get("backend") or "").strip()
     if backend_name:
         from app.core.explicit_backend import require_explicit_backend_async

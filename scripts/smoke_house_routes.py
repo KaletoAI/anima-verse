@@ -12,7 +12,8 @@ size on disk, and player reset returns 403.
 [F7] Removing saved UIDs simulates legacy JSON: copy-layout must still
 return 200 because its read and bulk_update must share persisted identities.
 [F3-UI/F5-UI] The reset action is wired to its endpoint and translated;
-server errors are rendered in an alert even on a newly opened panel.
+server errors are rendered in an alert that nothing folds away: the panel is an open section (no <details>), and an
+error of the first load has its own alert (2 alerts).
 """
 import os
 from pathlib import Path
@@ -117,8 +118,8 @@ def main():
                 panel = (Path(__file__).resolve().parents[1] / 'frontend/src/tabs/props/HouseBuildPanel.tsx').read_text()
                 assert '/house/reset-footprint' in panel
                 assert "t('Reset footprint from size')" in panel
-                assert 'status.error' in panel and 'role="alert"' in panel
-                assert 'open={status.built || running || !!status.error || !!error}' in panel
+                assert '{(error || status.error) && <p role="alert">' in panel
+                assert panel.count('role="alert"') == 2 and '<details' not in panel
             check('F3/F5-UI', ui)
             assert not failures, failures
             # Restore the older cases' initial footprint.

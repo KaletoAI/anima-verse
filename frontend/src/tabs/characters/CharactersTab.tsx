@@ -230,25 +230,24 @@ export function CharactersTab() {
   const [creatingNpc, setCreatingNpc] = useState(false)
   const { ask, dialog: confirmDialog } = useConfirm()
   const [deleting, setDeleting] = useState(false)
-  const [confirmWipe, setConfirmWipe] = useState(false)
   const [wiping, setWiping] = useState(false)
   // "Fresh start" dialog: open state, the intro text, and the running flag.
   const [freshOpen, setFreshOpen] = useState(false)
   const [freshIntro, setFreshIntro] = useState('')
   const [freshing, setFreshing] = useState(false)
-  // Leader whose MIND a linked body shares ('' = not linked). Fetched when a
-  // wipe/fresh-start confirmation opens: memories, thoughts, secrets and the
+  // Leader whose MIND a linked body shares ('' = not linked). Fetched when the
+  // fresh-start dialog opens: memories, thoughts, secrets and the
   // diary are the leader's and stay (ruling R3 of the linked characters).
   const [mindOwner, setMindOwner] = useState('')
   useEffect(() => {
     setMindOwner('')
-    if (!selected || !(confirmWipe || freshOpen)) return
+    if (!selected || !freshOpen) return
     let alive = true
     apiGet<{ leader?: string }>(`/characters/${encodeURIComponent(selected)}/link`)
       .then(s => { if (alive) setMindOwner(s?.leader || '') })
       .catch(() => { /* no link info: the plain confirmation stays */ })
     return () => { alive = false }
-  }, [selected, confirmWipe, freshOpen])
+  }, [selected, freshOpen])
   const [consolidating, setConsolidating] = useState(false)
   // Package panels that are a sub-tab of their own (hidden ones included —
   // the Skills tab points at them). The previous list stays until the next
@@ -514,13 +513,24 @@ export function CharactersTab() {
           .replace('{m}', String(r.memories ?? 0))
           .replace('{s}', String(r.summaries ?? 0)))
       }
-      setConfirmWipe(false)
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     } finally {
       setWiping(false)
     }
   }, [selected, wiping, t, toast])
+
+  /** Asks before the wipe. The question names a linked body's leader, so the link is read first. */
+  const askWipe = useCallback(async () => {
+    const name = selected
+    let leader = ''
+    try {
+      leader = (await apiGet<{ leader?: string }>(`/characters/${encodeURIComponent(name)}/link`))?.leader || ''
+    } catch { /* no link info: the plain question */ }
+    ask({ title: t('Wipe memory'), confirmLabel: t('Wipe'), run: wipeMemory,
+      message: t('Wipe ALL memory of {name}? Memories, summaries, rollups and the whole day timeline (diary, thoughts, mood/state history) — chat history stays. Irreversible.').replace('{name}', name)
+        + (leader ? ' ' + t("Memories, thoughts, secrets and diary belong to {leader}'s mind and stay.").replace('{leader}', leader) : '') })
+  }, [ask, selected, t, wipeMemory])
 
   const deleteCharacter = useCallback(async () => {
     if (!selected || deleting) return
@@ -1061,28 +1071,14 @@ export function CharactersTab() {
                   >
                     {consolidating ? t('Consolidating…') : `♻ ${t('Consolidate now')}`}
                   </button>
-                  {confirmWipe ? (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: '0.82em', color: '#e0a356' }}>
-                        {t('Wipe ALL memory of {name}? Memories, summaries, rollups and the whole day timeline (diary, thoughts, mood/state history) — chat history stays. Irreversible.').replace('{name}', selected)}
-                        {mindOwner ? ' ' + t("Memories, thoughts, secrets and diary belong to {leader}'s mind and stay.").replace('{leader}', mindOwner) : null}
-                      </span>
-                      <button className="ga-btn ga-btn-sm ga-btn-danger" disabled={wiping} onClick={() => { void wipeMemory() }}>
-                        {wiping ? t('Wiping…') : t('Wipe')}
-                      </button>
-                      <button className="ga-btn ga-btn-sm" disabled={wiping} onClick={() => setConfirmWipe(false)}>
-                        {t('Cancel')}
-                      </button>
-                    </span>
-                  ) : (
-                    <button
-                      className="ga-btn ga-btn-sm"
-                      title={t('Delete all derived memory: memories, summaries + weekly/season rollups, and the entire day timeline — diary entries, thoughts, mood/state/evolution history, action log, day cursor. Chat history and shared scenes stay. Test tool for the consolidation pipeline.')}
-                      onClick={() => setConfirmWipe(true)}
-                    >
-                      🧹 {t('Wipe memory')}
-                    </button>
-                  )}
+                  <button
+                    className="ga-btn ga-btn-sm"
+                    disabled={wiping}
+                    title={t('Delete all derived memory: memories, summaries + weekly/season rollups, and the entire day timeline — diary entries, thoughts, mood/state/evolution history, action log, day cursor. Chat history and shared scenes stay. Test tool for the consolidation pipeline.')}
+                    onClick={() => { void askWipe() }}
+                  >
+                    {wiping ? t('Wiping…') : `🧹 ${t('Wipe memory')}`}
+                  </button>
                   <button
                     className="ga-btn ga-btn-sm"
                     title={t('Re-initialize this character in place: it keeps its identity but forgets everything it lived through in this world. You give it one starting memory.')}

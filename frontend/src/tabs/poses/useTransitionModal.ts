@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 
-/** Portal dialogs share focus trapping, scroll locking and focus restoration. */
+/** Portal dialogs share focus trapping, scroll locking and focus restoration. They listen on the window, behind the
+ *  question of ConfirmDialog (document), which keeps its own Esc. */
 export function useTransitionModal(onClose: () => void, busy: boolean) {
   const box = useRef<HTMLDivElement>(null)
   const state = useRef({ onClose, busy })
@@ -22,10 +23,10 @@ export function useTransitionModal(onClose: () => void, busy: boolean) {
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
     }
-    document.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey)
     return () => {
       document.body.style.overflow = overflow
-      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey)
       previous?.focus()
     }
   }, [])

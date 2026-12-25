@@ -398,21 +398,24 @@ export function ItemsTab() {
 
   /** The picture renders this tab started and has not seen the end of: queue row → item name. */
   const renders = useRef(new Map<string, string>())
-  // A render that ended pushes "generation": the list re-reads the picture's caption (the draft stays as it is), and a
-  // failed render is named.
+  /** Asks how the open renders of this tab ended: a finished one re-reads the list for the picture and its caption (the
+   *  draft stays as it is), a failed one is named. */
+  const checkRenders = useCallback(() => {
+    if (!renders.current.size) return
+    for (const [id, name] of renders.current) {
+      trackResult(id).then((error) => {
+        if (error === undefined || !renders.current.delete(id)) return
+        if (!error) void reload()
+        else toast(t('No image for {name}: {error}').replace('{name}', () => name).replace('{error}', () => error), 'error')
+      }).catch(() => { /* no answer: the next push asks again */ })
+    }
+  }, [reload, t, toast])
+  // A render that ended pushes "generation" — any render, so most pushes are none of this tab's.
   useEffect(() => {
-    const onPush = debounced(() => {
-      void reload()
-      for (const [id, name] of renders.current) {
-        trackResult(id).then((error) => {
-          if (error === undefined || !renders.current.delete(id) || !error) return
-          toast(t('No image for {name}: {error}').replace('{name}', () => name).replace('{error}', () => error), 'error')
-        }).catch(() => { /* no answer: the next push asks again */ })
-      }
-    }, 300)
+    const onPush = debounced(checkRenders, 300)
     const off = syncHub().onTopics(['generation'], onPush)
     return () => { off(); onPush.cancel() }
-  }, [reload, t, toast])
+  }, [checkRenders])
 
   // Submit handler the ImageGenDialog calls on Generate. The dialog
   // payload uses LoRA name+strength; the items endpoint expects
@@ -430,14 +433,17 @@ export function ItemsTab() {
       try {
         const r = await apiPost<{ track_id?: string }>(`/inventory/items/${encodeURIComponent(draft.id)}/generate-image`, body)
         toast(t('Image queued'))
-        // The push below shows the picture, or says why there is none.
-        if (r?.track_id) renders.current.set(r.track_id, draft.name || draft.id)
+        // The push shows the picture, or says why there is none; a render that ended before this answer already pushed.
+        if (r?.track_id) {
+          renders.current.set(r.track_id, draft.name || draft.id)
+          checkRenders()
+        }
       } catch (e) {
         toast(t('Error') + ': ' + (e as Error).message, 'error')
         throw e
       }
     },
-    [draft, t, toast],
+    [checkRenders, draft, t, toast],
   )
 
   const addOwner = useCallback(
@@ -477,6 +483,10 @@ export function ItemsTab() {
   if (items === null) return <div className="ga-loading">{t('Loading…')}</div>
 
   const isOutfit = draft?.category === 'outfit_piece'
+  // The file name changes with every render: the address stays the same until there is another picture.
+  const imageUrl = draft && !draft.isNew
+    ? `/inventory/items/${encodeURIComponent(draft.id)}/image?v=${encodeURIComponent(items.find((it) => it.id === draft.id)?.image || '')}`
+    : ''
 
   return (
     <div className={`ga-items-grid${isOutfit ? ' has-silhouette' : ''}`}>
@@ -699,8 +709,8 @@ export function ItemsTab() {
             <div className="ga-items-image-panel">
               <div className="ga-form-section-label">{t('Image')}</div>
               <div className="ga-items-image-preview">
-                <img src={`/inventory/items/${encodeURIComponent(draft.id)}/image?t=${Date.now()}`} alt=""
-                  {...enlarge({ src: `/inventory/items/${encodeURIComponent(draft.id)}/image?t=${Date.now()}`, alt: draft.name || draft.id })} />
+                <img src={imageUrl} alt=""
+                  {...enlarge({ src: imageUrl, alt: draft.name || draft.id })} />
               </div>
               {(() => {
                 const meta = items?.find((it) => it.id === draft.id)?.image_meta

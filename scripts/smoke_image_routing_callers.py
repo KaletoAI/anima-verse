@@ -149,6 +149,9 @@ P12 (fix round 1) back view of a prop WITHOUT a front image, front_reference
 P13 POST generate-image with explicit backend "Cloud": the answer names the queue row (track_id). When the render
    ends, the row is completed without an error, or - Cloud dead - failed with one, and exactly one "generation" push
    goes to the admins AFTER the row is closed: the newest finished row at the push is that one.
+P14 dialog LoRAs, "soft.safetensors" being associated with "Cloud": an item render with strength 0 sends strength 0.0
+   (it used to become 1.0); the time-variant route hands 0 on as 0.0. Both routes answer 400 for the strength "strong",
+   for a null strength and for the name 5, and start nothing.
 
 PART D — scene view + event image (occasions "scene_view", "event"; plan
 Task 14 + binding review note B2). Same fake pool as part B.
@@ -921,6 +924,51 @@ def part_p():
                   [("generation", "Admins", [(row.get("status"), row.get("error") or "")])])
     finally:
         sync_topics.notify = _notify
+
+    from app.core import config as cfg_mod, world_ops
+    from app.routes import world as world_routes
+
+    def _body(**fields):
+        class _B:
+            async def json(self):
+                return fields
+        return _B()
+    cloud = FakeBackend("Cloud", 5, "keywords")
+    install_pool(cloud)
+    _real_options = cfg_mod.get_lora_options
+    cfg_mod.get_lora_options = lambda name, lora_filter="": [{"name": "soft.safetensors"}]
+    _real_variant = world_ops.generate_time_variant_core
+    handed, started = [], []
+
+    async def _variant(*a, **kw):
+        handed.append(kw["loras"])
+        return {}
+    world_ops.generate_time_variant_core = _variant
+    try:
+        soft = {"name": "soft.safetensors", "strength": 0}
+        inventory_routes.generate_item_image_sync(iid, {"backend": "Cloud", "loras": [
+            {"file": "soft.safetensors", "strength": 0}]})
+        check("P14 item: strength 0", [c["params"].get("lora_inputs") for c in cloud.calls],
+              [[{"name": "soft.safetensors", "strength": 0.0}]])
+        asyncio.run(world_routes.generate_time_variant("x", "src.png", _body(loras=[soft])))
+        check("P14 variant: strength 0", handed, [[{"name": "soft.safetensors", "strength": 0.0}]])
+        inventory_routes.generate_item_image_sync = lambda *a, **kw: started.append(a)
+        for bad in ({**soft, "strength": "strong"}, {**soft, "strength": None}, {**soft, "name": 5}):
+            for name, call in (
+                    ("item", lambda: inventory_routes.generate_item_image_route(iid, _body(loras=[bad]))),
+                    ("variant", lambda: world_routes.generate_time_variant("x", "src.png", _body(loras=[bad])))):
+                try:
+                    asyncio.run(call())
+                    status = "no exception"
+                except HTTPException as e:
+                    status = e.status_code
+                check(f"P14 {name}: {bad} refused", status, 400)
+        time.sleep(0.2)          # a wrongly started thread would have run by now
+        check("P14 nothing started", (started, len(handed), len(cloud.calls)), ([], 1, 1))
+    finally:
+        inventory_routes.generate_item_image_sync = _real_sync
+        world_ops.generate_time_variant_core = _real_variant
+        cfg_mod.get_lora_options = _real_options
 
     from app.imagegen.base import BackendBusyError
     track_errors = []
