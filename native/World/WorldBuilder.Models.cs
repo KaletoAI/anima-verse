@@ -113,7 +113,8 @@ public sealed partial class WorldBuilder
             var distance = DistanceOf(slot.Group, rec.Spec);
             var template = await _models.GetAsync(url, faces: Nav.NavSource.IsObstacleSpec(rec.Spec), distance: distance);
             if (template is not null) await _models.Mounts.Turn(distance);
-            if (rec.WantUrl != url || slot.Generation != generation || !IsMounted(slot)) return;
+            // The turn of a load that waited while the world was closed is granted all the same.
+            if (_residencyStopped || rec.WantUrl != url || slot.Generation != generation || !IsMounted(slot)) return;
             rec.WantUrl = null;
             if (template is null) return;   // keep what stands
             var placed = ModelPlacement.Place(ModelCache.Instance(template), rec.Spec);

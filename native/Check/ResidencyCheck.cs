@@ -29,6 +29,8 @@ namespace AnimaNative.Check;
 /// runs inside the pump that measures it.
 /// R17 on a clock that moves 3 ms with every reading, one TickView with the once-a-second model pass and one DeriveStands leave a
 /// hitch mark for each of their steps.
+/// R18 a tier swap waits for its turn when the world closes: the models are freed, the swap ends without touching them and the
+/// old mesh stands.
 /// R16 frees the templates while such a mount waits for its turn: it drains without leaving a node. R14 removes the placement fixture's stool/cot and therefore their sit/lie spots.
 /// Expected order is checked per id, because the two independent queue slots may interleave their commits.
 /// </summary>
@@ -164,7 +166,7 @@ public static class ResidencyCheck
             await Shutdown(host, fixtures);
             await Budget(host, fixtures, shutdown: false);
             await Budget(host, fixtures, shutdown: true);
-            return "residency R1-R17 ok (order, pins, hysteresis, rollback, ownership, reveal epoch, storey/close rebuild, shutdown, mount budget)";
+            return "residency R1-R18 ok (order, pins, hysteresis, rollback, ownership, reveal epoch, storey/close rebuild, shutdown, mount budget)";
         }
         finally { builder.StopResidency(); await builder.WhenResidencyIdle(); builder.Models?.FreeAll(); world.Free(); }
     }
@@ -223,8 +225,22 @@ public static class ResidencyCheck
             Need("R15 the frames mount it", builder.Slots["held-detail"].Ready && builder.Models.Loaded == loaded + 1
                 && builder.Slots["held-detail"].Placements.Single().Node is not null && mounts.Waiting == 0);
             Marks(host.GetViewport(), builder);
+            await SwapAtClose(host, builder);
         }
         finally { builder.StopResidency(); builder.Models?.FreeAll(); if (GodotObject.IsInstanceValid(world)) world.Free(); }
+    }
+
+    private static async Task SwapAtClose(Node3D host, WorldBuilder builder)
+    {
+        var mounts = builder.Models!.Mounts;
+        var slot = builder.Slots["loc-open"];
+        var before = slot.Placements.Select(p => (p.Url, p.Node)).ToArray();
+        var swap = builder.SwapTierAsync(slot, false, slot.InteriorTier == "low" ? "full" : "low");
+        await Wait(host, () => mounts.Waiting > 0);
+        builder.StopResidency(); builder.Models.FreeAll();
+        await Task.WhenAny(swap, Task.Delay(5000));
+        Need("R18 a waiting swap ends with the world: " + swap.Exception?.InnerException?.Message, swap.IsCompletedSuccessfully);
+        Need("R18 and leaves the old meshes", swap.Result == 0 && slot.Placements.Select(p => (p.Url, p.Node)).SequenceEqual(before));
     }
 
     private static void Marks(Viewport viewport, WorldBuilder builder)
