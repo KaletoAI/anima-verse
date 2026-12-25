@@ -5,7 +5,7 @@ drawn map (painted terrain areas, optional height areas and where locations
 stand, all in world metres) into the exact rows the map editor writes, so
 nothing downstream has to know the map came from a model rather than from a
 mouse. It writes nothing itself: the World Dev free-mode tools
-(``app/core/world_dev_tools.py`` — add_terrain_area, add_height_area,
+(``app/core/world_dev/`` — add_terrain_area, add_height_area,
 place_location, create_location, ...) run their input through it and write
 through the core writers, journaled so a run can be undone exactly.
 

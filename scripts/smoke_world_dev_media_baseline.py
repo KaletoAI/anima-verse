@@ -243,7 +243,8 @@ check("(h) entry marked undone", [e["seq"] for e in wr.entries(r, turn=2)] == []
 check("(h) baseline back to the prior dict", wr.baselines(r).get(KEY) == ADA, wr.baselines(r))
 
 # (j) real handlers: same-turn create_character + delete_created
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.models.character import character_row_exists  # noqa: E402
 
 wu._HANDLERS["delete_character"] = _REAL_DELETE_CHARACTER

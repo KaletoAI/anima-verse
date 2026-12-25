@@ -3,7 +3,7 @@
 
 A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Every tool call goes through
-world_dev_tools.run_tool exactly as the agent loop calls it.
+world_dev.registry.run_tool exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python -m scripts.smoke_world_dev_blocking_props
@@ -13,7 +13,7 @@ WHAT IS CHECKED, and where every expected value comes from
 
 Props (fixtures through props.create_prop, no mesh):
   CRATE = width 2, depth 1, height 1;  BENCH = width 1.8, depth 0.6, height 0.9.
-  Numbers in result lines go through world_dev_tools._g (no trailing ".0").
+  Numbers in result lines go through world_dev.common._g (no trailing ".0").
   Without a mesh the blocking footprint is the sidecar's width x depth plus
   2 * block_pad_m (walk_blockers, B1) — the BENCH box is half_w 0.9, half_d 0.3.
 
@@ -133,7 +133,8 @@ db.init_schema()
 from app.core import props  # noqa: E402
 from app.core import walk_blockers  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.models import character as ch  # noqa: E402
 from app.models import world_props as wp  # noqa: E402

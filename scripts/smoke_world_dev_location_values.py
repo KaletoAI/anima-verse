@@ -5,7 +5,7 @@ resolved (gap 17, review finding 5).
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-p1-characters.md, Task 8.
 A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Tool calls go through
-``world_dev_tools.run_tool`` exactly as the agent loop calls them.
+``world_dev.registry.run_tool`` exactly as the agent loop calls them.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_location_values.py
@@ -88,7 +88,7 @@ Turns 9/10, dropping the entry room WITH entry_room: rooms [Hall (id)] +
   before. rooms [Hall (id)] + entry_room "Hall" -> ok, entry_room == Hall's id;
   undo -> record as before (Kitchen and its entry back).
 Turns 11/12, the by-name entry write fails AFTER the main write
-  (wt._write_entry_room_by_name monkeypatched to raise RuntimeError "boom"):
+  (wt_locations._write_entry_room_by_name monkeypatched to raise RuntimeError "boom"):
   update rooms [Hall, Kitchen, {name "Attic"}] + entry_room "Attic" -> run_tool
   re-raises the RuntimeError (a failure, not a refusal: run_tool raises it on),
   the newest journal row is a "write" (step.writing reconciles: the rooms were
@@ -101,7 +101,7 @@ Turn 2 (q), one rate per stat (F8d; map3d_sanitize._sanitize_stat_rates keeps a
   entry per stat is the editor's meaning): the character templates are read
   from a temp directory with ONE template whose one field has store
   "status_effects" (stat_hints.get_all_stat_keys collects exactly those), so
-  S = wt._stat_keys()[0] — the stat key is read, never named here.
+  S = wt_args._stat_keys()[0] — the stat key is read, never named here.
   update stat_rates [{S, 2}, {S, -1}] -> refused "'stat_rates[1].stat' 'S' is
   already rated in stat_rates[0] — one entry per stat", record unchanged; the
   same in a room (rooms [Hall (id) with those rates, Kitchen (id)]) -> "'rooms[0]
@@ -157,7 +157,8 @@ character_template.get_templates_dir = lambda: TEMPLATES  # type: ignore[assignm
 character_template.clear_template_cache()
 
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import args as wt_args, locations as wt_locations, registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.terrain_types import effective_catalog  # noqa: E402
 from app.models.world import get_location_by_id, list_locations  # noqa: E402
@@ -173,7 +174,7 @@ def check(label, cond, detail=None):
 
 
 # ── (q) a fresh run: the doubled stat is refused before the first write ──
-STATS = wt._stat_keys()
+STATS = wt_args._stat_keys()
 check("(q) fixture: the temp world has a stat key", bool(STATS), STATS)
 S = STATS[0] if STATS else "?"
 TWICE = [{"stat": S, "per_hour": 2}, {"stat": S, "per_hour": -1}]
@@ -413,14 +414,14 @@ for turn, entry, want_entry in ((9, "", ""), (10, "Hall", HALL)):
     check(f"{tag}: record as before", inn == before, wu.diff_keys(before, inn))
 
 # ── Turns 11/12: the by-name entry write fails after the main write ──────
-_real_by_name = wt._write_entry_room_by_name
+_real_by_name = wt_locations._write_entry_room_by_name
 
 
 def _boom(*_a, **_k):
     raise RuntimeError("boom")
 
 
-wt._write_entry_room_by_name = _boom
+wt_locations._write_entry_room_by_name = _boom
 try:
     before11 = get_location_by_id(INN)
     raised = None
@@ -458,7 +459,7 @@ try:
     check("(p) create: no place Demo Fail",
           not any(l.get("name") == "Demo Fail" for l in list_locations()))
 finally:
-    wt._write_entry_room_by_name = _real_by_name
+    wt_locations._write_entry_room_by_name = _real_by_name
 
 # ── Discard preview agrees with undo ─────────────────────────────────────
 prev = wu.discard_preview(run)

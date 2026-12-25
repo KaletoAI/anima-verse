@@ -3,7 +3,7 @@
 
 Usage:  ./.venv/bin/python scripts/smoke_world_dev_activities_hint.py
 
-Calls ``world_dev_tools._check_location_fields`` directly in a temp storage dir
+Calls ``world_dev.args._check_location_fields`` directly in a temp storage dir
 (``paths.init`` and ``ANIMATION_CLIPS_DIR`` set before any world-DB import).
 
 WHAT IS CHECKED, and where every expected value comes from
@@ -33,7 +33,8 @@ from app.core import paths  # noqa: E402
 
 paths.init(STORAGE)
 
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import args as wt_args, registry as wt  # noqa: E402
 
 failures = []
 
@@ -50,7 +51,7 @@ def main():
         # 1. Location-level 'activities'
         msg1 = None
         try:
-            wt._check_location_fields({"activities": ["x"]}, "patch")
+            wt_args._check_location_fields({"activities": ["x"]}, "patch")
         except wt.ToolRefusal as exc:
             msg1 = str(exc)
         check("location 'activities' refused with activity_hint",
@@ -59,7 +60,7 @@ def main():
         # 2. Room-level 'activities'
         msg2 = None
         try:
-            wt._check_location_fields({"rooms": [{"name": "A", "activities": ["x"]}]}, "patch")
+            wt_args._check_location_fields({"rooms": [{"name": "A", "activities": ["x"]}]}, "patch")
         except wt.ToolRefusal as exc:
             msg2 = str(exc)
         check("room 'activities' refused with rooms[0]: prefix and activity_hint",
@@ -69,7 +70,7 @@ def main():
         # 3. Valid 'activity_hint'
         err3 = None
         try:
-            wt._check_location_fields({"activity_hint": "baden"}, "patch")
+            wt_args._check_location_fields({"activity_hint": "baden"}, "patch")
         except wt.ToolRefusal as exc:
             err3 = str(exc)
         check("location 'activity_hint' accepted", err3 is None, err3)

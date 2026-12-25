@@ -7,7 +7,7 @@ docs/superpowers/plans/2026-11-25-world-dev-free-media.md, Task 1).
 Usage: ./.venv/bin/python scripts/smoke_world_dev_read_errors.py
 Runs in a temp world (STORAGE_DIR / INSTANCE_DIR / ANIMATION_CLIPS_DIR temp,
 paths.init before any world-DB import), no server, no LLM. Tool calls go
-through world_dev_tools.run_tool exactly as the agent loop calls them.
+through world_dev.registry.run_tool exactly as the agent loop calls them.
 
 The patches replace the MODULE attribute the code imports at call time
 (`from app.models.rules import rules_naming` inside the function body reads
@@ -16,7 +16,7 @@ the tool sees.
 
 WHAT IS CHECKED, and where every expected value comes from:
 
-The refusal text is world_dev_tools._naming_refs:
+The refusal text is world_dev.characters._naming_refs:
   "the <label> could not be read (<str(exc)>) — nothing was deleted"
 with label "world rules" for rules.rules_naming and "secrets" for
 secrets.secrets_naming. str(RuleWriteError("broken")) == "broken",
@@ -204,7 +204,8 @@ config.load(STORAGE / "config.json")
 db.init_schema()
 
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.models import character as ch  # noqa: E402
 from app.models import rules, secrets  # noqa: E402

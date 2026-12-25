@@ -4,7 +4,7 @@
 Usage:  ./.venv/bin/python -m scripts.smoke_world_dev_update_terrain_type
 
 A temp world (paths.init BEFORE any world-DB import), an empty ANIMATION_CLIPS_DIR; no server, no LLM.
-Every call goes through world_dev_tools.run_tool exactly as the agent loop calls it.
+Every call goes through world_dev.registry.run_tool exactly as the agent loop calls it.
 
 WHAT IS CHECKED, and where every expected value comes from
 ----------------------------------------------------------
@@ -57,7 +57,8 @@ db.init_schema()
 
 from app.core import terrain_types as tt  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 
 failures = []

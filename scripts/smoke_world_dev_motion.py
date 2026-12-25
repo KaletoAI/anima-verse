@@ -62,7 +62,8 @@ config.load(paths.get_config_path())
 db.init_schema()
 from app.core import glb_mesh, motion_props, props, sign_mesh, sign_props  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.models import world_props  # noqa: E402
 from app.models.world import get_gallery_dir  # noqa: E402
@@ -294,7 +295,7 @@ report = wu.undo(run, turn=3)
 check("a foreign change is left alone", motion_props.of_prop(ad)[1]["glitch"] == "none", report)
 
 print("(j) manual")
-text = wt.render_manual("motion")
+text = wt_read.render_manual("motion")
 check("below 16 000 characters", len(text) < 16000, len(text))
 absent = [w for w in (*motion_props.SCREEN_MODES, *motion_props.HOLO_MODES, *motion_props.GLITCHES, *motion_props.TRANSITIONS)
           if f"`{w}`" not in text] + [d for d in motion_props.SCROLL_DIRS if d not in text]

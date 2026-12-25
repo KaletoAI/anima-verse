@@ -69,7 +69,7 @@ entry (save_gallery_prompt) and its gallery_meta.json image_metas entry
       exist before) -> only ["gallery_image"] at "world_gallery/O/img1.png":
       whether O's dir existed before the core ran was never checked, so it is
       not claimed as the step's; world_gallery/L was not created.
-  (j) cross-turn delete_created (world_dev_tools._remove_earlier_media) of L
+  (j) cross-turn delete_created (world_dev.delete._remove_earlier_media) of L
       with one "done" media row holding the (a) artefacts: the removal takes
       img1.png AND the gallery dir, the count of FILES removed is 1 (the dir
       is no file), and world_gallery/L is gone.
@@ -300,12 +300,13 @@ location_gallery.generate_gallery_image_core = fake_gallery
 print("(j) cross-turn delete_created counts files, not the gallery dir")
 from types import SimpleNamespace  # noqa: E402
 
-from app.core import world_dev_tools as wdt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import delete as wdt_delete  # noqa: E402
 
 _, arts_j = produce()
 row_j = wr.add_media_row(run, "location", L, [])
 wr.update_media_row(row_j, status="done", produced=arts_j)
-count = wdt._remove_earlier_media(SimpleNamespace(ctx=SimpleNamespace(run_id=run)), "location", L)
+count = wdt_delete._remove_earlier_media(SimpleNamespace(ctx=SimpleNamespace(run_id=run)), "location", L)
 check("(j) one file removed", count == 1, count)
 check("(j) gallery dir gone", not GDIR.exists(), sorted(os.listdir(GDIR)) if GDIR.exists() else None)
 

@@ -4,7 +4,7 @@ docs/superpowers/plans/2026-11-25-world-dev-free-fixes.md, Task 12).
 
 A temp world and instance (STORAGE_DIR / INSTANCE_DIR / ANIMATION_CLIPS_DIR /
 ANIMATION_RIG_FILE temp, paths.init BEFORE any world-DB import); no server, no
-LLM, no render. Tool calls go through ``world_dev_tools.run_tool`` exactly as
+LLM, no render. Tool calls go through ``world_dev.registry.run_tool`` exactly as
 the agent loop calls them; the gate readers of (a) are stubbed on their modules.
 
 Usage:
@@ -118,7 +118,8 @@ db.init_schema()
 from app.core import figure_build, generation_pause, model_refs, npc_spawn, props  # noqa: E402
 from app.core import world_dev_media as wdm  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.imagegen import base as imagegen_base  # noqa: E402
 from app.models import world_props as wp  # noqa: E402
 from app.models.world import upsert_location  # noqa: E402

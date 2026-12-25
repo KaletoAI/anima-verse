@@ -8,7 +8,7 @@ A temp world and instance (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM, no render: ``get_image_service`` raises,
 ``garment_assembly.schedule`` and ``figure_build.request`` are no-ops (their calls are
 counted), so nothing CPU- or GPU-heavy starts. Characters are made by the real
-``create_character`` tool (``world_dev_tools.run_tool``).
+``create_character`` tool (``world_dev.registry.run_tool``).
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_media_hairstyle.py
@@ -110,7 +110,8 @@ image_service.get_image_service = _no_render
 from app.core import figure_build, garment_assembly, garment_hair  # noqa: E402
 from app.core import world_dev_media as wdm  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.keyed_lock import keyed_lock  # noqa: E402
 from app.models.character import (character_row_exists, get_character_profile,  # noqa: E402

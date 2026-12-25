@@ -4,7 +4,7 @@ blocks, Setup save check and the World Dev tools with their undo.
 
 A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Every tool step goes through
-world_dev_tools.run_tool exactly as the agent loop calls it.
+world_dev.registry.run_tool exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python -m scripts.smoke_world_dev_atmosphere
@@ -117,7 +117,8 @@ from app.core import atmosphere as atm  # noqa: E402
 from app.core import backdrop as bd  # noqa: E402
 from app.core import config_admin, config_scope  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 
 failures = []
@@ -356,7 +357,7 @@ values = config_admin.world_values([bd.SECTIONS_PATH, bd.ENABLED_PATH])
 check("E the last one gone", values[bd.SECTIONS_PATH] == UNSET and bd.get_payload() == {}, values)
 backdrop_call(C, 1, {"section": 1, "style": "mountains"}, False, "none yet")
 config_admin.set_world_values({bd.ENABLED_PATH: False, bd.SECTIONS_PATH: UNSET})
-manual = wt.render_manual("atmosphere")
+manual = wt_read.render_manual("atmosphere")
 check("E manual: every key", all(f"`{k}`" in manual for k in (*bd.DEFAULTS, "section")) and "city in the south" in manual)
 
 print()

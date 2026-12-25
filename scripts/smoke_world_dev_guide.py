@@ -4,7 +4,7 @@ boundary patch refusal, check_run gaps, world-prop room check).
 
 A temp world (STORAGE_DIR / INSTANCE_DIR temp dirs, paths.init BEFORE any
 world-DB import), an EMPTY ANIMATION_CLIPS_DIR; no server, no LLM. Every tool
-call goes through ``world_dev_tools.run_tool`` exactly as the agent loop calls
+call goes through ``world_dev.registry.run_tool`` exactly as the agent loop calls
 it.
 
 Usage:
@@ -150,7 +150,8 @@ db.init_schema()
 from app.core import props  # noqa: E402
 from app.core import world_dev_agent as wa  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt, world_props as wt_world_props  # noqa: E402
 from app.models.inventory import add_item, list_items  # noqa: E402
 from app.models.world import get_location_by_id, list_locations  # noqa: E402
 
@@ -455,13 +456,13 @@ res_hl = call(run_wp, "set_room_layout", {
     "layout": {"rooms": [{"id": H_RID, "x": -4, "y": -4, "w": 8, "d": 8}]}})
 check("5 fixture Hall laid out", res_hl.ok and res_hl.wrote, res_hl)
 
-w_out = wt._world_prop_warnings(108.0, 108.0)
+w_out = wt_world_props._world_prop_warnings(108.0, 108.0)
 w_out_text = "; ".join(w_out)
 check("5a inside outline, outside rooms: no furnish_rooms, says none of its rooms",
       "but in none of its rooms" in w_out_text and "furnish_rooms" not in w_out_text,
       w_out)
 
-w_in = wt._world_prop_warnings(100.0, 100.0)
+w_in = wt_world_props._world_prop_warnings(100.0, 100.0)
 w_in_text = "; ".join(w_in)
 check("5b inside room: mentions place_room_prop or furnish_rooms",
       "place_room_prop" in w_in_text and "furnish_rooms" in w_in_text,
@@ -479,13 +480,13 @@ res_rl = call(run_wp, "set_room_layout", {
     "layout": {"rooms": [{"id": R_RID, "x": 2, "y": -4, "w": 6, "d": 8, "level": 0}]}})
 check("5c fixture Rotated Hall off-centre room laid out", res_rl.ok and res_rl.wrote, res_rl)
 
-w_rot_in = wt._world_prop_warnings(300.0, 95.0)
+w_rot_in = wt_world_props._world_prop_warnings(300.0, 95.0)
 w_rot_in_text = "; ".join(w_rot_in)
 check("5c (300, 95) inside rotated room: mentions place_room_prop and furnish_rooms",
       "place_room_prop" in w_rot_in_text and "furnish_rooms" in w_rot_in_text,
       w_rot_in)
 
-w_rot_out = wt._world_prop_warnings(306.0, 100.0)
+w_rot_out = wt_world_props._world_prop_warnings(306.0, 100.0)
 w_rot_out_text = "; ".join(w_rot_out)
 check("5d (306, 100) outside rotated room, inside outline: none of its rooms, no furnish_rooms",
       "but in none of its rooms" in w_rot_out_text and "furnish_rooms" not in w_rot_out_text,

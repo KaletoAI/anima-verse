@@ -7,7 +7,7 @@ A temp world and instance (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM, no render: ``get_image_service``
 raises, the task queue's ``submit`` only COUNTS (the lane never runs), so
 every media row stays where scheduling put it. Tools run through
-``world_dev_tools.run_tool`` (the real journal + the real _Step hooks).
+``world_dev.registry.run_tool`` (the real journal + the real _Step hooks).
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_media_interrupted.py
@@ -136,7 +136,8 @@ from app.core import figure_build  # noqa: E402
 from app.core import world_dev_agent as wa  # noqa: E402
 from app.core import world_dev_media as wdm  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core.task_queue import get_task_queue  # noqa: E402
 from app.models.character_template import clear_template_cache  # noqa: E402
 from app.plugins import registry  # noqa: E402

@@ -6,7 +6,7 @@ docs/superpowers/plans/2026-11-25-world-dev-free-p3-world-systems.md, Task 10).
 Usage: ./.venv/bin/python scripts/smoke_world_dev_world_systems.py
 Runs in a temp world (STORAGE_DIR / INSTANCE_DIR / ANIMATION_CLIPS_DIR temp,
 paths.init before any world-DB import), no server, no LLM. Tool calls go
-through world_dev_tools.run_tool exactly as the agent loop calls them; one
+through world_dev.registry.run_tool exactly as the agent loop calls them; one
 run, two turns.
 
 WHAT IS CHECKED, and where every expected value comes from:
@@ -139,7 +139,8 @@ config.load(STORAGE / "config.json")
 db.init_schema()
 
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.body_slots import piece_slots_for_character  # noqa: E402
 from app.core.db import get_connection  # noqa: E402

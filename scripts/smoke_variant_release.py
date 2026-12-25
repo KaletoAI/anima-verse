@@ -338,7 +338,8 @@ def error(action, *args, **kwargs):
 
 
 def world(root, base):
-    from app.core import build_export, variant_gate, variant_page, variant_release as release, variant_sync, world_dev_tools
+    from app.core import build_export, variant_gate, variant_page, variant_release as release, variant_sync
+    from app.core.world_dev import characters as world_dev_characters, registry as world_dev_registry
     from app.core.i18n import t
     from app.core.db import get_connection, transaction
     from app.models import character, inventory
@@ -438,11 +439,11 @@ def world(root, base):
     check("l) profile save", character.save_character_profile(ONE, older), False)
     check("l) route", post(f"/characters/{ONE}/profile", {"fields": {"age": 31}}), (422, german))
     check("l) 17 has its own reason", post(f"/characters/{ONE}/profile", {"fields": {"age": 17}})[1].endswith("(unter 18)."))
-    step = world_dev_tools._Step(None, "update_character", {})
+    step = world_dev_registry._Step(None, "update_character", {})
     try:
-        world_dev_tools._update_character(step, {"name": ONE, "patch": {"age": 31}})
+        world_dev_characters._update_character(step, {"name": ONE, "patch": {"age": 31}})
         check("l) World Dev", False)
-    except world_dev_tools.ToolRefusal as e:
+    except world_dev_registry.ToolRefusal as e:
         check("l) World Dev", str(e), f"The age of {ONE} follows the base and cannot be changed in this world.")
     packed = gate.pack(ONE, ONE, profile={"age": 31})
     got = admin.post("/characters/import?overwrite=true", files={"file": ("x.zip", packed, "application/zip")}, headers={"Accept-Language": "de"})
@@ -564,7 +565,7 @@ def world(root, base):
     check("o) create", (post("/characters/create", {"character_name": FAR, "template": "human-default"}), gone()), ((422, german), nobody))
     check("o) create, other letters", post("/characters/create", {"character_name": "Demo-Far", "template": "human-default"}), (422, german.replace(FAR, "Demo-Far")))
     check("o) import", (upload(), gone()), ((422, german), nobody))
-    check("o) World Dev, the tool", error(world_dev_tools._create_character, world_dev_tools._Step(None, "create_character", {}), {"data": person_of}), text)
+    check("o) World Dev, the tool", error(world_dev_characters._create_character, world_dev_registry._Step(None, "create_character", {}), {"data": person_of}), text)
     check("o) World Dev, the writer", (error(world_dev_apply.apply_character, dict(person_of), must_be_new=True), gone()), (text, nobody))
     check("o) temporary NPC", (error(npc_ops.apply_npc, dict(person_of), "", created_by="smoke"), gone()), (text, nobody))
     check("o) another body", (create_linked("Demo-Two", FAR), gone()), ({"ok": False, "error": text}, nobody))

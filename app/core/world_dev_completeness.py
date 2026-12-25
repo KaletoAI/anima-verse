@@ -117,8 +117,7 @@ def character_gaps(name: str, scope: Optional[Set[str]] = None) -> List[str]:
     home``). Media gaps are not here (:func:`media_gaps`)."""
     from app.core import soul_writer
     from app.core.world_dev_apply import _template_has_wardrobe
-    from app.core.world_dev_tools import (_appearance_lead_error, _field_store,
-                                          _missing_body_attrs, _template_fields)
+    from app.core.world_dev.characters import _appearance_lead_error, _field_store, _missing_body_attrs, _template_fields
     from app.models.character import (get_character_config,
                                       get_character_current_location,
                                       get_character_daily_schedule,
@@ -197,7 +196,7 @@ def character_gaps(name: str, scope: Optional[Set[str]] = None) -> List[str]:
             _log().warning("gaps of %s: secrets not readable: %s", name, exc)
     if wanted("skills"):
         try:
-            from app.core.world_dev_tools import _open_skill_decisions
+            from app.core.world_dev.placement import _open_skill_decisions
             open_groups = _open_skill_decisions(name)
         except Exception as exc:  # noqa: BLE001
             _log().warning("gaps of %s: skill decisions not readable: %s", name, exc)
@@ -410,7 +409,7 @@ def _missing_entrance_path(loc: Dict[str, Any]) -> bool:
         from app.core.boundary_entry import opening_world_points
         from app.core.scene_recipe import compose_scene
         from app.core.terrain_types import effective_catalog
-        from app.core.world_dev_tools import _edge_gap_m
+        from app.core.world_dev.locations import _edge_gap_m
         from app.core.world_geometry import (boundary_world_points,
                                              local_to_world, polygon_distance,
                                              polygon_points)
@@ -454,7 +453,7 @@ def _missing_entrance_path(loc: Dict[str, Any]) -> bool:
 def run_placed_locations(run_id: str) -> List[Dict[str, Any]]:
     """Every still-existing placed location created by ``run_id`` (journal
     scope None, with finite pos_x and pos_z). Shared between completeness
-    (:func:`_settlement_spacing_gap`) and ``world_dev_tools._spacing_note``."""
+    (:func:`_settlement_spacing_gap`) and ``world_dev.locations._spacing_note``."""
     from app.models.world import get_location_by_id
     out: List[Dict[str, Any]] = []
     for kind, ident, scope in run_elements(run_id):
@@ -474,10 +473,8 @@ def _settlement_spacing_gap(loc: Dict[str, Any], run_id: str) -> Optional[str]:
     if not run_id or loc.get("pos_x") is None or loc.get("pos_z") is None:
         return None
     try:
-        from app.core.world_dev_tools import (SETTLEMENT_GAP_MAX_M,
-                                              SETTLEMENT_RADIUS_M, _edge_gap_m,
-                                              _entry_world_shape,
-                                              _placement_entry)
+        from app.core.world_dev.common import _placement_entry
+        from app.core.world_dev.locations import SETTLEMENT_GAP_MAX_M, SETTLEMENT_RADIUS_M, _edge_gap_m, _entry_world_shape
         this_id = str(loc.get("id") or "")
         run_placed = run_placed_locations(run_id)
         if len(run_placed) < 3:
@@ -578,7 +575,7 @@ def run_elements(run_id: str) -> List[Tuple[str, str, Optional[Set[str]]]]:
     else the set of touched groups — for a location {"position"} when the run
     wrote its x/z. Existence is NOT checked here."""
     from app.core import world_dev_runs as wr
-    from app.core.world_dev_tools import _CREATE_OPS
+    from app.core.world_dev.delete import _CREATE_OPS
     order: List[Tuple[str, str]] = []
     created: Set[Tuple[str, str]] = set()
     touched: Set[Tuple[str, str]] = set()
@@ -668,7 +665,7 @@ def _exists(kind: str, ident: str) -> Optional[Dict[str, Any]]:
     if kind == "item":
         from app.core.world_dev_undo import item_row
         return item_row(ident)
-    from app.core.world_dev_tools import _height_area
+    from app.core.world_dev.common import _height_area
     return _height_area(ident)
 
 

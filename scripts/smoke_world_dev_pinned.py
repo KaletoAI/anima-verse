@@ -110,7 +110,8 @@ from app.core import db  # noqa: E402
 db.init_schema()
 
 from app.core import world_dev_agent as wa  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 
 failures = []
 

@@ -3,7 +3,7 @@
 
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-p2-buildings-terrain.md, Task 9.
 A temp world (paths.init BEFORE any world-DB import), an EMPTY ANIMATION_CLIPS_DIR;
-no server, no LLM. Every tool call goes through world_dev_tools.run_tool
+no server, no LLM. Every tool call goes through world_dev.registry.run_tool
 exactly as the agent loop calls it.
 
 Usage:
@@ -29,7 +29,7 @@ module at runtime) and rounded to 2 decimals: 3 -> "would be stored as 2.0"
 (c); 1.234 -> 1.23 -> "would be stored as 1.23" (c). An invalid colour
 ("red") is a ValueError of the sanitizer ("invalid color") (c).
 
-world_overview lists a kind via world_dev_tools._kind_text: '<kind> "<name>"'
+world_overview lists a kind via world_dev.common._kind_text: '<kind> "<name>"'
 plus the flags differing from plain ground; speed 1.2 -> "(speed ×1.2)" (a).
 
 Cases (run 1, (y) since terrain look stage 4a):
@@ -211,7 +211,8 @@ db.init_schema()
 
 from app.core import terrain_types as tt  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.models import terrain  # noqa: E402
 from app.models.world import get_location_by_id, upsert_location  # noqa: E402

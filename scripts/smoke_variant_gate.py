@@ -235,7 +235,8 @@ def pack(name, new_name, **column):
 
 
 def ways(root):
-    from app.core import character_io, npc_ops, users, variant_gate, world_dev_apply, world_dev_tools, world_dev_undo
+    from app.core import character_io, npc_ops, users, variant_gate, world_dev_apply, world_dev_undo
+    from app.core.world_dev import characters as world_dev_characters, registry as world_dev_registry
     from app.models import account, character
     http = client()
     (admin, admin_id), (player, player_id) = http["admin"], http["player"]
@@ -295,9 +296,9 @@ def ways(root):
         check(f"a) import {age!r}: no place", with_place, "")
         said = ""
         try:
-            step = world_dev_tools._Step(None, "update_character", {})
+            step = world_dev_registry._Step(None, "update_character", {})
             step.prepare = lambda: (_ for _ in ()).throw(KeyError("accepted"))
-            world_dev_tools._update_character(step, {"name": "Demo Other", "patch": {"age": age if given else 0}})
+            world_dev_characters._update_character(step, {"name": "Demo Other", "patch": {"age": age if given else 0}})
         except Exception as e:  # noqa: BLE001
             said = type(e).__name__
         check(f"a) World Dev update {age!r}", said, "KeyError" if age == 18 else "ToolRefusal")     # it takes numbers only: "42" too

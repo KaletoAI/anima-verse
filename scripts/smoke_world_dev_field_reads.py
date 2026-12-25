@@ -4,7 +4,7 @@
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-p1-characters.md, Task 7.
 A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Every call goes through
-``world_dev_tools.run_tool`` exactly as the agent loop calls it.
+``world_dev.registry.run_tool`` exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_field_reads.py
@@ -116,7 +116,8 @@ db.init_schema()
 
 from app.core import soul_writer  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.models.character import (get_character_profile,  # noqa: E402
                                   save_character_profile)
 from app.models.world import upsert_location  # noqa: E402
@@ -146,7 +147,7 @@ NAME = "Demo Reader"
 SOUL = "soul/personality.md"
 check("fixture character", save_character_profile(
     NAME, {"template": "human-roleplay"}, create_new=True))
-check("budget constant", getattr(wt, "MAX_FIELD_CHARS", None) == 12000, getattr(wt, "MAX_FIELD_CHARS", None))
+check("budget constant", getattr(wt_read, "MAX_FIELD_CHARS", None) == 12000, getattr(wt_read, "MAX_FIELD_CHARS", None))
 
 # (a)
 TEXT_A = "# Personality\n\n## Core nature\n" + "a" * 3000
@@ -216,7 +217,7 @@ check("(f) write-back unchanged", f"soul {SOUL} unchanged" in res.line, res.line
 check("(f) file bytes identical", soul_path.read_bytes() == bytes_before)
 
 # (g)
-check("(g) MAX_FIELD_CHARS arithmetic", 23 + 11977 == wt.MAX_FIELD_CHARS)
+check("(g) MAX_FIELD_CHARS arithmetic", 23 + 11977 == wt_read.MAX_FIELD_CHARS)
 soul_writer.write_text(NAME, SOUL, "x" * 11977)
 res = call("get_character", {"name": NAME, "fields": ["character_personality"]})
 check("(g) exact fit whole", ("character_personality:\n" + "x" * 11977) in res.line
@@ -242,8 +243,8 @@ check("(h) unknown soul: spelling",
       "soul:nosuch: (no such soul field in template human-roleplay" in res.line, res.line)
 
 # (i)
-check("(i) caps", (wt.MAX_READ_FIELDS, wt.MAX_FIELD_KEY_CHARS) == (30, 80),
-      (wt.MAX_READ_FIELDS, wt.MAX_FIELD_KEY_CHARS))
+check("(i) caps", (wt_read.MAX_READ_FIELDS, wt_read.MAX_FIELD_KEY_CHARS) == (30, 80),
+      (wt_read.MAX_READ_FIELDS, wt_read.MAX_FIELD_KEY_CHARS))
 res = call("get_character", {"name": NAME, "fields": [f"k{i}" for i in range(30)]})
 check("(i) 30 names answered", res.ok and res.line.count("(no such field") == 30,
       res.line[:200])

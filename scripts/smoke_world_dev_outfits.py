@@ -5,7 +5,7 @@ keys refused, the starting outfit (gaps 13, 25).
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-p1-characters.md, Task 4.
 A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Every tool call goes through
-``world_dev_tools.run_tool`` exactly as the agent loop calls it.
+``world_dev.registry.run_tool`` exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_outfits.py
@@ -155,7 +155,8 @@ from app.core import db  # noqa: E402
 db.init_schema()
 
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.db import get_connection  # noqa: E402
 from app.models import character as charmod  # noqa: E402

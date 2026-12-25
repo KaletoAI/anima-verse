@@ -1,7 +1,7 @@
 """World Dev in a variant: the tools that read where it stands, decide and sync, and what a line says about an object that is not as the base built it.
 
 Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 8. In an ordinary world nothing of this shows: no tool, no manual section, no mark, no query
-(``ToolSpec.only_in``, world_dev_tools.available). The tools are registered when this module is imported, at the end of world_dev_tools.
+(``ToolSpec.only_in``, world_dev.registry.available). The tools are registered when this module is imported (world_dev_tools).
 
 * The ids in the lists are those of core.variant_units. An object that lies in something has the ids of that in front ("place/room/placement"); behind it
   stand the arguments the other tools take for it.
@@ -20,9 +20,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import AbstractSet, Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
-from app.core import world_dev_runs as wr, world_dev_tools as wt, world_dev_undo as wu, write_gate
+from app.core import world_dev_runs as wr, world_dev_undo as wu, write_gate
 from app.core.build_names import Refusal
 from app.core.log import get_logger
+from app.core.world_dev.args import _one_of, _only_keys, _str
+from app.core.world_dev.buildings import _detach_sign
+from app.core.world_dev.common import _short
+from app.core.world_dev.delete import _delete_area, _delete_earlier_terrain_type, _delete_location_row, _delete_world_prop, _location_media
+from app.core.world_dev.lights import _delete_light, _find_room_light
+from app.core.world_dev.registry import _tool, MAX_RESULT_CHARS, ToolRefusal
+from app.core.world_dev.room_props import _remove_room_prop
+from app.core.world_dev.scenery import _delete_scenery
 from app.core.variant_units import GROUPS, OF_THE_BASE, ORDER, PARENTS, PRESENT, RECORDS, Object, Units, lies_in, object_id, parent_of, parts_of, same
 
 logger = get_logger("world_dev_variant")
@@ -44,7 +52,7 @@ def answered() -> Iterator[None]:
     try:
         yield
     except (Refusal, OSError) as e:
-        raise wt.ToolRefusal(str(e)) from e
+        raise ToolRefusal(str(e)) from e
 
 
 # --- marks -------------------------------------------------------------------------------------------------------------
@@ -177,9 +185,9 @@ def _named(entry: Mapping[str, Any]) -> str:
     name = entry["name"] or str(entry.get("type") or "").replace("_", " ")
     out = f"{kind} {ident}" if ident else kind
     if name and ident and name not in (ident, parts_of(kind, ident)[-1]):
-        out += f' "{wt._short(name, 40)}"'
+        out += f' "{_short(name, 40)}"'
     if entry["inside"]:
-        out += " in " + " › ".join(wt._short(cut(one), 40) for one in entry["inside"])
+        out += " in " + " › ".join(_short(cut(one), 40) for one in entry["inside"])
     return out
 
 
@@ -216,7 +224,7 @@ def _listed(head: Iterable[str], lines: Sequence[str], hint: str) -> str:
     for i, line in enumerate(map(_clipped, lines)):
         more = f"more: {len(lines) - i} — {hint}"
         rest = len(f"more: {len(lines) - i - 1} — {hint}") + 1 if i + 1 < len(lines) else 0
-        if used + len(line) + 1 + rest > wt.MAX_RESULT_CHARS:
+        if used + len(line) + 1 + rest > MAX_RESULT_CHARS:
             return "\n".join([*out, more])
         out.append(line)
         used += len(line) + 1
@@ -254,7 +262,7 @@ def _variant_tool(name: str, signature: str, summary: str, write: bool = False) 
         def tool(step: Any, args: Dict[str, Any]) -> str:
             with answered():
                 return fn(step, args)
-        return wt._tool(name, write, signature, summary, only_in=write_gate.applies)(tool)
+        return _tool(name, write, signature, summary, only_in=write_gate.applies)(tool)
     return deco
 
 
@@ -263,7 +271,7 @@ def _variant_tool(name: str, signature: str, summary: str, write: bool = False) 
                "read_manual{variants} explains the words")
 def _variant_status(step: Any, args: Dict[str, Any]) -> str:
     from app.core import variant_page
-    wt._only_keys(args, set(), "variant_status")
+    _only_keys(args, set(), "variant_status")
     said = variant_page.overview()
     last, number, offered = said["last"], said["number"], said["base_number"]
     problem = said["problem"] or said["base_problem"]
@@ -295,7 +303,7 @@ def _last(row: Mapping[str, Any]) -> str:
                "what a sync with the base would change now, object by object, with what this run decided; writes nothing")
 def _preview_variant_sync(step: Any, args: Dict[str, Any]) -> str:
     from app.core import variant_sync
-    wt._only_keys(args, set(), "preview_variant_sync")
+    _only_keys(args, set(), "preview_variant_sync")
     compared = variant_sync.compare()
     decisions, old = _that_fit(compared, [] if wu.has_synced(step.ctx.run_id) else _noted(step.ctx.run_id))
     if decisions:
@@ -328,10 +336,10 @@ def _deviations_of(compared: Any) -> str:
                "what is not as the base has it: own versions, objects only here, objects of the base hidden here. With an id: that object and all that lies in it, value by value")
 def _list_variant_overrides(step: Any, args: Dict[str, Any]) -> str:
     from app.core import variant_page, variant_sync
-    wt._only_keys(args, {"kind", "id"}, "list_variant_overrides")
-    kind, ident = wt._str(args, "kind"), wt._str(args, "id")
+    _only_keys(args, {"kind", "id"}, "list_variant_overrides")
+    kind, ident = _str(args, "kind"), _str(args, "id")
     if kind is not None:
-        wt._one_of({"kind": kind}, "kind", KINDS)
+        _one_of({"kind": kind}, "kind", KINDS)
     compared = variant_sync.compare()
     units, new = compared.world.units, compared.export.wanted.units
     outer = _known(ident, kind, units, new, compared.base) if ident is not None else []
@@ -354,19 +362,19 @@ def _known(ident: str, kind: Optional[str], *states: Units) -> List[Object]:
     """The objects with this id. ToolRefusal when no side has one."""
     found = sorted({unit[:2] for state in states for unit in state if unit[1] == ident and kind in (None, unit[0])})
     if not found:
-        raise wt.ToolRefusal(f"no {kind or 'object'} {ident!r} here or in the base — use an id of list_variant_overrides, e.g. <place>/<room> for a room")
+        raise ToolRefusal(f"no {kind or 'object'} {ident!r} here or in the base — use an id of list_variant_overrides, e.g. <place>/<room> for a room")
     return found
 
 
 def _value(value: Optional[str]) -> str:
-    return "nothing" if value is None else wt._short(value, 100)
+    return "nothing" if value is None else _short(value, 100)
 
 
 @_variant_tool("list_variant_conflicts", "list_variant_conflicts{}",
                "what base and variant changed differently since the last sync, value by value; own objects that stand wrongly since a change of the base; texts that name a character who is not here")
 def _list_variant_conflicts(step: Any, args: Dict[str, Any]) -> str:
     from app.core import variant_page, variant_sync
-    wt._only_keys(args, set(), "list_variant_conflicts")
+    _only_keys(args, set(), "list_variant_conflicts")
     compared = variant_sync.compare()
     units, new = compared.world.units, compared.export.wanted.units
     conflicts, looked = variant_page.to_decide(compared)["conflict"], variant_page.to_look_at(compared)
@@ -390,7 +398,7 @@ def _list_variant_conflicts(step: Any, args: Dict[str, Any]) -> str:
                "the characters of the base and whether they are here (read only: who may come is decided by an admin alone)")
 def _list_variant_characters(step: Any, args: Dict[str, Any]) -> str:
     from app.core import variant_page
-    wt._only_keys(args, set(), "list_variant_characters")
+    _only_keys(args, set(), "list_variant_characters")
     rows = variant_page.characters()
     if not rows:
         if (problem := variant_page.overview()["problem"]) is not None:
@@ -415,7 +423,7 @@ _NAMES = 10
 
 def _refuse_after_sync(run_id: str) -> None:
     if wu.has_synced(run_id):
-        raise wt.ToolRefusal("this run has had its sync. Accept this run first: only an admin can, and another run can decide and sync again")
+        raise ToolRefusal("this run has had its sync. Accept this run first: only an admin can, and another run can decide and sync again")
 
 
 def _noted(run_id: str) -> List[Any]:
@@ -468,22 +476,22 @@ def _listed_row(compared: Any, changes: Sequence[str], kind: Optional[str], iden
     lists = variant_page.to_decide(compared)
     found = [(change, row) for change in changes for row in lists[change] if row["id"] == ident and kind in (None, row["kind"])]
     if not found:
-        raise wt.ToolRefusal(f"no {kind or 'object'} {ident!r} in {where} — use kind and id exactly as listed")
+        raise ToolRefusal(f"no {kind or 'object'} {ident!r} in {where} — use kind and id exactly as listed")
     if len(found) > 1:
-        raise wt.ToolRefusal(f"{ident!r} is the id of several: give 'kind', one of {', '.join(sorted(row['kind'] for _, row in found))}")
+        raise ToolRefusal(f"{ident!r} is the id of several: give 'kind', one of {', '.join(sorted(row['kind'] for _, row in found))}")
     if found[0][1]["kind"] == "character":
-        raise wt.ToolRefusal(_BY_AN_ADMIN)
+        raise ToolRefusal(_BY_AN_ADMIN)
     return found[0]
 
 
 def _kind_and_id(args: Dict[str, Any], required: bool) -> Tuple[Optional[str], str]:
     """A bag of values has no id."""
-    kind = wt._str(args, "kind", required=required)
+    kind = _str(args, "kind", required=required)
     if kind is not None:
-        wt._one_of({"kind": kind}, "kind", KINDS)
+        _one_of({"kind": kind}, "kind", KINDS)
         if kind == "character":
-            raise wt.ToolRefusal(_BY_AN_ADMIN)
-    return kind, (args.get("id") or "" if kind in _BAGS and args.get("id") in (None, "") else wt._str(args, "id", required=True))
+            raise ToolRefusal(_BY_AN_ADMIN)
+    return kind, (args.get("id") or "" if kind in _BAGS and args.get("id") in (None, "") else _str(args, "id", required=True))
 
 
 def _decide(step: Any, compared: Any, decisions: Sequence[Any], row: Mapping[str, Any], values: Sequence[Mapping[str, Any]], what: str) -> str:
@@ -508,15 +516,15 @@ def _decide(step: Any, compared: Any, decisions: Sequence[Any], row: Mapping[str
 def _resolve_variant_conflict(step: Any, args: Dict[str, Any]) -> str:
     from app.core import variant_sync
     from app.core.variant_decide import BASE, VARIANT, Decision
-    wt._only_keys(args, {"id", "keep", "kind"}, "resolve_variant_conflict")
+    _only_keys(args, {"id", "keep", "kind"}, "resolve_variant_conflict")
     kind, ident = _kind_and_id(args, required=False)
-    keep = wt._str(args, "keep", required=True)
-    wt._one_of(args, "keep", (VARIANT, BASE))
+    keep = _str(args, "keep", required=True)
+    _one_of(args, "keep", (VARIANT, BASE))
     _refuse_after_sync(step.ctx.run_id)
     compared = variant_sync.compare()
     change, row = _listed_row(compared, ("conflict",), kind, ident, "list_variant_conflicts")
     if keep not in row["choices"]:
-        raise wt.ToolRefusal(f"{_named(row)} can only keep: {', '.join(row['choices'])} — somebody holds it, or something parked is made of it")
+        raise ToolRefusal(f"{_named(row)} can only keep: {', '.join(row['choices'])} — somebody holds it, or something parked is made of it")
     return _decide(step, compared, [Decision(change, row["kind"], row["id"], keep, row["mark"])], row, row["values"],
                    "what is here stays, as an own version" if keep == VARIANT else "the base's state comes")
 
@@ -527,11 +535,11 @@ def _resolve_variant_conflict(step: Any, args: Dict[str, Any]) -> str:
 def _reset_to_base(step: Any, args: Dict[str, Any]) -> str:
     from app.core import variant_sync
     from app.core.variant_decide import BASE, Decision
-    wt._only_keys(args, {"kind", "id", "fields"}, "reset_to_base")
+    _only_keys(args, {"kind", "id", "fields"}, "reset_to_base")
     kind, ident = _kind_and_id(args, required=True)
     fields = args.get("fields")
     if fields is not None and not (isinstance(fields, list) and fields and all(isinstance(one, str) and one for one in fields)):
-        raise wt.ToolRefusal("'fields' must be a list of the names list_variant_overrides gives with the id")
+        raise ToolRefusal("'fields' must be a list of the names list_variant_overrides gives with the id")
     _refuse_after_sync(step.ctx.run_id)
     compared = variant_sync.compare()
     change, row = _listed_row(compared, ("own", "only_here", "hidden"), kind, ident, "list_variant_overrides (a conflict: resolve_variant_conflict)")
@@ -540,11 +548,11 @@ def _reset_to_base(step: Any, args: Dict[str, Any]) -> str:
     if fields is None:
         return _decide(step, compared, [Decision(change, row["kind"], row["id"], BASE, row["mark"])], row, values, what)
     if change != "own":
-        raise wt.ToolRefusal("'fields' goes with an own version only, this is " + {"only_here": "an object only here", "hidden": "a hidden object"}[change])
+        raise ToolRefusal("'fields' goes with an own version only, this is " + {"only_here": "an object only here", "hidden": "a hidden object"}[change])
     known = {value["field"]: value for value in values}
     strange = [name for name in fields if name not in known]
     if strange:
-        raise wt.ToolRefusal(f"no own value {', '.join(map(repr, strange))} of {_named(row)} — its own values: {', '.join(known)}")
+        raise ToolRefusal(f"no own value {', '.join(map(repr, strange))} of {_named(row)} — its own values: {', '.join(known)}")
     chosen = [known[name] for name in dict.fromkeys(fields)]
     # A single value is the whole of what is listed, and has no mark of its own.
     decisions = [Decision(change, row["kind"], row["id"], BASE, value.get("mark", row["mark"]), value["field"] if "mark" in value else "") for value in chosen]
@@ -558,7 +566,7 @@ def _reset_to_base(step: Any, args: Dict[str, Any]) -> str:
 def _sync_variant(step: Any, args: Dict[str, Any]) -> str:
     from app.core import variant_sync, world_dev_media
     from app.core.variant_decide import Contradiction
-    wt._only_keys(args, set(), "sync_variant")
+    _only_keys(args, set(), "sync_variant")
     run_id = step.ctx.run_id
     _refuse_after_sync(run_id)
     decisions = _still_good(run_id)
@@ -599,7 +607,7 @@ def _still_good(run_id: str) -> List[Any]:
     if old:
         gone = {one[:3] for one in old}
         wr.set_variant_decisions(run_id, [one for one in wr.variant_decisions(run_id) if (one["change"], one["kind"], one["object_id"]) not in gone])
-        raise wt.ToolRefusal(f"not as it was when you decided about it: {_first_names(old, compared)}. Nothing was written, and that decision is dropped: read the list again and decide anew, "
+        raise ToolRefusal(f"not as it was when you decided about it: {_first_names(old, compared)}. Nothing was written, and that decision is dropped: read the list again and decide anew, "
                              "or sync without it")
     return fit
 
@@ -683,23 +691,23 @@ def touched_by_sync(sync_id: int) -> Set[Tuple[str, str]]:
 def _hide_light(step: Any, ident: str, line: str) -> str:
     place, room, light = parts_of("room_light", ident)
     from app.models.world import get_location_by_id
-    found, _ = wt._find_room_light(get_location_by_id(place) or {}, light)
+    found, _ = _find_room_light(get_location_by_id(place) or {}, light)
     if found is None or str(found["id"]) != room:
-        raise wt.ToolRefusal(f"the light {light} exists in another room of {place} as well — delete_light")
-    return wt._delete_light(step, {"location_id": place, "id": light})
+        raise ToolRefusal(f"the light {light} exists in another room of {place} as well — delete_light")
+    return _delete_light(step, {"location_id": place, "id": light})
 
 
 #: Kind -> the deletion of World Dev for it, whose inverse brings the object back exactly.
 _HIDES: Dict[str, Callable[[Any, str, str], str]] = {
-    "place": lambda step, ident, line: wt._delete_location_row(step, ident, line, empty=True),
-    "terrain_area": lambda step, ident, line: wt._delete_area(step, {"kind": "terrain", "id": ident}),
-    "height_area": lambda step, ident, line: wt._delete_area(step, {"kind": "height", "id": ident}),
-    "world_prop": lambda step, ident, line: wt._delete_world_prop(step, {"id": ident}),
-    "world_light": lambda step, ident, line: wt._delete_light(step, {"id": ident}),
-    "scenery": lambda step, ident, line: wt._delete_scenery(step, {"id": ident}),
-    "terrain_type": lambda step, ident, line: wt._delete_earlier_terrain_type(step, ident, {}, line),
-    "placement": lambda step, ident, line: wt._remove_room_prop(step, dict(zip(("location_id", "room_id", "place_id"), parts_of("placement", ident)))),
-    "facade_sign": lambda step, ident, line: wt._detach_sign(step, dict(zip(("location_id", "id"), parts_of("facade_sign", ident)))),
+    "place": lambda step, ident, line: _delete_location_row(step, ident, line, empty=True),
+    "terrain_area": lambda step, ident, line: _delete_area(step, {"kind": "terrain", "id": ident}),
+    "height_area": lambda step, ident, line: _delete_area(step, {"kind": "height", "id": ident}),
+    "world_prop": lambda step, ident, line: _delete_world_prop(step, {"id": ident}),
+    "world_light": lambda step, ident, line: _delete_light(step, {"id": ident}),
+    "scenery": lambda step, ident, line: _delete_scenery(step, {"id": ident}),
+    "terrain_type": lambda step, ident, line: _delete_earlier_terrain_type(step, ident, {}, line),
+    "placement": lambda step, ident, line: _remove_room_prop(step, dict(zip(("location_id", "room_id", "place_id"), parts_of("placement", ident)))),
+    "facade_sign": lambda step, ident, line: _detach_sign(step, dict(zip(("location_id", "id"), parts_of("facade_sign", ident)))),
     "room_light": _hide_light}
 
 
@@ -708,25 +716,25 @@ _HIDES: Dict[str, Callable[[Any, str, str], str]] = {
 def _hide_base_object(step: Any, args: Dict[str, Any]) -> str:
     from app.core import variant_base
     from app.core.variant_names import called, named
-    wt._only_keys(args, {"kind", "id"}, "hide_base_object")
+    _only_keys(args, {"kind", "id"}, "hide_base_object")
     kind, ident = _kind_and_id(args, required=True)
     if kind not in _HIDES:
-        raise wt.ToolRefusal(f"World Dev cannot bring a {kind} back exactly, so it hides none — an admin deletes it in Game-Admin; it hides: {', '.join(_HIDES)}")
+        raise ToolRefusal(f"World Dev cannot bring a {kind} back exactly, so it hides none — an admin deletes it in Game-Admin; it hides: {', '.join(_HIDES)}")
     outer = one = (kind, ident)
     while (above := parent_of(*outer)) is not None:
         outer = above
     base, now = variant_base.object_base(*outer), variant_base.object_now(*outer)
     if (*one, PRESENT) not in now:
-        raise wt.ToolRefusal(f"no {kind} {ident!r} here" + (": it is hidden already" if (*one, PRESENT) in base else " — use kind and id exactly as listed"))
+        raise ToolRefusal(f"no {kind} {ident!r} here" + (": it is hidden already" if (*one, PRESENT) in base else " — use kind and id exactly as listed"))
     if (*one, PRESENT) not in base:
-        raise wt.ToolRefusal(f"the base does not have {kind} {ident!r}, it is only here: there is nothing to hide — delete it with the tool of its kind, or give it up with reset_to_base")
+        raise ToolRefusal(f"the base does not have {kind} {ident!r}, it is only here: there is nothing to hide — delete it with the tool of its kind, or give it up with reset_to_base")
     states = _states(base, now)
     entry = named([(*one, PRESENT)], now, base)[0]
     mine = [inner for inner, mark in states.items() if mark == ONLY_HERE and lies_in(inner, one)]
     if mine:
-        raise wt.ToolRefusal(f"{_named(entry)} holds what only this world has, and that would go with it: {_few([called(row) for row in named([(*inner, PRESENT) for inner in mine], now)])}")
-    if kind == "place" and (media := wt._location_media(ident)):
-        raise wt.ToolRefusal(f"{_named(entry)} has images or models ({', '.join(media)}) World Dev could not bring back — an admin deletes it in Game-Admin")
+        raise ToolRefusal(f"{_named(entry)} holds what only this world has, and that would go with it: {_few([called(row) for row in named([(*inner, PRESENT) for inner in mine], now)])}")
+    if kind == "place" and (media := _location_media(ident)):
+        raise ToolRefusal(f"{_named(entry)} has images or models ({', '.join(media)}) World Dev could not bring back — an admin deletes it in Game-Admin")
     own = any(mark == OWN and lies_in(inner, one) for inner, mark in states.items())
     step.adds = " — hidden here, the base keeps it" + ("; the own values it had here went with it" if own else "")
     line = _HIDES[kind](step, ident, f"deleted {_named(entry)}")

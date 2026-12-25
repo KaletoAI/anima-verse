@@ -4,7 +4,7 @@
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-p2-buildings-terrain.md, Task 10.
 A temp world (paths.init BEFORE any world-DB import; STORAGE_DIR / INSTANCE_DIR
 temp), an EMPTY ANIMATION_CLIPS_DIR; no server, no LLM. Every tool call goes
-through world_dev_tools.run_tool exactly as the agent loop calls it.
+through world_dev.registry.run_tool exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_items.py
@@ -22,7 +22,7 @@ Fixtures (before any run, through the core directly):
   boundary = map_layout_apply.seed_boundary(), room "room_barn" "Barn" WITHOUT
   an "items" key); PRE_BARN = get_location_by_id(loc_demo_barn) read after it.
 
-Item ids: create_item mints "item_" + 8 hex digits (world_dev_tools._new_id)
+Item ids: create_item mints "item_" + 8 hex digits (world_dev.common._new_id)
 BEFORE the journal row is begun; the stored item carries exactly that id.
 
 Run 1 (turn 1 unless named):
@@ -166,7 +166,8 @@ config.load(paths.get_config_path())
 db.init_schema()
 
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.db import get_connection, transaction  # noqa: E402
 from app.core.map_layout_apply import seed_boundary  # noqa: E402

@@ -14,7 +14,7 @@ with scene. Outfit reaches a with presence+self. Party reaches a with
 presence+notices. Private npc patches reach nobody; private a reaches only
 a with self. Public npc patches reach a with presence+self. Delete,
 model_checkpoint reaches a with presence; profile_image reaches a with presence+self. The World Dev
-free mode's profile writers (world_dev_tools._update_character and the undo's
+free mode's profile writers (world_dev.characters._update_character and the undo's
 world_dev_undo._undo_restore_character) follow the same private/public rule;
 their behaviour is smoke_world_dev_sync.py (a)/(b), here they are inventory
 rows only. Inventory is NEU:
@@ -64,7 +64,7 @@ INVENTORY = {
     "app/core/perception.py": ["record_utterance"],
     "app/core/npc_pool.py": ["_unplace"],
     "app/core/character_ops.py": ["apply_profile_update"],
-    "app/core/world_dev_tools.py": ["_update_character"],
+    "app/core/world_dev/characters.py": ["_update_character"],
     "app/core/world_dev_undo.py": ["_undo_restore_character"],
     "app/models/world.py": ["evict_rooms_to_ground"],
 }

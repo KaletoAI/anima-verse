@@ -3,7 +3,7 @@
 
 A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Tool calls go through
-``world_dev_tools.run_tool`` exactly as the agent loop calls them.
+``world_dev.registry.run_tool`` exactly as the agent loop calls them.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_appearance_lead.py
@@ -74,7 +74,8 @@ discover_packages()
 
 from app.core import world_dev_completeness as completeness  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.models.character import (character_row_exists,  # noqa: E402
                                   get_character_profile,
                                   save_character_profile)

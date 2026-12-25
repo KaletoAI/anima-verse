@@ -39,7 +39,8 @@ paths.init(TMP / "world")
 from app.core import db  # noqa: E402
 
 db.init_schema()
-from app.core import viaduct, walk_blockers, world_dev_runs as wr, world_dev_tools as wt, world_dev_undo as wu  # noqa: E402
+from app.core import viaduct, walk_blockers, world_dev_runs as wr, world_dev_tools, world_dev_undo as wu  # noqa: E402,F401 — world_dev_tools registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.models import scenery  # noqa: E402
 from app.models import heightfield as hf  # noqa: E402
 from app.models.terrain import terrain_sig  # noqa: E402
@@ -233,7 +234,7 @@ for storeys, named in ((5, True), (4, False)):
     scenery.delete_scenery(scenery.list_scenery()[0]["id"])
     world_props.delete_world_prop(placed[0])
 
-text = wt.render_manual("motion")
+text = wt_read.render_manual("motion")
 check("manual", len(text) < 16000 and all(k in text for k in (*viaduct.VIADUCT_KEYS, *viaduct.TRAIN_KEYS, *viaduct.STYLES)),
       [k for k in (*viaduct.VIADUCT_KEYS, *viaduct.TRAIN_KEYS) if k not in text])
 

@@ -137,7 +137,8 @@ db.init_schema()
 
 from app.core import linked_characters as lc  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.models import character as ch  # noqa: E402
 from app.models import relationship as rel  # noqa: E402

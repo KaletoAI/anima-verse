@@ -4,7 +4,7 @@
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-p3-world-systems.md, Task 2.
 A temp world (STORAGE_DIR / INSTANCE_DIR / ANIMATION_CLIPS_DIR temp, paths.init
 BEFORE any world-DB import), empty; no server, no LLM. Tool calls go through
-``world_dev_tools.run_tool`` exactly as the agent loop calls them.
+``world_dev.registry.run_tool`` exactly as the agent loop calls them.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_bounds.py
@@ -146,7 +146,8 @@ db.init_schema()
 
 from app.core import props  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.models import world_props as wp  # noqa: E402
 from app.models.heightfield import list_height_areas  # noqa: E402

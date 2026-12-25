@@ -13,7 +13,7 @@ is replaced by no-ops, ``llm_cost.resolve_pricing`` by a price table and
 WHAT IS CHECKED, and where every expected value comes from
 ----------------------------------------------------------
 
-(a) Catalog vs registry (app/core/world_dev_roles.py vs world_dev_tools.TOOLS):
+(a) Catalog vs registry (app/core/world_dev_roles.py vs world_dev.registry.TOOLS):
     ``general`` may call every tool of this world (wt.available()); every specialist names only
     registered tools and holds world_overview, list_catalog, check_run and
     delete_created; every WRITE tool (TOOLS[n].write) belongs to at least one
@@ -133,7 +133,8 @@ from app.core import llm_cost  # noqa: E402
 from app.core import world_dev_agent as wa  # noqa: E402
 from app.core import world_dev_roles as wroles  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.core.llm_client import LLMChunk  # noqa: E402
 from app.models.world import list_locations, set_world_frozen  # noqa: E402
 
@@ -236,6 +237,10 @@ paths.init(tempfile.mkdtemp())
 from app.core import db
 db.init_schema()
 from app.core import world_dev_agent as wa, world_dev_roles as roles, world_dev_runs as wr, world_dev_tools as wt
+try:
+    from app.core.world_dev import registry as wt
+except ImportError:
+    pass  # the base commit: one module held them all
 said = {f"prompt of {name} ({bm})": wa.render_system(role, bm)
         for name, role in roles.ROLES.items() for bm in ("hull", "mesh")}
 said["tool list"] = "\n".join(wt.tool_list())
@@ -312,7 +317,7 @@ def section_b():
               rm_line == [expect], rm_line)
         own = prompt
         for s in wt.MANUAL_SECTIONS:
-            text = wt.render_manual(s).rstrip("\n")
+            text = wt_read.render_manual(s).rstrip("\n")
             if s in r.manuals:
                 check(f"(b) {r.id}: manual {s} inline", text in prompt)
                 own = own.replace(text, "")
@@ -331,7 +336,7 @@ def section_b():
         stray = sorted(wroles._names_in(own) - set(r.tool_names()))
         check(f"(b) {r.id}: its own text names no tool outside the role", not stray, stray)
         shared = "\n".join(lines) + "\n" + "\n".join(
-            wt.render_manual(s) for s in r.manuals)
+            wt_read.render_manual(s) for s in r.manuals)
         foreign = wroles._names_in(shared) - set(r.tool_names())
         check(f"(b) {r.id}: the left-open list names exactly the foreign tools",
               foreign_listed == foreign, (sorted(foreign_listed), sorted(foreign)))
@@ -340,7 +345,7 @@ def section_b():
     print("\n    prompt sizes (characters, hull mode, empty world setup):")
     print(f"    general      {len(general):>6} chars, {len(wt.available())} tools, no manual")
     for rid, n, k, manuals in sizes:
-        on_demand = len(general) + sum(len(wt.render_manual(s)) for s in manuals)
+        on_demand = len(general) + sum(len(wt_read.render_manual(s)) for s in manuals)
         print(f"    {rid:<12} {n:>6} chars, {k} tools, manuals inline: {', '.join(manuals)}"
               f"   | general + the same manuals read: {on_demand} chars")
     print()

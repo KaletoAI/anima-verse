@@ -5,7 +5,7 @@ Usage:
     ./.venv/bin/python -m scripts.smoke_world_dev_signs
 
 A temp world, no server, no LLM, no Blender; every call goes through
-world_dev_tools.run_tool as the agent loop calls it.
+world_dev.registry.run_tool as the agent loop calls it.
 
 WHERE THE EXPECTED VALUES COME FROM
 -----------------------------------
@@ -44,7 +44,8 @@ config.load(paths.get_config_path())
 db.init_schema()
 from app.core import props, sign_font, sign_mesh, sign_props  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 
 failures = []
@@ -126,7 +127,7 @@ report = wu.undo(run2)
 check("left alone", sign_props.signs(bar)[0]["text"] == "INN", report)
 
 print("(g) manual")
-text = wt.render_manual("signs")
+text = wt_read.render_manual("signs")
 check("below 16 000 characters", len(text) < 16000, len(text))
 absent = [w for w in (*sign_mesh.FORMS, *sign_font.GLYPHS, *sign_props.FLICKERS) if f"`{w}`" not in text]
 check("names every form, glyph and flicker", not absent, absent)

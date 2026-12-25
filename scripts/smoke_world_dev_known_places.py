@@ -8,7 +8,7 @@ game.discovery_range_m 0 (discovery.get_discovery_range_m: zero switches
 discovery by sight off), so placing a new character at its home does not
 also make the neighbouring places known — every known place below comes
 from the home, the schedule or known_places. Tool calls go through
-``world_dev_tools.run_tool`` exactly as the agent loop calls them.
+``world_dev.registry.run_tool`` exactly as the agent loop calls them.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_known_places.py
@@ -134,7 +134,8 @@ config.load(paths.get_config_path())
 db.init_schema()
 
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 import app.models.character as mchar  # noqa: E402
 from app.models.character import (character_row_exists,  # noqa: E402

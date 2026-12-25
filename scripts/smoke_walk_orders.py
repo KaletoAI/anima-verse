@@ -676,7 +676,7 @@ class Walks(unittest.TestCase):
         self.assertEqual(kind_of(mover), "walk")
 
     def test_w19_world_dev_placement_refuses_a_walker(self):
-        from app.core.world_dev_tools import _placement_state_refusal
+        from app.core.world_dev.placement import _placement_state_refusal
         name = npc((97, -1), self.loc, "r-a")
         self.assertIsNone(_placement_state_refusal(name, F.C.get_character_profile(name)))
         stroll(name)

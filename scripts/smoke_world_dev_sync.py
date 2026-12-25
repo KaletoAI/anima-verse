@@ -8,7 +8,7 @@ of its profile step) must do the same, INSIDE the profile lock right after
 the journaled write / the undo's profile save, so a later group's refusal or
 a later skip cannot drop it. A temp world (paths.init BEFORE any world-DB
 import); no server, no LLM; every tool call goes through
-world_dev_tools.run_tool. Usage:
+world_dev.registry.run_tool. Usage:
 
     ./.venv/bin/python scripts/smoke_world_dev_sync.py
 
@@ -106,7 +106,8 @@ db.init_schema()
 from app.core import sync_topics  # noqa: E402
 from app.core import world_dev_apply  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.keyed_lock import keyed_lock  # noqa: E402
 from app.models.character import (get_character_profile,  # noqa: E402

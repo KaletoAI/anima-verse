@@ -7,7 +7,7 @@ A temp world (STORAGE_DIR / INSTANCE_DIR temp dirs, paths.init BEFORE any
 world-DB import), an EMPTY ANIMATION_CLIPS_DIR; no server, no LLM, no Blender
 (``app.blender.runner.is_available`` and ``hull_model.generate_hull`` are
 monkeypatched where needed). Every tool call goes through
-``world_dev_tools.run_tool`` with a real run.
+``world_dev.registry.run_tool`` with a real run.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_build.py
@@ -182,7 +182,8 @@ from app.core import world_dev_agent as wa  # noqa: E402
 from app.core import world_dev_completeness as wc  # noqa: E402
 from app.core import world_dev_media as wdm  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.world_ops import update_location_with_extras  # noqa: E402
 from app.imagegen import base as imagegen_base  # noqa: E402

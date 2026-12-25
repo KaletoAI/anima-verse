@@ -6,7 +6,7 @@ discard_preview lines and the exact undo of every phase-2 write tool together
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-p2-buildings-terrain.md, Task 12.
 A temp world (STORAGE_DIR / INSTANCE_DIR temp dirs, paths.init BEFORE any
 world-DB import), an EMPTY ANIMATION_CLIPS_DIR; no server, no LLM. Every tool
-call goes through ``world_dev_tools.run_tool`` exactly as the agent loop calls it.
+call goes through ``world_dev.registry.run_tool`` exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_town.py
@@ -154,7 +154,8 @@ character_template.clear_template_cache()
 from app.core import furniture_kits, props  # noqa: E402
 from app.core import terrain_types as tt  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.stat_hints import get_all_stat_keys  # noqa: E402
 from app.core.world_ops import (create_location_with_extras,  # noqa: E402

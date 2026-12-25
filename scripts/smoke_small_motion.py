@@ -53,7 +53,8 @@ from make_motion_fixtures import boxes  # noqa: E402
 paths.init(TMP)  # the import above opened a storage of its own
 from app.core import effect_mesh, glb_mesh, motion_props, props, scene_recipe, small_motion  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.models import world_props  # noqa: E402
 from app.models.world import get_location_by_id  # noqa: E402
@@ -259,7 +260,7 @@ motion_props.store(CRATE, "screen", motion_props.check_screen({"size_m": [2, 1],
 check("the sway is gone", before is None and own(CRATE) is None and motion_props.moves(CRATE).startswith("screen"), motion_props.moves(CRATE))
 
 print("(h) manual")
-text = wt.render_manual("motion")
+text = wt_read.render_manual("motion")
 check("below 16 000 characters", len(text) < 16000, len(text))
 words = [*small_motion.KINDS, *small_motion.PATTERNS, *small_motion.AMOUNTS, *small_motion.PIVOTS, *effect_mesh.EFFECTS, "inherit", "none"]
 absent = [x for x in words if x not in text]

@@ -122,9 +122,9 @@ def main() -> int:
         old_other = write(old_root / f"hair_old_2_{s.format(3)}.glb")
 
         print("[1] World Dev blocker")
-        from app.core import world_dev_tools
-        check("Mira blocked", "owns 1 hairstyles" in world_dev_tools._character_delete_blockers("Mira"), True)
-        check("Demo blocked", "owns 2 hairstyles" in world_dev_tools._character_delete_blockers("Demo"), True)
+        from app.core.world_dev import delete as world_dev_delete
+        check("Mira blocked", "owns 1 hairstyles" in world_dev_delete._character_delete_blockers("Mira"), True)
+        check("Demo blocked", "owns 2 hairstyles" in world_dev_delete._character_delete_blockers("Demo"), True)
 
         print("[2] delete_character(Demo)")
         check("deleted", delete_character("Demo"), True)

@@ -6,7 +6,7 @@ the light lines of the read tools, and the undo of every write.
 
 A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Every tool call goes through
-world_dev_tools.run_tool exactly as the agent loop calls it.
+world_dev.registry.run_tool exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python -m scripts.smoke_world_dev_lights
@@ -91,7 +91,8 @@ db.init_schema()
 from app.core import atmosphere as atm  # noqa: E402
 from app.core import props  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.hull_styles import load_styles  # noqa: E402
 from app.core.room_recipe import compose_recipe  # noqa: E402

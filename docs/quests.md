@@ -704,7 +704,7 @@ proposed bindings without writing to storage inside `generate`:
   **✨ Generate with LLM** (`GenerateDialog`) posts to `POST /quests/generate`, polls `GET /quests/generate/jobs` every
   2 s showing phase status, opens the saved draft in the editor on completion, and pre-fills **Start run**
   (`StartRunDialog`) with the job's proposed `bindings` as initial defaults.
-- **World Dev (`app/core/world_dev_tools.py`, `app/core/world_dev_undo.py`).** World Dev free mode can create draft
+- **World Dev (`app/core/world_dev/systems.py`, `app/core/world_dev_undo.py`).** World Dev free mode can create draft
   templates (`create_quest_template`, inverse `delete_quest_template`) and change existing library templates
   (`update_quest_template{id, patch}`, inverse `restore_quest_template` — content fields, `repeat`, `dependencies`, and
   `state` `draft` only: only the admin makes a quest `ready`, while a `ready` template stays `ready` only without

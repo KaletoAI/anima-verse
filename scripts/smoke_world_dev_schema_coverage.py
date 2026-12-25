@@ -68,7 +68,7 @@ COVERAGE TABLE (schema feature -> free-mode tool -> behavioural proof)
         check_run / completeness check replace it (no parity).
 
 WHAT IS CHECKED (read by hand from the @_tool(...) decorators in
-app/core/world_dev_tools.py)
+app/core/world_dev/)
 ---------------------------------------------------------------
 
   (1) 17 write tools exist with write True: create_character,
@@ -103,7 +103,8 @@ from app.core import paths  # noqa: E402
 
 paths.init(Path(os.environ["STORAGE_DIR"]))
 
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 
 failures = []
 

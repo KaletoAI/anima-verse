@@ -150,7 +150,8 @@ image_service.get_image_service = _no_render
 from app.core import figure_build, garment_assembly, garment_hair  # noqa: E402
 from app.core import world_dev_media as wdm  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core.task_queue import get_task_queue  # noqa: E402
 from app.models.character import get_character_profile  # noqa: E402
 from app.models.character_template import clear_template_cache  # noqa: E402

@@ -2,7 +2,7 @@ r"""The media lane of a World Dev free-mode run (plan
 docs/superpowers/plans/2026-11-25-world-dev-free-media.md).
 
 Task 2 — no automatic render during a turn. A character a run's write step
-touches is DEFERRED from ``world_dev_tools._Step.begin`` / ``attach`` until the
+touches is DEFERRED from ``world_dev.registry._Step.begin`` / ``attach`` until the
 turn ends: every automatic trigger the tool writers can reach returns without
 arming or starting anything while the character is deferred, and records the call
 it swallowed — both in ONE step, ``suppress_if_deferred`` (one entry per
@@ -81,7 +81,7 @@ BEFORE the write) and from ``_Step.attach``; the first touch per (run, kind,
 id) stores the element's BASELINE ``{step_id: fp}``. Creation is recognised by
 the journal inverse (``CREATE_INVERSE_OPS``), never by whether the element
 exists at that moment — the create paths (``git grep -n '"op": "delete_location"\|
-"op": "delete_character"' app/core/world_dev_tools.py``):
+"op": "delete_character"' app/core/world_dev/``):
 
 - ``create_location`` — ``step.begin("location")`` WITHOUT an id, then
   ``step.attach(lid, {"op": "delete_location", ...})`` after
@@ -148,7 +148,7 @@ and ``finish_closed_run`` after it, ``finish_accepted_run`` on Accept;
 ``sweep_backups`` drops a closed / accepted run's sidecar backups once no row
 of it is queued or running (also from the lane after each row). A
 cross-turn ``delete_created`` removes the element's media first
-(``remove_element_media``, ``world_dev_tools._remove_earlier_media``).
+(``remove_element_media``, ``world_dev.delete._remove_earlier_media``).
 
 Task 8 — the ONE global lane. ``schedule(run_id)`` (review only, media state
 open, switch on) adds one ``queued`` row per element with due steps and

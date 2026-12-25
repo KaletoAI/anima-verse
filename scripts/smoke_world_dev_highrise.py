@@ -5,7 +5,7 @@ Usage:
     ./.venv/bin/python -m scripts.smoke_world_dev_highrise
 
 A temp world, no server, no LLM, media OFF; every call goes through
-world_dev_tools.run_tool as the agent loop calls it.
+world_dev.registry.run_tool as the agent loop calls it.
 
 WHERE THE EXPECTED VALUES COME FROM
 -----------------------------------
@@ -55,7 +55,8 @@ config.load(paths.get_config_path())
 db.init_schema()
 from app.core import hull_styles, props, sign_props  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.hull_walls import wall_offsets  # noqa: E402
 from app.core.scene_recipe import WALL_THICKNESS  # noqa: E402
@@ -203,7 +204,7 @@ check("turns 2…5 undone: no hull, no sign", not m3.get("hull_description") and
 
 print("the manuals")
 for name in ("signs", "layout"):
-    text = wt.render_manual(name)
+    text = wt_read.render_manual(name)
     check(f"{name} fits the read budget and names the tools", len(text) < 16000 and "attach_sign" in text, len(text))
 
 print("\n" + ("FAILED: " + ", ".join(failures) if failures else "all ok"))

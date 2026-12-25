@@ -53,7 +53,7 @@ WHAT FOLLOWS BY HAND
       characters contain Ava with " (avatar)" and Bram with " (giver)",
       rendered catalog length <= MAX_CATALOG_CHARS, a line starting with
       "llm_judgement (condition, step only)" exists.
-  (j) world_dev_tools no longer defines _quest_issue_blocks or
+  (j) world_dev.systems no longer defines _quest_issue_blocks or
       MAX_QUEST_TEMPLATE_BYTES; quest_engine.blocking_issue({"path":
       "rewards.0.type", "code": "x"}) is True and
       quest_engine.blocking_issue({"path": "steps.0.text", "code": "required"})
@@ -165,8 +165,8 @@ def main() -> int:
         quest_context,
         quest_engine,
         quest_types,
-        world_dev_tools,
     )
+    from app.core.world_dev import systems as world_dev_systems
     from app.core.users import create_user, update_user
     from app.models import character as chars, quests, world
 
@@ -349,10 +349,10 @@ def main() -> int:
         str([ln for ln in ctx["catalog"] if ln.startswith("llm_judgement")]),
     )
 
-    # (j) Promoted helpers moved out of world_dev_tools into quest_engine
+    # (j) Promoted helpers moved out of world_dev.systems into quest_engine
     print("(j) promoted helpers in quest_engine")
-    check("j. world_dev_tools lacks _quest_issue_blocks", not hasattr(world_dev_tools, "_quest_issue_blocks"))
-    check("j. world_dev_tools lacks MAX_QUEST_TEMPLATE_BYTES", not hasattr(world_dev_tools, "MAX_QUEST_TEMPLATE_BYTES"))
+    check("j. world_dev.systems lacks _quest_issue_blocks", not hasattr(world_dev_systems, "_quest_issue_blocks"))
+    check("j. world_dev.systems lacks MAX_QUEST_TEMPLATE_BYTES", not hasattr(world_dev_systems, "MAX_QUEST_TEMPLATE_BYTES"))
     check("j. blocking_issue rewards.0.type True", quest_engine.blocking_issue({"path": "rewards.0.type", "code": "x"}) is True)
     check("j. blocking_issue steps.0.text False", quest_engine.blocking_issue({"path": "steps.0.text", "code": "required"}) is False)
 

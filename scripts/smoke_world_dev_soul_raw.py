@@ -5,7 +5,7 @@ Task 9, F8c).
 
 A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Tool calls go through
-``world_dev_tools.run_tool`` exactly as the agent loop calls them.
+``world_dev.registry.run_tool`` exactly as the agent loop calls them.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_soul_raw.py
@@ -79,7 +79,8 @@ db.init_schema()
 from app.core import soul_writer  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core.world_dev_apply import apply_character  # noqa: E402
 from app.models.character import character_row_exists  # noqa: E402
 from app.models.character_template import invalidate_source_file  # noqa: E402

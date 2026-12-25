@@ -8,7 +8,7 @@ Task 4, decision 9 (cases (G a)-(G j) below).
 Usage: ./.venv/bin/python scripts/smoke_world_dev_skills.py
 Runs in a temp world (STORAGE_DIR / INSTANCE_DIR / ANIMATION_CLIPS_DIR temp,
 paths.init before any world-DB import), no server, no LLM. Tool calls go
-through world_dev_tools.run_tool exactly as the agent loop calls them.
+through world_dev.registry.run_tool exactly as the agent loop calls them.
 
 WHAT IS CHECKED, and where every expected value comes from:
 
@@ -169,7 +169,8 @@ db.init_schema()
 
 from app.core import character_ops  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import placement as wt_placement, registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.dependencies import get_skill_manager  # noqa: E402
 from app.core.keyed_lock import keyed_lock  # noqa: E402
@@ -428,7 +429,7 @@ PAIR_TEXT = "demo_pair (demo_pair_a+demo_pair_b)"
 
 
 def open_ids(name):
-    return [g["id"] for g in wt._open_skill_decisions(name)]
+    return [g["id"] for g in wt_placement._open_skill_decisions(name)]
 
 
 def sdir(name):
@@ -441,7 +442,7 @@ for who in (X, Y, Z, MIX):
 
 # (G a)
 run = new_run("groups 1")
-ops = wt._open_skill_decisions(X)
+ops = wt_placement._open_skill_decisions(X)
 check("(G a) open ids", [g["id"] for g in ops] == OPEN_A, ops)
 check("(G a) texts", [g.get("text") for g in ops][:1] == ["demo_always"]
       and (ops[-1].get("text") if ops else None) == PAIR_TEXT, ops)

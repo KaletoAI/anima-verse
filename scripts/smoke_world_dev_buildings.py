@@ -5,7 +5,7 @@ Usage:
     ./.venv/bin/python scripts/smoke_world_dev_buildings.py
 
 A temp world, no server, no LLM, no Blender, media OFF; every call goes through
-world_dev_tools.run_tool as the agent loop calls it.
+world_dev.registry.run_tool as the agent loop calls it.
 
 WHERE THE EXPECTED VALUES COME FROM
 -----------------------------------
@@ -70,7 +70,8 @@ from app.core import building_props as bp  # noqa: E402
 from app.core import hull_styles, props, walk_blockers  # noqa: E402
 from app.core import world_dev_media  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.models import world, world_props  # noqa: E402
 
@@ -335,10 +336,10 @@ left = [p["id"] for p in props.list_props(read_only=True)]
 check("the models went with the run", not left, left)
 
 print("the manuals")
-text = wt.render_manual("buildings")
+text = wt_read.render_manual("buildings")
 check("buildings fits the budget and names the tools", len(text) < 16000 and all(
     t in text for t in ("place_building", "place_stack", "update_building", "delete_building", "promote_building")), len(text))
-check("layout still fits", len(wt.render_manual("layout")) < 16000, len(wt.render_manual("layout")))
+check("layout still fits", len(wt_read.render_manual("layout")) < 16000, len(wt_read.render_manual("layout")))
 
 print("\n" + ("FAILED: " + ", ".join(failures) if failures else "all ok"))
 sys.exit(1 if failures else 0)

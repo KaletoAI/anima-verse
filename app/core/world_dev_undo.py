@@ -742,7 +742,7 @@ def _undo_restore_status_effects(entry: Dict[str, Any],
     otherwise. Restoring ABSENT removes the stat; the profile's
     ``status_effects`` key goes only when it did not exist before
     (``had_key`` False) and is empty again."""
-    from app.core.world_dev_tools import _template_fields
+    from app.core.world_dev.characters import _template_fields
     from app.models.character import (character_row_exists, get_character_profile,
                                       remove_state_meta_key, save_character_profile)
     name = str(inv.get("name") or "")
@@ -2416,7 +2416,7 @@ def _undo_restore_placement(entry: Dict[str, Any], inv: Dict[str, Any]) -> List[
     same skip (key ``known_places``).
 
     A character place_character would refuse outright now
-    (``world_dev_tools._placeable_refusal``: a player took it over, it left
+    (``world_dev.placement._placeable_refusal``: a player took it over, it left
     the world …) is skipped ``changed since`` with the key ``state`` even
     when the six match. When the step INSERTed the ``character_state`` row
     (``before.row`` False), an applied restore removes it again through
@@ -2428,7 +2428,7 @@ def _undo_restore_placement(entry: Dict[str, Any], inv: Dict[str, Any]) -> List[
     state that began after the placement and left all six untouched does not
     stop the restore — the run keeps the world frozen, so nothing but a
     player or an admin can start one meanwhile."""
-    from app.core.world_dev_tools import _placeable_refusal
+    from app.core.world_dev.placement import _placeable_refusal
     from app.models.character import (PLACEMENT_KEYS, character_row_exists,
                                       drop_bare_placement_row, read_placement,
                                       write_placement)
@@ -2518,9 +2518,9 @@ def simulated_places(entries: List[Dict[str, Any]], foreign: set
     position — not the stored one, so two chained placements unwind step by
     step) moves it to its ``before`` placement; a pending entry does so
     unconditionally; one that does not match, or whose character
-    ``world_dev_tools._placeable_refusal`` refuses now, leaves it (changed
+    ``world_dev.placement._placeable_refusal`` refuses now, leaves it (changed
     since)."""
-    from app.core.world_dev_tools import _placeable_refusal
+    from app.core.world_dev.placement import _placeable_refusal
     from app.models.character import list_character_places, read_placement
     places = dict(list_character_places())
     sims: Dict[str, Dict[str, Any]] = {}
@@ -2645,7 +2645,7 @@ def _undo_remove_hairstyle(entry: Dict[str, Any], inv: Dict[str, Any]) -> List["
     figure is rebuilt to its restored, hair-less state through the ordinary
     path, and a character the same undo deletes has nothing to replay."""
     from app.core import hairstyle_delete
-    from app.core.world_dev_tools import _template_fields
+    from app.core.world_dev.characters import _template_fields
     from app.models.character import (_STATE_META_KEYS, character_row_exists,
                                       get_character_profile, remove_state_meta_key,
                                       save_character_profile)
@@ -3630,8 +3630,8 @@ def _run_removed_rooms(entries: List[Dict[str, Any]], foreign: set
     as :func:`_undo_restore_location` does) — a rooms / map3d key changed
     since (a foreign edit, e.g. an item laid into a room the run added)
     removes nothing. The removal itself is simulated with the writer's
-    corridor sync (``world_dev_tools._rooms_removed_by``)."""
-    from app.core.world_dev_tools import _rooms_removed_by
+    corridor sync (``world_dev.locations._rooms_removed_by``)."""
+    from app.core.world_dev.locations import _rooms_removed_by
     from app.models.world import get_location_by_id
     sims: Dict[str, Optional[Dict[str, Any]]] = {}
     removed: Dict[str, Dict[str, str]] = {}
@@ -4254,7 +4254,8 @@ def discard_preview(run_id: str) -> List[str]:
     takes. The discard removes them BEFORE the journal undo.
     The sync of a variant is the first line, or why it cannot be taken back
     (:func:`_around_the_sync`)."""
-    from app.core.world_dev_tools import _kind_label, _short
+    from app.core.world_dev.common import _short
+    from app.core.world_dev.registry import _kind_label
     from app.models.character import character_row_exists
     from app.models.chat import count_messages_involving
     from app.models.memory import count_other_memories_naming
@@ -4553,7 +4554,7 @@ def discard_preview(run_id: str) -> List[str]:
                          + _recreated_kind_users(entries, foreign, kind))
                 if users:
                     # _undo_delete_terrain_type skips it (changed since, in use).
-                    from app.core.world_dev_tools import _kind_users_text
+                    from app.core.world_dev.terrain import _kind_users_text
                     head += (" is still used by " + _kind_users_text(users)
                              + " — the discard leaves it")
                 lines.append(head)

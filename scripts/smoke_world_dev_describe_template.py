@@ -4,7 +4,7 @@
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-p1-characters.md, Task 3.
 A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Every call goes through
-``world_dev_tools.run_tool`` exactly as the agent loop calls it.
+``world_dev.registry.run_tool`` exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_describe_template.py
@@ -120,7 +120,8 @@ from app.core import db  # noqa: E402
 db.init_schema()
 
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import characters as wt_characters, registry as wt  # noqa: E402
 from app.models.character import (character_row_exists,  # noqa: E402
                                   save_character_profile)
 from app.models.character_template import clear_template_cache  # noqa: E402
@@ -264,12 +265,12 @@ check("(h) a bare range runs on to the next sentence",
       _hint_after("- social_dialog_probability ["))
 
 # (i)
-_saved = wt.MAX_TEMPLATE_SCHEMA_CHARS
-wt.MAX_TEMPLATE_SCHEMA_CHARS = 1500
+_saved = wt_characters.MAX_TEMPLATE_SCHEMA_CHARS
+wt_characters.MAX_TEMPLATE_SCHEMA_CHARS = 1500
 try:
     res = call("describe_template", {"template": "human-roleplay", "gender": "female"})
 finally:
-    wt.MAX_TEMPLATE_SCHEMA_CHARS = _saved
+    wt_characters.MAX_TEMPLATE_SCHEMA_CHARS = _saved
 cut = res.line.splitlines() if res.ok else []
 check("(i) cut: at most 1500 chars", res.ok and len(res.line) <= 1500, len(res.line))
 check("(i) cut: hair line kept", HAIR in cut, cut[:5])

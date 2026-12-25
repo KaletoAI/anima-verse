@@ -6,7 +6,7 @@ widened by plan docs/superpowers/plans/2026-11-25-world-dev-free-complete-charac
 Task 5 (C1: secrets, skill groups, media gaps, check_character — section
 "TASK 5" at the end of this docstring). A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Every tool call goes through
-``world_dev_tools.run_tool`` exactly as the agent loop calls it.
+``world_dev.registry.run_tool`` exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_completeness.py
@@ -250,7 +250,7 @@ body": is_base_pipeline True and base_refresh_plan(missing=True).reason
       and due_step_ids == {"portrait", "build"} — on purpose (media_split
       docstring): the lane renders what the check found missing anyway.
   (v) run 10 (media off): secrets.list_secrets and
-      world_dev_tools._open_skill_decisions patched to raise RuntimeError ->
+      world_dev.placement._open_skill_decisions patched to raise RuntimeError ->
       create_character{Demo Faulty} and update_character{importance: 2} are ok,
       character_gaps("Demo Faulty") holds neither "no secret (add_secret)" nor
       a "skills not decided" gap but still "body slots unset: hair.color,
@@ -311,7 +311,8 @@ db.init_schema()
 from app.core import world_dev_completeness as completeness  # noqa: E402
 from app.core import world_dev_media  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import placement as wt_placement, registry as wt  # noqa: E402
 from app.core.dependencies import get_skill_manager  # noqa: E402
 from app.core.world_dev_apply import _apply_one_outfit  # noqa: E402
 from app.core.world_ops import create_location_with_extras  # noqa: E402
@@ -811,15 +812,15 @@ ctx10 = wt.ToolCtx(run_id=run10, turn=1)
 grab = _Grab()
 clog = logging.getLogger("world_dev_completeness")
 clog.addHandler(grab)
-real_list_secrets, real_open = secrets_mod.list_secrets, wt._open_skill_decisions
+real_list_secrets, real_open = secrets_mod.list_secrets, wt_placement._open_skill_decisions
 secrets_mod.list_secrets = _boom
-wt._open_skill_decisions = _boom
+wt_placement._open_skill_decisions = _boom
 try:
     res_c = call(ctx10, "create_character", {"data": {"name": "Demo Faulty"}})
     res_u = call(ctx10, "update_character", {"name": "Demo Faulty", "patch": {"importance": 2}})
     gaps_v = completeness.character_gaps("Demo Faulty")
 finally:
-    secrets_mod.list_secrets, wt._open_skill_decisions = real_list_secrets, real_open
+    secrets_mod.list_secrets, wt_placement._open_skill_decisions = real_list_secrets, real_open
     clog.removeHandler(grab)
 check("(v) create_character ok", res_c.ok, res_c.line)
 check("(v) update_character ok", res_u.ok, res_u.line)

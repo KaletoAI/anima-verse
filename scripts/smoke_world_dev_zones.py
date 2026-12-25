@@ -4,7 +4,7 @@ delete_atmosphere_zone, the zone lines of the read tools, and the undo.
 
 A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Every tool step goes through
-world_dev_tools.run_tool exactly as the agent loop calls it.
+world_dev.registry.run_tool exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_zones.py
@@ -107,7 +107,8 @@ from app.core import atmosphere as atm  # noqa: E402
 from app.core import config_admin, config_scope  # noqa: E402
 from app.core import world_dev_roles as roles  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.models import heightfield, terrain  # noqa: E402
 
@@ -439,9 +440,9 @@ config_admin.set_world_values({ZONES: UNSET, SETTINGS: UNSET})
 print("(g) roles and manuals")
 for tool in (Z, "delete_atmosphere_zone"):
     check(f"(g) {tool}", roles.ROLES["terrain"].allows(tool) and not roles.ROLES["places"].allows(tool)
-          and tool in wt.render_manual("atmosphere"))
+          and tool in wt_read.render_manual("atmosphere"))
 for section in ("atmosphere", "weather"):
-    check(f"(g) manual {section} below 16 000", len(wt.render_manual(section)) < 16000)
+    check(f"(g) manual {section} below 16 000", len(wt_read.render_manual(section)) < 16000)
 
 print()
 if failures:

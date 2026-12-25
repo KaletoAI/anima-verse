@@ -6,7 +6,7 @@ world-DB import), an EMPTY ANIMATION_CLIPS_DIR; no server, no LLM, no GPU.
 ``props.trigger_generation``, ``props.is_pending`` and
 ``app.imagegen.base.media_generation_enabled`` are monkeypatched to record
 calls deterministically. Every tool call goes through
-``world_dev_tools.run_tool`` exactly as the agent loop calls it.
+``world_dev.registry.run_tool`` exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python -m scripts.smoke_world_dev_create_prop
@@ -122,7 +122,8 @@ db.init_schema()
 
 from app.core import props  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.imagegen import base as imagegen_base  # noqa: E402
 from app.models import world_props as wp  # noqa: E402

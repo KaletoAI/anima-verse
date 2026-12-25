@@ -143,7 +143,11 @@ def seed_admin():
 
 def payloads():
     """What the clients get, by the functions behind the routes."""
-    from app.core import item_world, props, scene_recipe, worldmap_payload
+    from app.core import item_world, props, scene_recipe
+    try:
+        from app.core import worldmap_payload
+    except ImportError:  # the old code of part A: the lists were in world_ops
+        from app.core import world_ops as worldmap_payload
     from app.models import world
     from app.routes import inventory as inventory_routes
     from app.routes import world as world_routes
@@ -361,7 +365,8 @@ def main():
 def run_play():
     from app.core import (
         accessory_parts, content_io, db, play_origin, props, quest_effects, quest_engine, quest_types,
-        world_dev_tools, world_dev_undo, world_ops, worldmap_payload)
+        world_dev_undo, world_ops, worldmap_payload)
+    from app.core.world_dev import delete as world_dev_delete, room_props
     from app.models import inventory, quests, world, world_props
     from app.routes import inventory as inventory_routes
     conn = db.get_connection()
@@ -524,13 +529,13 @@ def run_play():
     check("collect() after the edits", collect(), made)
     owl = refs["room_prop"]["owl"]["place_id"]
     step = FakeStep()
-    world_dev_tools._move_room_prop(step, {"location_id": "L1", "room_id": "hall", "place_id": owl, "to_room": "shed",
-                                           "x": 2.0, "z": 2.0})
+    room_props._move_room_prop(step, {"location_id": "L1", "room_id": "hall", "place_id": owl, "to_room": "shed",
+                                      "x": 2.0, "z": 2.0})
     shed = world.get_room_by_id(world.get_location_by_id("L1"), "shed")
     check("moved to the shed", [p["id"] for p in shed["layout"]["props"]], [owl])
     check("collect() after the move", collect(), made)
     for ident, origin in ((wid, "play"), ("wp_admin", "")):
-        world_dev_tools._delete_world_prop_row(step, ident, "deleted")
+        world_dev_delete._delete_world_prop_row(step, ident, "deleted")
         check(f"{'play' if origin else 'admin'} placement deleted", ident in collect().world_props, False)
         world_dev_undo._undo_recreate_world_prop({}, step.inverse)
         check("... and back as it was", world_props.world_prop_origin(ident), origin)

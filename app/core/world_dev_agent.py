@@ -9,7 +9,7 @@ LLM, claims the one open run (`world_dev_runs.create_run`), records whether
 the world was already frozen and freezes it, then runs TURN 1 as an asyncio
 task. A turn is a text tool loop: the model answers, the FIRST
 `<tool name="...">{json}</tool>` of the answer is executed through
-`world_dev_tools.run_tool` (journaled there), its one-line result goes back
+`world_dev.registry.run_tool` (journaled there), its one-line result goes back
 as `[result <tool>] <line>`, and so on until a reply carries no tool call.
 
 Turn ends:
@@ -107,7 +107,8 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
 from app.core import world_dev_media as wdm
 from app.core import world_dev_roles as wroles
 from app.core import world_dev_runs as wr
-from app.core import world_dev_tools as wt
+from app.core import world_dev_tools  # noqa: F401 — registers the tools
+from app.core.world_dev import registry as wt
 from app.core import world_dev_undo as wu
 from app.core.log import get_logger
 

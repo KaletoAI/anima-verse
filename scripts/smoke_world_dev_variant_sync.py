@@ -337,9 +337,10 @@ def release(root):
 
 def coin_falls(root, when):
     """The mill holds a coin before the tool is called, or gets it once the first look is over: [ok, line, is it there, what was written]."""
-    from app.core import world_dev_runs as wr, world_dev_tools as wt
+    from app.core import world_dev_runs as wr, world_dev_tools  # noqa: F401 — world_dev_tools registers the tools
+    from app.core.world_dev import delete as wt_delete
     from app.models import inventory, world
-    mill, remove = known("@Mill"), wt._remove_earlier_media
+    mill, remove = known("@Mill"), wt_delete._remove_earlier_media
     loft = world.get_location_by_id(mill)["rooms"][0]["id"]
     coin = next(item["id"] for item in inventory.list_items() if item["name"] == "Coin")
 
@@ -349,7 +350,7 @@ def coin_falls(root, when):
     if when == "before":
         falls()
     else:
-        wt._remove_earlier_media = falls
+        wt_delete._remove_earlier_media = falls
     run = first.Run()
     said = run("hide_base_object", kind="place", id=mill)
     writes = [row["kind"] for row in wr.steps(run.id)]

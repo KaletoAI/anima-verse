@@ -544,7 +544,9 @@ if err is not None:
 # ── (l) profile keys ─────────────────────────────────────────────────────
 print("(l) profile keys")
 check("(l) MEDIA_PROFILE_KEYS", wdm.MEDIA_PROFILE_KEYS == ("profile_image",), wdm.MEDIA_PROFILE_KEYS)
-tools_src = (Path(__file__).resolve().parent.parent / "app/core/world_dev_tools.py").read_text(encoding="utf-8")
+tools_src = "\n".join(p.read_text(encoding="utf-8")
+                      for p in sorted((Path(__file__).resolve().parent.parent / "app/core/world_dev").glob("*.py")))
+check("(l) the tool modules are read", "def _update_character(" in tools_src)
 check("(l) no tool names a media profile key", all(k not in tools_src for k in wdm.MEDIA_PROFILE_KEYS))
 
 # ── (m) merge ────────────────────────────────────────────────────────────

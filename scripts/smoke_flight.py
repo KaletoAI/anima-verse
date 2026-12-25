@@ -38,7 +38,8 @@ from app.core import config, db  # noqa: E402
 config.load(paths.get_config_path())
 db.init_schema()
 from app.core import backdrop, config_admin, flight, hull_styles  # noqa: E402
-from app.core import world_dev_runs as wr, world_dev_tools as wt, world_dev_undo as wu  # noqa: E402
+from app.core import world_dev_runs as wr, world_dev_tools, world_dev_undo as wu  # noqa: E402,F401 — world_dev_tools registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.models import heightfield as hf  # noqa: E402
 from app.models import scenery, world_props  # noqa: E402
 
@@ -177,7 +178,7 @@ report = wu.undo(run)
 check("the discard leaves nothing", scenery.list_scenery() == [] and backdrop.get_payload() == {}
       and config_admin.world_values([backdrop.SECTIONS_PATH])[backdrop.SECTIONS_PATH] == config_admin.UNSET
       and wu.is_complete(report["skipped"] if isinstance(report, dict) else report), report)
-text = wt.render_manual("motion")
+text = wt_read.render_manual("motion")
 check("manual", len(text) < 16000 and all(k in text for k in (*flight.FLIGHT_KEYS, *flight.KINDS, *flight.ROUTES, *flight.SEARCH)),
       [k for k in (*flight.FLIGHT_KEYS, *flight.KINDS, *flight.ROUTES, *flight.SEARCH) if k not in text])
 

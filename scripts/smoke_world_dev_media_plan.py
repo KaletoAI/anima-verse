@@ -8,7 +8,7 @@ ANIMATION_CLIPS_DIR; no server, no LLM, no render: ``plan`` and
 ``element_steps`` only READ (fingerprints of render inputs), and
 ``get_image_service`` is replaced by a function that raises, so a path that
 reached a render would fail loudly. Every tool runs through
-``world_dev_tools.run_tool`` (the real journal + the real _Step hooks).
+``world_dev.registry.run_tool`` (the real journal + the real _Step hooks).
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_media_plan.py
@@ -173,7 +173,8 @@ _REAL_PRESENCE = (wdm._portrait_present, wdm._base_body_present)
 wdm._portrait_present = lambda name, profile: True
 wdm._base_body_present = lambda name, profile: True
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.models.character import save_character_profile  # noqa: E402
 from app.models.character_template import clear_template_cache  # noqa: E402
 from app.models.world import add_location, get_location_by_id  # noqa: E402

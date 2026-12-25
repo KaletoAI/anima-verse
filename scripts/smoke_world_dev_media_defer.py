@@ -154,7 +154,8 @@ from app.core import model_refs  # noqa: E402
 from app.core import world_dev_agent as wa  # noqa: E402
 from app.core import world_dev_media as wdm  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.models.character import (character_row_exists,  # noqa: E402
                                   delete_character, save_character_profile)
 from app.models.character_template import clear_template_cache  # noqa: E402

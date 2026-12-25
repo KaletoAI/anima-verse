@@ -3,7 +3,7 @@
 
 Plan docs/superpowers/plans/2026-11-22-world-dev-free-mode.md, Task 5. A temp
 world (paths.init BEFORE any world-DB import); no server, no LLM. Every tool
-call goes through ``world_dev_tools.run_tool`` exactly as the agent loop
+call goes through ``world_dev.registry.run_tool`` exactly as the agent loop
 will call it.
 
 WHAT IS CHECKED, and where every expected value comes from
@@ -422,7 +422,8 @@ db.init_schema()
 
 from app.core import world_dev_runs as wr  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import characters as wt_characters, common as wt_common, registry as wt  # noqa: E402
 from app.models import terrain  # noqa: E402
 from app.models.character import (save_character_current_location,  # noqa: E402
                                   save_character_current_room,
@@ -600,7 +601,7 @@ _orig = world_ops._sanitize_map3d
 
 def _boom(raw):
     # Patched in world_ops, so only the writer's own call crashes; the tool's
-    # map3d pre-check (world_dev_tools._map3d_dropped) calls the sanitizer in
+    # map3d pre-check (world_dev.args._map3d_dropped) calls the sanitizer in
     # map3d_sanitize before the write and gets the real one.
     raise RuntimeError("simulated writer crash")
 
@@ -1495,7 +1496,7 @@ D1, F1 = db_dump(), files_of("Demo Ragna")
 check("(ah) fixture: one embedding row for Ragna's memory",
       len(D1.get("memory_embeddings") or []) == 1, D1.get("memory_embeddings"))
 loc1, ta1, ha1 = (copy.deepcopy(get_location_by_id(LH)), terrain.get_area(TA),
-                  wt._height_area(HA))
+                  wt_common._height_area(HA))
 check("(ah) fixture: Ragna has a directory with soul files",
       bool(F1) and any(k.startswith("soul/") for k in F1), F1 and sorted(F1))
 
@@ -1507,7 +1508,7 @@ check("(ah) turn 2: four cross-turn deletes ok, 'an earlier turn'",
       all(d.ok and d.wrote and "an earlier turn" in d.line for d in dels), dels)
 check("(ah) all four gone, the embedding row with Ragna's memory",
       get_location_by_id(LH) is None and terrain.get_area(TA) is None
-      and wt._height_area(HA) is None and not character_row_exists("Demo Ragna")
+      and wt_common._height_area(HA) is None and not character_row_exists("Demo Ragna")
       and not db_dump().get("memory_embeddings"))
 rows2 = wr.entries(run17, turn=2)
 check("(ah) turn 2 journal: recreate_location/terrain/height/character, done",
@@ -1530,9 +1531,9 @@ check("(ah) rollback: every table row-equal (writer stamps aside)",
 check("(ah) rollback: the readers' records equal (diff_keys empty)",
       wu.diff_keys(loc1, get_location_by_id(LH)) == ({}, {})
       and wu.diff_keys(ta1, terrain.get_area(TA)) == ({}, {})
-      and wu.diff_keys(ha1, wt._height_area(HA)) == ({}, {}),
+      and wu.diff_keys(ha1, wt_common._height_area(HA)) == ({}, {}),
       (wu.diff_keys(loc1, get_location_by_id(LH)),
-       wu.diff_keys(ta1, terrain.get_area(TA)), wu.diff_keys(ha1, wt._height_area(HA))))
+       wu.diff_keys(ta1, terrain.get_area(TA)), wu.diff_keys(ha1, wt_common._height_area(HA))))
 check("(ah) rollback: Ragna's files byte-equal", F2 == F1,
       (sorted(F1 or {}), sorted(F2 or {})))
 
@@ -1576,7 +1577,7 @@ wu._restore_character = _restore
 check("(ah) discard complete", rep["complete"], rep)
 check("(ah) discard: everything absent, the cloak deleted",
       get_location_by_id(LH) is None and terrain.get_area(TA) is None
-      and wt._height_area(HA) is None and not character_row_exists("Demo Ragna")
+      and wt_common._height_area(HA) is None and not character_row_exists("Demo Ragna")
       and files_of("Demo Ragna") is None and CLOAK and _get_item(CLOAK) is None,
       (CLOAK, files_of("Demo Ragna")))
 wr.set_status(run17, "rolled_back")
@@ -1748,9 +1749,9 @@ print("run 21 (outfits only on a template with the outfit system)")
 # Expected from shared/templates/character/*.json features.outfit_system_enabled:
 # human-default false, human-roleplay true, animal-default true.
 check("(al) character_templates(): outfits per template",
-      {t["name"]: t["outfits"] for t in wt.character_templates()}
+      {t["name"]: t["outfits"] for t in wt_characters.character_templates()}
       == {"animal-default": True, "human-default": False, "human-roleplay": True},
-      wt.character_templates())
+      wt_characters.character_templates())
 run21 = wr.create_run("outfits", "m", "p", "u", 40, 300000)
 w1 = wt.ToolCtx(run_id=run21, turn=1)
 res = wt.run_tool(w1, "create_character",

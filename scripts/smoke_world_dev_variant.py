@@ -3,7 +3,7 @@
 
 Usage: PYTHONPATH=$PWD ./.venv/bin/python scripts/smoke_world_dev_variant.py
 
-Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 8. No model, no job: every call goes through world_dev_tools.run_tool as the loop does it.
+Spec: docs/superpowers/specs/2026-12-23-world-variants-design.md § 8. No model, no job: every call goes through world_dev.registry.run_tool as the loop does it.
 That the whole input of the model in an ordinary world is what it was before variants: smoke_world_dev_roles.py.
 
 THE BASE: P (hall 6 x 4 m with table t1 at (1, 1) and lamp l1 at (4, 3); shed), Q, R as in smoke_variant_sync.py; besides, built by World Dev: a mill with a
@@ -66,7 +66,8 @@ class Run:
         self.id = world_dev_runs.create_run("demo", "m", "p", "u", 500, 9_000_000, media_enabled=False)
 
     def __call__(self, tool, **args):
-        from app.core import world_dev_runs as wr, world_dev_tools as wt
+        from app.core import world_dev_runs as wr, world_dev_tools  # noqa: F401 — world_dev_tools registers the tools
+        from app.core.world_dev import registry as wt
         res = wt.run_tool(wt.ToolCtx(self.id, 1), tool, args)
         return [tool, res.ok, res.line, wr.steps(self.id)[-1]["line"]]
 
@@ -89,7 +90,8 @@ def ids():
 
 
 def town(root):
-    from app.core import build_export, world_dev_tools as wt
+    from app.core import build_export, world_dev_tools  # noqa: F401 — world_dev_tools registers the tools
+    from app.core.world_dev import registry as wt
     worlds.make_base(root)
     run = Run()
     said = [run("create_sign", name="Open sign", text="OPEN", size_m=[2, 1], colors=["#ff2fa8"]),
@@ -114,9 +116,10 @@ def town(root):
 
 def offered(root):
     """What a role sees in a variant."""
-    from app.core import world_dev_agent, world_dev_roles as roles, world_dev_tools as wt
+    from app.core import world_dev_agent, world_dev_roles as roles, world_dev_tools  # noqa: F401 — world_dev_tools registers the tools
+    from app.core.world_dev import read as wt_read, registry as wt
     from app.core.variant_units import GROUPS
-    manual = wt.render_manual("variants")
+    manual = wt_read.render_manual("variants")
     return {"tools": {name: [tool for tool in role.tool_names() if tool in READ] for name, role in roles.ROLES.items()}, "writes": [tool for tool in READ if wt.TOOLS[tool].write],
             "lines": [tool for tool in READ if f"{wt.TOOLS[tool].signature} — " in "\n".join(wt.tool_list())], "sections": wt.manual_sections(), "summary": wt.tool_list(["read_manual"])[0],
             "manual": len(manual), "limit": world_dev_agent.MAX_PINNED_CHARS, "groups": [name for groups in GROUPS.values() for name in groups if f"`{name}`" not in manual]}

@@ -357,11 +357,11 @@ from the turn's ROLE (`app/core/world_dev_roles.py`). Role `general` renders `sy
 `building_models`), `example_call`, `tool_list` (only its tools), `manuals`
 (`[{section, text}]` — its pinned sections, inline), `manual_sections` (the sections
 read_manual still offers, '' when none), `foreign_tools` and `building_models`. The model reads the field rules on demand through
-the `read_manual` tool (`world_dev_tools`), which renders one section — without variables,
+the `read_manual` tool (`world_dev.read`), which renders one section — without variables,
 except `manual_characters.md`, which gets `character_templates` (`[{name, label, outfits}]`
 of the templates `create_character` offers), and `manual_variants.md`, which gets `groups`
 (`[{kind, name, fields}]`, the values of `variant_units.GROUPS` that are decided as one). The section `variants`
-and the variant tools exist only in a world variant (`world_dev_tools.available` / `manual_sections`); an ordinary world's prompt names neither:
+and the variant tools exist only in a world variant (`world_dev.registry.available` / `manual_sections`); an ordinary world's prompt names neither:
 
 | Template | Purpose |
 |---|---|

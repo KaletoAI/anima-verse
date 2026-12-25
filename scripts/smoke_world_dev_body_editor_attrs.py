@@ -6,7 +6,7 @@ pipeline (gap C2).
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-complete-characters-budget.md,
 Task 3. A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM, no render. Tool calls go through
-``world_dev_tools.run_tool`` exactly as the agent loop calls them.
+``world_dev.registry.run_tool`` exactly as the agent loop calls them.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_body_editor_attrs.py
@@ -29,7 +29,7 @@ order kept:
 WHAT IS CHECKED, and where every expected value comes from
 ----------------------------------------------------------
 
-The body line format is derived from ``world_dev_tools._body_schema``: per
+The body line format is derived from ``world_dev.characters._body_schema``: per
 slot ``f"{spec.id}: "`` + the applicable attributes joined by ``"; "``, each
 ``f"{key}={cur} [{takes}]"``, ``cur`` = the stored value or ``"-"``, ``takes``
 = ``"|".join(options)`` + ``"|other"`` when ``allow_custom`` (``"text"``
@@ -138,7 +138,8 @@ db.init_schema()
 from app.core import base_body, character_ops, figure  # noqa: E402
 from app.core import world_dev_completeness as wc  # noqa: E402
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.core.keyed_lock import keyed_lock  # noqa: E402
 from app.models.character import (character_exists, get_character_profile,  # noqa: E402

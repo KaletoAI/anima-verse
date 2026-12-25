@@ -113,7 +113,7 @@ OTHER_PROFILES = {
                                   "texts added to the answer of a route, never stored"),
     "app/core/improvements/types/image_rerender.py": ("backend filename prompt", "a profile IMAGE and how it was made"),
     "app/core/improvements/types/fallback_rerender.py": ("fallback_from source_file", "the same"),
-    "app/core/world_dev_tools.py": ("item_id", "the clothing profile of an item"),
+    "app/core/world_dev/characters.py": ("item_id", "the clothing profile of an item"),
     "app/models/world.py": ("outfits", "a profile file from before the database"),
 }
 

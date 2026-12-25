@@ -5,7 +5,7 @@
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-p2-buildings-terrain.md, Task 4.
 A temp world (STORAGE_DIR / INSTANCE_DIR temp dirs, paths.init BEFORE any
 world-DB import), an EMPTY ANIMATION_CLIPS_DIR; no server, no LLM. Every tool
-call goes through ``world_dev_tools.run_tool`` exactly as the agent loop calls it.
+call goes through ``world_dev.registry.run_tool`` exactly as the agent loop calls it.
 Runs use building_models "mesh" (the image-based building path = building_models
 'mesh'; the hull path is covered by smoke_world_dev_build.py).
 
@@ -60,7 +60,7 @@ every other code (including room_overlap) refuses.
       clamps a sent height with round(max(2.6, min(4.5, height)), 2)
       (layout_apply.py, the "storey_height_m" in data branch), 6 -> 4.5.
       storey_height_m 3.2 (turn 3) -> ok, map3d.storey_height_m == 3.2.
-  (d4) world_dev_tools._LAYOUT_KEPT_CODES == {"unknown_opening_target",
+  (d4) world_dev.layout._LAYOUT_KEPT_CODES == {"unknown_opening_target",
       "room_outside_boundary", "no_boundary"} (hand-written; room_overlap now
       refuses).
   (d5) a layout with "hull" -> refused ("building panel"); an unknown layout
@@ -173,7 +173,8 @@ config.load(paths.get_config_path())
 db.init_schema()
 
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import layout as wt_layout, registry as wt  # noqa: E402
 from app.core import world_dev_undo as wu  # noqa: E402
 from app.models.world import get_location_by_id, list_locations  # noqa: E402
 
@@ -243,9 +244,9 @@ def refused(label, args, *needles, turn=2):
 
 
 # (d4)
-check("(d4) kept codes", getattr(wt, "_LAYOUT_KEPT_CODES", None) == {
+check("(d4) kept codes", getattr(wt_layout, "_LAYOUT_KEPT_CODES", None) == {
     "unknown_opening_target", "room_outside_boundary", "no_boundary"},
-    getattr(wt, "_LAYOUT_KEPT_CODES", None))
+    getattr(wt_layout, "_LAYOUT_KEPT_CODES", None))
 
 # (a)
 LAYOUT_A = {"rooms": [

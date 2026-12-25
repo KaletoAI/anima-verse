@@ -31,7 +31,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from app.core import world_dev_tools as wt
+from app.core import world_dev_tools  # noqa: F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt
 
 DEFAULT_ROLE = "general"
 #: Longest handoff block (the newest turns are kept, older ones are dropped
@@ -210,7 +211,7 @@ def prompt_parts(role: Role, building_models: str = "hull") -> Dict[str, Any]:
     remaining = role.remaining_manuals
     lines = wt.tool_list(names=names, summaries={
         "read_manual": "one manual section: " + ", ".join(remaining)})
-    manuals = [{"section": s, "text": wt.render_manual(s).rstrip("\n")}
+    manuals = [{"section": s, "text": wt_read.render_manual(s).rstrip("\n")}
                for s in role.manuals]
     role_text = prompt_templates.render(f"world_dev_free/role_{role.id}.md",
                                         building_models=building_models).rstrip("\n")

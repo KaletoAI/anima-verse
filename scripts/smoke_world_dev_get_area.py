@@ -4,7 +4,7 @@
 Plan docs/superpowers/plans/2026-11-25-world-dev-free-p1-characters.md, Task 11
 (decision D11). A temp world (paths.init BEFORE any world-DB import), an EMPTY
 ANIMATION_CLIPS_DIR; no server, no LLM. Every call goes through
-``world_dev_tools.run_tool`` exactly as the agent loop calls it.
+``world_dev.registry.run_tool`` exactly as the agent loop calls it.
 
 Usage:
     ./.venv/bin/python scripts/smoke_world_dev_get_area.py
@@ -243,7 +243,8 @@ from app.core import db  # noqa: E402
 db.init_schema()
 
 from app.core import world_dev_runs as wr  # noqa: E402
-from app.core import world_dev_tools as wt  # noqa: E402
+from app.core import world_dev_tools  # noqa: E402,F401 — registers the tools
+from app.core.world_dev import read as wt_read, registry as wt  # noqa: E402
 from app.models import terrain  # noqa: E402
 from app.models.heightfield import save_height_area  # noqa: E402
 
@@ -335,7 +336,7 @@ res = wt.run_tool(ctx, "get_area", {})
 check("(d) id required", not res.ok, res.line)
 
 # (e)
-check("(e) budget constant", getattr(wt, "MAX_AREA_CHARS", None) == 12000)
+check("(e) budget constant", getattr(wt_read, "MAX_AREA_CHARS", None) == 12000)
 L_POLY = [[round(1000.11 + i, 2), 2000.22] for i in range(2000)]
 L = terrain.save_area({"id": "ta_long", "kind": "grass", "polygon": L_POLY})["id"]
 full = f"terrain {L} grass z_order 0\npolygon (2000 points): " + FMT(L_POLY)
@@ -354,9 +355,9 @@ check("(e) total 11995", len(res.line) == 11995, len(res.line))
 M_POLY = ([[round(210.13 + 1.01 * i, 2), 220.17] for i in range(40)]
           + [[round(210.13 + 1.01 * (39 - j), 2), 230.17] for j in range(40)])
 terrain.save_area({"id": "ta_mid", "kind": "grass", "polygon": M_POLY})
-check("(f) M outline text 1273 chars", len(wt._fmt_points(M_POLY)) == 1273,
-      len(wt._fmt_points(M_POLY)))
-check("(f) ceiling constant", getattr(wt, "MAX_REGION_POLY_CHARS", None) == 400)
+check("(f) M outline text 1273 chars", len(wt_read._fmt_points(M_POLY)) == 1273,
+      len(wt_read._fmt_points(M_POLY)))
+check("(f) ceiling constant", getattr(wt_read, "MAX_REGION_POLY_CHARS", None) == 400)
 SQ5 = []
 for n, c in enumerate((260, 265, 270, 275, 280), 1):
     poly = [[c, c], [c + 4, c], [c + 4, c + 4], [c, c + 4]]
@@ -557,13 +558,13 @@ terrain.save_area({"id": LONG_ID, "kind": "grass",
                    "meta": {"stroke": {"points": N_STROKE, "width_m": 8}}})
 res = wt.run_tool(ctx, "get_area", {"id": LONG_ID})
 last = res.line.split("\n")[-1]
-check("(o) <= MAX_AREA_CHARS", res.ok and len(res.line) <= wt.MAX_AREA_CHARS, len(res.line))
+check("(o) <= MAX_AREA_CHARS", res.ok and len(res.line) <= wt_read.MAX_AREA_CHARS, len(res.line))
 check("(o) cut line names both parts", '"points": "stroke"' in last
       and '"points": "polygon"' in last and LONG_ID in last, last)
 for part in ("polygon", "stroke"):
     res = wt.run_tool(ctx, "get_area", {"id": LONG_ID, "points": part, "offset": 0})
     check(f"(o) paged {part} <= MAX_AREA_CHARS with a more line",
-          res.ok and len(res.line) <= wt.MAX_AREA_CHARS
+          res.ok and len(res.line) <= wt_read.MAX_AREA_CHARS
           and res.line.split("\n")[-1].startswith("[more — "), (len(res.line), res.line[-120:]))
 
 # (p)
