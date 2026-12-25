@@ -160,7 +160,7 @@ a hosted OpenAI-compatible cloud) in the [README](../README.md#getting-started).
 
 10. **Paint the terrain and position the places.** In the **Terrain** tab paint the ground the
     world is made of; in the **Map** tab drag the location outlines into position — the world is a
-    continuous plane in metres (`pos_x` / `pos_z` plus `yaw_deg`), saved on drop. Characters travel
+    continuous plane in metres (`pos_x` / `pos_z` plus `yaw_deg`) — and press **Save (n)**. Characters travel
     along that plane as timed journeys, not in jumps.
 
     The map toolbar's **Download layout** saves that arrangement as a ZIP and **Restore layout**

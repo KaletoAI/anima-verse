@@ -21,7 +21,7 @@ Jeder Speichervorgang muss die geladene `base_revision` mitsenden (`X-Config-Rev
 Jede geänderte Schicht bewahrt die letzten 50 Sicherungen unter `<schicht>/.config-history/` auf; `./.venv/bin/python scripts/config_history.py list` und `diff <stamp>` zeigen sie an (`--layer <dir>` wählt eine andere Schicht). Wiederherstellen nur bei gestopptem Server: `./.venv/bin/python scripts/config_history.py restore <stamp>` (Standard: `<repo>/instance`).
 
 Die LoRA-Bibliothek liegt nicht in der Config, sondern in `instance/lora_library.json`; Besitzer ist `app/core/lora_library.py`.
-Ihr Editor speichert jede Änderung sofort über eigene Endpoints (`GET /admin/settings/lora-library`,
+Ihr Editor hat einen eigenen Save je Eintrag über eigene Endpoints (`GET /admin/settings/lora-library`,
 `POST`/`PATCH /admin/settings/lora-library/entry`, `POST /admin/settings/lora-library/entry/delete`),
 unabhängig vom Save-Knopf der Einstellungen. Jede Änderung legt eine Sicherung in `instance/.lora-history/` an (50 Stände).
 Wiederherstellen nur bei gestopptem Server, per Hand:

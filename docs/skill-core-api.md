@@ -1160,7 +1160,7 @@ and a done-marker of its own.
 | `app.core.pose_catalog_edit.write_store(axis, data, store="shared")` | Writes it back as a whole, only inside the transaction |
 | `app.core.config_admin.world_values(paths) -> dict` | The world layer's OWN value of each dotted settings path; `app.core.config_admin.UNSET` where the world has none |
 | `app.core.config_admin.set_world_values(values)` | Writes those paths into the world's settings, the rest untouched; the value `UNSET` drops a path. `ValueError` for a setting of the instance |
-| `app.models.world.set_world_setting(key, value)` | A `world_kv` key; the package names its prefix in `world_kv` or uses a `migration.` marker |
+| `app.models.world.set_world_setting(key, value, *, strict=False)` | A `world_kv` key; `strict=True`: a failed write raises instead of logging (use it for a migration's marker); the package names its prefix in `world_kv` or uses a `migration.` marker |
 
 ## Pose — `app.models.character` ✅ (set_pose-Paket)
 
