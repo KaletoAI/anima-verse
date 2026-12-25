@@ -16,7 +16,7 @@ export class AuthError extends Error {
 }
 
 async function json<T>(res: Response): Promise<T> {
-  // Announced to the whole app, once per failing call: `main.ts` listens and
+  // Announced to the whole app, once per failing call: `hudPage.tsx` listens and
   // brings the title screen's login form up. Same event name the shared
   // package fires (`@anima/player-ui` api.ts), so ONE listener covers the
   // HUD's own calls as well.
@@ -227,7 +227,7 @@ export async function ttsSpeak(text: string, characterName: string,
 
 // The world's time of day has NO fetch of its own any more: the worldmap
 // payload carries the rendered world clock (`game_time`, § A11) on the poll
-// that runs every 3 s regardless, and `main.ts` takes the sun's hour from
+// that runs every 3 s regardless, and the scene takes the sun's hour from
 // there. One source, and no client ever parses a game stamp.
 
 /** Travel remains server-authoritative: preserve its refusal text for the HUD. */

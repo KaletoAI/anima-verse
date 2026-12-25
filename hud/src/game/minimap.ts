@@ -62,7 +62,7 @@ export interface MinimapPlace extends MinimapDot { id: string; name: string }
  *
  * The image comes from `hillshadeImage` (`@anima/scene-render`) — the same
  * routine, the same lamp and the same `MAP_RELIEF_Z_FACTOR` the 2D player map
- * shades with. `main.ts` computes it ONCE per height revision, not per publish:
+ * shades with. The native client computes it ONCE per height revision, not per publish:
  * the walk goes over every support point of the world, while this slice is
  * republished four times a second.
  *
@@ -79,7 +79,7 @@ export interface MinimapRelief {
 }
 
 /**
- * The bus slice `main.ts` publishes and `Minimap.tsx` draws. Everything the
+ * The bus slice the native client publishes and `Minimap.tsx` draws. Everything the
  * picture needs and nothing else — the component asks no question of the
  * scene, and the scene renders no pixel of the map.
  */
@@ -221,8 +221,8 @@ export function minimapRadius(bounds: WorldBounds | null | undefined): number {
  * path takes the layout from here, so terrain, relief, places and the avatar
  * can never be framed differently from one another.
  *
- * The radius comes from `minimapRadius` — the same call `main.ts` derives its
- * follow step from, so the window's width and the step that moves it are never
+ * The radius comes from `minimapRadius` — the native client's
+ * copy (`native/Core/Hud/Minimap.cs`) derives its follow step from the same rule, so the window's width and the step that moves it are never
  * two opinions.
  */
 export function minimapView(avatar: { x: number; z: number } | null | undefined,

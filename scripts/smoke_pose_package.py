@@ -34,8 +34,11 @@ stand in the open 1 m apart. "active" = the package is in the registry.
     Active: the row "- Mat (free): stretching", the place with that pose, "strike it" -> posing, two groups to ask
     ("Mat: stretching" beside stand), stand has duet, hug, none, posing, standing, and the setter writes posing.
     Then the package goes: a pose already held keeps its key, its words may still change; after standing it is refused.
-    The player's own field agrees: with posing held "Posing: at the crowd" is accepted (key posing, words "at the crowd"), "Stretching"
-    (inactive too, not the held one) is a 400 whose detail names the reason "pose_inactive".
+    The player's own field agrees: with posing held "Posing: at the crowd" is accepted. The words are stored as typed,
+    the pose's name included, because the field shows them and sends them again: the second send of what
+    get_effective_activity shows leaves (posing, "Posing: at the crowd"). The same two sends with the package
+    active, where the embedding finds the pose by its name in the text (the fake one: any text with "posing" in it).
+    "Stretching" (inactive too, not the held one) is a 400 whose detail names the reason "pose_inactive".
 """
 import json
 import os
@@ -241,7 +244,8 @@ def run(pc, tmp):
 
 def other_ways(pc, on):
     from app.core import decision, decision_points, places
-    from app.models.character import get_character_profile, set_pose_intent, set_pose_key_detail
+    from app.models.character import (get_character_profile, get_effective_activity, set_pose_intent,
+                                      set_pose_key_detail)
     from app.plugins import registry
     from app.plugins.context import PluginContext
     from app.routes import play
@@ -262,6 +266,16 @@ def other_ways(pc, on):
 
     def held():
         return get_character_profile("A").get("pose_key") or ""
+
+    def typed_twice(label):
+        """The player types new words for the held pose, then sends what the field shows."""
+        text = "Posing: at the crowd"
+        with patch("app.core.embedding.embed", lambda t, **_: [1.0, 0.0] if "posing" in t.lower() else [0.0, 1.0]):
+            for nth in ("typed", "sent again"):
+                check(f"held pose, {label} package, {nth}",
+                      (status_of(play._play_set_activity_sync, {"activity": text}), held(),
+                       get_character_profile("A").get("pose_flavor")), (200, "posing", "Posing: at the crowd"))
+                text = get_effective_activity("A")
 
     def struck(**call):
         return str(set_pose.execute(json.dumps({"agent_name": "A", **call})))
@@ -297,10 +311,10 @@ def other_ways(pc, on):
     check("entries of stand", sorted(then({"group": decision.Answer("stand", None, 0.9, {})})["entry"].options),
           ["duet", "hug", "none", "posing", "standing"])
     check("setter", (set_pose_intent("A", "posing"), held()), (True, "posing"))
+    typed_twice("active")
     registry.unregister_package(PACK)
     check("held pose, new words", (set_pose_key_detail("A", "posing", "waving at the crowd"), held()), ("posing", "posing"))
-    check("held pose, new words typed", (status_of(play._play_set_activity_sync, {"activity": "Posing: at the crowd"}), held(),
-          get_character_profile("A").get("pose_flavor")), (200, "posing", "at the crowd"))
+    typed_twice("inactive")
     check("another one", refusal_of(play._play_set_activity_sync, {"activity": "Stretching"}), (400, "pose_inactive"))
     set_pose_intent("A", "standing")
     check("not again", (set_pose_intent("A", "posing"), held()), (False, "standing"))

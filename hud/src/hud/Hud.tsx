@@ -412,7 +412,7 @@ export function Hud({ avatar, username, role }: {
    * One boolean, so no `loadPrefs`-style reader is needed: anything that is
    * not the string "1" means off, which is also what an empty store and a
    * hand-edited value give. `HudUiState.perfOn` is what actually gates the
-   * measuring in `main.ts` — while this is off, nothing is traversed at all.
+   * measuring in the native client — while this is off, nothing is traversed at all.
    * Switching it off also drops the last numbers, so re-opening never shows a
    * frozen picture from minutes ago.
    */
@@ -431,7 +431,7 @@ export function Hud({ avatar, username, role }: {
    *
    * There is no `setMinimapEnabled` counterpart to `HudUiState.perfOn`: the slice
    * is published on its own store, so with the canvas unmounted nothing is
-   * subscribed and a publish reaches nobody. `main.ts` gates on the embodied
+   * subscribed and a publish reaches nobody. The scene gates on the embodied
    * mode, this gates on the switch, and the two together are the condition.
    */
   const [minimapOn, setMinimapOn] = useState(
@@ -446,7 +446,7 @@ export function Hud({ avatar, username, role }: {
    * numbers rather than one boolean (`loadScatterPrefs`, which never returns
    * half a setting).
    *
-   * `main.ts` reads the store at startup for itself, so nothing here has to
+   * The scene reads the store at startup for itself, so nothing here has to
    * run before the world is built; what goes through the action is the CHANGE,
    * and the ground applies it to the standing world at once.
    */
@@ -478,13 +478,13 @@ export function Hud({ avatar, username, role }: {
    * knowledge filter. A LOCAL switch like the two above, but it decides which VIEW the
    * client fetches (`/play/worldmap?all=1`).
    *
-   * It applies LIVE: `main.ts` fetches the other view and reconciles the world
+   * It applies LIVE: the scene fetches the other view and reconciles the world
    * against it — the places it adds come in through the reveal path, the ones
    * it takes away are given back. The stored value is only what the NEXT start
    * begins with. It used to reload the page, which threw a built world away
    * for a change of view and dropped the player back on the title gate.
    *
-   * Only offered to role `admin`, and `main.ts` reads the stored value under
+   * Only offered to role `admin`, and the scene reads the stored value under
    * the same condition: a value left behind in somebody else's browser (a
    * demoted account, a shared machine) must not make the client ask for a view
    * the server answers with 403.
@@ -1301,15 +1301,14 @@ export function Hud({ avatar, username, role }: {
     .slice(-dropsThatFit);
 
   /** The game menu, under its own button at the right end of the bar. */
-  // Esc and M are handled HERE as well, not only in main.ts: the global
-  // key path ignores anything typed into a form control, and a volume
+  // Esc and M are handled HERE as well, not only by the scene: its key
+  // path ignores anything typed into a form control (`typing`), and a volume
   // slider is one — so after touching a slider the keys would be
   // swallowed. The panel holds no text field, so both keys are
-  // unambiguous inside it. And ONLY for those: the global chain listens
-  // in the CAPTURE phase and has therefore already answered every other
-  // press by the time this runs — with the storey choice FIRST, which is
+  // unambiguous inside it. And ONLY for those: the scene's chain
+  // answers every other press itself — with the storey choice FIRST, which is
   // why closing the menu here as well made one Esc close two things
-  // (E4-T4 minor). The guard is the same predicate main.ts uses, so
+  // (E4-T4 minor). The guard is the predicate `typing` is reported by, so
   // there is exactly one rule about what "typed into a control" means.
   const menuPanel = (
     <section className="hud-panel hud-menu-panel"

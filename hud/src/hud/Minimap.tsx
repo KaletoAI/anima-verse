@@ -13,7 +13,7 @@
  * pinned to the rim.
  *
  * PRESENTATIONAL, and cheap by construction. It owns no state and asks the
- * scene nothing: `main.ts` publishes a finished slice on the minimap store of
+ * scene nothing: the native client publishes a finished slice on the minimap store of
  * `bus.ts` (its own listener set, like the performance readout — these updates
  * must not re-render the chat and the panel buttons), and it publishes only when the
  * picture actually changes. So one notification means one redraw, and standing
@@ -22,7 +22,7 @@
  * All the arithmetic is in `game/minimap.ts`, its hand-derived cases in
  * `native/tests/Derivations/walk_math.md` (no JS runner since E3); the shading is `hillshadeImage` of
  * `@anima/scene-render` (hand-checked in `smoke_hillshade.mjs`, computed in
- * `main.ts` once per field). Nothing here computes a coordinate or a grey of
+ * the native client once per field). Nothing here computes a coordinate or a grey of
  * its own — this file only says where the finished picture lands.
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
@@ -84,7 +84,7 @@ export function Minimap({ onPick }: { onPick: (pick: TravelPick) => void }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   /** The shading, rasterised once per FIELD and kept across redraws: the slice
    *  is republished on every step, the relief only when the world's heights
-   *  change. Keyed on the published object, which `main.ts` replaces exactly
+   *  change. Keyed on the published object, which the scene replaces exactly
    *  then. */
   const relief = useRef<{ src: MinimapRelief | null; bitmap: HTMLCanvasElement | null }>(
     { src: null, bitmap: null });

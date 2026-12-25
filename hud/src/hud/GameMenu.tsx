@@ -33,7 +33,7 @@
  *
  * THE ONE ACTION ON THIS SCREEN is the character switch: the client is built
  * for ONE avatar per session, so taking over another one goes the path that
- * already exists — resume marker (`markResume` in `main.ts`), then
+ * already exists — resume marker (`markResume` in `releaseAvatar.ts`), then
  * `location.reload()`. No in-place rebuild, and nothing is lost: the world
  * comes back without the title gate.
  */
@@ -100,10 +100,10 @@ export interface GameMenuProps {
   isAdmin: boolean;
   /** the knowledge filter is currently switched off for this browser */
   showAll: boolean;
-  /** store the switch and apply it — `Hud.tsx` hands it to main.ts, which
+  /** store the switch and apply it — `Hud.tsx` hands it to the scene, which
    *  switches the view in the running world */
   onShowAllChange: (on: boolean) => void;
-  /** sign out and go back to the title screen (main.ts owns the flow) */
+  /** sign out and go back to the title screen (the native client owns the flow) */
   onBackToTitle: () => void;
   /** an admin spectator: the map is unfogged anyway, so the "Show all
    *  locations" switch is not offered */
@@ -526,7 +526,7 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
       {/* The one entry that is not a player setting: it lifts the knowledge filter
           for an administrator, which is a different VIEW of the world and not
           a matter of taste. Hence its own section. It takes effect at once —
-          main.ts adds and removes the places of the other view in the running
+          the scene adds and removes the places of the other view in the running
           world, so there is nothing to warn about. */}
       {isAdmin && !spectatingAdmin && (
         <section className="hud-menu-section">

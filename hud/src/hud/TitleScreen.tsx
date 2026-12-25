@@ -13,12 +13,6 @@
  *   loading  the boot stages of `game/boot.ts` as a bar plus a line
  *   leaving  faded out, then unmounted by `onDone`
  *
- * THE BUTTON IS THE AUTOPLAY GESTURE. A browser only lets an `AudioContext`
- * start from a real click, so `main.ts` unlocks the audio engine in `onLogin`
- * AND in `onEnter` — the second one is the case that used to be missed
- * entirely: a valid session went straight into the game with no click at all,
- * and the context stayed suspended for the whole session.
- *
  * THE SCREEN STAYS UP DURING `startApp`. The engine builds its canvas
  * underneath while this is on top, so the player never sees a half-built
  * world; the fade only starts once the last stage is reported — which since
@@ -51,7 +45,7 @@ export interface TitleScreenProps {
   needsLogin: boolean;
   /** sign in and start the app; a rejection puts the form back with an error */
   onLogin: (username: string, password: string, remember: boolean) => Promise<void>;
-  /** the player wants in: start the app (and unlock the audio) */
+  /** the player wants in: start the app */
   onEnter: () => void;
   /** the fade is over — the host may unmount and drop the node */
   onDone: () => void;

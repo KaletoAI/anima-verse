@@ -297,7 +297,7 @@ PROBES: Tuple[Tuple[str, str, str], ...] = (
     ("app/core/chat_ops.py", "    stamp = utc_now().isoformat()", ""),
     ("app/core/memory_service.py", "    x = utc_now() - parse_iso(ts)", ""),
     # …and the second half of E must not fire on a technical stamp:
-    ("app/core/world_ops.py",
+    ("app/core/location_gallery.py",
      "    name = f\"{loc}_{utc_now().strftime('%Y%m%d%H%M%S')}.png\"", ""),
     ("app/core/sessions.py", "    ts = utc_now().timestamp()", ""),
     ("app/core/thoughts.py", "    h = game_time().hour", ""),

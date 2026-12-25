@@ -94,6 +94,9 @@ export function SelfPanel({ layout = 'panel' }: { layout?: 'panel' | 'strip' } =
   const [moodDraft, setMoodDraft] = useState('')
   const [activityDraft, setActivityDraft] = useState('')
   const [activityFocused, setActivityFocused] = useState(false)
+  // What the field showed when it was entered: leaving it unedited sends nothing, or it would strike the
+  // shown pose again (and the poll may have brought another activity meanwhile).
+  const activityEntered = useRef('')
   const [moodFocused, setMoodFocused] = useState(false)
   const [busy, setBusy] = useState(false)
   // On a very narrow panel, hide the bar labels and numbers and show only the
@@ -236,8 +239,8 @@ export function SelfPanel({ layout = 'panel' }: { layout?: 'panel' | 'strip' } =
     <label style={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
       <span style={{ opacity: 0.6, fontSize: '0.8em' }}>{t('Activity')}</span>
       <input value={activityDraft} disabled={busy}
-        onFocus={() => setActivityFocused(true)}
-        onBlur={() => { setActivityFocused(false); setActivity() }}
+        onFocus={() => { activityEntered.current = activityDraft; setActivityFocused(true) }}
+        onBlur={() => { setActivityFocused(false); if (activityDraft.trim() !== activityEntered.current.trim()) void setActivity() }}
         onChange={(e) => setActivityDraft(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
         placeholder={t('What are you doing?')}

@@ -166,11 +166,11 @@ export interface HudGameActions {
   /** perform the offered location entry (the real server step + walk-in) */
   enterLocation?: () => void;
   /** sign out and return to the title screen — the game menu's "Back to
-   *  title" (E4-T4). main.ts owns the flow (logout + reload), so the menu
+   *  title" (E4-T4). The native client owns the flow, so the menu
    *  does not become a second shutdown path. */
   backToTitle?: () => void;
   /** the administrator flipped "show all locations" in the game menu. The
-   *  switch changes which VIEW the client fetches, and main.ts applies it to
+   *  switch changes which VIEW the client fetches, and the scene applies it to
    *  the running world — the places of the other view are added and removed in
    *  place, so there is no reload and nothing is lost. */
   setShowAll?: (on: boolean) => void;
@@ -181,7 +181,7 @@ export interface HudGameActions {
    *  Only CHANGES arrive here; the state at startup is read with `loadPrefs`. */
   applyAudioPrefs?: (prefs: Prefs) => void;
   /** the player changed a scatter detail distance in the menu (per-object
-   *  scatter LOD, 2026-08-15). `main.ts` hands it to the ground, which re-bins
+   *  scatter LOD, 2026-08-15). The scene hands it to the ground, which re-bins
    *  the props at once instead of waiting for the next LOD tick. Only CHANGES
    *  arrive here; the state at startup the ground reads for itself, the same
    *  way the audio drivers read `loadPrefs`. */
@@ -259,14 +259,14 @@ export function subscribeGameState(fn: () => void): () => void {
 // would re-render the chat, the plaque and the panel buttons along with it — the
 // display would cost more than what it measures.
 //
-// The switch travels the other way (React -> vanilla) in HudUiState.
-// `main.ts` asks before it measures, so a hidden
+// The switch travels the other way (React -> scene) in HudUiState.
+// The scene asks before it measures, so a hidden
 // overlay costs nothing at all, not even the traversal.
 
 let perf: PerfStats | null = null;
 const perfListeners = new Set<() => void>();
 
-/** main.ts publishes a fresh readout (null = nothing measured right now). */
+/** The scene publishes a fresh readout (null = nothing measured right now). */
 export function setPerfStats(next: PerfStats | null): void {
   perf = next;
   for (const fn of perfListeners) fn();
@@ -284,7 +284,7 @@ export function subscribePerfStats(fn: () => void): () => void {
 // it through `setGameState` would re-render the chat, the plaque and the
 // panel buttons with every step. Here it re-renders one canvas and nothing else.
 //
-// `main.ts` is the only writer and it publishes only on a real CHANGE (the
+// The scene is the only writer and it publishes only on a real CHANGE (the
 // avatar's metre position, the quantised yaw, the painted ground or the world
 // frame) — so a subscriber can treat every notification as "redraw", and
 // standing still costs nothing at all.
@@ -295,7 +295,7 @@ const emptyMinimap: MinimapState = {
 let minimap: MinimapState = emptyMinimap;
 const minimapListeners = new Set<() => void>();
 
-/** main.ts publishes a fresh slice. Pass `null` for "nothing to show" (the
+/** The scene publishes a fresh slice. Pass `null` for "nothing to show" (the
  *  overview mode), which is the initial state as well. */
 export function setMinimap(next: MinimapState | null): void {
   minimap = next ?? emptyMinimap;
@@ -308,7 +308,7 @@ export function subscribeMinimap(fn: () => void): () => void {
 }
 
 /** Boot has its own snapshot because progress and measurements change independently
- *  of the running world. Only main.ts reads the scene's boot store. */
+ *  of the running world. The scene owns it; a standalone page reports its own start (`hudPage.tsx`). */
 export interface HudBoot { state: BootState; report: BootReport | null }
 let boot: HudBoot = { state: { percent: 0, label: 'world', note: null, stages: [] }, report: null };
 const bootListeners = new Set<() => void>();

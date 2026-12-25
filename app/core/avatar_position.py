@@ -861,10 +861,10 @@ def _after_accept(r: _Report, written: Dict[str, Any]) -> None:
     # DISCOVERY BY SIGHT (E6): walking past a place reveals it, the same rule
     # the travel ticker applies to everybody else. AFTER the gates on purpose
     # — a refused report moved nobody and must reveal nothing, and every
-    # refusal above leaves through ``refuse`` before this line. The avatar
+    # refusal leaves ``judge_report`` in a stage before this one. The avatar
     # gets it here rather than from the ticker alone so the map fills in at
     # walking pace instead of at tick pace. It reuses the snapshot the
-    # transition gate already read — see ``_locs`` above.
+    # transition gate already read (``r.locations``, set by ``_locate``).
     try:
         from app.core.discovery import discover_in_range
         discover_in_range(avatar, x, z, locations=_locs)

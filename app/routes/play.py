@@ -4289,17 +4289,16 @@ def _play_set_activity_sync(body: Dict[str, Any]) -> Dict[str, Any]:
                                        group_of, package_active, split_key_detail)
     from app.models.character import (clear_pose_intent, get_character_profile,
                                       is_character_sleeping, set_is_sleeping,
-                                      set_pose_intent, set_pose_key_detail,
-                                      wake_from_offmap)
+                                      set_pose_intent, wake_from_offmap)
     avatar = _require_avatar()
     place_id = str(body.get("place_id") or "").strip()
     pose = str(body.get("pose") or "").strip().lower()
     activity = str(body.get("activity") or "").strip()
     pose_key = str(body.get("pose_key") or "").strip().lower()
     wanted = pose if place_id else pose_key or split_key_detail(activity)[0]
+    inactive = bool(wanted) and not package_active(wanted)
     # The held pose passes, as in the setter: its package may have gone, its words may still change.
-    held = bool(wanted) and wanted == (get_character_profile(avatar) or {}).get("pose_key")
-    if wanted and not held and not package_active(wanted):
+    if inactive and wanted != (get_character_profile(avatar) or {}).get("pose_key"):
         raise HTTPException(status_code=400, detail={
             "reason": "pose_inactive", "message": f"'{wanted}' is not available in this world"})
     if pose_key and not place_id:
@@ -4361,9 +4360,10 @@ def _play_set_activity_sync(body: Dict[str, Any]) -> Dict[str, Any]:
         # A two-person pose is not something the avatar puts on alone — it is
         # asked for (POST /play/interact) and started when the other agrees.
         try:
-            if held:
-                # By its key: the resolver no longer finds a pose whose package is gone.
-                set_pose_key_detail(avatar, activity, "")
+            if inactive:
+                # The held pose, by its key: the resolver no longer finds a pose whose package is gone. The
+                # words are stored as typed, with the pose's name, so the field shows a text that finds it again.
+                set_pose_intent(avatar, wanted, flavor=activity)
             else:
                 set_pose_intent(avatar, activity)
         except PairPoseWithoutPartner:
