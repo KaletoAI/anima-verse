@@ -14,6 +14,11 @@
  *   Rigger alone -> its own request alone; refused -> the save throws. Rigger and source, the rigger refused -> the source
  *   is stored, exactly the rigger failed.
  *   Rigger, source and the two switches decide the next run; a face value does not.
+ * EXTENSION BOX (extensionDraft.ts). One group P (controls gain, bounce, weight; defaults gain 0.5), stored override gain 0.8.
+ *   Enabled off, Bounce 1.2, gain back to its default 0.5 -> {P: {enabled: false, motion: {gain: null, bounce: 1.2}}}; that
+ *   needs a rebuild, the motion part alone does not. "0.80" typed over 0.8 -> nothing to send. A field the group does not
+ *   declare (zeta) is never sent. Without the sliders (the 3D tab holds them beside the viewer) the draft has no bounce, so
+ *   a save cannot put an old one back.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -50,6 +55,7 @@ try {
   await writeFile(entry, [
     'export * from ' + from('lib/recordDraft.ts'),
     'export * from ' + from('tabs/characters/faceDraft.ts'),
+    'export * from ' + from('tabs/characters/extensionDraft.ts'),
   ].join('\n'));
   const outfile = join(dir, 'drafts.mjs');
   await esbuild.build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'neutral', logLevel: 'silent',
@@ -75,6 +81,19 @@ try {
     [[['options', { face_source: 'face' }], ['rigger', '']], ['rigger'], null]);
   eq('face: decides the next run', [{ rigger: 'r1' }, { source: 'front' }, { cleanup: true }, { beforeRig: true }, { photo }]
     .map((patch) => m.decidesRun({ ...stored, ...patch }, stored)), [true, true, true, true, false]);
+
+  // ── extension box ─────────────────────────────────────────────────────────
+  const source = { groups: [{ id: 'P', controls: ['gain', 'bounce', 'weight'] }], switches: {}, sliders: true,
+    motionDefaults: { P: { gain: 0.5, zeta: 0.3 } }, motionOverrides: { P: { gain: 0.8 } } };
+  const box = m.extensionBoxDraft(source);
+  eq('box: draft', box, { 'enabled:P': true, 'flip:P': false, 'motion:P': { gain: '0.8', zeta: '0.3', bounce: '1', weight: '1' } });
+  const motion = (patch) => ({ 'motion:P': { ...box['motion:P'], ...patch } });
+  const changes = m.extensionBoxChanges({ 'enabled:P': false, ...motion({ gain: '0.5', bounce: '1.2' }) }, box, source);
+  eq('box: one save', changes, { P: { enabled: false, motion: { gain: null, bounce: 1.2 } } });
+  eq('box: needs a rebuild', [m.needsRebuild(changes), m.needsRebuild({ P: { motion: { gain: 1 } } })], [true, false]);
+  eq('box: the same number', m.extensionBoxChanges(motion({ gain: '0.80' }), box, source), {});
+  eq('box: an undeclared field', m.extensionBoxChanges(motion({ zeta: '0.4' }), box, source), {});
+  eq('box: without sliders', Object.keys(m.extensionBoxDraft({ ...source, sliders: false })['motion:P']), ['gain', 'zeta']);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

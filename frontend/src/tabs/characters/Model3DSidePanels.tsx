@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
+import { useUnsavedScope } from '../../lib/useDraft'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { AnimationSituations } from './AnimationSituations'
 import { ExtensionBonesBox } from './ExtensionBonesBox'
 import { FieldModelRefs } from './FieldModelRefs'
@@ -30,7 +32,7 @@ export function Model3DExtensions({ character }: { character: string }) {
   const panel = useModel3DPanel(character)
   if (!panel) return <div className="ga-hint">{t('Loading…')}</div>
   const { st, pending, busy, rigless, mixamo, viewTier, extensionResult,
-    canMeasure, model, setExtensionOption, setExtensionMotion, rebuildExtensions } = panel
+    canMeasure, model, saveExtension, reload, rebuildExtensions } = panel
   const signature = st.model?.signature || ''
   return (
     <ExtensionBonesBox groups={st.extension_groups ?? []} result={extensionResult} tier={viewTier}
@@ -38,8 +40,7 @@ export function Model3DExtensions({ character }: { character: string }) {
       inherited={st.extension_inherited} motionDefaults={st.motion_defaults}
       motionOverrides={st.options?.extension_motion} disabled={pending || busy} rigless={rigless}
       draftKey={`${character}:${signature || st.signature || ''}`}
-      onSwitch={(id, key, value) => { void setExtensionOption(id, key, value) }}
-      onMotion={(id, values) => setExtensionMotion(id, values)}
+      onSave={saveExtension} onSaved={reload}
       rebuild={model?.format === 'glb' && mixamo ? {
         label: t('Rebuild extension bones'), disabled: pending || !canMeasure, onClick: () => { void rebuildExtensions() },
       } : null} />
@@ -88,6 +89,8 @@ export function Model3DDetails({ character }: { character: string }) {
   // Situations opens first (Ruling A108: the tab opens on the figure walking, its hair moving); the choice is not
   // stored — every opening of the tab starts there.
   const [sub, setSub] = useState<DetailTab>('situations')
+  // The Extension bones sub-tab goes with its draft, so leaving it asks.
+  const { scope, guard, dialog } = useUnsavedScope()
   const steps = useRef<HTMLDivElement>(null)
   const model = useRef<HTMLDivElement>(null)
   const advanced = useRef<HTMLDivElement>(null)
@@ -116,7 +119,7 @@ export function Model3DDetails({ character }: { character: string }) {
   ]
   return (
     <div className="ga-model3d-side" style={PANEL}>
-      <SubTabs tabs={tabs} value={current} onChange={setSub} />
+      <SubTabs tabs={tabs} value={current} onChange={(next) => guard(() => setSub(next))} />
       <div ref={steps} style={current === 'steps' ? undefined : HIDDEN} />
       <div style={current === 'model' ? { display: 'flex', flexDirection: 'column', gap: 8 } : HIDDEN}>
         {panel && !panel.st.pipeline ? <Model3DGeneration character={character} /> : null}
@@ -124,7 +127,10 @@ export function Model3DDetails({ character }: { character: string }) {
       </div>
       {current === 'pose' ? <FieldModelRefs character={character} kinds={TPOSE} layout="steps" /> : null}
       {current === 'situations' ? <Model3DAnimations character={character} /> : null}
-      {current === 'extensions' ? <Model3DExtensions character={character} /> : null}
+      {current === 'extensions' ? (
+        <UnsavedScopeProvider scope={scope}><Model3DExtensions character={character} /></UnsavedScopeProvider>
+      ) : null}
+      {dialog}
       <div ref={advanced} style={current === 'advanced' ? undefined : HIDDEN} />
     </div>
   )

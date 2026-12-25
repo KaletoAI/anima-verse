@@ -12,13 +12,13 @@
  * Backend: `extension_tips[]` of `plain_body` in GET /characters/{c}/figure?plain=1
  * (`app/core/extension_tip.py::tip_panels`, grouped by `group_tip_settings`:
  * `light`, `controls`, `built_at`). Settings are saved on their own (rule R3):
- * Save / Reset / the Enabled box POST /characters/{c}/model3d/extension-tip
- * {signature, group, tip | enabled} — stored, nothing rebuilt; the panel then
- * says "Saved — not built yet" (`due`) and the Base body tab's Run all picks
- * the rebuild up. The length and diameter factors are motion values, saved
- * character-wide by the caller (`motion.onSave`, POST …/model3d/extension-motion)
- * — they act at once, and the viewer shows the draft while a slider moves
- * (`motion.onPreview`). Rebuild (rule R2, also when current) POST
+ * everything of the box is one draft, its Save hands the changed part to the
+ * caller (`onSave`, POST /characters/{c}/model3d/extension-settings) — stored,
+ * nothing rebuilt; the panel then says "Saved — not built yet" (`due`) and the
+ * Base body tab's Run all picks the rebuild up. "Reset to default" fills the
+ * fields. The length and diameter factors are motion values of the character:
+ * once saved they act without a rebuild, and the viewer shows the draft while
+ * a slider moves (`motion.onPreview`). Rebuild (rule R2, also when current) POST
  * …/model3d/extension-tip/apply {signature}: the CPU extension rebuild in the
  * background, no hub job; the caller polls until `running` ends.
  *
@@ -29,20 +29,23 @@
  * position slider turns it on.
  */
 import { useEffect, useMemo, useState } from 'react'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useClockSettings } from '../../lib/clockFormat'
 import type { Physics } from '../../lib/motionDraft'
 import { useToast } from '../../lib/Toast'
+import { sameValue } from '../../lib/recordDraft'
 import { useRecordDraft } from '../../lib/useDraft'
+import type { ExtensionChanges } from './extensionDraft'
 import { stampLabel } from './freshnessText'
 import { StepLight } from './StepRows'
 import type { ExtensionTipOverride, ExtensionTipPanelInfo } from './useBaseBody'
 import { TIP_DUE_NOTE, TIP_MARKERS_START_SHOWN, TIP_REBUILD_LABEL, tipPreviewDots } from './baseBodyModel'
 import type { TipDots } from './baseBodyModel'
 
-function draftOf(panel: ExtensionTipPanelInfo): ExtensionTipOverride {
-  const stored = panel.override
+/** The tip settings `stored` spells out in full; null = the defaults. */
+function tipOf(panel: ExtensionTipPanelInfo, stored: ExtensionTipOverride | null): ExtensionTipOverride {
   const offsets = [0, 1].map((i) => ({ up: stored?.offsets?.[i]?.up ?? 0, out: stored?.offsets?.[i]?.out ?? 0 }))
   return { offsets, mirror: !!stored?.mirror, disc: { ...panel.limits.disc_defaults, ...stored?.disc } }
 }
@@ -55,25 +58,25 @@ const FACTORS: Array<{ key: 'length' | 'girth'; label: string; max: number }> = 
   { key: 'girth', label: 'Diameter factor (1 = as modelled)', max: 2 },
 ]
 
-/** The group's motion values: the defaults, the saved overrides, how to save them and how to preview a draft. */
+/** The group's motion values: the defaults, the saved overrides and how to preview a draft. */
 export interface TipMotion {
   defaults: Physics | undefined
   overrides: Physics | undefined
-  /** Saves the given values into the group's overrides (character-wide; they act at once). */
-  onSave: (values: Physics) => Promise<boolean>
-  /** Drops the group's overrides (Reset to default). */
-  onReset: () => Promise<boolean>
   /** The viewer shows the draft (null: back to the saved values). */
-  onPreview: (values: Physics | null) => void
+  onPreview: (group: string, values: Physics | null) => void
 }
 
-export function ExtensionTipPanel({ character, signature, panel, disabled, onPreview, onStarted, motion, wide }: {
+export function ExtensionTipPanel({ character, signature, panel, disabled, onPreview, onSave, onSaved, onStarted, motion, wide }: {
   character: string
   /** The model the panel acts on (the base signature). */
   signature: string
   panel: ExtensionTipPanelInfo
   disabled: boolean
   onPreview: (group: string, dots: TipDots | null) => void
+  /** Stores the changed settings for the model `signature`; throws when nothing was stored. */
+  onSave: (changes: ExtensionChanges) => Promise<unknown>
+  /** Read the settings again, after a save. */
+  onSaved: () => unknown
   onStarted: () => void
   /** The length / diameter factors (absent: the group declares none, or no motion defaults yet). */
   motion?: TipMotion
@@ -83,30 +86,36 @@ export function ExtensionTipPanel({ character, signature, panel, disabled, onPre
   const { t } = useI18n()
   const { toast } = useToast()
   useClockSettings()   // re-render when the clock settings change ("Built <time>")
-  const stored = useMemo(() => draftOf(panel), [panel])
   const [posting, setPosting] = useState(false)
   // The factors the group declares and has defaults for; their saved values (override, else default, else 1).
   const factors = FACTORS.filter((f) => (panel.controls ?? []).includes(f.key) && motion?.defaults
     && motion.defaults[f.key] !== undefined)
-  const storedFactorsKey = keyOf(Object.fromEntries(factors.map((f) =>
-    [f.key, Number(motion?.overrides?.[f.key] ?? motion?.defaults?.[f.key] ?? 1)])))
-  const storedFactors = useMemo(() => JSON.parse(storedFactorsKey) as Record<string, number>, [storedFactorsKey])
-  // One Save for the whole group: the tip settings (rebuilt by Rebuild / Run all) and the factors (act at once).
-  const record = useMemo(() => ({ tip: stored, factors: storedFactors }), [stored, storedFactors])
-  const { draft: edited, set, dirty: changed, saving, save, discard: discardDraft } = useRecordDraft({
-    id: panel.id, stored: record,
-    save: async (changes, next) => {   // both writes report themselves
-      if (changes.tip && !(await send({ tip: next.tip }, !!changes.factors))) return { failed: ['tip', 'factors'], message: '' }
-      if (changes.factors) {
-        if (!(await motion?.onSave(next.factors))) return { failed: ['factors'], message: '' }
-        motion?.onPreview(null)
-      }
-      return { message: '' }
+  const factorDefaults = Object.fromEntries(factors.map((f) => [f.key, Number(motion?.defaults?.[f.key] ?? 1)]))
+  const storedKey = keyOf({
+    enabled: panel.enabled !== false,
+    tip: panel.override ? tipOf(panel, panel.override) : null,
+    factors: { ...factorDefaults, ...Object.fromEntries(factors.filter((f) => motion?.overrides?.[f.key] !== undefined)
+      .map((f) => [f.key, Number(motion?.overrides?.[f.key])])) },
+  })
+  /** `tip` null = the defaults, as the server stores them. */
+  const stored = useMemo(() => JSON.parse(storedKey) as { enabled: boolean; tip: ExtensionTipOverride | null
+    factors: Record<string, number> }, [storedKey])
+  const { draft: edited, set, dirty: changed, saving, save, discard } = useRecordDraft({
+    id: `${signature}:${panel.id}`, stored,
+    save: async (changes) => {
+      const { factors: values, ...rig } = changes
+      await onSave({ [panel.id]: { ...rig, ...(values ? { motion: Object.fromEntries(Object.entries(values)
+        .filter(([key, value]) => value !== stored.factors[key])
+        .map(([key, value]) => [key, value === factorDefaults[key] ? null : value])) } : {}) } })
+      return Object.keys(rig).length ? { message: t(TIP_DUE_NOTE) } : {}
     },
   })
-  const { tip: draft, factors: factorDraft } = edited
-  const setDraft = (next: (previous: ExtensionTipOverride) => ExtensionTipOverride) => set((d) => ({ tip: next(d.tip) }))
-  const hasFactorOverride = factors.some((f) => motion?.overrides?.[f.key] !== undefined)
+  const draft = useMemo(() => tipOf(panel, edited.tip), [edited.tip, panel])
+  const factorDraft = edited.factors
+  const setDraft = (next: (previous: ExtensionTipOverride) => ExtensionTipOverride) => set((d) => {
+    const tip = next(tipOf(panel, d.tip))
+    return { tip: sameValue(tip, tipOf(panel, null)) ? null : tip }
+  })
   // The dots cover the very tips they mark: off on every load (Ruling A62 — a view switch of the open tab, never
   // saved), on by the box, and on as soon as a slider moves.
   const [showDots, setShowDots] = useState(TIP_MARKERS_START_SHOWN)
@@ -116,11 +125,11 @@ export function ExtensionTipPanel({ character, signature, panel, disabled, onPre
   // bones box no longer lists tip groups (Ruling A53). Off: no tip bone,
   // stub or disc; the controls rest until it is on again.
   const off = panel.enabled === false
-  const locked = busy || off
+  const locked = busy || !edited.enabled
 
   useEffect(() => {
-    onPreview(panel.id, tipPreviewDots(panel, draft, showDots, off))
-  }, [draft, off, onPreview, panel, showDots])
+    onPreview(panel.id, tipPreviewDots(panel, draft, showDots, !edited.enabled))
+  }, [draft, edited.enabled, onPreview, panel, showDots])
   useEffect(() => () => onPreview(panel.id, null), [onPreview, panel.id])
 
   const setOffset = (i: number, key: 'up' | 'out', value: number) => { setShowDots(true); setDraft((previous) => {
@@ -130,37 +139,12 @@ export function ExtensionTipPanel({ character, signature, panel, disabled, onPre
     return { ...previous, offsets }
   }) }
 
-  // Save (rule R3): the settings only — nothing is rebuilt; the poll then reports `due`.
-  const send = async (change: { tip: ExtensionTipOverride | null } | { enabled: boolean }, quiet = false) => {
-    setPosting(true)
-    try {
-      await apiPost(`/characters/${encodeURIComponent(character)}/model3d/extension-tip`,
-        { signature, group: panel.id, ...change })
-      if (!quiet) toast(t('Saved'))
-      onStarted()
-      return true
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-      return false
-    } finally { setPosting(false) }
-  }
-  const discard = () => {
-    discardDraft()
-    motion?.onPreview(null)
-  }
-  const reset = async () => {
-    if (panel.override && !(await send({ tip: null }, hasFactorOverride))) return
-    set({ tip: stored })
-    if (hasFactorOverride && motion) {
-      setPosting(true)
-      try { if (await motion.onReset()) { set({ factors: storedFactors }); motion.onPreview(null) } } finally { setPosting(false) }
-    }
-  }
-  const setFactor = (key: string, value: number) => {
-    const next = { ...factorDraft, [key]: value }
-    set({ factors: next })
-    motion?.onPreview(next)
-  }
+  const setFactor = (key: string, value: number) => set((d) => ({ factors: { ...d.factors, [key]: value } }))
+  const previewFactors = motion?.onPreview
+  useEffect(() => {
+    previewFactors?.(panel.id, sameValue(factorDraft, stored.factors) ? null : factorDraft)
+  }, [factorDraft, panel.id, previewFactors, stored.factors])
+  useEffect(() => () => previewFactors?.(panel.id, null), [panel.id, previewFactors])
   // Rebuild (rule R2): the model's extension bones from the saved settings — also when they are built already.
   const rebuild = async () => {
     setPosting(true)
@@ -185,7 +169,7 @@ export function ExtensionTipPanel({ character, signature, panel, disabled, onPre
     : panel.due && !dueLight ? t(TIP_DUE_NOTE)
     : panel.disc?.status === 'failed' ? `${t('Colour disc failed')}: ${panel.disc.reason}`
     : ''
-  const help = t('Everything of this tip group in one place. Without a colour marker the geometry crest is a suggestion; move each tip along the body surface (up, and away from the midline) and add a colour disc around it. Save stores the settings without building; Rebuild (or Run all) rebuilds the extension bones of the base model; outfit models built on it take its tips and texture. The length and diameter factors act at once.')
+  const help = t('Everything of this tip group in one place. Without a colour marker the geometry crest is a suggestion; move each tip along the body surface (up, and away from the midline) and add a colour disc around it. Save stores the settings without building; Rebuild (or Run all) rebuilds the extension bones of the base model; outfit models built on it take its tips and texture. The length and diameter factors need no rebuild.')
   const sideLabel = (i: number) => panel.sides[i]?.side === 'right' ? t('Right') : t('Left')
   const light = dueLight && panel.light ? { ...panel.light, light: 'yellow' as const, state: TIP_DUE_NOTE, reason: '' }
     : panel.light
@@ -205,8 +189,8 @@ export function ExtensionTipPanel({ character, signature, panel, disabled, onPre
       {builtAt ? <div className="ga-hint" style={{ fontSize: 10, margin: 0 }}>{t('Built')} {builtAt}</div> : null}
       <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}
         title={t('Off builds this model without the tips of this group: no tip bone, no stub, no colour disc.')}>
-        <input type="checkbox" checked={!off} disabled={busy}
-          onChange={(event) => void send({ enabled: event.target.checked })} />
+        <input type="checkbox" checked={edited.enabled} disabled={busy}
+          onChange={(event) => set({ enabled: event.target.checked })} />
         {t('Enabled')}
       </label>
       <div className="ga-hint" style={{ fontSize: 10, margin: 0 }}>
@@ -280,24 +264,20 @@ export function ExtensionTipPanel({ character, signature, panel, disabled, onPre
           ))}
         </div>
       ) : null}
-      <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
-        <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={locked || !changed}
-          title={changed ? t('Unsaved changes') : undefined}
-          onClick={() => void save()}>{t('Save')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={locked || !changed}
-          title={t('Back to the saved values')}
-          onClick={discard}>{t('Discard changes')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={locked || !(panel.override || hasFactorOverride)}
-          title={t('Saves the defaults (nothing is rebuilt)')}
-          onClick={() => void reset()}>{t('Reset to default')}</button>
-        <button type="button" className={`ga-btn ga-btn-sm${panel.due ? ' ga-btn-primary' : ''}`}
-          disabled={busy || changed}
-          title={changed ? t('Save or revert the changes first — Rebuild builds the saved settings')
-            : t('Rebuilds the extension bones of the base model from the saved settings, also when they are built already.')}
-          onClick={() => void rebuild()}>{t(TIP_REBUILD_LABEL)}</button>
-      </div>
+      <DetailToolbar inline dirty={changed} saving={saving} disabled={busy} onDiscard={discard}
+        onSave={() => { void save().then((ok) => { if (ok) onSaved() }) }}
+        extra={<>
+          <button type="button" className="ga-btn ga-btn-sm" disabled={locked}
+            title={t('Puts the defaults into the fields — Save stores them')}
+            onClick={() => set({ tip: null, factors: factorDefaults })}>{t('Reset to default')}</button>
+          <button type="button" className={`ga-btn ga-btn-sm${panel.due ? ' ga-btn-primary' : ''}`}
+            disabled={busy || changed}
+            title={changed ? t('Save or discard your edits first')
+              : t('Rebuilds the extension bones of the base model from the saved settings, also when they are built already.')}
+            onClick={() => void rebuild()}>{t(TIP_REBUILD_LABEL)}</button>
+        </>} />
       <div className="ga-hint" style={{ fontSize: 10, margin: '2px 0 0' }}>
-        {t('Position and colour disc take effect after Rebuild; length and diameter act at once.')}
+        {t('Position and colour disc take effect after Rebuild; length and diameter need none.')}
       </div>
     </fieldset>
   )

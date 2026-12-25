@@ -4704,6 +4704,29 @@ def save_character_model3d_extension_tip(character_name: str, body: ExtensionTip
     return {"tip": stored, "due": bool(path is not None and extension_settings_changed(character_name, path))}
 
 
+class ExtensionSettingsRequest(BaseModel):
+    signature: str = ""
+    #: {group id: {enabled, flip, tip, motion}} — plain Any, validated by extension_settings (400, not a schema 422).
+    groups: Any = None
+
+
+@router.post("/{character_name}/model3d/extension-settings")
+def save_character_model3d_extension_settings(character_name: str, body: ExtensionSettingsRequest,
+                                              _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """The one Save of an extension panel (``extension_settings.save_extension_settings``): the changed switches and
+    tip settings of the stored model ``signature`` and the changed motion values, stored together or not at all.
+    Nothing is rebuilt. ``{options}``; 400 for a malformed value, 409 while an extension rebuild of the character
+    runs."""
+    from app.core import extension_settings, extension_tip
+    _require_character(character_name)
+    try:
+        return {"options": extension_settings.save_extension_settings(character_name, body.signature, body.groups)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(409 if str(exc) == extension_tip.REBUILD_RUNNING else 500, str(exc)) from exc
+
+
 class ExtensionTipApplyRequest(BaseModel):
     signature: str
 

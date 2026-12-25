@@ -270,7 +270,8 @@ async function renderTipPanelFresh(panel) {
       `import { ToastProvider } from ${at('frontend/src/lib/Toast.tsx')}`,
       `import { ExtensionTipPanel } from ${at('frontend/src/tabs/characters/ExtensionTipPanel.tsx')}`,
       `export const render = (panel) => renderToStaticMarkup(<I18nProvider><ToastProvider><ExtensionTipPanel`,
-      `  character="demo" signature="s" panel={panel} disabled={false} onPreview={() => {}} onStarted={() => {}} />`,
+      `  character="demo" signature="s" panel={panel} disabled={false} onPreview={() => {}} onStarted={() => {}}`,
+      `  onSave={async () => {}} onSaved={() => {}} />`,
       `</ToastProvider></I18nProvider>)`,
     ].join('\n'));
     await esbuild.build({
@@ -588,7 +589,7 @@ check('[11] each tip panel has its own Rebuild', [/rebuildElsewhere/.test(baseTa
   (tipSrc.match(/t\(TIP_REBUILD_LABEL\)/g) || []).length], [false, 1]);
 const labelled = ['ExtensionTipPanel', 'MeshRepairPanel', 'ExtensionMotionDraft', 'CollisionScales']
   .map((f) => src(`frontend/src/tabs/characters/${f}.tsx`));
-check('[11] distinct reset labels', labelled.map((x) => [/t\('Discard changes'\)/.test(x), /t\('(Revert|Reset)'\)/.test(x)]),
+check('[11] distinct reset labels', labelled.map((x) => [/t\('Discard changes'\)|<DetailToolbar inline/.test(x), /t\('(Revert|Reset)'\)/.test(x)]),
   [[true, false], [true, false], [true, false], [true, false]]);
 check('[11] motion values: the name, the full wording on mouse-over',
   /title=\{t\(label\)\}>[\s\S]{0,80}\{t\(label\)\.split\(\/ \\\(\|;\/\)\[0\]\}/.test(labelled[2]), true);
@@ -623,7 +624,7 @@ check('[13] panel: start value, the box, a moved slider, the dots helper', [
   /useState\(TIP_MARKERS_START_SHOWN\)/.test(tipSrc),
   /checked=\{showDots\} onChange=\{\(event\) => setShowDots\(event\.target\.checked\)\}/.test(tipSrc),
   /const setOffset = [^\n]*\{ setShowDots\(true\)/.test(tipSrc),
-  /onPreview\(panel\.id, tipPreviewDots\(panel, draft, showDots, off\)\)/.test(tipSrc)], [true, true, true, true]);
+  /onPreview\(panel\.id, tipPreviewDots\(panel, draft, showDots, !edited\.enabled\)\)/.test(tipSrc)], [true, true, true, true]);
 const frontFiles = (dir) => readdirSync(join(ROOT, dir), { recursive: true }).filter((f) => /\.tsx?$/.test(f))
   .map((f) => join(dir, f));
 const namesOverlayStart = ['frontend/src', 'packages/player-ui/src'].flatMap(frontFiles)

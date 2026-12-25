@@ -1,100 +1,95 @@
-import { useState } from 'react'
+import { useEffect, useMemo } from 'react'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
-import { useUnsavedGuard } from '../../lib/useDraft'
-import { draftChanged, draftOverrides, editDraft, makeDraft, validNumber, type Physics } from '../../lib/motionDraft'
+import type { Physics } from '../../lib/motionDraft'
+import { useRecordDraft } from '../../lib/useDraft'
+import { controlName, motionFieldValid, motionFields, motionPatch, motionValues, MOTION_FIELD_LABELS, sliderFields } from './extensionDraft'
+import type { ExtensionChanges } from './extensionDraft'
 import { MotionPreviewHint } from './MotionPreviewHint'
 
-const fields: Record<string, string> = {
-  length: 'Length factor (1 = as modelled)',
-  girth: 'Diameter factor (1 = as modelled)',
-  straighten_deg: 'Straightening rest angle (degrees, 0 = off)', freetext_clothing_gain: 'Free-text clothing gain',
-  spill_max_deg: 'Maximum spill angle (degrees)', head_sag: 'Vertical static pull when not upright',
-  freq_hz: 'Frequency (Hz)', zeta: 'Damping ratio', gravity: 'Gravity', gain: 'Gain',
-  max_deg: 'Maximum dynamic angle (degrees)', sag_max_deg: 'Maximum static angle (degrees); for chains, bounds the whole chain static droop',
-  translate: 'Translation fraction', flatten: 'Flatten', stretch: 'Stretch', spread: 'Spread', flatten_floor: 'Flatten floor', spill: 'Spill', rest_max_deg: 'Maximum rest angle (degrees)',
-  axis_gain_lateral: 'Lateral gain', axis_gain_vertical: 'Vertical gain', axis_gain_longitudinal: 'Longitudinal gain',
-  squash_min: 'Squash minimum', squash_max: 'Squash maximum',
-}
-const controlName = (key: string) => key.startsWith('axis_gain_') ? 'axis_gain' : key.startsWith('squash_') ? 'squash' : key
-
-export function ExtensionMotionDraft({ defaults, overrides, controls, disabled, onSave }: {
+/** One group's motion values as fields of the editor around them (ExtensionBonesBox holds the draft and the Save).
+ *  "Reset to default" only fills the fields. */
+export function ExtensionMotionFields({ values, defaults, controls, disabled, onChange, onEnter }: {
+  values: Record<string, string>
+  defaults: Record<string, string>
   controls?: string[] | null
-  defaults: Physics; overrides: Physics; disabled: boolean
-  onSave: (overrides?: Physics) => Promise<boolean>
+  disabled: boolean
+  onChange: (values: Record<string, string>) => void
+  onEnter: () => void
 }) {
   const { t } = useI18n()
-  const [draft, setDraft] = useState(() => makeDraft({ ...defaults, ...overrides }))
-  const valid = (key: string) => validNumber(draft.values[key] ?? '', ['length', 'girth'].includes(key) ? .5 : key === 'squash_max' ? 1 : 0,
-    (key.startsWith('axis_gain_') || ['freetext_clothing_gain', 'gain', 'flatten', 'stretch', 'spread', 'flatten_floor', 'spill', 'translate', 'head_sag', 'squash_min'].includes(key)) ? 1 : key === 'girth' ? 2 : key === 'length' ? 3 : key.endsWith('deg') ? 180 : undefined,
-    key === 'freq_hz' || key === 'squash_min')
-  const changed = draftChanged(draft)
-  useUnsavedGuard(changed)
-  const visibleFields = Object.entries(fields).filter(([key]) => controls == null || controls.includes(controlName(key)))
-  const allValid = visibleFields.every(([key]) => valid(key))
-    && ['bounce', 'weight'].every(key => validNumber(draft.values[key], 0.5, 1.5))
-  const save = async (reset = false) => {
-    if (!reset && (!changed || !allValid || disabled)) return
-    const next = reset ? undefined : Object.fromEntries(Object.entries(draftOverrides(draft, defaults, overrides)).filter(([key]) => controls == null || controls.includes(key)))
-    if (await onSave(next)) setDraft(makeDraft({ ...defaults, ...next }))
-  }
-  // Compact: label and a short number input inline, the three buttons in one row.
+  // Compact: label and a short number input inline.
   const content = <div className="ga-ext-fields">
     {/* The name only (the part before " (" or ";"); the full wording with its scale on mouse-over — keeps a row on
         one line in a half-width column. */}
-    {visibleFields.map(([key, label]) => <label key={key} title={t(label)}>
-      <span className="ga-ext-field-name">{t(label).split(/ \(|;/)[0]}</span> <MotionPreviewHint field={key.startsWith('axis_gain_') ? 'axis_gain' : key.startsWith('squash_') ? 'squash' : key} />
-      <input className="ga-input" type="text" inputMode="decimal" disabled={disabled}
-        value={draft.values[key] ?? ''} aria-invalid={!valid(key)}
-        style={!valid(key) ? { borderColor: 'var(--ga-danger, #c44)' } : undefined}
-        onChange={event => setDraft(previous => editDraft(previous, key, event.target.value))}
-        onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void save() } }} />
-      {!valid(key) && <span role="alert">{t('Enter a valid number within the allowed range.')}</span>}
-    </label>)}
-    <span className="ga-ext-actions">
-      <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || !changed || !allValid} onClick={() => void save()}
-        title={changed ? t('Unsaved changes') : undefined}>{t('Save')}</button>
-      <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || !changed || !allValid} title={t('Back to the saved values')}
-        onClick={() => setDraft(makeDraft({ ...defaults, ...overrides }))}>{t('Discard changes')}</button>
-      <button type="button" className="ga-btn ga-btn-sm" disabled={disabled} onClick={() => void save(true)}
-        title={t('Saves the defaults of this group')}>{t('Reset to default')}</button>
-      {changed && <span className="ga-hint">{t('Unsaved changes')}</span>}
-    </span>
+    {motionFields(controls).map((key) => {
+      const label = MOTION_FIELD_LABELS[key]
+      const valid = motionFieldValid(key, values[key] ?? '')
+      return <label key={key} title={t(label)}>
+        <span className="ga-ext-field-name">{t(label).split(/ \(|;/)[0]}</span> <MotionPreviewHint field={controlName(key)} />
+        <input className="ga-input" type="text" inputMode="decimal" disabled={disabled}
+          value={values[key] ?? ''} aria-invalid={!valid}
+          style={!valid ? { borderColor: 'var(--ga-danger, #c44)' } : undefined}
+          onChange={event => onChange({ ...values, [key]: event.target.value })}
+          onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); onEnter() } }} />
+        {!valid && <span role="alert">{t('Enter a valid number within the allowed range.')}</span>}
+      </label>
+    })}
+    <button type="button" className="ga-btn ga-btn-sm" disabled={disabled} onClick={() => onChange(defaults)}
+      title={t('Puts the defaults into the fields — Save stores them')}>{t('Reset to default')}</button>
   </div>
   return controls == null ? <details><summary>{t('Advanced')}</summary>{content}</details> : content
 }
 
-/** Independent slider draft: saves only the two toolbar values. */
-export function ExtensionMotionSliders({ overrides, controls, disabled, onPreview, onSave }: {
+/** The Bounce / Weight sliders of one group. */
+export function MotionSliderRows({ values, controls, disabled, onChange }: {
+  values: Record<string, string>
   controls?: string[] | null
-  overrides: Physics; disabled: boolean
-  onPreview: (values: Physics) => void
-  onSave: (values: Physics) => Promise<boolean>
+  disabled: boolean
+  onChange: (values: Record<string, string>) => void
 }) {
   const { t } = useI18n()
-  const [draft, setDraft] = useState(() => makeDraft({ bounce: overrides.bounce ?? 1, weight: overrides.weight ?? 1 }))
-  const changed = draftChanged(draft)
-  useUnsavedGuard(changed)
-  const current = changed ? draft : makeDraft({ bounce: overrides.bounce ?? 1, weight: overrides.weight ?? 1 })
-  const sliders = ['bounce', 'weight'].filter(key => controls == null || controls.includes(key))
-  const values = Object.fromEntries(sliders.map(key => [key, Number(current.values[key])]))
-  const save = async () => {
-    if (disabled || !changed) return
-    if (await onSave(values)) setDraft(makeDraft(values))
-  }
   return <>
-    {sliders.map(key => <label key={key} className="ga-model3d-slider">
-      <span className="ga-hint">{t(key === 'bounce' ? 'Bounce' : 'Weight')} <MotionPreviewHint field={key} /> · {Number(current.values[key]).toFixed(2)}</span>
+    {sliderFields(controls).map(key => <label key={key} className="ga-model3d-slider">
+      <span className="ga-hint">{t(key === 'bounce' ? 'Bounce' : 'Weight')} <MotionPreviewHint field={key} /> · {Number(values[key]).toFixed(2)}</span>
       <input type="range" min={0.5} max={1.5} step={0.05} disabled={disabled}
-        value={current.values[key]} onChange={event => {
-          const next = editDraft(current, key, event.target.value)
-          setDraft(next)
-          onPreview(Object.fromEntries(sliders.map(field => [field, Number(next.values[field])])))
-        }} />
+        value={values[key]} onChange={event => onChange({ ...values, [key]: event.target.value })} />
     </label>)}
-    {/* The save row only appears with a change, so idle groups stay two lines. */}
-    {changed ? <div className="ga-model3d-save">
-      <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={disabled} onClick={() => void save()}>{t('Save')}</button>
-      <span className="ga-tag" aria-live="polite">{t('Unsaved changes')}</span>
-    </div> : null}
+  </>
+}
+
+/** The same sliders as an editor of their own, beside the 3D tab's viewer: live in it while they move. */
+export function ExtensionMotionSliders({ id, group, defaults, overrides, controls, disabled, onPreview, onSave, onSaved }: {
+  /** The model and the group: another one starts afresh. */
+  id: string
+  group: string
+  controls?: string[] | null
+  defaults: Physics
+  overrides: Physics | undefined
+  disabled: boolean
+  /** null: back to the stored values. */
+  onPreview: (group: string, values: Physics | null) => void
+  onSave: (changes: ExtensionChanges) => Promise<unknown>
+  onSaved: () => unknown
+}) {
+  const { bounce, weight } = motionValues(defaults, overrides, true)
+  const stored = useMemo((): Record<string, string> => ({ bounce, weight }), [bounce, weight])
+  const { draft, set, dirty, saving, save, discard } = useRecordDraft({
+    id, stored,
+    save: async (_, next) => {
+      await onSave({ [group]: { motion: motionPatch(next, stored, defaults, overrides, controls) } })
+      return {}
+    },
+  })
+  useEffect(() => {
+    onPreview(group, draft.bounce === bounce && draft.weight === weight ? null
+      : Object.fromEntries(sliderFields(controls).map(key => [key, Number(draft[key])])))
+  }, [bounce, controls, draft, group, onPreview, weight])
+  useEffect(() => () => onPreview(group, null), [group, onPreview])
+  return <>
+    <MotionSliderRows values={draft} controls={controls} disabled={disabled || saving} onChange={set} />
+    {/* The bar only appears with a change, so idle groups stay two lines. */}
+    {dirty ? <DetailToolbar inline dirty saving={saving} disabled={disabled} onDiscard={discard}
+      onSave={() => { void save().then((ok) => { if (ok) onSaved() }) }} /> : null}
   </>
 }

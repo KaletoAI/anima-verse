@@ -18,8 +18,8 @@
  *     with 'missing' → "Adds the missing face retexture to the base model". FieldBaseBody hands
  *     faceDueLine(info.run_all, t) to FaceSettings, which shows it with "Run all applies them".
  * [2] Gap 3 — runAllWhat('extension_rig') → "Tip settings saved, not built yet: rebuilds the extension bones of the
- *     base model"; runAllStep('extension') → "Extension bones (local)". ExtensionTipPanel: Save posts
- *     …/model3d/extension-tip (no /apply in that call); a separate Rebuild posts …/model3d/extension-tip/apply and is
+ *     base model"; runAllStep('extension') → "Extension bones (local)". ExtensionTipPanel: Save hands its
+ *     changes to onSave, which posts …/model3d/extension-settings (FieldBaseBody; no /apply in that call); a separate Rebuild posts …/model3d/extension-tip/apply and is
  *     labelled TIP_REBUILD_LABEL "Rebuild (local, no hub job)"; no "Apply" button text is left; the due state shows
  *     TIP_DUE_NOTE — since Ruling A53 as the panel's yellow light over a green record, else in the state line.
  * [3] Gap 2 — ExpressionsTab posts …/expressions/{file}/regenerate, its button is disabled by `!e.regenerate?.ok`
@@ -102,12 +102,12 @@ check('[2] step: extension', m.runAllStep('extension'), 'Extension bones (local)
 check('[2] labels', [m.TIP_REBUILD_LABEL, m.TIP_DUE_NOTE],
   ['Rebuild (local, no hub job)', 'Saved — not built yet. Rebuild (local, no hub job) or Run all builds it.']);
 const tip = src('frontend/src/tabs/characters/ExtensionTipPanel.tsx');
-const sendFn = (tip.split('const send = async')[1] || '').split('\n  }\n')[0];
+const sendFn = (baseBody.split('const saveExtension =')[1] || '').split('\n  /**')[0];
 const rebuildFn = (tip.split('const rebuild = async')[1] || '').split('\n  }\n')[0];
-check('[2] Save posts the settings only', [/model3d\/extension-tip`/.test(sendFn), /extension-tip\/apply/.test(sendFn)],
-  [true, false]);
+check('[2] Save posts the settings only', [/model3d\/extension-settings`/.test(sendFn), /apply/.test(sendFn),
+  /await onSave\(/.test(tip), /<ExtensionTipPanel[\s\S]{0,200}onSave=\{saveExtension\}/.test(baseBody)], [true, false, true, true]);
 check('[2] Rebuild posts /apply', /model3d\/extension-tip\/apply`/.test(rebuildFn), true);
-check('[2] buttons', [/>\{t\('Save'\)\}<\/button>/.test(tip), /\{t\(TIP_REBUILD_LABEL\)\}/.test(tip),
+check('[2] buttons', [/<DetailToolbar inline/.test(tip), /\{t\(TIP_REBUILD_LABEL\)\}/.test(tip),
   /\{t\('Apply'\)\}/.test(tip)], [true, true, false]);
 // Ruling A53: over a green record the due state is the panel's light (yellow, TIP_DUE_NOTE), else the state line.
 check('[2] due state shown', [/panel\.due && !dueLight \? t\(TIP_DUE_NOTE\)/.test(tip),

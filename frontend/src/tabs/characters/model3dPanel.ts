@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import type { ExtensionRigResult, Model3DStatus } from './FieldModel3D'
-import type { Physics } from '../../lib/motionDraft'
+import type { ExtensionChanges } from './extensionDraft'
 
 export interface Model3DPanelSnapshot {
   st: Model3DStatus
@@ -13,8 +13,8 @@ export interface Model3DPanelSnapshot {
   canMeasure: boolean
   model: Model3DStatus['model']
   setModelOption: (key: 'auto_generate', value: boolean) => Promise<void>
-  setExtensionOption: (id: string, key: 'enabled' | 'flip', value: boolean) => Promise<void>
-  setExtensionMotion: (id: string, values?: Physics, slidersOnly?: boolean) => Promise<boolean>
+  saveExtension: (groups: ExtensionChanges) => Promise<unknown>
+  reload: () => Promise<unknown>
   rebuildExtensions: () => Promise<void>
   playUrl: string
   setPlayUrl: (url: string) => void

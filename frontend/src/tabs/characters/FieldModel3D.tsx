@@ -4,6 +4,7 @@ import { hasExtensionSection, localAction, model3dHead } from './model3dModel'
 import { StepLight } from './StepRows'
 import { LIGHT_COLOR } from './stepStyle'
 import { previewMotionSliders } from './motionFieldPreview'
+import type { ExtensionChanges } from './extensionDraft'
 import { ExtensionMotionSliders } from './ExtensionMotionDraft'
 import type { Physics } from '../../lib/motionDraft'
 import type { SecondaryMotionPayload, ExtensionRigDeclaration, CollisionPayload, FootPose, HairStrandRecord } from '@anima/scene-render'
@@ -629,50 +630,10 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
     } finally { setBusy(false) }
   }, [enc, t, toast])
 
-  const setExtensionOption = useCallback(async (id: string, key: 'enabled' | 'flip', value: boolean) => {
-    const sig = st.model?.signature
-    if (!sig) return
-    setBusy(true)
-    try {
-      const modelOverrides = st.options?.extension_rig_models?.[sig]
-      const overrides = { ...modelOverrides,
-        [id]: { ...modelOverrides?.[id], [key]: value } }
-      const result = await apiPost<{ options: Model3DStatus['options'] }>(
-        `/characters/${enc}/model3d/options`, { signature: sig, extension_rig: overrides })
-      setSt((previous) => ({ ...previous, options: result.options }))
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally { setBusy(false) }
-  }, [enc, st.model?.signature, st.options?.extension_rig_models, t, toast])
-
-  const setExtensionMotion = useCallback(async (id: string, values?: Physics, slidersOnly = false) => {
-    setBusy(true)
-    try {
-      const overrides = structuredClone(st.options?.extension_motion ?? {})
-      if (slidersOnly) overrides[id] = { ...overrides[id], ...values }
-      else if (values === undefined || !Object.keys(values).length) delete overrides[id]
-      else overrides[id] = values
-      for (const group of st.extension_groups ?? []) {
-        if (group.controls != null && overrides[group.id]) {
-          overrides[group.id] = Object.fromEntries(Object.entries(overrides[group.id]).filter(([key]) => group.controls!.includes(key)))
-        }
-      }
-      const result = await apiPost<{ options: Model3DStatus['options'] }>(
-        `/characters/${enc}/model3d/extension-motion`, { extension_motion: overrides })
-      setSt(previous => ({ ...previous, options: result.options }))
-      toast(t('Saved'))
-      await load()
-      if (slidersOnly) setSliderPreview(previous => {
-        const groups = { ...previous.groups }
-        delete groups[id]
-        return { ...previous, groups }
-      })
-      return true
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-      return false
-    } finally { setBusy(false) }
-  }, [enc, load, st.extension_groups, st.options?.extension_motion, t, toast])
+  /** The Save of the Extension bones sub-tab and of the sliders beside the viewer. */
+  const modelSignature = st.model?.signature || ''
+  const saveExtension = useCallback((groups: ExtensionChanges) =>
+    apiPost(`/characters/${enc}/model3d/extension-settings`, { signature: modelSignature, groups }), [enc, modelSignature])
 
   const remove = useCallback(async () => {
     try {
@@ -758,23 +719,29 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
     return previewMotionSliders(st.motion, st.motion_defaults,
       overrides, sliderPreview.context === sliderContext ? sliderPreview.groups : {})
   }, [st.motion, st.motion_defaults, st.extension_groups, st.options?.extension_motion, sliderPreview, sliderContext])
+  /** Slider values that are not saved yet, for the viewer; null = none. */
+  const previewSliders = useCallback((id: string, values: Physics | null) => setSliderPreview(previous => {
+    if (!values && !(previous.context === sliderContext && id in previous.groups)) return previous
+    const groups = { ...(previous.context === sliderContext ? previous.groups : {}) }
+    if (values) groups[id] = values
+    else delete groups[id]
+    return { context: sliderContext, groups }
+  }), [sliderContext])
   const motionToolbar = st.extension_groups?.map(group => st.motion_defaults?.[group.id] && (group.controls == null || group.controls.some(key => ['bounce', 'weight'].includes(key))) ? (
     <fieldset className="ga-fieldset ga-model3d-group" key={`${sliderContext}:${group.id}`}>
       <legend>{group.id}</legend>
-      <ExtensionMotionSliders controls={group.controls} overrides={st.options?.extension_motion?.[group.id] ?? {}}
-        disabled={pending || rigless}
-        onPreview={values => setSliderPreview(previous => ({ context: sliderContext,
-          groups: { ...(previous.context === sliderContext ? previous.groups : {}), [group.id]: values } }))}
-        onSave={values => setExtensionMotion(group.id, values, true)} />
+      <ExtensionMotionSliders id={`${sliderContext}:${group.id}`} group={group.id} controls={group.controls}
+        defaults={st.motion_defaults[group.id] as unknown as Physics} overrides={st.options?.extension_motion?.[group.id]}
+        disabled={pending || rigless} onPreview={previewSliders} onSave={saveExtension} onSaved={load} />
     </fieldset>
   ) : null)
   const extensionResult = model?.extension_rig?.per_tier?.[viewTier] || model?.extension_rig
   const panelSnapshot = useMemo(() => ({
     st, pending, busy, rigless, mixamo, viewTier, extensionResult, canMeasure, model,
-    setModelOption, setExtensionOption, setExtensionMotion, rebuildExtensions,
+    setModelOption, saveExtension, reload: load, rebuildExtensions,
     playUrl: clip.character === character ? clip.url : '', setPlayUrl: playSituation,
   }), [st, pending, busy, rigless, mixamo, viewTier, extensionResult, canMeasure, model,
-    setModelOption, setExtensionOption, setExtensionMotion, rebuildExtensions, clip, character, playSituation])
+    setModelOption, saveExtension, load, rebuildExtensions, clip, character, playSituation])
   useEffect(() => { publishModel3DPanel(character, panelSnapshot) }, [character, panelSnapshot])
 
   // One line per check (dot + label + short state); everything else in the tooltip.

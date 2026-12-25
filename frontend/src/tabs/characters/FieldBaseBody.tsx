@@ -119,6 +119,7 @@ import { pictureTexture, sameValues, skinColour } from './bodyShapeModel'
 import type { BodyShapeInfo, ShapeValues } from './bodyShapeModel'
 import { BaseBodyHair } from './BaseBodyHair'
 import { ExtensionBonesBox } from './ExtensionBonesBox'
+import type { ExtensionChanges } from './extensionDraft'
 import { previewMotionSliders } from './motionFieldPreview'
 import type { Physics } from '../../lib/motionDraft'
 import { ModelFaceActions } from './ModelFaceActions'
@@ -547,7 +548,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   /** The Extension bones sub-tab's slot for the viewer's test rod controls (null while another sub-tab shows). */
   const [rodTarget, setRodTarget] = useState<HTMLDivElement | null>(null)
   const [hairPreviewUrl, setHairPreviewUrl] = useState<string | null>(null)
-  /** The box's Bounce / Weight drafts per group while a slider moves, keyed to the base signature. */
+  /** The panels' unsaved motion values per group, keyed to the base signature. */
   const [sliderDrafts, setSliderDrafts] = useState<{ signature: string; groups: Record<string, Physics> }>(
     { signature: '', groups: {} })
   const [extPosting, setExtPosting] = useState(false)
@@ -658,49 +659,18 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   // The Extension bones box (Ruling A45) on the base model.
   const extSignature = info?.signature || ''
   const extGroups = info?.extension?.groups
-  const extSwitches = st?.options?.extension_rig_models?.[extSignature]
   const extMotion = st?.options?.extension_motion
-  /** Save one switch of the base model (rule R3: nothing is rebuilt — the poll then reports the rebuild due). */
-  const saveExtSwitch = useCallback(async (id: string, key: 'enabled' | 'flip', value: boolean) => {
-    if (!extSignature || extPosting) return
-    setExtPosting(true)
-    try {
-      await apiPost(`/characters/${enc}/model3d/options`, { signature: extSignature,
-        extension_rig: { ...extSwitches, [id]: { ...extSwitches?.[id], [key]: value } } })
-      toast(t('Saved'))
-      await reloadAll()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally { setExtPosting(false) }
-  }, [enc, extPosting, extSignature, extSwitches, reloadAll, t, toast])
-  /** Save a group's motion values character-wide; `slidersOnly` merges the Bounce / Weight pair into the rest. */
-  const saveExtMotion = useCallback(async (id: string, values?: Physics, slidersOnly = false) => {
-    setExtPosting(true)
-    try {
-      const overrides = structuredClone(extMotion ?? {})
-      if (slidersOnly) overrides[id] = { ...overrides[id], ...values }
-      else if (values === undefined || !Object.keys(values).length) delete overrides[id]
-      else overrides[id] = values
-      for (const group of extGroups ?? []) {
-        if (group.controls != null && overrides[group.id]) {
-          overrides[group.id] = Object.fromEntries(Object.entries(overrides[group.id])
-            .filter(([key]) => group.controls!.includes(key)))
-        }
-      }
-      await apiPost(`/characters/${enc}/model3d/extension-motion`, { extension_motion: overrides })
-      toast(t('Saved'))
-      await reloadAll()
-      if (slidersOnly) setSliderDrafts((previous) => {
-        const groups = { ...previous.groups }
-        delete groups[id]
-        return { ...previous, groups }
-      })
-      return true
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-      return false
-    } finally { setExtPosting(false) }
-  }, [enc, extGroups, extMotion, reloadAll, t, toast])
+  /** The Save of the box and of each tip panel (rule R3: nothing is rebuilt — the poll then reports the rebuild due). */
+  const saveExtension = useCallback((groups: ExtensionChanges) =>
+    apiPost(`/characters/${enc}/model3d/extension-settings`, { signature: extSignature, groups }), [enc, extSignature])
+  /** Motion values a panel holds unsaved, for the viewer; null = none. */
+  const previewExtension = useCallback((id: string, values: Physics | null) => setSliderDrafts((previous) => {
+    if (!values && !(previous.signature === extSignature && id in previous.groups)) return previous
+    const groups = { ...(previous.signature === extSignature ? previous.groups : {}) }
+    if (values) groups[id] = values
+    else delete groups[id]
+    return { signature: extSignature, groups }
+  }), [extSignature])
   /** Rebuild (rule R2, also when current): the base model's extension bones from the saved settings, on the CPU. */
   const rebuildExt = useCallback(async () => {
     if (!extSignature) return
@@ -811,13 +781,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
       signature={info.signature} switches={st?.options?.extension_rig_models?.[info.signature]}
       motionDefaults={st?.motion_defaults} motionOverrides={st?.options?.extension_motion}
       disabled={extBusy || !st} rigless={false} draftKey={`${character}:${info.signature}`}
-      onSwitch={(id, key, value) => { void saveExtSwitch(id, key, value) }}
-      onMotion={(id, values) => saveExtMotion(id, values)}
-      sliders={{
-        onPreview: (id, values) => setSliderDrafts((previous) => ({ signature: info.signature,
-          groups: { ...(previous.signature === info.signature ? previous.groups : {}), [id]: values } })),
-        onSave: (id, values) => saveExtMotion(id, values, true),
-      }}
+      onSave={saveExtension} onSaved={reloadAll} onPreview={previewExtension}
       lights={extension.lights}
       note={extension.running ? t('Rebuilding…')
         : extension.due ? t(extension.due_reason === 'groups' ? EXT_DUE_GROUPS_NOTE : TIP_DUE_NOTE) : undefined}
@@ -833,18 +797,11 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   const tipPanel = (panel: ExtensionTipPanelInfo) => (
     <ExtensionTipPanel key={panel.id} character={character} signature={info.signature}
       panel={panel} disabled={modelBusy || extPosting} onPreview={onTipPreview} wide={lone}
-      onStarted={() => startPoll(800)}
+      onSave={saveExtension} onSaved={reloadAll} onStarted={() => startPoll(800)}
       motion={st?.motion_defaults?.[panel.id] ? {
         defaults: st.motion_defaults[panel.id] as unknown as Physics,
         overrides: st.options?.extension_motion?.[panel.id],
-        onSave: (values) => saveExtMotion(panel.id, values, true),
-        onReset: () => saveExtMotion(panel.id, undefined),
-        onPreview: (values) => setSliderDrafts((previous) => {
-          const groups = { ...(previous.signature === info.signature ? previous.groups : {}) }
-          if (values) groups[panel.id] = values
-          else delete groups[panel.id]
-          return { signature: info.signature, groups }
-        }),
+        onPreview: previewExtension,
       } : undefined} />
   )
   const viewRows = BASE_VIEWS.map((view) => baseViewRow({ running: !!info.status?.[view]?.running,
