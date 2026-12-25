@@ -111,6 +111,18 @@ export function useRecordDraft<T extends object, S = T>({ id, stored, save: writ
   return { draft: state.draft, set, dirty, saving, save, discard, guard, dialog, loaded, takeNext }
 }
 
+/**
+ * For a record whose fields come and go with what it lists (one per picture, one per version): an edit of something
+ * that is no longer there is dropped, or it would stay "unsaved" with nothing on screen to save. `stored` holds every
+ * field that exists.
+ */
+export function useDropGoneFields<T extends object>(draft: T, stored: T, set: (patch: Partial<T>) => void) {
+  useEffect(() => {
+    const gone = (Object.keys(draft) as (keyof T)[]).filter((key) => !(key in stored) && draft[key] !== undefined)
+    if (gone.length) set(Object.fromEntries(gone.map((key) => [key, undefined])) as Partial<T>)
+  }, [draft, stored, set])
+}
+
 /** The scope an editor reports to; set by `UnsavedScopeProvider` (lib/UnsavedScopeProvider). */
 export const ScopeContext = createContext<UnsavedScope | null>(null)
 
@@ -165,9 +177,14 @@ export function useDiscardGuard(dirty: boolean) {
  *   const { scope, guard, dialog } = useUnsavedScope()
  *   <button onClick={() => guard(() => setPage(p))}>…</button>
  *   <UnsavedScopeProvider scope={scope}>{page}</UnsavedScopeProvider>{dialog}
+ *
+ * `dirty` is the container's own unsaved work, for the same one question.
  */
-export function useUnsavedScope() {
+export function useUnsavedScope(dirty = false) {
   const parent = useContext(ScopeContext)
   const [scope] = useState(() => createUnsavedScope(parent))
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
+  useEffect(() => scope.register(() => dirtyRef.current), [scope])
   return { scope, ...useQuestion(scope.hasUnsaved) }
 }

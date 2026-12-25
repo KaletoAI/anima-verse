@@ -6,7 +6,11 @@
  * The generator (backend + prompts + actions) is slotted in by the container
  * (`generateForm`) and sits WITH the properties, not as an island below the
  * versions: the selected entry shows its own prompts and starts a run there.
+ *
+ * Every field of the kind and the size of every version are ONE draft with one
+ * Save (`surfaceDraft`); the preview shows the draft while it is dialled.
  */
+import { useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { Field } from '@anima/player-ui'
@@ -15,8 +19,12 @@ import { SurfaceMaterialPreview } from './SurfaceMaterialPreview'
 import { useI18n } from '../../i18n/I18nProvider'
 import { CLASS_DEFAULTS, CLASS_DIALS, CLASS_HINTS, SURFACE_PROMPT_CONTEXT,
   dateShort, madeWith } from './surfaceTypes'
+import { materialOfClass, pbrForcedOff, saveSurfaceDraft, sizeKey, sizeOf, surfaceDraftOf } from './surfaceDraft'
+import type { SurfaceDraft } from './surfaceDraft'
+import { apiPost } from '../../lib/api'
+import { useDropGoneFields, useRecordDraft } from '../../lib/useDraft'
 import { useClockSettings } from '../../lib/clockFormat'
-import type { SurfacePbrMode, TexGroup, TexVersion } from './surfaceTypes'
+import type { SurfaceMaterialSpec, SurfacePbrMode, TexGroup, TexVersion } from './surfaceTypes'
 
 interface SurfaceKindDetailProps {
   group: TexGroup
@@ -26,7 +34,6 @@ interface SurfaceKindDetailProps {
   mapsPending?: string[]
   /** Cache buster for the thumbnails — bumped after a generation/upload. */
   cacheBump: number
-  onSize: (filename: string, raw: string) => void
   /** Select a version — for the seasonless default, or for ONE season slot
    *  (E2c). An empty filename with a season clears that slot again. */
   onSelect: (filename: string, season?: string) => void
@@ -34,10 +41,8 @@ interface SurfaceKindDetailProps {
   onRemove: (filename: string) => void
   onZoom: (version: TexVersion) => void
   onUpload: () => void
-  /** Persist name / description / material class / PBR mode. The ID is not editable. */
-  onMeta: (meta: { name?: string; description?: string
-                   material?: Record<string, unknown>
-                   pbr?: SurfacePbrMode }) => void
+  /** The draft was stored: read the library again, the server clamps what it stores. */
+  onSaved: () => void
   /** The world's season NAMES; empty = no seasons, no season controls. */
   worldSeasons?: string[]
   /** The season the world is in right now (for the "shown now" marker). */
@@ -46,15 +51,28 @@ interface SurfaceKindDetailProps {
 }
 
 export function SurfaceKindDetail({
-  group, pending, mapsPending = [], cacheBump, onSize, onSelect,
-  onGenerateMaps, onRemove, onZoom, onUpload, onMeta, worldSeasons = [],
+  group, pending, mapsPending = [], cacheBump, onSelect,
+  onGenerateMaps, onRemove, onZoom, onUpload, onSaved, worldSeasons = [],
   currentSeason = '', generateForm,
 }: SurfaceKindDetailProps) {
   // Subscribe to the shared clock settings so the stamps above re-render
   // once the server-configured format and timezone arrive.
   useClockSettings()
   const { t } = useI18n()
-  const mat = (group.material || {}) as Record<string, unknown>
+  const stored = useMemo(() => surfaceDraftOf(group), [group])
+  const { draft, set, dirty, saving, save, discard } = useRecordDraft<SurfaceDraft>({
+    id: group.kind, stored,
+    save: async (changed) => {
+      const { failed, error } = await saveSurfaceDraft(group.kind, changed, apiPost,
+        t('The size of a version must be above 0 and at most 100 m.'))
+      if (error && failed.length === Object.keys(changed).length) throw error
+      return { failed, message: error
+        ? `${t('Not everything was saved — the rest is still marked as unsaved')}: ${error.message}` : undefined }
+    },
+  })
+  useDropGoneFields(draft, stored, set)
+  const material = draft.material
+  const mat = (material || {}) as unknown as Record<string, unknown>
   // The version the 3D client gets — the preview must show THAT one under the
   // effective PBR mode (`relief`: original colour + normal/ORM without AO;
   // `full`: delit basecolor + normal/ORM with AO; `off`: original without maps).
@@ -62,29 +80,32 @@ export function SurfaceKindDetail({
   const activeStem = active ? active.filename.replace(/\.[^.]+$/, '') : ''
   const activeHasMaps = !!active && (['basecolor', 'normal', 'orm', 'height'] as const)
     .every((m) => (active.maps || []).includes(m))
-  const storedPbr: SurfacePbrMode = group.pbr_mode || 'relief'
-  const pbrForcedOff = Boolean(group.pbr_forced_off)
-  const effectivePbr: SurfacePbrMode = (!activeHasMaps || pbrForcedOff) ? 'off' : storedPbr
+  const forcedOff = pbrForcedOff(material)
+  const effectivePbr: SurfacePbrMode = (!activeHasMaps || forcedOff) ? 'off' : draft.pbr
   const activePreviewUrl = active
     ? (effectivePbr === 'full'
         ? `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/basecolor?v=${cacheBump}`
         : `${active.url}?v=${cacheBump}`)
     : undefined
-  const activePreviewMaps = effectivePbr !== 'off' ? {
+  // One object per set of maps: a new one makes the preview build its material again, at every key typed.
+  const activePreviewMaps = useMemo(() => (effectivePbr !== 'off' ? {
     normal: `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/normal?v=${cacheBump}`,
     orm: `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/orm?v=${cacheBump}`,
     height: `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/height?v=${cacheBump}`,
-  } : null
-  const cls = (group.material?.class as string) || 'matte'
-  /** Patch ONE dial — the whole declaration travels, the server clamps it. */
-  const setMat = (key: string, value: unknown) => onMeta({
-    material: { ...CLASS_DEFAULTS[cls], ...mat, class: cls, [key]: value },
-  })
+  } : null), [effectivePbr, activeStem, cacheBump])
+  const cls = material?.class || 'matte'
+  const setMat = (key: string, value: unknown) =>
+    set((d) => ({ material: { ...d.material, [key]: value } as SurfaceMaterialSpec }))
+  const textDirty = draft.name !== stored.name || draft.description !== stored.description
 
   return (
     <>
       <DetailToolbar
         title={group.name || group.kind}
+        dirty={dirty}
+        saving={saving}
+        onSave={() => { void save().then(onSaved) }}
+        onDiscard={discard}
         extra={
           <button type="button" className="ga-btn ga-btn-sm" onClick={onUpload}
             title={t('Upload a new version for this kind (JPEG/PNG/WebP, seamless, top-down)')}>
@@ -102,15 +123,10 @@ export function SurfaceKindDetail({
           <Field label={t('Name')}
             hint={t('Free text, spaces welcome — this is what every picker shows. Rename it whenever you like.')}>
             <input
-              key={`name-${group.kind}-${group.name || ''}`}
               className="ga-input"
-              defaultValue={group.name || ''}
+              value={draft.name}
               placeholder={group.kind}
-              onBlur={(e) => {
-                if (e.target.value.trim() !== (group.name || ''))
-                  onMeta({ name: e.target.value })
-              }}
-              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+              onChange={(e) => set({ name: e.target.value })}
             />
           </Field>
           <Field label={t('ID')} compact
@@ -126,17 +142,15 @@ export function SurfaceKindDetail({
         </div>
         <Field label={t('Description')} help="surface_prompt"
           promptContext={SURFACE_PROMPT_CONTEXT}
-          hint={t('The one text that goes into the prompt of new versions.')}>
+          hint={textDirty
+            ? t('Save first: the prompt of a new version takes the saved text.')
+            : t('The one text that goes into the prompt of new versions.')}>
           <textarea
-            key={`desc-${group.kind}-${group.description || ''}`}
             className="ga-textarea"
             rows={2}
-            defaultValue={group.description || ''}
+            value={draft.description}
             placeholder={t('What the texture shows, e.g. "seamless rubber flooring with a fine round-stud pattern"')}
-            onBlur={(e) => {
-              if (e.target.value.trim() !== (group.description || ''))
-                onMeta({ description: e.target.value })
-            }}
+            onChange={(e) => set({ description: e.target.value })}
           />
         </Field>
         {/* How the kind is LIT. A water surface is not recognised by its
@@ -149,13 +163,7 @@ export function SurfaceKindDetail({
             value={cls}
             onChange={(e) => {
               const next = e.target.value
-              // Switching class keeps whatever the new one shares with the
-              // old (a tint stays a tint); the server drops the rest.
-              onMeta({
-                material: next === 'matte'
-                  ? { class: 'matte' }
-                  : { ...CLASS_DEFAULTS[next], ...mat, class: next },
-              })
+              set((d) => ({ material: materialOfClass(next, d.material, stored.material) }))
             }}
           >
             <option value="matte">{t('Matte (default)')}</option>
@@ -204,15 +212,15 @@ export function SurfaceKindDetail({
           </div>
         ) : null}
         <Field label={t('PBR maps')}
-          hint={pbrForcedOff
+          hint={forcedOff
             ? t('Water, ice and glow surfaces never use PBR maps')
             : undefined}>
           <select
             className="ga-input"
             style={{ maxWidth: 260 }}
-            value={pbrForcedOff ? 'off' : storedPbr}
-            disabled={pbrForcedOff}
-            onChange={(e) => onMeta({ pbr: e.target.value as SurfacePbrMode })}
+            value={forcedOff ? 'off' : draft.pbr}
+            disabled={forcedOff}
+            onChange={(e) => set({ pbr: e.target.value as SurfacePbrMode })}
           >
             <option value="off">{t('Off')}</option>
             <option value="relief">{t('Relief (original colours)')}</option>
@@ -255,12 +263,12 @@ export function SurfaceKindDetail({
                   className="ga-input"
                   type="number"
                   min={0.1}
+                  max={100}
                   step={0.5}
                   style={{ width: 52 }}
-                  defaultValue={v.size_m}
+                  value={draft[sizeKey(v.filename)] ?? ''}
                   title={t('Physical edge length in metres — the client tiles in world scale (10 m cell = 10/size repetitions).')}
-                  onBlur={(e) => onSize(v.filename, e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+                  onChange={(e) => set({ [sizeKey(v.filename)]: e.target.value })}
                 />
                 {v.active ? (
                   <span title={t('Active — this version is what the 3D client gets.')}>⭐</span>
@@ -368,11 +376,11 @@ export function SurfaceKindDetail({
         <div className="ga-form-section-label">{t('Preview')}</div>
         <SurfaceMaterialPreview
           key={`${group.kind}-${active?.filename || ''}-${effectivePbr}-${cacheBump}`}
-          material={group.material}
+          material={material}
           textureUrl={activePreviewUrl}
           maps={activePreviewMaps}
           pbr={effectivePbr}
-          sizeM={active?.size_m}
+          sizeM={active ? sizeOf(draft[sizeKey(active.filename)]) ?? active.size_m : undefined}
         />
       </div>
       </div>

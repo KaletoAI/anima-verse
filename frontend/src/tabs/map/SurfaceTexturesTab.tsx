@@ -23,13 +23,14 @@ import { ZoomButton } from '../../components/ZoomButton'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiUpload } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { useDiscardGuard } from '../../lib/useDraft'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useUnsavedScope } from '../../lib/useDraft'
 import { SurfaceBlendEditor } from './SurfaceBlendEditor'
 import { SurfaceGenerateForm } from './SurfaceGenerateForm'
 import { SurfaceKindDetail } from './SurfaceKindDetail'
 import { KIND_DATALIST_ID, KNOWN_KINDS, SURFACE_PROMPT_CONTEXT, dateShort, madeWith, unslugKind } from './surfaceTypes'
 import { useClockSettings } from '../../lib/clockFormat'
-import type { BackendInfo, Blend, SurfacePbrMode, TexGroup, TexVersion } from './surfaceTypes'
+import type { BackendInfo, Blend, TexGroup, TexVersion } from './surfaceTypes'
 import { useConfirm } from '../../lib/useConfirm'
 import { pollGoesOn } from '../../lib/guardedPoll'
 
@@ -75,7 +76,8 @@ export function SurfaceTexturesTab() {
   const [nameDraft, setNameDraft] = useState('')
   const [descDraft, setDescDraft] = useState('')
   const [cacheBump, setCacheBump] = useState(0)
-  const { guard, dialog: discardDialog } = useDiscardGuard(blendEdit
+  // One question for all of it: the tab's own drafts here, and the open kind's, which reports itself to the scope.
+  const { scope, guard, dialog: discardDialog } = useUnsavedScope(blendEdit
     ? JSON.stringify(blendEdit) !== blendBase
     : (creating && !!(nameDraft.trim() || descDraft.trim() || kind.trim()))
       || ((creating || sel !== '') && promptTouched && JSON.stringify([prompt, negative]) !== promptSent))
@@ -153,20 +155,6 @@ export function SurfaceTexturesTab() {
     setNegative(backendInfo?.prompt_negative || '')
   }, [kind, creating, textures, backendInfo, descDraft, nameDraft, promptTouched])
 
-  const saveKindMeta = useCallback(async (k: string, meta: {
-    name?: string; description?: string
-    material?: Record<string, unknown>
-    pbr?: SurfacePbrMode }) => {
-    try {
-      await apiPost(`/world/surface-textures/${encodeURIComponent(k)}/meta`, meta)
-      // Reload: the server clamps a material declaration, so the dials must
-      // show what was STORED, not what was typed.
-      void load()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [load, t, toast])
-
   const generate = useCallback(() => {
     const k = kind.trim().toLowerCase()
     // A new kind needs only a name — the SERVER derives the id and answers
@@ -218,15 +206,6 @@ export function SurfaceTexturesTab() {
       })
       .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
   }, [nameDraft, load, t, toast])
-
-  const setSize = useCallback((k: string, filename: string, raw: string) => {
-    const n = parseFloat(raw)
-    if (!Number.isFinite(n) || n <= 0) return
-    void apiPost(`/world/surface-textures/${encodeURIComponent(k)}/size`,
-      { size_m: n, file: filename })
-      .then(() => load())
-      .catch((e) => toast(t('Error') + ': ' + (e as Error).message, 'error'))
-  }, [load, t, toast])
 
   // `season` targets ONE season slot instead of the default pick; an empty
   // filename with a season clears that slot (E2c).
@@ -280,7 +259,7 @@ export function SurfaceTexturesTab() {
   }, [load, t, toast])
 
   // ── List selection ──
-  const pickKind = (k: string) => guard(() => {
+  const pickKind = (k: string) => (k === sel ? undefined : guard(() => {
     setBlendEdit(null)
     setCreating(false)
     setSel(k)
@@ -288,7 +267,7 @@ export function SurfaceTexturesTab() {
     // and recompose the final prompt for it.
     setKind(k)
     setPromptTouched(false)
-  })
+  }))
 
   const pickBlend = (k: string, blend: Blend) => guard(() => {
     setCreating(false)
@@ -486,12 +465,12 @@ export function SurfaceTexturesTab() {
             </div>
           </>
         ) : selectedGroup ? (
+          <UnsavedScopeProvider scope={scope}>
           <SurfaceKindDetail
             group={selectedGroup}
             pending={pending.includes(selectedGroup.kind)}
             mapsPending={mapsPending}
             cacheBump={cacheBump}
-            onSize={(filename, raw) => setSize(selectedGroup.kind, filename, raw)}
             onSelect={(filename, season) => select(selectedGroup.kind, filename, season)}
             onGenerateMaps={(filename) => generateMaps(selectedGroup.kind, filename)}
             worldSeasons={worldSeasons}
@@ -500,11 +479,10 @@ export function SurfaceTexturesTab() {
               message: t('“{name}” is deleted for good.').replace('{name}', filename) })}
             onZoom={(v) => zoomVersion(selectedGroup.kind, v)}
             onUpload={() => pickUpload(selectedGroup.kind)}
-            onMeta={(meta) => {
-              void saveKindMeta(selectedGroup.kind, meta).then(() => load())
-            }}
+            onSaved={() => { void load() }}
             generateForm={generateForm}
           />
+          </UnsavedScopeProvider>
         ) : (
           <div className="ga-placeholder">
             {t('Seamless top-down ground materials for terrain tiles in the 3D client — one texture per kind, matching the terrain field (road, water, …). Without a texture the client uses its built-in materials.')}

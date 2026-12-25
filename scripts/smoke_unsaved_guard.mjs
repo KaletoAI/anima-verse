@@ -362,7 +362,7 @@ try {
   // ── 8. every file with a dirty state ──────────────────────────────────────
   const STATE = /\b(?:const|let) \[?(?:\w*[dD]irty|\w*[cC]hanged|unsaved\w*|edited)\b(?! = (?:async )?(?:useCallback|\())/;
   const DRAFT = /\bconst (?:\[(?:draft|drafts|\w+Drafts?|\w+Edit|spec|form), |\{[^}=]*\bdraft\b[^}=]*\} = use(?:Record)?Draft\b)/;
-  const ASKS = /\b(?:useDiscardGuard|useUnsavedGuard|useRecordDraft|registerUnsavedGuard)(?:<\w+>)?\(|\bon(?:Dirty|Unsaved)\?*\.?\(/;
+  const ASKS = /\b(?:useDiscardGuard|useUnsavedGuard|useRecordDraft|registerUnsavedGuard)(?:<\w+>)?\(|\buseUnsavedScope\((?!\))|\bon(?:Dirty|Unsaved)\?*\.?\(/;
   /** No draft of their own, each with the reason. */
   const EXEMPT = {
     'lib/recordDraft.ts': 'the pure rules; useRecordDraft, which runs them, asks',
