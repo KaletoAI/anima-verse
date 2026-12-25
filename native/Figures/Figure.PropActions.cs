@@ -46,7 +46,7 @@ public partial class Figure
             var name=PlayName(kind,false); player.Play(name); CurrentClip=kind; CurrentKind=kind;
         }
         _transition!.Time=time; _travelAction=_transition;
-        _unplayed=0; player.SpeedScale=0; player.Seek(time,true);
+        _unplayed=0; player.SpeedScale=0; PlaceClip(player,time);
         double yaw=PropActionMotion.Number(spec["access"]?["yaw"])*Math.PI/180;
         if(_turn is null) Yaw=TargetYaw=yaw;
         _lift=PropEntryLift=lift.Value;
@@ -54,6 +54,8 @@ public partial class Figure
         SecondaryFrozen=PropActionMotion.Number(spec["clock_rate"])<=0;
         UpdateFigure(0); return true;
     }
+    /// <summary>The clip at a time of its own. A resting figure's skeleton takes it over on its next beat, or when it is seen.</summary>
+    private void PlaceClip(AnimationPlayer player,double time) => player.Seek(time,!AtRest);
     // Imported humanoids can carry world-up on local Z. Support uses the parent frame, not a component name.
     private double PropHipsHeight(Animation animation,int track,double time)
     {
@@ -87,7 +89,7 @@ public partial class Figure
             if(Math.Abs(last-first)<1e-6) { if(Math.Abs(startLift)>1e-6) return false; fraction=1; }
             else fraction=Math.Clamp((PropHipsHeight(animation,hips,time)-first)/(last-first),0,1);
         } else if(Math.Abs(startLift)>1e-6) return false;
-        _transition!.Time=time; _unplayed=0; player.SpeedScale=0; player.Seek(time,true);
+        _transition!.Time=time; _unplayed=0; player.SpeedScale=0; PlaceClip(player,time);
         _lift=startLift*(1-fraction);
         HorizontalCorrection=HeightOffsetsOf?.Invoke(kind).Shift ?? default; HorizontalScale=1;
         SecondaryFrozen=false; UpdateFigure(0); return true;

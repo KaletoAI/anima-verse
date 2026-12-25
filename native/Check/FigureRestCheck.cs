@@ -18,7 +18,10 @@ namespace AnimaNative.Check;
 ///      not wait;
 ///   S2 160 frames are 2.5 s = 20 beats of 0.125 s: a resting figure is posed 20 times (one more or less for its phase),
 ///      the other 160 times;
-///   S3 seen again, the next frame shows the same pose: every bone within 0.1° and 1 mm, the clip at the same time.
+///   S3 seen again, the next frame shows the same pose: every bone within 0.1° and 1 mm, the clip at the same time;
+///   S4 a get-up the server's clock leads (a clip placed anew every frame), 64 frames = 1 s = 8 beats: the resting skeleton
+///      changes 8 times (one more or less for its phase), the other in more than half of the frames, and seen again the pose
+///      is the same.
 /// </summary>
 public static class FigureRestCheck
 {
@@ -87,9 +90,9 @@ public static class FigureRestCheck
             live.Tick(Dt);
             rest.Tick(Dt);
             double worstDeg = 0, worstM = 0;
-            foreach (var (a, b) in pairs)
+            void Same(string what, Figure a, Figure b)
             {
-                Expect($"S3 {a.CharacterName} clip time", Math.Abs(a.ClipTime - b.ClipTime) < 1e-3, $"{a.ClipTime} against {b.ClipTime}");
+                Expect($"{what} {a.CharacterName} clip time", Math.Abs(a.ClipTime - b.ClipTime) < 1e-3, $"{a.ClipTime} against {b.ClipTime}");
                 for (int bone = 0; bone < a.Skeleton!.GetBoneCount(); bone++)
                 {
                     var (p, q) = (a.Skeleton.GetBonePose(bone), b.Skeleton!.GetBonePose(bone));
@@ -97,15 +100,43 @@ public static class FigureRestCheck
                     double m = p.Origin.DistanceTo(q.Origin) * a.Skeleton.GlobalBasis.Scale.X;
                     (worstDeg, worstM) = (Math.Max(worstDeg, deg), Math.Max(worstM, m));
                 }
+                Expect($"{what} the pose of the first seen frame", worstDeg < 0.1 && worstM < 1e-3, $"{worstDeg:0.000}°, {worstM * 1000:0.000} mm");
             }
-            Expect("S3 the pose of the first seen frame", worstDeg < 0.1 && worstM < 1e-3, $"{worstDeg:0.000}°, {worstM * 1000:0.000} mm");
-            return $"rest S1..S3 ok (160 frames, first seen frame within {worstDeg:0.000}° and {worstM * 1000:0.000} mm)";
+            foreach (var (a, b) in pairs) Same("S3", a, b);
+
+            var (up, idle) = pairs.First(p => p.Live.ClipKinds.Any(k => k.StartsWith("get-up", StringComparison.Ordinal)));
+            string kind = up.ClipKinds.First(k => k.StartsWith("get-up", StringComparison.Ordinal));
+            int Changes(Figure f, bool resting)
+            {
+                int n = 0;
+                var last = Pose(f);
+                for (int i = 0; i < 64; i++)
+                {
+                    f.Resting = resting;
+                    Expect("S4 the get-up plays", f.PlayOwnPropDeparture(kind, i / 80.0, 0), kind);
+                    f.UpdateFigure(Dt);
+                    var now = Pose(f);
+                    if (!now.SequenceEqual(last)) n++;
+                    last = now;
+                }
+                f.Resting = false;
+                f.PlayOwnPropDeparture(kind, .8, 0);
+                f.UpdateFigure(Dt);
+                return n;
+            }
+            int seen = Changes(up, false), unseen = Changes(idle, true);
+            Expect("S4 a resting skeleton is posed on its beat only", seen > 32 && unseen is >= 7 and <= 9, $"{seen} and {unseen} of 64 frames");
+            Same("S4", up, idle);
+            return $"rest S1..S4 ok (led clip {seen} against {unseen} poses, 160 frames, first seen frame within {worstDeg:0.000}° and {worstM * 1000:0.000} mm)";
         }
         finally
         {
             world.QueueFree();
         }
     }
+
+    private static Transform3D[] Pose(Figure f)
+        => Enumerable.Range(0, f.Skeleton!.GetBoneCount()).Select(i => f.Skeleton.GetBonePose(i)).ToArray();
 
     private static void Expect(string what, bool ok, string got)
     {
