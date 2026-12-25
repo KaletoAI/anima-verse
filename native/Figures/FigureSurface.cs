@@ -214,37 +214,17 @@ public sealed class FigureSurface
                 poses[i] = SecondaryMotionModifier.ToAffine(skin.GetBindPose(i));
             }
             MeshHold? hold = null;
-            for (int sf = 0; sf < mesh.GetSurfaceCount(); sf++)
+            foreach (var data in MeshData.Of(mesh).Surfaces)
             {
-                if (mesh.SurfaceGetPrimitiveType(sf) != Mesh.PrimitiveType.Triangles) continue;
-                var arrays = mesh.SurfaceGetArrays(sf);
-                var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-                var bones = arrays[(int)Mesh.ArrayType.Bones].AsInt32Array();
-                var weights = arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array();
-                if (verts.Length == 0 || bones.Length == 0 || bones.Length != weights.Length || bones.Length % verts.Length != 0) continue;
-                var normals = arrays[(int)Mesh.ArrayType.Normal].VariantType == Variant.Type.PackedVector3Array
-                    ? arrays[(int)Mesh.ArrayType.Normal].AsVector3Array() : Array.Empty<Vector3>();
-                var index = arrays[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.PackedInt32Array
-                    ? arrays[(int)Mesh.ArrayType.Index].AsInt32Array() : null;
-                var rest = new float[verts.Length * 3];
-                float[]? nrm = normals.Length == verts.Length ? new float[verts.Length * 3] : null;
-                for (int v = 0; v < verts.Length; v++)
-                {
-                    rest[3 * v] = verts[v].X; rest[3 * v + 1] = verts[v].Y; rest[3 * v + 2] = verts[v].Z;
-                    if (nrm is not null) { nrm[3 * v] = normals[v].X; nrm[3 * v + 1] = normals[v].Y; nrm[3 * v + 2] = normals[v].Z; }
-                }
-                if (index is null)
-                {
-                    index = new int[verts.Length - verts.Length % 3];
-                    for (int i = 0; i < index.Length; i++) index[i] = i;
-                }
+                if (data.Primitive != Mesh.PrimitiveType.Triangles) continue;
+                var index = data.Index ?? Enumerable.Range(0, data.VertexCount - data.VertexCount % 3).ToArray();
                 hold ??= new MeshHold { Mi = mi, Template = mesh };
                 var core = new OpeningMesh
                 {
-                    RestPos = rest, RestNrm = nrm, Triangles = index, Slots = bones.Length / verts.Length, SkinIndex = bones, SkinWeight = weights,
+                    RestPos = data.Rest, RestNrm = data.Normals, Triangles = index, Slots = data.Slots, SkinIndex = data.Bones, SkinWeight = data.Weights,
                     BindToWorld = new Affine[binds], BoneWorld = new Affine[binds],
                 };
-                var surf = new Surf { Hold = hold, Surface = sf, Core = core, BindNodes = nodes, BindPoses = poses };
+                var surf = new Surf { Hold = hold, Surface = data.Surface, Core = core, BindNodes = nodes, BindPoses = poses };
                 hold.Surfs.Add(surf);
                 _surfs.Add(surf);
                 _meshes.Add(core);

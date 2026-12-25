@@ -1348,7 +1348,7 @@ public partial class FigureManager : Node3D
         if (IsFbx(info.Format, url))
         {
             using ((_source as AnimaApi)?.Measurements.Time("character GLB", "parse"))
-                root = ClipLibrary.ImportFbxScene(bytes) as Node3D ?? throw new InvalidOperationException($"FBX {url}: the scene root is not a Node3D");
+                root = ClipLibrary.ImportFbxScene(bytes, keepMeshData: true) as Node3D ?? throw new InvalidOperationException($"FBX {url}: the scene root is not a Node3D");
             if (info.TextureUrl is { } textureUrl) DressInTexture(root, await LoadTexture(textureUrl));
             else BrowserLook(root);
         }
@@ -1357,7 +1357,7 @@ public partial class FigureManager : Node3D
             // Decoded and PARSED off the main thread (Task 35b: the parse — buffers, meshes, images — was most of a model's
             // 35–40 ms main-thread import); only the scene (nodes) is generated here.
             bool pushOn = GarmentPushModifier.Enabled;
-            var (doc, state, _, strandPrims, collidePrims) = await Task.Run(() =>
+            var (doc, state, meshData, strandPrims, collidePrims) = await Task.Run(() =>
             {
                 using var parse = (_source as AnimaApi)?.Measurements.Time("character GLB", "parse");
                 var plain = GlbLoader.Prepare(bytes);
@@ -1376,8 +1376,8 @@ public partial class FigureManager : Node3D
                     try { weights = StrandGlb.Read(plain, GarmentPushModifier.WeightAttribute); }
                     catch (Exception e) { _log($"model {url}: {GarmentPushModifier.WeightAttribute} unreadable ({e.Message}) — weight 1"); }
                 }
-                var (d, s, c) = GlbLoader.Parse(plain, url);
-                return (d, s, c, found, weights);
+                var (d, s, _) = GlbLoader.Parse(plain, url);
+                return (d, s, MeshData.ReadAll(s), found, weights);
             });
             strands = strandPrims;
             collide = collidePrims;
@@ -1385,6 +1385,7 @@ public partial class FigureManager : Node3D
             using ((_source as AnimaApi)?.Measurements.Time("character GLB", "generate"))
             using (Ui.HitchLog.Time("figure generate"))
                 root = GlbLoader.Generate(doc, state, url);
+            MeshData.KeepAll(state, meshData);
             bodyUnder = GlbLoader.BodyUnder(state);
         }
         double importMs = importWatch.Elapsed.TotalMilliseconds;
@@ -1417,16 +1418,19 @@ public partial class FigureManager : Node3D
         importWatch.Restart();
         var size = box.Size;
         double raw = Math.Max(size.Y, 0.01);
+        var skel = ClipLibrary.Find<Skeleton3D>(root);
+        // The skinned surfaces of the rig as it stands now, once for the secondary motion and the clip fit.
+        var skins = skel is not null ? BridgeFit.SkinsOf(root, skel) : new List<ProbeSkin>();
         // The Figure constructor's anchoring box (`!box.isEmpty()`: a model without a mesh is not anchored).
         (V3 Min, V3 Max)? bind = Walk(root).OfType<MeshInstance3D>().Any(m => m.Mesh is not null)
             ? (new V3(box.Position.X, box.Position.Y, box.Position.Z), new V3(box.End.X, box.End.Y, box.End.Z)) : null;
-        var skel = ClipLibrary.Find<Skeleton3D>(root);
         // The file's own takes (`clips: rig === 'none' ? [] : gltf.animations`): taken out of the import's player, kept
         // per kind with the server's loop flag of the exact take name — for server models and the pool alike.
         var own = TakeOwnClips(root, info.ClipLoops, IsFbx(info.Format, url));
         if (info.Rig == "none") own.Clear();
         boxMs += importWatch.Elapsed.TotalMilliseconds;
         Measurements?.Add("character GLB", "fitting", boxMs);
+        await SecondaryMotionModifier.PrepareAsync(skins);
         if (info.Rig != "mixamo" || skel is null || skel.GetBoneCount() == 0)
         {
             // Generic rigs keep their own takes (animals: idle, walk, run, sit …); a rig left without any action walks
@@ -1451,11 +1455,24 @@ public partial class FigureManager : Node3D
         await NextFrame();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var candidates = Clips.ClipsFor(sets);
-        // The browser's rest-pose correction against the reference rig (restCorrections, once per model).
-        var fixes = Clips.DonorRest is { } donor ? RestAdapter.Build(donor, root, skel) : null;
-        double restMs = sw.Elapsed.TotalMilliseconds;
-        Measurements?.Add("character GLB", "fitting", restMs);
         var (standRef, standSource) = Clips.StandingReference(candidates);
+        // The browser's rest-pose correction against the reference rig (restCorrections, once per model): the rig is read
+        // here, the soles are measured on a worker.
+        Dictionary<string, RestFix>? fixes = null;
+        double restMs = 0;
+        if (Clips.DonorRest is { } donor)
+        {
+            var self = RestAdapter.Of(root, skel);
+            var soles = RestAdapter.GatherSoleMeshes(root, skel);
+            restMs = sw.Elapsed.TotalMilliseconds;
+            fixes = await Task.Run(() =>
+            {
+                using var fitting = Measurements?.Time("character GLB", "fitting");
+                self.Soles = RestAdapter.MeasureSoles(self, soles);
+                return RestCorrections.Build(donor, self);
+            });
+        }
+        Measurements?.Add("character GLB", "fitting", restMs);
         bool rigKnown = standSource == "rig";
         var lib = new AnimationLibrary();
         var kinds = new List<string>();
@@ -1472,7 +1489,7 @@ public partial class FigureManager : Node3D
                 AnimaNative.Cache.DerivedKeys.Template(url, sets, heightM, rigIdentity, modelIdentity),
                 Clips.Cache!.Engine, info.Format, info.Rig, info.Normalized, info.ClipLoops) : null;
         var planWatch = System.Diagnostics.Stopwatch.StartNew();
-        var lazy = new TemplateClips(this, _log, url, root, skel, fixes, standRef ?? 0, rigKnown, scale, lib, cacheKey);
+        var lazy = new TemplateClips(this, _log, url, root, skel, skins, fixes, standRef ?? 0, rigKnown, scale, lib, cacheKey);
         double planMs = planWatch.Elapsed.TotalMilliseconds;
         Measurements?.Add("character GLB", "fitting", planMs);
         await lazy.PlanAsync(candidates, ownKinds);
@@ -2413,27 +2430,10 @@ public partial class FigureManager : Node3D
     {
         ulong key = mesh.GetInstanceId();
         if (_skinData.TryGetValue(key, out var cached)) return cached;
-        var list = new List<SkinSurface>();
-        for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+        return _skinData[key] = MeshData.Of(mesh).Surfaces.Select(d => new SkinSurface
         {
-            var arrays = mesh.SurfaceGetArrays(s);
-            var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-            var bones = arrays[(int)Mesh.ArrayType.Bones].AsInt32Array();
-            var weights = arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array();
-            var idx = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
-            if (verts.Length == 0 || bones.Length == 0 || bones.Length != weights.Length || bones.Length % verts.Length != 0)
-                continue;
-            if (idx.Length == 0) idx = Enumerable.Range(0, verts.Length).ToArray();
-            var rest = new float[verts.Length * 3];
-            for (int v = 0; v < verts.Length; v++)
-            {
-                rest[v * 3] = verts[v].X;
-                rest[v * 3 + 1] = verts[v].Y;
-                rest[v * 3 + 2] = verts[v].Z;
-            }
-            list.Add(new SkinSurface { Rest = rest, Bones = bones, Weights = weights, Indices = idx, Slots = bones.Length / verts.Length });
-        }
-        return _skinData[key] = list.ToArray();
+            Rest = d.Rest, Bones = d.Bones, Weights = d.Weights, Indices = d.Indices, Slots = d.Slots,
+        }).ToArray();
     }
 
     private static Affine ToAffine(Transform3D t)

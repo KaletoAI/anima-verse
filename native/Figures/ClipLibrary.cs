@@ -464,7 +464,8 @@ public sealed class ClipLibrary
     /// from a buffer the FBX reader asks Godot's memory file for more bytes than remain and every import prints two
     /// "Reading less data than requested" warnings (harmless, but they drown the log).
     /// </summary>
-    public static Node ImportFbxScene(byte[] fbx)
+    /// <param name="keepMeshData">A figure model: its skinned arrays stay with its meshes (<see cref="MeshData"/>).</param>
+    public static Node ImportFbxScene(byte[] fbx, bool keepMeshData = false)
     {
         var tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"anima-fbx-{Guid.NewGuid():N}.fbx");
         try
@@ -474,7 +475,10 @@ public sealed class ClipLibrary
             var state = new FbxState();
             var err = doc.AppendFromFile(tmp, state);
             if (err != Error.Ok) throw new InvalidOperationException($"FBX import failed: {err}");
-            return doc.GenerateScene(state) as Node ?? throw new InvalidOperationException("FBX scene is empty");
+            var data = keepMeshData ? MeshData.ReadAll(state) : null;
+            var scene = doc.GenerateScene(state) as Node ?? throw new InvalidOperationException("FBX scene is empty");
+            if (data is not null) MeshData.KeepAll(state, data);
+            return scene;
         }
         finally
         {

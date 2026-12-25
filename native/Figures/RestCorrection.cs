@@ -63,6 +63,31 @@ public static class RestAdapter
     /// stores). A side without a finite heel AND toe is left out (then <c>footStance</c> does nothing).
     /// </summary>
     public static Dictionary<string, Sole> SolesOf(Node3D root, Skeleton3D skel, RestPoseData self)
+        => MeasureSoles(self, GatherSoleMeshes(root, skel));
+
+    /// <summary>What <see cref="MeasureSoles"/> needs of one skinned mesh: its surfaces, the bone key per bind, its way to the root.</summary>
+    public sealed record SoleMesh(MeshData Data, string[] Bones, Transform3D ToRoot);
+
+    /// <summary>The skinned meshes under the skeleton, read from the engine (main thread).</summary>
+    public static List<SoleMesh> GatherSoleMeshes(Node3D root, Skeleton3D skel)
+    {
+        var list = new List<SoleMesh>();
+        foreach (var mi in skel.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
+        {
+            if (mi.Mesh is not ArrayMesh mesh || mi.Skin is not { } skin) continue;
+            var keys = new string[skin.GetBindCount()];
+            for (int b = 0; b < keys.Length; b++)
+            {
+                int bone = skin.GetBindBone(b);
+                keys[b] = ClipLibrary.NormBone(bone >= 0 ? skel.GetBoneName(bone) : skin.GetBindName(b).ToString());
+            }
+            list.Add(new SoleMesh(MeshData.Of(mesh), keys, root.Transform * root.GlobalTransformOf(mi)));
+        }
+        return list;
+    }
+
+    /// <summary>The soles of <see cref="GatherSoleMeshes"/>'s meshes — pure arithmetic, any thread.</summary>
+    public static Dictionary<string, Sole> MeasureSoles(RestPoseData self, IReadOnlyList<SoleMesh> meshes)
     {
         var output = new Dictionary<string, Sole>();
         Quat? inverseRoot = self.RootBone is { } rb ? self.World[rb].Inverse() : null;
@@ -77,30 +102,22 @@ public static class RestAdapter
         var inf = new V3(0, double.PositiveInfinity, 0);
         var heel = new[] { inf, inf };
         var toe = new[] { inf, inf };
-        foreach (var mi in skel.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
+        foreach (var (data, keys, xf) in meshes)
         {
-            if (mi.Mesh is not ArrayMesh mesh || mi.Skin is not { } skin) continue;
             // Skin joint index → side (0 left, 1 right, −1 none).
-            var owners = new int[skin.GetBindCount()];
+            var owners = new int[keys.Length];
             for (int b = 0; b < owners.Length; b++)
             {
-                int bone = skin.GetBindBone(b);
-                var key = ClipLibrary.NormBone(bone >= 0 ? skel.GetBoneName(bone) : skin.GetBindName(b).ToString());
+                var key = keys[b];
                 owners[b] = -1;
                 for (int s = 0; s < 2; s++)
                     if (key == sides[s].Side + "foot" || key.StartsWith(sides[s].Side + "toe", StringComparison.Ordinal))
                     { owners[b] = s; break; }
             }
-            var xf = root.Transform * root.GlobalTransformOf(mi);
-            for (int surf = 0; surf < mesh.GetSurfaceCount(); surf++)
+            foreach (var surface in data.Surfaces)
             {
-                var arrays = mesh.SurfaceGetArrays(surf);
-                var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-                var bones = arrays[(int)Mesh.ArrayType.Bones].AsInt32Array();
-                var weights = arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array();
-                if (verts.Length == 0 || bones.Length == 0 || weights.Length != bones.Length) continue;
-                int per = bones.Length / verts.Length;
-                for (int i = 0; i < verts.Length; i++)
+                var (rest, bones, weights, per) = (surface.Rest, surface.Bones, surface.Weights, surface.Slots);
+                for (int i = 0; i < surface.VertexCount; i++)
                 {
                     int dominant = 0;
                     for (int j = 1; j < Math.Min(per, 4); j++)
@@ -109,7 +126,7 @@ public static class RestAdapter
                     if (joint < 0 || joint >= owners.Length) continue;
                     int s = owners[joint];
                     if (s < 0 || weights[i * per + dominant] <= 0) continue;
-                    var v = Rot(ToV3(xf * verts[i]));
+                    var v = Rot(ToV3(xf * new Vector3(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2])));
                     if (v.Z < sides[s].Ankle.Z && v.Y < heel[s].Y) heel[s] = v;
                     if (v.Z > sides[s].Ball.Z && v.Y < toe[s].Y) toe[s] = v;
                 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using AnimaNative.Overview;
 using Godot;
 
@@ -31,9 +32,28 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
 
     private sealed record Surface(MeshInstance3D Mesh, int Index, Material? Previous, ShaderMaterial Material, SkinBinding Skin);
 
-    private static readonly ConditionalWeakTable<Mesh, Dictionary<int, (V3 Centroid, double Mass)>> CentroidCache = new();
-    /// <summary>The links' reach (<see cref="SecondaryMotion.MeasureReach"/>) per template mesh, beside the centroids.</summary>
-    private static readonly ConditionalWeakTable<Mesh, Dictionary<int, V3>> ReachCache = new();
+    /// <summary>What the motion measures on the skinned vertices: per bone the centroid and mass, and the links' reach.</summary>
+    private sealed record Extents(Dictionary<int, (V3 Centroid, double Mass)> Centroids, Dictionary<int, V3> Reach);
+
+    /// <summary>Per template by its first skinned mesh.</summary>
+    private static readonly ConditionalWeakTable<Mesh, Extents> ExtentCache = new();
+
+    private static Mesh? FirstMesh(IEnumerable<ProbeSkin> probes)
+        => probes.Select(p => (p.Owner as MeshInstance3D)?.Mesh).FirstOrDefault(m => m is not null);
+
+    private static Extents Measure(IEnumerable<ProbeSkin> probes)
+    {
+        var skins = probes.Select(p => new MotionSkin(p.BindNodes, p.BindPoses, p.Rest, p.Bones, p.Weights)).ToList();
+        var centroids = SecondaryMotion.MeasureCentroids(skins);
+        return new Extents(centroids, SecondaryMotion.MeasureReach(skins, centroids));
+    }
+
+    /// <summary>Measure a new template on a worker, before the first body asks for it on the main thread.</summary>
+    public static async Task PrepareAsync(IReadOnlyList<ProbeSkin> probes)
+    {
+        if (FirstMesh(probes) is not { } mesh || ExtentCache.TryGetValue(mesh, out _)) return;
+        ExtentCache.AddOrUpdate(mesh, await Task.Run(() => Measure(probes)));
+    }
 
     private readonly MotionRig _rig;
     private readonly SecondaryMotion _motion;
@@ -137,24 +157,14 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
         var rig = RigOf(skel, bindBase);
         if (!SecondaryMotion.Matches(rig, payload)) return null;
         var probes = BridgeFit.SkinsOf(body, skel);
-        var skins = probes.Select(p => new MotionSkin(p.BindNodes, p.BindPoses, p.Rest, p.Bones, p.Weights)).ToList();
-        var firstMesh = probes.Select(p => (p.Owner as MeshInstance3D)?.Mesh).FirstOrDefault(m => m is not null);
-        Dictionary<int, (V3, double)> centroids;
-        if (firstMesh is not null && CentroidCache.TryGetValue(firstMesh, out var cached)) centroids = cached;
-        else
+        var firstMesh = FirstMesh(probes);
+        if (firstMesh is null || !ExtentCache.TryGetValue(firstMesh, out var extents))
         {
-            centroids = SecondaryMotion.MeasureCentroids(skins);
-            if (firstMesh is not null) CentroidCache.AddOrUpdate(firstMesh, centroids);
-        }
-        Dictionary<int, V3> reach;
-        if (firstMesh is not null && ReachCache.TryGetValue(firstMesh, out var cachedReach)) reach = cachedReach;
-        else
-        {
-            reach = SecondaryMotion.MeasureReach(skins, centroids);
-            if (firstMesh is not null) ReachCache.AddOrUpdate(firstMesh, reach);
+            extents = Measure(probes);
+            if (firstMesh is not null) ExtentCache.AddOrUpdate(firstMesh, extents);
         }
         var joints = probes.SelectMany(p => p.BindNodes).Where(n => n >= 0).ToList();
-        var motion = new SecondaryMotion(rig, joints, centroids, n => AnchorBlendOf(skel, n), payload, reach);
+        var motion = new SecondaryMotion(rig, joints, extents.Centroids, n => AnchorBlendOf(skel, n), payload, extents.Reach);
         motion.SetCollision(collision, probes.Where(p => !IsGarment(p.Owner as Node, body))
                                              .SelectMany(p => p.BindNodes.Zip(p.BindPoses, (n, inv) => (n, inv))));
         var mod = new SecondaryMotionModifier(rig, motion, correctNormals, payload?.Rev);

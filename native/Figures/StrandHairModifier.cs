@@ -121,7 +121,7 @@ public partial class StrandHairModifier : SkeletonModifier3D
         MeshInstance3D? mesh = null;
         int surface = -1;
         StrandGlbPrimitive? prim = null;
-        Godot.Collections.Array? arrays = null;
+        MeshSurfaceData? data = null;
         foreach (var mi in Walk(body).OfType<MeshInstance3D>())
         {
             if (mi.Skin is null || mi.Mesh is not ArrayMesh m) continue;
@@ -129,14 +129,13 @@ public partial class StrandHairModifier : SkeletonModifier3D
             {
                 var fits = candidates.Where(c => c.Kept.Length == SurfaceVertexCount(m, s)).ToList();
                 if (fits.Count == 0) continue;
-                var a = m.SurfaceGetArrays(s);
-                var pos = Flat(a[(int)Godot.Mesh.ArrayType.Vertex].AsVector3Array());
+                if (MeshData.Of(m).At(s) is not { } d) continue;
                 foreach (var c in fits)
-                    if (StrandGlb.Matches(c, pos)) { prim = c; mesh = mi; surface = s; arrays = a; break; }
+                    if (StrandGlb.Matches(c, d.Rest)) { prim = c; mesh = mi; surface = s; data = d; break; }
             }
             if (prim is not null) break;
         }
-        if (prim is null || mesh is null || arrays is null) { why = "no skinned surface matches the strand primitive"; return null; }
+        if (prim is null || mesh is null || data is null) { why = "no skinned surface matches the strand primitive"; return null; }
         var skin = mesh.Skin!;
         int BindOf(string bone)
         {
@@ -161,8 +160,8 @@ public partial class StrandHairModifier : SkeletonModifier3D
         int headBone = BoneOf(headBind);
         var followBones = followBinds.Select(BoneOf).ToArray();
         if (headBone < 0 || followBones.Any(b => b < 0)) { why = "a bind names no bone of the skeleton"; return null; }
-        var pos0 = Flat(arrays[(int)Godot.Mesh.ArrayType.Vertex].AsVector3Array());
-        var nrm0 = Flat(arrays[(int)Godot.Mesh.ArrayType.Normal].AsVector3Array());
+        var pos0 = data.Rest;
+        var nrm0 = data.Normals ?? Array.Empty<float>();
         var card = prim.Attributes[record.VertexCard];
         var u = prim.Attributes[record.VertexU];
         StrandSim sim;
@@ -190,13 +189,6 @@ public partial class StrandHairModifier : SkeletonModifier3D
     }
 
     private static int SurfaceVertexCount(ArrayMesh m, int s) => m.SurfaceGetArrayLen(s);
-
-    private static float[] Flat(Vector3[] v)
-    {
-        var f = new float[v.Length * 3];
-        for (int i = 0; i < v.Length; i++) { f[3 * i] = v[i].X; f[3 * i + 1] = v[i].Y; f[3 * i + 2] = v[i].Z; }
-        return f;
-    }
 
     private static IEnumerable<Node> Walk(Node n)
     {

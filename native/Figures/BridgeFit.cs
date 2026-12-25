@@ -215,25 +215,13 @@ public static class BridgeFit
                 bindPoses[i] = ToAffine(skin.GetBindPose(i));
             }
             var frame = ToAffine(FrameOf(modelRoot, mi));
-            for (int sf = 0; sf < mesh.GetSurfaceCount(); sf++)
-            {
-                var arrays = mesh.SurfaceGetArrays(sf);
-                var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-                var bones = arrays[(int)Mesh.ArrayType.Bones].AsInt32Array();
-                var weights = arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array();
-                if (verts.Length == 0 || bones.Length == 0 || bones.Length != weights.Length || bones.Length % verts.Length != 0) continue;
-                var rest = new float[verts.Length * 3];
-                for (int v = 0; v < verts.Length; v++)
-                {
-                    rest[v * 3] = verts[v].X; rest[v * 3 + 1] = verts[v].Y; rest[v * 3 + 2] = verts[v].Z;
-                }
+            foreach (var data in MeshData.Of(mesh).Surfaces)
                 list.Add(new ProbeSkin
                 {
                     Owner = mi,
-                    Rest = rest, Bones = bones, Weights = weights, Slots = bones.Length / verts.Length,
+                    Rest = data.Rest, Bones = data.Bones, Weights = data.Weights, Slots = data.Slots,
                     BindNodes = bindNodes, BindPoses = bindPoses, Frame = frame,
                 });
-            }
         }
         return list;
     }

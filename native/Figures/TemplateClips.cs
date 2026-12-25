@@ -78,8 +78,7 @@ public sealed class TemplateClips
     private readonly ProbeRig _probe;
     /// <summary>
     /// The rig's skinned surfaces: whole until the plan, then — in the lazy mode — only the vertices the ground measurement
-    /// samples (<see cref="ClipGround.SampledSkins"/>, ~1 000) and the rest pose's lowest point over all of them: a
-    /// template does not hold a copy of its mesh for the clips it may fit later. The synchronous modes keep the whole
+    /// samples (<see cref="ClipGround.SampledSkins"/>, ~1 000) and the rest pose's lowest point over all of them. The synchronous modes keep the whole
     /// surfaces and measure exactly as the eager fit did (the reference <c>--check clips</c> compares with).
     /// </summary>
     private List<ProbeSkin>? _skins;
@@ -121,8 +120,9 @@ public sealed class TemplateClips
     public bool Built { get; set; }
 
     /// <summary>The template's rig read from the engine (main thread); <see cref="PlanAsync"/> makes the plan.</summary>
+    /// <param name="skins">the rig's skinned surfaces (<see cref="BridgeFit.SkinsOf"/>), as the root stands now.</param>
     /// <param name="library">the template's library, holding the own takes already.</param>
-    public TemplateClips(FigureManager mgr, Action<string> log, string url, Node3D root, Skeleton3D skel,
+    public TemplateClips(FigureManager mgr, Action<string> log, string url, Node3D root, Skeleton3D skel, List<ProbeSkin> skins,
                          IReadOnlyDictionary<string, RestFix>? fixes, double standRef, bool rigKnown, double scale,
                          AnimationLibrary library, string? cacheKey = null)
     {
@@ -138,7 +138,7 @@ public sealed class TemplateClips
         _rig = RetargetRig.Of(root, skel);
         _skelPath = root.GetPathTo(skel).ToString();
         _probe = BridgeFit.RigOf(root, skel);
-        _skins = BridgeFit.SkinsOf(root, skel);
+        _skins = skins;
         _hasSkins = _skins.Count > 0;
     }
 

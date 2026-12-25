@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Godot;
 using N = System.Numerics;
@@ -181,18 +182,13 @@ public partial class ClothMotionModifier : SkeletonModifier3D
     private static MeshArrays? Arrays(ArrayMesh am, Skin skin, Skeleton3D skel, int surface = 0)
     {
         if (am.SurfaceGetPrimitiveType(surface) != Mesh.PrimitiveType.Triangles) return null;
-        var arrays = am.SurfaceGetArrays(surface);
-        var v = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-        var nv = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
-        var bones = arrays[(int)Mesh.ArrayType.Bones].AsInt32Array();
-        var weights = arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array();
-        var idx = arrays[(int)Mesh.ArrayType.Index];
-        int[] faces = idx.VariantType == Variant.Type.PackedInt32Array ? idx.AsInt32Array() : Enumerable.Range(0, v.Length).ToArray();
-        if (v.Length < 12 || faces.Length < 3 || nv.Length != v.Length || bones.Length == 0 || bones.Length != weights.Length
-            || bones.Length % v.Length != 0) return null;
-        int slots = bones.Length / v.Length;
-        var rest = v.Select(p => new N.Vector3(p.X, p.Y, p.Z)).ToArray();
-        var normals = nv.Select(p => new N.Vector3(p.X, p.Y, p.Z)).ToArray();
+        if (MeshData.Of(am).At(surface) is not { Normals: { } nrm } data) return null;
+        int[] faces = data.Indices, bones = data.Bones;
+        var weights = data.Weights;
+        if (data.VertexCount < 12 || faces.Length < 3) return null;
+        int slots = data.Slots;
+        var rest = MemoryMarshal.Cast<float, N.Vector3>(data.Rest).ToArray();
+        var normals = MemoryMarshal.Cast<float, N.Vector3>(nrm).ToArray();
         var bindPart = new ClothPart[skin.GetBindCount()];
         for (int b = 0; b < bindPart.Length; b++)
         {
@@ -200,8 +196,8 @@ public partial class ClothMotionModifier : SkeletonModifier3D
             int bone = name.Length > 0 ? skel.FindBone(name) : skin.GetBindBone(b);
             bindPart[b] = bone >= 0 ? ClothParts.Of(skel.GetBoneName(bone)) : ClothPart.Trunk;
         }
-        var parts = new ClothPart[v.Length];
-        for (int i = 0; i < v.Length; i++)
+        var parts = new ClothPart[rest.Length];
+        for (int i = 0; i < rest.Length; i++)
         {
             int best = 0;
             for (int k = 1; k < slots; k++) if (weights[i * slots + k] > weights[i * slots + best]) best = k;
