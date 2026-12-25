@@ -775,11 +775,12 @@ def _base_body_present(name: str, profile: Dict[str, Any]) -> bool:
     would be ``missing``), and asking the plan would create that directory
     (``model_refs.get_model_refs_dir``) — a write outside the journal."""
     from app.core import base_body, body_shape, figure
-    from app.models.character import get_character_dir
-    # A body from sliders has no views, only its model (``model3d``, whose reader creates its directory too).
-    wanted = figure.wanted_figure(name, profile=profile)
+    from app.models.character import get_character_dir, no_config_auto_create
+    with no_config_auto_create():   # the figure reads the character's config: a missing one is not stored by a read
+        wanted = figure.wanted_figure(name, profile=profile)
     if not figure.needs_plain_body(wanted):
         return figure._shape_stored(name, wanted.shape, wanted.bsig)   # a dressed temporary NPC: its shape is its body
+    # A body from sliders has no views, only its model (``model3d``, whose reader creates its directory too).
     if not (get_character_dir(name) / ("model3d" if body_shape.uses_sliders(profile) else "model_refs")).is_dir():
         return False
     plan = base_body.base_refresh_plan(name, profile=profile, missing=True) or {}
