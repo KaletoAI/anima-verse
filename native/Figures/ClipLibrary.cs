@@ -363,7 +363,11 @@ public sealed class ClipLibrary
             }
             else saved?.Animation.Dispose();
             // The stored import is broken or of older code: the file itself, after all.
-            if (input.Bytes is null) input = await InputOf(entry.Url, await _source.GetBytesAsync(entry.Url));
+            if (input.Bytes is null)
+            {
+                var file = await _source.GetBytesAsync(entry.Url);
+                input = new ClipInput(file, await FigureCache.ClipIdentityAsync(Cache, entry.Url, file), null);
+            }
         }
         if (input.Bytes is not { } bytes) return (null, false);
         var importWatch = System.Diagnostics.Stopwatch.StartNew();

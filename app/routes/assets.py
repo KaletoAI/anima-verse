@@ -64,7 +64,7 @@ from app.core.animation_clips import (CLIP_EXTS, CLIP_ROLES, ClipExists,
 from app.core.movement import movement_pose_kinds
 from app.core.auth_dependency import require_admin
 from app.core.cmu_import import ClipImportError, validate_root_motion
-from app.core.http_files import etag_file_response, glb_file_response, snapshot_response
+from app.core.http_files import etag_file_response, glb_file_response, opened_response, snapshot_response
 from app.core.log import get_logger
 from app.core.paths import (get_animation_clips_dir, get_licensed_clips_dir,
                             get_rig_file)
@@ -1016,15 +1016,14 @@ def get_animation_pack(request: Request):
     """All clips of the listing in one file (layout: ``core/clip_pack.py``). Immutable under its own version only: an
     old address answers with the pack of today, which must not be kept under it."""
     try:
-        path, version = clip_pack.pack_file()
+        pack, version = clip_pack.open_pack()
     except OSError as e:
         logger.warning("Clip pack not available: %s", e)
         return Response(status_code=503, headers={"Cache-Control": "no-store"})
-    if path is None:
+    if pack is None:
         return Response(status_code=404, headers={"Cache-Control": "no-cache"})
-    same = request.query_params.get("v") == version
-    return etag_file_response(path, request, "application/octet-stream", etag=f'"{version}"',
-                              cache_control="public, max-age=31536000, immutable" if same else "no-cache")
+    return opened_response(pack, request, media_type="application/octet-stream", version=version,
+                           requested=request.query_params.get("v"))
 
 
 @router.get("/animation-clips/{rel:path}")

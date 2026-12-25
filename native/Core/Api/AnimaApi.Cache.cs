@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -43,6 +44,44 @@ public sealed partial class AnimaApi
                 && p.EndsWith("/model", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The answer and its body. A pack or a model may take minutes on a slow line, so the whole of it has no limit: what ends
+    /// it is <see cref="_downloadStall"/> without a byte. The parts are taken off the caller's thread.
+    /// </summary>
+    private async Task<(HttpResponseMessage Response, byte[] Body)> Download(HttpRequestMessage request, Uri uri, CancellationTokenSource stall)
+    {
+        request.Headers.Accept.Add(new("application/json"));
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await _streams.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stall.Token).ConfigureAwait(false);
+            stall.CancelAfter(_downloadStall);
+            long announced = response.Content.Headers.ContentLength ?? 0;
+            using var stream = await response.Content.ReadAsStreamAsync(stall.Token).ConfigureAwait(false);
+            using var body = new MemoryStream(announced is > 0 and < int.MaxValue ? (int)announced : 0);
+            var part = System.Buffers.ArrayPool<byte>.Shared.Rent(1 << 17);
+            try
+            {
+                while (await stream.ReadAsync(part.AsMemory(), stall.Token).ConfigureAwait(false) is var read and > 0)
+                {
+                    body.Write(part, 0, read);
+                    stall.CancelAfter(_downloadStall);
+                }
+            }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(part); }
+            var bytes = body.Length == body.Capacity ? body.GetBuffer() : body.ToArray();
+            // A refusal is read again as text (EnsureOk).
+            if (!response.IsSuccessStatusCode) response.Content = new ByteArrayContent(bytes);
+            return (response, bytes);
+        }
+        catch (OperationCanceledException e) when (stall.IsCancellationRequested)
+        {
+            response?.Dispose();
+            throw new TimeoutException($"{uri.AbsolutePath}: no byte for {_downloadStall.TotalSeconds:0} s", e);
+        }
+        catch { response?.Dispose(); throw; }
+    }
+
     private async Task<byte[]?> FetchBytes(string url, bool allowMissing = false)
     {
         var uri = Relative(url);
@@ -62,7 +101,9 @@ public sealed partial class AnimaApi
             using var req = new HttpRequestMessage(HttpMethod.Get, uri);
             if (found?.Entry.Etag is { } etag) req.Headers.TryAddWithoutValidation("If-None-Match", etag);
             double started = MonotonicMs;
-            using var res = await _http.SendAsync(req);
+            using var stall = new CancellationTokenSource(_downloadStall);
+            var (res, body) = await Download(req, uri, stall);
+            using var answer = res;
             if (res.StatusCode == HttpStatusCode.NotModified && found is { } cached)
             {
                 Measurements.Add(BootMeasurements.Category(uri.AbsolutePath), "download", MonotonicMs - started, 1);
@@ -73,7 +114,6 @@ public sealed partial class AnimaApi
             }
             if (allowMissing && res.StatusCode == HttpStatusCode.NotFound) return null;
             await EnsureOk(res, uri.AbsolutePath);
-            var body = await res.Content.ReadAsByteArrayAsync();
             Measurements.Add(BootMeasurements.Category(uri.AbsolutePath), "download", MonotonicMs - started, 1, body.Length);
             Interlocked.Increment(ref _fetched);
             if (cacheable) await Task.Run(() => _byteCache!.Store(key, body, res.Headers.ETag?.ToString(), HttpCachePolicy.From(res, _byteCache.Now)));

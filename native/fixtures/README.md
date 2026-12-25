@@ -543,7 +543,7 @@ The ORACLE of the rest-pose correction is now `shared/test-vectors/retarget.json
 `native/Core/Figures/RestCorrections.cs` on plain pose data. `rest_reference.json` stays as an IMPORTER
 cross-check only — it proves what no vector can: that Godot's FBX/glTF importers hand that math the same clip
 values and rests as three's loaders, and that the Godot adapter's sole sampling off the skinned mesh
-(`RestAdapter.SolesOf`, the input of `footStance`) finds what three's `restSolesOf` finds (Bram's foot stance).
+(`RestAdapter.Gather` and `Compute`, the input of `footStance`) finds what three's `restSolesOf` finds (Bram's foot stance).
 The values are the browser's own output:
 
     node native/fixtures/rest_reference.mjs      # from the repo root; needs npm install

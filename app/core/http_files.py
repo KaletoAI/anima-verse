@@ -186,6 +186,31 @@ class _SnapshotResponse(StreamingResponse):
             self._file.close()
 
 
+def opened_response(f, request: Request, *, media_type: str, version: str, requested: str | None,
+                    headers: dict | None = None) -> Response:
+    """Stream an open file, which this closes in every case. ``version`` is the validator of its bytes; the answer is
+    immutable only when the address asked for that very version (``requested``). The 304 carries no other ``headers``."""
+    try:
+        etag = f'"{version}"'
+        same = {"ETag": etag, "Cache-Control": "public, max-age=31536000, immutable"
+                if requested and requested == version else "no-cache"}
+        if etag_matches(request.headers.get("if-none-match"), etag):
+            f.close()
+            return Response(status_code=304, headers=same)
+        same["Content-Length"] = str(os.fstat(f.fileno()).st_size)
+
+        def body():
+            try:
+                while chunk := f.read(1 << 20):
+                    yield chunk
+            finally:
+                f.close()
+        return _SnapshotResponse(body(), file=f, media_type=media_type, headers=same | (headers or {}))
+    except BaseException:
+        f.close()
+        raise
+
+
 def snapshot_response(path: Path | None, request: Request, *,
                       media_type: str | Callable[[Path], str],
                       version: str | None = None, disposition: str = "inline",
@@ -220,24 +245,12 @@ def snapshot_response(path: Path | None, request: Request, *,
         ver = opened_content_version(f, st)
         if _before_stream is not None:
             _before_stream(target)
-        etag = f'"{ver}"'
-        cache = "public, max-age=31536000, immutable" if version and version == ver else "no-cache"
-        headers = {"ETag": etag, "Cache-Control": cache}
-        if etag_matches(request.headers.get("if-none-match"), etag):
-            f.close()
-            return Response(status_code=304, headers=headers)
-        headers["Content-Length"] = str(st.st_size)
+        headers = {}
         if name:
             encoded = quote(name)
             headers["Content-Disposition"] = (f"{disposition}; filename*=utf-8''{encoded}"
                 if encoded != name else f'{disposition}; filename="{name}"')
-        def body():
-            try:
-                while chunk := f.read(1 << 20):
-                    yield chunk
-            finally:
-                f.close()
-        return _SnapshotResponse(body(), file=f, media_type=media, headers=headers)
     except BaseException:
         f.close()
         raise
+    return opened_response(f, request, media_type=media, version=ver, requested=version, headers=headers)

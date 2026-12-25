@@ -120,6 +120,8 @@ public sealed partial class AnimaApi : IWorldSource, IDisposable
     /// whole request's budget, and <c>/events/sync</c> is one request that lasts the session.
     /// </summary>
     private readonly HttpClient _streams;
+    /// <summary>How long a download of bytes may stay without a single one (<see cref="FetchBytes"/>).</summary>
+    private readonly TimeSpan _downloadStall;
     private readonly CookieContainer _cookies = new();
     public Uri BaseUri { get; }
 
@@ -134,8 +136,9 @@ public sealed partial class AnimaApi : IWorldSource, IDisposable
     public static bool IsAuthError(Exception? e) => e is ApiException { Status: 401 }
                                                      || (e is AggregateException a && IsAuthError(a.InnerException));
 
-    public AnimaApi(string server, HttpMessageHandler? transport = null, Cache.DiskCache? cache = null)
+    public AnimaApi(string server, HttpMessageHandler? transport = null, Cache.DiskCache? cache = null, TimeSpan? downloadStall = null)
     {
+        _downloadStall = downloadStall ?? TimeSpan.FromSeconds(180);
         _byteCache = cache;
         BaseUri = new Uri(server.TrimEnd('/') + "/");
         var handler = transport ?? new HttpClientHandler

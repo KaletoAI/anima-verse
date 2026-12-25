@@ -63,7 +63,7 @@ internal sealed class ModelTemplate
     /// <summary>Wall time of the build's own fit (plan + the clips fitted at build).</summary>
     public double FitMs { get; init; }
     /// <summary><c>fit.fits</c>: at least one library clip adapted to this rig (the random pool takes only those).</summary>
-    public bool LibraryFits { get; init; }
+    public bool LibraryFits => Lazy?.PlannedClips > 0;
     /// <summary>Per fitted Animation: its bridge travel / turn / lift and ground offset (empty without a fit).</summary>
     public IReadOnlyDictionary<Animation, ClipExtras> Extras => Lazy?.Extras ?? (IReadOnlyDictionary<Animation, ClipExtras>)EmptyExtras;
 

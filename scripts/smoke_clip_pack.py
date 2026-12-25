@@ -23,6 +23,7 @@ route serves. Nothing is written until the pack is asked for.
 Address: its own v is immutable for a year; an old or missing v gets today's pack with no-cache; If-None-Match 304.
 A changed clip moves the version and the pack of before is deleted (one file stays). A clip that is replaced while the
 pack is written (the hook replaces it once, after the plan) never lands under the old index: the pack is started over.
+An answer holds its pack open: a library change and the next request delete that file, the answer still sends all of it.
 No clips: "pack" is None and the route 404.
 """
 import asyncio
@@ -144,6 +145,19 @@ def main():
         check("the pack of before is gone", [p.stem for p in folder.iterdir()] == [moved["url"].rsplit("=", 1)[1]],
               list(folder.iterdir()))
 
+        # The library goes on between the answer and its body: the next request deletes the pack of the first.
+        held = assets.get_animation_pack(request(moved["url"]))
+        replace(free / "hug__a.fbx", b"Y")
+        body_of(assets.get_animation_pack(request(assets.list_animation_clips()["pack"]["url"])))
+        try:
+            late = body_of(held)
+        except Exception as exc:  # noqa: BLE001 — the old route answered 500 here
+            late = repr(exc)
+        check("an answer under way outlives its file", held.status_code == 200 and late == data, late if isinstance(late, str) else len(late))
+        gone = assets.get_animation_pack(request(moved["url"]))
+        check("the old address now answers with today's pack, not kept", gone.headers["cache-control"] == "no-cache"
+              and b"Y" in read_pack(body_of(gone))[1].values())
+
         # A clip replaced between the plan and the copy.
         replace(free / "hug__a.fbx", b"Q")
         plan, calls = clip_pack._plan, []
@@ -157,10 +171,11 @@ def main():
 
         clip_pack._plan = racing
         try:
-            path, version = clip_pack.pack_file()
+            pack_now, version = clip_pack.open_pack()
         finally:
             clip_pack._plan = plan
-        rows, clips, _ = read_pack(path.read_bytes())
+        with pack_now:
+            rows, clips, _ = read_pack(pack_now.read())
         import hashlib
         check("a race starts over: two plans", len(calls) == 2, calls)
         check("every body matches the version in its url",

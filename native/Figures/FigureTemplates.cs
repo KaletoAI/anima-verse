@@ -291,7 +291,7 @@ public sealed class FigureTemplates
         {
             Root = root, RawHeight = raw, Url = url, BindBox = bind, Library = lib, Kinds = kinds,
             Unbound = missing.Count, Corrected = fixes?.Count ?? -1,
-            FitMs = fitMs, Sets = sets.ToArray(), LibraryFits = lazy.PlannedClips > 0, Lazy = lazy, Strands = strands, Collide = collide, BodyUnder = bodyUnder,
+            FitMs = fitMs, Sets = sets.ToArray(), Lazy = lazy, Strands = strands, Collide = collide, BodyUnder = bodyUnder,
         };
         if (lazy.Early) _ = SettleWhenLoadedAsync(template);
         return template;

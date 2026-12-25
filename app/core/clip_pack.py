@@ -25,7 +25,7 @@ import json
 import os
 import struct
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, BinaryIO, Dict, List, Optional, Tuple
 
 from app.core import paths
 from app.core.animation_clips import alt_entries, clip_entries, clip_url
@@ -95,8 +95,9 @@ def _write(target: Path, index: bytes, files: List[Tuple[Path, int, str]]) -> No
         atomic_replace(stage, target)
 
 
-def pack_file() -> Tuple[Optional[Path], str]:
-    """The pack of the library as it is now, written when it is missing, and its version; (None, "") without clips."""
+def open_pack() -> Tuple[Optional[BinaryIO], str]:
+    """The pack of the library as it is now, opened for reading and written before when it is missing, and its version;
+    (None, "") without clips. Opened under the lock: a later pack deletes this file, the open one stays readable."""
     folder = paths.get_storage_dir() / ".cache" / "clip_pack"
     with keyed_lock("clip_pack", str(folder)):
         for attempt in range(_TRIES):
@@ -107,7 +108,7 @@ def pack_file() -> Tuple[Optional[Path], str]:
                 version = _version(index)
                 target = folder / f"{version}.pack"
                 if target.is_file():
-                    return target, version
+                    return open(target, "rb"), version
                 folder.mkdir(parents=True, exist_ok=True)
                 _write(target, index, files)
             except (_LibraryChanged, FileNotFoundError):
@@ -117,5 +118,5 @@ def pack_file() -> Tuple[Optional[Path], str]:
             for old in folder.glob("*.pack"):
                 if old != target:
                     old.unlink(missing_ok=True)
-            return target, version
+            return open(target, "rb"), version
     raise AssertionError("unreachable")
