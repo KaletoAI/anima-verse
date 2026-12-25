@@ -523,7 +523,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await save.click()
     await page.waitForFunction(() => !document.querySelector('.ga-map-toolbar .ga-dirty-marker'))
     await settle()
-    assert.deepEqual([writes.length, Object.keys(writes[0][1].placements[0]).sort()], [1, ['base_revision', 'boundary', 'id']])
+    assert.deepEqual([writes.length, Object.keys(writes[0][1].placements[0]).sort()], [1, ['base_revision', 'boundary', 'boundary_openings', 'id']])
     const drawn = await place(ready.place)
     assert.notDeepEqual(drawn.map3d.boundary, square)
     assert.equal(drawn.pos_x, stored.pos_x)

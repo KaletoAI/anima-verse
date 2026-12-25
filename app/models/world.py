@@ -2544,7 +2544,8 @@ def _shift_occupants_of(loc: Dict[str, Any], old: Tuple[Any, Any, Any]) -> None:
 
 def save_placements(changes: Dict[str, Dict[str, Any]]) -> None:
     """Many places of the map in ONE transaction: ``{id: {"point"?: placement_point(…), "boundary"?: {"boundary",
-    "plan_width_m"}}}``. A key left out leaves that part alone; of ``map3d`` only those two keys are written.
+    "plan_width_m", "boundary_openings": list or None = no gate}}}``. A key left out leaves that part alone; of
+    ``map3d`` only those three keys are written.
     The occupants of a moved place come along, as in :func:`update_location_position`. RuntimeError when nothing
     could be stored."""
     with world_write_lock:
@@ -2555,7 +2556,10 @@ def save_placements(changes: Dict[str, Dict[str, Any]]) -> None:
             if "point" in change:
                 moved.append((loc, _set_position(loc, change["point"])))
             if "boundary" in change:
-                loc["map3d"] = {**(loc.get("map3d") or {}), **change["boundary"]}
+                map3d = {**(loc.get("map3d") or {}), **change["boundary"]}
+                if not map3d.get("boundary_openings"):
+                    map3d.pop("boundary_openings", None)
+                loc["map3d"] = map3d
         if rows and not upsert_locations(rows, sync_world=True):
             raise RuntimeError("The places could not be stored.")
         for loc, old in moved:

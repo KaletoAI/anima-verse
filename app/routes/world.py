@@ -335,6 +335,8 @@ def _put_world_settings_sync(data: Any) -> Dict[str, Any]:
     return world_ops.apply_world_settings(data)
 
 
+# === Terrain types (seamless world) ===
+
 @router.get("/terrain-types")
 def get_terrain_types_route() -> Dict[str, Any]:
     """Effective terrain-type catalog (shared overlaid by world rows)."""

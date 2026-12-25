@@ -9,6 +9,8 @@
  * The server has the last word on the stored shape: it rounds to the centimetre, drops a repeated closing point, turns
  * the ring into ONE winding (clockwise in map view = positive shoelace) and derives `plan_width_m` from it.
  */
+import type { Map3D } from './worldTypes'
+
 /** How many points a boundary may hold (`world_ops._sanitize_map3d` slices at
  *  64) and the fewest that still enclose an area. Mirrored so an editor says
  *  why instead of losing vertices to a silent truncation. */
@@ -69,4 +71,59 @@ export function boundaryComplaint(
              n: BOUNDARY_MAX_COORD_M }
   }
   return null
+}
+
+type Pt = [number, number]
+export type BoundaryGate = NonNullable<Map3D['boundary_openings']>[number]
+
+/** One gesture on the boundary, in the metres it is stored in. */
+export type BoundaryEdit = { move: number; to: Pt } | { insert: number; to: Pt } | { remove: number }
+
+/** How far off a gate may lie and still stand on a side, in metres (the ring is rounded to the centimetre). */
+const ON_SIDE_M = 0.05
+const round = (v: number, digits: number) => Math.round(v * 10 ** digits) / 10 ** digits
+
+/** Where `p` stands along the side a→b (0…1), and how far beside it. */
+function along(a: Pt, b: Pt, p: Pt): { at: number; off: number } {
+  const [dx, dz] = [b[0] - a[0], b[1] - a[1]]
+  const len2 = dx * dx + dz * dz
+  const at = len2 ? Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / len2)) : 0
+  return { at, off: Math.hypot(a[0] + at * dx - p[0], a[1] + at * dz - p[1]) }
+}
+
+/**
+ * The boundary after one gesture, with its gates on the sides they stand on. A gate names its side by NUMBER (side i =
+ * corner i → i+1), so a corner that comes or goes renumbers the sides behind it.
+ *
+ * A new corner splits a side: a gate there goes to the half it stands on. A corner that goes takes both of its sides
+ * with it, and their gates — unless a gate still stands on the side that closes the gap (the corner lay on a line).
+ */
+export function reshapeBoundary(ring: Pt[], gates: BoundaryGate[], edit: BoundaryEdit): { boundary: Pt[]; gates: BoundaryGate[] } {
+  const n = ring.length
+  const known = gates.filter((g) => g.edge >= 0 && g.edge < n)
+  if ('move' in edit) return { boundary: ring.map((p, k) => (k === edit.move ? edit.to : p)), gates: known }
+  if ('insert' in edit) {
+    const split = edit.insert - 1
+    const cut = along(ring[split], ring[(split + 1) % n], edit.to).at
+    return {
+      boundary: [...ring.slice(0, edit.insert), edit.to, ...ring.slice(edit.insert)],
+      gates: known.map((g) => {
+        if (g.edge !== split) return g.edge < split ? g : { ...g, edge: g.edge + 1 }
+        return cut > 0 && g.at <= cut ? { ...g, at: round(g.at / cut, 4) }
+          : { ...g, edge: split + 1, at: round(cut < 1 ? (g.at - cut) / (1 - cut) : 0, 4) }
+      }),
+    }
+  }
+  const gone = edit.remove
+  const before = (gone - 1 + n) % n
+  const [a, b] = [ring[before], ring[(gone + 1) % n]]
+  return {
+    boundary: ring.filter((_, k) => k !== gone),
+    gates: known.flatMap((g) => {
+      if (g.edge !== gone && g.edge !== before) return [g.edge < gone ? g : { ...g, edge: g.edge - 1 }]
+      const [from, to] = [ring[g.edge], ring[(g.edge + 1) % n]]
+      const { at, off } = along(a, b, [from[0] + g.at * (to[0] - from[0]), from[1] + g.at * (to[1] - from[1])])
+      return off <= ON_SIDE_M ? [{ ...g, edge: before < gone ? before : before - 1, at: round(at, 4) }] : []
+    }),
+  }
 }

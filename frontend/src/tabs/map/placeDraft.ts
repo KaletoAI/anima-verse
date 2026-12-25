@@ -13,6 +13,7 @@
  */
 import { dropPending, type BulkRejection, type PendingEntry, type PendingMap } from './pendingBuffer'
 import type { EditorLocation } from './mapTypes'
+import type { BoundaryGate } from '../world/boundaryApi'
 
 export interface PlaceChange {
   id: string
@@ -23,12 +24,14 @@ export interface PlaceChange {
   unplace?: true
   /** LOCAL metres around the pin, as the field is stored. */
   boundary?: Array<[number, number]>
+  /** The gates on that boundary; always beside it, because they name its sides. */
+  gates?: BoundaryGate[]
 }
 export type PlaceBuffer = PendingMap<PlaceChange>
 
 /** One place as the server holds it after a save. */
 export type SavedPlace = Pick<EditorLocation, 'id' | 'pos_x' | 'pos_z' | 'yaw_deg' | 'map3d' | 'revision'>
-export interface PlacementsResp { saved?: SavedPlace[]; rejected?: BulkRejection[] }
+export interface PlacementsResp { saved?: SavedPlace[]; rejected?: BulkRejection[]; gates_removed?: number }
 
 const onMap = (loc: EditorLocation) => typeof loc.pos_x === 'number' && typeof loc.pos_z === 'number'
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -39,19 +42,23 @@ function rest(stored: EditorLocation, change: PlaceChange): PlaceChange | null {
   if (out.pos_x === stored.pos_x && out.pos_z === stored.pos_z) { delete out.pos_x; delete out.pos_z }
   if (out.yaw_deg === (stored.yaw_deg || 0)) delete out.yaw_deg
   if (out.unplace && !onMap(stored)) delete out.unplace
-  if (out.boundary && same(out.boundary, stored.map3d?.boundary)) delete out.boundary
+  if (out.boundary && same(out.boundary, stored.map3d?.boundary) && same(out.gates || [], stored.map3d?.boundary_openings || [])) {
+    delete out.boundary
+    delete out.gates
+  }
   return Object.keys(out).length > 1 ? out : null
 }
 
-/** One more edit of a place. `stored` is its record as LOADED, without the draft. */
-export function changePlace(buf: PlaceBuffer, stored: EditorLocation, patch: Omit<PlaceChange, 'id'>): PlaceBuffer {
+/** One more edit of a place. `stored` is its record as LOADED, without the draft. While a Save of this place runs
+ *  (`underway`) nothing counts as "as it is stored": the record is about to change, and `settlePlaces` compares. */
+export function changePlace(buf: PlaceBuffer, stored: EditorLocation, patch: Omit<PlaceChange, 'id'>, underway = false): PlaceBuffer {
   const prev = buf.get(stored.id)
   // A place that only the draft had put on the map goes back to the tray as it is stored.
-  if (patch.unplace && !onMap(stored)) return dropPending(buf, stored.id)
+  if (patch.unplace && !onMap(stored) && !underway) return dropPending(buf, stored.id)
   const next: PlaceChange = { ...prev?.obj, ...patch, id: stored.id }
   if (patch.unplace) { delete next.pos_x; delete next.pos_z; delete next.yaw_deg }
   else if (patch.pos_x !== undefined || patch.yaw_deg !== undefined) delete next.unplace
-  const obj = rest(stored, next)
+  const obj = underway ? next : rest(stored, next)
   if (!obj) return dropPending(buf, stored.id)
   const entry: PendingEntry<PlaceChange> = {
     op: 'upsert', obj, tempId: '', stamp: prev?.obj.boundary ? prev.stamp : stored.revision || '',
@@ -71,11 +78,11 @@ export function applyPlaces(list: EditorLocation[], buf: PlaceBuffer): EditorLoc
   return list.map((loc) => {
     const change = buf.get(loc.id)?.obj
     if (!change) return loc
-    const { boundary, unplace, ...position } = change
+    const { boundary, gates, unplace, ...position } = change
     const out: EditorLocation = { ...loc, ...position }
     if (unplace) { out.pos_x = null; out.pos_z = null }
     if (boundary) {
-      out.map3d = { ...loc.map3d, boundary, plan_width_m: widthOf(boundary) }
+      out.map3d = { ...loc.map3d, boundary, plan_width_m: widthOf(boundary), boundary_openings: gates?.length ? gates : undefined }
       delete out.boundary_problems   // they are about the stored one
     }
     return out
@@ -87,12 +94,12 @@ export function placementsBody(list: EditorLocation[], buf: PlaceBuffer): { plac
   const stored = new Map(list.map((loc) => [loc.id, loc]))
   return {
     placements: [...buf].map(([id, { obj, stamp }]) => {
-      const { boundary, ...rest } = obj
+      const { boundary, gates, ...rest } = obj
       const turned = rest.yaw_deg !== undefined || rest.pos_x !== undefined
       const loc = stored.get(id)
       return {
         ...(turned ? { pos_x: loc?.pos_x, pos_z: loc?.pos_z } : {}), ...rest,
-        ...(boundary ? { boundary, base_revision: stamp } : {}),
+        ...(boundary ? { boundary, boundary_openings: gates || [], base_revision: stamp } : {}),
       }
     }),
   }
@@ -114,14 +121,19 @@ export function settlePlaces(buf: PlaceBuffer, sent: PlaceBuffer, answer: Placem
   const next = new Map<string, PendingEntry<PlaceChange>>()
   for (const [id, entry] of buf) {
     const reason = reasons.get(id)
-    if (reason !== undefined) { next.set(id, { ...entry, reason }); continue }
     const row = saved.get(id)
     const before = sent.get(id)
-    if (!row || !before) { next.set(id, entry); continue }
-    if (entry === before) continue
+    if (entry === before && row) continue
+    const edited = { ...entry.obj }
+    // Stored as it was sent; the server may have written it a little differently (a gate as wide as its side).
+    if (row && before && edited.boundary === before.obj.boundary) { delete edited.boundary; delete edited.gates }
     const loc = list.find((l) => l.id === id)
-    const obj = loc ? rest(loc, entry.obj) : entry.obj
-    if (obj) next.set(id, { ...entry, obj, stamp: before.obj.boundary ? row.revision || '' : entry.stamp })
+    const obj = loc && before && entry !== before ? rest(loc, edited) : edited
+    if (!obj) continue
+    next.set(id, {
+      ...entry, obj, ...(reason !== undefined ? { reason } : {}),
+      stamp: row && before?.obj.boundary ? row.revision || '' : entry.stamp,
+    })
   }
   return next
 }

@@ -75,6 +75,7 @@ import {
 import { PolygonHandles } from './PolygonHandles'
 import { floorColor, polyBBox, roomShapesWorld, type RoomShape } from './roomShapes'
 import type { EditorLocation } from './mapTypes'
+import type { BoundaryEdit } from '../world/boundaryApi'
 
 /** Edge of the GHOST square a tray entry is armed with when its source has no
  *  width yet, and the edge the "Draw boundary" seed starts from. A first shape
@@ -566,10 +567,10 @@ export interface PlacementLayerProps {
    *  edges — an explicit value on a descendant wins, so the handles would stay
    *  clickable in a ground mode. This is the switch that answers that. */
   boundaryEdit?: boolean
-  /** A finished boundary gesture, in LOCAL metres around the pin — already
-   *  through the § A1.1 transform, so the caller writes `map3d.boundary`
-   *  verbatim. */
-  onBoundary?: (id: string, points: Array<[number, number]>) => void
+  /** A finished boundary gesture, its point in LOCAL metres around the pin —
+   *  already through the § A1.1 transform, the frame `map3d.boundary` is
+   *  stored in. */
+  onBoundary?: (id: string, edit: BoundaryEdit) => void
 }
 
 export function PlacementLayer({
@@ -645,21 +646,14 @@ export function PlacementLayer({
   /**
    * A finished boundary gesture: the handles work in WORLD metres (that is the
    * space this canvas draws in), the field is LOCAL metres around the pin — so
-   * every point goes back through `worldToLocal`, the exact inverse of the
+   * the point goes back through `worldToLocal`, the exact inverse of the
    * § A1.1 mapping the drawing used. The pin taken here is the STORED one, not
    * a drag position: a vertex gesture and a pin drag are two pointers, and only
    * one of them can be running.
    */
-  const commitBoundary = (loc: EditorLocation,
-    worldPts: Array<[number, number]>) => {
-    if (!onBoundary) return
-    const cx = loc.pos_x as number
-    const cz = loc.pos_z as number
-    const yaw = yawOf(loc)
-    onBoundary(loc.id, worldPts.map(([x, z]) => {
-      const l = worldToLocal(cx, cz, yaw, x, z)
-      return [r2(l.x), r2(l.z)] as [number, number]
-    }))
+  const boundaryPoint = (loc: EditorLocation, x: number, z: number): [number, number] => {
+    const l = worldToLocal(loc.pos_x as number, loc.pos_z as number, yawOf(loc), x, z)
+    return [r2(l.x), r2(l.z)]
   }
 
   // The selection's boundary handles, mounted once outside the list: the
@@ -752,7 +746,7 @@ export function PlacementLayer({
       {/* The ONE point-editing gesture of this canvas, on the location
           boundary: the same component the painted terrain and the world relief
           are reshaped with. It works in the host layer's space — world metres
-          here — and `commitBoundary` turns the result back into the local
+          here — and `boundaryPoint` turns the result back into the local
           metres the field is stored in. */}
       {boundaryEdit && selLoc && selHandlePts && onBoundary ? (
         <PolygonHandles
@@ -787,15 +781,9 @@ export function PlacementLayer({
             const wpt = localToWorld(cx, cz, yaw, lx, lz)
             return [wpt.x, wpt.z] as [number, number]
           }}
-          onMove={(i, x, z) => commitBoundary(selLoc,
-            selHandlePts.map((pt, k) => (k === i ? [x, z] as [number, number] : pt)))}
-          onDelete={(i) => commitBoundary(selLoc,
-            selHandlePts.filter((_, k) => k !== i))}
-          onInsert={(i, x, z) => {
-            const pts = [...selHandlePts]
-            pts.splice(i, 0, [x, z])
-            commitBoundary(selLoc, pts)
-          }}
+          onMove={(i, x, z) => onBoundary(selLoc.id, { move: i, to: boundaryPoint(selLoc, x, z) })}
+          onDelete={(i) => onBoundary(selLoc.id, { remove: i })}
+          onInsert={(i, x, z) => onBoundary(selLoc.id, { insert: i, to: boundaryPoint(selLoc, x, z) })}
         />
       ) : null}
 

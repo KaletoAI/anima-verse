@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { CLOSE_TOL_PX, fmtM } from '../world/planGeometry'
-import { BOUNDARY_SEED_M, boundaryComplaint, seedSquare } from '../world/boundaryApi'
+import { BOUNDARY_SEED_M, boundaryComplaint, reshapeBoundary, seedSquare, type BoundaryEdit } from '../world/boundaryApi'
 import { renderTopDownSnapshot } from '../world/topDownSnapshot'
 import type { ScenePayload, SceneProblem } from '../world/worldTypes'
 import { SmallMotionForm } from '../props/SmallMotionForm'
@@ -668,6 +668,8 @@ export function MapTab() {
   const [pendPlaces, setPendPlaces] = useState<PlaceBuffer>(emptyBuffer)
   const pendPlacesRef = useRef<PlaceBuffer>(pendPlaces)
   pendPlacesRef.current = pendPlaces
+  /** The places a running Save has sent. */
+  const placesUnderwayRef = useRef<PlaceBuffer | null>(null)
   const updPendPlaces = useCallback((fn: (b: PlaceBuffer) => PlaceBuffer) => {
     pendPlacesRef.current = fn(pendPlacesRef.current)
     setPendPlaces(pendPlacesRef.current)
@@ -1205,6 +1207,7 @@ export function MapTab() {
     setSaving(true)
     let refused = 0
     let placesSaved = false
+    let gatesNote = ''   // one toast at a time, so it is part of the save message
     try {
       const hBuf = pendHeightRef.current
       if (pendingCount(hBuf)) {
@@ -1220,12 +1223,17 @@ export function MapTab() {
       }
       const placeBuf = pendPlacesRef.current
       if (pendingCount(placeBuf)) {
+        placesUnderwayRef.current = placeBuf
         const r = await apiPost<PlacementsResp>(
           '/world/locations/placements', placementsBody(storedPlacesRef.current, placeBuf))
-        const before = storedPlacesRef.current
+          .finally(() => { placesUnderwayRef.current = null })
         // Taken over at once: a later request that fails must not make a stored place jump back.
+        storedPlacesRef.current = mergeSaved(storedPlacesRef.current, r?.saved || [])
         setStoredPlaces((ls) => mergeSaved(ls || [], r?.saved || []))
-        updPendPlaces((buf) => settlePlaces(buf, placeBuf, r || {}, mergeSaved(before, r?.saved || [])))
+        updPendPlaces((buf) => settlePlaces(buf, placeBuf, r || {}, storedPlacesRef.current))
+        if (r?.gates_removed) {
+          gatesNote = '. ' + t('{n} gate(s) removed: their side of the boundary is gone').replace('{n}', String(r.gates_removed))
+        }
         // The outline IS the frame of the building's picture.
         for (const row of r?.saved || []) if (placeBuf.get(row.id)?.obj.boundary) dropRoof(row.id)
         placesSaved = true
@@ -1257,7 +1265,7 @@ export function MapTab() {
         refused += (r?.rejected || []).length
       }
     } catch (e) {
-      toast(t('Could not save the map') + ': ' + (e as Error).message, 'error')
+      toast(t('Could not save the map') + ': ' + (e as Error).message + gatesNote, 'error')
       savingRef.current = false
       setSaving(false)
       return
@@ -1270,9 +1278,9 @@ export function MapTab() {
     hbRef.current.clearCheck()
     if (refused) {
       toast(t('{n} changes were refused — they changed on the server meanwhile. They are still marked here; Reload takes the server’s version.')
-        .replace('{n}', String(refused)), 'error')
+        .replace('{n}', String(refused)) + gatesNote, 'error')
     } else {
-      toast(t('Map saved'), 'success')
+      toast(t('Map saved') + gatesNote, 'success')
     }
   }, [dropRoof, noteHeightStep, reload, reloadHeights, reloadTerrain, reloadWorldProps, t, toast,
     updPendHeight, updPendPlaces, updPendProps, updPendTerrain])
@@ -1700,7 +1708,7 @@ export function MapTab() {
   /** One more change of a place in the draft; the entry is measured against the STORED record. */
   const editPlace = useCallback((id: string, patch: Omit<PlaceChange, 'id'>) => {
     const stored = storedPlacesRef.current.find((l) => l.id === id)
-    if (stored) updPendPlaces((buf) => changePlace(buf, stored, patch))
+    if (stored) updPendPlaces((buf) => changePlace(buf, stored, patch, !!placesUnderwayRef.current?.has(id)))
   }, [updPendPlaces])
 
   const commitMove = useCallback((id: string, x: number, z: number) => {
@@ -1719,18 +1727,23 @@ export function MapTab() {
    * around the pin. The rules are the ones the floor-plan editor uses
    * (`boundaryApi`), which reshapes the very same polygon.
    */
-  const setBoundary = useCallback((id: string, points: Array<[number, number]>) => {
-    const bad = boundaryComplaint(points)
+  const setBoundary = useCallback((id: string, edit: BoundaryEdit) => {
+    const loc = locationsRef.current.find((l) => l.id === id)
+    const ring = loc && boundaryLocal(loc)
+    if (!ring) return
+    const next = reshapeBoundary(ring, loc.map3d?.boundary_openings || [], edit)
+    const bad = boundaryComplaint(next.boundary)
     if (bad) toast(t(bad.message).replace('{n}', String(bad.n)), 'error')
-    else editPlace(id, { boundary: points })
+    else editPlace(id, next)
   }, [editPlace, t, toast])
 
   /** The first shape: a centred square of the location's own width, which the
    *  user then drags into the outline they mean. Every placed location gets
    *  one, so nothing stands on the map without an area (v6 Nr. 1) — and a
    *  location that already carries a boundary is left alone. */
-  const seedOf = useCallback((loc: EditorLocation): Pick<PlaceChange, 'boundary'> => (
-    boundaryLocal(loc) ? {} : { boundary: seedSquare(anchorWidthM(loc) ?? BOUNDARY_SEED_M) }
+  const seedOf = useCallback((loc: EditorLocation): Pick<PlaceChange, 'boundary' | 'gates'> => (
+    boundaryLocal(loc) ? {}
+      : { boundary: seedSquare(anchorWidthM(loc) ?? BOUNDARY_SEED_M), gates: loc.map3d?.boundary_openings || [] }
   ), [])
 
   /**

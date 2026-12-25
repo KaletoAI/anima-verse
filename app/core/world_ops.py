@@ -212,8 +212,8 @@ PLACE_SAVE_FIELDS = (
 )
 #: Fields of a room that no place or room save writes.
 ROOM_SERVER_FIELDS = ("items", "prompt_changed")
-#: What a drawn boundary is inside ``map3d``: the ring and the width derived from it.
-BOUNDARY_KEYS = ("boundary", "plan_width_m")
+#: What a drawn boundary is inside ``map3d``: the ring, the width derived from it and the gates, which name its sides.
+BOUNDARY_KEYS = ("boundary", "plan_width_m", "boundary_openings")
 
 
 def _hash(value: Any) -> str:
@@ -221,11 +221,14 @@ def _hash(value: Any) -> str:
 
 
 def _boundary_revision(map3d: Any) -> str:
-    """Hash of the drawn boundary alone; the same for a whole number and its float, as a browser sends it back."""
-    points = map3d.get("boundary") if isinstance(map3d, dict) else None
+    """Hash of the drawn boundary with its gates; the same for a whole number and its float, as a browser sends it back."""
+    map3d = map3d if isinstance(map3d, dict) else {}
     try:
-        return _hash([[round(float(v), 2) for v in point] for point in points or []])[:12]
-    except (TypeError, ValueError):
+        ring = [[round(float(v), 2) for v in point] for point in map3d.get("boundary") or []]
+        gates = [[int(gate["edge"]), round(float(gate["at"]), 4), round(float(gate["width_m"]), 3)]
+                 for gate in map3d.get("boundary_openings") or []]
+        return _hash([ring, gates])[:12]
+    except (KeyError, TypeError, ValueError):
         return ""
 
 
@@ -1490,6 +1493,7 @@ def _sanitize_map3d(raw: Any) -> Dict[str, Any]:
     # here. Stored open (a repeated closing point is removed), at most 64
     # points, rounded to the centimetre.
     bd = raw.get("boundary")
+    turned = False
     if isinstance(bd, list):
         bpts: List[List[float]] = []
         for pt in bd[:64]:
@@ -1509,7 +1513,8 @@ def _sanitize_map3d(raw: Any) -> Dict[str, Any]:
             # east and z south is a POSITIVE shoelace sum (world_geometry).
             # Everything downstream may therefore assume the direction
             # instead of measuring it.
-            if polygon_signed_area(bpts) < 0:
+            turned = polygon_signed_area(bpts) < 0
+            if turned:
                 bpts.reverse()
             # v6 Nr. 2: ``plan_width_m`` is a COMPUTED quantity — the wider
             # side of the boundary's bounding box, by the ONE rule in
@@ -1704,18 +1709,19 @@ def _sanitize_map3d(raw: Any) -> Dict[str, Any]:
     # silently disappears costs the author their work, and the log line is
     # what says why. ``room`` is a format check, never an existence check
     # (same rule as prop ids).
-    # The WIDTH lies on that edge, so the location's own width is its
-    # maximum (a café in the middle of a city cell is entered along its whole
-    # edge, not through a 10 m slot). That width is the DERIVED one above, so
-    # a location without a drawn boundary has no known edge and 10 m stands
-    # in. Out of range is CLAMPED, never dropped.
+    # The WIDTH lies on that edge, so the edge's length is its maximum, and
+    # never more than the location's own width (a café in the middle of a city
+    # cell is entered along its whole edge, not through a 10 m slot). A
+    # location without a drawn boundary has no known edge and 10 m stands in.
+    # Out of range is CLAMPED, never dropped.
     max_width_m = float(out.get("plan_width_m") or 10.0)
     # How many edges there are to pick from. Without a boundary there is no
     # geometry to name — an opening authored on such a location is stored but
     # stays inert (``opening_world_frames`` finds no edge to sit on), which is
     # the same thing "no area" means everywhere else. The 4 keeps an outline
     # the author is halfway through drawing from losing its openings.
-    edge_count = len(out.get("boundary") or []) or 4
+    ring = out.get("boundary") or []
+    edge_count = len(ring) or 4
     bo = raw.get("boundary_openings")
     if isinstance(bo, list):
         entries = []
@@ -1736,10 +1742,17 @@ def _sanitize_map3d(raw: Any) -> Dict[str, Any]:
                 width_m = float(op.get("width_m"))
             except (TypeError, ValueError):
                 continue
+            at = min(max(at, 0.0), 1.0)
+            widest = max_width_m
+            if ring:
+                if turned:
+                    # The ring was reversed above: the same side has another number and runs the other way.
+                    edge, at = (edge_count - 2 - edge) % edge_count, 1.0 - at
+                widest = min(widest, max(0.5, math.dist(ring[edge], ring[(edge + 1) % edge_count])))
             entry: Dict[str, Any] = {
                 "edge": edge,
-                "at": round(min(max(at, 0.0), 1.0), 4),
-                "width_m": round(min(max(width_m, 0.5), max_width_m), 3),
+                "at": round(at, 4),
+                "width_m": round(min(max(width_m, 0.5), widest), 3),
                 "type": "passage",
             }
             entries.append(entry)
@@ -3161,8 +3174,7 @@ def save_place(location_id: str, data: Any, lang: str = "en") -> Dict[str, Any]:
     and need no revision.
 
     A boundary that only the MAP changed meanwhile is no conflict: the editor's ``map3d`` still holds the ring it was
-    loaded with, so the stored one is kept. It is one when the editor changed the ring too, or a gate of it (a gate
-    names an edge of that ring)."""
+    loaded with, so the stored one is kept. It is one when the editor changed the ring or its gates too."""
     from app.core.i18n import t
     from app.models.world import world_write_lock
     if not isinstance(data, dict):
@@ -3182,9 +3194,8 @@ def save_place(location_id: str, data: Any, lang: str = "en") -> Dict[str, Any]:
         stale = base_place != now_place
         sent, kept = data.get("map3d"), stored.get("map3d") or {}
         if not stale and base_boundary != now_boundary and isinstance(sent, dict):
-            stale = (_boundary_revision(sent) != base_boundary
-                     or (sent.get("boundary_openings") or []) != (kept.get("boundary_openings") or []))
-            data["map3d"] = {**sent, "boundary": kept.get("boundary")}
+            stale = _boundary_revision(sent) != base_boundary
+            data["map3d"] = {**sent, **{key: kept.get(key) for key in BOUNDARY_KEYS}}
         if stale:
             raise HTTPException(status_code=409, detail={"code": "stale", "message": t(
                 "This place was changed elsewhere since you opened it. Reload it to continue; your edits here are lost.",
@@ -3230,21 +3241,28 @@ def _placement_change(entry: Any, stored: Dict[str, Dict[str, Any]]) -> Dict[str
             if not isinstance(point, list) or len(point) != 2:
                 raise ValueError("a boundary point is [x, z]")
             placement_point(*point)
-        # The one rule for the winding, the rounding and the width; the rest of map3d is not its business here.
-        clean = _sanitize_map3d({"boundary": ring})
+        gates = entry.get("boundary_openings")
+        if gates is None and (place.get("map3d") or {}).get("boundary_openings"):
+            # A gate names a side by its number, and which side that is after the change only the editor knows.
+            raise ValueError("the boundary of a fenced place needs its boundary_openings")
+        if gates is not None and not isinstance(gates, list):
+            raise ValueError("boundary_openings must be a list")
+        # The check of a place save, for the ring and its gates; the rest of map3d is not its business here.
+        clean = _sanitize_map3d({"boundary": ring, "boundary_openings": gates})
         if "boundary" not in clean:
             raise ValueError("the boundary encloses nothing")
-        change["boundary"] = {key: clean[key] for key in BOUNDARY_KEYS}
+        change["boundary"] = {key: clean.get(key) for key in BOUNDARY_KEYS}
     return change
 
 
 def save_placements(data: Any) -> Dict[str, Any]:
     """The places of a map draft: ``{"placements": [{"id", "pos_x", "pos_z", "yaw_deg"?} | {"id", "unplace": true}, …]}``,
-    each with or without ``boundary`` + ``base_revision`` (a boundary alone leaves the position as it is).
+    each with or without ``boundary`` + ``boundary_openings`` (its gates) + ``base_revision`` (a boundary alone leaves
+    the position as it is).
 
     One transaction. Nothing else of a place is written, so a floor plan saved meanwhile stays; a boundary changed
     meanwhile refuses its entry. Refusals are per entry, as in ``core.bulk_edit``: ``{"saved": [what is stored now],
-    "rejected": [{"op", "id", "temp_id", "reason"}]}``."""
+    "rejected": [{"op", "id", "temp_id", "reason"}], "gates_removed": how many gates the new boundaries lost}``."""
     from app.models.world import save_placements as store, world_write_lock
     entries = data.get("placements") if isinstance(data, dict) else None
     if not isinstance(entries, list):
@@ -3261,6 +3279,9 @@ def save_placements(data: Any) -> Dict[str, Any]:
                 changes[place_id] = _placement_change(entry, stored)
             except ValueError as exc:
                 rejected.append({"op": "upsert", "id": place_id, "temp_id": "", "reason": str(exc)})
+        gates_removed = sum(max(0, len((stored[place_id].get("map3d") or {}).get("boundary_openings") or [])
+                                   - len(change["boundary"]["boundary_openings"] or []))
+                            for place_id, change in changes.items() if "boundary" in change)
         store(changes)
         saved = []
         for place_id in changes:
@@ -3270,7 +3291,7 @@ def save_placements(data: Any) -> Dict[str, Any]:
     if any("boundary" in change for change in changes.values()):
         from app.core import places
         places.invalidate()
-    return {"saved": saved, "rejected": rejected}
+    return {"saved": saved, "rejected": rejected, "gates_removed": gates_removed}
 
 
 def seed_missing_boundaries() -> Dict[str, Any]:

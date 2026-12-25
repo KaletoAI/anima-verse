@@ -14,18 +14,24 @@ width derived from it) is written", "a missing coordinate never unplaces" and "a
       Q's ring is sent counter-clockwise and is stored clockwise: the same four corners reversed.
   [2] The map is open. Then the floor plan of P is saved: storeys 4 m and an outline. The boundary drawn on the map before
       (+-12 in x, +-10 in z) is saved with the revision loaded BEFORE the floor plan: accepted, stored map3d = the floor plan's
-      with only boundary and plan_width_m (the wider side: 24) changed. The gate stays.
+      with only boundary and plan_width_m (the wider side: 24) changed. The gate is sent along and stays.
   [3] A place editor that was open before the map's save: its save (storeys 5 m, map3d whole, with its OLD boundary) is accepted,
       and the map's boundary stays. A save of the rooms alone is accepted too. An editor that changed the boundary itself is
-      stale (409), and so is one that moved a gate: a gate names an edge of the boundary it was drawn on. Nothing is written.
+      stale (409), and so is one that moved a gate: ring and gates are one thing. Nothing is written.
   [4] The other way round: the place editor stored a boundary, the map still holds the old revision: its boundary entry is
       refused as "changed on the server", nothing written; the same place moved without a boundary is saved.
   [5] Refused, each by itself, while the healthy entry beside them is saved: only an id; only x; only a yaw; x null; a text as x;
       NaN; unplace that is not true; unplace together with a position; a boundary of 2 points, of 65, on one spot, with a
-      text in it, or without a revision; an unknown place; the same place twice (the first one counts); an entry that is no
+      text in it, without a revision, or of a fenced place without its gates; an unknown place; the same place twice (the first one counts); an entry that is no
       object. P still stands where it stood. A body without a list is a 400.
   [6] unplace: true takes the place off the map: no x and z, yaw 0; its boundary and Kai's point stay.
   [7] The route of one position is gone (404 or 405), and the map sends neither it nor a whole map3d.
+  [8] A boundary and its gates are checked as in a place save and stored together. P is the square again, its gate on edge 3.
+      Triangle (the first three corners): there is no edge 3, so no gate is stored, the place is not fenced, the answer counts 1;
+      the place editor storing the same gets the same. The square sent counter-clockwise from (-10, 10), its gate on edge 0
+      ((-10, 10) to (10, 10)) at 0.25, so at x = -5: stored clockwise that side is edge 2, from (10, 10) to (-10, 10), and
+      x = -5 lies at 0.75 of it. Corner 3 moved to (-10, -9): edge 3 is 1 m long and the gate of 2 m becomes 1 m, none removed.
+      A gate changed in the place editor meanwhile: the map's boundary is refused, and the gate is the editor's.
 
 Usage: ./.venv/bin/python scripts/smoke_map_placements.py
 """
@@ -132,21 +138,21 @@ async def main():
         opened = await loaded(P)
         check("the floor plan is saved", await edit(P, opened["revision"], map3d={**opened["map3d"], "storey_height_m": 4.0, "outline": OUTLINE}), (200, None))
         plan = shape(P)
-        check("the boundary too", (await save({"id": P, "boundary": WIDE, "base_revision": opened["revision"]}))[0], (200, [P], []))
+        check("the boundary too", (await save({"id": P, "boundary": WIDE, "boundary_openings": [GATE], "base_revision": opened["revision"]}))[0], (200, [P], []))
         check("only the boundary changed", shape(P), {**plan, "boundary": WIDE, "plan_width_m": 24.0})
         check("the plan is there", (shape(P)["storey_height_m"], shape(P)["outline"], shape(P)["boundary_openings"][0]["edge"]), (4.0, OUTLINE, 3))
         check("the place did not move", at(P), (30.0, 40.0, 90.0))
 
         print("[3] a place editor open before the map's save")
         editor = await loaded(P)
-        await save({"id": P, "boundary": SMALL, "base_revision": editor["revision"]})
+        await save({"id": P, "boundary": SMALL, "boundary_openings": [GATE], "base_revision": editor["revision"]})
         stored = world.get_location_by_id(P)
         check("changed its boundary as well", await edit(P, editor["revision"], map3d={**editor["map3d"], "boundary": SQUARE}), (409, "stale"))
         check("moved a gate", await edit(P, editor["revision"], map3d={**editor["map3d"], "boundary_openings": [{**GATE, "edge": 1}]}), (409, "stale"))
         check("nothing is written", world.get_location_by_id(P) == stored, True)
         check("its rooms", await edit(P, editor["revision"], description="Wide", rooms=editor["rooms"]), (200, None))
         editor = await loaded(P)
-        await save({"id": P, "boundary": WIDE, "base_revision": editor["revision"]})
+        await save({"id": P, "boundary": WIDE, "boundary_openings": [GATE], "base_revision": editor["revision"]})
         check("its floor plan", await edit(P, editor["revision"], map3d={**editor["map3d"], "storey_height_m": 5.0}), (200, None))
         check("both are stored", (shape(P)["storey_height_m"], shape(P)["boundary"], shape(P)["plan_width_m"]), (5.0, WIDE, 24.0))
 
@@ -154,7 +160,7 @@ async def main():
         opened = await loaded(P)
         check("the editor stores it", await edit(P, opened["revision"], map3d={**opened["map3d"], "boundary": SQUARE}), (200, None))
         stored = world.get_location_by_id(P)
-        check("the map's is refused", (await save({"id": P, "pos_x": 0, "pos_z": 0, "boundary": SMALL, "base_revision": opened["revision"]}))[0],
+        check("the map's is refused", (await save({"id": P, "pos_x": 0, "pos_z": 0, "boundary": SMALL, "boundary_openings": [GATE], "base_revision": opened["revision"]}))[0],
               (200, [], [(P, "changed on the server")]))
         check("nothing is written", world.get_location_by_id(P) == stored, True)
         check("a move alone is saved", (await save({"id": P, "pos_x": 10, "pos_z": 20}))[0], (200, [P], []))
@@ -163,7 +169,7 @@ async def main():
         print("[5] refused")
         revision = (await loaded(P))["revision"]
         stored = world.get_location_by_id(P)
-        based = {"id": P, "base_revision": revision}
+        based = {"id": P, "boundary_openings": [GATE], "base_revision": revision}
         bad = {
             "only an id": {"id": P}, "only x": {"id": P, "pos_x": 1}, "only a yaw": {"id": P, "yaw_deg": 5},
             "x null": {"id": P, "pos_x": None, "pos_z": 1}, "both null": {"id": P, "pos_x": None, "pos_z": None},
@@ -171,7 +177,9 @@ async def main():
             "unplace and a position": {"id": P, "unplace": True, "pos_x": 1, "pos_z": 1},
             "2 points": {**based, "boundary": SQUARE[:2]}, "65 points": {**based, "boundary": [[float(i), float(i * i)] for i in range(65)]},
             "one spot": {**based, "boundary": [[1, 1]] * 4}, "a text in the ring": {**based, "boundary": [*SQUARE, ["a", 1]]},
-            "a boundary without a revision": {"id": P, "boundary": SMALL}, "an unknown place": {"id": "nowhere", "pos_x": 1, "pos_z": 1},
+            "a boundary without a revision": {"id": P, "boundary": SMALL, "boundary_openings": [GATE]},
+            "the boundary of a fenced place without its gates": {"id": P, "boundary": SMALL, "base_revision": revision},
+            "gates that are no list": {**based, "boundary": SMALL, "boundary_openings": 3}, "an unknown place": {"id": "nowhere", "pos_x": 1, "pos_z": 1},
             "no object": 7,
         }
         for label, entry in bad.items():
@@ -193,6 +201,33 @@ async def main():
         print("[7] the old way")
         gone = await client.patch(f"/world/locations/{Q}/position", json={"pos_x": 5, "pos_z": 5})
         check("the route of one position", (gone.status_code in (404, 405), at(Q)[0]), (True, 101.0))
+
+        print("[8] the gates of a boundary")
+        from app.core.boundary_entry import fenced
+
+        async def draw(ring, gates):
+            result, body = await save({"id": P, "boundary": ring, "boundary_openings": gates, "base_revision": (await loaded(P))["revision"]})
+            return result, body.get("gates_removed")
+
+        def gates():
+            return [(gate["edge"], gate["at"], gate["width_m"]) for gate in shape(P).get("boundary_openings") or []]
+
+        stored_ok = (200, [P], [])
+        check("the square", (await draw(SQUARE, [GATE]), gates()), ((stored_ok, 0), [(3, 0.5, 2.0)]))
+        check("a triangle", (await draw(SQUARE[:3], [GATE]), "boundary_openings" in shape(P)), ((stored_ok, 1), False))
+        check("is not fenced", bool(fenced(world.get_location_by_id(P))), False)
+        await draw(SQUARE, [GATE])
+        editor = await loaded(P)
+        check("the place editor", (await edit(P, editor["revision"], map3d={**editor["map3d"], "boundary": SQUARE[:3]}), gates()), ((200, None), []))
+        check("counter-clockwise", (await draw(SQUARE[::-1], [{**GATE, "edge": 0, "at": 0.25}]), shape(P)["boundary"], gates()),
+              ((stored_ok, 0), SQUARE, [(2, 0.75, 2.0)]))
+        check("wider than its side", (await draw([*SQUARE[:3], [-10.0, -9.0]], [GATE]), gates()), ((stored_ok, 0), [(3, 0.5, 1.0)]))
+        await draw(SQUARE, [GATE])
+        opened = await loaded(P)
+        await edit(P, opened["revision"], map3d={**opened["map3d"], "boundary_openings": [{**GATE, "edge": 1}]})
+        check("a gate changed meanwhile", (await save({"id": P, "boundary": WIDE, "boundary_openings": [GATE], "base_revision": opened["revision"]}))[0],
+              (200, [], [(P, "changed on the server")]))
+        check("is kept", (gates(), shape(P)["boundary"]), ([(1, 0.5, 2.0)], SQUARE))
         await client.aclose()
     tabs = ROOT / "frontend/src/tabs"
     text = "".join((tabs / name).read_text(encoding="utf-8") for name in ("map/MapTab.tsx", "map/placeDraft.ts", "world/boundaryApi.ts") if (tabs / name).exists())

@@ -73,7 +73,7 @@ import {
 } from './planGeometry'
 import type { PlanView, PolyRoom, Pt, SnapResult } from './planGeometry'
 import {
-  BOUNDARY_SEED_M, boundaryComplaint, seedSquare,
+  BOUNDARY_SEED_M, boundaryComplaint, reshapeBoundary, seedSquare, type BoundaryEdit,
 } from './boundaryApi'
 import { FurnishDialog, useFurnishJob } from './FurnishDialog'
 import { NEED_ID_PREFIX } from './furnishTypes'
@@ -754,6 +754,16 @@ export function RoomLayoutEditor({ onReload, revision, rooms, onChange, location
     const side = (axis: 0 | 1) => Math.max(...points.map((p) => p[axis])) - Math.min(...points.map((p) => p[axis]))
     onMap3d('plan_width_m', rM(Math.max(side(0), side(1))))
   }, [onMap3d, t, toast])
+  /** One gesture on it; the gates move along with their sides, as on the map (`reshapeBoundary`). */
+  const editBoundary = useCallback((edit: BoundaryEdit) => {
+    const gates = map3d?.boundary_openings || []
+    const next = reshapeBoundary(boundaryM, gates, edit)
+    writeBoundary(next.boundary)
+    if (!gates.length || boundaryComplaint(next.boundary)) return
+    onMap3d?.('boundary_openings', next.gates.length ? next.gates : undefined)
+    const gone = gates.length - next.gates.length
+    if (gone) toast(t('{n} gate(s) removed: their side of the boundary is gone').replace('{n}', String(gone)))
+  }, [boundaryM, map3d?.boundary_openings, onMap3d, t, toast, writeBoundary])
 
   /** The first shape: a centred square the author then drags into the outline
    *  they mean — the same seed the map tab writes, so a location gets the same
@@ -3465,7 +3475,7 @@ export function RoomLayoutEditor({ onReload, revision, rooms, onChange, location
         figureAt={figureAt}
         setFigurePos={setFigurePos}
         onMap3d={onMap3d}
-        writeBoundary={writeBoundary}
+        writeBoundary={editBoundary}
         onPlaceHullDoor={placeHullDoor}
         hullSel={hullSel}
         onSelectHull={selectHull}

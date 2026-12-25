@@ -34,6 +34,7 @@ import {
 } from './planGeometry'
 import type { PlanView, Pt, SnapResult } from './planGeometry'
 import { composePlacements, withPropHeights } from './placementCompose'
+import type { BoundaryEdit } from './boundaryApi'
 import type { PlanMode } from './PlanToolbar'
 import type {
   Map3D, PlacedLayout, Room, SceneRoom, SceneStairs,
@@ -243,8 +244,8 @@ interface Props {
 
   // ── Writers the canvas gestures need ──────────────────────────────────
   onMap3d?: <K extends keyof Map3D>(key: K, value: Map3D[K] | undefined) => void
-  /** Write the plot polygon (the 🟩 tool drags its vertices). */
-  writeBoundary: (points: Pt[]) => void
+  /** One gesture on the plot polygon (the 🟩 tool), its gates move along. */
+  writeBoundary: (edit: BoundaryEdit) => void
   /** A click with the hull-door tool armed, in LOCAL METRES. The canvas hands
    *  over the point and nothing else: which contour edge that is, whether a
    *  door already stands there and what the entry looks like is the editor's
@@ -1310,15 +1311,9 @@ export function PlanCanvas({
               }
               return [nx, nz]
             }}
-            onMove={(i, x, z) => { writeBoundary(
-              boundaryM.map((pt, k) => (k === i ? [x, z] as Pt : pt))) }}
-            onDelete={(i) => { writeBoundary(
-              boundaryM.filter((_, k) => k !== i)) }}
-            onInsert={(i, x, z) => {
-              const pts = [...boundaryM]
-              pts.splice(i, 0, [x, z])
-              writeBoundary(pts)
-            }}
+            onMove={(i, x, z) => { writeBoundary({ move: i, to: [x, z] }) }}
+            onDelete={(i) => { writeBoundary({ remove: i }) }}
+            onInsert={(i, x, z) => { writeBoundary({ insert: i, to: [x, z] }) }}
           />
         </MapViewCtx.Provider>
       </svg>
