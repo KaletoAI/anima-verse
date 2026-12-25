@@ -5,30 +5,29 @@ import { roomLabel } from '../world/worldTypes'
 import { FieldSet } from './FieldSet'
 import { DailyScheduleGrid } from './DailyScheduleGrid'
 import type { ScheduleSlot } from './CharactersTab'
+import type { HomePlace } from './pendingFields'
 
 // Sentinel home_location value: character sleeps off the map (not in any room).
 const OFFMAP_SLEEP = '__offmap__'
 
 /**
  * "Activity & Home" subtab body: home/sleep location + daily rhythm. The
- * parent loads home_location/schedule and passes them down; the grid is
- * self-managed.
+ * parent loads home_location/schedule and passes them down. Home place and room
+ * wait for the sheet's Save; the grid is self-managed.
  */
 export function ActivityHomeTab({
   selected,
   locations,
   homeLoc,
-  savingField,
-  saveHome,
+  onHome,
   schedule,
   cfg,
   homeLoading,
 }: {
   selected: string
   locations: LocationRef[]
-  homeLoc: { home_location: string; home_room: string }
-  savingField: string
-  saveHome: (next: { home_location: string; home_room: string }) => void
+  homeLoc: HomePlace
+  onHome: (next: HomePlace) => void
   schedule: { enabled: boolean; slots: ScheduleSlot[] }
   cfg: Record<string, unknown>
   homeLoading: boolean
@@ -49,9 +48,8 @@ export function ActivityHomeTab({
           <select
             className="ga-input"
             value={homeLoc.home_location}
-            disabled={savingField === 'home_location'}
             onChange={(e) =>
-              saveHome({ home_location: e.target.value, home_room: '' })
+              onHome({ home_location: e.target.value, home_room: '' })
             }
           >
             <option value="">— {t('none')} —</option>
@@ -71,12 +69,11 @@ export function ActivityHomeTab({
             className="ga-input"
             value={homeLoc.home_room}
             disabled={
-              savingField === 'home_location' ||
               homeLoc.home_location === OFFMAP_SLEEP ||
               !homeLoc.home_location
             }
             onChange={(e) =>
-              saveHome({ home_location: homeLoc.home_location, home_room: e.target.value })
+              onHome({ home_location: homeLoc.home_location, home_room: e.target.value })
             }
           >
             <option value="">— {t('any room')} —</option>

@@ -12,9 +12,9 @@
  * WHY THIS IS ITS OWN MODULE and not `tabs/props/pendingFields`, which does the
  * same job for a prop: the shapes agree, the TARGETS do not. A prop batches
  * into ONE route (`/world/props/{id}/bulk`) whose body has two halves; a
- * character has no batch route at all — its stores are four separate endpoints
- * (`/profile`, `/config`, `/outfit-imagegen`, `/body-slots/{slot}`), two of
- * which take many fields per request and two of which take a whole record. So
+ * character has no batch route at all — its stores are six separate endpoints
+ * (`/profile`, `/config`, `/outfit-imagegen`, `/body-slots/{slot}`,
+ * `/home-location`, `/skills/{skill}`), each with a body of its own. So
  * the target vocabulary, the body shape and the number of requests a Save
  * produces are all different, and a shared module would have been a union with
  * half of it inert on either side. The two laws they DO share ("the last thing
@@ -36,6 +36,9 @@
  *   edited effects are one pending field, exactly as one `/profile` request
  *   carrying one key is what they produce.
  *
+ * - Home place and home room are ONE decision in one request: the route clears
+ *   what it is not told, so both always travel together and count as one.
+ *
  * WHAT IS NOT IN THE BUFFER, deliberately: everything that moves a FILE or runs
  * a pipeline — rendering, uploading, meshing, deleting, the template switch,
  * the memory verbs. A draft of those would be a promise about files that do not
@@ -44,6 +47,8 @@
  * The module is PURE: every function returns a new Map and touches no state of
  * its own, which is what makes it safe as React state.
  */
+
+import { sameValue } from '../../lib/recordDraft'
 
 /** One target's pending fields — `{name, age, …}` for the profile store,
  *  `{chat_mode, …}` for the config store. */
@@ -65,6 +70,15 @@ export const IMAGEGEN_TARGET = 'imagegen'
  *  Each slot is its own request, so each slot is its own target. */
 export function bodyTarget(slotId: string): string {
   return `body:${slotId}`
+}
+
+/** Home place and room (`POST /characters/{n}/home-location`), always both. */
+export const HOME_TARGET = 'home'
+export interface HomePlace { home_location: string; home_room: string }
+
+/** One skill's settings (`POST /characters/{n}/skills/{skill} {config}`), without its on/off switch. */
+export function skillTarget(skillId: string): string {
+  return `skill:${skillId}`
 }
 
 /** The slot id behind a body target key, or '' for anything else. */
@@ -90,8 +104,8 @@ export function emptyFields(): PendingFields {
  */
 export function pendingFieldCount(buf: PendingFields): number {
   let n = 0
-  for (const patch of buf.values()) {
-    n += Object.keys(patch).length
+  for (const [target, patch] of buf) {
+    n += target === HOME_TARGET ? 1 : Object.keys(patch).length
   }
   return n
 }
@@ -110,6 +124,41 @@ export function queueFields(buf: PendingFields, target: string,
   patch: FieldPatch): PendingFields {
   const next = new Map(buf)
   next.set(target, { ...(buf.get(target) || {}), ...patch })
+  return next
+}
+
+/** The same for a target whose stored values the caller holds: a field set back to its stored value is not pending. */
+export function queueAgainst(buf: PendingFields, target: string,
+  patch: FieldPatch, stored: FieldPatch): PendingFields {
+  const left = Object.entries({ ...targetPatch(buf, target), ...patch })
+    .filter(([key, value]) => !sameValue(value, stored[key]))
+  const next = new Map(buf)
+  if (left.length) next.set(target, Object.fromEntries(left))
+  else next.delete(target)
+  return next
+}
+
+/** Remember home place and room; back to the stored pair is nothing pending. */
+export function queueHome(buf: PendingFields, home: HomePlace, stored: HomePlace): PendingFields {
+  const next = new Map(buf)
+  if (sameValue(home, stored)) next.delete(HOME_TARGET)
+  else next.set(HOME_TARGET, { ...home })
+  return next
+}
+
+/** These targets were stored as they stood in `sent`. What was typed since the save began stays pending. */
+export function dropSaved(buf: PendingFields, sent: PendingFields, targets: string[]): PendingFields {
+  const next = new Map(buf)
+  for (const target of targets) {
+    if (!buf.has(target)) continue
+    const was = targetPatch(sent, target)
+    const now = targetPatch(buf, target)
+    const left = target === HOME_TARGET
+      ? (sameValue(now, was) ? [] : Object.entries(now))
+      : Object.entries(now).filter(([key, value]) => !sameValue(value, was[key]))
+    if (left.length) next.set(target, Object.fromEntries(left))
+    else next.delete(target)
+  }
   return next
 }
 
@@ -142,22 +191,30 @@ export function toSaveBody(buf: PendingFields): {
   config?: FieldPatch
   imagegen?: FieldPatch
   body?: Record<string, FieldPatch>
+  home?: FieldPatch
+  skills?: Record<string, FieldPatch>
 } {
   const out: {
     profile?: FieldPatch
     config?: FieldPatch
     imagegen?: FieldPatch
     body?: Record<string, FieldPatch>
+    home?: FieldPatch
+    skills?: Record<string, FieldPatch>
   } = {}
   const body: Record<string, FieldPatch> = {}
+  const skills: Record<string, FieldPatch> = {}
   for (const [target, patch] of buf) {
     if (!Object.keys(patch).length) continue
     if (target === PROFILE_TARGET) { out.profile = patch; continue }
     if (target === CONFIG_TARGET) { out.config = patch; continue }
     if (target === IMAGEGEN_TARGET) { out.imagegen = patch; continue }
+    if (target === HOME_TARGET) { out.home = patch; continue }
+    if (target.startsWith('skill:')) { skills[target.slice(6)] = patch; continue }
     const slot = bodySlotId(target)
     if (slot) body[slot] = patch
   }
   if (Object.keys(body).length) out.body = body
+  if (Object.keys(skills).length) out.skills = skills
   return out
 }

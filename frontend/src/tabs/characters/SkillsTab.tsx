@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet, apiPost, apiPut } from '../../lib/api'
+import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { useUnsavedScope } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { PackagePanel } from './PackagePanel'
+import type { FieldPatch } from './pendingFields'
 
 /**
  * Per-character skill manager (Characters → Skills), ported from the legacy
@@ -16,6 +17,9 @@ import { PackagePanel } from './PackagePanel'
  *                                                   + `option_sources` for `choice`)
  *   PUT  /characters/{c}/skills/{skill}/enabled    (toggle)
  *   POST /characters/{c}/skills/{skill}            (merge config fields)
+ * The switch acts at once; the config fields wait in the sheet's draft for its
+ * Save, one request per skill. `enabled` is never among them: that route would
+ * pass by the package dependency check of the switch.
  *
  * A `choice` field names an `options_source`; the server ships that source's
  * options with the list (e.g. the world's image/video backends). The empty
@@ -75,13 +79,18 @@ export interface PanelTabInfo {
 }
 
 export function SkillsTab({
-  character, onOpenCharacter, panelTabs, onSkillsChanged,
+  character, onOpenCharacter, panelTabs, draftFor, queue, savedSignal, onSkillsChanged,
 }: {
   character: string
   /** Opens another character in the editor (a package panel action may ask for it). */
   onOpenCharacter?: (name: string) => void
   /** Package panels living in a sub-tab of their own (shown hidden or not). */
   panelTabs?: PanelTabInfo[]
+  /** The unsaved settings of a skill, and how to remember one (`stored` = what the server has). */
+  draftFor: (skillId: string) => FieldPatch
+  queue: (skillId: string, patch: FieldPatch, stored: FieldPatch) => void
+  /** Bumped by the sheet's Save: the stored values are read again. */
+  savedSignal: number
   /** A skill was switched on or off. */
   onSkillsChanged?: () => void
 }) {
@@ -118,7 +127,7 @@ export function SkillsTab({
 
   useEffect(() => {
     reload()
-  }, [reload])
+  }, [reload, savedSignal])
 
   const toggleEnabled = useCallback(
     async (skill: SkillInfo, enabled: boolean) => {
@@ -165,38 +174,6 @@ export function SkillsTab({
     [character, onSkillsChanged, reload, t, toast],
   )
 
-  // Update the field value locally (so inputs stay controlled), then persist
-  // the single field via the merge endpoint.
-  const setFieldValue = useCallback((skillId: string, field: string, value: unknown) => {
-    setSkills((prev) =>
-      prev.map((s) =>
-        s.skill_id === skillId && s.config_fields
-          ? {
-              ...s,
-              config_fields: {
-                ...s.config_fields,
-                [field]: { ...s.config_fields[field], value },
-              },
-            }
-          : s,
-      ),
-    )
-  }, [])
-
-  const saveField = useCallback(
-    async (skillId: string, field: string, value: unknown) => {
-      try {
-        await apiPost(
-          `/characters/${encodeURIComponent(character)}/skills/${encodeURIComponent(skillId)}`,
-          { config: { [field]: value } },
-        )
-      } catch (e) {
-        toast(t('Error') + ': ' + (e as Error).message, 'error')
-      }
-    },
-    [character, t, toast],
-  )
-
   if (loading && !skills.length) {
     return <div className="ga-loading">{t('Loading…')}</div>
   }
@@ -240,6 +217,8 @@ export function SkillsTab({
   }
 
   const fields = current?.config_fields ? Object.entries(current.config_fields) : []
+  const stored: FieldPatch = Object.fromEntries(fields.map(([name, field]) => [name, field.value]))
+  const shown: FieldPatch = current ? { ...stored, ...draftFor(current.skill_id) } : stored
   // The current skill's panel lives in a character sub-tab of its own.
   const ownTab = current?.panel_package
     ? (panelTabs || []).find((x) => x.package === current.panel_package)
@@ -326,12 +305,11 @@ export function SkillsTab({
                 {fields.map(([fieldName, field]) => (
                   <SkillField
                     key={fieldName}
-                    field={field}
+                    field={{ ...field, value: shown[fieldName] }}
                     label={t(field.label || fieldName)}
                     locations={locations}
                     options={optionSources[field.options_source || ''] || []}
-                    onChangeLocal={(v) => setFieldValue(current.skill_id, fieldName, v)}
-                    onCommit={(v) => saveField(current.skill_id, fieldName, v)}
+                    onChange={(v) => queue(current.skill_id, { [fieldName]: v }, stored)}
                   />
                 ))}
               </div>
@@ -359,15 +337,13 @@ function SkillField({
   label,
   locations,
   options,
-  onChangeLocal,
-  onCommit,
+  onChange,
 }: {
   field: ConfigField
   label: string
   locations: LocationOpt[]
   options: ChoiceOption[]
-  onChangeLocal: (v: unknown) => void
-  onCommit: (v: unknown) => void
+  onChange: (v: unknown) => void
 }) {
   const { t } = useI18n()
   const type = field.type
@@ -381,10 +357,7 @@ function SkillField({
         <input
           type="checkbox"
           checked={!!value}
-          onChange={(e) => {
-            onChangeLocal(e.target.checked)
-            onCommit(e.target.checked)
-          }}
+          onChange={(e) => onChange(e.target.checked)}
         />
         {label}
       </label>
@@ -399,11 +372,12 @@ function SkillField({
           type="number"
           step={type === 'float' ? 'any' : 1}
           value={value === undefined || value === null ? '' : String(value)}
-          onChange={(e) => onChangeLocal(e.target.value === '' ? '' : Number(e.target.value))}
+          onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))}
+          // An emptied number is 0, and an int field takes no fraction.
           onBlur={(e) => {
-            const raw = e.target.value
-            const num = raw === '' ? 0 : type === 'float' ? parseFloat(raw) : parseInt(raw, 10)
-            onCommit(Number.isNaN(num) ? 0 : num)
+            const num = type === 'float' ? parseFloat(e.target.value) : parseInt(e.target.value, 10)
+            const next = Number.isNaN(num) ? 0 : num
+            if (next !== value) onChange(next)
           }}
         />
       </Field>
@@ -416,8 +390,7 @@ function SkillField({
       const next = selected.includes(id)
         ? selected.filter((x) => x !== id)
         : [...selected, id]
-      onChangeLocal(next)
-      onCommit(next)
+      onChange(next)
     }
     return (
       <Field label={label} hint={hint || t('Empty = all visitable locations.')}>
@@ -456,10 +429,7 @@ function SkillField({
         <select
           className="ga-input"
           value={current}
-          onChange={(e) => {
-            onChangeLocal(e.target.value)
-            onCommit(e.target.value)
-          }}
+          onChange={(e) => onChange(e.target.value)}
         >
           <option value="">{t('— world default —')}</option>
           {options.map((o) => (
@@ -482,8 +452,7 @@ function SkillField({
         className="ga-input"
         type="text"
         value={value === undefined || value === null ? '' : String(value)}
-        onChange={(e) => onChangeLocal(e.target.value)}
-        onBlur={(e) => onCommit(e.target.value)}
+        onChange={(e) => onChange(e.target.value)}
       />
     </Field>
   )

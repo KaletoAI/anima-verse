@@ -198,7 +198,6 @@ eq('exceptions that are none any more', Object.keys(EXEMPT).filter((k) => !keys(
 /** A question state without a ConfirmDialog in its file, each with its reason. */
 const LOCAL = 'throws away or converts a local draft';
 const STATES = {
-  'tabs/characters/CharactersTab.tsx#discardArmed': LOCAL,
   'tabs/characters/FigureStored.tsx#confirm': 'opens StoredDeleteDialog, which lists every file',
   'tabs/characters/TemplateCutTextureBox.tsx#confirm': 'puts a rejected answer on the figure, deletes nothing',
   'tabs/characters/TemplateCutTextureBox.tsx#confirmBack': 'starts a job and names its cost, deletes nothing',
@@ -223,7 +222,7 @@ for (const f of ['components/ModelGallery.tsx', 'tabs/props/PropDetail.tsx', 'ta
 eq('ParkedList asks', text('tabs/variant/ParkedList.tsx').includes('<ConfirmDialog'), true);
 
 /** A click that changes its own button into a question; the rest throw away or convert a local draft. */
-const DRAFTS = ['tabs/characters/CharactersTab.tsx', 'tabs/map/TerrainTools.tsx'];
+const DRAFTS = ['tabs/map/TerrainTools.tsx'];
 const armed = tree(join(ROOT, 'frontend/src'))
   .filter((f) => /\bt\([^)]*["'](?:Really (?:delete|remove|reset|discard|convert)|Sure\?|Click again to delete)/.test(readFileSync(f, 'utf8')))
   .map((f) => relative(join(ROOT, 'frontend/src'), f)).sort();

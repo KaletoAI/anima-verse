@@ -32,6 +32,11 @@
  * SHOE (footwearDraft.ts). Stored: cap 1.10 (the default), width and length auto, not moved.
  *   Cap 1.05, length 4 and forward 3 mm -> ONE body {width_cap: 1.05, allowance: {length: 4}, manual: {… 3 …}}; the width
  *   nobody touched is not sent. The re-fit follows for length or position, not for the cap alone. No item yet -> defaults.
+ * SHEET (pendingFields.ts). Stored home: place A, room 2; the skill `ride` has range 5 and night false.
+ *   Home B with no room, then range 9, night on and night off again -> "Save (2)": home counts once, night is back at its stored
+ *   value. Body: home {B, ''} (always both keys) and skills {ride: {range: 9}}. Home back to A/2 -> nothing of it is pending.
+ *   Both sent, range typed to 11 while the save runs, home stored and the skill too -> only range 11 stays pending; the skill
+ *   refused -> range stays, home is gone.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -71,6 +76,7 @@ try {
     'export * from ' + from('tabs/characters/extensionDraft.ts'),
     'export * from ' + from('tabs/characters/hairstyleDraft.ts'),
     'export * from ' + from('tabs/characters/footwearDraft.ts'),
+    'export * from ' + from('tabs/characters/pendingFields.ts'),
   ].join('\n'));
   const outfile = join(dir, 'drafts.mjs');
   await esbuild.build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'neutral', logLevel: 'silent',
@@ -144,6 +150,20 @@ try {
   const edited = m.changedFields(m.setFields(m.openRecord('s', shoe, shoe), { widthCap: 1.05, length: 4, manual }));
   eq('shoe: one body', m.footwearBody(edited), { width_cap: 1.05, allowance: { length: 4 }, manual });
   eq('shoe: re-fits', [{ widthCap: 1.05 }, { length: 4 }, { manual }].map((c) => m.refitsAfterSave(c)), [false, true, true]);
+
+  // ── sheet ─────────────────────────────────────────────────────────────────
+  const at = (home_location, home_room) => ({ home_location, home_room });
+  const ride = { range: 5, night: false }, target = m.skillTarget('ride');
+  let sheet = m.queueHome(m.emptyFields(), at('B', ''), at('A', '2'));
+  sheet = m.queueAgainst(sheet, target, { range: 9 }, ride);
+  sheet = m.queueAgainst(sheet, target, { night: true }, ride);
+  eq('sheet: three', m.pendingFieldCount(sheet), 3);
+  sheet = m.queueAgainst(sheet, target, { night: false }, ride);
+  eq('sheet: two', [m.pendingFieldCount(sheet), m.toSaveBody(sheet)], [2, { home: at('B', ''), skills: { ride: { range: 9 } } }]);
+  eq('sheet: home back', m.toSaveBody(m.queueHome(sheet, at('A', '2'), at('A', '2'))), { skills: { ride: { range: 9 } } });
+  const typed = m.queueAgainst(sheet, target, { range: 11 }, ride);
+  eq('sheet: typed during the save', m.toSaveBody(m.dropSaved(typed, sheet, ['home', target])), { skills: { ride: { range: 11 } } });
+  eq('sheet: the skill refused', m.toSaveBody(m.dropSaved(sheet, sheet, ['home'])), { skills: { ride: { range: 9 } } });
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

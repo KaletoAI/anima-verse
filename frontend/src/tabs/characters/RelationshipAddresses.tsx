@@ -4,6 +4,7 @@ import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useUnsavedGuard } from '../../lib/useDraft'
 import { loadCharacters } from '../../lib/refs'
+import { DetailToolbar } from '../../components/DetailToolbar'
 
 /**
  * Form of address per pair (Characters → Relationships).
@@ -184,14 +185,10 @@ export function RelationshipAddresses({ character }: { character: string }) {
                   <span style={{ fontSize: '0.8em', opacity: 0.6 }}>
                     {t(it.type)} · {t('closeness')} {Math.round(it.strength)}
                   </span>
-                  <button
-                    className="ga-btn ga-btn-sm ga-btn-primary"
-                    style={{ marginLeft: 'auto' }}
-                    disabled={!dirty(it) || busy === it.other}
-                    onClick={() => save(it.other)}
-                  >
-                    {busy === it.other ? t('Saving…') : t('Save')}
-                  </button>
+                  <DetailToolbar inline dirty={dirty(it)} saving={busy === it.other}
+                    onSave={() => { void save(it.other) }}
+                    onDiscard={() => setDraft((prev) => ({ ...prev,
+                      [it.other]: { outgoing: it.outgoing, incoming: it.incoming } }))} />
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82em' }}>
@@ -208,7 +205,6 @@ export function RelationshipAddresses({ character }: { character: string }) {
                       maxLength={MAX_LEN}
                       value={row.outgoing}
                       onChange={(e) => setField(it.other, 'outgoing', e.target.value)}
-                      onBlur={() => { if (dirty(it)) save(it.other) }}
                     />
                   </label>
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82em' }}>
@@ -220,7 +216,6 @@ export function RelationshipAddresses({ character }: { character: string }) {
                       maxLength={MAX_LEN}
                       value={row.incoming}
                       onChange={(e) => setField(it.other, 'incoming', e.target.value)}
-                      onBlur={() => { if (dirty(it)) save(it.other) }}
                     />
                   </label>
                 </div>

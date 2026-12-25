@@ -46,15 +46,22 @@ import { ActivityHomeTab } from './ActivityHomeTab'
 import { CharacterListPanel } from './CharacterListPanel'
 import {
   CONFIG_TARGET,
+  HOME_TARGET,
   IMAGEGEN_TARGET,
   PROFILE_TARGET,
   bodyTarget,
   draftValue,
+  dropSaved,
   emptyFields,
   pendingFieldCount,
+  queueAgainst,
   queueFields,
+  queueHome,
+  skillTarget,
   targetPatch,
   toSaveBody,
+  type FieldPatch,
+  type HomePlace,
   type PendingFields,
 } from './pendingFields'
 import { useConfirm } from '../../lib/useConfirm'
@@ -168,6 +175,8 @@ export function CharactersTab() {
   const [characters, setCharacters] = useState<CharacterRef[]>([])
   const [locations, setLocations] = useState<LocationRef[]>([])
   const [selected, setSelected] = useState<string>('')
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
   const [current, setCurrent] = useState<CurrentLocation | null>(null)
   const [currentFeeling, setCurrentFeeling] = useState<string>('')
   const [draft, setDraft] = useState<DraftPlacement | null>(null)
@@ -179,8 +188,6 @@ export function CharactersTab() {
   // placement below (`draft`) is the same idea, older and shaped by its three
   // routes; both feed the one Save and the one dirty count.
   const [buf, setBuf] = useState<PendingFields>(emptyFields)
-  /** The Discard button's second click (no `window.confirm` in this UI). */
-  const [discardArmed, setDiscardArmed] = useState(false)
   /** Bumped by a Discard. The field tab remounts on it, so text a user typed
    *  but never blurred — it never reached the buffer — goes back to the
    *  server's value as well. */
@@ -204,7 +211,6 @@ export function CharactersTab() {
   const leaveToSubTab = useRef<string | null>(null)
   // Per-character config (chat_mode, behavior toggles, …).
   const [cfg, setCfg] = useState<Record<string, unknown>>({})
-  const [savingField, setSavingField] = useState<string>('')
   const [subTab, setSubTab] = useState<string>('general')
   // Resolved template of the selected character — the source of the generic
   // field sections (Identity/Appearance/Behavior/…).
@@ -216,7 +222,7 @@ export function CharactersTab() {
   // Seasons of the world calendar — the option source of `season_day` fields.
   const [seasons, setSeasons] = useState<Array<{ value: string; label: string; days: number }>>([])
   // Activity & Home: home/sleep location + daily rhythm (grid is self-managed).
-  const [homeLoc, setHomeLoc] = useState<{ home_location: string; home_room: string }>({
+  const [homeLoc, setHomeLoc] = useState<HomePlace>({
     home_location: '',
     home_room: '',
   })
@@ -358,16 +364,20 @@ export function CharactersTab() {
     }
   }, [])
 
+  /** Reads the sheet. After a save (`sent` = the placement it saw and what was refused of it) the open sheet stays
+   *  mounted, and so does what was refused or typed since. */
   const reloadCurrent = useCallback(
-    async (name: string) => {
+    async (name: string, sent?: { draft: DraftPlacement; refused: string[] }) => {
       reloadAbortRef.current?.abort()
       reloadAbortRef.current = null
       const seq = ++reloadSeqRef.current
-      setCurrent(null)
-      setCurrentFeeling('')
-      setDraft(null)
-      setTemplate(null)
-      setTemplateId('')
+      if (!sent) {
+        setCurrent(null)
+        setCurrentFeeling('')
+        setDraft(null)
+        setTemplate(null)
+        setTemplateId('')
+      }
       if (!name) return
       const ctrl = new AbortController()
       reloadAbortRef.current = ctrl
@@ -398,11 +408,22 @@ export function CharactersTab() {
               if (seq === reloadSeqRef.current && !ctrl.signal.aborted) setTemplate(null)
             })
         }
-        setDraft({
+        const read: DraftPlacement = {
           locationId: loc.current_location_id || '',
           roomId: loc.current_room || '',
           activity: loc.current_activity || '',
           feeling: feel.current_feeling || '',
+        }
+        setDraft((d) => {
+          if (!sent || !d) return read
+          const place = sent.refused.includes('place')
+            || d.locationId !== sent.draft.locationId || d.roomId !== sent.draft.roomId
+          return {
+            locationId: place ? d.locationId : read.locationId,
+            roomId: place ? d.roomId : read.roomId,
+            activity: sent.refused.includes('activity') || d.activity !== sent.draft.activity ? d.activity : read.activity,
+            feeling: sent.refused.includes('feeling') || d.feeling !== sent.draft.feeling ? d.feeling : read.feeling,
+          }
         })
       } catch (e) {
         if ((e as Error)?.name === 'AbortError' || ctrl.signal.aborted || seq !== reloadSeqRef.current) return
@@ -577,88 +598,89 @@ export function CharactersTab() {
   /** Everything unsaved on this sheet — the number in the Save button. */
   const dirtyCount = pendingFieldCount(buf) + placementDirty
   dirtyRef.current = dirtyCount
-  // A Discard that is armed while nothing is left to throw away would fire on
-  // the next unrelated click.
-  useEffect(() => { if (!dirtyCount) setDiscardArmed(false) }, [dirtyCount])
 
   const save = useCallback(async () => {
     if (!selected || !draft || !current) return
     setSaving(true)
     try {
-      const tasks: Promise<unknown>[] = []
-      // Only POST what actually changed — fewer side-effects (e.g. the
-      // location POST also runs the avatar-room-entry hook). Compare
-      // against `current`, not against the pre-edit baseline that lives
-      // in `draft` itself.
-      const curLoc = current.current_location_id || ''
-      const curRoom = current.current_room || ''
-      const curAct = current.current_activity || ''
-      if (draft.locationId !== curLoc || (draft.roomId || '') !== curRoom) {
-        tasks.push(
-          apiPost(`/characters/${encodeURIComponent(selected)}/current-location`, {
-            current_location: draft.locationId,
-            current_room: draft.roomId,
-          }),
-        )
+      // Only what actually changed is sent — fewer side effects (the location
+      // POST also runs the avatar-room-entry hook). Every request answers for
+      // itself: what was stored leaves the draft, a refused one stays in it.
+      const url = `/characters/${encodeURIComponent(selected)}`
+      const sent = buf
+      const stored: string[] = []
+      const errors: string[] = []
+      const refused: string[] = []
+      const run = async (key: string, request: Promise<unknown>) => {
+        try {
+          await request
+          stored.push(key)
+        } catch (e) {
+          refused.push(key)
+          errors.push((e as Error).message)
+        }
       }
-      if ((draft.activity || '') !== curAct) {
-        tasks.push(
-          apiPost(`/characters/${encodeURIComponent(selected)}/current-activity`, {
-            current_activity: draft.activity,
-          }),
-        )
+      const placement: Promise<void>[] = []
+      const moves = draft.locationId !== (current.current_location_id || '')
+        || (draft.roomId || '') !== (current.current_room || '')
+      if (moves) {
+        placement.push(run('place', apiPost(`${url}/current-location`, {
+          current_location: draft.locationId, current_room: draft.roomId,
+        })))
+      }
+      if ((draft.activity || '') !== (current.current_activity || '')) {
+        placement.push(run('activity', apiPost(`${url}/current-activity`, { current_activity: draft.activity })))
       }
       if ((draft.feeling || '') !== (currentFeeling || '')) {
-        tasks.push(
-          apiPost(`/characters/${encodeURIComponent(selected)}/current-feeling`, {
-            current_feeling: draft.feeling,
-          }),
-        )
+        placement.push(run('feeling', apiPost(`${url}/current-feeling`, { current_feeling: draft.feeling })))
       }
-      await Promise.all(tasks)
+      await Promise.all(placement)
 
-      // The template fields, one request per STORE — not per field. Both
-      // stores take many fields at once, which is exactly what a sheet full
-      // of edits is; a store nobody touched is not addressed at all.
-      const enc = encodeURIComponent(selected)
-      const body = toSaveBody(buf)
-      const fieldTasks: Promise<unknown>[] = []
-      if (body.profile) fieldTasks.push(apiPost(`/characters/${enc}/profile`, { fields: body.profile }))
-      if (body.config) fieldTasks.push(apiPost(`/characters/${enc}/config`, { fields: body.config }))
+      // The fields, one request per STORE — not per field; a store nobody
+      // touched is not addressed at all.
+      const body = toSaveBody(sent)
+      const fields: Promise<void>[] = []
+      const store = (target: string, request: Promise<unknown>) => { fields.push(run(target, request)) }
+      if (body.profile) store(PROFILE_TARGET, apiPost(`${url}/profile`, { fields: body.profile }))
+      if (body.config) store(CONFIG_TARGET, apiPost(`${url}/config`, { fields: body.config }))
       // The image override takes the edited keys (a partial record — keys
-      // left out keep their stored value). The body slots are one request each.
-      if (body.imagegen) fieldTasks.push(apiPut(`/characters/${enc}/outfit-imagegen`, body.imagegen))
+      // left out keep their stored value).
+      if (body.imagegen) store(IMAGEGEN_TARGET, apiPut(`${url}/outfit-imagegen`, body.imagegen))
+      if (body.home) store(HOME_TARGET, apiPost(`${url}/home-location`, body.home))
       for (const [slotId, values] of Object.entries(body.body || {})) {
-        fieldTasks.push(
-          apiPost(`/characters/${enc}/body-slots/${encodeURIComponent(slotId)}`, { values }),
-        )
+        store(bodyTarget(slotId), apiPost(`${url}/body-slots/${encodeURIComponent(slotId)}`, { values }))
       }
-      await Promise.all(fieldTasks)
+      for (const [skillId, config] of Object.entries(body.skills || {})) {
+        store(skillTarget(skillId), apiPost(`${url}/skills/${encodeURIComponent(skillId)}`, { config }))
+      }
+      await Promise.all(fields)
 
-      setBuf(emptyFields())
-      setSavedSignal((n) => n + 1)
-      toast(t('Saved'))
+      if (errors.length) {
+        toast((stored.length ? t('Not everything was saved — the rest is still marked as unsaved') : t('Error'))
+          + ': ' + errors.join('; '), 'error')
+      } else {
+        toast(t('Saved'))
+      }
+      // The admin left this character while the save ran: the sheet shows another one.
+      if (selectedRef.current !== selected) return
+      if (body.home && stored.includes(HOME_TARGET)) setHomeLoc(body.home as unknown as HomePlace)
+      setBuf((now) => dropSaved(now, sent, stored))
+      if (stored.length) setSavedSignal((n) => n + 1)
       // Re-reading is not politeness here: fields flagged `reload_after_save`
       // make the server derive SIBLING keys the form never sent (the
-      // temporary-NPC lifetime recomputes `expires_at`). `reloadCurrent`
-      // drops the template, so the field tab remounts and refetches
-      // profile/config — one reload covers those, the placement view and the
-      // now-empty draft alike.
-      await reloadCurrent(selected)
-    } catch (e) {
-      // Nothing here writes partially per field, so the draft stays exactly
-      // as it is and Save can simply be pressed again.
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
+      // temporary-NPC lifetime recomputes `expires_at`). The sheet stays
+      // mounted, so an editor beside it (daily rhythm, soul text, package card)
+      // keeps its own unsaved work; a field tab reads its stores again.
+      if (stored.length) await reloadCurrent(selected, { draft, refused })
     } finally {
       setSaving(false)
     }
   }, [buf, current, currentFeeling, draft, reloadCurrent, selected, t, toast])
 
   /** Throw the whole draft away — the buffered fields AND the placement — and
-   *  take what the server has. Two clicks, no window.confirm. */
+   *  take what the server has. The toolbar asks before. */
   const discard = useCallback(() => {
     setBuf(emptyFields())
-    setDiscardArmed(false)
     setDiscardSignal((n) => n + 1)
     if (current) {
       setDraft({
@@ -680,7 +702,6 @@ export function CharactersTab() {
   // previous one would write its fields onto this character.
   useEffect(() => {
     setBuf(emptyFields())
-    setDiscardArmed(false)
   }, [selected])
 
   /** Remember one template field's new value instead of POSTing it.
@@ -755,23 +776,14 @@ export function CharactersTab() {
     [buf],
   )
 
-  // Home/sleep location — saved immediately via /home-location.
-  const saveHome = useCallback(
-    async (next: { home_location: string; home_room: string }) => {
-      if (!selected) return
-      setHomeLoc(next)
-      setSavingField('home_location')
-      try {
-        await apiPost(`/characters/${encodeURIComponent(selected)}/home-location`, next)
-        toast(t('Saved'))
-      } catch (e) {
-        toast(t('Error') + ': ' + (e as Error).message, 'error')
-      } finally {
-        setSavingField('')
-      }
-    },
-    [selected, t, toast],
-  )
+  const queueHomePlace = useCallback((next: HomePlace) => {
+    setBuf((b) => queueHome(b, next, homeLoc))
+  }, [homeLoc])
+
+  const queueSkill = useCallback((skillId: string, patch: FieldPatch, stored: FieldPatch) => {
+    setBuf((b) => queueAgainst(b, skillTarget(skillId), patch, stored))
+  }, [])
+  const skillDraftFor = useCallback((skillId: string) => targetPatch(buf, skillTarget(skillId)), [buf])
 
   const sortedCharacters = useMemo(
     () => [...characters].sort((a, b) => a.name.localeCompare(b.name)),
@@ -1017,43 +1029,17 @@ export function CharactersTab() {
                   <span>{selected}</span>
                 </span>
               }
-              // THE DRAFT. Save exists only while there IS one — a permanently
-              // greyed-out button teaches nothing about when it would do
-              // something — and its number is the only place the size of the
-              // unsaved work is visible. `disabled` gates the bar while the
-              // requests are in flight.
-              // The save re-reads the sheet, which rebuilds a field tab and the editors inside it.
-              onSave={dirtyCount > 0 ? () => {
+              // The save reads the sheet again, which rebuilds a field tab and the editors inside it.
+              onSave={() => {
                 if (subTab.startsWith('tab:')) guardPanels(() => { void save() })
                 else void save()
-              } : undefined}
+              }}
+              onDiscard={discard}
               count={dirtyCount}
               saving={saving}
               dirty={dirtyCount > 0}
               extra={
                 <>
-                  {dirtyCount > 0 ? (
-                    <>
-                      <button type="button"
-                        className={'ga-btn ga-btn-sm' + (discardArmed ? ' ga-btn-danger' : '')}
-                        disabled={saving}
-                        title={t('Throw the unsaved field changes away and take what the server has')}
-                        onClick={() => {
-                          if (discardArmed) discard()
-                          else setDiscardArmed(true)
-                        }}>
-                        {discardArmed
-                          ? t('Really discard {n}').replace('{n}', String(dirtyCount))
-                          : t('Discard')}
-                      </button>
-                      {discardArmed ? (
-                        <button type="button" className="ga-btn ga-btn-sm"
-                          onClick={() => setDiscardArmed(false)}>
-                          {t('Cancel')}
-                        </button>
-                      ) : null}
-                    </>
-                  ) : null}
                   <ExportButton
                     endpoint={`/characters/${encodeURIComponent(selected)}/export`}
                     filename={`${selected}_export.zip`}
@@ -1258,9 +1244,8 @@ export function CharactersTab() {
               <ActivityHomeTab
                 selected={selected}
                 locations={locations}
-                homeLoc={homeLoc}
-                savingField={savingField}
-                saveHome={saveHome}
+                homeLoc={{ ...homeLoc, ...targetPatch(buf, HOME_TARGET) }}
+                onHome={queueHomePlace}
                 schedule={schedule}
                 cfg={cfg}
                 homeLoading={homeLoading}
@@ -1302,6 +1287,9 @@ export function CharactersTab() {
                 character={selected}
                 onOpenCharacter={openFromPanel}
                 panelTabs={panelTabs}
+                draftFor={skillDraftFor}
+                queue={queueSkill}
+                savedSignal={savedSignal}
                 onSkillsChanged={() => setPanelTabsRev((n) => n + 1)}
               />
             ) : subTab.startsWith(PANEL_TAB) ? (
