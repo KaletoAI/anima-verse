@@ -13,7 +13,7 @@ namespace AnimaNative.Api;
 
 /// <summary>Task 63 / E10-T2, P3-R32/R33: scene fingerprints revalidate every access; terrain JSON uses
 /// content signatures learned from live indexes. locations_rev never enters persistence. The shared DiskCache
-/// supplies origin isolation, integrity and the 4 GiB LRU; signature reuse does not grant HTTP immutability.</summary>
+/// supplies origin isolation, integrity and the LRU; signature reuse does not grant HTTP immutability.</summary>
 public sealed partial class AnimaApi
 {
     private sealed record SignatureStamp(string Sig);

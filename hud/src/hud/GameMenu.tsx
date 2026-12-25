@@ -43,14 +43,14 @@ import { gameActions, getGameState, subscribeGameState } from './bus';
 import { isNativeHud } from './bridge';
 import { listPlayableCharacters } from '../api';
 import { releaseAvatar, takeOverCharacter } from './releaseAvatar';
-import { browserAntialias, checkScatterPrefs, DEFAULT_SCATTER_PREFS,
+import { browserAntialias, CACHE_SIZES_GB, checkScatterPrefs, DEFAULT_SCATTER_PREFS,
   effectiveRenderScale, renderScaleOf, RENDER_SCALES,
   pickBrowserAntiAliasing, SCATTER_PREF_MAX_M, SCATTER_PREF_MIN_M } from '../game/prefs';
 import { CHAT_ALPHA_MIN } from './chatPanel';
-import type { AntiAliasing, GraphicsPrefs, LightLevel, Prefs, RainLevel, ScatterPrefs,
+import type { AntiAliasing, CacheGb, GraphicsPrefs, LightLevel, Prefs, RainLevel, ScatterPrefs,
   TtsMode } from '../game/prefs';
 
-/** Binary units match the cache's 4 GiB limit and retain small entry sizes. */
+/** Binary units match the cache's limit and retain small entry sizes. */
 function cacheSize(bytes: number): string {
   const unit = bytes >= 1073741824 ? 'GiB' : bytes >= 1048576 ? 'MiB' : bytes >= 1024 ? 'KiB' : 'B';
   const divisor = { GiB: 1073741824, MiB: 1048576, KiB: 1024, B: 1 }[unit];
@@ -136,7 +136,7 @@ function Slider({ label, value, onPick, minPercent = 0 }: {
 /** A switch with two or three positions. Buttons rather than a `<select>`:
  *  every option is visible at once, and the whole menu stays operable with one
  *  click per decision. */
-function Choice<T extends string | boolean>({ label, value, options, onPick }: {
+function Choice<T extends string | boolean | number>({ label, value, options, onPick }: {
   label: string;
   value: T;
   options: ReadonlyArray<{ value: T; label: string }>;
@@ -328,6 +328,8 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
     { value: 'medium', label: t('Medium') },
     { value: 'high', label: t('High') },
   ];
+  const cacheSizes: ReadonlyArray<{ value: CacheGb; label: string }> = CACHE_SIZES_GB.map(
+    (gb) => ({ value: gb, label: `${gb} GiB` }));
   const rainLevels: ReadonlyArray<{ value: RainLevel; label: string }> = [
     { value: 'off', label: t('Off') },
     { value: 'simple', label: t('Simple') },
@@ -466,6 +468,11 @@ export function GameMenu({ prefs, onChange, perfOn, onPerfChange,
                 .replace('{size}', cacheSize(clientCache.bytes))
                 .replace('{limit}', cacheSize(clientCache.limitBytes))
                 .replace('{entries}', String(clientCache.entries))}
+            </p>
+            <Choice label={t('Cache size')} value={graphicsPrefs.cacheGb} options={cacheSizes}
+              onPick={(v) => onGraphicsChange({ ...graphicsPrefs, cacheGb: v })} />
+            <p className="hud-menu-hint">
+              {t('How much disk space the cache may use. When it is full, what was not used for longest goes first.')}
             </p>
             <button type="button" className="hud-menu-btn" onClick={() => gameActions.clearClientCache?.()}>
               {t('Clear cache')}

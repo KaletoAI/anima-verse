@@ -34,7 +34,7 @@ public class GraphicsPrefsVectorTests
         ["checkGraphicsPrefs"] = a => CheckJson(GraphicsPrefs.Check(a[0], a[1], a.Count > 2 ? a[2] : null,
             a.Count > 3 ? a[3] : null, a.Count > 4 ? a[4] : null, a.Count > 5 ? a[5] : null, a.Count > 6 ? a[6] : null,
             a.Count > 7 ? a[7] : null, a.Count > 8 ? a[8] : null, a.Count > 9 ? a[9] : null, a.Count > 10 ? a[10] : null, a.Count > 11 ? a[11] : null,
-            a.Count > 12 ? a[12] : null)),
+            a.Count > 12 ? a[12] : null, a.Count > 13 ? a[13] : null)),
         ["lightBudgetCapOf"] = a => JsonValue.Create(GraphicsPrefs.LightBudgetCapOf(a[0]!.GetValue<string>())),
         ["saveGraphicsPrefs"] = a => JsonValue.Create(GraphicsPrefs.Save(Prefs(a[0]))),
         ["msaaSamplesOf"] = a => JsonValue.Create(GraphicsPrefs.MsaaSamplesOf(a[0]!.GetValue<string>())),
@@ -91,5 +91,8 @@ public class GraphicsPrefsVectorTests
                 var p = new GraphicsPrefs(aa, on, scale, water, lamps, fog, cloth, vegetation, ambient, ground, light, rain, moving);
                 Assert.Equal(p, GraphicsPrefs.Load(GraphicsPrefs.Save(p)));
             }
+        foreach (var gb in GraphicsPrefs.CacheSizesGb)
+            Assert.Equal(gb * 1073741824L, GraphicsPrefs.Load(GraphicsPrefs.Save(GraphicsPrefs.Defaults with { CacheGb = gb })).CacheBytes);
+        Assert.Equal(AnimaNative.Cache.DiskCache.DefaultLimitBytes, GraphicsPrefs.Defaults.CacheBytes);
     }
 }

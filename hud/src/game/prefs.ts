@@ -340,6 +340,17 @@ export interface GraphicsPrefs {
   rainLevel: RainLevel;
   /** Paket 6: screens, holograms and the other moving scenery run; off = they stand still */
   movingScenery: boolean;
+  /** how much of the disk the native client's cache may use (GiB); means nothing in the browser */
+  cacheGb: CacheGb;
+}
+
+/** The "Size" option of the local cache in GiB, in menu order. */
+export type CacheGb = 4 | 8 | 12 | 20;
+export const CACHE_SIZES_GB: readonly CacheGb[] = [4, 8, 12, 20];
+
+/** An offered size as a number, else the default. */
+export function cacheGbOf(raw: unknown): CacheGb {
+  return CACHE_SIZES_GB.includes(raw as CacheGb) ? (raw as CacheGb) : 8;
 }
 
 /** Paket 4: the "Rain" option, in menu order. */
@@ -390,6 +401,7 @@ export const DEFAULT_GRAPHICS_PREFS: GraphicsPrefs = {
   lightLevel: 'high',
   rainLevel: 'full',
   movingScenery: true,
+  cacheGb: 8,
 };
 
 function antiAliasingOf(raw: unknown): AntiAliasing | null {
@@ -413,7 +425,7 @@ export type GraphicsPrefsCheck =
 export function checkGraphicsPrefs(antiAliasing: unknown, shadows: unknown, renderScale?: unknown,
   waterMirrors?: unknown, lampLights?: unknown, fogHorizon?: unknown, clothPhysics?: unknown,
   vegetationShadows?: unknown, ambientShading?: unknown, groundDetail?: unknown, lightLevel?: unknown,
-  rainLevel?: unknown, movingScenery?: unknown): GraphicsPrefsCheck {
+  rainLevel?: unknown, movingScenery?: unknown, cacheGb?: unknown): GraphicsPrefsCheck {
   const aa = antiAliasingOf(antiAliasing);
   if (aa === null) return { ok: false, error: 'antiAliasing' };
   if (typeof shadows !== 'boolean') return { ok: false, error: 'shadows' };
@@ -422,7 +434,7 @@ export function checkGraphicsPrefs(antiAliasing: unknown, shadows: unknown, rend
     clothPhysics: flag(clothPhysics, false), vegetationShadows: flag(vegetationShadows, true),
     ambientShading: flag(ambientShading, true), groundDetail: flag(groundDetail, true),
     lightLevel: lightLevelOf(lightLevel) ?? 'high', rainLevel: rainLevelOf(rainLevel) ?? 'full',
-    movingScenery: flag(movingScenery, true) } };
+    movingScenery: flag(movingScenery, true), cacheGb: cacheGbOf(cacheGb) } };
 }
 
 /**
@@ -458,6 +470,7 @@ export function loadGraphicsPrefs(raw: string | null): GraphicsPrefs {
     lightLevel: lightLevelOf(p.lightLevel) ?? 'high',
     rainLevel: rainLevelOf(p.rainLevel) ?? 'full',
     movingScenery: flag(p.movingScenery, true),
+    cacheGb: cacheGbOf(p.cacheGb),
   };
 }
 
@@ -469,7 +482,7 @@ export function saveGraphicsPrefs(p: GraphicsPrefs): string {
     clothPhysics: flag(p.clothPhysics, false), vegetationShadows: flag(p.vegetationShadows, true),
     ambientShading: flag(p.ambientShading, true), groundDetail: flag(p.groundDetail, true),
     lightLevel: lightLevelOf(p.lightLevel) ?? 'high', rainLevel: rainLevelOf(p.rainLevel) ?? 'full',
-    movingScenery: flag(p.movingScenery, true) });
+    movingScenery: flag(p.movingScenery, true), cacheGb: cacheGbOf(p.cacheGb) });
 }
 
 /** The MSAA sample count a level asks for — what the native client hands to

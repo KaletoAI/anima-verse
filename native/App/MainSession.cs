@@ -133,8 +133,15 @@ public partial class Main : Node3D
     /// the loading screen at once, then the normal world load. The HUD page is already up on the same session.
     /// </summary>
     private AnimaApi CreateCachedApi(string server)
-        => new(server, cache: _diskCacheEnabled ? new AnimaNative.Cache.DiskCache(
-            CacheRoot, new Uri(server)) : null);
+    {
+        if (!_diskCacheEnabled) return new AnimaApi(server);
+        // The stored size before the store opens: its start evicts down to the limit it is given.
+        var prefs = GraphicsPrefs.Load(StoredEntries(server).GetValueOrDefault(GraphicsPrefs.Key));
+        return new AnimaApi(server, cache: new AnimaNative.Cache.DiskCache(CacheRoot, new Uri(server), prefs.CacheBytes));
+    }
+
+    private IReadOnlyDictionary<string, string> StoredEntries(string server)
+        => _hud?.StoredEntries(new Uri(server)) ?? HudStorageStore.Load().EntriesFor(server);
 
     private async Task ResumeAsync(CarriedSession carried, LauncherSettings launch)
     {
@@ -161,7 +168,7 @@ public partial class Main : Node3D
     private void ReadStoredStart()
     {
         if (_api is null) return;
-        var stored = _hud?.StoredEntries(_api.BaseUri) ?? HudStorageStore.Load().EntriesFor(_api.BaseUri.ToString());
+        var stored = StoredEntries(_api.BaseUri.ToString());
         ReadStoredAudioStart(stored);
         _showAll = HudStorage.StartShowAll(stored, IsAdmin);
         _scatterPrefs = ScatterPrefs.Load(stored.GetValueOrDefault(HudStorage.ScatterPrefsKey));

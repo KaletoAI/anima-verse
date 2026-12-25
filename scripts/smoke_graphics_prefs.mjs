@@ -109,8 +109,12 @@
  *   check), saved after lightLevel. Every older stored value reads as 'full'
  *   — a world without weather draws nothing of it whatever the level.
  *   Paket 6 (moving scenery): movingScenery — a boolean like groundDetail,
- *   default true, falls back alone, never refuses a check, saved LAST (after
- *   rainLevel). Every older stored value reads as on.
+ *   default true, falls back alone, never refuses a check, saved after
+ *   rainLevel. Every older stored value reads as on.
+ *   Cache size: cacheGb — 4 | 8 | 12 | 20 (GiB of the native client's disk
+ *   cache), default 8, only these JSON numbers ('20', 16, 4.5, null, true →
+ *   8, the other fields untouched), never refuses a check, saved LAST. Every
+ *   older stored value reads as 8.
  *   Task 112 (terrain look stage 3): groundDetail — the same rule, default
  *   true, saved after ambientShading. Cases [112]: off through load/save/check,
  *   six invalid values (ambientShading held off, so a fallback cannot hide

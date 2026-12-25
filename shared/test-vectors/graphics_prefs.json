@@ -1,7 +1,7 @@
 {
   "format": "anima-test-vectors/1",
   "source": "scripts/smoke_graphics_prefs.mjs",
-  "comment": "Auto: budget=1920*1080. 1920x1080 and 1600x900 <= budget -> 1; 2560x1440 sqrt(.5625)=.75; 3840x1080 sqrt(.5)=.7071 -> floor .70; 3840x2160 sqrt(.25)=.5; 5120x1440 sqrt(.28125)=.5303 -> floor .5; 7680x2160 sqrt(.125)=.3536 -> floor .35 -> clamp .5. Steps use floor(sqrt(budget/pixels)*20)/20. Task 110: all three added switches default true independently. Only JSON booleans survive; strings, numbers, null, arrays and objects fall back to true without resetting other valid fields. Old values keep AA/shadows/scale and enable the new features. Task 111 (terrain look stage 1): vegetationShadows and ambientShading default true like the Task 110 switches, accept only JSON booleans and fall back alone; each invalid case keeps the other new switch off. An older stored value without them keeps AA/shadows/scale and enables both. Task 112 (terrain look stage 3): groundDetail follows the same rule — default true, only JSON booleans, falls back alone and is saved after ambientShading; each invalid case keeps ambientShading off, and a stage-1 value without it keeps all nine fields and enables it. Paket 3: lightLevel low|medium|high, default high, exact strings only, falls back alone, saved last; it never refuses a check. lightBudgetCapOf: low 6, medium 16, high 32 (the cap on the world light_budget; plan D1). Paket 4: rainLevel off|simple|full, default full, exact strings only, falls back alone, saved after lightLevel; it never refuses a check. off = no drops/splashes/streaks/SSR (the wet look stays), simple = half the drops and the streaks, full = all. Paket 6: movingScenery default true, only JSON booleans, falls back alone, saved after rainLevel; it never refuses a check. false = screens show their first picture, holograms stand.",
+  "comment": "Auto: budget=1920*1080. 1920x1080 and 1600x900 <= budget -> 1; 2560x1440 sqrt(.5625)=.75; 3840x1080 sqrt(.5)=.7071 -> floor .70; 3840x2160 sqrt(.25)=.5; 5120x1440 sqrt(.28125)=.5303 -> floor .5; 7680x2160 sqrt(.125)=.3536 -> floor .35 -> clamp .5. Steps use floor(sqrt(budget/pixels)*20)/20. Task 110: all three added switches default true independently. Only JSON booleans survive; strings, numbers, null, arrays and objects fall back to true without resetting other valid fields. Old values keep AA/shadows/scale and enable the new features. Task 111 (terrain look stage 1): vegetationShadows and ambientShading default true like the Task 110 switches, accept only JSON booleans and fall back alone; each invalid case keeps the other new switch off. An older stored value without them keeps AA/shadows/scale and enables both. Task 112 (terrain look stage 3): groundDetail follows the same rule — default true, only JSON booleans, falls back alone and is saved after ambientShading; each invalid case keeps ambientShading off, and a stage-1 value without it keeps all nine fields and enables it. Paket 3: lightLevel low|medium|high, default high, exact strings only, falls back alone, saved last; it never refuses a check. lightBudgetCapOf: low 6, medium 16, high 32 (the cap on the world light_budget; plan D1). Paket 4: rainLevel off|simple|full, default full, exact strings only, falls back alone, saved after lightLevel; it never refuses a check. off = no drops/splashes/streaks/SSR (the wet look stays), simple = half the drops and the streaks, full = all. Paket 6: movingScenery default true, only JSON booleans, falls back alone, saved after rainLevel; it never refuses a check. false = screens show their first picture, holograms stand. cacheGb (the disk cache of the native client, GiB): 4|8|12|20, default 8, exact JSON numbers only, falls back alone, saved after movingScenery; it never refuses a check.",
   "cases": [
     {
       "label": "[110] older stored value keeps existing settings",
@@ -22,7 +22,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -44,7 +45,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -66,7 +68,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -88,7 +91,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -110,7 +114,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -132,7 +137,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -154,7 +160,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -176,7 +183,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -198,7 +206,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -220,7 +229,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -242,7 +252,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -264,7 +275,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -286,7 +298,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -308,7 +321,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -333,7 +347,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -359,7 +374,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -421,7 +437,7 @@
           "renderScale": "auto"
         }
       ],
-      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[4] save off, true",
@@ -433,7 +449,7 @@
           "renderScale": "auto"
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[5] msaa off = 0",
@@ -561,7 +577,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -584,7 +601,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -597,7 +615,7 @@
           "renderScale": "auto"
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale auto",
@@ -622,7 +640,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -645,7 +664,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -658,7 +678,7 @@
           "renderScale": 1
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":1,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":1,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 1",
@@ -683,7 +703,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -706,7 +727,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -719,7 +741,7 @@
           "renderScale": 0.85
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.85,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.85,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.85",
@@ -744,7 +766,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -767,7 +790,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -780,7 +804,7 @@
           "renderScale": 0.75
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.75",
@@ -805,7 +829,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -828,7 +853,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -841,7 +867,7 @@
           "renderScale": 0.66
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.66,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.66,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.66",
@@ -866,7 +892,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -889,7 +916,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -902,7 +930,7 @@
           "renderScale": 0.5
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.5,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[9] checkGraphicsPrefs scale 0.5",
@@ -927,7 +955,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -950,7 +979,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -976,7 +1006,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -999,7 +1030,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1025,7 +1057,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1048,7 +1081,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1074,7 +1108,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1097,7 +1132,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1123,7 +1159,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1146,7 +1183,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1172,7 +1210,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1195,7 +1234,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1221,7 +1261,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1244,7 +1285,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1270,7 +1312,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1293,7 +1336,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1319,7 +1363,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1544,7 +1589,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1560,7 +1606,7 @@
           "fogHorizon": true
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":false,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":false,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[110] checkGraphicsPrefs waterMirrors off",
@@ -1588,7 +1634,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1611,7 +1658,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1640,7 +1688,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1663,7 +1712,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1692,7 +1742,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1715,7 +1766,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1744,7 +1796,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1767,7 +1820,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1796,7 +1850,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1819,7 +1874,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1848,7 +1904,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1871,7 +1928,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1900,7 +1958,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1923,7 +1982,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -1939,7 +1999,7 @@
           "fogHorizon": true
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":false,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":false,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[110] checkGraphicsPrefs lampLights off",
@@ -1967,7 +2027,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -1990,7 +2051,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2019,7 +2081,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2042,7 +2105,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2071,7 +2135,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2094,7 +2159,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2123,7 +2189,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2146,7 +2213,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2175,7 +2243,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2198,7 +2267,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2227,7 +2297,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2250,7 +2321,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2279,7 +2351,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2302,7 +2375,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2318,7 +2392,7 @@
           "fogHorizon": false
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":false,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":false,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[110] checkGraphicsPrefs fogHorizon off",
@@ -2346,7 +2420,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2369,7 +2444,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2398,7 +2474,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2421,7 +2498,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2450,7 +2528,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2473,7 +2552,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2502,7 +2582,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2525,7 +2606,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2554,7 +2636,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2577,7 +2660,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2606,7 +2690,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2629,7 +2714,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2658,7 +2744,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2681,7 +2768,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2700,7 +2788,7 @@
           "ambientShading": true
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":false,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":false,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[111] checkGraphicsPrefs vegetationShadows off",
@@ -2731,7 +2819,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2754,7 +2843,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2773,7 +2863,7 @@
           "ambientShading": false
         }
       ],
-      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":false,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"off\",\"shadows\":false,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":false,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[111] checkGraphicsPrefs ambientShading off",
@@ -2804,7 +2894,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2827,7 +2918,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2859,7 +2951,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2882,7 +2975,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2914,7 +3008,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2937,7 +3032,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -2969,7 +3065,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -2992,7 +3089,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3024,7 +3122,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3047,7 +3146,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3079,7 +3179,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3102,7 +3203,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3134,7 +3236,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3157,7 +3260,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3189,7 +3293,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3212,7 +3317,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3244,7 +3350,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3267,7 +3374,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3299,7 +3407,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3322,7 +3431,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3354,7 +3464,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3377,7 +3488,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3409,7 +3521,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3432,7 +3545,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3464,7 +3578,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3487,7 +3602,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3509,7 +3625,8 @@
         "groundDetail": false,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3523,7 +3640,7 @@
           "groundDetail": false
         }
       ],
-      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":true,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":false,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"4x\",\"shadows\":true,\"renderScale\":0.75,\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":false,\"lightLevel\":\"high\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[112] checkGraphicsPrefs groundDetail off",
@@ -3555,7 +3672,8 @@
           "groundDetail": false,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3578,7 +3696,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3611,7 +3730,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3634,7 +3754,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3667,7 +3788,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3690,7 +3812,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3723,7 +3846,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3746,7 +3870,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3779,7 +3904,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3802,7 +3928,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3835,7 +3962,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3858,7 +3986,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3891,7 +4020,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -3914,7 +4044,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3936,7 +4067,8 @@
         "groundDetail": true,
         "lightLevel": "medium",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3958,7 +4090,8 @@
         "groundDetail": true,
         "lightLevel": "low",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -3980,7 +4113,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -4002,7 +4136,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -4036,7 +4171,8 @@
           "groundDetail": true,
           "lightLevel": "low",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -4071,7 +4207,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -4085,7 +4222,7 @@
           "lightLevel": "medium"
         }
       ],
-      "expect": "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"medium\",\"rainLevel\":\"full\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"medium\",\"rainLevel\":\"full\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[P3] lightBudgetCapOf low",
@@ -4130,7 +4267,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "simple",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -4152,7 +4290,8 @@
         "groundDetail": true,
         "lightLevel": "low",
         "rainLevel": "off",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -4174,7 +4313,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -4196,7 +4336,8 @@
         "groundDetail": true,
         "lightLevel": "medium",
         "rainLevel": "full",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -4231,7 +4372,8 @@
           "groundDetail": true,
           "lightLevel": "high",
           "rainLevel": "off",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -4267,7 +4409,8 @@
           "groundDetail": true,
           "lightLevel": "low",
           "rainLevel": "full",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -4290,7 +4433,7 @@
           "rainLevel": "simple"
         }
       ],
-      "expect": "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":true}"
+      "expect": "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":true,\"cacheGb\":8}"
     },
     {
       "label": "[P6] stored movingScenery false",
@@ -4311,7 +4454,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "simple",
-        "movingScenery": false
+        "movingScenery": false,
+        "cacheGb": 8
       }
     },
     {
@@ -4333,7 +4477,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "simple",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -4355,7 +4500,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "simple",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -4377,7 +4523,8 @@
         "groundDetail": true,
         "lightLevel": "high",
         "rainLevel": "simple",
-        "movingScenery": true
+        "movingScenery": true,
+        "cacheGb": 8
       }
     },
     {
@@ -4413,7 +4560,8 @@
           "groundDetail": true,
           "lightLevel": "low",
           "rainLevel": "simple",
-          "movingScenery": false
+          "movingScenery": false,
+          "cacheGb": 8
         }
       }
     },
@@ -4450,7 +4598,8 @@
           "groundDetail": true,
           "lightLevel": "low",
           "rainLevel": "simple",
-          "movingScenery": true
+          "movingScenery": true,
+          "cacheGb": 8
         }
       }
     },
@@ -4474,7 +4623,292 @@
           "movingScenery": false
         }
       ],
-      "expect": "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false}"
+      "expect": "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false,\"cacheGb\":8}"
+    },
+    {
+      "label": "[R6] stored cacheGb 4",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false,\"cacheGb\":4}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "high",
+        "rainLevel": "simple",
+        "movingScenery": false,
+        "cacheGb": 4
+      }
+    },
+    {
+      "label": "[R6] stored cacheGb 12",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false,\"cacheGb\":12}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "high",
+        "rainLevel": "simple",
+        "movingScenery": false,
+        "cacheGb": 12
+      }
+    },
+    {
+      "label": "[R6] stored cacheGb 20",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false,\"cacheGb\":20}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "high",
+        "rainLevel": "simple",
+        "movingScenery": false,
+        "cacheGb": 20
+      }
+    },
+    {
+      "label": "[R6] cacheGb string falls back alone",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false,\"cacheGb\":\"20\"}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "high",
+        "rainLevel": "simple",
+        "movingScenery": false,
+        "cacheGb": 8
+      }
+    },
+    {
+      "label": "[R6] cacheGb no offered size falls back alone",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false,\"cacheGb\":16}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "high",
+        "rainLevel": "simple",
+        "movingScenery": false,
+        "cacheGb": 8
+      }
+    },
+    {
+      "label": "[R6] cacheGb fraction falls back alone",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false,\"cacheGb\":4.5}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "high",
+        "rainLevel": "simple",
+        "movingScenery": false,
+        "cacheGb": 8
+      }
+    },
+    {
+      "label": "[R6] cacheGb null falls back alone",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false,\"cacheGb\":null}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "high",
+        "rainLevel": "simple",
+        "movingScenery": false,
+        "cacheGb": 8
+      }
+    },
+    {
+      "label": "[R6] cacheGb boolean falls back alone",
+      "fn": "loadGraphicsPrefs",
+      "args": [
+        "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false,\"cacheGb\":true}"
+      ],
+      "expect": {
+        "antiAliasing": "2x",
+        "shadows": true,
+        "renderScale": "auto",
+        "waterMirrors": true,
+        "lampLights": true,
+        "fogHorizon": true,
+        "clothPhysics": false,
+        "vegetationShadows": true,
+        "ambientShading": true,
+        "groundDetail": true,
+        "lightLevel": "high",
+        "rainLevel": "simple",
+        "movingScenery": false,
+        "cacheGb": 8
+      }
+    },
+    {
+      "label": "[R6] checkGraphicsPrefs cacheGb 20",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "off",
+        false,
+        "auto",
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        "low",
+        "simple",
+        false,
+        20
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "off",
+          "shadows": false,
+          "renderScale": "auto",
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": true,
+          "groundDetail": true,
+          "lightLevel": "low",
+          "rainLevel": "simple",
+          "movingScenery": false,
+          "cacheGb": 20
+        }
+      }
+    },
+    {
+      "label": "[R6] checkGraphicsPrefs cacheGb invalid never refuses",
+      "fn": "checkGraphicsPrefs",
+      "args": [
+        "off",
+        false,
+        "auto",
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        "low",
+        "simple",
+        false,
+        "20"
+      ],
+      "expect": {
+        "ok": true,
+        "prefs": {
+          "antiAliasing": "off",
+          "shadows": false,
+          "renderScale": "auto",
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": true,
+          "groundDetail": true,
+          "lightLevel": "low",
+          "rainLevel": "simple",
+          "movingScenery": false,
+          "cacheGb": 8
+        }
+      }
+    },
+    {
+      "label": "[R6] saveGraphicsPrefs writes cacheGb last",
+      "fn": "saveGraphicsPrefs",
+      "args": [
+        {
+          "antiAliasing": "2x",
+          "shadows": true,
+          "renderScale": "auto",
+          "waterMirrors": true,
+          "lampLights": true,
+          "fogHorizon": true,
+          "clothPhysics": false,
+          "vegetationShadows": true,
+          "ambientShading": true,
+          "groundDetail": true,
+          "lightLevel": "high",
+          "rainLevel": "simple",
+          "movingScenery": false,
+          "cacheGb": 12
+        }
+      ],
+      "expect": "{\"antiAliasing\":\"2x\",\"shadows\":true,\"renderScale\":\"auto\",\"waterMirrors\":true,\"lampLights\":true,\"fogHorizon\":true,\"clothPhysics\":false,\"vegetationShadows\":true,\"ambientShading\":true,\"groundDetail\":true,\"lightLevel\":\"high\",\"rainLevel\":\"simple\",\"movingScenery\":false,\"cacheGb\":12}"
     }
   ]
 }

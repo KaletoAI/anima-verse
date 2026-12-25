@@ -14,6 +14,21 @@ public partial class Main : Node3D
 {
     private string CacheRoot => _options?.CacheDir ?? ProjectSettings.GlobalizePath("user://cache");
     private ulong _nextCacheReadout;
+    private AnimaNative.Cache.DiskCache.Removals? _loggedRemovals;
+    private ulong _nextRemovalsLog;
+
+    /// <summary>What left the disk cache since the last line (over the limit, or replaced), at most once a minute.</summary>
+    private void LogCacheRemovals()
+    {
+        if (_api?.CacheStore?.Removed is not { } now || ReferenceEquals(now, _loggedRemovals) || Time.GetTicksMsec() < _nextRemovalsLog) return;
+        if (now.Evicted + now.Replaced > 0)
+        {
+            Log(_api.CacheSummary());
+            _nextRemovalsLog = Time.GetTicksMsec() + 60_000;
+        }
+        _loggedRemovals = now;
+    }
+
     private void PublishClientCache(bool force = false)
     {
         if (_hud is not { } hud || !IsInstanceValid(hud)) return;
@@ -144,7 +159,7 @@ public partial class Main : Node3D
         }
         var check = GraphicsPrefs.Check(p["antiAliasing"], p["shadows"], p["renderScale"],
             p["waterMirrors"], p["lampLights"], p["fogHorizon"], p["clothPhysics"], p["vegetationShadows"], p["ambientShading"],
-            p["groundDetail"], p["lightLevel"], p["rainLevel"], p["movingScenery"]);
+            p["groundDetail"], p["lightLevel"], p["rainLevel"], p["movingScenery"], p["cacheGb"]);
         if (check.Prefs is not { } prefs)
         {
             Log($"applyGraphicsPrefs refused ({check.Error}): {p.ToJsonString()}");
@@ -190,12 +205,14 @@ public partial class Main : Node3D
         ApplyLightBudget();
         if (_weather is not null) _weather.Level = Sky.RainLevel.Of(prefs.RainLevel);
         _figures?.SetClothPhysics(prefs.ClothPhysics);
+        // A smaller cache deletes files: on a worker.
+        if (_api?.CacheStore is { } store && store.LimitBytes != prefs.CacheBytes) _ = System.Threading.Tasks.Task.Run(() => store.SetLimit(prefs.CacheBytes));
         Log($"graphics ({from}): anti-aliasing {prefs.AntiAliasing}"
             + (_options.Msaa is { } cli ? $" (--msaa wins: {cli})" : $" → msaa {msaa}")
             + $", shadows {(prefs.Shadows ? "on" : "off")}, cloth {(prefs.ClothPhysics ? "on" : "off")}"
             + $", vegetation shadows {(prefs.VegetationShadows && prefs.Shadows ? "on" : "off")}, ambient shading {(prefs.AmbientShading ? "on" : "off")}"
             + $", sky {(prefs.FogHorizon ? "on" : "off")}, ground detail {(prefs.GroundDetail ? "on" : "off")}"
-            + $", lights {prefs.LightLevel} (cap {GraphicsPrefs.LightBudgetCapOf(prefs.LightLevel)}), rain {prefs.RainLevel}, moving scenery {(prefs.MovingScenery ? "on" : "off")}");
+            + $", lights {prefs.LightLevel} (cap {GraphicsPrefs.LightBudgetCapOf(prefs.LightLevel)}), rain {prefs.RainLevel}, moving scenery {(prefs.MovingScenery ? "on" : "off")}, cache {prefs.CacheGb} GiB");
     }
 
     /// <summary>

@@ -2008,7 +2008,7 @@ browser's ground does not read it either (§ A9: the row carries the prop facts)
   mount ≤ 3 ms per 64 m step (was 100–160 ms of one frame).
 
 Far impostors (Tasks 38/91) use a 128² RGBA8 midday bake and its full mip chain.
-Finished bakes share the client disk cache's 4 GiB budget, LRU and Clear cache
+Finished bakes share the client disk cache's budget, LRU and Clear cache
 action. Keys include the model URL's content version (`v=`), texture size and
 `ImpostorDiskCache.BakeCodeVersion` (bump for any bake change). URLs without a
 content version remain session-only. A disk hit uploads the finished image
@@ -2059,7 +2059,12 @@ The next process start removes the cache's version trees before any worker
 loads. `--clear-cache` performs the same cold start without the HUD; scene
 and character reloads do not consume the flag. If clearing fails, that process
 runs without disk caching, logs the failure and retains the flag for a later
-restart. The limit is 4 GiB.
+restart. "Cache size" in the same section sets the limit (`cacheGb` of the
+graphics prefs: 4, 8, 12 or 20 GiB, default 8, per server; it is read before the
+store opens). Full, the least recently used bodies go. A model, clip or clip pack
+stored under a new `v=` takes the older versions of its address with it; a
+character's address keeps its last three, one per outfit worn. The `cache:` log
+line counts both (`evicted=`, `replaced=`).
 
 Bridge v4 `speak(url)` waits for a correlated `speech-done` acknowledgement
 on playback end, failure, stop or overflow (Task 65 / P3-R38). The HUD renders

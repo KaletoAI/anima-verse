@@ -139,7 +139,7 @@ public static class MatrixCheck
                 var parsed = Overview.GraphicsPrefs.Check(action["antiAliasing"], action["shadows"], action["renderScale"],
                     action["waterMirrors"], action["lampLights"], action["fogHorizon"], action["clothPhysics"],
                     action["vegetationShadows"], action["ambientShading"], action["groundDetail"], action["lightLevel"],
-                    action["rainLevel"], action["movingScenery"]);
+                    action["rainLevel"], action["movingScenery"], action["cacheGb"]);
                 graphics.Apply(parsed.Prefs!.Value, ctx);
                 Expect($"G110 {field} action equals matrix variants", Snapshot(ctx, cuts) == expected, expected);
                 graphics.Apply(parsed.Prefs.Value, ctx); // A repeated off must not capture a disabled baseline.

@@ -22,7 +22,8 @@ public sealed partial class AnimaApi
     public BootMeasurements Measurements { get; } = new();
     private long _cacheHits, _revalidated, _fetched, _saved;
     public string CacheSummary() => $"cache: hits={Interlocked.Read(ref _cacheHits)} revalidated(304)={Interlocked.Read(ref _revalidated)} "
-        + $"fetched={Interlocked.Read(ref _fetched)} bytes_saved={Interlocked.Read(ref _saved)} disk={_byteCache?.Bytes ?? 0}/{_byteCache?.LimitBytes ?? DiskCache.DefaultLimitBytes}";
+        + $"fetched={Interlocked.Read(ref _fetched)} bytes_saved={Interlocked.Read(ref _saved)} disk={_byteCache?.Bytes ?? 0}/{_byteCache?.LimitBytes ?? DiskCache.DefaultLimitBytes}"
+        + (_byteCache?.Removed is { } r ? $" evicted={r.Evicted} ({r.EvictedBytes} bytes) replaced={r.Replaced} ({r.ReplacedBytes} bytes)" : "");
 
     private bool Cacheable(Uri uri)
     {

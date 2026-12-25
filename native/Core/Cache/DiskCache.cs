@@ -18,12 +18,17 @@ namespace AnimaNative.Cache;
 public sealed class DiskCache : IDisposable
 {
     public const int FormatVersion = 1;
-    public const long DefaultLimitBytes = 4L * 1024 * 1024 * 1024;
+    /// <summary>The Graphics tab's default size (<see cref="Overview.GraphicsPrefs.CacheGb"/>).</summary>
+    public const long DefaultLimitBytes = 8L * 1024 * 1024 * 1024;
     public sealed record Entry(string Key, string File, long Bytes, string Digest, string? Etag,
         string CacheControl, bool Immutable, DateTimeOffset StoredAt, DateTimeOffset FreshUntil, DateTimeOffset LastUsed);
     private sealed record Index(int Version, List<Entry> Entries);
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    /// <summary>The bytes of <see cref="_entries"/>, kept along by <see cref="Put"/> and <see cref="RemoveCore"/>.</summary>
+    private long _total;
+    /// <summary>The versions there are of one address (<see cref="FamilyOf"/>).</summary>
+    private readonly Dictionary<string, List<string>> _families = new(StringComparer.Ordinal);
     private readonly object _bodyGate = new();
     // Each indexed entry and each pending publication owns a reference. Deletion cannot race a prepared body.
     private readonly Dictionary<string, int> _bodyReferences = new(StringComparer.Ordinal);
@@ -34,6 +39,10 @@ public sealed class DiskCache : IDisposable
     private const string ClearMarker = "pending_clear";
     public sealed record Stats(long Bytes, long LimitBytes, int Entries);
     private Stats _snapshot;
+    /// <summary>What this process took out of the cache: over the limit, or replaced by a newer version.</summary>
+    public sealed record Removals(int Evicted, long EvictedBytes, int Replaced, long ReplacedBytes);
+    private Removals _removed = new(0, 0, 0, 0);
+    public Removals Removed => Volatile.Read(ref _removed);
     private bool _pendingClear, _dirty;
     private volatile bool _disposed;
     private Timer? _flushTimer;
@@ -41,7 +50,7 @@ public sealed class DiskCache : IDisposable
     /// <summary>Task 67 #3: the frame thread reads one immutable snapshot, without locks, file IO or enumeration.</summary>
     public Stats Readout => Volatile.Read(ref _snapshot);
     private void PublishReadout() => Volatile.Write(ref _snapshot, _pendingClear
-        ? new(0, LimitBytes, 0) : new(_entries.Values.Sum(e => e.Bytes), LimitBytes, _entries.Count));
+        ? new(0, LimitBytes, 0) : new(_total, LimitBytes, _entries.Count));
     /// <summary>Task 67 #3: acknowledge the durable clear marker before zeroing the published readout.</summary>
     public void RequestClear()
     {
@@ -70,15 +79,16 @@ public sealed class DiskCache : IDisposable
         catch (Exception e) when (Io(e)) { return false; }
     }
     public string DirectoryPath { get; }
-    public long LimitBytes { get; }
-    public long Bytes { get { lock (_gate) return _entries.Values.Sum(e => e.Bytes); } }
+    private long _limit;
+    public long LimitBytes => Volatile.Read(ref _limit);
+    public long Bytes { get { lock (_gate) return _total; } }
     public int Count { get { lock (_gate) return _entries.Count; } }
     public DateTimeOffset Now => _now();
 
     public DiskCache(string root, Uri origin, long limitBytes = DefaultLimitBytes, int formatVersion = FormatVersion,
                      Func<DateTimeOffset>? now = null)
     {
-        LimitBytes = Math.Max(0, limitBytes); _version = formatVersion; _now = now ?? (() => DateTimeOffset.UtcNow);
+        _limit = Math.Max(0, limitBytes); _version = formatVersion; _now = now ?? (() => DateTimeOffset.UtcNow);
         _snapshot = new(0, LimitBytes, 0);
         root = _root = Path.GetFullPath(root);
         DirectoryPath = Path.Combine(root, "v" + formatVersion, OriginHash(origin));
@@ -98,7 +108,7 @@ public sealed class DiskCache : IDisposable
                     var index = JsonSerializer.Deserialize<Index>(System.IO.File.ReadAllBytes(path), _json);
                     if (index?.Version == formatVersion && index.Entries is not null)
                         foreach (var e in index.Entries)
-                            if (Valid(e)) _entries[e.Key] = e;
+                            if (Valid(e)) Put(e);
                 }
                 catch (Exception e) when (e is JsonException or ArgumentException or NullReferenceException) { }
             }
@@ -107,9 +117,10 @@ public sealed class DiskCache : IDisposable
             var kept = _entries.Values.Select(e => e.File).ToHashSet(StringComparer.Ordinal);
             foreach (var file in Directory.GetFiles(DirectoryPath))
                 if (Path.GetFileName(file) != "index.json" && !kept.Contains(Path.GetFileName(file))) System.IO.File.Delete(file);
+            foreach (var family in _families.Keys.ToArray()) DropReplaced(family);
             Evict(); Save();
         }
-        catch (Exception e) when (Io(e)) { _entries.Clear(); PublishReadout(); }
+        catch (Exception e) when (Io(e)) { _entries.Clear(); _families.Clear(); _total = 0; PublishReadout(); }
     }
 
     /// <summary>The index knows the key; its body is checked only by <see cref="Read"/>.</summary>
@@ -183,9 +194,11 @@ public sealed class DiskCache : IDisposable
             {
                 if (_disposed) return;
                 _entries.TryGetValue(key, out old);
-                _entries[key] = new(key, file, body.LongLength, digest, etag, policy.CacheControl, policy.Immutable,
-                    Now, policy.FreshUntil, Now);
+                Put(new(key, file, body.LongLength, digest, etag, policy.CacheControl, policy.Immutable,
+                    Now, policy.FreshUntil, Now));
                 published = true; // The pending body reference now belongs to the indexed entry.
+                // Immutable = the bytes are the ones the address names, so this is the version of today.
+                if (policy.Immutable && FamilyOf(key) is { } family) DropReplaced(family);
                 Evict(); PublishReadout(); MarkDirty();
                 if (_entries.TryGetValue(key, out var stored)) Remember(body, stored);
             }
@@ -223,16 +236,75 @@ public sealed class DiskCache : IDisposable
            && e.Digest.All(Uri.IsHexDigit) && System.IO.File.Exists(Path.Combine(DirectoryPath, e.File));
     private void Evict()
     {
-        long total = _entries.Values.Sum(e => e.Bytes);
+        if (_total <= LimitBytes) return;
+        int count = 0;
+        long before = _total;
         foreach (var e in _entries.Values.OrderBy(e => e.LastUsed).ThenBy(e => e.Key, StringComparer.Ordinal).ToArray())
         {
-            if (total <= LimitBytes) break;
-            RemoveCore(e.Key); total -= e.Bytes;
+            if (_total <= LimitBytes) break;
+            RemoveCore(e.Key); count++;
         }
+        var r = _removed;
+        Volatile.Write(ref _removed, r with { Evicted = r.Evicted + count, EvictedBytes = r.EvictedBytes + before - _total });
+    }
+
+    /// <summary>The size set in the Graphics tab; a smaller one evicts at once (file IO: not on the frame thread).</summary>
+    public void SetLimit(long bytes)
+    {
+        lock (_gate)
+        {
+            if (_disposed || LimitBytes == Math.Max(0, bytes)) return;
+            Volatile.Write(ref _limit, Math.Max(0, bytes));
+            Evict(); PublishReadout(); MarkDirty();
+        }
+    }
+
+    /// <summary>The address without its content version; null for one that carries none (it is never replaced by another).</summary>
+    private static string? FamilyOf(string key)
+    {
+        if (ContentVersion.Of(key) is null) return null;
+        int q = key.IndexOf('?');
+        return key[..(q + 1)] + string.Join('&', key[(q + 1)..].Split('&').Where(p => !p.StartsWith("v=", StringComparison.Ordinal)));
+    }
+
+    /// <summary>One version of an address is alive. A character's address is shared by its outfits, one version each: the
+    /// last three stay, so a change back and forth is no download.</summary>
+    private static int KeptOf(string family) => family.StartsWith("/characters/", StringComparison.Ordinal) ? 3 : 1;
+
+    private void DropReplaced(string family)
+    {
+        int kept = KeptOf(family);
+        if (!_families.TryGetValue(family, out var keys) || keys.Count <= kept) return;
+        // Only an immutable answer proves its version; without one among them nothing here is known to be old.
+        if (!keys.Any(k => _entries[k].Immutable)) return;
+        foreach (var e in keys.Select(k => _entries[k]).OrderByDescending(e => e.Immutable).ThenByDescending(e => e.StoredAt)
+                     .ThenBy(e => e.Key, StringComparer.Ordinal).Skip(kept).ToArray())
+        {
+            RemoveCore(e.Key);
+            var r = _removed;
+            Volatile.Write(ref _removed, r with { Replaced = r.Replaced + 1, ReplacedBytes = r.ReplacedBytes + e.Bytes });
+        }
+    }
+
+    /// <summary>Index an entry (its body reference is the caller's business).</summary>
+    private void Put(Entry e)
+    {
+        if (_entries.TryGetValue(e.Key, out var old)) _total -= old.Bytes;
+        else if (FamilyOf(e.Key) is { } family)
+        {
+            if (!_families.TryGetValue(family, out var keys)) _families[family] = keys = new();
+            keys.Add(e.Key);
+        }
+        _entries[e.Key] = e;
+        _total += e.Bytes;
     }
     private void RemoveCore(string key)
     {
-        if (_entries.Remove(key, out var e)) ReleaseBody(e.File);
+        if (!_entries.Remove(key, out var e)) return;
+        _total -= e.Bytes;
+        if (FamilyOf(key) is { } family && _families.TryGetValue(family, out var keys) && keys.Remove(key) && keys.Count == 0)
+            _families.Remove(family);
+        ReleaseBody(e.File);
     }
     private void RetainBody(string file)
     {
