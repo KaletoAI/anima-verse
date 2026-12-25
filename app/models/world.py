@@ -2270,10 +2270,11 @@ def add_location(name: str, description: str,
             (unambiguous) instead of by name. NEEDED with duplicate names —
             otherwise the name search hits the wrong place.
         create_new: Always create, never update. Without it a name that already
-            exists is read as an EDIT of that place, which is right for an
-            author typing a name into a form and wrong for anything generating
-            places in bulk (a map draft): there a name is a label, not a key,
-            and two mills on the same river are two mills.
+            exists is read as an EDIT of that place: a caller that means one
+            certain place passes location_id, one that means a new place
+            passes create_new. A name is a label, not a key; two mills on the
+            same river are two mills. (An admin who creates or copies ONE
+            place is asked for a free name first, world_ops.create_place.)
     """
     with world_write_lock:
         data = _load_world_data()
