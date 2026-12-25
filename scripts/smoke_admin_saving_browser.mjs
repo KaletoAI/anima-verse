@@ -41,12 +41,14 @@
  *             (water) goes on. On d2ceaea6e both drew every animation frame (smoke_render_on_demand [R6])
  *   requests  Characters opened: the roster's open-steps and npc/list each asked once, no hairstyle-cleanup, no clip listing and
  *             no /model3d, the places by name alone; Nora opened: still no /model3d. A click on "Clean up hairstyles" asks once
- *             and says there are none. The preview of a pair clip: the built characters once, the props once, no /model3d, also
- *             after the next clip. Lean answers: Tavern with its Taproom and nothing but ids and names; the sets of the clip listing
+ *             and says there are none. The preview of a pair clip: the built characters once, the props once, no /model3d, and the
+ *             preview rests 3 s after Pause. Lean answers: Tavern with its Taproom and nothing but ids and names; the sets of the clip listing
  *   stale     the Wardrobe's file is gone (404, as after a build). With a name typed in the sheet: the note with "Reload page",
  *             the page stays and General still has the name. Without: the page reloads itself once, the second time the note stands.
  *             The hashed files are immutable for a year, static/admin/settings.js is not
- *   mapview   20 wheel events within one frame or two -> the map is drawn at most 3 times (old: 20) and has the zoom of all 20
+ *   mapview   20 wheel events within one frame or two -> the map is drawn at most 3 times (old: 20) and has the zoom of all 20:
+ *             1.2^-20 of the one before, clamped to 0.05..40; the same for 20 events 5 ms apart, in and out. A drag of 40 moves
+ *             4 ms apart ends 120 and 80 px away, the last move included
  *   boundary  a corner of the 20 m plot dragged -> 0 writes, Save lights up; Save -> 1 write (the place), the corner stored
  *   german    no save, but the page in German: Manor's floor plan with the props open -> the tabs Bibliothek (open) and Platziert,
  *             which rests and says why while no room is selected; Hall selected -> it opens and names the empty room
@@ -684,6 +686,14 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await page.locator('[data-kind="greeting-hug"]').click()
     await page.waitForTimeout(2500)
     await shot('requests-poses')
+    // Playing it draws on and on; paused it swings out for 3 s and rests; played again it goes on.
+    const frames = async ms => { const n = async () => Number(await page.locator('[data-frames]').first().getAttribute('data-frames')); const before = await n(); await page.waitForTimeout(ms); return await n() - before }
+    assert.ok(await frames(1000) > 3, 'the playing preview stands still')
+    await page.getByRole('button', { name: '⏸ Pause' }).click()
+    await page.waitForTimeout(6000)
+    assert.equal(await frames(1500), 0, 'the paused preview is drawn on and on')
+    await page.getByRole('button', { name: '▶ Play' }).click()
+    assert.ok(await frames(1000) > 3, 'played again it stands still')
     const preview = () => [times('/characters/built-models'), times('/assets/props'), models()]
     assert.deepEqual(preview(), [1, 1, 0])
 
@@ -734,6 +744,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await open('Map')
     await page.locator('.ga-map-main svg').first().waitFor()
     await page.waitForTimeout(1500)
+    const start = Number((await page.locator('[data-view]').getAttribute('data-view')).split(',')[2])
     const [draws, factor] = await page.evaluate(async () => {
       const svg = document.querySelector('.ga-map-main svg'), r = svg.getBoundingClientRect()
       const bar = () => [...svg.querySelectorAll('text')].map(e => e.textContent).join('|')
@@ -751,6 +762,37 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     })
     assert.ok(draws >= 1 && draws <= 3, 'drawn ' + draws + ' times')
     assert.equal(factor, true)
+    // Events that fall between the frames and the renders they cause: no step is lost, in or out, nor the end of a drag.
+    const view = () => page.locator('[data-view]').getAttribute('data-view').then(text => text.split(',').map(Number))
+    const near = (got, want, what) => assert.ok(Math.abs(got / want - 1) < 1e-9, what + ': ' + got + ' instead of ' + want)
+    const clamp = zoom => Math.min(40, Math.max(0.05, zoom))
+    const wheel = deltaY => page.evaluate(async deltaY => {
+      const svg = document.querySelector('.ga-map-main svg'), r = svg.getBoundingClientRect()
+      for (let i = 0; i < 20; i++) {
+        svg.dispatchEvent(new WheelEvent('wheel', { deltaY, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, bubbles: true, cancelable: true }))
+        await new Promise(done => setTimeout(done, 5))
+      }
+      await new Promise(done => setTimeout(done, 300))
+    }, deltaY)
+    const steps = (from, factor) => { let zoom = from; for (let i = 0; i < 20; i++) zoom = clamp(zoom * factor); return zoom }
+    near((await view())[2], steps(start, 1 / 1.2), 'zoom of the burst')
+    for (const [deltaY, factor] of [[-100, 1.2], [100, 1 / 1.2]]) {
+      const from = (await view())[2]
+      await wheel(deltaY)
+      near((await view())[2], steps(from, factor), 'zoom after 20 steps')
+    }
+    const [cx, cz, zoom] = await view()
+    await page.evaluate(async () => {
+      const svg = document.querySelector('.ga-map-main svg'), r = svg.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
+      const send = (type, dx, dy) => svg.dispatchEvent(new PointerEvent(type, { button: 0, clientX: x + dx, clientY: y + dy, bubbles: true }))
+      send('pointerdown', 0, 0)
+      for (let i = 1; i <= 40; i++) { send('pointermove', i * 3, i * 2); await new Promise(done => setTimeout(done, 4)) }
+      send('pointerup', 120, 80)
+      await new Promise(done => setTimeout(done, 300))
+    })
+    const after = await view()
+    near((cx - after[0]) * zoom, 120, 'drag across')
+    near((cz - after[1]) * zoom, 80, 'drag down')
     await shot('mapview')
   })
 

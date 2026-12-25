@@ -61,6 +61,7 @@ import { apiGet, apiPatch, apiPost } from '../../lib/api'
 import { loadTestFigure, standHipsRef } from '../characters/Model3DViewer'
 import { rootAt, rootPath, ROLE_COLOR, type RootPath } from './ClipPreview'
 import { ModelTurnHint } from '../../components/ModelTurnHint'
+import { renderOnDemand } from '../../lib/renderOnDemand'
 import { attachModelTurn, configureViewControls, poseMatrix } from '../../lib/modelTurn'
 import { mountPlaceFigure, placeInteraction, placePhaseB } from './placeFigures'
 import { GROUND_MAX, GROUND_PROP, defaultBody, fittingProps, groundFits, groundRoom, groupProps, planFill, preselectProp, type FillReason } from './placePicker'
@@ -70,6 +71,8 @@ export const MANNEQUIN = '__mannequin__'
 /** D5: figures in the preview, and how many of them run strand hair. */
 export const MAX_FIGURES = 6
 const STRAND_FIGURES = 2
+/** How long a PAUSED preview is still stepped after its last change (seconds): hair swings out, the readout settles. */
+const SETTLE_S = 3
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
 interface ModelAnswer {
@@ -546,6 +549,9 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
   const speedRef = useRef(speed); speedRef.current = speed
   // The clip time outlives a rebuild (Apply reloads the clip): a paused figure is compared at the SAME instant.
   const timeRef = useRef(0)
+  /** Steps a paused preview again; set by the mounted scene. */
+  const stirRef = useRef<(() => void) | null>(null)
+  useEffect(() => { stirRef.current?.() }, [paused, speed, show, draftSeq, clips])
   const draftSeqRef = useRef(draftSeq); draftSeqRef.current = draftSeq
   const onReadoutRef = useRef(onReadout); onReadoutRef.current = onReadout
   const autoAlignOut = useRef(autoAlignRef); autoAlignOut.current = autoAlignRef
@@ -783,7 +789,6 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
     const host = hostRef.current
     if (!host || !scene || !kind) return
     let disposed = false
-    let raf = 0
     const disposers: Array<() => void> = []
     setStatus(t('Loading…'))
     setInfo(null)
@@ -1127,7 +1132,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
         configureViewControls(THREE, controls)
         controls.update()
         disposers.push(() => controls.dispose())
-        const turn = attachModelTurn(host)
+        const turn = attachModelTurn(host, { onChange: () => stirRef.current?.() })
         disposers.push(() => turn.dispose())
         const PIVOT: [number, number, number] = [0, 0.6, 0]
 
@@ -1466,7 +1471,7 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
         const q = new THREE.Quaternion()
         const fwd = new THREE.Vector3()
         const stageInv = new THREE.Matrix4()
-        let last = performance.now()
+        let stillFor = 0
         let lastInfo = 0
         let lastBudget = 0
         let ms = 0
@@ -1475,12 +1480,9 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
         let seenSeq = draftSeqRef.current
         let needsSeq: unknown = {}
         let lastTime = timeRef.current
-        const tick = () => {
-          if (disposed) return
-          raf = requestAnimationFrame(tick)
+        const tick = (realDelta: number) => {
           const now = performance.now()
-          const dt = Math.min(0.1, (now - last) / 1000)
-          last = now
+          const dt = Math.min(0.1, realDelta)
           turn.tick(dt)
           stage.matrix.fromArray(poseMatrix(turn.pose, PIVOT))
           stage.matrixWorldNeedsUpdate = true
@@ -2365,14 +2367,27 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
             cast: castOf(assignRef.current) })
         disposers.push(() => { if (autoAlignOut.current?.current === autoAlign) autoAlignOut.current.current = null })
         measureHeights()
-        tick()
+        // It rests while it is paused and has settled, and while nobody can see it.
+        const loop = renderOnDemand(host, (dt) => {
+          tick(dt)
+          stillFor += dt
+          return !pausedRef.current || stillFor < SETTLE_S
+        })
+        const stir = () => { stillFor = 0; loop.request() }
+        stirRef.current = stir
+        controls.addEventListener('change', loop.request)
+        renderer.domElement.addEventListener('webglcontextrestored', loop.request)
+        disposers.push(() => {
+          if (stirRef.current === stir) stirRef.current = null
+          loop.dispose()
+        })
+        stir()
       } catch (e) {
         setStatus(String(e))
       }
     })()
     return () => {
       disposed = true
-      cancelAnimationFrame(raf)
       onReadoutRef.current?.(null)
       disposers.forEach((d) => d())
     }

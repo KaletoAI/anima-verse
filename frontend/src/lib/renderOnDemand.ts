@@ -41,19 +41,27 @@ export function renderOnDemand(el: HTMLElement, draw: (dt: number) => boolean): 
     if (!raf && visible()) raf = requestAnimationFrame(frame)
   }
 
+  // A hidden tab runs no frames, so one that is pending would be drawn only on coming back, with the whole absence as
+  // its step: it is taken back instead.
+  const rest = () => {
+    cancelAnimationFrame(raf)
+    raf = 0
+    last = 0
+  }
+
   const observer = new IntersectionObserver((entries) => {
     inView = entries[entries.length - 1].isIntersecting
-    request()
+    if (inView) request()
+    else rest()
   })
   observer.observe(el)
-  const onVisibility = () => request()
+  const onVisibility = () => (document.hidden ? rest() : request())
   document.addEventListener('visibilitychange', onVisibility)
   return {
     request,
     dispose() {
       disposed = true
-      cancelAnimationFrame(raf)
-      raf = 0
+      rest()
       observer.disconnect()
       document.removeEventListener('visibilitychange', onVisibility)
     },
