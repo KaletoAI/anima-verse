@@ -1226,7 +1226,7 @@ Fill from (−30, 20, −25) to the origin: /√1925 → (−0.683763, 0.455842,
 × 4096/4094 = 147.2831 → texel 2r/4096 = **0.0719156 m** (browser 140/2048 = 0.0683594 m). Atlas 4096 (Godot default).
 
 **Materials** `building_original.glb`: all 8 materials Lambert + `DisableReceiveShadows` after `GlbLoader.BrowserLook`;
-the scatter shader `diffuse_lambert, shadows_disabled`; a terrain tile `CastShadow = Off`; `--msaa` default 4×, `0` off.
+the scatter shader `diffuse_lambert, shadows_disabled`; a terrain tile `CastShadow = Off`; `--msaa` default 2× (a bench run too), `0` off.
 
 **L6 the terrain's hemisphere term** (Task 26b). The pair light lights a Lambert surface with
 `linear(colour) · E · π · max(N·L, 0) / π`, the lower negative one subtracts the same for −n.y, so the pair adds

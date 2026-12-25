@@ -454,7 +454,7 @@ Arguments after `--` (no .env; all optional):
 | `--no-hud` | no HUD even when gdCEF is linked (the S2/S3 bench numbers were taken without it) |
 | `--no-water` | no water lift / water variant (= the browser's `&water=0`); the bench flags say `water: false` |
 | `--garment-push` | the GPU garment push ON (default off): garment and card-hair vertices pushed out of the body capsules in the vertex shader; see "Garment push" for what to look for |
-| `--msaa=0\|2\|4\|8` | 3D multisample anti-aliasing of the main view; overrides the menu's Graphics tab for the whole run. Not given: the stored Graphics tab level (`av3d.view.graphics.v1`, default 2×), a bench run 4× as before; `0` for a weak GPU or a bench comparison (the bench start line logs it) |
+| `--msaa=0\|2\|4\|8` | 3D multisample anti-aliasing of the main view; overrides the menu's Graphics tab for the whole run. Not given: the stored Graphics tab level (`av3d.view.graphics.v1`, default 2×), a bench run always 2×, the players' default (4× until 2026-12-25; every result carries `msaa`, compare only equal ones); `0` for a weak GPU or a comparison with an old `--msaa=0` result (the bench start line logs it) |
 | `--offline=DIR` | build from a payload dump (`tools/dump_payloads.py`) instead of a server: no login, no HUD; prints the world/scatter/figure/shader summary lines and quits (with `--bench`: runs the drive, then quits) |
 | `--verify` | § B5a: log the full verify table of every mounted location (default: only a location with a deviation is logged, like the browser without `?verify=1`), plus each mount's `places[…]` line (Task 19) |
 | `--check` | offline self-test from `fixtures/` (see `fixtures/README.md`), then exit 0/1 |
@@ -617,7 +617,7 @@ Against the spike's numbers (`development_instructions/bericht-native-spike.md`,
 ```
 
 The spike ran WITHOUT MSAA (it came with Task 21) and with the HUD, so the `--msaa=0` runs are the comparison; the
-default runs (MSAA 4×) say what the anti-aliasing costs. Pass: median and P95 of the `--msaa=0` runs not worse than the
+default runs (MSAA 2×, what players see) say what the anti-aliasing costs. Pass: median and P95 of the `--msaa=0` runs not worse than the
 spike's run with the same scatter/water switches (the result's `size` must read 3816x1030); draws, triangles and `msaa` reported;
 the fly drive's `max while streaming` below 33 ms with scatter on (the bench drive stays inside the boot ring, so
 its `streamMaxFrameMs` is normally null — the fly drive is the streaming probe). Every result also goes to the
@@ -632,9 +632,9 @@ every third) that only show their halo and light pool; the budget is forced to 3
 carries the key, without `load`).
 
 ```bash
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench --quit-after-bench --size=1920x1080 --msaa=0
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-lights --quit-after-bench --size=1920x1080 --msaa=0
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-matrix=budget-6,no-prop-lights --quit-after-bench --size=1920x1080 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench --quit-after-bench --size=1920x1080
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-lights --quit-after-bench --size=1920x1080
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-matrix=budget-6,no-prop-lights --quit-after-bench --size=1920x1080
 ```
 
 **Target:** on the reference machine of the E3 gate (the laptop iGPU above), the `--bench-lights` run's median frame
@@ -704,8 +704,8 @@ ground shader skips its wet stage behind `if (wx_h.x > 0.0)` — a world without
   `--check weather` (above), the bench matrix variants `no-rain` / `dry`.
 
 ```bash
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench --quit-after-bench --size=1920x1080 --msaa=0
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-rain --quit-after-bench --size=1920x1080 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench --quit-after-bench --size=1920x1080
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-rain --quit-after-bench --size=1920x1080
 ```
 
 The result's extra key `rain` says what ran (`rain[level=full rain=1 wet=1 drops=9000 streaks=… ssr=on materials=… forced]`).
@@ -737,9 +737,9 @@ least one; the more different ones it has, the more honest the number. The resul
 (`blocks[buildings=… full=… low=… far=… models=… materials=…] load=50`).
 
 ```bash
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench --quit-after-bench --size=1920x1080 --msaa=0
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench=kessel-blocks --quit-after-bench --size=1920x1080 --msaa=0
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench-matrix=no-facade-props,no-shadow,no-signs --quit-after-bench --size=1920x1080 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench --quit-after-bench --size=1920x1080
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench=kessel-blocks --quit-after-bench --size=1920x1080
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench-matrix=no-facade-props,no-shadow,no-signs --quit-after-bench --size=1920x1080
 ```
 
 **Target:** on the GPU PC, the `--bench=kessel-blocks` run's median frame time at most **3 ms** above the plain `--bench`
@@ -767,8 +767,8 @@ searchlights, a patrol, eight flying cars and a blimp. Its moving props are put 
 graphics option "Moving scenery" is off and the number means nothing.
 
 ```bash
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench --quit-after-bench --size=1920x1080 --msaa=0
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench=kessel-motion --quit-after-bench --size=1920x1080 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench --quit-after-bench --size=1920x1080
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Kessel --bench=kessel-motion --quit-after-bench --size=1920x1080
 ```
 
 **Measurement 2026-12-22** (AppImage c7fc05671, the Kessel world, `--goto=Viadukt`, `--msaa=0`, one run each; the world had no
@@ -793,7 +793,7 @@ numbers are the reference — with scatter + water 60.5 fps, 15.5 / 18.3 ms; wit
 same two `--msaa=0` commands as above; target: median ≤ 16.0 ms with scatter + water. What the figures alone cost:
 
 ```bash
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-matrix=no-figures --quit-after-bench --size=3816x1030 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-matrix=no-figures --quit-after-bench --size=3816x1030
 ```
 
 Offline on the world copy (headless, dummy renderer, so CPU only; `cpuMs` = `Performance.TimeProcess`): 14 animated
@@ -817,7 +817,7 @@ cancels; each baseline shows its own drift against the first. The full matrix is
 × 23 s ≈ 11 min; a subset (`--bench-matrix=no-shadow,fog-pass`) is 2n + 1 passes:
 
 ```bash
-./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-matrix --quit-after-bench --size=3816x1030 --msaa=0
+./anima-native.x86_64 -- --server=http://192.168.8.244:8000 --goto=Mondscheinsee --bench-matrix --quit-after-bench --size=3816x1030
 ```
 
 | variant | what is switched (and restored) |
@@ -1294,7 +1294,7 @@ computes every value of it:
   near-field twin (64 omnis), or a spot instead, and 32 light-pool decals; no probes. The lamps themselves follow the browser exactly (`pickLights`: a `when: night` lamp only
   above night 0.3, an `always` lamp — most of them, by day too — only in a shown room and within range + 30 m); an
   empty or dark slot is hidden (Task 26b).
-- **MSAA** 4× by default (`--msaa=0|2|4|8`).
+- **MSAA** 2× by default (`--msaa=0|2|4|8`).
 - **Prop lamps** (Task 26b): a pool slot without a source or at energy 0 is hidden — Godot clusters every visible omni
   light by its range (4096 m for a range-0 lamp) whatever its energy.
 - Checked by `--check light` and `tests/StageLightTests.cs`.

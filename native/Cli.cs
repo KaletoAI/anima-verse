@@ -55,7 +55,7 @@ namespace AnimaNative;
 ///                               locations with a deviation, like the browser without ?verify=1)
 ///   --msaa=0|2|4|8              3D multisample anti-aliasing; overrides the menu's Graphics tab (Task 26d) for the whole
 ///                               run (bench reproducibility). Not given: the stored Graphics tab level (default 2x),
-///                               a bench run 4x like before the setting existed
+///                               a bench run always that default
 ///   --check                     offline self-test from native/fixtures, then quit
 ///   --version                   print the baked build version, then quit before login/cache setup
 ///   --check verify | --check=verify   only the § B5a section of the self-test (fixture world + S3c world)
@@ -143,15 +143,12 @@ public sealed record CliOptions(string? Server, string? User, string? Goto, bool
     /// </summary>
     public Viewport.Msaa? Msaa { get; init; }
 
-    /// <summary>A bench run without <c>--msaa</c> keeps 4×, the value every earlier bench result was measured at.</summary>
-    public const Viewport.Msaa BenchDefaultMsaa = Viewport.Msaa.Msaa4X;
-
     /// <summary>
-    /// The viewport's MSAA at start: <c>--msaa</c>, else 4× for a bench run, else the Graphics tab's default level
-    /// (<see cref="GraphicsPrefs.Defaults"/>, 2×) until the stored prefs are read after the login.
+    /// The viewport's MSAA at start: <c>--msaa</c>, else the Graphics tab's default level (<see cref="GraphicsPrefs.Defaults"/>,
+    /// 2×) until the stored prefs are read after the login. A bench run keeps the default: it measures what players see.
     /// </summary>
     public Viewport.Msaa StartMsaa
-        => Msaa ?? (Bench ? BenchDefaultMsaa : MsaaOfSamples(GraphicsPrefs.MsaaSamplesOf(GraphicsPrefs.Defaults.AntiAliasing)));
+        => Msaa ?? MsaaOfSamples(GraphicsPrefs.MsaaSamplesOf(GraphicsPrefs.Defaults.AntiAliasing));
 
     /// <summary>A sample count (<see cref="GraphicsPrefs.MsaaSamplesOf"/>) → Godot's MSAA mode; 0 and anything unknown = off.</summary>
     public static Viewport.Msaa MsaaOfSamples(int samples) => samples switch
