@@ -116,6 +116,11 @@ def base_model_file(character_name: str, bsig: str) -> Path:
     return get_character_dir(character_name) / "model3d" / f"{bsig}.glb"
 
 
+def has_base(character_name: str, bsig: str) -> bool:
+    """Whether a base model is stored to match a body to."""
+    return bool(bsig) and base_model_file(character_name, bsig).is_file()
+
+
 def base_target(character_name: str, bsig: str) -> Dict[str, Any]:
     """``{lean, sha256, geometry}`` of the base model ``bsig`` (``geometry``: its geometry id, Ruling A107,
     "" when unknown); ValueError without one."""
@@ -144,10 +149,12 @@ def stale_reason(character_name: str, meta: Dict[str, Any]) -> str:
     matched (again): ``"missing"`` (never matched), ``"version"`` (an older
     ``POSTURE_MATCH_VERSION``), ``"failed"`` (the last match recorded an
     error — retried, CPU), ``"base"`` (matched to another base model than
-    the stored one of its base signature); "" when current or when ``meta``
-    is no rigged outfit body."""
+    the stored one of its base signature); "" when current, when ``meta``
+    is no rigged outfit body, or while no base model is stored."""
     parent = meta.get("outfit_body")
     if not isinstance(parent, dict) or meta.get("rig") != "mixamo" or meta.get("rig_error"):
+        return ""
+    if not has_base(character_name, str(parent.get("base_signature") or "")):
         return ""
     record = record_of(meta)
     if not record:

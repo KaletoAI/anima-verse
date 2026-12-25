@@ -106,8 +106,8 @@ element plans nothing that its first look did not already have. ``plan(run_id)``
 Output presence (plan 2026-11-25-world-dev-free-complete-characters-budget,
 Task 6, C4): a FINISHED step holds only while its output is present — the
 portrait while ``profile_image`` is set and its file exists, the Build while
-the character has a base body (``base_refresh_plan(missing=True)`` reason not
-``missing``); every other step always counts as present. A step whose output
+the character has a base body with a working rig (``base_refresh_plan(missing=True)``
+neither ``missing`` nor ``unrigged``; a dressed temporary NPC its stored shape); every other step always counts as present. A step whose output
 is missing is due even with an unchanged fingerprint (a portrait a stopped
 row rendered and that was lost later; a character touched without a face
 change that never had one), while a step of a queued/running row is in
@@ -774,9 +774,12 @@ def _base_body_present(name: str, profile: Dict[str, Any]) -> bool:
     ``model_refs`` directory there is no stored front (the plan's reason
     would be ``missing``), and asking the plan would create that directory
     (``model_refs.get_model_refs_dir``) — a write outside the journal."""
-    from app.core import base_body, body_shape
+    from app.core import base_body, body_shape, figure
     from app.models.character import get_character_dir
     # A body from sliders has no views, only its model (``model3d``, whose reader creates its directory too).
+    wanted = figure.wanted_figure(name, profile=profile)
+    if not figure.needs_plain_body(wanted):
+        return figure._shape_stored(name, wanted.shape, wanted.bsig)   # a dressed temporary NPC: its shape is its body
     if not (get_character_dir(name) / ("model3d" if body_shape.uses_sliders(profile) else "model_refs")).is_dir():
         return False
     plan = base_body.base_refresh_plan(name, profile=profile, missing=True) or {}

@@ -8,7 +8,8 @@ order ``STEP_ORDER`` (a step with nothing to do is not in it):
 
 1. ``plain_body`` — the plain body is missing or was rendered with older
    prompts (``base_body.base_refresh_plan(missing=True)``): its views, then
-   its mesh run (``generate_base_images`` / ``generate_base_model``).
+   its mesh run (``generate_base_images`` / ``generate_base_model``). Not for a figure that never touches it
+   (``figure.needs_plain_body``: a dressed temporary NPC) — undressing it asks for the plain body.
 1b. ``base_repair`` — the stored base model's mesh repair is older than its settings or the repair version
    (``model3d.mesh_repair_state`` ``due``; Ruling A34): its local rebuild from the clean prerig source
    (``model3d.rebuild_extension_rig(repair=True)``) — CPU, no hub job, in automatic Builds too. A plain body
@@ -589,7 +590,9 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     signature, bsig = wanted.signature, wanted.bsig
     steps: List[Step] = []
 
-    refresh = base_body.base_refresh_plan(character_name, profile=profile, missing=True)
+    # A figure that never touches the plain body (a dressed temporary NPC) plans nothing for it, missing or outdated.
+    needs_plain = figure.needs_plain_body(wanted)
+    refresh = base_body.base_refresh_plan(character_name, profile=profile, missing=True) if needs_plain else {}
     stale = bool(refresh.get("views") or refresh.get("model"))
     rig_only = bool(refresh.get("rig"))            # the base mesh is there, its rig failed: the views stay
     # No stored front, no base model, or one without a rig — outdated besides or not.
@@ -613,9 +616,9 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     # cached failure in automatic mode); only a manual Build refreshes an outdated stored one (an automatic one builds
     # on the stored one).
     rebased = stale and (explicit or (no_base and not plain_failed))
-    if not rebased and _mesh_repair_due(character_name, bsig):
+    if needs_plain and not rebased and _mesh_repair_due(character_name, bsig):
         steps.append(Step("base_repair", MESH_REPAIR_LABEL, 0))
-    if not rebased and _tip_smoothing_due(character_name, bsig):
+    if needs_plain and not rebased and _tip_smoothing_due(character_name, bsig):
         steps.append(Step("tip_smoothing", TIP_SMOOTHING_LABEL, 0))
 
     built = _model_figure(character_name, signature)
@@ -1560,8 +1563,11 @@ def _run_planned(character_name: str, reason: str, profile: Dict[str, Any], *, a
                     # Ruling A18: the figure moved — not a failure; ONE follow-up builds the figure wanted now.
                     superseded = {"step": step.name, "label": step.label, "note": str(e)}
                     logger.info("Build %s: %s superseded — %s", character_name, step.label, e)
-                    with _lock:
-                        _keep_followup_locked(character_name, SUPERSEDED_REASON, automatic)
+                    from app.core import model_refs
+                    if not (automatic and model_refs.automatic_build_waits(character_name)):
+                        # Else the change that moved the figure asks for its Build itself once it has lasted.
+                        with _lock:
+                            _keep_followup_locked(character_name, SUPERSEDED_REASON, automatic)
                     if queue is not None and task_id:
                         try:
                             queue.track_update_label(task_id, f"Build · {character_name} — superseded, the "
@@ -2779,7 +2785,7 @@ SERVED_PLAIN = "Plain body"
 SERVED_PLAIN_REASON = "The model of the outfit worn now is not built yet: the plain body is shown with the pieces that are ready."
 #: Ruling A13b (plan E2): a temporary NPC's earlier dressed figure is shown until the outfit text worn now is built.
 SERVED_PREVIOUS_DRESSED = "Earlier outfit"
-SERVED_PREVIOUS_DRESSED_REASON = "The outfit text worn now is not built yet: the model of an earlier outfit is shown."
+SERVED_PREVIOUS_DRESSED_REASON = "The figure worn now is not built yet: the model of an earlier outfit is shown."
 #: A missing piece's reason (``missing[].reason``); a refusal's measured text goes into ``missing[].detail``.
 PIECE_REFUSED = "Its fit on this body was refused"
 PIECE_NO_FIT = "It has no accepted fit on this body"
@@ -3137,7 +3143,8 @@ def base_run_all(character_name: str, *, profile: Optional[Dict[str, Any]] = Non
             # temporary NPC: "9 steps due" while the Build and Build all saw nothing to do): a base that is otherwise
             # current is only OFFERED this rebuild (``optional``, the tab stays "Up to date") — and only when no
             # other base step is due; an outdated base still makes the reference first.
-            plan = {**refresh, "views": list(base_body.BASE_VIEWS), "model": True, "reason": "reference"}
+            plan = {**refresh, "views": list(base_body.BASE_VIEWS), "model": True, "reason": "reference",
+                    "rig": False, "face": False}
             cost = base_body.base_rebuild_cost(character_name, profile=profile, plan=plan)
             jobs = cost.get("hub_jobs")
             offer = {**out, "kind": RUN_ALL_PLAIN, "hub_jobs": None if jobs is None else jobs + 1,
@@ -3763,7 +3770,8 @@ def _figure_info_body(character_name: str, *, profile: Dict[str, Any], build: Di
         plain_state = "missing" if body_change.get("delivered") == "missing" else "older_prompts"
         plain_note = "" if plain_state == "missing" else str(body_change.get("delivered") or "")
     else:
-        plain_state, plain_note = "ready", ""
+        # "not_needed": a dressed temporary NPC stands without one; the Build makes it when the NPC undresses.
+        plain_state, plain_note = "ready" if figure.needs_plain_body(wanted) else "not_needed", ""
     body = {"plain": {"key": wanted.bsig, "state": plain_state, "note": plain_note},
             "shape": {"key": wanted.shape if meshed else "",
                       "state": ("ready" if delivered.shape == wanted.shape else "missing") if meshed else "plain"}}

@@ -59,7 +59,8 @@ atan(tan θ / cos φ).
     ``stale_reason`` "" then; "version" with version 0; "failed" with an
     error; "base" once model3d/<B>.glb holds other bytes; "missing" without a
     record; "" for a sidecar that is no outfit body. Without the base model
-    file: status "failed", error names the base, the body bytes unchanged.
+    file (a dressed temporary NPC has none): no record, not stale, the body
+    bytes unchanged — it is matched once that base exists.
     The validator is stubbed to "parses as GLB" (the fixture has 6 joints,
     not the 52 of a delivery); the frame gate stays real.
 [6] ``match_outfit_body_posture`` on a STORED body (signature ob…):
@@ -304,8 +305,8 @@ def main():
     orphan_sha = hashlib.sha256(orphan.read_bytes()).hexdigest()
     bad = model3d._auto_posture_match(char, orphan, {"rig": "mixamo",
                                                      "outfit_body": {**parent, "base_signature": "base00000000"}})
-    check("no base model: failed, names the base", bad.get("status") == "failed" and "base00000000" in bad.get("error", ""),
-          str(bad.get("error")))
+    check("no base model: no record, not stale", bad == {} and posture.stale_reason(char, {
+        "rig": "mixamo", "outfit_body": {**parent, "base_signature": "base00000000"}}) == "", str(bad))
     check("... body bytes unchanged", hashlib.sha256(orphan.read_bytes()).hexdigest() == orphan_sha)
 
     print("[6] match_outfit_body_posture on a stored body")

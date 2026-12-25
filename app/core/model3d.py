@@ -957,14 +957,15 @@ def find_model3d_serving_tier(character_name: str, tier: str = FULL_TIER) -> tup
     return path, match, FULL_TIER
 
 
-def _previous_dressed(character_name: str, directory: Path, base: tuple) -> Optional[Path]:
-    """Ruling A13b (plan E2): for a DRESSED free-text wardrobe (``figure.is_dressed_free_text``) the newest
+def _previous_dressed(character_name: str, directory: Path, base: tuple, *, undressed: bool = False) -> Optional[Path]:
+    """Ruling A13b (plan E2): for a DRESSED free-text wardrobe (``figure.is_dressed_free_text``; ``undressed``: for an
+    undressed one, whose plain body is not built yet) the newest
     stored outfit model whose recorded figure stood on a free-text shape (sidecar ``figure.free_text``) and that
     is built on the current base body (``built_on_current_base`` only — ``figure_stale`` calls every earlier
     figure stale by design); None otherwise. Read-only."""
     try:
         from app.core import figure
-        if not directory.is_dir() or not figure.is_dressed_free_text(character_name):
+        if not directory.is_dir() or undressed == figure.is_dressed_free_text(character_name):
             return None
         from app.core.base_body import built_on_current_base, is_base_signature, is_outfit_body_signature
         best: Optional[Tuple[float, Path]] = None
@@ -1004,7 +1005,10 @@ def find_model3d_serving(character_name: str) -> tuple:
     plan E2): a DRESSED free-text wardrobe (a temporary NPC) whose model is
     not built yet would stand naked on the plain body; until it is built the
     newest model of its earlier dressed figure on the current base body is
-    served instead (``"previous_dressed"``, ``_previous_dressed``).
+    served instead (``"previous_dressed"``, ``_previous_dressed``). The same
+    model stands in for an UNDRESSED one until its plain body is built and
+    rigged — a temporary NPC gets that only when it undresses
+    (``figure.needs_plain_body``).
 
     Management paths (delete, rig update, generation skip-check) keep
     find_model3d's exact semantics — "the nearest neighbour" is never the
@@ -1024,7 +1028,12 @@ def find_model3d_serving(character_name: str) -> tuple:
         if previous is not None:
             return previous, "previous_dressed"
         plain = d / f"{base[0]}.glb"
-        return (plain, "base") if base[1] and plain.is_file() else (None, "")
+        has_plain = bool(base[1]) and plain.is_file()
+        if not has_plain or _read_sidecar(plain).get("rig_error"):
+            previous = _previous_dressed(character_name, d, base, undressed=True)
+            if previous is not None:
+                return previous, "previous_dressed"
+        return (plain, "base") if has_plain else (None, "")
     for ext in MODEL_EXTS:
         p = d / f"{sig}{ext}"
         if p.exists():
@@ -3012,14 +3021,18 @@ def _auto_posture_match(character_name: str, path: Path, meta: Dict[str, Any], *
     the sidecar). ``parent``: the body's parent record when ``meta`` has none
     (its clean prerig source). Applies to a rigged humanoid GLB of the full
     tier with a parent record only — anything else returns ``{}`` untouched.
-    Never fails the body: a missing base model or a refused turn is recorded
-    with ``error`` and the file stays as it was. Returns the record."""
+    Never fails the body: a refused turn is recorded with ``error`` and the
+    file stays as it was. Without a stored base model (a dressed temporary
+    NPC, ``figure.needs_plain_body``) there is nothing to match yet: ``{}``,
+    the body is matched once that base exists. Returns the record."""
     from app.core import outfit_body_posture as posture
     parent = parent if parent is not None else meta.get("outfit_body")
     if (not isinstance(parent, dict) or meta.get("rig") != "mixamo" or path.suffix.lower() != ".glb"
             or path.parent.name == LOW_TIER):
         return {}
     bsig = str(parent.get("base_signature") or "")
+    if not posture.has_base(character_name, bsig):
+        return {}
     record: Dict[str, Any] = {"version": posture.POSTURE_MATCH_VERSION, "base_signature": bsig,
                               "base_sha256": "", "target": None, "before": None, "after": None,
                               "applied_deg": 0.0, "status": "failed", "error": "", "at": utc_now_iso()}
@@ -4100,7 +4113,8 @@ def _stop_unwanted(character_name: str, signature: str, stage: str) -> Optional[
 def _reuse_stored_mesh(character_name: str, op) -> None:
     """Complete the ``mesh`` stage of the fresh record ``op`` with the mesh stored for its signature — no mesh job;
     the checkpoint, the face and the rig follow as after a new one. The mesher's own file is taken where the face
-    cleanup changed the retained one (the checkpoint cleans it again). Nothing — so the run orders a new mesh — without
+    cleanup changed the retained one (the checkpoint cleans it again). A bald plain body's hair was stripped from both
+    already: the strip's record goes along and the checkpoint strips nothing again (``hair_strip``). Nothing — so the run orders a new mesh — without
     a stored one, or when it was not made from exactly the views frozen in ``op``."""
     signature = op.inputs["signature"]
     directory = get_model3d_dir(character_name)
@@ -4113,7 +4127,7 @@ def _reuse_stored_mesh(character_name: str, op) -> None:
     frozen = op.freeze_file(mesher if mesher.is_file() else retained, "mesh", f"{signature}.glb")
     op.complete("mesh", {"ok": True, "path": op.rel(frozen), "backend": meta.get("mesh_backend", ""),
                          "filename": meta.get("source_filename", ""), **(meta.get("mesh_route_meta") or {}),
-                         **{key: meta[key] for key in ("single_view", "job_id") if meta.get(key)}})
+                         **{key: meta[key] for key in ("single_view", "job_id", "hair_strip") if meta.get(key)}})
     logger.info("Model3D %s: %s goes on from its stored mesh — no mesh job", character_name, signature)
 
 
@@ -4149,7 +4163,8 @@ def generate_for_current_outfit(character_name: str, *, force: bool = False,
 
     ``reuse_mesh`` starts a fresh run behind its mesh stage when the mesh
     stored for ``signature`` was made from the current views
-    (``_reuse_stored_mesh``) — a shape that was stopped before its face.
+    (``_reuse_stored_mesh``) — a shape that was stopped before its face, a
+    plain body whose face job was interrupted.
 
     ``base=True`` (with ``signature`` = the base signature,
     ``base_body.generate_base_model``) builds the base body instead: every
@@ -4460,8 +4475,8 @@ def _character_mesh_stages(character_name: str, op) -> Dict[str, Any]:
     publication = getattr(_staging, "source_publications", {}).get(character_name)
     if not op.done("checkpoint"):
         stripped_blob: Optional[bytes] = None
-        strip_record: Optional[Dict[str, Any]] = None
-        if base and inputs.get("bald_head") and rig == "mixamo":
+        strip_record: Optional[Dict[str, Any]] = mesh_res.get("hair_strip")  # only a stored mesh brings its own
+        if base and inputs.get("bald_head") and rig == "mixamo" and strip_record is None:
             strip_views = {
                 "front": op.abs(f"inputs/{inputs['source_image']}"),
                 **{v: op.abs(rel) for v, rel in (op.state.get("view_files") or {}).items()},

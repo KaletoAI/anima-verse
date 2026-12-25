@@ -1447,8 +1447,8 @@ function bodyRowsAtRest(body: NonNullable<FigurePayload['body']>, shapeNames: st
   return [
     {
       key: 'plain', name: t('Plain body'),
-      light: plain === 'ready' ? 'green' : 'yellow',
-      state: plain === 'ready' ? t('Current') : plain === 'missing' ? t('None yet') : t('Outdated'),
+      light: plain === 'ready' ? 'green' : plain === 'not_needed' ? 'grey' : 'yellow',
+      state: plain === 'ready' ? t('Current') : plain === 'not_needed' ? t('Not needed') : plain === 'missing' ? t('None yet') : t('Outdated'),
       reason: baseBodyLine(plain, t),
     },
     body.shape.state === 'plain'
@@ -1512,6 +1512,7 @@ export function retryLabel(hubJobs: number | null, t: Tr = EN): string {
 /** The Figure tab's one line on the base body (Task UI1 — its steps live in the Base body tab). */
 export function baseBodyLine(state: string, t: Tr = EN): string {
   if (state === 'ready') return t('Base body: up to date — its views, model, face and rig are in the Base body tab')
+  if (state === 'not_needed') return t('Base body: not needed while dressed — the Build makes it once the character undresses')
   if (state === 'missing') return t('Base body: none yet — the Build makes it, or Run all in the Base body tab')
   return t('Base body: outdated — the Build refreshes it, or Run all in the Base body tab')
 }

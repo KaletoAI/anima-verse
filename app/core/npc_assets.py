@@ -336,7 +336,8 @@ def on_outfit_description_changed(name: str, old: str, new: str) -> Optional[str
     The NPC is deliberately NOT pooled: it keeps standing where it stands —
     dressed in its earlier outfit's model while the new one is built
     (``find_model3d_serving`` "previous_dressed", Ruling A13b), undressed on
-    its plain body at once — until the new assets exist. The job starts the
+    its plain body, or in that dressed model until the plain body is built
+    (only undressing asks for it, ``figure.needs_plain_body``) — until the new assets exist. The job starts the
     figure Build itself (``start_figure``), whatever "Build automatically" says. The orphans under the old signature
     are ``outfit_cache_gc``'s.
 

@@ -275,6 +275,7 @@ class _Scheduled:
     timer: threading.Timer
     scheduled_at: datetime
     due_at: datetime
+    automatic: bool = False   # armed by a change nobody made by hand (``AUTOMATIC_BUILD_WAIT_S``)
 
 
 # Debounce timers PER (character, kind): a kind whose auto toggle is off never
@@ -1423,6 +1424,17 @@ def _cancel_timers(character_name: str, kinds: tuple) -> None:
 #: ``(character, BUILD_TIMER)``): it fires ``figure_build.request(name,
 #: "outfit_change")`` instead of a render.
 BUILD_TIMER = "figure_build"
+#: How long a pipeline character's Build waits after an outfit change nobody made by hand (a rule, the character
+#: itself, a quest): shoes taken off indoors and put on again a few minutes later ask for no body at all (owner's
+#: decision, review 2026-12-25). A change by hand keeps ``_debounce_seconds``; a longer debounce wins.
+AUTOMATIC_BUILD_WAIT_S = 600.0
+
+
+def automatic_build_waits(character_name: str) -> bool:
+    """Whether an outfit change nobody made by hand still waits for its Build (``AUTOMATIC_BUILD_WAIT_S``)."""
+    with _lock:
+        entry = _pending_timers.get((character_name, BUILD_TIMER))
+        return bool(entry is not None and entry.automatic)
 
 
 def cancel_build_timer(character_name: str) -> None:
@@ -1496,7 +1508,7 @@ def _fire_kind(character_name: str, kind: str) -> None:
     _fire_kinds(character_name, (kind,))
 
 
-def schedule_outfit_render(character_name: str) -> None:
+def schedule_outfit_render(character_name: str, *, automatic: bool = False) -> None:
     """Debounced trigger after an outfit mutation (trailing edge, latest
     state wins): one timer per auto-enabled kind (``AUTO_KINDS``, never the
     default-pose picture), re-armed by every mutation. No-op when disabled
@@ -1506,7 +1518,9 @@ def schedule_outfit_render(character_name: str) -> None:
     dressed views are a step of the character's Build, and the Build has
     its own timer (``BUILD_TIMER`` → ``figure_build.request(name,
     "outfit_change")``; "Build automatically" decides, plan
-    2026-11-12-unified-worn-pieces Task 8).
+    2026-11-12-unified-worn-pieces Task 8). ``automatic``: nobody made the
+    change by hand — the Build then waits ``AUTOMATIC_BUILD_WAIT_S`` after the
+    last such change; one made by hand that is still waiting keeps its delay.
 
     While a World Dev turn defers the character (``world_dev_media``) nothing
     is armed; the call is recorded for the turn's end."""
@@ -1521,7 +1535,7 @@ def schedule_outfit_render(character_name: str) -> None:
     kinds = tuple(k for k in AUTO_KINDS if auto.get(k) and not (pipeline and k == "tpose"))
     if pipeline:
         kinds += (BUILD_TIMER,)
-    _arm(character_name, kinds)
+    _arm(character_name, kinds, automatic=automatic)
 
 
 def rearm_timer(character_name: str, kind: str) -> None:
@@ -1533,13 +1547,14 @@ def rearm_timer(character_name: str, kind: str) -> None:
     _arm(character_name, (kind,))
 
 
-def _arm(character_name: str, kinds: tuple) -> None:
+def _arm(character_name: str, kinds: tuple, *, automatic: bool = False) -> None:
     """(Re-)arm one debounce timer per kind; an armed timer of the same kind
-    is cancelled first (trailing edge, latest state wins)."""
+    is cancelled first (trailing edge, latest state wins). ``automatic`` as in
+    ``schedule_outfit_render`` — it concerns the Build's timer only."""
     if not kinds:
         return
     from app.core.timeutils import utc_now
-    delay = _debounce_seconds()
+    debounce = _debounce_seconds()
     now = utc_now()
     with _lock:
         for kind in kinds:
@@ -1547,11 +1562,13 @@ def _arm(character_name: str, kinds: tuple) -> None:
             old = _pending_timers.pop(key, None)
             if old:
                 old.timer.cancel()
+            waits = automatic and kind == BUILD_TIMER and (old is None or old.automatic)
+            delay = max(debounce, AUTOMATIC_BUILD_WAIT_S) if waits else debounce
             timer = threading.Timer(delay, _fire_kind, args=[character_name, kind])
             timer.daemon = True
             _pending_timers[key] = _Scheduled(
                 timer=timer, scheduled_at=now,
-                due_at=now + timedelta(seconds=delay))
+                due_at=now + timedelta(seconds=delay), automatic=waits)
             timer.start()
 
 
@@ -1562,9 +1579,9 @@ def trigger_now(character_name: str, kinds: Optional[tuple] = None, *,
                 face_render: Optional[dict] = None, raise_load: bool = False) -> None:
     """Manual trigger (UI button): fires the render immediately — no debounce,
     force=True so a fresh render replaces the cached one of the current
-    combination. ``kinds`` narrows to specific images (each tab passes its
-    own, so wardrobe and 3D generate independently); None = the per-image
-    auto toggles decide, like the automatic trigger. ``tpose_view`` narrows
+    combination. ``kinds`` names the pictures to make (``tpose`` / ``pose``);
+    None = the kinds an outfit change renders by itself (``AUTO_KINDS`` whose
+    toggle is on). ``tpose_view`` narrows
     the T-pose pass to one view while retaining its lock and status lane.
     ``blocking=True`` waits in the T-pose lane for a switch-triggered input
     pass; ``force=False`` then reuses cached views. The optional outfit triple

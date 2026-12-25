@@ -3093,6 +3093,13 @@ def _record_outfit_history(character_name: str, action: str,
         logger.debug("outfit history [%s/%s] failed: %s", character_name, action, e)
 
 
+#: The ``source`` of an outfit change somebody made by hand (wardrobe, HUD, an outfit set, World Dev); every other one
+#: is automatic — a rule, the character itself, a quest — and its Build waits longer
+#: (``model_refs.AUTOMATIC_BUILD_WAIT_S``).
+MANUAL_OUTFIT_SOURCES = frozenset({"wardrobe_ui", "ui_wardrobe", "outfit_preset", "play_outfit", "avatar", "piece_state",
+                                   "world_dev"})
+
+
 def _notify_outfit_changed(character_name: str, source: str, *,
                             action: str = "", item_ids: Optional[List[str]] = None,
                             slots: Optional[List[str]] = None,
@@ -3105,7 +3112,8 @@ def _notify_outfit_changed(character_name: str, source: str, *,
 
     ``source`` is the caller context (skill / compliance / wardrobe / …) and
     falls back to the mutation name; ``action`` + ``item_ids`` + ``slots``
-    describe WHAT changed and only feed the history entry.
+    describe WHAT changed and only feed the history entry. ``source`` also
+    decides how long the Build waits (``MANUAL_OUTFIT_SOURCES``).
     """
     from app.core import sync_topics
     if stored:
@@ -3120,7 +3128,7 @@ def _notify_outfit_changed(character_name: str, source: str, *,
         logger.debug("%s outfit-event publish failed: %s", source, _pe)
     try:
         from app.core.model_refs import schedule_outfit_render
-        schedule_outfit_render(character_name)
+        schedule_outfit_render(character_name, automatic=source not in MANUAL_OUTFIT_SOURCES)
     except Exception as _re:
         logger.debug("%s model-ref schedule failed: %s", source, _re)
     if stored:

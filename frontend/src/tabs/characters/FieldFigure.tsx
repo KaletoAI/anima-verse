@@ -388,7 +388,7 @@ function FigureHeader({ data, posting, autoSaved, onBuild, onAutoBuild, onPause 
           {button.label}
         </button>
         <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}
-          title={`${autoNote}\n${t('Outfit changes, a new body or a piece that became ready start the Build by themselves; such a Build also makes a missing base body, but never refreshes an outdated one — only a Build you start does. Off: they only collect as changes until you click Build. Never stops a running Build.')}`}>
+          title={`${autoNote}\n${t('Outfit changes, a new body or a piece that became ready start the Build by themselves (an outfit change nobody made by hand after 10 minutes); such a Build also makes a missing base body, but never refreshes an outdated one — only a Build you start does. Off: they only collect as changes until you click Build. Never stops a running Build.')}`}>
           <input type="checkbox" checked={data.auto_build} disabled={posting}
             onChange={(e) => onAutoBuild(e.target.checked)} />
           <span>{t('Build automatically')}</span>

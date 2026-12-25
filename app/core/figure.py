@@ -113,6 +113,14 @@ def is_dressed_free_text(character_name: str, *, profile: Optional[Dict[str, Any
     return base_body.is_base_pipeline(character_name, profile=profile)
 
 
+def needs_plain_body(fig: "Figure") -> bool:
+    """Whether the figure ``fig`` is made from or shown on the plain body. False only for a dressed temporary NPC (a
+    free-text shape without any piece put onto it): its shape is meshed from its dressed picture, which is made from
+    the profile image, so the plain body is built once the NPC undresses (owner's decision, review 2026-12-25)."""
+    return not (fig.free_text and not is_plain(fig.shape)
+                and not (fig.own or fig.template or fig.accessory or fig.hair == HAIR_HAIRDECK))
+
+
 def _open_map(open_ids) -> Dict[str, str]:
     """``{item_id: "open"}`` of a set of open ids (the shape ``outfit_options`` stores)."""
     from app.core.outfit_options import OPEN
@@ -1030,7 +1038,9 @@ def _pending(character_name: str, wanted: "Figure", delivered: "Figure",
         out.append(change)
     out.extend(_state_changes(character_name, wanted, open_missing))
     from app.core.model_refs import find_ref_image
-    if (find_ref_image(character_name, "tpose", wanted.bsig) is None
+    if not needs_plain_body(wanted):
+        pass  # a dressed temporary NPC: neither a missing nor an outdated plain body is a change of its figure
+    elif (find_ref_image(character_name, "tpose", wanted.bsig) is None
             or not base_body.base_model_sha256(character_name, wanted.bsig)):
         out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built", "delivered": "missing",
                     "note": BASE_MISSING})

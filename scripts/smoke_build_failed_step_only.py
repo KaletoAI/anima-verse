@@ -48,6 +48,9 @@ Expected orders, derived by hand (I = image job, M = mesh job, R = rig job; p = 
       mesh all the same. With a view changed after the stop the mesh is not of the current views: Ms + F + Rs.
       The coat comes off while the FACE job runs: Ms + F, no rig. Worn again: the paid correction stays, so Rs alone, and
       the shape carries its corrected face. The face job is cancelled: Ms + F; the next Build: F + Rs, no mesh.
+  [16] the face job of the PLAIN body (bald: its fresh mesh is stripped of invented hair once) is cancelled: Mp + F, one
+      strip. The next automatic Build says "face + rig" = 2 jobs and orders F + Rp on the stored mesh: no mesh job, no
+      second strip, the strip's record kept. The rig fails after a landed face: Rp alone.
   [15] old code, pinned to d2ceaea6e: ``base_refresh_plan`` never reads ``rig_error``; no rig-only run, no shape memo.
 """
 import hashlib
@@ -512,6 +515,35 @@ def main() -> int:
         FAIL["face"] = None
         check("[14] next: face and rig, no mesh", build(), ["F", "Rs"])
         check("[14] corrected", face_status(), ("mixamo", None, "applied"))
+
+        print("[16] the plain body's face job is cancelled")
+        strips = []
+
+        def strip(character_name, sig, blob, *a, **k):
+            strips.append(sig)
+            return blob, {"status": "skipped", "run": len(strips)}
+
+        model3d._run_hair_strip = strip
+        drop_model(bsig)
+        FAIL["face"] = GenerationCancelled("cancelled")
+        check("[16] mesh and face", build(), ["Mp", "F"])
+        FAIL["face"] = None
+        plan = base_body.base_refresh_plan(name, missing=True)
+        check("[16] the plan: face and rig, no mesh",
+              (plan["reason"], plan.get("face"), base_body.base_rebuild_steps(name, plan)),
+              ("rig", True, [("face", 1), ("rig", 1)]))
+        stored_mesh = hashlib.sha256((mdir / "unrigged" / f"{bsig}.glb").read_bytes()).hexdigest()
+        check("[16] face and rig", build()[:2], ["F", "Rp"])
+        check("[16] on the stored mesh, stripped once", (face_from[-1], strips), (stored_mesh, [bsig]))
+        record = json.loads((mdir / f"{bsig}.json").read_text())
+        check("[16] rigged, with its face and the first strip's record",
+              (record.get("rig"), record.get("rig_error"), (record.get("face_retexture") or {}).get("status"),
+               (record.get("hair_strip") or {}).get("run"), record.get("base")), ("mixamo", None, "applied", 1, True))
+        drop_model(bsig)
+        FAIL["rig"] = "rigger refused"
+        check("[16] a refused rig after the face", build(), ["Mp", "F", "Rp"])
+        FAIL["rig"] = None
+        check("[16] the rig alone", build()[:1], ["Rp"])
 
         print(f"[15] old code {OLD_COMMIT}")
         old = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/base_body.py"],

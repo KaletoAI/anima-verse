@@ -830,6 +830,8 @@ def _base_used_step(meta: Dict[str, Any], base: Optional[Tuple[str, str]]) -> Di
         return step("base", "Base model", NOT_RECORDED, bsig)
     if bsig != base[0]:
         return step("base", "Base model", WARNING, f"{bsig} · older base body (now {base[0]})")
+    if meta.get("base_model_sha256") == "":
+        return step("base", "Base model", DONE, "not used — the figure is dressed from its picture")
     if meta.get("base_model_sha256") != base[1]:
         return step("base", "Base model", WARNING, f"{bsig} · the base model was regenerated since")
     return step("base", "Base model", DONE, f"{bsig} · current")

@@ -24,7 +24,8 @@ off, left with Task 11h — that state no longer exists.)
 
 Expected, by hand from the brief:
 
-[1] Auto on (no ``figure_auto_build`` key = on): Kira equips the blouse →
+[1] Auto on (no ``figure_auto_build`` key = on): Kira equips the blouse (by hand; a change nobody made by hand waits 10
+    minutes, ``smoke_everyday_changes``) →
     after the debounce ONE run, ``(Kira, "outfit_change", automatic)``; the
     reference renders fired for Kira are none (the T-pose is the Build's, the
     default pose is made on demand only; no ``trigger_now(("tpose",))``).
@@ -111,7 +112,7 @@ Expected, by hand from the brief:
     ``def request(`` / ``def wearers(``, ``routes/inventory.py`` no
     ``/wearers`` route, ``schedule_outfit_render`` no Build timer, and
     ``garments.after_base_model`` enqueues chains itself. At e949c4e1 (before
-    ruling 8a) ``_runnable`` knows no ``manual`` step. At 7f17a52ee (before
+    ruling 8a) ``_runnable`` knows no ``manual`` step. At d170100b7 (before
     decision E1) ``plan(explicit=False)`` returned early after ``plain_body``
     (``if no_base and not explicit:\n            return steps``) with
     ``manual=figure.BASE_MISSING if no_base else figure.BASE_OUTDATED``.
@@ -132,7 +133,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 BASELINE = "8076597d"
 RULING_8A_BASE = "e949c4e1"
-E1_BASE = "7f17a52ee"
+E1_BASE = "d170100b7"
 FAILS = []
 
 
@@ -235,7 +236,7 @@ def world_section():
 
     print("[1] auto on: an outfit change runs the Build after the debounce")
     check("[1] auto_build_on(Kira) without the key", fb.auto_build_on("Kira"), True)
-    check("[1] Kira equips the blouse", inventory.equip_piece("Kira", blouse, source="smoke")["status"], "ok")
+    check("[1] Kira equips the blouse", inventory.equip_piece("Kira", blouse, source="wardrobe_ui")["status"], "ok")
     check("[1] one run after the debounce", wait_for(lambda: len(RUNS) >= 1), True)
     time.sleep(0.3)
     check("[1] runs", RUNS, [("Kira", "outfit_change", "auto")])
@@ -249,7 +250,7 @@ def world_section():
     check("[2] set_auto_build(Kira, False)", fb.set_auto_build("Kira", False), True)
     check("[2] profile key", (get_character_profile("Kira") or {}).get("figure_auto_build"), False)
     check("[2] auto_build_on(Kira)", fb.auto_build_on("Kira"), False)
-    check("[2] Kira equips the skirt", inventory.equip_piece("Kira", skirt, source="smoke")["status"], "ok")
+    check("[2] Kira equips the skirt", inventory.equip_piece("Kira", skirt, source="wardrobe_ui")["status"], "ok")
     time.sleep(0.5)
     check("[2] no run", RUNS, [])
     check("[2] pending_changes not empty", bool(figure.pending_changes("Kira")), True)
@@ -301,7 +302,7 @@ def world_section():
         base_body.current_base = saved_base
 
     print("[4] a mode switch on an item worn by two, one of them building")
-    check("[4] Kai equips the blouse", inventory.equip_piece("Kai", blouse, source="smoke")["status"], "ok")
+    check("[4] Kai equips the blouse", inventory.equip_piece("Kai", blouse, source="wardrobe_ui")["status"], "ok")
     time.sleep(0.4)            # Kai's own outfit-change run after the debounce
     check("[4] Kai idle", idle("Kai"), True)
     RUNS.clear()
@@ -527,7 +528,7 @@ def baseline_section():
     runnable = runnable[:runnable.index("\ndef ")]
     check(f"[8] {RULING_8A_BASE}: _runnable keeps the plain body in an automatic Build",
           ("def _runnable(" in old, "s.manual" in runnable), (True, False))
-    # Decision E1 (pinned to 7f17a52ee): before E1, plan(explicit=False) returned early on a missing base.
+    # Decision E1 (pinned to d170100b7): before E1, plan(explicit=False) returned early on a missing base.
     e1_old = subprocess.run(["git", "-C", str(ROOT), "show", f"{E1_BASE}:app/core/figure_build.py"],
                             capture_output=True, text=True).stdout
     now_src = (ROOT / "app/core/figure_build.py").read_text(encoding="utf-8")

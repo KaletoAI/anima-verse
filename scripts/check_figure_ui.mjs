@@ -271,7 +271,8 @@
  *      "Figure tab, Dressed views: …"; FieldFigure has the sub-tabs `views` and `model`, renders FieldModelRefs
  *      steps with onOpenBaseBody and onOpenBody (= setSub('body')), the VIEWS_BY_BUILD line and FigureOutfitModel.
  *      A view's button posts generateBody(view, …): generateBody('back' | 'main', [tpose], pipeline) → exactly
- *      {kinds [tpose], view}; no view on the pipeline with Auto off → {kinds [tpose]}; off it → {kinds []}. The 3D
+ *      {kinds [tpose], view}; no view on the pipeline with Auto off → {kinds [tpose]}; off it → {kinds []}; the pose picture ('pose') has no Auto: always in, the T-pose
+ *      beside it only while its stored Auto is on. The 3D
  *      tab's "Pose render" sub-tab (off the pipeline only — `poseRender`; a chosen Pose render whose character went onto
  *      the pipeline falls back to Steps) renders FieldModelRefs steps.
  *      Rendered from fixtures (react-dom/server): Main + Back on the pipeline —
@@ -634,6 +635,8 @@ check('[11] body rows ready', br({ plain: part('ready'), shape: part('ready') },
 check('[11] body rows mixed', br({ plain: part('older_prompts'), shape: part('plain') }, []),
   [['plain', 'yellow', 'Outdated', m.baseBodyLine('older_prompts')],
   ['shape', 'grey', 'Not needed', 'Nothing is worn in the body']]);
+check('[11] body rows: a dressed temporary NPC needs no plain body', br({ plain: part('not_needed'), shape: part('ready') }, ['outfit'])[0],
+  ['plain', 'grey', 'Not needed', m.baseBodyLine('not_needed')]);
 check('[11] body rows: no plain body', br({ plain: part('missing'), shape: part('plain') }, [])[0]
   .slice(1, 3), ['yellow', 'None yet']);
 
@@ -1075,6 +1078,11 @@ check('[23] tabs render it', [/<BuildProblemNote\b/.test(src('frontend/src/tabs/
       b('main', ['tpose'], { pipeline: true }), b(undefined, ['tpose'], { pipeline: true, auto: { tpose: false } }),
       b(undefined, ['tpose'], { pipeline: false, auto: { tpose: false } })],
     [{ kinds: ['tpose'], view: 'back' }, { kinds: ['tpose'], view: 'main' }, { kinds: ['tpose'] }, { kinds: [] }]);
+    check('[26] generateBody: the pose picture whatever the stored Auto says, the T-pose with it only while its Auto is on', [
+      b(undefined, ['pose'], { pipeline: false, auto: { tpose: false } }),
+      b(undefined, ['pose', 'tpose'], { pipeline: false, auto: { tpose: false } }),
+      b(undefined, ['pose', 'tpose'], { pipeline: false, auto: { tpose: true } })],
+    [{ kinds: ['pose'] }, { kinds: ['pose'] }, { kinds: ['pose', 'tpose'] }]);
     const refsInfo = (source, extra = {}) => ({
       signature: 'osig', pipeline: true, build: { running: false, step: '' }, status: {}, auto: { tpose: true },
       now: '2026-11-14T21:00:00Z', drafts: { back: null },

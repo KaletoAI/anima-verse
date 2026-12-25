@@ -2080,7 +2080,8 @@ def generate_base_model(character_name: str, *, force: bool = False,
     images come out of it; no hub job).
 
     ``rig_only`` (the plan's ``rig``): the stored mesh only misses its rig —
-    ``rig_again``, one rig job, no new mesh.
+    ``rig_again``, one rig job, no new mesh; when its face job was interrupted
+    (``base_face_due``) the face runs on that mesh first.
 
     ``raise_load`` (the improvements queue's ``base_refresh``): load — a
     ``BackendBusyError`` / ``MediaGenerationDisabled`` (``_is_load``) or a
@@ -2100,11 +2101,11 @@ def generate_base_model(character_name: str, *, force: bool = False,
         from app.core import body_shape
         if body_shape.uses_sliders(_profile):
             result = body_shape.build(character_name, bsig, force=force)
-        elif rig_only:
+        elif rig_only and not base_face_due(character_name, bsig):
             result = rig_again(character_name, bsig)
         else:
-            result = model3d.generate_for_current_outfit(character_name, force=force,
-                                                         signature=bsig, base=True)
+            result = model3d.generate_for_current_outfit(character_name, force=force or rig_only,
+                                                         signature=bsig, base=True, reuse_mesh=rig_only)
         if not result.get("ok"):
             error = str(result.get("error") or "Base model generation failed")
         else:
@@ -2609,9 +2610,10 @@ def current_base(character_name: str, *, profile: Optional[Dict[str, Any]] = Non
 
 
 def built_on_current_base(meta: Dict[str, Any], base: Tuple[str, str]) -> bool:
-    """Whether an outfit model's sidecar names the current base body."""
-    return (meta.get("base_signature") == base[0]
-            and meta.get("base_model_sha256") == base[1])
+    """Whether an outfit model's sidecar names the current base body. A model that was made without the plain body
+    (``base_model_sha256`` "" — ``figure.needs_plain_body``) follows the base's signature alone: building or
+    rebuilding the plain body changes nothing it is made of."""
+    return meta.get("base_signature") == base[0] and meta.get("base_model_sha256") in ("", base[1])
 
 
 def outfit_variant(character_name: str, pieces: Optional[Dict[str, str]], *,
@@ -3366,6 +3368,16 @@ def rig_due(character_name: str, signature: str) -> bool:
     sha = _rig_source_sha(character_name, signature)
     record = _read_record(_refusal_dir(character_name, RIG_REFUSED_DIR) / f"{signature}.json") or {}
     return bool(sha) and record.get("mesh_sha256") != sha
+
+
+def base_face_due(character_name: str, bsig: str) -> bool:
+    """Whether the plain body's static mesh (``rig_due``) also misses its face, like ``shape_face_due``: its face job was
+    cancelled or lost (``stopped_before``) and the character still corrects the face before the rig. Read-only."""
+    from app.core import model3d
+    from app.models.character import get_character_dir
+    return (rig_due(character_name, bsig)
+            and _ref_sidecar(get_character_dir(character_name) / "model3d" / f"{bsig}.glb").get("stopped_before") == "face"
+            and model3d.face_before_rig_planned(character_name))
 
 
 def _record_rig_refusal(character_name: str, signature: str, error: str) -> None:
@@ -4845,9 +4857,12 @@ def build_outfit_model(character_name: str, signature: str, *, force: bool = Fal
         if not is_base_pipeline(character_name, profile=profile):
             raise OutfitError("The character is not on the base-body pipeline")
         bsig = base_signature(character_name, profile=profile)
-        base = _snapshot_base_model(character_name, bsig)
-        if find_ref_image(character_name, _kind("front"), bsig) is None:
-            raise OutfitError(BASE_IMAGES_MISSING)
+        # A dressed temporary NPC has no plain body and needs none (``figure.needs_plain_body``).
+        base = None
+        if figure_mod.needs_plain_body(figure_mod.delivered_figure(character_name, profile=profile)):
+            base = _snapshot_base_model(character_name, bsig)
+            if find_ref_image(character_name, _kind("front"), bsig) is None:
+                raise OutfitError(BASE_IMAGES_MISSING)
         front_now = dressed_image(character_name, "front", signature, bsig)
         if front_now is None:
             raise OutfitError(DRESSED_IMAGES_MISSING)
@@ -4856,6 +4871,8 @@ def build_outfit_model(character_name: str, signature: str, *, force: bool = Fal
         fig = figure_mod.delivered_figure(character_name, profile=profile, pieces=pieces, items=items)
         on = fig.shape
         meshed = not figure_mod.is_plain(on)
+        if base is None and figure_mod.needs_plain_body(fig):
+            raise OutfitError(BASE_MODEL_MISSING)
         registrations = {v: find_ref_image(character_name, _kind(v), on) for v in BASE_VIEWS}
         if registrations["front"] is None:
             raise OutfitError(SHAPE_VIEWS_MISSING if meshed else BASE_IMAGES_MISSING)
@@ -5635,7 +5652,7 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
     (``figure.shape_inputs`` dress text); one that still misses stops here
     with ``VIEWS_MISSING`` — ``{ok: False, error, body_id}``, no mesh job.
     The plain body comes first (``BASE_IMAGES_MISSING`` without the plain
-    front); no head guard against the plain views applies (the views come
+    front; not for a dressed temporary NPC, ``figure.needs_plain_body``); no head guard against the plain views applies (the views come
     from the dressed picture). The views carry the parent record
     (``_mark_shape_views``) and the staged chain runs on the body id
     (``generate_for_current_outfit(signature=<body id>, force=True,
@@ -5676,8 +5693,7 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
                     logger.warning("Outfit body %s of %s: posture match failed (%s) — built on it as it is",
                                    shape, character_name, matched.get("error"))
             return {"ok": True, "cached": True, "body_id": shape}
-        registrations = {v: find_ref_image(character_name, _kind(v), bsig) for v in BASE_VIEWS}
-        if registrations["front"] is None:
+        if figure_mod.needs_plain_body(fig) and find_ref_image(character_name, _kind("front"), bsig) is None:
             return {"ok": False, "error": BASE_IMAGES_MISSING, "body_id": shape}
 
         def parent_record() -> Dict[str, Any]:
@@ -5848,7 +5864,7 @@ def _snapshot_shape(character_name: str, shape: str, bsig: str) -> Dict[str, Any
                 "covered": None, "covered_meta": {}}
 
 
-def _build_on_shape(character_name: str, signature: str, *, fig, base: Dict[str, Any], shape: Dict[str, Any],
+def _build_on_shape(character_name: str, signature: str, *, fig, base: Optional[Dict[str, Any]], shape: Dict[str, Any],
                     variant: str, profile: Dict[str, Any]) -> Dict[str, Any]:
     """``build_outfit_model`` of a figure on a meshed shape (texture ``""``), inside the outfit's stage: the outfit
     model is a copy of the CURRENT shape (``_snapshot_shape``; its clean
@@ -5858,7 +5874,8 @@ def _build_on_shape(character_name: str, signature: str, *, fig, base: Dict[str,
     cleanup/retexture, Blender steps, extension state, collision set) come
     along; the sidecar adds ``body_id``, ``body_sha256``, ``figure``,
     ``base_signature`` / ``base_model_sha256`` (the outfit model is stale on
-    another base model — the shape is reused then) and the outfit's
+    another base model — the shape is reused then; "" for a figure without a
+    plain body, ``base`` None) and the outfit's
     manifest. The own-mesh pieces it carries and the worn hair are fitted
     onto THIS shape before the sidecar is published
     (``garment_assembly.body_fit_warning`` → ``garments.body_fit``, CPU from
@@ -5885,7 +5902,7 @@ def _build_on_shape(character_name: str, signature: str, *, fig, base: Dict[str,
     meta.update({"created_at": utc_now_iso(), "source": "base_body", "signature": signature,
                  "base_variant": variant, "covered_missing": False, "character": character_name,
                  "format": "glb", "rig": "mixamo", "base_signature": bsig,
-                 "base_model_sha256": hashlib.sha256(base["rigged"]).hexdigest(),
+                 "base_model_sha256": hashlib.sha256(base["rigged"]).hexdigest() if base else "",
                  "dressed": True, "source_image": names.get("front") or front.name,
                  "view_images": {v: n for v, n in names.items() if v != "front"},
                  "view_guard": _dict_of(record.get("view_guard")),
@@ -6155,16 +6172,17 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
       static mesh of the current views whose rig failed (``rig_due``):
       ``rig`` True beside ``model`` — the one rig job, no new mesh. Once a
       repeated rig failed on that mesh too, it is ``missing`` (the model
-      alone, meshed again).
-    With ``missing=True`` the plan carries ``unrigged`` True, whatever its
-    reason, while the stored base model has no working rig
-    (``unrigged_model``): nothing can stand on that base.
-
+      alone, meshed again). ``face`` True beside it: the run ended before the
+      face was corrected (``base_face_due``) — face and rig on that mesh.
     * ``template`` (only with ``missing=True``) — a body from sliders built
       with an older body template: the model alone (its views come out of
       that step); apart from this it is only ever ``missing``.
     * ``""`` — nothing to do, or (without ``missing``) no stored front (a
-      missing base is not an older one)."""
+      missing base is not an older one).
+
+    With ``missing=True`` the plan carries ``unrigged`` True, whatever its
+    reason, while the stored base model has no working rig
+    (``unrigged_model``): nothing can stand on that base."""
     from app.core import body_shape, model3d, model_overview
     profile = _profile_of(character_name, profile)
     bsig = base_signature(character_name, profile=profile)
@@ -6198,7 +6216,8 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
             model_overview._base_view_shas(character_name, bsig))["state"] == model_overview.STALE:
         return {**plan, "model": True, "reason": "model"}
     if plan.get("unrigged"):
-        return ({**plan, "model": True, "rig": True, "reason": "rig"} if rig_due(character_name, bsig)
+        return ({**plan, "model": True, "rig": True, "reason": "rig",
+                 **({"face": True} if base_face_due(character_name, bsig) else {})} if rig_due(character_name, bsig)
                 else {**plan, "model": True, "reason": "missing"})
     return plan
 
@@ -6231,7 +6250,7 @@ def base_rebuild_steps(character_name: str, plan: Dict[str, Any]) -> List[Tuple[
     it (one edit) — then, with the model, the hub stages of a fresh base mesh
     run (``model3d.mesh_hub_stages``: mesh, [upscale, face], rig; normalize
     and the other Blender steps are CPU work) — the ``rig`` alone when the
-    plan carries it. A body from sliders: its one
+    plan carries it, with its face when it carries ``face`` too. A body from sliders: its one
     local step."""
     from app.core import base_skin, body_shape, model3d
     steps: List[Tuple[str, int]] = []
@@ -6244,7 +6263,8 @@ def base_rebuild_steps(character_name: str, plan: Dict[str, Any]) -> List[Tuple[
         if v == "front" and base_skin.applies(character_name):
             steps.append(("skin front", SKIN_STEP_JOBS))
     if plan.get("rig"):
-        steps.append(("rig", 1))
+        stages = model3d.mesh_hub_stages(character_name, plan["signature"]) if plan.get("face") else ["rig"]
+        steps += [(stage, 1) for stage in stages if stage != "mesh"]
     elif plan.get("model"):
         steps += [(stage, 1) for stage in model3d.mesh_hub_stages(character_name, plan["signature"])]
     return steps
