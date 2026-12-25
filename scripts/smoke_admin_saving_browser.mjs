@@ -1,0 +1,240 @@
+#!/usr/bin/env node
+/** The saving rule in a real browser: a field is a draft until the one Save of its editor; a named button or an on/off
+ * switch of something running acts at once. Real server, temp world, no LLM, no GPU.
+ *
+ * Usage:  node scripts/smoke_admin_saving_browser.mjs [screenshot dir]   (after npm run build; environment: admin_browser.mjs)
+ *
+ * The surface library and the model capabilities lie in the program's shared/ folder, so their requests are answered
+ * here and never reach the server. EXPECTED, by hand ("writes" = every request that is not a GET):
+ *   surface   name, class, roughness, size edited -> 0 writes; another kind asks, staying keeps the name; Save with the size
+ *             refused -> 2 writes (/meta with exactly name + material, /size), still unsaved; Save again -> 1 write (/size)
+ *   gallery   two pictures tagged (type of a, room of b) -> 0 writes, both stay in view, "Save (2)"; the 3D tab asks;
+ *             Save -> 2 writes, stored
+ *   access    one character ticked -> 0 writes; the sheet's Save -> 1 write (/config), stored
+ *   engine    minutes 30 typed -> 0 writes; the switch -> {enabled: true} alone, 30 still typed; Save -> {idle_minutes: 30} alone
+ *   models    vision switched and a note typed -> 0 writes; a search that hides the row leaves it; Save -> 1 write with all five
+ *   lora      name and word edited -> 0 writes; Save -> 1 write with both, stored under the new name
+ *   preset    choosing -> 0 writes; "Apply preset now" -> 1 write
+ * The bundle and pages before the rule (d2ceaea6e) fail every case at its first line.
+ */
+import assert from 'node:assert/strict'
+import { withAdminBrowser } from './admin_browser.mjs'
+
+const prepare = `
+from PIL import Image
+from app.models import world as w
+from app.models.character import save_character_profile
+from app.core import lora_library
+place = w.add_location("Tavern", "", rooms=[{"id": "taproom", "name": "Taproom"}], create_new=True)["id"]
+folder = w.get_gallery_dir(place); folder.mkdir(parents=True)
+for i, name in enumerate(("a.png", "b.png")):
+    Image.new("RGB", (32, 32), (90 + 60 * i, 90, 60)).save(folder / name)
+    w.set_gallery_image_type(place, name, "day")
+for name in ("Kai", "Mira"):
+    save_character_profile(name, {"name": name}, create_new=True)
+lora_library.add_manual_entry("old-name")
+ready = place
+`
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNsaGj4DwAFhAKAjM1mJgAAAABJRU5ErkJggg==', 'base64')
+
+/** POSTs that only ask for something. */
+const ASKING = /^\/events|^\/play\/scene-preview$/
+
+let failed = 0
+await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }, async ({ page, base, ready, shot, step }) => {
+  page.setDefaultTimeout(8000)
+  let writes = []
+  page.on('request', r => {
+    const { pathname } = new URL(r.url())
+    if (r.method() !== 'GET' && !ASKING.test(pathname)) writes.push([pathname, r.postDataJSON()])
+  })
+  const json = async path => (await page.request.get(base + path)).json()
+  const settle = () => page.waitForTimeout(500)
+  const open = async name => {
+    await page.goto(base + '/game-admin')
+    await page.locator('.ga-tabs button, [role="tablist"].ga-tabs [role="tab"]').filter({ hasText: new RegExp('^' + name + '$') }).first().click()
+    await settle()
+    writes = []
+  }
+  const saveButton = () => page.getByRole('button', { name: /^Save( \(\d+\))?$/ })
+  /** One case; the next one starts from a fresh page. */
+  const run = async (name, check) => {
+    try { await check(); step(name) } catch (e) { failed += 1; console.log('  FAIL', name + ':', String(e.message).split('\n').slice(0, 12).join(' ')) }
+  }
+
+  const kinds = [
+    { kind: 'road', name: 'Road', description: 'cobbles', material: null, versions: [{ filename: 'road.png', size_m: 4, active: true, url: '/stub/road.png' }] },
+    { kind: 'lake', name: 'Lake', description: '', material: { class: 'water', tint: '#3f7fb8' }, versions: [] },
+  ]
+  let refuseSize = true
+  await page.route(url => url.pathname.startsWith('/stub/'), route => route.fulfill({ contentType: 'image/png', body: PNG }))
+  await page.route(url => url.pathname.startsWith('/world/surface-textures'), async route => {
+    const request = route.request(), path = new URL(request.url()).pathname
+    if (request.method() === 'GET') return route.fulfill({ json: { textures: kinds, backends: [], blends: {} } })
+    const body = request.postDataJSON()
+    if (path.endsWith('/size')) {
+      if (refuseSize) return route.fulfill({ status: 400, json: { detail: 'bad size' } })
+      kinds[0].versions = [{ ...kinds[0].versions[0], size_m: body.size_m }]
+    } else Object.assign(kinds[0], body)
+    return route.fulfill({ json: { status: 'ok' } })
+  })
+  await run('surface', async () => {
+    await open('Surface textures')
+    await page.locator('.ga-list-row').filter({ hasText: 'Road' }).first().click()
+    const name = page.getByPlaceholder('road', { exact: true })
+    await name.fill('Main road')
+    await page.locator('select').filter({ hasText: 'gloss' }).or(page.locator('select:has(option[value="gloss"])')).first().selectOption('gloss')
+    const size = page.locator('.ga-tex-card input[type=number]').first()
+    await size.fill('6')
+    await size.press('Tab')
+    await settle()
+    await shot('surface')
+    assert.deepEqual(writes, [])
+    await page.locator('.ga-list-row').filter({ hasText: 'Lake' }).first().click()
+    await page.getByText('Discard unsaved changes?').waitFor()
+    await page.getByRole('button', { name: 'Cancel' }).last().click()
+    assert.equal(await name.inputValue(), 'Main road')
+    await saveButton().first().click()
+    await settle()
+    const [meta, sent] = writes
+    assert.equal(writes.length, 2)
+    assert.deepEqual([meta[0], Object.keys(meta[1]).sort(), meta[1].name, meta[1].material.class],
+      ['/world/surface-textures/road/meta', ['material', 'name'], 'Main road', 'gloss'])
+    assert.deepEqual(sent, ['/world/surface-textures/road/size', { size_m: 6, file: 'road.png' }])
+    assert.equal(await size.inputValue(), '6')
+    writes = []
+    refuseSize = false
+    await saveButton().first().click()
+    await settle()
+    assert.deepEqual(writes, [['/world/surface-textures/road/size', { size_m: 6, file: 'road.png' }]])
+    assert.equal(await page.getByText('Unsaved changes').count(), 0)
+  })
+
+  await run('gallery', async () => {
+    await open('Locations')
+    await page.locator('.ga-list-row').filter({ hasText: 'Tavern' }).first().click()
+    await page.getByRole('button', { name: '2D world', exact: true }).click()
+    const cards = page.locator('.ga-gallery-card')
+    await cards.nth(1).waitFor()
+    const card = file => cards.filter({ has: page.locator('img[alt="' + file + '"]') })
+    await card('a.png').locator('select').nth(0).selectOption('night')
+    await settle()
+    assert.deepEqual(writes, [])
+    await card('b.png').locator('select').nth(1).selectOption('taproom')
+    await settle()
+    assert.deepEqual([writes, await cards.count()], [[], 2])
+    await shot('gallery')
+    await page.getByRole('button', { name: '3D world', exact: true }).click()
+    await page.getByText('Discard unsaved changes?').waitFor()
+    await page.getByRole('button', { name: 'Cancel' }).last().click()
+    await page.getByRole('button', { name: 'Save (2)' }).click()
+    await page.waitForFunction(() => document.querySelectorAll('.ga-gallery-card').length === 1)
+    assert.equal(writes.length, 2)
+    const now = await json('/world/locations/' + ready + '/gallery')
+    assert.deepEqual([now.image_types['a.png'], now.image_types['b.png'], now.image_rooms['b.png']], ['night', 'day', 'taproom'])
+  })
+
+  await run('access', async () => {
+    await open('Characters')
+    await page.locator('.ga-list-row').filter({ hasText: 'Kai' }).first().click()
+    await page.getByRole('button', { name: 'Gallery', exact: true }).first().click()
+    await page.locator('.ga-gallery-access label').filter({ hasText: 'Mira' }).locator('input').check()
+    await settle()
+    await shot('access')
+    assert.deepEqual(writes, [])
+    await saveButton().first().click()
+    await settle()
+    assert.deepEqual(writes, [['/characters/Kai/config', { fields: { gallery_allowed_viewers: ['Mira'] } }]])
+    assert.deepEqual((await json('/characters/Kai/config')).config.gallery_allowed_viewers, ['Mira'])
+  })
+
+  await run('engine', async () => {
+    await open('Improvements')
+    const minutes = page.locator('.ga-imp-idle input')
+    await minutes.fill('30')
+    await minutes.press('Tab')
+    await settle()
+    await shot('engine')
+    assert.deepEqual(writes, [])
+    await page.locator('.ga-imp-switch input').click()
+    await settle()
+    assert.deepEqual(writes, [['/improvements/settings', { enabled: true }]])
+    assert.equal(await minutes.inputValue(), '30')
+    writes = []
+    await saveButton().first().click()
+    await settle()
+    assert.deepEqual(writes, [['/improvements/settings', { idle_minutes: 30 }]])
+    const status = await json('/improvements/status')
+    assert.deepEqual([status.enabled, status.idle_minutes], [true, 30])
+  })
+
+  await page.route(url => url.pathname === '/admin/models/data', route => route.fulfill({ json: { unmatched_entries: [], models: [
+    { name: 'alpha', provider: 'P', has_result: true, capabilities: { vision: true, notes_de: '' }, reported: { vision: 'provider' } },
+    { name: 'beta', provider: 'P', has_result: true, capabilities: { tool_calling: true, notes_de: 'kept' } }] } }))
+  await page.route(url => url.pathname === '/admin/models/capabilities', route => route.fulfill({ json: { status: 'success' } }))
+  await run('models', async () => {
+    await page.goto(base + '/admin/models')
+    const row = page.locator('#modelsBody tr').filter({ hasText: 'alpha' })
+    await row.waitFor()
+    await settle()
+    writes = []
+    await row.locator('[data-field=vision]').click()
+    await row.locator('[data-field=vision]').click()
+    await row.locator('.notes-input').fill('slow')
+    await row.locator('.notes-input').press('Tab')
+    await settle()
+    assert.deepEqual(writes, [])
+    await page.locator('#searchInput').fill('beta')
+    await shot('models')
+    assert.deepEqual([await row.count(), await row.locator('.notes-input').inputValue()], [1, 'slow'])
+    await row.getByRole('button', { name: 'Save', exact: true }).click()
+    await row.getByText('Saved', { exact: true }).waitFor()
+    // Shown true by the provider: the first click takes it over, the second turns it.
+    assert.deepEqual(writes, [['/admin/models/capabilities',
+      { pattern: 'alpha', tool_calling: null, vision: false, uncensored: null, notes_de: 'slow', tool_instruction: '' }]])
+  })
+
+  await run('lora', async () => {
+    await page.goto(base + '/admin/settings')
+    await page.locator('.sidebar a').first().waitFor()
+    await settle()
+    await page.evaluate(() => {
+      const target = resolvePages(SCHEMA.image_generation).find(p => p.sub_arrays.includes('lora_triggers')) // eslint-disable-line no-undef
+      activateSection('image_generation', target.id) // eslint-disable-line no-undef
+    })
+    const row = page.locator('.lora-row').first(), item = page.locator('.lora-item')
+    await row.waitFor()
+    writes = []
+    await row.locator('input').nth(0).fill('new-name')
+    await row.locator('input').nth(1).fill('spark')
+    await row.locator('input').nth(1).press('Tab')
+    await settle()
+    await shot('lora')
+    assert.deepEqual(writes, [])
+    await item.getByRole('button', { name: 'Save', exact: true }).click()
+    await item.getByText('Saved', { exact: true }).waitFor()
+    assert.deepEqual(writes, [['/admin/settings/lora-library/entry', { lora: 'old-name', rename_to: 'new-name', word: 'spark' }]])
+    const { entries } = await json('/admin/settings/lora-library')
+    assert.deepEqual(entries.map(e => [e.lora, e.word]), [['new-name', 'spark']])
+  })
+
+  await run('preset', async () => {
+    await page.goto(base + '/admin/settings')
+    await page.locator('.sidebar a').first().waitFor()
+    await settle()
+    await page.evaluate(() => activateSection('llm_routing', 'tasks')) // eslint-disable-line no-undef
+    const select = page.locator('#rt-preset')
+    await select.waitFor()
+    writes = []
+    await select.selectOption({ index: 1 })
+    await settle()
+    await shot('preset')
+    assert.deepEqual(writes, [])
+    await page.getByRole('button', { name: 'Apply preset now' }).click()
+    await settle()
+    assert.equal(writes.length, 1)
+    assert.ok(writes[0][0].endsWith('/runtime-preset') && writes[0][1].preset !== 'none', JSON.stringify(writes))
+  })
+})
+if (failed) { console.log('FAILED ' + failed); process.exit(1) }
+console.log('PASS smoke_admin_saving_browser')
