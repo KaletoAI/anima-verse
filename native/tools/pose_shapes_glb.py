@@ -20,7 +20,8 @@ Usage:  python3 native/tools/pose_shapes_glb.py native/fixtures/poseshapes/figur
 import json, math, struct, sys
 
 SIDES = 24
-SILK = {"fabric": "silk", "bend": 0.15, "friction": 0.2, "drag": 1.2, "settle": 25.0}
+SILK = {"fabric": "silk", "bend": 0.15, "friction": 0.2, "drag": 1.2, "settle": 25.0, "reach": 0.03,
+        "body_reach": 0.03, "sleeve_reach": 0.03, "opening_band": 0.0, "seam": 0.0}
 H = math.sqrt(0.5)
 JOINTS = [("Hips", None, (0, 1, 0)),
           ("LeftUpLeg", 0, (0.1, 0.95, 0)), ("LeftLeg", 1, (0.1, 0.5, 0)), ("LeftFoot", 2, (0.1, 0.05, 0)),
