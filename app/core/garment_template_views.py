@@ -23,10 +23,11 @@ fallback: it is due (``missing_views`` hub jobs) until both views exist. The bak
 both source images in (``key_for``), so a new, used or uploaded view re-drapes the piece at the next Build (CPU).
 
 One picture per ITEM (2026-12-25): the view shows the piece alone and is made from the item picture, so it is the same for
-every wearer. A rendered view that a character uses is also stored under ``piece_views/{item}/{view}_{key}.png``
+every wearer. A rendered view that passed the check is, when a character uses it, also stored under ``piece_views/{item}/{view}_{key}.png``
 (``key`` = the item picture, the prompt and the negative; one per view). A character without the view takes that one, 0
 jobs (``shared_view``, ``generate``): the check's verdict belongs to the picture and travels with it. Regenerate renders,
-and Remove throws the stored one away with the character's. An upload stays with its character.
+and Remove throws the stored one away with the character's. A refused view the user took and an upload stay with their
+character.
 
 Files: ``templates/views/{item}_{view}.png`` (+ ``.json``: ``accepted``, ``source`` render / upload,
 ``check``, ``accepted_by_user``) and the attempts ``{item}_{view}.try{n}.png`` (+ ``.json`` the check record)."""
@@ -491,11 +492,12 @@ def _publish(character_name: str, item_id: str, view: str, cut: Path, record: Di
 
 
 def _publish_render(character_name: str, item_id: str, view: str, cut: Path, record: Dict[str, Any]) -> Path:
-    """``_publish`` of a rendered attempt, kept for the item's other wearers too (its ``key``; an attempt from before
-    2026-12-25 names none)."""
+    """``_publish`` of a rendered attempt; one that passed the check is kept for the item's other wearers too (its
+    ``key``; an attempt from before 2026-12-25 names none)."""
     final = _publish(character_name, item_id, view, cut, record)
-    key = str((record.get("check") or {}).get("key") or "")
-    if key:
+    checked = record.get("check") or {}
+    key = str(checked.get("key") or "")
+    if key and checked.get("ok") is True:
         try:
             _store(item_id, view, cut, record, key)
         except OSError as e:  # the character has its view; the next wearer renders its own

@@ -30,8 +30,9 @@ Hand-derived expectations:
         the same bytes as Ada's, the record says ``shared``. Regenerate of a view she has: 1 render.
       - Remove, then Generate: 1 render (the picture she threw away does not come back).
       - Cem after an edit of the piece (straps line: its parameters give another prompt) or of its picture: not shared.
-      - Another picture back: a view rendered by "Use this" of a refused attempt is stored too (accepted_by_user stays).
-      - An upload stays with its character. Deleting the item deletes its stored views.
+      - A refused attempt Ada took with "Use this" stays with her: Bea still has 2 views to render, nothing is stored.
+      - An upload stays with its character: Cem still has 2 views to render, none shared. Deleting the item deletes its
+        stored views, another item's stay.
   [E] pre-fix proof against 2e15dbd4e: that module's ``texture_sources`` has no piece-only views — a sheer piece
       bakes from the item picture ("item_image").
 """
@@ -247,11 +248,17 @@ except tv.ViewRefused:
     pass
 check("a refused view is not shared", tv.status("Bea", "sheer")["hub_jobs"] == 2)
 tv.use_attempt("Ada", "sheer", "front", 1)
-n, out = made(tv.generate, "Bea", "sheer", "front")
-check("a refused view the user took is", (n, tv._read(out.with_suffix(".json")).get("accepted_by_user")) == (0, True), n)
+check("a refused view the user took stays with its character",
+      (tv.accepted("Ada", "sheer", "front") is not None, tv.status("Bea", "sheer")["hub_jobs"],
+       [c.get("shared") for c in tv.status("Bea", "sheer")["views"] if c.get("shared")]) == (True, 2, []),
+      tv.status("Bea", "sheer")["hub_jobs"])
+check("and is not stored", not list((TMP / "piece_views" / "sheer").glob("*.png")))
 tv.upload("Ada", "plain", "back", (TMP / "u.png").read_bytes())
-check("an upload stays with its character", tv.status("Bea", "plain")["hub_jobs"] == 1 or
-      not [c for c in tv.status("Cem", "plain")["views"] if c.get("shared")])
+check("an upload stays with its character",
+      (tv.status("Cem", "plain")["hub_jobs"], [c for c in tv.status("Cem", "plain")["views"] if c.get("shared")]) == (2, []),
+      tv.status("Cem", "plain")["hub_jobs"])
+tv._render = count()  # type: ignore[assignment]
+tv.generate("Ada", "sheer", "back")
 (TMP / "items" / "plain").mkdir(parents=True, exist_ok=True)
 inventory._remove_item_media(TMP / "items", "plain")
 check("deleting the item deletes its views", not (TMP / "piece_views" / "plain").exists()
