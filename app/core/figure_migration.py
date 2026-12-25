@@ -1501,7 +1501,7 @@ _WORDS_VERSION = 4
 
 
 def _identity_with_words(name: str, profile: Dict[str, Any]) -> str:
-    """``base_body.base_identity`` of a character with a profile image as it stood at commit ``be98c7dbb``."""
+    """``base_body.base_identity`` as it stood at commit ``be98c7dbb``."""
     from app.core import base_body
     payload = {"version": _WORDS_VERSION,
                "appearance": base_body.base_appearance(name, profile=profile, base_fragments=True),
@@ -1622,7 +1622,7 @@ def stamp_base_pictures(name: str) -> List[str]:
     """Carry one character's base sets made before the words left the identity over to it (section above) and give
     the views of every current set the record of their own texts. Returns the signatures of the sets a sidecar of
     which was written."""
-    from app.core import base_body, body_shape
+    from app.core import base_body, body_shape, full_body_reference
     from app.models.character import get_character_dir, get_character_profile
     refs = get_character_dir(name) / "model_refs"
     if base_body.BASE_BODY_VERSION != _WORDS_VERSION or not refs.is_dir():
@@ -1630,7 +1630,8 @@ def stamp_base_pictures(name: str) -> List[str]:
     profile = get_character_profile(name, strict=True) or {}
     stamped: Set[str] = set()
     with body_shape.forced(body_shape.PICTURE):
-        if not base_body.profile_image_id(name, profile)[0]:
+        if (not base_body.profile_image_id(name, profile)[0]
+                and full_body_reference.base_image(name, profile=profile) is None):
             # Made from text: the words are the prompt, the identity is what it was.
             return sorted(_stamp_view_fingerprints(name, profile))
         moves = {_identity_with_words(name, p): (base_body.base_identity(name, profile=p), p)
@@ -1653,6 +1654,22 @@ def stamp_base_pictures(name: str) -> List[str]:
     if stamped:
         base_body._invalidate_figure()
     return sorted(stamped)
+
+
+def stamp_hair_jobs() -> int:
+    """``garment_store.stamp_hair_jobs`` for every character, at every start (JSON only, a stamped record is left
+    alone): before anyone can change a hair backend's settings. Returns the records written."""
+    from app.core import garment_store
+    from app.models.character import list_available_characters
+    done = 0
+    for name in list_available_characters(include_pooled=True, include_dormant=True, strict=True):
+        try:
+            done += garment_store.stamp_hair_jobs(name)
+        except Exception as e:  # noqa: BLE001 — the next character still goes
+            logger.warning("Hair job stamp %s: failed: %s", name, e)
+    if done:
+        logger.info("Hair job stamp: %d stored hair job(s) — nothing rendered", done)
+    return done
 
 
 def stamp_base_pictures_once() -> Optional[Dict[str, List[str]]]:

@@ -531,10 +531,11 @@ def profile_image_id(character_name: str, profile: Dict[str, Any]) -> List[Any]:
 def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
                   head: Optional[str] = None) -> str:
     """``"base" + 8 hex`` over what the base body IS: the current profile image
-    (its content), the head (``base_head``: the
+    (its content) — without one the full-body reference the front is an edit of
+    (``front_source_image``; the picture as picked, whatever is post-processed) — the head (``base_head``: the
     worn ``body`` hairstyle's text, a temporary NPC's hair field, or "" = bald
     — decision 2026-11-27: a hairstyle change goes through the plain body) and
-    ``BASE_BODY_VERSION``. Only without a profile image also the character's base
+    ``BASE_BODY_VERSION``. Only without any picture also the character's base
     appearance (gender, age, height, the body slots' base fragments): a front made
     from a picture names none of it (Ruling A155, ``edit_character``), so a changed
     word is no other body (review 2026-12-25; the sets stored before are carried
@@ -551,12 +552,16 @@ def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = No
     profile = _profile_of(character_name, profile)
     if body_shape.uses_sliders(profile):
         return body_shape.identity(profile)
+    from app.core import full_body_reference
     from app.core.model_refs import current_profile_image
     payload: Dict[str, Any] = {"version": BASE_BODY_VERSION,
                                "head": base_head(character_name, profile=profile) if head is None else head}
     picture = file_sha256(current_profile_image(character_name, profile=profile))
+    reference = "" if picture else file_sha256(full_body_reference.base_image(character_name, profile=profile))
     if picture:
         payload["picture"] = picture
+    elif reference:
+        payload["full_body"] = reference
     else:
         payload.update(appearance=base_appearance(character_name, profile=profile, base_fragments=True),
                        profile_image=profile_image_id(character_name, profile))

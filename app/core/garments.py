@@ -940,9 +940,14 @@ def _run_hairdeck(character_name: str, item_id: str, hsig: str, profile: Dict[st
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir()
     made_from = gs.hair_made_from(character_name, item_id, gs.HAIRDECK, profile=profile)
+    # Another seed of a stored job runs under THAT job's settings: its folder is named by them.
+    today = gs.hairdeck_backend_params(character_name)
+    stored = gs.read_record(folder / gs.HAIRDECK_RECORD).get(gs.EXTRA_PARAMS)
+    extra = stored if isinstance(stored, dict) else today
     try:
         result = service.get_image_service().generate_hair(
-            str(send), str(staging), character_name=character_name, params={"seed": seed})
+            str(send), str(staging), character_name=character_name,
+            params={"seed": seed, **({"extra_params": extra} if extra != today else {})})
         names = [str(f.get("name") or "") for f in result.get("files") or []]
         try:
             info = _json.loads((staging / "info.json").read_text(encoding="utf-8"))
@@ -957,7 +962,7 @@ def _run_hairdeck(character_name: str, item_id: str, hsig: str, profile: Dict[st
             "files": names, "backend": result.get("backend"), "job_id": result.get("job_id"),
             "route": result.get("route"), "profile_image_sha256": _sha(image),
             "fit_attempts": list(fit_attempts or []), "created_at": utc_now_iso(),
-            gs.MADE_FROM: made_from}
+            gs.MADE_FROM: made_from, gs.EXTRA_PARAMS: extra}
         folder.mkdir(exist_ok=True)
         gs.write_record(folder / gs.HAIRDECK_RECORD, record)
         for path in sorted(staging.iterdir()):

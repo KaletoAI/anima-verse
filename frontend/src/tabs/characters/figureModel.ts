@@ -219,19 +219,19 @@ export function switchOffWarning(current: MeshMode, next: MeshMode, info: OwnMes
   if (error || !info) {
     return {
       title,
-      message: t('The stored files of its own mesh could not be counted ({error}). They stay stored until a cleanup you start removes them; Own mesh then costs hub jobs again.')
+      message: t('The stored files of its own mesh could not be counted ({error}). They stay stored until the improvement “Clean up orphaned derived files” runs (a standing one runs by itself) or the character no longer has the piece; Own mesh then costs hub jobs again.')
         .replace('{error}', error || t('no answer')),
     }
   }
   if (info.files <= 0) return null
-  const removed = t('This piece’s own mesh and its fits ({files}, {size}) stay stored and are used again in Own mesh; only a cleanup you start removes them.')
+  const removed = t('This piece’s own mesh and its fits ({files}, {size}) stay stored and are used again in Own mesh. They are removed when the improvement “Clean up orphaned derived files” runs (a standing one runs by itself) or when the character no longer has the piece.')
     .replace('{files}', filesLabel(info.files, t)).replace('{size}', sizeLabel(info.bytes))
   const cost = info.hub_jobs === null
-    ? t('After such a cleanup Own mesh costs hub jobs again (count unknown: {note}) plus the fit on the CPU.')
+    ? t('After that Own mesh costs hub jobs again (count unknown: {note}) plus the fit on the CPU.')
       .replace('{note}', info.note)
     : info.hub_jobs === 1
-      ? t('After such a cleanup Own mesh costs up to 1 hub job (mesh) plus the fit on the CPU.')
-      : t('After such a cleanup Own mesh costs up to {n} hub jobs (mesh) plus the fit on the CPU.')
+      ? t('After that Own mesh costs up to 1 hub job (mesh) plus the fit on the CPU.')
+      : t('After that Own mesh costs up to {n} hub jobs (mesh) plus the fit on the CPU.')
         .replace('{n}', String(info.hub_jobs))
   const names = info.characters.map((c) => c.name)
   const whose = names.length > 1 ? ' ' + t('Stored for {names}.').replace('{names}', names.join(', ')) : ''

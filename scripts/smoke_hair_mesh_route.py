@@ -48,6 +48,8 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF
     a. The request: images == {"input_image": base64(profile bytes)};
        params == {"input_name": "Kira_hair-r<6 hex>", "seed": 42,
                   "input_steps": 30} — input_bogus is not declared, dropped.
+       A job that brings its own extra_params {"input_cfg": 2} sends those instead of the entry's:
+       {"seed": 43, "input_cfg": 2}, no input_steps.
     b. Every file is written as <output_dir>/<gateway name> with the exact
        blob (blob i = b"blob-<i>-<name>").
     c. result["files"] lists the 9 names in the gateway's order, each with
@@ -272,6 +274,11 @@ def part4():
         name = params.pop("input_name", "")
         check("a. input_name prefix", name.startswith("Kira_hair-r") and len(name) == len("Kira_hair-r") + 6, True)
         check("a. params", params, {"seed": 42, "input_steps": 30})
+        service.generate_hair(str(image), str(work / "own"), character_name="Kira",
+                              params={"seed": 43, "extra_params": {"input_cfg": 2}})
+        own = dict((payloads.pop() if len(payloads) > 1 else {}).get("params") or {})
+        own.pop("input_name", "")
+        check("a. the job's own extra_params", own, {"seed": 43, "input_cfg": 2})
         check("b. every file written",
               [(out / n).read_bytes() if (out / n).is_file() else None for n in NAMES], BLOBS)
         check("c. names in gateway order", [f["name"] for f in result["files"]], NAMES)

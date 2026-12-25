@@ -580,6 +580,9 @@ def strands_backend_params(character_name: str) -> Dict[str, Any]:
 _NEW_HAIR_JOB: ContextVar[bool] = ContextVar("new_hair_job", default=False)
 #: Key of a hair job's ``record.json``: the fingerprint of its inputs WITHOUT the backend's ``extra_params``.
 MADE_FROM = "made_from"
+#: Key of a HairDeck job's record: the backend's ``extra_params`` the folder's fingerprint stands for — every further
+#: seed of the job is made with them.
+EXTRA_PARAMS = "extra_params"
 
 
 @contextmanager
@@ -659,8 +662,8 @@ def hair_settings_changed(character_name: str, item_id: str, method: str, sig: s
 
 def stamp_hair_jobs(character_name: str) -> int:
     """Write ``made_from`` into the stored result of each hairstyle's CURRENT fingerprint that has none (a job of
-    before the key; the boot refit sweep, which holds the character's runs), so a later change of the backend's
-    settings finds it. Returns the records written."""
+    before the key; at every start, ``figure_migration.stamp_hair_jobs``, and after an import), so a later change of the
+    backend's settings finds it. Returns the records written."""
     from app.core import garment_hair
     from app.models.character import get_character_profile
     profile = get_character_profile(character_name) or {}
@@ -673,7 +676,8 @@ def stamp_hair_jobs(character_name: str) -> int:
         folder = hairdeck_dir(character_name, item_id, _md5(payload))
         record = read_record(folder / HAIRDECK_RECORD)
         if record and not record.get(MADE_FROM) and _hair_job_stored(folder, method):
-            write_record(folder / HAIRDECK_RECORD, {**record, MADE_FROM: _made_from(payload)})
+            write_record(folder / HAIRDECK_RECORD, {**record, MADE_FROM: _made_from(payload),
+                                                       EXTRA_PARAMS: payload["extra_params"]})
             done += 1
     return done
 

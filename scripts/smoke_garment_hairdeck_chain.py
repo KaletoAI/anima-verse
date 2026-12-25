@@ -57,8 +57,8 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     served_fsig = fsig. A second run: ran [], no call.
 [2b] Other settings of the backend (review 2026-12-25, clothing-build #6): extra_params {"input_steps": 99} -> hsig and
     fsig stay (the stored job has the same other inputs), a run: ran [], calls (1, 1), estimate 0 hub jobs; the panel says
-    other_settings. A job record of before the key (``made_from`` taken out) under the current settings: the sweep's
-    ``stamp_hair_jobs`` writes 1, a second one 0, and the other settings find it. Another profile picture is no other
+    other_settings. A job record of before the key (``made_from`` taken out) under the current settings: the start's
+    ``figure_migration.stamp_hair_jobs`` writes 1, a second one 0, and the other settings find it. Another profile picture is no other
     setting: another hsig. Back to {"input_steps": 30}: other_settings False.
 [3] Review Focus 2 — the base model rewritten under the same B1 with only
     another texture colour (another sha, SAME geometry): the fit stays
@@ -149,6 +149,8 @@ EXPECTED VALUES, DERIVED BY HAND FROM THE TASK BRIEF AND THE RULINGS
     hair edit chain.)
     [10] (last) An explicit Regenerate (steps "hairdeck", force) with {"input_steps": 99}: 1 generate_hair call with
     seed 42 (the new settings' first) into the folder of ANOTHER hsig, which is served from then on, other_settings False.
+    Then {"input_steps": 7} and a fit that refuses every seed (moved_share 0.93 > 0.9): the job stores one seed (42) < 2,
+    so HairDeck runs once more, seed 43 — under the served job's own {"input_steps": 99}, into the same folder.
     The stub's moved_share 0.93 (Kai's seed 43), push 0.01. The hairstyle's
     description set to "short brunette hair" (plan Task 13: the text is the
     hairstyle's; not the Appearance's, so its length is the class word):
@@ -464,7 +466,9 @@ def main() -> int:
         rec = gs.read_record(job / "record.json")
         rec.pop("made_from")
         gs.write_record(job / "record.json", rec)
-        check("the sweep stamps a record of before", (gs.stamp_hair_jobs("Demo"), gs.stamp_hair_jobs("Demo")), (1, 0))
+        from app.core import figure_migration
+        check("the start stamps a record of before",
+              (figure_migration.stamp_hair_jobs(), figure_migration.stamp_hair_jobs()), (1, 0))
         backend.extra_params = {"input_steps": 99}
         check("found by the stamp", gs.garment_hsig("Demo", hid), h1)
         other = {**get_character_profile("Demo"), "profile_image": "Demo_none.png"}
@@ -719,6 +723,16 @@ def main() -> int:
               (True, ["hairdeck", "fit"], [42]))
         check("served from then on", (gs.garment_hsig("Demo", hid) != old, res.get("fsig") == gs.garment_fsig("Demo", hid),
                                       garments.hairdeck_panel("Demo", hid)["other_settings"]), (True, True, False))
+        backend.extra_params = {"input_steps": 7}
+        mode["moved"] = 0.93
+        served_job, before = gs.garment_hsig("Demo", hid), len(HAIR_CALLS)
+        res = garments.run_garment("Demo", hid, steps="fit", force=True)
+        check("the retry runs under the job's own settings", (res.get("ok"), [c["params"] for c in HAIR_CALLS[before:]]),
+              (False, [{"seed": 43, "extra_params": {"input_steps": 99}}]))
+        rec = gs.read_record(gs.hairdeck_dir("Demo", hid, served_job) / "record.json")
+        check("into its folder", (gs.garment_hsig("Demo", hid), rec["seeds"], rec["extra_params"]),
+              (served_job, [42, 43], {"input_steps": 99}))
+        mode["moved"] = None
 
     print()
     if FAILS:

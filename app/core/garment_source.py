@@ -288,6 +288,8 @@ TORSO_HOLE_CM2 = 15.0
 #: and a refused derived shoe falls back to a fresh fit (``garment_footwear.fit``, Ruling A40) — a body refusal
 #: recorded before is judged again.
 BODY_GATES_VERSION = 4
+#: The garment kind this module is about.
+CLOTHING = "clothing"
 #: The image "step" name of the base view copies (``base_copy``).
 BASE_STEP = "base"
 #: Marker key of a copied record (``materialize``).
@@ -467,9 +469,6 @@ def ensure_current(character_name: str, item_id: str, fsig: str, bsig: str) -> b
     return ensure_base_copy(character_name, item_id, fsig, bsig=bsig,
                             expected=current_base_images(character_name, bsig),
                             version=gs.GARMENT_VERSION[CLOTHING])
-
-
-CLOTHING = "clothing"
 
 
 def _recorded_fsig(inputs: Dict[str, Any], bsig: str, base_images: Dict[str, str]) -> str:

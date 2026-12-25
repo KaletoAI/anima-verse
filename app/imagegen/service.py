@@ -1221,7 +1221,9 @@ class ImageService:
         ``params``: per-job values for the backend — ``seed`` (sent as the
         alias param ``seed``) and optionally ``mesh_name`` (the subject prefix
         of the unique ``input_name``; default ``<character>_hair``). Every
-        other alias param comes from the backend entry's ``extra_params``.
+        other alias param comes from the backend entry's ``extra_params`` —
+        or from ``extra_params`` of the job, which then stand in their place
+        (another seed of a job made with other settings).
 
         Every delivered file is written as ``<output_dir>/<gateway name>``;
         a name that is not a plain file name is refused (ValueError) before

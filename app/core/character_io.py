@@ -581,6 +581,11 @@ def import_character_from_zip(
     except Exception as e:
         logger.warning("Import: base head stamp failed for %s: %s",
                        character_name, e)
+    try:
+        from app.core import garment_store
+        garment_store.stamp_hair_jobs(character_name)
+    except Exception as e:
+        logger.warning("Import: hair job stamp failed for %s: %s", character_name, e)
 
     # Re-init sweep — AFTER every restore, BEFORE the intro memory is seeded.
     # Not restoring a table only covers what the pack carries; this clears what

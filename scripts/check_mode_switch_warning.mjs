@@ -15,22 +15,23 @@
  * [3] The dress of smoke_own_mesh_switch_warning.py [1]: files 7, bytes 1001000, hub_jobs 14, stored for Bea and Demo.
  *     sizeLabel: 1001000 < 1024² → round(1001000 / 1024 = 977.54) = "978 KB". own_mesh → accessory:
  *       title   "Switch to “Accessory”?"
- *       message "This piece’s own mesh and its fits (7 files, 978 KB) stay stored and are used again in Own mesh; only a
- *                cleanup you start removes them. After such a cleanup Own mesh costs up to 14 hub jobs (mesh) plus the
+ *       message "This piece’s own mesh and its fits (7 files, 978 KB) stay stored and are used again in Own mesh. They
+ *                are removed when the improvement “Clean up orphaned derived files” runs (a standing one runs by itself) or
+ *                when the character no longer has the piece. After that Own mesh costs up to 14 hub jobs (mesh) plus the
  *                fit on the CPU. Stored for Bea, Demo."
  *     The shoes of [2] there: files 5, bytes 1002000 (978.52 → "979 KB"), hub_jobs 2, one character (no
  *     "Stored for"), own_mesh → in_body: title "Switch to “In the body”?", message "… (5 files, 979 KB) … up to 2 hub
  *     jobs (mesh) …".
  *     One file of 1572864 B (1.5 · 1024²) and 1 hub job: "(1 file, 1.5 MB)" and "up to 1 hub job (mesh)".
- *     hub_jobs null, note "Demo: Demo is not on the base-body pipeline": "After such a cleanup Own mesh costs hub
+ *     hub_jobs null, note "Demo: Demo is not on the base-body pipeline": "After that Own mesh costs hub
  *     jobs again (count unknown: Demo: Demo is not on the base-body pipeline) plus the fit on the CPU."
  *     The count unreadable (info null, error "HTTP 500"): a confirmation all the same — "The stored files of its own
- *     mesh could not be counted (HTTP 500). They stay stored until a cleanup you start removes them; Own mesh
- *     then costs hub jobs again."
+ *     mesh could not be counted (HTTP 500). They stay stored until the improvement “Clean up orphaned derived files”
+ *     runs (a standing one runs by itself) or the character no longer has the piece; Own mesh then costs hub jobs again."
  * [4] German (shared/languages/de.json through t): the dress → title "Modus auf „Accessoire“ umstellen?", message
  *     "Das eigene Mesh dieses Teils und seine Anpassungen (7 Dateien, 978 KB) bleiben gespeichert und gelten mit
- *     Eigenes Mesh wieder; nur ein von dir gestartetes Aufräumen löscht sie. Nach einem solchen Aufräumen kostet
- *     Eigenes Mesh bis zu 14 Hub-Jobs (Mesh) plus die Anpassung auf der CPU.
+ *     Eigenes Mesh wieder. Sie werden gelöscht, wenn die Verbesserung „Clean up orphaned derived files“ läuft (eine
+ *     dauerhafte läuft von selbst) oder der Character das Teil nicht mehr hat. Danach kostet Eigenes Mesh bis zu 14 Hub-Jobs (Mesh) plus die Anpassung auf der CPU.
  *     Gespeichert für Bea, Demo."; every English string of the helper and the select has a de.json key.
  * [5] Sources: the Save of the Wardrobe row (PieceItemSettings) asks `/own-mesh-files` only when it leaves Own mesh, shows
  *     the in-app ConfirmDialog (confirmLabel "Switch anyway", Cancel = onClose → setAsk(null), nothing saved), stores
@@ -91,28 +92,30 @@ for (const [a, b, want] of [['own_mesh', 'accessory', true], ['own_mesh', 'in_bo
 check('[2] accessory → in_body: no confirmation', m.switchOffWarning('accessory', 'in_body', info(7, 1001000, 14)), null)
 check('[2] no files: no confirmation', m.switchOffWarning('own_mesh', 'accessory', info(0, 0, 0, [])), null)
 // [3]
+const REMOVED = 'They are removed when the improvement “Clean up orphaned derived files” runs (a standing one runs by itself) or '
+  + 'when the character no longer has the piece.'
 const dress = info(7, 1001000, 14, ['Bea', 'Demo'])
 check('[3] dress', m.switchOffWarning('own_mesh', 'accessory', dress), {
   title: 'Switch to “Accessory”?',
-  message: 'This piece’s own mesh and its fits (7 files, 978 KB) stay stored and are used again in Own mesh; '
-    + 'only a cleanup you start removes them. After such a cleanup Own mesh costs up to 14 hub jobs (mesh) plus the fit on the CPU. Stored for Bea, Demo.',
+  message: 'This piece’s own mesh and its fits (7 files, 978 KB) stay stored and are used again in Own mesh. '
+    + REMOVED + ' After that Own mesh costs up to 14 hub jobs (mesh) plus the fit on the CPU. Stored for Bea, Demo.',
 })
 check('[3] shoes', m.switchOffWarning('own_mesh', 'in_body', info(5, 1002000, 2)), {
   title: 'Switch to “In the body”?',
-  message: 'This piece’s own mesh and its fits (5 files, 979 KB) stay stored and are used again in Own mesh; '
-    + 'only a cleanup you start removes them. After such a cleanup Own mesh costs up to 2 hub jobs (mesh) plus the fit on the CPU.',
+  message: 'This piece’s own mesh and its fits (5 files, 979 KB) stay stored and are used again in Own mesh. '
+    + REMOVED + ' After that Own mesh costs up to 2 hub jobs (mesh) plus the fit on the CPU.',
 })
 check('[3] one file, one job', m.switchOffWarning('own_mesh', 'accessory', info(1, 1572864, 1)).message,
-  'This piece’s own mesh and its fits (1 file, 1.5 MB) stay stored and are used again in Own mesh; only a '
-  + 'cleanup you start removes them. After such a cleanup Own mesh costs up to 1 hub job (mesh) plus the fit on the CPU.')
+  'This piece’s own mesh and its fits (1 file, 1.5 MB) stay stored and are used again in Own mesh. '
+  + REMOVED + ' After that Own mesh costs up to 1 hub job (mesh) plus the fit on the CPU.')
 check('[3] cost unknown', m.switchOffWarning('own_mesh', 'accessory',
   info(2, 2048, null, ['Demo'], 'Demo: Demo is not on the base-body pipeline')).message,
-'This piece’s own mesh and its fits (2 files, 2 KB) stay stored and are used again in Own mesh; only a cleanup '
-  + 'you start removes them. After such a cleanup Own mesh costs hub jobs again (count unknown: Demo: Demo is not on the base-body pipeline) plus the fit on the CPU.')
+'This piece’s own mesh and its fits (2 files, 2 KB) stay stored and are used again in Own mesh. '
+  + REMOVED + ' After that Own mesh costs hub jobs again (count unknown: Demo: Demo is not on the base-body pipeline) plus the fit on the CPU.')
 check('[3] count unreadable', m.switchOffWarning('own_mesh', 'accessory', null, 'HTTP 500'), {
   title: 'Switch to “Accessory”?',
-  message: 'The stored files of its own mesh could not be counted (HTTP 500). They stay stored until a cleanup '
-    + 'you start removes them; Own mesh then costs hub jobs again.',
+  message: 'The stored files of its own mesh could not be counted (HTTP 500). They stay stored until the improvement '
+    + '“Clean up orphaned derived files” runs (a standing one runs by itself) or the character no longer has the piece; Own mesh then costs hub jobs again.',
 })
 // [4]
 const de = JSON.parse(readFileSync(join(ROOT, 'shared/languages/de.json'), 'utf8')).translations
@@ -120,7 +123,8 @@ const tDe = (s) => de[s] ?? `<<missing ${s}>>`
 check('[4] German', m.switchOffWarning('own_mesh', 'accessory', dress, '', tDe), {
   title: 'Modus auf „Accessoire“ umstellen?',
   message: 'Das eigene Mesh dieses Teils und seine Anpassungen (7 Dateien, 978 KB) bleiben gespeichert und gelten '
-    + 'mit Eigenes Mesh wieder; nur ein von dir gestartetes Aufräumen löscht sie. Nach einem solchen Aufräumen kostet Eigenes Mesh bis zu 14 Hub-Jobs (Mesh) plus die Anpassung auf der CPU. '
+    + 'mit Eigenes Mesh wieder. Sie werden gelöscht, wenn die Verbesserung „Clean up orphaned derived files“ läuft (eine dauerhafte läuft von selbst) '
+    + 'oder der Character das Teil nicht mehr hat. Danach kostet Eigenes Mesh bis zu 14 Hub-Jobs (Mesh) plus die Anpassung auf der CPU. '
     + 'Gespeichert für Bea, Demo.',
 })
 const missing = []

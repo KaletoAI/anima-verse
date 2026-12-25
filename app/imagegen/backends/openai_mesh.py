@@ -718,6 +718,7 @@ class OpenAIMeshBackend(ImageBackend):
     def _hair_alias_params(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """The ``params`` block of an img2hair (HairDeck) job: ``input_name``
         (always, like every mesh job), the backend entry's ``extra_params``
+        (the job's own ``extra_params`` instead, when it brings some)
         and the per-job ``seed`` — the last two only where the alias declares
         the name (an unreadable schema sends them blind, the gateway ignores
         unknown names). No image-to-mesh param (background removal, face
@@ -726,7 +727,8 @@ class OpenAIMeshBackend(ImageBackend):
             "input_name": (str(params.get("mesh_name") or "").strip()
                            or str(self.model or self.name or "hair").strip()),
         }
-        for key, value in self.extra_params.items():
+        extra = params.get("extra_params")
+        for key, value in (extra if isinstance(extra, dict) else self.extra_params).items():
             key = str(key).strip()
             if key in ("input_name", "seed"):
                 continue

@@ -32,6 +32,11 @@ mesh + rig (shape) = 6 + 5 = 11 orders (I = image, M = mesh, R = rig; p = plain,
        automatic Build orders 0. A set of another age (no key of today) stays as it is.
     F5 a failure remembered under the old identity still holds after the stamp.
     F6 a second call of the stamp does nothing (None).
+    F7 ``Solo``: no profile image, a full-body reference — the front is an edit of that picture (method reference, source
+       full_body). The plain body built with the old identity and fingerprint: 4 views + mesh + rig = 6 orders (the shape's
+       dressed picture is made from the profile image, so it stops there and is remembered). Current before the update; after the
+       stamp the same base and shape, prompts current, an empty refresh plan, 0 orders. Age 30 -> 62: 0 orders, the same
+       base. Another reference picture is another body.
 [O] Old code, pinned to d2ceaea6e: the shape key reads the caller's variant alone; the identity always hashes the words.
 """
 import hashlib
@@ -300,6 +305,55 @@ def main() -> int:
         check("[F4] 0 orders", build(), [])
         check("[F6] done", (get_world_setting(figure_migration.PICTURE_STAMP_FLAG),
                             figure_migration.stamp_base_pictures_once()), ("1", None))
+
+        print("[F7] a full-body reference without a profile image")
+        name = "Solo"
+        check("create Solo", save_character_profile(
+            name, {"template": "human-roleplay", "gender": "female", "age": 30, "height": 168}, create_new=True), True)
+        gallery = get_character_images_dir(name)
+        gallery.mkdir(parents=True, exist_ok=True)
+        for file, colour in (("full.png", (70, 80, 90)), ("other.png", (90, 80, 70))):
+            (gallery / file).write_bytes(png(colour))
+        inventory.add_to_inventory(name, "coat")
+
+        def pick(file):
+            change(full_body_reference={"image": file, "origin": "gallery",
+                                        "sha256": hashlib.sha256((gallery / file).read_bytes()).hexdigest()})
+
+        pick("full.png")
+        change(equipped_pieces={"outer": "coat"})
+
+        def solo_identity(character_name, *, profile=None, head=None):
+            prof = profile if profile is not None else get_character_profile(character_name)
+            payload = {"version": 4, "appearance": base_body.base_appearance(name, profile=prof, base_fragments=True),
+                       "profile_image": ["", 0],
+                       "head": base_body.base_head(name, profile=prof) if head is None else head}
+            return "base" + hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:8]
+
+        base_body.base_identity = solo_identity
+        base_body.prompt_fingerprint = lambda character_name, *, profile=None, **kw: old_fingerprint(
+            profile if profile is not None else get_character_profile(character_name))
+        check("[F7] built by the old code", build(), ["I"] * 4 + ["Mp", "Rp"])
+        before = ids()
+        refs = get_character_dir(name) / "model_refs"
+        for path in views_of(before[0]):  # the code before knew no record of a view's own texts
+            path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "view_fingerprint"}))
+        check("[F7] an edit of the reference", {k: base_body.stored_front_reference(name, before[0]).get(k)
+                                                for k in ("method", "source")}, {"method": "reference", "source": "full_body"})
+        check("[F7] current before", (base_body.prompts_current(name, before[0]),
+                                      base_body.base_refresh_plan(name, missing=True).get("reason")), (True, ""))
+        base_body.base_identity, base_body.prompt_fingerprint = today
+        set_world_setting(figure_migration.PICTURE_STAMP_FLAG, "")
+        check("[F7] stamped", name in figure_migration.stamp_base_pictures_once(), True)
+        check("[F7] the same figure", ids(), before)
+        check("[F7] current after", (base_body.prompts_current(name, before[0]),
+                                     base_body.base_refresh_plan(name, missing=True).get("reason")), (True, ""))
+        check("[F7] 0 orders", build(), [])
+        change(age=62)
+        check("[F7] another age: the same figure", ids(), before)
+        check("[F7] another age: 0 orders", (build(), base_body.prompts_current(name, before[0])), ([], True))
+        pick("other.png")
+        check("[F7] another reference, another body", ids()[0] != before[0], True)
 
         print(f"[O] old code {OLD_COMMIT}")
 

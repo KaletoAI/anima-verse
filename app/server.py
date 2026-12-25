@@ -884,6 +884,14 @@ async def lifespan(app: FastAPI):
     except Exception as _bps:
         logger.warning("Base picture stamp failed (retried at the next start): %s", _bps)
 
+    # A stored hair job from before the ``made_from`` key learns what it was made from (JSON only), before the settings
+    # of a hair backend can be changed.
+    try:
+        from app.core.figure_migration import stamp_hair_jobs
+        stamp_hair_jobs()
+    except Exception as _shj:
+        logger.warning("Hair job stamp failed (retried at the next start): %s", _shj)
+
     # Items in the world (Task 6): one anchor per unit — first the one-time move
     # of the old single ``anchor`` into ``anchors``, then a spot for every
     # world-placeable unit that has none yet (both idempotent, every start).
