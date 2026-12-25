@@ -19,7 +19,11 @@ import { useToast } from '../../lib/Toast'
  * and then goes through `update_location_position`, which takes the
  * OCCUPANTS along. Unknown ids are reported, never created.
  */
-export function MapLayoutBackup({ onRestored }: { onRestored?: () => void }) {
+export function MapLayoutBackup({ unsaved, onRestored }: {
+  /** Places were moved in the map's draft: the file holds the stored positions, and a Save would undo a restore. */
+  unsaved: boolean
+  onRestored?: () => void
+}) {
   const { t } = useI18n()
   const { toast } = useToast()
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -66,7 +70,8 @@ export function MapLayoutBackup({ onRestored }: { onRestored?: () => void }) {
       <button
         type="button"
         className="ga-btn ga-btn-sm"
-        title={t('Save where every location stands (position and rotation, in metres) as a ZIP')}
+        disabled={unsaved}
+        title={unsaved ? t('Save first') : t('Save where every location stands (position and rotation, in metres) as a ZIP')}
         onClick={() => { void download() }}
       >
         ↓ {t('Download layout')}
@@ -74,8 +79,8 @@ export function MapLayoutBackup({ onRestored }: { onRestored?: () => void }) {
       <button
         type="button"
         className="ga-btn ga-btn-sm"
-        disabled={busy}
-        title={t('Put every location back where a saved layout says it stood')}
+        disabled={busy || unsaved}
+        title={unsaved ? t('Save first') : t('Put every location back where a saved layout says it stood')}
         onClick={() => fileRef.current?.click()}
       >
         ↑ {busy ? t('Restoring…') : t('Restore layout')}

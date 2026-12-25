@@ -2505,36 +2505,61 @@ def update_location_position(location_id: str, pos_x: Optional[float],
         data = _load_world_data()
         for loc in data.get("locations", []):
             if loc.get("id") == location_id:
-                _old_x, _old_z = loc.get("pos_x"), loc.get("pos_z")
-                _old_yaw = loc.get("yaw_deg")
-                if pos_x is None or pos_z is None:
-                    loc.pop("pos_x", None)
-                    loc.pop("pos_z", None)
-                    loc.pop("yaw_deg", None)
-                else:
-                    # Validate BOTH values before the first write, so a junk
-                    # pos_z cannot leave a half-moved location behind.
-                    _px = round(_finite_number(pos_x, "pos_x"), 2)
-                    _pz = round(_finite_number(pos_z, "pos_z"), 2)
-                    _yaw = (None if yaw_deg is None
-                            else round(_finite_number(yaw_deg, "yaw_deg"), 1) % 360.0)
-                    loc["pos_x"] = _px
-                    loc["pos_z"] = _pz
-                    if _yaw is not None:
-                        loc["yaw_deg"] = _yaw
+                old = _set_position(loc, placement_point(pos_x, pos_z, yaw_deg))
                 upsert_location(loc, sync_world=True)
-                # Occupant sync AFTER the position write — local import, like the
-                # other character cross-references in this module.
-                from app.models.character import _shift_location_occupants
-                _shift_location_occupants(
-                    location_id,
-                    None if _old_x is None else float(_old_x),
-                    None if _old_z is None else float(_old_z),
-                    None if _old_yaw is None else float(_old_yaw),
-                    loc.get("pos_x"), loc.get("pos_z"),
-                    loc.get("yaw_deg"))
+                _shift_occupants_of(loc, old)
                 return loc
         return None
+
+
+def placement_point(pos_x: Any, pos_z: Any, yaw_deg: Any = None
+                    ) -> Optional[Tuple[float, float, Optional[float]]]:
+    """A position as it is stored: metres to the centimetre, the angle to 0.1 in [0, 360) or None = as it stands.
+    None when a coordinate is None (= off the map); ValueError on anything that is no finite number."""
+    if pos_x is None or pos_z is None:
+        return None
+    return (round(_finite_number(pos_x, "pos_x"), 2), round(_finite_number(pos_z, "pos_z"), 2),
+            None if yaw_deg is None else round(_finite_number(yaw_deg, "yaw_deg"), 1) % 360.0)
+
+
+def _set_position(loc: Dict[str, Any], point: Optional[Tuple[float, float, Optional[float]]]) -> Tuple[Any, Any, Any]:
+    """Puts the loaded location there (None = off the map) and returns where it stood: x, z, yaw."""
+    old = (loc.get("pos_x"), loc.get("pos_z"), loc.get("yaw_deg"))
+    if point is None:
+        for key in ("pos_x", "pos_z", "yaw_deg"):
+            loc.pop(key, None)
+    else:
+        loc["pos_x"], loc["pos_z"] = point[:2]
+        if point[2] is not None:
+            loc["yaw_deg"] = point[2]
+    return old
+
+
+def _shift_occupants_of(loc: Dict[str, Any], old: Tuple[Any, Any, Any]) -> None:
+    """Occupant sync, AFTER the position write — local import, like the other character cross-references here."""
+    from app.models.character import _shift_location_occupants
+    _shift_location_occupants(loc["id"], *(None if v is None else float(v) for v in old),
+                              loc.get("pos_x"), loc.get("pos_z"), loc.get("yaw_deg"))
+
+
+def save_placements(changes: Dict[str, Dict[str, Any]]) -> None:
+    """Many places of the map in ONE transaction: ``{id: {"point"?: placement_point(…), "boundary"?: {"boundary",
+    "plan_width_m"}}}``. A key left out leaves that part alone; of ``map3d`` only those two keys are written.
+    The occupants of a moved place come along, as in :func:`update_location_position`. RuntimeError when nothing
+    could be stored."""
+    with world_write_lock:
+        rows = [loc for loc in _load_world_data().get("locations", []) if loc.get("id") in changes]
+        moved = []
+        for loc in rows:
+            change = changes[loc["id"]]
+            if "point" in change:
+                moved.append((loc, _set_position(loc, change["point"])))
+            if "boundary" in change:
+                loc["map3d"] = {**(loc.get("map3d") or {}), **change["boundary"]}
+        if rows and not upsert_locations(rows, sync_world=True):
+            raise RuntimeError("The places could not be stored.")
+        for loc, old in moved:
+            _shift_occupants_of(loc, old)
 
 
 def cleanup_orphan_backgrounds() -> Dict[str, int]:

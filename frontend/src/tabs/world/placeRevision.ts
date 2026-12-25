@@ -1,7 +1,7 @@
 /**
  * The version of a place an editor works on.
  *
- * Every save of a place (`PUT /world/locations/{id}`: place, room, boundary) names the revision it was loaded with and
+ * Every save of a place (`PUT /world/locations/{id}`: place, room) names the revision it was loaded with and
  * is refused with 409 `stale` when the place changed since — another tab, World Dev, a sync. The draft then stays, and
  * the editor offers to reload (`StalePlaceNotice`).
  *

@@ -16,7 +16,9 @@ import { useMapView } from './MapCanvas'
 import { worldPolyToPath, worldToScreen } from './mapMath'
 import { PolygonHandles } from './PolygonHandles'
 import { Num, Row } from './Railways'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useConfirm } from '../../lib/useConfirm'
+import { useDraft } from '../../lib/useDraft'
 
 type Pt3 = [number, number, number]
 
@@ -71,6 +73,7 @@ export interface FlightsApi {
   draft: FlightDraft | null
   drawing: boolean
   height: number
+  /** The open form differs from what is stored (a new one: from what it opened with). */
   dirty: boolean
   busy: boolean
   error: string
@@ -83,7 +86,10 @@ export interface FlightsApi {
   setHeight: (height: number) => void
   setLabel: (label: string) => void
   finish: () => void
+  /** Back to what is stored; the form stays open. */
   discard: () => void
+  /** Closes the form. */
+  cancel: () => void
   save: () => Promise<void>
   remove: (id: string) => Promise<void>
   /** A click on the map while the air-traffic tool is in hand. */
@@ -93,10 +99,9 @@ export interface FlightsApi {
 export function useFlights(): FlightsApi {
   const { t } = useI18n()
   const [data, setData] = useState<{ rows: FlightRow[]; lines: FlightLine[] }>({ rows: [], lines: [] })
-  const [draft, setDraft] = useState<FlightDraft | null>(null)
+  const { draft, setDraft, load, dirty } = useDraft<FlightDraft>()
   const [drawing, setDrawing] = useState(false)
   const [height, setHeightValue] = useState(START.drone.height)
-  const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -110,27 +115,30 @@ export function useFlights(): FlightsApi {
   }, [])
   useEffect(() => { void reload() }, [reload])
 
-  const discard = useCallback(() => {
-    setDraft(null)
+  const cancel = useCallback(() => {
+    load(null)
     setDrawing(false)
-    setDirty(false)
     setError('')
-  }, [])
+  }, [load])
   const startNew = useCallback(() => {
-    discard()
-    setDraft({ id: '', label: '', spec: fresh('drone') })
+    cancel()
+    load({ id: '', label: '', spec: fresh('drone') })
     setHeightValue(START.drone.height)
     setDrawing(true)
-  }, [discard])
+  }, [cancel, load])
   const edit = useCallback((row: FlightRow) => {
-    discard()
-    setDraft({ id: row.id, label: row.label, spec: row.spec })
+    cancel()
+    load({ id: row.id, label: row.label, spec: row.spec })
     setHeightValue(row.spec.orbit?.height ?? row.spec.points?.[0]?.[1] ?? START[row.spec.kind].height)
-  }, [discard])
+  }, [cancel, load])
+  const discard = useCallback(() => {
+    const row = data.rows.find((r) => r.id === draft?.id)
+    if (row) edit(row)
+    else cancel()
+  }, [cancel, data, draft, edit])
   const patch = useCallback((part: Partial<FlightSpec>) => {
     setDraft((d) => (d ? { ...d, spec: { ...d.spec, ...part } } : d))
-    setDirty(true)
-  }, [])
+  }, [setDraft])
   /** Another kind: its own speed, colour and height; the way stays where it is. */
   const setKind = useCallback((kind: string) => {
     const start = START[kind]
@@ -148,8 +156,7 @@ export function useFlights(): FlightsApi {
         },
       }
     })
-    setDirty(true)
-  }, [])
+  }, [setDraft])
   const setShape = useCallback((orbit: boolean) => {
     setDraft((d) => {
       if (!d) return d
@@ -163,8 +170,7 @@ export function useFlights(): FlightsApi {
       }
     })
     setDrawing(true)
-    setDirty(true)
-  }, [height])
+  }, [height, setDraft])
   const setHeight = useCallback((h: number) => {
     setHeightValue(h)
     setDraft((d) => (d ? {
@@ -175,12 +181,10 @@ export function useFlights(): FlightsApi {
         orbit: d.spec.orbit ? { ...d.spec.orbit, height: h } : null,
       },
     } : d))
-    setDirty(true)
-  }, [])
+  }, [setDraft])
   const setLabel = useCallback((label: string) => {
     setDraft((d) => (d ? { ...d, label } : d))
-    setDirty(true)
-  }, [])
+  }, [setDraft])
   const finish = useCallback(() => setDrawing(false), [])
   const mapClick = useCallback((x: number, z: number) => {
     if (!drawing || !draft) return
@@ -202,7 +206,7 @@ export function useFlights(): FlightsApi {
     setError('')
     try {
       await job()
-      discard()
+      cancel()
       await reload()
     } catch (e) {
       // The draft stays: the refusal names what to fix in it.
@@ -210,7 +214,7 @@ export function useFlights(): FlightsApi {
     } finally {
       setBusy(false)
     }
-  }, [discard, reload])
+  }, [cancel, reload])
   const save = useCallback(async () => {
     if (!draft) return
     // An orbit is a loop by itself.
@@ -226,7 +230,7 @@ export function useFlights(): FlightsApi {
 
   return {
     rows: data.rows, lines: data.lines, draft, drawing, height, dirty, busy, error,
-    reload, startNew, edit, patch, setKind, setShape, setHeight, setLabel, finish, discard, save,
+    reload, startNew, edit, patch, setKind, setShape, setHeight, setLabel, finish, discard, cancel, save,
     remove, mapClick,
   }
 }
@@ -403,11 +407,8 @@ export function FlightPanel({ air, onFocus }: {
           </>
         ) : null}
         {air.error ? <div className="ga-map-tray-hint ga-map-chip-warn" role="alert">{air.error}</div> : null}
-        <div className="ga-map-chip-actions">
-          <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={air.busy || !air.dirty || !ready}
-            onClick={() => { void air.save() }}>{air.busy ? t('Saving…') : t('Save')}</button>
-          <button type="button" className="ga-btn ga-btn-sm" disabled={air.busy} onClick={air.discard}>{t('Discard')}</button>
-        </div>
+        <DetailToolbar inline saveKind={id ? undefined : 'create'} dirty={air.dirty} saving={air.busy} saveDisabled={!ready}
+          onSave={() => { void air.save() }} onDiscard={id ? air.discard : undefined} onCancel={air.cancel} />
       </div>
     )
   }

@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet, apiPatch, apiPost, apiPut } from '../../lib/api'
+import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { CLOSE_TOL_PX, fmtM } from '../world/planGeometry'
-import {
-  BOUNDARY_SEED_M, boundaryComplaint, putLocationBoundary, seedSquare,
-} from '../world/boundaryApi'
+import { BOUNDARY_SEED_M, boundaryComplaint, seedSquare } from '../world/boundaryApi'
 import { renderTopDownSnapshot } from '../world/topDownSnapshot'
-import type { Map3D, ScenePayload, SceneProblem } from '../world/worldTypes'
+import type { ScenePayload, SceneProblem } from '../world/worldTypes'
 import { SmallMotionForm } from '../props/SmallMotionForm'
 import { MapCanvas } from './MapCanvas'
 import {
@@ -54,6 +52,12 @@ import {
   applyPending, dropConflicts, emptyBuffer, hasConflicts, keepRejected,
   pendingCount, queueDelete, queueUpsert, toBulkBody, type PendingMap,
 } from './pendingBuffer'
+import {
+  applyPlaces, changePlace, mergeSaved, placementsBody, settlePlaces,
+  type PlaceBuffer, type PlaceChange, type PlacementsResp,
+} from './placeDraft'
+import { DetailToolbar } from '../../components/DetailToolbar'
+import { useConfirm } from '../../lib/useConfirm'
 import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import { BlockerLayer } from './BlockerLayer'
 import { EdgeDraftLayer, HardBordersPanel, useHardBorders } from './HardBorders'
@@ -86,10 +90,11 @@ import type {
  *   - `GET /play/worldmap?all=1` — for `world_bounds` alone, to frame the
  *     first view. The reload button refetches both.
  *
- * Writing a placement goes through one route only: `PATCH .../position`
- * (place, move, turn, and — with null coordinates — unplace). Re-placing
- * shifts the occupants server-side, so the editor moves a location without
- * thinking about who stands inside it.
+ * Placing, moving, turning, unplacing and the boundary are changes of the map's
+ * draft like every other (`placeDraft`) and go with its Save, through one route:
+ * `POST /world/locations/placements`. Re-placing shifts the occupants
+ * server-side, so the editor moves a location without thinking about who
+ * stands inside it.
  *
  * Placing is click-arm-click, never HTML5 drag&drop: a tray entry arms a
  * ghost footprint that follows the cursor, the next click on the map commits
@@ -101,11 +106,10 @@ import type {
  * painted ground and the world relief use — the conversion world ↔ local sits
  * in `PlacementLayer` and nowhere else. Every newly placed location is seeded
  * with a centred square, and an old one gets the same square from "Draw
- * boundary"; from there the vertices are dragged. The write is a second route,
- * `PUT /world/locations/{id}` with the whole `map3d` (the field is replaced,
- * not merged) — WITHOUT `plan_width_m`, which is not an input at all any more:
- * the server derives it from the outline's bounding box (v6 Nr. 2) and ignores
- * whatever a client submits.
+ * boundary"; from there the vertices are dragged. Only the outline is sent, never
+ * the rest of `map3d`: a floor plan saved meanwhile stays. `plan_width_m` is
+ * not an input at all any more, the server derives it from the outline's
+ * bounding box (v6 Nr. 2).
  *
  * SINCE 2026-08-19 A LOCATION WITHOUT A BOUNDARY HAS NO AREA — the server
  * synthesizes no square for it any longer, so it is a bare pin here, in the
@@ -140,9 +144,9 @@ import type {
  *
  * THE DRAFT AND THE ONE SAVE (plan-map-save-batch.md). Painting, dragging a
  * vertex, moving a prop and deleting a shape all change LOCAL state only and
- * are remembered in three change buffers (`pendingBuffer`: terrain areas,
- * height areas, world props). "Save (n)" writes them through the three bulk
- * routes, one request each; "Discard" throws the draft away and reloads. Every
+ * are remembered in four change buffers (`pendingBuffer`: terrain areas,
+ * height areas, world props; `placeDraft`: the places). "Save (n)" writes them,
+ * one request per kind; "Discard changes" throws the draft away and reloads. Every
  * single one of those edits used to be its own PUT, and every PUT settled
  * water, re-rastered the world relief, moved a signature and made every client
  * refetch — a map drawn in twenty strokes paid for twenty bakes to reach one
@@ -158,9 +162,8 @@ import type {
  * explicit Reload is what takes the server's version.
  *
  * WHAT IS NOT BUFFERED, deliberately: the terrain-TYPE catalog (a catalog, not
- * the map), the map-LLM apply (it brings its own snapshot/restore) and
- * everything about LOCATIONS — those are their own routes with their own
- * server consequences.
+ * the map), the map-LLM apply (it brings its own snapshot/restore) and "Seed
+ * missing boundaries", a repair the server does by itself.
  *
  * BUILDING ROOFS is a session switch, not a setting: with it on, every placed
  * location in the visible rectangle gets its building model rendered from
@@ -174,8 +177,9 @@ import type {
  *     creates and releases a GL context per run, and browsers cap live ones;
  *   - cached per session under `id|layout_sig`, so panning back and forth
  *     costs nothing.
- * REFRESH IS MANUAL, deliberately (v1 decision), with ONE exception: writing a
- * location's BOUNDARY drops that location's picture right away (`dropRoof`).
+ * REFRESH IS MANUAL, deliberately (v1 decision), with ONE exception: saving a
+ * location's BOUNDARY drops that location's picture (`dropRoof`), and while a
+ * boundary is only in the draft its place shows none.
  * The outline is the picture's own frame, so a kept picture would be stretched
  * over a square it was never rendered for — and the key alone does not catch
  * it, because `layout_sig` is only refetched by a full `reload()`. Otherwise
@@ -657,7 +661,20 @@ export function MapTab() {
     return { place: words('place'), worldProp: words('world_prop') }
   }, [marks, t])
 
-  const [locations, setLocations] = useState<EditorLocation[] | null>(null)
+  /** The places as the server holds them; `locations` is the same list as the draft sees it. */
+  const [storedPlaces, setStoredPlaces] = useState<EditorLocation[] | null>(null)
+  const storedPlacesRef = useRef<EditorLocation[]>([])
+  storedPlacesRef.current = storedPlaces || []
+  const [pendPlaces, setPendPlaces] = useState<PlaceBuffer>(emptyBuffer)
+  const pendPlacesRef = useRef<PlaceBuffer>(pendPlaces)
+  pendPlacesRef.current = pendPlaces
+  const updPendPlaces = useCallback((fn: (b: PlaceBuffer) => PlaceBuffer) => {
+    pendPlacesRef.current = fn(pendPlacesRef.current)
+    setPendPlaces(pendPlacesRef.current)
+  }, [])
+  const locations = useMemo(
+    () => (storedPlaces ? applyPlaces(storedPlaces, pendPlaces) : null), [storedPlaces, pendPlaces])
+  const boundaryPending = useCallback((id: string) => !!pendPlaces.get(id)?.obj.boundary, [pendPlaces])
   const [bounds, setBounds] = useState<MapBounds | null>(null)
   /** The game clock of the last worldmap load — the epoch the reshuffling
    *  scatter rows are previewed in (`TerrainLayer.gameSeconds`). A snapshot
@@ -894,24 +911,22 @@ export function MapTab() {
   }, [])
 
   const dirtyCount = pendingCount(pendTerrain) + pendingCount(pendHeight)
-    + pendingCount(pendProps)
+    + pendingCount(pendProps) + pendingCount(pendPlaces)
   /** How many of them the last Save refused. They stay in the buffer, marked,
    *  and Reload is what takes the server's version instead. */
   const conflictCount = useMemo(() => {
     let n = 0
-    for (const buf of [pendTerrain, pendHeight, pendProps]) {
+    for (const buf of [pendTerrain, pendHeight, pendProps, pendPlaces]) {
       for (const entry of buf.values()) if (entry.reason) n += 1
     }
     return n
-  }, [pendHeight, pendProps, pendTerrain])
+  }, [pendHeight, pendPlaces, pendProps, pendTerrain])
   const dirtyRef = useRef(0)
   dirtyRef.current = dirtyCount
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
   savingRef.current = saving
-  /** The Discard button's second click (no `window.confirm` in this UI). */
-  const [discardArmed, setDiscardArmed] = useState(false)
-  useEffect(() => { if (!dirtyCount) setDiscardArmed(false) }, [dirtyCount])
+  const { ask, dialog: confirmDialog } = useConfirm()
 
   // The hard borders tool (world edge + enclosure check). Its edge has its own
   // route and Save; an unsaved edge draft still counts as an unsaved change.
@@ -933,23 +948,27 @@ export function MapTab() {
   airRef.current = air
   const pxPerMRef = useRef(view.pxPerM)
   pxPerMRef.current = view.pxPerM
+  /** A typed angle joins the draft when its field is left; until then it is an edit as well. */
+  const yawEdited = useMemo(() => {
+    const at = (locations || []).find((l) => l.id === selId)
+    const typed = parseFloat(yawDraft)
+    return !!at && isPlaced(at) && Number.isFinite(typed) && normYaw(typed) !== normYaw(at.yaw_deg || 0)
+  }, [locations, selId, yawDraft])
   const edgeDirtyRef = useRef(false)
-  edgeDirtyRef.current = hb.edgeDirty || rail.dirty || air.dirty
+  edgeDirtyRef.current = hb.edgeDirty || rail.dirty || air.dirty || yawEdited
 
   // Leaving with a full buffer must not happen silently — the browser's own
   // question for a reload or a closed tab, the shell's for a tab switch.
   useEffect(() => registerUnsavedGuard(() => dirtyRef.current > 0 || edgeDirtyRef.current), [])
 
-  /** What this tab's own boundary writes made of the loaded revisions. */
-  const ownRevisions = useRef(new Map<string, string>())
   /** The four loaders return whether they got what they came for. Only the
    *  Reload button reads it — a silent success reads as a dead button, and a
    *  "reloaded" toast on top of a "failed to load" one would be a lie. */
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (resolveConflicts = false) => {
     try {
       const data = await apiGet<{ locations?: EditorLocation[] }>('/world/locations')
-      ownRevisions.current.clear()
-      setLocations(data.locations || [])
+      if (resolveConflicts && hasConflicts(pendPlacesRef.current)) updPendPlaces(dropConflicts)
+      setStoredPlaces(data.locations || [])
     } catch (e) {
       toast(t('Failed to load') + ': ' + (e as Error).message, 'error')
       return false
@@ -978,7 +997,7 @@ export function MapTab() {
       setLayoutSigs(sigs)
     } catch { /* keep the current frame */ }
     return true
-  }, [t, toast])
+  }, [t, toast, updPendPlaces])
 
   /**
    * The painted ground. Called on mount, by the reload button and after a
@@ -1129,7 +1148,7 @@ export function MapTab() {
    *  failed one has already said so itself, which is why the success line only
    *  appears when nothing did. */
   const reloadAll = useCallback(async () => {
-    const ok = await Promise.all([reload(), reloadTerrain(true), reloadTypes(),
+    const ok = await Promise.all([reload(true), reloadTerrain(true), reloadTypes(),
       reloadHeights(true), reloadWorldProps(true)])
     // The saved world edge too: "Edit edge" starts from the server's copy.
     await hbRef.current.reloadEdge()
@@ -1139,11 +1158,33 @@ export function MapTab() {
   }, [reload, reloadHeights, reloadTerrain, reloadTypes, reloadWorldProps,
     t, toast])
 
-  /**
-   * Save the whole draft — ONE bulk request per object kind, three at most.
+  /** Throw away every cached picture of ONE location.
    *
-   * THE ORDER IS THE POINT OF DOING IT HERE and not in three buttons: the
-   * relief goes first, then the painted ground, then the props. A water area
+   *  A saved boundary changes the frame the roof was rendered in (`extent_m`
+   *  is the boundary's bbox width) and, for a building without a declared
+   *  `width_m`, the model's own size with it — so the stored picture is wrong
+   *  from that moment on. The cache key rides on `layout_sig`, and the map
+   *  refetches that only on a full reload, so the save has to invalidate
+   *  directly. User finding 2026-08-20: after 10 m → 14 m the map kept
+   *  serving the 10 m snapshot, stretched 40 % across the new square. */
+  const dropRoof = useCallback((id: string) => {
+    setRoofs((prev) => {
+      const next: Record<string, string | null> = {}
+      let hit = false
+      for (const [k, v] of Object.entries(prev)) {
+        if (k === id || k.startsWith(`${id}|`)) { hit = true; continue }
+        next[k] = v
+      }
+      return hit ? next : prev
+    })
+  }, [])
+
+  /**
+   * Save the whole draft — ONE bulk request per object kind, four at most.
+   *
+   * THE ORDER IS THE POINT OF DOING IT HERE and not in four buttons: the
+   * relief goes first, then the places (a built one levels the ground it
+   * covers), then the painted ground, then the props. A water area
    * FREEZES its mirror against the world's heights while it is being stored
    * (`terrain.settle_water_level`), so a lake painted onto a hill drawn in the
    * same session must find that hill already stored — the other order would
@@ -1151,7 +1192,7 @@ export function MapTab() {
    *
    * A refusal is not a failure: the routes answer 200 with a per-object
    * `rejected` list, and exactly those objects stay in the buffer, marked with
-   * their reason. Everything else is on the server, which is why the three
+   * their reason. Everything else is on the server, which is why the
    * loaders run afterwards — they bring back the settled water levels, the
    * server-minted ids and the enrichment no client computes.
    *
@@ -1163,6 +1204,7 @@ export function MapTab() {
     savingRef.current = true
     setSaving(true)
     let refused = 0
+    let placesSaved = false
     try {
       const hBuf = pendHeightRef.current
       if (pendingCount(hBuf)) {
@@ -1174,6 +1216,19 @@ export function MapTab() {
         const minted = mintedIds(r)
         if (minted.size) setSelHeight((cur) => minted.get(cur) || cur)
         updPendHeight(() => keepRejected(hBuf, r?.rejected || []))
+        refused += (r?.rejected || []).length
+      }
+      const placeBuf = pendPlacesRef.current
+      if (pendingCount(placeBuf)) {
+        const r = await apiPost<PlacementsResp>(
+          '/world/locations/placements', placementsBody(storedPlacesRef.current, placeBuf))
+        const before = storedPlacesRef.current
+        // Taken over at once: a later request that fails must not make a stored place jump back.
+        setStoredPlaces((ls) => mergeSaved(ls || [], r?.saved || []))
+        updPendPlaces((buf) => settlePlaces(buf, placeBuf, r || {}, mergeSaved(before, r?.saved || [])))
+        // The outline IS the frame of the building's picture.
+        for (const row of r?.saved || []) if (placeBuf.get(row.id)?.obj.boundary) dropRoof(row.id)
+        placesSaved = true
         refused += (r?.rejected || []).length
       }
       const tBuf = pendTerrainRef.current
@@ -1207,7 +1262,8 @@ export function MapTab() {
       setSaving(false)
       return
     }
-    await Promise.all([reloadTerrain(), reloadHeights(), reloadWorldProps()])
+    await Promise.all([reloadTerrain(), reloadHeights(), reloadWorldProps(),
+      ...(placesSaved ? [reload()] : [])])
     savingRef.current = false
     setSaving(false)
     // The leaks of an earlier check describe the world before this save.
@@ -1218,11 +1274,10 @@ export function MapTab() {
     } else {
       toast(t('Map saved'), 'success')
     }
-  }, [noteHeightStep, reloadHeights, reloadTerrain, reloadWorldProps, t, toast,
-    updPendHeight, updPendProps, updPendTerrain])
+  }, [dropRoof, noteHeightStep, reload, reloadHeights, reloadTerrain, reloadWorldProps, t, toast,
+    updPendHeight, updPendPlaces, updPendProps, updPendTerrain])
 
-  /** Throw the whole draft away and take what the server has — the second
-   *  half of the toolbar's two-click Discard (no `window.confirm` in this UI).
+  /** Throw the whole draft away and take what the server has; the toolbar asks first.
    *
    *  It is also why deleting an area needs no dialog of its own any more:
    *  every delete is a draft change like every other, and this is the one way
@@ -1231,10 +1286,10 @@ export function MapTab() {
     updPendTerrain(emptyBuffer)
     updPendHeight(emptyBuffer)
     updPendProps(emptyBuffer)
-    setDiscardArmed(false)
-    void Promise.all([reloadTerrain(), reloadHeights(), reloadWorldProps()])
-  }, [reloadHeights, reloadTerrain, reloadWorldProps, updPendHeight,
-    updPendProps, updPendTerrain])
+    updPendPlaces(emptyBuffer)
+    void Promise.all([reload(), reloadTerrain(), reloadHeights(), reloadWorldProps()])
+  }, [reload, reloadHeights, reloadTerrain, reloadWorldProps, updPendHeight,
+    updPendPlaces, updPendProps, updPendTerrain])
 
   /** Why a write has no usable kind. A catalog that never arrived is not the
    *  user picking the wrong thing, and "pick a type first" is unactionable
@@ -1453,6 +1508,9 @@ export function MapTab() {
    * are kept; the rest belongs to the floor-plan editor, which shows all of
    * them at the room they name.
    *
+   * A boundary that is only in the draft is asked for as a draft, so a crossing
+   * outline is reported before it is saved.
+   *
    * The key carries the boundary itself, so a finished vertex gesture asks
    * again while a pan or a rename does not. A 404 is the normal "nothing to
    * compose here" answer (no room layout, no outline, no building model) and
@@ -1460,16 +1518,19 @@ export function MapTab() {
    */
   const [selProblems, setSelProblems] = useState<SceneProblem[]>([])
   const selProblemKey = useMemo(
-    () => (selected ? JSON.stringify([selected.id, selBoundary]) : ''),
-    [selBoundary, selected])
+    () => (selected ? JSON.stringify([selected.id, selBoundary, boundaryPending(selected.id)]) : ''),
+    [boundaryPending, selBoundary, selected])
 
   useEffect(() => {
     setSelProblems([])
     if (!selProblemKey) return
-    const [id] = JSON.parse(selProblemKey) as [string]
+    const [id, , isDraft] = JSON.parse(selProblemKey) as [string, unknown, boolean]
+    const place = locationsRef.current.find((l) => l.id === id)
     let alive = true
     const tid = setTimeout(() => {
-      apiGet<ScenePayload>(`/play/locations/${encodeURIComponent(id)}/scene`)
+      (isDraft && place
+        ? apiPost<ScenePayload>('/play/scene-preview', { id, map3d: place.map3d, rooms: place.rooms })
+        : apiGet<ScenePayload>(`/play/locations/${encodeURIComponent(id)}/scene`))
         .then((s) => {
           if (!alive) return
           setSelProblems((s.problems || [])
@@ -1523,27 +1584,6 @@ export function MapTab() {
   const roofKey = useCallback(
     (id: string) => `${id}|${layoutSigs[id] || ''}`, [layoutSigs])
 
-  /** Throw away every cached picture of ONE location.
-   *
-   *  A boundary write changes the frame the roof was rendered in (`extent_m`
-   *  is the boundary's bbox width) and, for a building without a declared
-   *  `width_m`, the model's own size with it — so the stored picture is wrong
-   *  from that moment on. The cache key rides on `layout_sig`, and the map
-   *  refetches that only on a full reload, so the write has to invalidate
-   *  directly. User finding 2026-08-20: after 10 m → 14 m the map kept
-   *  serving the 10 m snapshot, stretched 40 % across the new square. */
-  const dropRoof = useCallback((id: string) => {
-    setRoofs((prev) => {
-      const next: Record<string, string | null> = {}
-      let hit = false
-      for (const [k, v] of Object.entries(prev)) {
-        if (k === id || k.startsWith(`${id}|`)) { hit = true; continue }
-        next[k] = v
-      }
-      return hit ? next : prev
-    })
-  }, [])
-
   /** The location-view switch. EVERY change empties the roof cache: leaving
    *  the roofs frees the pictures, coming back re-renders them, and that is
    *  the whole, deliberate refresh mechanism. */
@@ -1583,6 +1623,8 @@ export function MapTab() {
     const tid = setTimeout(() => {
       const rect = visibleWorldRect(view, pane.w, pane.h)
       const want = placed.filter((loc) => {
+        // Its picture is rendered in the stored outline, so it waits for the Save.
+        if (boundaryPending(loc.id)) return false
         // Half the DIAGONAL, so a square standing at 45° is not dropped just
         // before its corner would leave the screen.
         const r = ((anchorWidthM(loc) ?? NO_ANCHOR_WIDTH_M) / 2) * Math.SQRT2
@@ -1632,7 +1674,7 @@ export function MapTab() {
       }).catch(() => undefined)
     }, ROOF_DEBOUNCE_MS)
     return () => { cancelled = true; clearTimeout(tid) }
-  }, [locsOn, pane, placed, roofKey, roofOn, view])
+  }, [boundaryPending, locsOn, pane, placed, roofKey, roofOn, view])
 
   /** What the layer draws: id -> picture, for the locations that have one. */
   const roofUrl = useMemo(() => {
@@ -1640,10 +1682,10 @@ export function MapTab() {
     const out: Record<string, string> = {}
     for (const loc of placed) {
       const u = roofs[roofKey(loc.id)]
-      if (u) out[loc.id] = u
+      if (u && !boundaryPending(loc.id)) out[loc.id] = u
     }
     return out
-  }, [placed, roofKey, roofOn, roofs])
+  }, [boundaryPending, placed, roofKey, roofOn, roofs])
 
   /** ONE colour per ground material, out of the effective terrain catalog —
    *  what the ROOMS view paints a room floor with. It has to be the catalog's
@@ -1655,84 +1697,41 @@ export function MapTab() {
 
   // ── Writes ───────────────────────────────────────────────────────────────
 
-  /** Optimistic patch of one location in the loaded list. */
-  const patchLocal = useCallback((id: string, fields: Partial<EditorLocation>) => {
-    setLocations((ls) => (ls || []).map((l) => (l.id === id ? { ...l, ...fields } : l)))
-  }, [])
+  /** One more change of a place in the draft; the entry is measured against the STORED record. */
+  const editPlace = useCallback((id: string, patch: Omit<PlaceChange, 'id'>) => {
+    const stored = storedPlacesRef.current.find((l) => l.id === id)
+    if (stored) updPendPlaces((buf) => changePlace(buf, stored, patch))
+  }, [updPendPlaces])
 
-  const commitMove = useCallback(async (id: string, x: number, z: number) => {
-    patchLocal(id, { pos_x: x, pos_z: z })
-    try {
-      await apiPatch(`/world/locations/${encodeURIComponent(id)}/position`,
-        { pos_x: x, pos_z: z })
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-      void reload()
-    }
-  }, [patchLocal, reload, t, toast])
+  const commitMove = useCallback((id: string, x: number, z: number) => {
+    editPlace(id, { pos_x: r2(x), pos_z: r2(z) })
+  }, [editPlace])
 
-  /** Turning re-sends the position: the route reads a missing coordinate as
-   *  "unplace", so a yaw-only body would take the location off the map. */
-  const commitYaw = useCallback(async (loc: EditorLocation, deg: number) => {
-    const yaw = normYaw(deg)
+  const commitYaw = useCallback((loc: EditorLocation, deg: number) => {
     if (!isPlaced(loc)) return
-    patchLocal(loc.id, { yaw_deg: yaw })
+    const yaw = normYaw(Math.round(deg * 10) / 10)
     setYawDraft(String(yaw))
-    try {
-      await apiPatch(`/world/locations/${encodeURIComponent(loc.id)}/position`,
-        { pos_x: loc.pos_x, pos_z: loc.pos_z, yaw_deg: yaw })
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-      void reload()
-    }
-  }, [patchLocal, reload, t, toast])
+    editPlace(loc.id, { yaw_deg: yaw })
+  }, [editPlace])
 
   /**
    * The DRAWN footprint (contract v6 Nr. 1): the boundary in LOCAL metres
-   * around the pin, written through `boundaryApi` — the ONE write path this
-   * canvas shares with the floor-plan editor, which reshapes the very same
-   * polygon in the plan's own local metres. The caps, the distance bound and
-   * the read-back live there; what stays here is how this canvas talks about
-   * them and what it has to drop afterwards.
-   *
-   * The answer is taken back into the list, because the server has the last
-   * word on the stored shape (centimetre rounding, one winding, derived
-   * width). Reading that back is what keeps the handles sitting on the points
-   * that are actually stored.
+   * around the pin. The rules are the ones the floor-plan editor uses
+   * (`boundaryApi`), which reshapes the very same polygon.
    */
-  const putBoundary = useCallback(async (loc: EditorLocation,
-    points: Array<[number, number]>) => {
+  const setBoundary = useCallback((id: string, points: Array<[number, number]>) => {
     const bad = boundaryComplaint(points)
-    if (bad) {
-      toast(t(bad.message).replace('{n}', String(bad.n)), 'error')
-      return
-    }
-    const map3d: Map3D = { ...(loc.map3d || {}), boundary: points }
-    patchLocal(loc.id, { map3d })
-    try {
-      const stored = await putLocationBoundary(loc.id, {
-        base: () => ownRevisions.current.get(loc.id)
-          ?? locationsRef.current.find((l) => l.id === loc.id)?.revision ?? '',
-        written: (answer) => { if (answer?.revision) ownRevisions.current.set(loc.id, answer.revision) },
-      }, loc.map3d, points)
-      if (stored) patchLocal(loc.id, { map3d: stored })
-      // The outline IS the picture's frame — a cached roof from the old one
-      // would be stretched over the new square.
-      dropRoof(loc.id)
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-      void reload()
-    }
-  }, [dropRoof, patchLocal, reload, t, toast])
+    if (bad) toast(t(bad.message).replace('{n}', String(bad.n)), 'error')
+    else editPlace(id, { boundary: points })
+  }, [editPlace, t, toast])
 
   /** The first shape: a centred square of the location's own width, which the
    *  user then drags into the outline they mean. Every placed location gets
    *  one, so nothing stands on the map without an area (v6 Nr. 1) — and a
    *  location that already carries a boundary is left alone. */
-  const seedBoundary = useCallback(async (loc: EditorLocation) => {
-    if (boundaryLocal(loc)) return
-    await putBoundary(loc, seedSquare(anchorWidthM(loc) ?? BOUNDARY_SEED_M))
-  }, [putBoundary])
+  const seedOf = useCallback((loc: EditorLocation): Pick<PlaceChange, 'boundary'> => (
+    boundaryLocal(loc) ? {} : { boundary: seedSquare(anchorWidthM(loc) ?? BOUNDARY_SEED_M) }
+  ), [])
 
   /**
    * Placed locations that stand on NOTHING: no drawn outline, but a legacy
@@ -1742,11 +1741,12 @@ export function MapTab() {
    *
    * The same three conditions the server seeds by
    * (`world_ops.seed_missing_boundaries`), so the count on the button is the
-   * number of locations the click will actually repair.
+   * number of locations the click will actually repair — of the STORED places,
+   * because the server repairs those and knows nothing of the draft.
    */
   const seedable = useMemo(
-    () => placed.filter((l) => !boundaryLocal(l) && anchorWidthM(l) !== null),
-    [placed])
+    () => (storedPlaces || []).filter((l) => isPlaced(l) && !boundaryLocal(l) && anchorWidthM(l) !== null),
+    [storedPlaces])
 
   /**
    * The bulk repair for an old world: every one of those gets the centred
@@ -1766,40 +1766,23 @@ export function MapTab() {
     }
   }, [reload, t, toast])
 
-  const unplace = useCallback(async (loc: EditorLocation) => {
-    try {
-      await apiPatch(`/world/locations/${encodeURIComponent(loc.id)}/position`,
-        { pos_x: null, pos_z: null })
-      setSelId('')
-      await reload()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [reload, t, toast])
+  const unplace = useCallback((loc: EditorLocation) => {
+    editPlace(loc.id, { unplace: true })
+    setSelId('')
+  }, [editPlace])
 
   /** The armed tray entry lands here: place the location at the clicked
-   *  point. */
-  const placeGhost = useCallback(async (wx: number, wz: number) => {
+   *  point. Newly on the map = it needs an area. */
+  const placeGhost = useCallback((wx: number, wz: number) => {
     const g = ghostRef.current
     if (!g) return
     setGhost(null)
     setGhostPt(null)
-    const x = snapV(wx)
-    const z = snapV(wz)
-    try {
-      await apiPatch(`/world/locations/${encodeURIComponent(g.id)}/position`,
-        { pos_x: x, pos_z: z })
-      // Newly on the map = it needs an area. The record is the one the tray
-      // armed, and only its `map3d` matters here (the position is already
-      // written), so the pre-reload copy is the right one to read.
-      const src = locationsRef.current.find((l) => l.id === g.id)
-      if (src) await seedBoundary(src)
-      await reload()
-      setSelId(g.id)
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [reload, seedBoundary, snapV, t, toast])
+    const loc = locationsRef.current.find((l) => l.id === g.id)
+    if (!loc) return
+    editPlace(g.id, { pos_x: r2(snapV(wx)), pos_z: r2(snapV(wz)), ...seedOf(loc) })
+    setSelId(g.id)
+  }, [editPlace, seedOf, snapV])
 
   // ── World-prop writes (§ A9a) ────────────────────────────────────────────
 
@@ -3052,48 +3035,21 @@ export function MapTab() {
           {/* Where every place STANDS, saved and put back — next to Reload
               because it is the same kind of act: it changes no geometry of
               its own, it replaces what the server holds. */}
-          <MapLayoutBackup onRestored={() => { void reloadAll() }} />
-          {/* THE DRAFT. Both buttons exist only while there IS one: a Save
-              that is permanently greyed out teaches nothing about when it
-              would do something, and a Discard with nothing to discard is a
-              trap. The number is the whole point of the label — it is the
-              only place the size of the unsaved work is visible. */}
-          {dirtyCount > 0 ? (
-            <>
-              <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
-                disabled={saving}
-                title={t('Write every change of this map in ONE go — one bake instead of one per edit')}
-                onClick={() => { void saveDraft() }}>
-                {saving
-                  ? t('Saving…')
-                  : t('Save ({n})').replace('{n}', String(dirtyCount))}
-              </button>
-              <button type="button"
-                className={'ga-btn ga-btn-sm' + (discardArmed ? ' ga-btn-danger' : '')}
-                disabled={saving}
-                title={t('Throw the unsaved changes away and take what the server has')}
-                onClick={() => {
-                  if (discardArmed) discardDraft()
-                  else setDiscardArmed(true)
-                }}>
-                {discardArmed
-                  ? t('Really discard {n}').replace('{n}', String(dirtyCount))
-                  : t('Discard')}
-              </button>
-              {discardArmed ? (
-                <button type="button" className="ga-btn ga-btn-sm"
-                  onClick={() => setDiscardArmed(false)}>
-                  {t('Cancel')}
-                </button>
-              ) : null}
-              {conflictCount > 0 ? (
-                <span className="ga-map-arm warn">
-                  {t('{n} changes were refused — somebody else saved them meanwhile. Reload takes the server’s version.')
-                    .replace('{n}', String(conflictCount))}
-                </span>
-              ) : null}
-            </>
+          <MapLayoutBackup unsaved={pendPlaces.size > 0} onRestored={() => { void reloadAll() }} />
+          {/* THE DRAFT of everything on this canvas. The number is the only place the size of the unsaved work is visible. */}
+          <DetailToolbar inline dirty={dirtyCount > 0 || yawEdited} count={dirtyCount} saving={saving}
+            onSave={() => { void saveDraft() }}
+            onDiscard={() => ask({
+              title: t('Discard unsaved changes?'), confirmLabel: t('Discard'), run: discardDraft,
+              message: t('Every change of the map since the last Save is dropped: places, painted ground, heights and props.'),
+            })} />
+          {conflictCount > 0 ? (
+            <span className="ga-map-arm warn">
+              {t('{n} changes were refused — somebody else saved them meanwhile. Reload takes the server’s version.')
+                .replace('{n}', String(conflictCount))}
+            </span>
           ) : null}
+          {confirmDialog}
           <TerrainToolbar
             mode={mode}
             onPrimary={switchPrimary}
@@ -3180,7 +3136,8 @@ export function MapTab() {
           ) : null}
           {mode === 'select' && seedable.length > 0 ? (
             <button type="button" className="ga-btn ga-btn-sm"
-              title={t('These locations stand on the map without a drawn outline, so they have no area at all — no ground, no walls, nothing to walk into. This writes each of them the centred square of its old width as a real boundary you can then reshape.')}
+              disabled={seedable.some((l) => boundaryPending(l.id))}
+              title={seedable.some((l) => boundaryPending(l.id)) ? t('Save first') : t('These locations stand on the map without a drawn outline, so they have no area at all — no ground, no walls, nothing to walk into. This writes each of them the centred square of its old width as a real boundary you can then reshape.')}
               onClick={() => { void seedAllBoundaries() }}>
               ✎ {t('Seed missing boundaries ({n})')
                 .replace('{n}', String(seedable.length))}
@@ -3272,7 +3229,7 @@ export function MapTab() {
                   marks={markWords.place}
                   selectedId={selId}
                   onSelect={setSelId}
-                  onMove={(id, x, z) => { void commitMove(id, x, z) }}
+                  onMove={commitMove}
                   snapM={snapOn ? SNAP_M : 0}
                   roofUrl={roofUrl}
                   locView={drawnLocView}
@@ -3283,10 +3240,7 @@ export function MapTab() {
                   // `none` above does not reach them — the mode has to be
                   // asked directly.
                   boundaryEdit={mode === 'select'}
-                  onBoundary={(id, points) => {
-                    const loc = locationsRef.current.find((l) => l.id === id)
-                    if (loc) void putBoundary(loc, points)
-                  }}
+                  onBoundary={setBoundary}
                 />
               </g>
             ) : null}
@@ -3607,20 +3561,20 @@ export function MapTab() {
                 <span className="ga-map-chip-label">{t('Rotation')}</span>
                 <button type="button" className="ga-btn ga-btn-sm"
                   title={t('Turn left {n}°').replace('{n}', String(YAW_FINE))}
-                  onClick={() => { void commitYaw(selected, (selected.yaw_deg || 0) - YAW_FINE) }}>
+                  onClick={() => { commitYaw(selected, (selected.yaw_deg || 0) - YAW_FINE) }}>
                   ⟲{YAW_FINE}°
                 </button>
                 <button type="button" className="ga-btn ga-btn-sm"
                   title={t('Turn right {n}°').replace('{n}', String(YAW_FINE))}
-                  onClick={() => { void commitYaw(selected, (selected.yaw_deg || 0) + YAW_FINE) }}>
+                  onClick={() => { commitYaw(selected, (selected.yaw_deg || 0) + YAW_FINE) }}>
                   ⟳{YAW_FINE}°
                 </button>
                 <button type="button" className="ga-btn ga-btn-sm"
-                  onClick={() => { void commitYaw(selected, (selected.yaw_deg || 0) - YAW_QUARTER) }}>
+                  onClick={() => { commitYaw(selected, (selected.yaw_deg || 0) - YAW_QUARTER) }}>
                   −{YAW_QUARTER}°
                 </button>
                 <button type="button" className="ga-btn ga-btn-sm"
-                  onClick={() => { void commitYaw(selected, (selected.yaw_deg || 0) + YAW_QUARTER) }}>
+                  onClick={() => { commitYaw(selected, (selected.yaw_deg || 0) + YAW_QUARTER) }}>
                   +{YAW_QUARTER}°
                 </button>
                 <input
@@ -3629,7 +3583,7 @@ export function MapTab() {
                   onChange={(e) => setYawDraft(e.target.value)}
                   onBlur={() => {
                     const v = parseFloat(yawDraft)
-                    if (Number.isFinite(v)) void commitYaw(selected, v)
+                    if (Number.isFinite(v)) commitYaw(selected, v)
                     else setYawDraft(String(normYaw(selected.yaw_deg || 0)))
                   }}
                   onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
@@ -3662,7 +3616,7 @@ export function MapTab() {
                 {!selBoundary ? (
                   <button type="button" className="ga-btn ga-btn-sm"
                     title={t('Give this location a drawn outline: a centred square to start from, then drag, add (click an edge) and remove (double-click) its vertices.')}
-                    onClick={() => { void seedBoundary(selected) }}>
+                    onClick={() => editPlace(selected.id, seedOf(selected))}>
                     ✎ {t('Draw boundary')}
                   </button>
                 ) : null}
@@ -3672,7 +3626,7 @@ export function MapTab() {
                 </button>
                 <button type="button" className="ga-btn ga-btn-sm"
                   title={t('Take it off the map — it keeps all its data')}
-                  onClick={() => { void unplace(selected) }}>
+                  onClick={() => unplace(selected)}>
                   {t('Unplace')}
                 </button>
               </div>

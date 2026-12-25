@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from app.core.i18n import language_of
 from app.core.log import get_logger
-from app.core.play_origin import without_marks
 from app.core.auth_dependency import require_admin, get_current_user
 from app.core.explicit_backend import (require_explicit_backend,
                                        require_explicit_backend_async)
@@ -24,7 +23,6 @@ from app.models.world import (
     list_locations, add_location, delete_location,
     rename_location, resolve_location, get_location_by_id,
     get_entry_room_id,
-    update_location_position,
     get_background_path, get_background_file_path,
     get_background_images, toggle_background_image, remove_background_image,
     get_gallery_dir, list_gallery_images,
@@ -116,9 +114,26 @@ def seed_boundaries_route() -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/locations/placements")
+async def save_placements_route(request: Request) -> Dict[str, Any]:
+    """The places of the map's Save: position, yaw and boundary of many places in one transaction.
+
+    Body ``{"placements": [...]}``, see ``world_ops.save_placements``. A missing coordinate never unplaces:
+    that is an explicit ``"unplace": true``. ALWAYS 200 for a list, like the other batches of the map; ``rejected``
+    says per place why it was refused.
+    """
+    data = await request.json()
+    return await asyncio.to_thread(_save_placements_sync, data)
+
+
+def _save_placements_sync(data: Any) -> Dict[str, Any]:
+    """The blocking body of ``save_placements_route``."""
+    return {"status": "success", **world_ops.save_placements(data)}
+
+
 @router.put("/locations/{location_id}")
 async def update_location_route(location_id: str, request: Request) -> Dict[str, Any]:
-    """The save of the place, room and boundary editors (rename by ID).
+    """The save of the place and room editors (rename by ID).
 
     ``base_revision`` is the ``revision`` of the place in ``GET /world/locations``: 428 without it, 409 ``stale`` when
     the place changed since. The answer carries the next ``revision``. The items of the rooms are never written here.
@@ -319,52 +334,6 @@ def _put_world_settings_sync(data: Any) -> Dict[str, Any]:
     """The blocking body of ``put_world_settings`` — runs in the threadpool."""
     return world_ops.apply_world_settings(data)
 
-
-@router.patch("/locations/{location_id}/position")
-async def update_location_position_route(location_id: str, request: Request) -> Dict[str, Any]:
-    """Place a location on the world map (metres) or unplace it.
-
-    Body: ``{"pos_x": float|null, "pos_z": float|null, "yaw_deg": float?}``.
-    A null or missing coordinate unplaces the location; a missing ``yaw_deg``
-    leaves the stored rotation untouched.
-    """
-    data = await request.json()
-    return await asyncio.to_thread(_update_location_position_route_sync,
-                                   location_id, data)
-
-
-def _update_location_position_route_sync(location_id: str,
-                                         data: Any) -> Dict[str, Any]:
-    """The blocking body of ``update_location_position_route`` — runs in the
-    threadpool."""
-    try:
-        pos_x = data.get("pos_x")
-        pos_z = data.get("pos_z")
-        yaw_deg = data.get("yaw_deg")
-        try:
-            pos_x = None if pos_x is None else float(pos_x)
-            pos_z = None if pos_z is None else float(pos_z)
-            yaw_deg = None if yaw_deg is None else float(yaw_deg)
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=400,
-                                detail="pos_x/pos_z must be numbers or null")
-
-        loc = update_location_position(location_id, pos_x, pos_z, yaw_deg)
-        if not loc:
-            raise HTTPException(status_code=404, detail="Location not found")
-        return {"status": "success", "location": without_marks(loc)}
-    except HTTPException:
-        raise
-    except ValueError as e:
-        # The model rejects non-finite values (NaN/Infinity pass the float()
-        # above unharmed and would otherwise be persisted, after which every
-        # worldmap response 500s under allow_nan=False). Nothing was written.
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-# === Terrain types (seamless world) ===
 
 @router.get("/terrain-types")
 def get_terrain_types_route() -> Dict[str, Any]:

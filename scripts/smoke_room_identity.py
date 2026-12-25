@@ -314,14 +314,14 @@ async def main():
     tabs = ROOT / "frontend/src/tabs"
     text = {name: (tabs / name).read_text(encoding="utf-8") for name in (
         "world/LocationEditor.tsx", "world/RoomEditor.tsx", "world/WorldTab.tsx", "world/FurnishDialog.tsx",
-        "world/DescriptionSyncPanel.tsx", "world/boundaryApi.ts")}
+        "world/DescriptionSyncPanel.tsx")}
     add = text["world/LocationEditor.tsx"].split("const addRoom")[1].split("}, [")[0]
     check("a new room gets a random id", ("newId()" in add, "toLowerCase" in add), (True, False))
     puts = {name: len(re.findall(r"apiPut(?:<[^(]*>)?\(\s*`/world/locations/", body)) for name, body in text.items()}
     check("the saves of a place", {k: v for k, v in puts.items() if v},
-          {"world/LocationEditor.tsx": 1, "world/RoomEditor.tsx": 2, "world/boundaryApi.ts": 1})
+          {"world/LocationEditor.tsx": 1, "world/RoomEditor.tsx": 2})
     check("each names its base", {name: text[name].count("base_revision") for name, n in puts.items() if n},
-          {"world/LocationEditor.tsx": 1, "world/RoomEditor.tsx": 2, "world/boundaryApi.ts": 1})
+          {"world/LocationEditor.tsx": 1, "world/RoomEditor.tsx": 2})
     check("and sends no items", {name: text[name].count("roomsToSave(") for name in ("world/LocationEditor.tsx", "world/RoomEditor.tsx")},
           {"world/LocationEditor.tsx": 1, "world/RoomEditor.tsx": 2})
     urls = [u for name in ("world/FurnishDialog.tsx", "world/DescriptionSyncPanel.tsx")

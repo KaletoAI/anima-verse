@@ -22,6 +22,14 @@
  *             Then the pool of the model (water answered here): look Lake -> 0 writes, the rotation rests; Save -> 1 write (the
  *             area with its look alone)
  *   boundary  a corner of the 20 m plot dragged -> 0 writes, Save lights up; Save -> 1 write (the place), the corner stored
+ *   map       Tavern set down (it gets the 10 m square) and turned by 90, Manor set down 40 m beside it -> 0 writes, "Save (2)"; Save ->
+ *             1 write (/placements with both, a boundary with its base for Tavern alone), stored. A corner of Tavern dragged ->
+ *             0 writes; Save -> 1 write (id, boundary, base; no position). Turned again: Discard changes asks and takes it
+ *             back. Unplace -> 0 writes; Save -> 1 write ({id, unplace: true}), the boundary stays stored
+ *   mapforms  a flight path of two points: Create -> 1 write; renamed: the mark, Discard changes puts the name back and stays
+ *             open, renamed again: Save -> 1 write. A stack of boxes (no Blender) opened: Save rests; columns 4 -> 0 writes, Discard
+ *             changes -> 3 again; 4, Save -> 1 write and the dialog stays open, clean. The world edge of three points:
+ *             Save rests until it is closed, then Create -> 1 write; opened again it is clean
  *   describe  the proposal (answered here, no LLM) applied -> 0 writes besides the question; Save -> 1 write (the place with the text)
  *   access    one character ticked -> 0 writes; the sheet's Save -> 1 write (/config), stored
  *   engine    minutes 30 typed -> 0 writes; the switch -> {enabled: true} alone, 30 still typed; Save -> {idle_minutes: 30} alone
@@ -45,7 +53,7 @@
  *             elsewhere, the next Save is refused and Discard shows the item as it is stored now
  * Run on 2026-12-25 against the bundle and pages before the rule (d2ceaea6e): every case fails, all but late and frame
  * at their first count of writes; piece, garment and item against 0f2e92f09: all three fail. room, building, roommodel, boundary and describe against the bundle of
- * 7969d0eaf: all five fail. Those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
+ * 7969d0eaf: all five fail; map and mapforms fail against it as well. Those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
  */
 import assert from 'node:assert/strict'
 import { withAdminBrowser } from './admin_browser.mjs'
@@ -367,6 +375,134 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     const [x, z] = (await placeOf(ready.manor)).map3d.boundary[0]
     assert.ok(x > -10 && z > -10 && writes[0][1].map3d.boundary[0][0] === x, JSON.stringify([x, z]))
     assert.equal(await saveButton().first().isEnabled(), false)
+  })
+
+  await run('map', async () => {
+    // Tavern has no plan, so its scene is a 404: normal here, but an error in the console.
+    await page.route(url => url.pathname === '/play/locations/' + ready.place + '/scene', route => route.fulfill({ json: { problems: [] } }))
+    await open('Map')
+    const canvas = page.locator('.ga-map-main svg').first(), box = await canvas.boundingBox()
+    const mid = [box.x + box.width / 2, box.y + box.height / 2]
+    const tray = name => page.locator('.ga-map-tray-item').filter({ hasText: name })
+    const chip = page.locator('.ga-map-chip'), save = page.locator('.ga-map-toolbar').getByRole('button', { name: /^Save/ })
+    const place = async id => (await json('/world/locations')).locations.find(l => l.id === id)
+    assert.equal(await save.isDisabled(), true)
+    await tray('Tavern').click()
+    await page.mouse.move(mid[0], mid[1])
+    await page.mouse.click(mid[0], mid[1])
+    await chip.getByRole('button', { name: '+90°' }).click()
+    await tray('Manor').click()
+    await page.mouse.move(mid[0] + box.width / 4, mid[1])
+    await page.mouse.click(mid[0] + box.width / 4, mid[1])
+    await settle()
+    await shot('map')
+    assert.deepEqual([writes, await tray('Tavern').count(), await save.innerText()], [[], 0, 'Save (2)'])
+    const square = [[-5, -5], [5, -5], [5, 5], [-5, 5]], base = (await place(ready.place)).revision
+    await save.click()
+    await page.getByText('Map saved').waitFor()
+    await settle()
+    const [[path, sent]] = writes, [tavern, manor] = sent.placements
+    assert.deepEqual([writes.length, path, tavern.id, tavern.yaw_deg, tavern.boundary, tavern.base_revision, Object.keys(manor).sort()],
+      [1, '/world/locations/placements', ready.place, 90, square, base, ['id', 'pos_x', 'pos_z']])
+    let stored = await place(ready.place)
+    assert.deepEqual([stored.pos_x, stored.yaw_deg, stored.map3d.boundary, (await place(ready.manor)).map3d.storey_height_m], [tavern.pos_x, 90, square, 3])
+    writes = []
+    // The first frame of a world that had no place yet follows the save, so its pin is looked up.
+    const shape = await page.locator('.ga-map-main svg g[style*="move"]').filter({ hasText: 'Tavern' }).locator('path').first().boundingBox()
+    await page.mouse.click(shape.x + shape.width / 2, shape.y + shape.height / 2)
+    await chip.getByText('Tavern').waitFor()
+    await page.mouse.move(shape.x + shape.width, shape.y)
+    await page.mouse.down()
+    await page.mouse.move(shape.x + 2 * shape.width, shape.y - shape.height, { steps: 5 }) // 10 m: the grid of the map
+    await page.mouse.up()
+    await settle()
+    assert.deepEqual([writes, await save.innerText()], [[], 'Save (1)'])
+    await save.click()
+    await page.waitForFunction(() => !document.querySelector('.ga-map-toolbar .ga-dirty-marker'))
+    await settle()
+    assert.deepEqual([writes.length, Object.keys(writes[0][1].placements[0]).sort()], [1, ['base_revision', 'boundary', 'id']])
+    const drawn = await place(ready.place)
+    assert.notDeepEqual(drawn.map3d.boundary, square)
+    assert.equal(drawn.pos_x, stored.pos_x)
+    writes = []
+    await chip.getByRole('button', { name: '+90°' }).click()
+    assert.equal(await chip.locator('.ga-map-chip-yaw').inputValue(), '180')
+    await page.locator('.ga-map-toolbar').getByRole('button', { name: 'Discard changes' }).click()
+    await page.locator('[role=dialog]').getByRole('button', { name: 'Discard', exact: true }).click()
+    await settle()
+    assert.deepEqual([await chip.locator('.ga-map-chip-yaw').inputValue(), await save.isDisabled()], ['90', true])
+    await chip.getByRole('button', { name: 'Unplace' }).click()
+    await tray('Tavern').waitFor()
+    assert.deepEqual(writes, [])
+    await save.click()
+    await settle()
+    assert.deepEqual(writes, [['/world/locations/placements', { placements: [{ id: ready.place, unplace: true }] }]])
+    stored = await place(ready.place)
+    assert.deepEqual([stored.pos_x ?? null, stored.map3d.boundary], [null, drawn.map3d.boundary])
+  })
+
+  await run('mapforms', async () => {
+    const made = await page.request.post(base + '/world/buildings', { data: { x: 73, z: 0, yaw_deg: 0, // beside Manor, which the case before put at (80, 0)
+      blocks: null, signs: [], window_glow: null,
+      spec: { kind: 'stack', module: 'container20', columns: 3, rows: 2, levels: 3, gap_m: 0.1, stairs: true, walkways: true } } })
+    assert.equal(made.status(), 200, await made.text())
+    await open('Map')
+    const box = await page.locator('.ga-map-main svg').first().boundingBox()
+    const at = (x, y) => page.mouse.click(box.x + box.width / 2 + x, box.y + box.height / 2 + y)
+    const tool = name => page.locator('.ga-map-toolbar').getByRole('button', { name }).click()
+    const bar = page.locator('.ga-map-tray .ga-inline-toolbar'), button = (scope, name) => scope.getByRole('button', { name, exact: true })
+    const name = page.locator('.ga-map-tray label').filter({ hasText: 'Name' }).locator('input')
+    await tool(/Air traffic/)
+    await page.getByRole('button', { name: 'Draw a flight path' }).click()
+    assert.equal(await button(bar, 'Create').isDisabled(), true)
+    await at(-120, -80)
+    await at(120, -80)
+    await page.getByRole('button', { name: 'Done (2 points)' }).click()
+    await name.fill('Patrol')
+    assert.deepEqual(writes, [])
+    await button(bar, 'Create').click()
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    assert.deepEqual([writes.length, writes[0][0], await button(bar, 'Save').isDisabled()], [1, '/world/scenery', true])
+    writes = []
+    await name.fill('Round')
+    await bar.getByText('Unsaved changes').waitFor()
+    await button(bar, 'Discard changes').click()
+    assert.deepEqual([await name.inputValue(), await button(bar, 'Save').isDisabled()], ['Patrol', true])
+    await name.fill('Round')
+    await button(bar, 'Save').click()
+    await settle()
+    assert.deepEqual([writes.length, writes[0][1].label], [1, 'Round'])
+
+    await tool(/Props/)
+    writes = []
+    const pin = await page.locator('.ga-map-main svg g[style*="move"]').last().locator('circle').last().boundingBox()
+    await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2)
+    await page.getByRole('button', { name: 'Edit building' }).click()
+    const dialog = page.locator('[role=dialog]').filter({ hasText: 'Backdrop building' }), columns = dialog.getByLabel('Columns')
+    await columns.waitFor()
+    await settle()
+    assert.equal(await button(dialog, 'Save').isDisabled(), true)
+    await columns.fill('4')
+    await shot('building-dialog')
+    await button(dialog, 'Discard changes').click()
+    assert.deepEqual([await columns.inputValue(), writes], ['3', []])
+    await columns.fill('4')
+    await button(dialog, 'Save').click()
+    await settle()
+    assert.deepEqual([writes.length, writes[0][1].spec.columns, await columns.inputValue(), await button(dialog, 'Save').isDisabled()], [1, 4, '4', true])
+    await button(dialog, 'Cancel').click()
+    await dialog.waitFor({ state: 'detached' })
+
+    await tool(/Borders/)
+    writes = []
+    await page.getByRole('button', { name: 'Draw edge' }).click()
+    for (const [x, y] of [[-200, -150], [200, -150], [0, 150]]) await at(x, y)
+    assert.equal(await button(bar, 'Create').isDisabled(), true)
+    await button(page.locator('.ga-map-tray'), 'Close').click()
+    await shot('world-edge')
+    await button(bar, 'Create').click()
+    await page.getByRole('button', { name: 'Edit edge' }).click()
+    assert.deepEqual([writes.length, writes[0][0], await button(bar, 'Save').isDisabled()], [1, '/world/walk-bounds', true])
   })
 
   await run('describe', async () => {

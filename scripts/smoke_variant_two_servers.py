@@ -172,7 +172,8 @@ def lamps(client, z):
 
 def moves(client, place, z):
     def move(number):
-        return client.ask("PATCH", f"/world/locations/{place}/position", {"pos_x": 600.0 + number, "pos_z": z}).status_code, 600.0 + number
+        answer = client.ask("POST", "/world/locations/placements", {"placements": [{"id": place, "pos_x": 600.0 + number, "pos_z": z}]})
+        return (200 if answer.status_code == 200 and answer.json()["saved"] else answer.status_code or -1), 600.0 + number
     return move
 
 

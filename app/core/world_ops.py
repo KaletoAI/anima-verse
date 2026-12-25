@@ -212,14 +212,34 @@ PLACE_SAVE_FIELDS = (
 )
 #: Fields of a room that no place or room save writes.
 ROOM_SERVER_FIELDS = ("items", "prompt_changed")
+#: What a drawn boundary is inside ``map3d``: the ring and the width derived from it.
+BOUNDARY_KEYS = ("boundary", "plan_width_m")
+
+
+def _hash(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _boundary_revision(map3d: Any) -> str:
+    """Hash of the drawn boundary alone; the same for a whole number and its float, as a browser sends it back."""
+    points = map3d.get("boundary") if isinstance(map3d, dict) else None
+    try:
+        return _hash([[round(float(v), 2) for v in point] for point in points or []])[:12]
+    except (TypeError, ValueError):
+        return ""
 
 
 def place_revision(location: Dict[str, Any]) -> str:
-    """Hash of what a place save writes, over the stored record; another one after every edit of the place."""
+    """Hash of what a place save writes, over the stored record; another one after every edit of the place.
+
+    ``<place>.<boundary>``: the boundary has a part of its own, because the map writes it alone (:func:`save_placements`)
+    and must notice only another boundary, while an open place editor stays usable after that (:func:`save_place`)."""
     saved = {key: location.get(key) for key in PLACE_SAVE_FIELDS}
+    if isinstance(saved["map3d"], dict):
+        saved["map3d"] = {key: value for key, value in saved["map3d"].items() if key not in BOUNDARY_KEYS} or None
     saved["rooms"] = [{key: value for key, value in room.items() if key not in ROOM_SERVER_FIELDS}
                       for room in location.get("rooms") or [] if isinstance(room, dict)]
-    return hashlib.sha256(json.dumps(saved, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+    return f"{_hash(saved)[:32]}.{_boundary_revision(location.get('map3d'))}"
 
 
 @contextmanager
@@ -3136,9 +3156,13 @@ def update_location_with_extras(location_id: str,
 
 
 def save_place(location_id: str, data: Any, lang: str = "en") -> Dict[str, Any]:
-    """The save of an open editor (place, room, boundary): :func:`update_location_with_extras`, refused when the place
+    """The save of an open editor (place, room): :func:`update_location_with_extras`, refused when the place
     changed since the editor loaded it. World Dev and the other callers inside the server read and write in one step
-    and need no revision."""
+    and need no revision.
+
+    A boundary that only the MAP changed meanwhile is no conflict: the editor's ``map3d`` still holds the ring it was
+    loaded with, so the stored one is kept. It is one when the editor changed the ring too, or a gate of it (a gate
+    names an edge of that ring)."""
     from app.core.i18n import t
     from app.models.world import world_write_lock
     if not isinstance(data, dict):
@@ -3153,7 +3177,15 @@ def save_place(location_id: str, data: Any, lang: str = "en") -> Dict[str, Any]:
                 "code": "revision_required", "message": t("Reload the place before saving.", lang)})
         if not isinstance(base, str):
             raise HTTPException(status_code=400, detail="base_revision must be a string")
-        if base != place_revision(stored):
+        base_place, _, base_boundary = base.partition(".")
+        now_place, _, now_boundary = place_revision(stored).partition(".")
+        stale = base_place != now_place
+        sent, kept = data.get("map3d"), stored.get("map3d") or {}
+        if not stale and base_boundary != now_boundary and isinstance(sent, dict):
+            stale = (_boundary_revision(sent) != base_boundary
+                     or (sent.get("boundary_openings") or []) != (kept.get("boundary_openings") or []))
+            data["map3d"] = {**sent, "boundary": kept.get("boundary")}
+        if stale:
             raise HTTPException(status_code=409, detail={"code": "stale", "message": t(
                 "This place was changed elsewhere since you opened it. Reload it to continue; your edits here are lost.",
                 lang)})
@@ -3164,6 +3196,81 @@ def save_place(location_id: str, data: Any, lang: str = "en") -> Dict[str, Any]:
         result = update_location_with_extras(location_id, data)
         result["revision"] = place_revision(get_location_by_id(location_id) or {})
         return result
+
+
+def _placement_change(entry: Any, stored: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """What one entry of :func:`save_placements` changes; ValueError with the reason when it is refused."""
+    from app.core.bulk_edit import REASON_CHANGED, REASON_GONE
+    from app.models.world import placement_point
+    if not isinstance(entry, dict):
+        raise ValueError("entry must be an object")
+    place = stored.get(str(entry.get("id") or ""))
+    if place is None:
+        raise ValueError(REASON_GONE)
+    change: Dict[str, Any] = {}
+    named = [key for key in ("pos_x", "pos_z", "yaw_deg") if key in entry]
+    if "unplace" in entry:
+        if entry["unplace"] is not True or named:
+            raise ValueError("unplace is true, without a position")
+        change["point"] = None
+    elif named or "boundary" not in entry:
+        if entry.get("pos_x") is None or entry.get("pos_z") is None:
+            raise ValueError("pos_x and pos_z are required; unplace: true takes a place off the map")
+        change["point"] = placement_point(entry["pos_x"], entry["pos_z"], entry.get("yaw_deg"))
+    if "boundary" in entry:
+        base = entry.get("base_revision")
+        if not isinstance(base, str) or not base:
+            raise ValueError("a boundary needs the base_revision of its place")
+        if base.partition(".")[2] != _boundary_revision(place.get("map3d")):
+            raise ValueError(REASON_CHANGED)
+        ring = entry["boundary"]
+        if not isinstance(ring, list) or not 3 <= len(ring) <= 64:
+            raise ValueError("a boundary has 3 to 64 points")
+        for point in ring:
+            if not isinstance(point, list) or len(point) != 2:
+                raise ValueError("a boundary point is [x, z]")
+            placement_point(*point)
+        # The one rule for the winding, the rounding and the width; the rest of map3d is not its business here.
+        clean = _sanitize_map3d({"boundary": ring})
+        if "boundary" not in clean:
+            raise ValueError("the boundary encloses nothing")
+        change["boundary"] = {key: clean[key] for key in BOUNDARY_KEYS}
+    return change
+
+
+def save_placements(data: Any) -> Dict[str, Any]:
+    """The places of a map draft: ``{"placements": [{"id", "pos_x", "pos_z", "yaw_deg"?} | {"id", "unplace": true}, …]}``,
+    each with or without ``boundary`` + ``base_revision`` (a boundary alone leaves the position as it is).
+
+    One transaction. Nothing else of a place is written, so a floor plan saved meanwhile stays; a boundary changed
+    meanwhile refuses its entry. Refusals are per entry, as in ``core.bulk_edit``: ``{"saved": [what is stored now],
+    "rejected": [{"op", "id", "temp_id", "reason"}]}``."""
+    from app.models.world import save_placements as store, world_write_lock
+    entries = data.get("placements") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise HTTPException(status_code=400, detail="'placements' must be a list")
+    changes: Dict[str, Dict[str, Any]] = {}
+    rejected: List[Dict[str, str]] = []
+    with world_write_lock:  # nobody changes a place between the look and the write
+        stored = {loc["id"]: loc for loc in list_locations() if loc.get("id")}
+        for entry in entries:
+            place_id = str(entry.get("id") or "") if isinstance(entry, dict) else ""
+            try:
+                if place_id in changes:
+                    raise ValueError("named twice")
+                changes[place_id] = _placement_change(entry, stored)
+            except ValueError as exc:
+                rejected.append({"op": "upsert", "id": place_id, "temp_id": "", "reason": str(exc)})
+        store(changes)
+        saved = []
+        for place_id in changes:
+            loc = get_location_by_id(place_id) or {}
+            saved.append({"id": place_id, "revision": place_revision(loc),
+                          **{key: loc.get(key) for key in ("pos_x", "pos_z", "yaw_deg", "map3d")}})
+    if any("boundary" in change for change in changes.values()):
+        from app.core import places
+        places.invalidate()
+    return {"saved": saved, "rejected": rejected}
 
 
 def seed_missing_boundaries() -> Dict[str, Any]:

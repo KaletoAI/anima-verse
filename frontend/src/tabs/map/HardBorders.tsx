@@ -19,6 +19,7 @@ import { useMapView } from './MapCanvas'
 import { pointsBounds, worldPolyToPath, worldToScreen, type MapBounds } from './mapMath'
 import type { EnclosureResult } from './mapTypes'
 import { PolygonHandles } from './PolygonHandles'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useConfirm } from '../../lib/useConfirm'
 
 type Pt = [number, number]
@@ -57,9 +58,11 @@ export interface HardBordersState {
 
 export interface HardBordersApi extends HardBordersState {
   startDraw: () => void
+  /** The stored edge as the draft: opens it, and takes an edited one back. */
   startEdit: () => void
   closeDraft: () => void
-  discardDraft: () => void
+  /** Drops the draft and closes the editor. */
+  cancelDraft: () => void
   saveEdge: () => Promise<void>
   removeEdge: () => Promise<void>
   moveVertex: (i: number, x: number, z: number) => void
@@ -141,7 +144,7 @@ export function useHardBorders({ onSaved, viewBox }: {
     setEdgeClosed(true)
     setEdgeError('')
   }, [edgeDraft, t])
-  const discardDraft = useCallback(() => {
+  const cancelDraft = useCallback(() => {
     setEdgeDraft(null)
     setEdgeClosed(false)
     setEdgeError('')
@@ -257,7 +260,7 @@ export function useHardBorders({ onSaved, viewBox }: {
   return {
     savedEdge, edgeDraft, edgeClosed, edgeDirty, edgeError, edgeSaving,
     picking, checking, check, checkError, useBounds, limitView,
-    startDraw, startEdit, closeDraft, discardDraft, saveEdge,
+    startDraw, startEdit, closeDraft, cancelDraft, saveEdge,
     removeEdge, moveVertex, deleteVertex,
     insertVertex, reloadEdge, mapClick, startPick, cancelPick, clearCheck,
     setUseBounds, setLimitView,
@@ -334,11 +337,13 @@ export function HardBordersPanel({ hb, mapDirty, onFocus }: HardBordersPanelProp
           {shown && shown.length >= EDGE_MIN_POINTS
             ? edgeReadout(shown, t)
             : drawing
-              ? t('Click the edge point by point; click the first point again (or Close) to close it. Discard drops the draft.')
+              ? t('Click the edge point by point; click the first point again (or Close) to close it. Cancel drops the draft.')
               : t('No world edge — the world is open on every side.')}
         </div>
-        {hb.edgeDirty ? (
-          <div className="ga-map-tray-hint">{t('Unsaved world edge')}</div>
+        {hb.edgeDraft !== null ? (
+          <DetailToolbar inline saveKind={hb.savedEdge ? undefined : 'create'} dirty={hb.edgeDirty} saving={hb.edgeSaving}
+            saveDisabled={!hb.edgeClosed} onSave={() => { void hb.saveEdge() }}
+            onDiscard={hb.savedEdge ? hb.startEdit : undefined} onCancel={hb.cancelDraft} />
         ) : null}
         <div className="ga-map-chip-actions">
           {hb.edgeDraft === null && !hb.savedEdge ? (
@@ -357,18 +362,6 @@ export function HardBordersPanel({ hb, mapDirty, onFocus }: HardBordersPanelProp
             <button type="button" className="ga-btn ga-btn-sm" onClick={hb.closeDraft}
               disabled={(hb.edgeDraft?.length || 0) < EDGE_MIN_POINTS}>
               {t('Close')}
-            </button>
-          ) : null}
-          {hb.edgeDraft !== null && hb.edgeClosed ? (
-            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
-              disabled={hb.edgeSaving || !hb.edgeDirty} onClick={() => { void hb.saveEdge() }}>
-              {hb.edgeSaving ? t('Saving…') : t('Save edge')}
-            </button>
-          ) : null}
-          {hb.edgeDraft !== null ? (
-            <button type="button" className="ga-btn ga-btn-sm" disabled={hb.edgeSaving}
-              onClick={hb.discardDraft}>
-              {t('Discard')}
             </button>
           ) : null}
           {hb.savedEdge && !drawing ? (

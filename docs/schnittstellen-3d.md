@@ -250,6 +250,12 @@ user acceptance; the proxy smoke checks forwarding configuration only.
 >    > (`POST /world/locations/seed-boundaries`) schreibt jeder platzierten
 >    > Location ohne Umriss genau dieses Quadrat als ECHTE, editierbare
 >    > Boundary. Eine ausdrückliche Nutzer-Aktion, kein Fallback-Leser.
+    > Was im Karten-Editor gesetzt, gedreht, abgesetzt oder umrissen wird, ist
+    > Entwurf bis zum einen „Speichern" der Karte und geht dann in EINER
+    > Transaktion über `POST /world/locations/placements`: geschrieben werden
+    > nur Position, Drehung und der Umriss, nie der Rest von `map3d`.
+    > Abgesetzt wird nur mit ausdrücklichem `"unplace": true`; ein Umriss,
+    > der inzwischen woanders geändert wurde, wird einzeln abgelehnt.
 > 2. **Das Bruchteil-System ist gelöscht.** Raum-Rechtecke (`x/y/w/d`),
 >    Raum-`outline`, Kurven-Kontrollpunkte, Marker-`at`, Prop-`at`,
 >    `model_at`, Fahrstuhl — alles wird in **Metern im lokalen Rahmen**

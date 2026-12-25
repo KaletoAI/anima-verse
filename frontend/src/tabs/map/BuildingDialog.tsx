@@ -1,13 +1,14 @@
 /**
  * BuildingDialog — puts up or changes a backdrop building or a stack of living boxes
- * (Paket 5, `app/core/building_props.py`). It writes at once, beside the map's draft: the
- * server builds the model. Moving and turning stay the map's gestures.
+ * (Paket 5, `app/core/building_props.py`). It has its own Save beside the map's draft, because the
+ * server builds the model from it. Moving and turning stay the map's gestures.
  */
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useDiscardGuard } from '../../lib/useDraft'
 import { FacadeSignsEditor, type FacadeSign } from '../world/FacadeSigns'
 import { WindowGlowEditor, type WindowGlow } from '../world/LightEditors'
@@ -82,7 +83,8 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
   const shown = JSON.stringify([spec, place, signs, glow])
   /** What is stored (or what a new building opens with): the fields differ from it = unsaved. */
   const [base, setBase] = useState(shown)
-  const { guard, dialog: discardDialog } = useDiscardGuard(shown !== base)
+  const dirty = shown !== base
+  const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
   const leave = () => { if (!busy) guard(onClose) }
 
   useEffect(() => {
@@ -96,7 +98,15 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
     return () => { cancelled = true }
   }, [id, revision])
 
-  const save = async (close: boolean) => {
+  const discard = () => {
+    const [oldSpec, oldPlace, oldSigns, oldGlow] = JSON.parse(base) as [HullSpec | StackSpec, Loaded['row'], FacadeSign[], WindowGlow | null]
+    setSpec(oldSpec); setPlace(oldPlace); setSigns(oldSigns); setGlow(oldGlow ?? undefined); setError('')
+  }
+  /** A hull's shape and the wall its signs keep free are Blender's; a stack is put together by the server itself. */
+  const [baseSpec, , baseSigns] = JSON.parse(base) as unknown[]
+  const needsBlender = spec.kind === 'hull' && JSON.stringify([spec, signs]) !== JSON.stringify([baseSpec, baseSigns])
+
+  const save = async () => {
     setBusy(true); setError('')
     const body = { spec, x: place.x, z: place.z, yaw_deg: place.yaw_deg, blocks: place.blocks, signs, window_glow: glow ?? null }
     try {
@@ -104,8 +114,8 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
         : await apiPost<{ world_prop: { id: string } }>('/world/buildings', body)
       setBase(shown)
       onSaved(done.world_prop.id)
-      if (close) onClose()
-      else setRevision((n) => n + 1)
+      if (id) setRevision((n) => n + 1)
+      else onClose()
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
 
@@ -182,10 +192,9 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
         {error ? <p className="ga-field-warn" role="alert">{error}</p> : null}
       </div>
       <div className="ga-modal-footer">
-        <button type="button" className="ga-btn" disabled={busy} onClick={leave}>{t('Cancel')}</button>
-        {id ? <button type="button" className="ga-btn" disabled={busy || !ready} onClick={() => { void save(false) }}>{t('Apply')}</button> : null}
-        <button type="button" className="ga-btn ga-btn-primary" disabled={busy || !ready} onClick={() => { void save(true) }}>
-          {busy ? t('Building…') : id ? t('Save') : t('Put it up')}</button>
+        {/* A new building may be put up as the dialog opens, so only a stored one rests while it is unchanged. */}
+        <DetailToolbar inline saveKind={!id ? 'create' : needsBlender ? 'blender' : undefined} dirty={id ? dirty : dirty || undefined}
+          saving={busy} saveDisabled={!ready} onSave={() => { void save() }} onDiscard={id ? discard : undefined} onCancel={onClose} />
       </div>
     </div>
   </div>{discardDialog}</>, document.body)

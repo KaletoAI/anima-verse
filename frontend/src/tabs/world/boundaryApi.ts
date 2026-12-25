@@ -1,31 +1,14 @@
 /**
- * boundaryApi — the rules for a location's drawn boundary, and the write of
- * the map tab (contract v6 Nr. 1, "Gebiete").
+ * boundaryApi — the rules for a location's drawn boundary (contract v6 Nr. 1, "Gebiete").
  *
- * TWO EDITORS RESHAPE THE SAME POLYGON. The map tab drags its vertices in
- * WORLD metres and converts them back through the § A1.1 pin transform; the
- * floor-plan editor drags them in the plan's own LOCAL metres, which is the
- * frame the field is stored in, so it converts nothing at all. The point caps
- * and the distance bound are the same for both. The floor plan keeps the shape
- * in the draft of the place, whose Save stores it; the map tab writes it here.
+ * TWO EDITORS RESHAPE THE SAME POLYGON. The map tab drags its vertices in WORLD metres and converts them back through
+ * the § A1.1 pin transform; the floor-plan editor drags them in the plan's own LOCAL metres, which is the frame the
+ * field is stored in. The point caps and the distance bound are the same for both, and in both the shape is a draft:
+ * the floor plan's goes with the Save of the place, the map's with the Save of the map (`tabs/map/placeDraft`).
  *
- * The write is `PUT /world/locations/{id}` with the WHOLE `map3d` object:
- * `world_ops._sanitize_map3d` REPLACES the field, never merges it, so dropping
- * the rest would take the building's storey height, its outline and its
- * pass-throughs with it. `plan_width_m` is deliberately not sent — since v6
- * Nr. 2 it is derived from the boundary's bounding box and the server
- * overwrites whatever a client submits.
- *
- * THE ANSWER IS THE TRUTH, not what was sent: the server rounds to the
- * centimetre, drops a repeated closing point, turns the ring into ONE winding
- * (clockwise in map view = positive shoelace) and derives the width. The map
- * tab reads the stored `map3d` back, which is what keeps its vertex handles
- * sitting on the points that really exist.
+ * The server has the last word on the stored shape: it rounds to the centimetre, drops a repeated closing point, turns
+ * the ring into ONE winding (clockwise in map view = positive shoelace) and derives `plan_width_m` from it.
  */
-import { apiPut } from '../../lib/api'
-import type { PlaceRevision } from './placeRevision'
-import type { Map3D } from './worldTypes'
-
 /** How many points a boundary may hold (`world_ops._sanitize_map3d` slices at
  *  64) and the fewest that still enclose an area. Mirrored so an editor says
  *  why instead of losing vertices to a silent truncation. */
@@ -86,34 +69,4 @@ export function boundaryComplaint(
              n: BOUNDARY_MAX_COORD_M }
   }
   return null
-}
-
-/** The boundary writes, one after the other: two quick drags must not both name the revision of before the first. */
-let lastWrite: Promise<unknown> = Promise.resolve()
-
-/**
- * Write the boundary and answer with the map3d the server STORED — or `null`
- * when the answer carried none (an older route, a stripped response). The
- * caller keeps its optimistic patch in that case; it never invents a shape.
- *
- * `place` names the revision the write is based on and takes the next one: a
- * place that changed since is refused (409 `stale`).
- *
- * Throws whatever `apiPut` throws: the map tab shows the message and
- * reads the place again.
- */
-export function putLocationBoundary(locationId: string,
-  place: Pick<PlaceRevision, 'base' | 'written'>,
-  map3d: Map3D | undefined,
-  points: Array<[number, number]>): Promise<Map3D | null> {
-  const write = lastWrite.then(async () => {
-    const base = place.base()
-    const body: Map3D = { ...(map3d || {}), boundary: points }
-    const r = await apiPut<{ location?: { map3d?: Map3D }; revision?: string }>(
-      `/world/locations/${encodeURIComponent(locationId)}`, { base_revision: base, map3d: body })
-    place.written({ revision_before: base, revision: r?.revision })
-    return r?.location?.map3d || null
-  })
-  lastWrite = write.catch(() => undefined)
-  return write
 }

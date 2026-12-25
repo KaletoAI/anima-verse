@@ -17,7 +17,9 @@ import { markOf, useVariantMarks } from '../../lib/variantMarks'
 import { useMapView } from './MapCanvas'
 import { blockerBoxCorners, worldPolyToPath, worldToScreen } from './mapMath'
 import { PolygonHandles } from './PolygonHandles'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useConfirm } from '../../lib/useConfirm'
+import { useDraft } from '../../lib/useDraft'
 
 type Pt = [number, number]
 
@@ -91,6 +93,7 @@ export interface RailwaysApi {
   draft: Draft<ViaductSpec> | null
   drawing: boolean
   train: Draft<TrainSpec> | null
+  /** The open form differs from what is stored (a new one: from what it opened with). */
   dirty: boolean
   busy: boolean
   error: string
@@ -102,7 +105,10 @@ export interface RailwaysApi {
   patchTrain: (part: Partial<TrainSpec>) => void
   setLabel: (label: string) => void
   finishPath: () => void
+  /** Back to what is stored; the form stays open. */
   discard: () => void
+  /** Closes the form. */
+  cancel: () => void
   save: () => Promise<void>
   remove: (id: string) => Promise<void>
   /** A click on the map while the railway tool is in hand. */
@@ -115,10 +121,9 @@ export function useRailways({ onSaved }: {
 }): RailwaysApi {
   const { t } = useI18n()
   const [data, setData] = useState<SceneryAnswer>({ scenery: [], viaducts: [] })
-  const [draft, setDraft] = useState<Draft<ViaductSpec> | null>(null)
+  const { draft, setDraft, load: loadDraft, dirty: draftDirty } = useDraft<Draft<ViaductSpec>>()
   const [drawing, setDrawing] = useState(false)
-  const [train, setTrain] = useState<Draft<TrainSpec> | null>(null)
-  const [dirty, setDirty] = useState(false)
+  const { draft: train, setDraft: setTrain, load: loadTrain, dirty: trainDirty } = useDraft<Draft<TrainSpec>>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -131,43 +136,43 @@ export function useRailways({ onSaved }: {
   }, [])
   useEffect(() => { void reload() }, [reload])
 
-  const discard = useCallback(() => {
-    setDraft(null)
-    setTrain(null)
+  const cancel = useCallback(() => {
+    loadDraft(null)
+    loadTrain(null)
     setDrawing(false)
-    setDirty(false)
     setError('')
-  }, [])
+  }, [loadDraft, loadTrain])
   const startNew = useCallback(() => {
-    discard()
-    setDraft({ id: '', label: '', spec: NEW_VIADUCT })
+    cancel()
+    loadDraft({ id: '', label: '', spec: NEW_VIADUCT })
     setDrawing(true)
-  }, [discard])
+  }, [cancel, loadDraft])
   const edit = useCallback((row: SceneryRow) => {
-    discard()
-    if (row.kind === 'viaduct') setDraft({ id: row.id, label: row.label, spec: row.spec as ViaductSpec })
-    else setTrain({ id: row.id, label: row.label, spec: row.spec as TrainSpec })
-  }, [discard])
+    cancel()
+    if (row.kind === 'viaduct') loadDraft({ id: row.id, label: row.label, spec: row.spec as ViaductSpec })
+    else loadTrain({ id: row.id, label: row.label, spec: row.spec as TrainSpec })
+  }, [cancel, loadDraft, loadTrain])
+  const discard = useCallback(() => {
+    const row = data.scenery.find((r) => r.id === (draft ?? train)?.id)
+    if (row) edit(row)
+    else cancel()
+  }, [cancel, data, draft, edit, train])
   const startTrain = useCallback((viaduct: SceneryRow) => {
-    discard()
+    cancel()
     const used = data.scenery.filter((r) => r.kind === 'train_line'
       && (r.spec as TrainSpec).viaduct_id === viaduct.id).map((r) => (r.spec as TrainSpec).track)
-    setTrain({ id: '', label: '', spec: { ...NEW_TRAIN, viaduct_id: viaduct.id, track: used.includes(1) ? 2 : 1 } })
-    setDirty(true)
-  }, [data, discard])
+    loadTrain({ id: '', label: '', spec: { ...NEW_TRAIN, viaduct_id: viaduct.id, track: used.includes(1) ? 2 : 1 } })
+  }, [cancel, data, loadTrain])
   const patchDraft = useCallback((part: Partial<ViaductSpec>) => {
     setDraft((d) => (d ? { ...d, spec: { ...d.spec, ...part } } : d))
-    setDirty(true)
-  }, [])
+  }, [setDraft])
   const patchTrain = useCallback((part: Partial<TrainSpec>) => {
     setTrain((d) => (d ? { ...d, spec: { ...d.spec, ...part } } : d))
-    setDirty(true)
-  }, [])
+  }, [setTrain])
   const setLabel = useCallback((label: string) => {
     setDraft((d) => (d ? { ...d, label } : d))
     setTrain((d) => (d ? { ...d, label } : d))
-    setDirty(true)
-  }, [])
+  }, [setDraft, setTrain])
   const finishPath = useCallback(() => setDrawing(false), [])
   const mapClick = useCallback((x: number, z: number) => {
     if (!drawing || !draft) return
@@ -183,7 +188,7 @@ export function useRailways({ onSaved }: {
     setError('')
     try {
       await job()
-      discard()
+      cancel()
       await reload()
       onSaved()
     } catch (e) {
@@ -192,7 +197,7 @@ export function useRailways({ onSaved }: {
     } finally {
       setBusy(false)
     }
-  }, [discard, onSaved, reload])
+  }, [cancel, onSaved, reload])
   const save = useCallback(async () => {
     const d = draft ?? train
     if (!d) return
@@ -206,8 +211,8 @@ export function useRailways({ onSaved }: {
   }, [write])
 
   return {
-    rows: data.scenery, viaducts: data.viaducts, draft, drawing, train, dirty, busy, error,
-    reload, startNew, edit, startTrain, patchDraft, patchTrain, setLabel, finishPath, discard, save,
+    rows: data.scenery, viaducts: data.viaducts, draft, drawing, train, dirty: draftDirty || trainDirty, busy, error,
+    reload, startNew, edit, startTrain, patchDraft, patchTrain, setLabel, finishPath, discard, cancel, save,
     remove, mapClick,
   }
 }
@@ -325,14 +330,13 @@ export function RailwayPanel({ rail, onFocus }: {
     </>
   )
 
-  const saveBar = (ready: boolean) => (
+  const saveBar = (stored: boolean, ready: boolean) => (
     <>
       {rail.error ? <div className="ga-map-tray-hint ga-map-chip-warn" role="alert">{rail.error}</div> : null}
-      <div className="ga-map-chip-actions">
-        <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={rail.busy || !rail.dirty || !ready}
-          onClick={() => { void rail.save() }}>{rail.busy ? t('Saving…') : t('Save')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={rail.busy} onClick={rail.discard}>{t('Discard')}</button>
-      </div>
+      {/* A new one may be created as it opens, so only a stored one rests while it is unchanged. */}
+      <DetailToolbar inline saveKind={stored ? undefined : 'create'} dirty={stored ? rail.dirty : rail.dirty || undefined}
+        saving={rail.busy} saveDisabled={!ready} onSave={() => { void rail.save() }}
+        onDiscard={stored ? rail.discard : undefined} onCancel={rail.cancel} />
     </>
   )
 
@@ -377,7 +381,7 @@ export function RailwayPanel({ rail, onFocus }: {
           onChange={(v) => rail.patchDraft({ pillar_offset_m: v })} />
         <Num label={t('Run on at both ends (m)')} title={t('Carries the viaduct on beyond both ends, out of the world into the haze')}
           value={s.run_out_m} step={10} onChange={(v) => rail.patchDraft({ run_out_m: v })} />
-        {saveBar(s.path.length >= 2)}
+        {saveBar(!!draft.id, s.path.length >= 2)}
       </div>
     )
   }
@@ -422,7 +426,7 @@ export function RailwayPanel({ rail, onFocus }: {
           <input type="checkbox" checked={s.shake_lights} onChange={(e) => rail.patchTrain({ shake_lights: e.target.checked })} />
           {t('Lamps under it tremble')}
         </label>
-        {saveBar(true)}
+        {saveBar(!!train.id, true)}
       </div>
     )
   }
