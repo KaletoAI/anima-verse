@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useState } from 'react'
+import { Modal } from '@anima/player-ui'
 import { ClipPreview } from './ClipPreview'
 import { generatorName } from './generatedClip'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -33,41 +33,6 @@ export function PoseAnimationChoice({ taskId, poseKey, generator, candidates, on
   const [busy, setBusy] = useState(false)
   const { ask, dialog: confirmDialog } = useConfirm()
 
-  const boxRef = useRef<HTMLDivElement | null>(null)
-  const busyRef = useRef(false)
-  const closeRef = useRef(onClose)
-  useEffect(() => {
-    busyRef.current = busy
-    closeRef.current = onClose
-  })
-
-  // Focus enters the dialog, Tab stays inside it, and focus returns on close. It listens on the window, behind the
-  // question of ConfirmDialog (document), which keeps its own Esc.
-  useEffect(() => {
-    const previousFocus = document.activeElement as HTMLElement | null
-    boxRef.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busyRef.current) closeRef.current()
-      if (event.key !== 'Tab') return
-      const controls = boxRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled)')
-      if (!controls?.length) return
-      const first = controls[0]
-      const last = controls[controls.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      previousFocus?.focus()
-    }
-  }, [])
-
   const choose = async (index: number) => {
     setBusy(true)
     try {
@@ -95,53 +60,48 @@ export function PoseAnimationChoice({ taskId, poseKey, generator, candidates, on
   }
 
   const title = t('Choose a variant') + (poseKey ? `: ${poseKey}` : '')
-  return createPortal(
-    <div className="ga-modal-backdrop" onClick={() => { if (!busy) onClose() }}>
-      <div ref={boxRef} className="ga-modal" role="dialog" aria-modal="true" aria-label={title}
-        style={{ maxWidth: 1100, width: '95vw' }} onClick={(event) => event.stopPropagation()}>
-        <div className="ga-modal-header">
-          <span>{title}{generator ? ` · ${generatorName(generator)}` : ''}</span>
-          <button type="button" className="ga-modal-close" aria-label={t('Close')}
-            disabled={busy} onClick={onClose}>×</button>
-        </div>
-        <div className="ga-modal-body">
-          <div style={{ display: 'grid', gap: 10,
-            gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
-            {candidates.map((cand) => (
-              <div key={cand.index} style={{ padding: 8, opacity: cand.ok ? 1 : 0.55,
-                border: '1px solid var(--border, #30363d)', borderRadius: 6 }}>
-                <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                  {t('Variant {n}').replace('{n}', String(cand.index + 1))}
-                  {cand.duration_s ? ` · ${cand.duration_s.toFixed(1)} s` : ''}
-                </div>
-                {cand.ok && cand.preview ? (
-                  <ClipPreview height={220}
-                    urls={{ solo: `/poses/animations/${taskId}/candidates/${cand.index}/clip.fbx` }} />
-                ) : (
-                  <div className="ga-form-hint" style={{ minHeight: 80 }}>
-                    {t('Did not pass the check')}: {cand.reasons.join(' ')}
-                  </div>
-                )}
-                {cand.ok ? (
-                  <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
-                    style={{ marginTop: 6 }} disabled={busy} onClick={() => { void choose(cand.index) }}>
-                    {t('Use this')}
-                  </button>
-                ) : null}
+  return (
+    <>
+      <Modal title={title + (generator ? ` · ${generatorName(generator)}` : '')} label={title} busy={busy}
+        onClose={onClose} style={{ maxWidth: 1100, width: '95vw' }}
+        footer={
+          <>
+            <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
+              onClick={() => ask({ title: t('Discard all'), confirmLabel: t('Discard all'), run: discard,
+                message: t('Discard every variant of this job?') })}>{t('Discard all')}</button>
+            <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={onClose}>
+              {t('Close')}
+            </button>
+          </>
+        }>
+        <div style={{ display: 'grid', gap: 10,
+          gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
+          {candidates.map((cand) => (
+            <div key={cand.index} style={{ padding: 8, opacity: cand.ok ? 1 : 0.55,
+              border: '1px solid var(--border, #30363d)', borderRadius: 6 }}>
+              <div style={{ fontWeight: 600, marginBottom: 6 }}>
+                {t('Variant {n}').replace('{n}', String(cand.index + 1))}
+                {cand.duration_s ? ` · ${cand.duration_s.toFixed(1)} s` : ''}
               </div>
-            ))}
-          </div>
+              {cand.ok && cand.preview ? (
+                <ClipPreview height={220}
+                  urls={{ solo: `/poses/animations/${taskId}/candidates/${cand.index}/clip.fbx` }} />
+              ) : (
+                <div className="ga-form-hint" style={{ minHeight: 80 }}>
+                  {t('Did not pass the check')}: {cand.reasons.join(' ')}
+                </div>
+              )}
+              {cand.ok ? (
+                <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
+                  style={{ marginTop: 6 }} disabled={busy} onClick={() => { void choose(cand.index) }}>
+                  {t('Use this')}
+                </button>
+              ) : null}
+            </div>
+          ))}
         </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-          <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
-            onClick={() => ask({ title: t('Discard all'), confirmLabel: t('Discard all'), run: discard,
-              message: t('Discard every variant of this job?') })}>{t('Discard all')}</button>
-          <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={onClose}>
-            {t('Close')}
-          </button>
-          {confirmDialog}
-        </div>
-      </div>
-    </div>, document.body,
+      </Modal>
+      {confirmDialog}
+    </>
   )
 }

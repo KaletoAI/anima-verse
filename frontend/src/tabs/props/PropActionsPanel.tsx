@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Modal } from '@anima/player-ui'
 import { apiGet } from '../../lib/api'
-import { PropWorkspaceDialog } from './PropWorkspaceDialog'
 import { PropActionChecks } from './PropActionChecks'
 import { ActionField, ActionReference, GameDuration, PropActionEffects, PropActionRequirements, referenceLabel } from './PropActionEffects'
 import { copyAction, createActionPreset, presentations, type ActionPreset } from './propActionAuthoring'
@@ -155,7 +155,13 @@ export function PropActionsPanel({ workspace, onIssue }: { workspace: PropWorksp
       <summary>{t('Test in room')}</summary>
       {checksOpen && <PropActionChecks workspace={workspace} onIssue={onIssue} />}
     </details>
-    {createOpen && <PropWorkspaceDialog title={t('Choose executable preset')} onCancel={() => setCreateOpen(false)}><div className="ga-modal-body prop-action-presets">
+    {createOpen && <Modal className="prop-workspace-dialog" title={t('Choose executable preset')}
+      onClose={() => setCreateOpen(false)} bodyClassName="prop-action-presets"
+      footer={
+        <>
+          <button type="button" className="ga-btn" onClick={() => setCreateOpen(false)}>{t('Cancel')}</button>
+        </>
+      }>
       {PRESETS.map(preset => {
         const ability = preset.id === 'coffee' ? 'combined' : preset.id === 'pair' ? 'pair' : preset.id === 'sleep' ? 'sleep' : 'pose'
         const possible = preset.id === 'coffee' || presentations(catalog, ability).some(pose => preset.id === 'sit' ? pose.group === 'seat' : preset.id === 'lie' || preset.id === 'sleep' ? pose.group === 'lie' : true)
@@ -165,25 +171,44 @@ export function PropActionsPanel({ workspace, onIssue }: { workspace: PropWorksp
           add(next); setCreateOpen(false)
         }}><strong>{t(preset.label)}</strong><span>{t(preset.explanation)}</span>{preset.id === 'coffee' && <span>{t('Missing phase presentations remain visible as repair errors; no replacement action is chosen.')}</span>}{!possible && <span>{t('No matching ability with available clips.')}</span>}</button>
       })}
-    </div><div className="ga-modal-footer"><button type="button" className="ga-btn" onClick={() => setCreateOpen(false)}>{t('Cancel')}</button></div></PropWorkspaceDialog>}
-    {copyOpen && <PropWorkspaceDialog title={t('Copy from another prop')} onCancel={() => setCopyOpen(false)}><div className="ga-modal-body">
+    </Modal>}
+    {copyOpen && <Modal className="prop-workspace-dialog" title={t('Copy from another prop')}
+      onClose={() => setCopyOpen(false)}
+      footer={
+        <>
+          <button type="button" className="ga-btn" onClick={() => setCopyOpen(false)}>{t('Cancel')}</button>
+          <button type="button" className="ga-btn ga-btn-primary" disabled={copyLoading || !sourceActions.some(source => source.id === sourceActionId)} onClick={() => {
+            const source = sourceActions.find(item => item.id === sourceActionId)
+            if (source) { add(copyAction(source)); setCopyOpen(false) }
+          }}>{t('Copy independently')}</button>
+        </>
+      }>
       <p>{t('The new action gets its own IDs and automatically uses matching places. Changes to the original do not affect the copy.')}</p>
       {copyError && <p role="alert">{copyError}</p>}
       <ActionReference label={t('Source prop')} path="copy.source" value={sourceId} options={sources.map(source => ({ value: source.id, label: source.name }))} onChange={setSourceId} />
       <ActionReference label={t('Action to copy')} path="copy.action" value={sourceActionId} options={sourceActions.map(source => ({ value: source.id, label: source.name }))} onChange={setSourceActionId} />
       {copyLoading && <p role="status">{t('Loading…')}</p>}{sourceId && !copyLoading && !sourceActions.length && <p>{t('This prop has no actions.')}</p>}
-    </div><div className="ga-modal-footer"><button type="button" className="ga-btn" onClick={() => setCopyOpen(false)}>{t('Cancel')}</button>
-      <button type="button" className="ga-btn ga-btn-primary" disabled={copyLoading || !sourceActions.some(source => source.id === sourceActionId)} onClick={() => {
-        const source = sourceActions.find(item => item.id === sourceActionId)
-        if (source) { add(copyAction(source)); setCopyOpen(false) }
-      }}>{t('Copy independently')}</button></div></PropWorkspaceDialog>}
-    {removeId && <PropWorkspaceDialog title={t('Remove action?')} onCancel={() => setRemoveId('')}><div className="ga-modal-body">
+    </Modal>}
+    {removeId && <Modal className="prop-workspace-dialog" title={t('Remove action?')} onClose={() => setRemoveId('')}
+      footer={
+        <>
+          <button type="button" className="ga-btn" onClick={() => setRemoveId('')}>{t('Cancel')}</button><button type="button" className="ga-btn ga-btn-danger" disabled={!removeAction} onClick={() => {
+            queueGeneral({ actions: actions.filter(item => item.id !== removeId) })
+            for (const variant of variants) queueVariant(variant.index, { markers: variant.markers.map(marker => ({ ...marker, exclude_actions: marker.exclude_actions?.filter(id => id !== removeId) })) })
+            setSelectedActionId(''); setRemoveId('')
+          }}>{t('Remove action')}</button>
+        </>
+      }>
       <p>{removeAction?.name || t('This action has already been removed.')}: {t('This action and its exclusions are removed in the draft. Save to apply the change.')}</p>
-    </div><div className="ga-modal-footer"><button type="button" className="ga-btn" onClick={() => setRemoveId('')}>{t('Cancel')}</button><button type="button" className="ga-btn ga-btn-danger" disabled={!removeAction} onClick={() => {
-      queueGeneral({ actions: actions.filter(item => item.id !== removeId) })
-      for (const variant of variants) queueVariant(variant.index, { markers: variant.markers.map(marker => ({ ...marker, exclude_actions: marker.exclude_actions?.filter(id => id !== removeId) })) })
-      setSelectedActionId(''); setRemoveId('')
-    }}>{t('Remove action')}</button></div></PropWorkspaceDialog>}
-    {repairPhases && action && <PropWorkspaceDialog title={t('Replace coffee phases?')} onCancel={() => setRepairPhases(false)}><div className="ga-modal-body"><p>{t('Existing phases will be replaced by preparation and drinking. Effects and requirements are kept.')}</p></div><div className="ga-modal-footer"><button type="button" className="ga-btn" onClick={() => setRepairPhases(false)}>{t('Cancel')}</button><button type="button" className="ga-btn ga-btn-primary" onClick={() => { patch({ phases: createActionPreset('coffee', catalog).phases }); setRepairPhases(false) }}>{t('Replace flow')}</button></div></PropWorkspaceDialog>}
+    </Modal>}
+    {repairPhases && action && <Modal className="prop-workspace-dialog" title={t('Replace coffee phases?')}
+      onClose={() => setRepairPhases(false)}
+      footer={
+        <>
+          <button type="button" className="ga-btn" onClick={() => setRepairPhases(false)}>{t('Cancel')}</button><button type="button" className="ga-btn ga-btn-primary" onClick={() => { patch({ phases: createActionPreset('coffee', catalog).phases }); setRepairPhases(false) }}>{t('Replace flow')}</button>
+        </>
+      }>
+      <p>{t('Existing phases will be replaced by preparation and drinking. Effects and requirements are kept.')}</p>
+    </Modal>}
   </div>
 }

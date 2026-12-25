@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { ApiError, apiGet, apiPost } from '../../lib/api'
 import { useConfirm } from '../../lib/useConfirm'
 import { clipWindow } from './transitionSequence'
@@ -8,7 +9,6 @@ import { TransitionSequencePreview } from './TransitionSequencePreview'
 import type { TransitionRequest } from './PoseTransitionDialog'
 import { transitionClip, type TransitionPose } from './transitionSelection'
 import type { ClipListing } from './clipSets'
-import { useTransitionModal } from './useTransitionModal'
 
 interface AffectedRule { from: string; to: string; store: string; old_kind: string | null; role?: string; other_kinds?: Record<string, string | null> }
 export interface TransitionJob {
@@ -35,7 +35,7 @@ export function PoseTransitionChoice({ job, poses, listing, onClose, onDecided }
   const [stale, setStale] = useState(false)
   const { ask, dialog: confirmDialog } = useConfirm()
   const submitting = useRef(false)
-  const box = useTransitionModal(onClose, busy)
+  const { guard, dialog: discardDialog } = useDiscardGuard(kind !== (job.kind || ''))
   const request = job.request
   // Always fetch on reopening; never silently update an already displayed rule.
   useEffect(() => {
@@ -68,12 +68,18 @@ export function PoseTransitionChoice({ job, poses, listing, onClose, onDecided }
   const discard = () => decide(() => apiPost(`/poses/transition-jobs/${job.task_id}/discard`, {}))
   const display = (value: number | number[] | undefined, unit: string) => value === undefined || value === null
     ? '—' : `${(Array.isArray(value) ? value : [value]).map((v) => Number(v).toFixed(2)).join(' / ')} ${unit}`
-  return createPortal(<div className="ga-modal-backdrop" onClick={() => { if (!busy) onClose() }}>
-    <div ref={box} tabIndex={-1} className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Choose a transition')}
-      style={{ maxWidth: 1200, width: '95vw' }} onClick={(e) => e.stopPropagation()}>
-      <div className="ga-modal-header"><span>{t('Choose a transition')}</span>
-        <button type="button" className="ga-modal-close" aria-label={t('Close')} disabled={busy} onClick={onClose}>×</button></div>
-      <div className="ga-modal-body">
+  return (
+    <>
+      <Modal title={t('Choose a transition')} busy={busy} onClose={() => guard(onClose)}
+        style={{ maxWidth: 1200, width: '95vw' }}
+        footer={
+          <>
+            <button type="button" className="ga-btn" disabled={busy}
+              onClick={() => ask({ title: t('Discard all'), confirmLabel: t('Discard all'), run: discard,
+                message: t('Discard every variant of this job?') })}>{t('Discard all')}</button>
+            <button type="button" className="ga-btn" disabled={busy} onClick={() => guard(onClose)}>{t('Close')}</button>
+          </>
+        }>
         <label>{t('Kind name')} <input className="ga-input" disabled={busy} value={kind} onChange={(e) => setKind(e.target.value)} /></label>
         {rule ? <p>{t('Writes rule: {from} → {to} ({store}) — replaces: {old}')
           .replace('{from}', rule.from).replace('{to}', rule.to).replace('{store}', rule.store).replace('{old}', rule.old_kind || t('nothing'))}</p> : <p>{t('Loading…')}</p>}
@@ -112,14 +118,9 @@ export function PoseTransitionChoice({ job, poses, listing, onClose, onDecided }
             </div>
           })}
         </div>
-      </div>
-      <div className="ga-modal-footer">
-        <button type="button" className="ga-btn" disabled={busy}
-          onClick={() => ask({ title: t('Discard all'), confirmLabel: t('Discard all'), run: discard,
-            message: t('Discard every variant of this job?') })}>{t('Discard all')}</button>
-        <button type="button" className="ga-btn" disabled={busy} onClick={onClose}>{t('Close')}</button>
-        {confirmDialog}
-      </div>
-    </div>
-  </div>, document.body)
+      </Modal>
+      {confirmDialog}
+      {discardDialog}
+    </>
+  )
 }

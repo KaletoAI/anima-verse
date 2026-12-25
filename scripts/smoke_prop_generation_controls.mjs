@@ -31,7 +31,7 @@ const { PropAssets } = await compile('PropAssets.tsx', {
   './propOperations': operations,
   './PropModelPanel': { PropModelPanel: child },
   './PropVariantStrip': { PropVariantStrip: child },
-  './PropWorkspaceDialog': { PropWorkspaceDialog: child },
+  '@anima/player-ui': { Modal: child },
   './propTypes': { PROP_EXTRA_VIEWS: ['back', 'left', 'right'], PROP_VARIANT_GENERATORS: [{ id: 'img2mesh', label: 'img2mesh' }] },
   '../../components/LiveNumber': { LiveNumber: child },
   '../../components/SliderInput': { SliderInput: child },

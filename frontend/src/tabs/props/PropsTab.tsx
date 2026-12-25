@@ -11,6 +11,7 @@
  * starting state.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Modal, ConfirmDialog } from '@anima/player-ui'
 import { BulkPublishButton, ImportButton } from '../../components/ImportExport'
 import { ListPane } from '../../components/ListPane'
 import { HiddenHere, VariantMark } from '../../components/VariantMark'
@@ -24,7 +25,6 @@ import { askMarks, markOf, propWord, useVariantMarks } from '../../lib/variantMa
 import { PropCreateForm } from './PropCreateForm'
 import { PropDetail } from './PropDetail'
 import { PropImageDialog } from './PropImageDialog'
-import { PropWorkspaceDialog } from './PropWorkspaceDialog'
 import { CATEGORY_DATALIST_ID, MOUNT_KINDS, mountLabel, hasUnmatchedActionPlaces } from './propTypes'
 import { propGenerationTarget, propGenerationAuthor, resolveVariantAfterBarrier, type PropGenerationTarget } from './propOperations'
 import type {
@@ -595,49 +595,43 @@ export function PropsTab() {
             call per 40 props and writes a value into every one of them. Real
             UI, never a window.confirm. */}
         {classifyOpen ? (
-          <PropWorkspaceDialog title={t('Classify mount (LLM)')} onCancel={() => setClassifyOpen(false)}>
-            <div className="ga-modal-body">
-              <p>{t("Applies immediately. This starts paid LLM calls according to your backend configuration and saves mount suggestions immediately.")}</p>
-              <p>{unclassified
-                ? t("{n} unclassified props; up to {calls} LLM calls (40 props per call). Confirm suggestions in each prop's draft afterwards.")
-                  .replace('{n}', String(unclassified)).replace('{calls}', String(Math.ceil(unclassified / 40)))
-                : t('Every prop already has a mount. There is nothing to classify.')}</p>
-              <p>{t("Local mount edits are retained; overlaps appear as field conflicts.")}</p>
-            </div>
-            <div className="ga-modal-footer">
-              <button type="button" className="ga-btn" onClick={() => setClassifyOpen(false)}>{t('Cancel')}</button>
-              <button type="button" className="ga-btn ga-btn-primary" disabled={!unclassified}
-                onClick={() => { void classifyMounts() }}>{t("Start LLM calls & save suggestions")}</button>
-            </div>
-          </PropWorkspaceDialog>
+          <Modal className="prop-workspace-dialog" title={t('Classify mount (LLM)')}
+            onClose={() => setClassifyOpen(false)}
+            footer={
+              <>
+                <button type="button" className="ga-btn" onClick={() => setClassifyOpen(false)}>{t('Cancel')}</button>
+                <button type="button" className="ga-btn ga-btn-primary" disabled={!unclassified}
+                  onClick={() => { void classifyMounts() }}>{t("Start LLM calls & save suggestions")}</button>
+              </>
+            }>
+            <p>{t("Applies immediately. This starts paid LLM calls according to your backend configuration and saves mount suggestions immediately.")}</p>
+            <p>{unclassified
+              ? t("{n} unclassified props; up to {calls} LLM calls (40 props per call). Confirm suggestions in each prop's draft afterwards.")
+                .replace('{n}', String(unclassified)).replace('{calls}', String(Math.ceil(unclassified / 40)))
+              : t('Every prop already has a mount. There is nothing to classify.')}</p>
+            <p>{t("Local mount edits are retained; overlaps appear as field conflicts.")}</p>
+          </Modal>
         ) : null}
-        {classifyReport && <PropWorkspaceDialog title={t("Mount classification result")} onCancel={() => setClassifyReport(null)}>
-          <div className="ga-modal-body">
-            <p>{classifyReport.classified} {t("Suggestions saved immediately")}; {classifyReport.unresolved.length} {t("Unresolved")}.</p>
-            {classifyReport.unresolved.length > 0 && <ul>{classifyReport.unresolved.map((id) => <li key={id}>{props.find((item) => item.id === id)?.name || id}</li>)}</ul>}
-            <p>{t("Review and confirm suggestions in Overview. Local drafts were retained.")}</p>
-          </div>
-          <div className="ga-modal-footer"><button type="button" className="ga-btn" onClick={() => setClassifyReport(null)}>{t("Dismiss")}</button></div>
-        </PropWorkspaceDialog>}
+        {classifyReport && <Modal className="prop-workspace-dialog" title={t("Mount classification result")}
+          onClose={() => setClassifyReport(null)}
+          footer={
+            <>
+              <button type="button" className="ga-btn" onClick={() => setClassifyReport(null)}>{t("Dismiss")}</button>
+            </>
+          }>
+          <p>{classifyReport.classified} {t("Suggestions saved immediately")}; {classifyReport.unresolved.length} {t("Unresolved")}.</p>
+          {classifyReport.unresolved.length > 0 && <ul>{classifyReport.unresolved.map((id) => <li key={id}>{props.find((item) => item.id === id)?.name || id}</li>)}</ul>}
+          <p>{t("Review and confirm suggestions in Overview. Local drafts were retained.")}</p>
+        </Modal>}
         {/* The prop-switch guard. The same question the shell asks before a
             tab switch, asked here because a prop switch stays inside the tab
             — and asked as UI, never as window.confirm. */}
         {leaveTo ? (
-          <PropWorkspaceDialog title={t('Unsaved changes')} onCancel={() => setLeaveTo(null)}>
-              <div className="ga-modal-body">
-                {t('This prop holds {n} field changes that were never saved. Opening another prop discards them.')
-                  .replace('{n}', String(dirty))}
-              </div>
-              <div className="ga-modal-footer">
-                <button className="ga-btn" onClick={() => setLeaveTo(null)}>
-                  {t('Stay')}
-                </button>
-                <button className="ga-btn ga-btn-danger"
-                  onClick={() => goTo(leaveTo.id, leaveTo.creating)}>
-                  {t('Leave and discard')}
-                </button>
-              </div>
-          </PropWorkspaceDialog>
+          <ConfirmDialog open title={t('Unsaved changes')} danger
+            message={t('This prop holds {n} field changes that were never saved. Opening another prop discards them.')
+              .replace('{n}', String(dirty))}
+            confirmLabel={t('Leave and discard')} cancelLabel={t('Stay')}
+            onConfirm={() => goTo(leaveTo.id, leaveTo.creating)} onClose={() => setLeaveTo(null)} />
         ) : null}
       </section>
       {/* One shared category vocabulary for the create form and the detail —

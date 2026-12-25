@@ -1,10 +1,10 @@
 import { useState } from 'react'
+import { Modal } from '@anima/player-ui'
 import { FenceBuildPanel } from './FenceBuildPanel'
 import { HouseBuildPanel } from './HouseBuildPanel'
 import { MotionBuildPanel } from './MotionBuildPanel'
 import { PlantBuildPanel } from './PlantBuildPanel'
 import { PropModelPanel } from './PropModelPanel'
-import { PropWorkspaceDialog } from './PropWorkspaceDialog'
 import { RockBuildPanel } from './RockBuildPanel'
 import { SignBuildPanel } from './SignBuildPanel'
 import { TreeBuildPanel } from './TreeBuildPanel'
@@ -191,29 +191,29 @@ export function PropAssets({ workspace, guard }: {
       </article>)}
     </details>}
     {repairError && <p role="alert">{t(repairError)}</p>}
-    {repairRequest && <PropWorkspaceDialog title={t('Explicitly assign retained result')}
-      onCancel={cancelGenerationRepair}>
-      <div className="ga-modal-body">
-        <p><strong>{t('Target')}: {repairRequest.target.label
-          || `${t('Variant')} ${repairRequest.target.index + 1}`}</strong></p>
-        <p className="ga-hint" style={{ overflowWrap: 'anywhere' }}>{t('Stable variant ID')}: {repairRequest.target.uid}</p>
-        <p>{t('Retained job')}: {repairRequest.repair.original_name}{' · '}
-          {repairRequest.repair.backend || t('Stored routing selection')}{' · '}
-          {t('Tier')}: {repairRequest.repair.tier}</p>
-        <p role="status">{t(REPAIR_STATUS[repairRequest.repair.status])}</p>
-        <p><strong>{t('The result replaces the target variant’s active file for the stored tier. Previous mesh files remain in the gallery.')}</strong></p>
-        {repairRequest.target.model_file && <p className="ga-hint">
-          {t('Current model preview')}: {repairRequest.target.model_file}</p>}
-        <p>{t('No new provider job, source image or generation fee. If the old job is still running, only its result is collected. The target variant’s source images are kept.')}</p>
-        {repairError && <p role="alert">{t(repairError)}</p>}
-      </div>
-      <div className="ga-modal-footer">
-        <button type="button" className="ga-btn" disabled={repairBusy}
-          onClick={cancelGenerationRepair}>{t('Cancel')}</button>
-        <button type="button" className="ga-btn ga-btn-primary" disabled={repairBusy}
-          onClick={() => { void confirmGenerationRepair() }}>{t('Confirm assignment and publish result')}</button>
-      </div>
-    </PropWorkspaceDialog>}
+    {repairRequest && <Modal className="prop-workspace-dialog" title={t('Explicitly assign retained result')}
+      busy={repairBusy} onClose={cancelGenerationRepair}
+      footer={
+        <>
+          <button type="button" className="ga-btn" disabled={repairBusy}
+            onClick={cancelGenerationRepair}>{t('Cancel')}</button>
+          <button type="button" className="ga-btn ga-btn-primary" disabled={repairBusy}
+            onClick={() => { void confirmGenerationRepair() }}>{t('Confirm assignment and publish result')}</button>
+        </>
+      }>
+      <p><strong>{t('Target')}: {repairRequest.target.label
+        || `${t('Variant')} ${repairRequest.target.index + 1}`}</strong></p>
+      <p className="ga-hint" style={{ overflowWrap: 'anywhere' }}>{t('Stable variant ID')}: {repairRequest.target.uid}</p>
+      <p>{t('Retained job')}: {repairRequest.repair.original_name}{' · '}
+        {repairRequest.repair.backend || t('Stored routing selection')}{' · '}
+        {t('Tier')}: {repairRequest.repair.tier}</p>
+      <p role="status">{t(REPAIR_STATUS[repairRequest.repair.status])}</p>
+      <p><strong>{t('The result replaces the target variant’s active file for the stored tier. Previous mesh files remain in the gallery.')}</strong></p>
+      {repairRequest.target.model_file && <p className="ga-hint">
+        {t('Current model preview')}: {repairRequest.target.model_file}</p>}
+      <p>{t('No new provider job, source image or generation fee. If the old job is still running, only its result is collected. The target variant’s source images are kept.')}</p>
+      {repairError && <p role="alert">{t(repairError)}</p>}
+    </Modal>}
           {variantBusy ? (
             <span className="ga-hint">
               {t('Generating the model — this takes a few minutes.')}

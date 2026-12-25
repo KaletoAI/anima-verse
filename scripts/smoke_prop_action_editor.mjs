@@ -37,7 +37,7 @@ const effects = await load('PropActionEffects.tsx', {
 });
 const { pendingFields: pending } = await loadPropModules('pendingFields');
 const { PropActionsPanel } = await load('PropActionsPanel.tsx', {
-  '../../lib/api': {}, './PropWorkspaceDialog': { PropWorkspaceDialog() {} },
+  '../../lib/api': {}, '@anima/player-ui': { Modal() {} },
   './PropActionChecks': { PropActionChecks() {} }, './PropActionEffects': effects,
   './propActionAuthoring': author, './pendingFields': pending,
 });

@@ -1,5 +1,4 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -11,7 +10,7 @@ import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { ExportButton, ImportButton, PublishButton } from '../../components/ImportExport'
 import { Silhouette } from '../../components/Silhouette'
-import { ConfirmDialog, SubTabs, syncHub } from '@anima/player-ui'
+import { ConfirmDialog, SubTabs, syncHub, Modal } from '@anima/player-ui'
 import { FilterChipRow } from '../../components/FilterChipRow'
 import { ImageGenDialog, type ImageGenSubmit } from '../../components/ImageGenDialog'
 import { useEnlarge } from '../../components/ZoomButton'
@@ -816,29 +815,28 @@ export function ItemsTab() {
         onConfirm={() => { void doRemove() }}
         onClose={() => setConfirmRemove(false)}
       />
-      {usedBy ? createPortal(
-        <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setUsedBy(null) }}>
-          <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Delete item')} style={{ maxWidth: 520 }}>
-            <div className="ga-modal-header"><h3>{t('Delete item')}</h3></div>
-            <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <span>{t('Used by: … — unlink it there first').replace('…', usedBy.map((u) => u.name).join(', '))}</span>
-              <ul style={{ margin: '0 0 0 16px', padding: 0 }}>
-                {usedBy.map((u) => {
-                  const host = items?.find((x) => x.id === u.item_id)
-                  return (
-                    <li key={`${u.item_id}-${u.role}`}>
-                      <button type="button" className="ga-btn ga-btn-sm" disabled={!host}
-                        onClick={() => { setUsedBy(null); if (host) editItem(host) }}>{u.name}</button>
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-            <div className="ga-modal-footer">
+      {usedBy ? (
+        <Modal title={t('Delete item')} onClose={() => setUsedBy(null)} style={{ maxWidth: 520 }}
+          bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+          footer={
+            <>
               <button type="button" className="ga-btn" onClick={() => setUsedBy(null)}>{t('Close')}</button>
-            </div>
-          </div>
-        </div>, document.body) : null}
+            </>
+          }>
+          <span>{t('Used by: … — unlink it there first').replace('…', usedBy.map((u) => u.name).join(', '))}</span>
+          <ul style={{ margin: '0 0 0 16px', padding: 0 }}>
+            {usedBy.map((u) => {
+              const host = items?.find((x) => x.id === u.item_id)
+              return (
+                <li key={`${u.item_id}-${u.role}`}>
+                  <button type="button" className="ga-btn ga-btn-sm" disabled={!host}
+                    onClick={() => { setUsedBy(null); if (host) editItem(host) }}>{u.name}</button>
+                </li>
+              )
+            })}
+          </ul>
+        </Modal>
+      ) : null}
       {confirmDialog}
       {discardDialog}
     </div>

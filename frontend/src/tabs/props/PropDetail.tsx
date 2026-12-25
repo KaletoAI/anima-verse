@@ -1,4 +1,4 @@
-import { SubTabs } from '@anima/player-ui'
+import { SubTabs, Modal } from '@anima/player-ui'
 import { useState } from 'react'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -12,7 +12,6 @@ import { PropPlaces } from './PropPlaces'
 import { PropAssets } from './PropAssets'
 import { PropAppearance } from './PropAppearance'
 import { PropPreview } from './PropPreview'
-import { PropWorkspaceDialog } from './PropWorkspaceDialog'
 import { usePropWorkspace, type PropDetailProps } from './usePropWorkspace'
 import {
   PROP_VARIANT_GENERATORS,
@@ -239,19 +238,19 @@ export function PropDetail(props: PropDetailProps) {
         <span className="ga-hint">{shownVariant?.label || `${t('Variant')} ${variant + 1}`} · {t("Preview without world changes")}</span>
       </aside>
     </div>
-    {operation && <PropWorkspaceDialog title={t("Save changes and continue")}
-      onCancel={() => { if (!saving) finishOperation(false) }}>
-      <div className="ga-modal-body">
-        <p>{operation.label} — {t("Applies immediately.")}</p>
-        <p>{t("Save the shared draft first. Discard does not undo subsequent file changes.")}</p>
-        {saveError && <p role="alert">{saveError}</p>}
-        {conflicts.length > 0 && <p role="alert">{t("Cancel and resolve field conflicts in the workspace first.")}</p>}
-      </div>
-      <div className="ga-modal-footer">
-        <button type="button" className="ga-btn" disabled={saving} onClick={() => finishOperation(false)}>{t('Cancel')}</button>
-        <button type="button" className="ga-btn ga-btn-primary" disabled={saving || conflicts.length > 0 || !revisionReady}
-          onClick={async () => { if (!dirtyCount || await save()) finishOperation(true) }}>{t("Save changes and continue")}</button>
-      </div>
-    </PropWorkspaceDialog>}
+    {operation && <Modal className="prop-workspace-dialog" title={t("Save changes and continue")}
+      busy={saving} onClose={() => finishOperation(false)}
+      footer={
+        <>
+          <button type="button" className="ga-btn" disabled={saving} onClick={() => finishOperation(false)}>{t('Cancel')}</button>
+          <button type="button" className="ga-btn ga-btn-primary" disabled={saving || conflicts.length > 0 || !revisionReady}
+            onClick={async () => { if (!dirtyCount || await save()) finishOperation(true) }}>{t("Save changes and continue")}</button>
+        </>
+      }>
+      <p>{operation.label} — {t("Applies immediately.")}</p>
+      <p>{t("Save the shared draft first. Discard does not undo subsequent file changes.")}</p>
+      {saveError && <p role="alert">{saveError}</p>}
+      {conflicts.length > 0 && <p role="alert">{t("Cancel and resolve field conflicts in the workspace first.")}</p>}
+    </Modal>}
   </div>
 }

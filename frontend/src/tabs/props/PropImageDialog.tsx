@@ -32,10 +32,9 @@
  * this render overwrites is not a version of anything, so the target variant
  * is not offered to its own front render.
  *
- * IT DOES NOT CLOSE ON AN OUTSIDE CLICK (2026-08-24). The prompt in here is
- * written, not confirmed, and the Prompt Help panel it is meant to be written
- * with sits OUTSIDE the dialog — a backdrop that closes on any stray click
- * throws the text away mid-edit. Cancel, the × and Escape close it.
+ * A WRITTEN PROMPT IS NOT LOST TO A STRAY CLICK: the Prompt Help panel it is
+ * meant to be written with sits OUTSIDE the dialog, so every way out asks once
+ * the text was edited.
  *
  * The prompt field is a declared PROMPT field (`data-prompt-context`), so the
  * Prompt Help picks it up on focus and can write its improved version back —
@@ -43,9 +42,10 @@
  * The context tells the assistant this is img2mesh input, not a scene.
  */
 import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useHelp } from '../../help/HelpContext'
 import { useI18n } from '../../i18n/I18nProvider'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { SettingsLink } from '../../components/SettingsLink'
 import { BACKENDS_SECTION } from '../../lib/serverPages'
 import { composePropPrompt, PROP_PROMPT_CONTEXT, type ImageBackendInfo,
@@ -196,6 +196,7 @@ export function PropImageDialog({ prop, variant, view, refVariants, subject,
   const [picked, setPicked] = useState('')
   const [prompt, setPrompt] = useState('')
   const [touched, setTouched] = useState(false)
+  const [negativeTouched, setNegativeTouched] = useState(false)
   const [negative, setNegative] = useState('')
   // Which variant's front image goes into the reference slot — `null` is a
   // render from text alone.
@@ -212,6 +213,7 @@ export function PropImageDialog({ prop, variant, view, refVariants, subject,
     setPicked(initial?.name || '')
     setPrompt(composePrompt(prop, initial, view, subject))
     setTouched(false)
+    setNegativeTouched(false)
     setNegative(image?.negative || negativeFor(initial, view))
     setRefVariant(initialRef(refVariants, variant, view))
     // The VIEW is part of the identity of an open: the same variant's back
@@ -219,14 +221,7 @@ export function PropImageDialog({ prop, variant, view, refVariants, subject,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prop?.id, variant, view])
 
-  // Escape closes — the keyboard half of "no backdrop close": the dialog is
-  // still dismissable without aiming at the ×, just not by accident.
-  useEffect(() => {
-    if (!prop) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [prop, onClose])
+  const { guard, dialog: discardDialog } = useDiscardGuard(!!prop && (touched || negativeTouched))
 
   if (!prop) return null
 
@@ -235,142 +230,132 @@ export function PropImageDialog({ prop, variant, view, refVariants, subject,
   const choices = refChoices(refVariants, variant, view)
   const slots = backends.find((b) => b.name === picked)?.ref_slot_count || 0
 
-  return createPortal(
-    // No onClick on the backdrop: an outside click must NOT discard a prompt
-    // that is being written (see the module header).
-    <div className="ga-modal-backdrop">
-      <div className="ga-modal" role="dialog"
-        aria-label={t('Render source image')}
-        style={{ maxWidth: 520 }}>
-        <div className="ga-modal-header">
-          <span>
-            {t('Render source image')} — {prop.name}
-            {' · '}{t('Variant')} {variant + 1}
-            {' · '}{t(VIEW_LABEL[view])}
-          </span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>×</button>
-        </div>
-        <div className="ga-modal-body">
-          {backends.length === 0 ? (
-            <div className="ga-hint">
-              {t('No image backend available.')} <SettingsLink section={BACKENDS_SECTION}>{t('Open the backends')}</SettingsLink>
+  return (
+    <>
+      <Modal
+        title={`${t('Render source image')} — ${prop.name} · ${t('Variant')} ${variant + 1} · ${t(VIEW_LABEL[view])}`}
+        label={t('Render source image')} onClose={() => guard(onClose)} style={{ maxWidth: 520 }}
+        footer={
+          <>
+            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)}>
+              {t('Cancel')}
+            </button>
+            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!backends.length}
+              onClick={() => onGenerate(picked, prompt, negative,
+                slots > 0 ? refVariant : null)}>
+              🖼 {t('Render')}
+            </button>
+          </>
+        }>
+        {backends.length === 0 ? (
+          <div className="ga-hint">
+            {t('No image backend available.')} <SettingsLink section={BACKENDS_SECTION}>{t('Open the backends')}</SettingsLink>
+          </div>
+        ) : (
+          <div className="ga-form">
+            <label className="ga-hint">{t('Backend')}</label>
+            <select className="ga-input" value={picked}
+              onChange={(e) => {
+                setPicked(e.target.value)
+                const b = backends.find((x) => x.name === e.target.value)
+                // Another backend has another style — recompose an
+                // UNTOUCHED prompt; manual edits stick. Same for the
+                // negative default.
+                if (!touched) setPrompt(composePrompt(prop, b, view, subject))
+                if (!negative.trim()) setNegative(negativeFor(b, view))
+              }}>
+              {backends.map((b) => (
+                <option key={b.name} value={b.name}>{b.name}</option>
+              ))}
+            </select>
+            {/* The prompt field, declared as a PROMPT field for the Prompt
+                Help panel: `data-prompt-context` is what makes the panel
+                take the text over on focus and write its improved version
+                back, and it carries the rules a prop render must not lose
+                (img2mesh input, not a scene). `display: contents` keeps the
+                form's own spacing — the wrapper exists for the DOM lookup
+                (`el.closest(...)` in HelpContext), not for the layout. */}
+            <div style={{ display: 'contents' }}
+              data-help="image_prompt"
+              data-prompt-context={PROP_PROMPT_CONTEXT}
+              onFocusCapture={() => setTopic('image_prompt')}>
+              <label className="ga-hint"
+                title={`${t('The full prompt sent to the render — composed from the backend style and THIS variant’s description (the prop’s name as the fallback). Empty = the server composes the same thing.')} ${t('Click into the field and the Prompt Help panel on the right takes it over — it improves it as an img2mesh product shot and writes the result back.')}`}>
+                {t('Final prompt (sent to the render)')}
+              </label>
+              <textarea className="ga-textarea" rows={4} value={prompt}
+                onChange={(e) => { setPrompt(e.target.value); setTouched(true) }} />
             </div>
-          ) : (
-            <div className="ga-form">
-              <label className="ga-hint">{t('Backend')}</label>
-              <select className="ga-input" value={picked}
-                onChange={(e) => {
-                  setPicked(e.target.value)
-                  const b = backends.find((x) => x.name === e.target.value)
-                  // Another backend has another style — recompose an
-                  // UNTOUCHED prompt; manual edits stick. Same for the
-                  // negative default.
-                  if (!touched) setPrompt(composePrompt(prop, b, view, subject))
-                  if (!negative.trim()) setNegative(negativeFor(b, view))
-                }}>
-                {backends.map((b) => (
-                  <option key={b.name} value={b.name}>{b.name}</option>
-                ))}
-              </select>
-              {/* The prompt field, declared as a PROMPT field for the Prompt
-                  Help panel: `data-prompt-context` is what makes the panel
-                  take the text over on focus and write its improved version
-                  back, and it carries the rules a prop render must not lose
-                  (img2mesh input, not a scene). `display: contents` keeps the
-                  form's own spacing — the wrapper exists for the DOM lookup
-                  (`el.closest(...)` in HelpContext), not for the layout. */}
-              <div style={{ display: 'contents' }}
-                data-help="image_prompt"
-                data-prompt-context={PROP_PROMPT_CONTEXT}
-                onFocusCapture={() => setTopic('image_prompt')}>
-                <label className="ga-hint"
-                  title={`${t('The full prompt sent to the render — composed from the backend style and THIS variant’s description (the prop’s name as the fallback). Empty = the server composes the same thing.')} ${t('Click into the field and the Prompt Help panel on the right takes it over — it improves it as an img2mesh product shot and writes the result back.')}`}>
-                  {t('Final prompt (sent to the render)')}
-                </label>
-                <textarea className="ga-textarea" rows={4} value={prompt}
-                  onChange={(e) => { setPrompt(e.target.value); setTouched(true) }} />
-              </div>
-              {backends.find((b) => b.name === picked)?.supports_negative_prompt === false ? (
-                <span className="ga-hint">
-                  {t('This backend has no negative input — negations are part of the prompt above.')}
-                </span>
-              ) : (
-                <>
-                  <label className="ga-hint">{t('Negative prompt')}</label>
-                  <textarea className="ga-textarea" rows={2} value={negative}
-                    onChange={(e) => setNegative(e.target.value)} />
-                </>
-              )}
-              {/* THE REFERENCE. A picture goes into the backend's first
-                  reference slot and supplies the APPEARANCE; the text above
-                  keeps deciding what is rendered — which side for an extra
-                  view, what changes for a new version of the object. The
-                  choice is a variant's front image: its own for an extra
-                  view, another variant's when this render is meant to be a
-                  version of that one. Impossible without a candidate or
-                  without a slot, and then said so instead of silently doing
-                  nothing. */}
-              {choices.length ? (
-                <>
-                  <label className="ga-check-row"
-                    title={t('The picked picture goes into the backend’s first reference slot, so this render keeps its appearance. The prompt above decides what is DIFFERENT.')}>
-                    <input type="checkbox" checked={refVariant !== null && slots > 0}
-                      disabled={slots === 0}
-                      onChange={(e) => setRefVariant(
-                        e.target.checked
-                          ? checkedRef(refVariants, variant, view)
-                          : null)} />
-                    <span>
-                      {t('Base it on an existing image')}
-                      {slots === 0 ? ` — ${t('this backend has no reference slot')}` : ''}
-                    </span>
-                  </label>
-                  {refVariant !== null && slots > 0 ? (
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                      <select className="ga-input" style={{ flex: 1 }}
-                        value={String(refVariant)}
-                        onChange={(e) => setRefVariant(Number(e.target.value))}>
-                        {choices.map((i) => (
-                          <option key={i} value={i}>
-                            {t('Variant')} {i + 1}
-                            {i === variant ? ` — ${t('this variant’s front')}` : ''}
-                          </option>
-                        ))}
-                      </select>
-                      {/* The picture itself, not just its number: which image
-                          is being referenced is the whole decision here. */}
-                      <img
-                        src={`/assets/props/${encodeURIComponent(prop.id)}/source?variant=${refVariant}&v=${cacheBump}`}
-                        alt={`${t('Variant')} ${refVariant + 1}`}
-                        style={{ width: 64, height: 64, objectFit: 'contain',
-                          borderRadius: 6, background: 'rgba(255,255,255,0.04)',
-                          border: '1px solid var(--border, #30363d)' }} />
-                    </div>
-                  ) : null}
-                </>
-              ) : null}
+            {backends.find((b) => b.name === picked)?.supports_negative_prompt === false ? (
               <span className="ga-hint">
-                {refVariant !== null && refVariant !== variant && slots > 0
-                  ? t('The picked image supplies the appearance — write into the prompt above what should be DIFFERENT, e.g. “winter version of this object”. What comes out is THIS variant’s own image, and from there it is independent.')
-                  : view === 'front'
-                    ? t('The picture belongs to this variant — only its image is replaced, and its 3D model stays until you re-mesh it with “3D from this image”.')
-                    : t('This view is a mesh input beside the front image — it replaces nothing else, and it reaches the model only when you re-mesh with this view picked.')}
+                {t('This backend has no negative input — negations are part of the prompt above.')}
               </span>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>
-                  {t('Cancel')}
-                </button>
-                <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
-                  onClick={() => onGenerate(picked, prompt, negative,
-                    slots > 0 ? refVariant : null)}>
-                  🖼 {t('Render')}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body,
+            ) : (
+              <>
+                <label className="ga-hint">{t('Negative prompt')}</label>
+                <textarea className="ga-textarea" rows={2} value={negative}
+                  onChange={(e) => { setNegative(e.target.value); setNegativeTouched(true) }} />
+              </>
+            )}
+            {/* THE REFERENCE. A picture goes into the backend's first
+                reference slot and supplies the APPEARANCE; the text above
+                keeps deciding what is rendered — which side for an extra
+                view, what changes for a new version of the object. The
+                choice is a variant's front image: its own for an extra
+                view, another variant's when this render is meant to be a
+                version of that one. Impossible without a candidate or
+                without a slot, and then said so instead of silently doing
+                nothing. */}
+            {choices.length ? (
+              <>
+                <label className="ga-check-row"
+                  title={t('The picked picture goes into the backend’s first reference slot, so this render keeps its appearance. The prompt above decides what is DIFFERENT.')}>
+                  <input type="checkbox" checked={refVariant !== null && slots > 0}
+                    disabled={slots === 0}
+                    onChange={(e) => setRefVariant(
+                      e.target.checked
+                        ? checkedRef(refVariants, variant, view)
+                        : null)} />
+                  <span>
+                    {t('Base it on an existing image')}
+                    {slots === 0 ? ` — ${t('this backend has no reference slot')}` : ''}
+                  </span>
+                </label>
+                {refVariant !== null && slots > 0 ? (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                    <select className="ga-input" style={{ flex: 1 }}
+                      value={String(refVariant)}
+                      onChange={(e) => setRefVariant(Number(e.target.value))}>
+                      {choices.map((i) => (
+                        <option key={i} value={i}>
+                          {t('Variant')} {i + 1}
+                          {i === variant ? ` — ${t('this variant’s front')}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {/* The picture itself, not just its number: which image
+                        is being referenced is the whole decision here. */}
+                    <img
+                      src={`/assets/props/${encodeURIComponent(prop.id)}/source?variant=${refVariant}&v=${cacheBump}`}
+                      alt={`${t('Variant')} ${refVariant + 1}`}
+                      style={{ width: 64, height: 64, objectFit: 'contain',
+                        borderRadius: 6, background: 'rgba(255,255,255,0.04)',
+                        border: '1px solid var(--border, #30363d)' }} />
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+            <span className="ga-hint">
+              {refVariant !== null && refVariant !== variant && slots > 0
+                ? t('The picked image supplies the appearance — write into the prompt above what should be DIFFERENT, e.g. “winter version of this object”. What comes out is THIS variant’s own image, and from there it is independent.')
+                : view === 'front'
+                  ? t('The picture belongs to this variant — only its image is replaced, and its 3D model stays until you re-mesh it with “3D from this image”.')
+                  : t('This view is a mesh input beside the front image — it replaces nothing else, and it reaches the model only when you re-mesh with this view picked.')}
+            </span>
+          </div>
+        )}
+      </Modal>
+      {discardDialog}
+    </>
   )
 }

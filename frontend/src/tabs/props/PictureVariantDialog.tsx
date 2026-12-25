@@ -16,15 +16,12 @@
  * THE LABEL IS THREE-VALUED (R10): untouched it is not sent at all, and the
  * server keeps (or derives) the name; edited it travels verbatim. Re-hanging a
  * picture must not rename the variant behind the admin's back.
- *
- * Rendered via `createPortal` to `document.body` — the prop detail sits inside
- * a scrolled grid panel, and a modal nested in it renders as a floating box
- * with nowhere to go.
  */
 import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { MATERIAL_PRESETS } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { ImagePicker } from './ImagePicker'
 import { PRESET_LABELS, areaKindOf, type PropArea, type PropSlotValues } from './propTypes'
 
@@ -52,6 +49,8 @@ export function PictureVariantDialog({ open, title, areas, initial, initialLabel
 }) {
   const { t } = useI18n()
   const [values, setValues] = useState<PropSlotValues>({})
+  /** What the dialog opened with: other values are unsaved. */
+  const [opened, setOpened] = useState('{}')
   const [label, setLabel] = useState('')
   const [labelTouched, setLabelTouched] = useState(false)
 
@@ -60,17 +59,13 @@ export function PictureVariantDialog({ open, title, areas, initial, initialLabel
   useEffect(() => {
     if (!open) return
     setValues({ ...(initial || {}) })
+    setOpened(JSON.stringify(initial || {}))
     setLabel(initialLabel || '')
     setLabelTouched(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  const { guard, dialog: discardDialog } = useDiscardGuard(open && (labelTouched || JSON.stringify(values) !== opened))
 
   if (!open) return null
 
@@ -92,79 +87,74 @@ export function PictureVariantDialog({ open, title, areas, initial, initialLabel
   const filled = areas.some((a) => areaKindOf(a.kind)?.value === 'image'
     && (values[a.id]?.image || '').trim())
 
-  return createPortal(
-    <div className="ga-modal-backdrop">
-      <div className="ga-modal" role="dialog" aria-label={title}
-        style={{ maxWidth: 620 }}>
-        <div className="ga-modal-header">
-          <span>{title}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>×</button>
+  return (
+    <>
+      <Modal title={title} busy={busy} onClose={() => guard(onClose)} style={{ maxWidth: 620 }}
+        footer={
+          <>
+            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)}>
+              {t('Cancel')}
+            </button>
+            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
+              disabled={!filled || !!busy}
+              title={filled ? undefined
+                : t('Pick at least one picture — an empty assignment is a plain model variant, not a picture one.')}
+              onClick={() => onSubmit(values, labelTouched ? label.trim() : undefined)}>
+              {busy ? t('Saving…') : t('Save')}
+            </button>
+          </>
+        }>
+        <div className="ga-form">
+          {areas.length ? areas.map((area) => {
+            const kind = areaKindOf(area.kind)
+            const value = values[area.id]
+            return (
+              <div key={area.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <label className="ga-hint">
+                  {kind ? t(kind.label) : area.kind}
+                  {' · '}{area.id}
+                  {' · '}{`${area.size_m[0].toFixed(2)} × ${area.size_m[1].toFixed(2)} m`}
+                </label>
+                {kind?.value === 'image' ? (
+                  <ImagePicker
+                    value={value?.image || ''}
+                    onChange={(url) => set(area.id, url ? { image: url } : null)}
+                  />
+                ) : kind?.value === 'preset' ? (
+                  <select
+                    className="ga-input" style={{ maxWidth: 180 }}
+                    value={value?.preset || ''}
+                    title={t('Which look this pane gets.')}
+                    onChange={(e) => set(area.id,
+                      e.target.value ? { preset: e.target.value } : null)}
+                  >
+                    <option value="">{t('None')}</option>
+                    {MATERIAL_PRESETS.map((p) => (
+                      <option key={p} value={p}>{t(PRESET_LABELS[p] ?? p)}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="ga-hint">
+                    {t('This area kind is not editable in this admin build.')}
+                  </span>
+                )}
+              </div>
+            )
+          }) : (
+            <span className="ga-hint">
+              {t('This prop has no key areas yet — detect or draw one first.')}
+            </span>
+          )}
+          <label className="ga-hint">{t('Name')}</label>
+          <input
+            className="ga-input" value={label}
+            placeholder={t('from the picture file names')}
+            title={t('How this variant is listed. Left untouched the server names it after the pictures on it.')}
+            onChange={(e) => { setLabel(e.target.value); setLabelTouched(true) }}
+          />
         </div>
-        <div className="ga-modal-body">
-          <div className="ga-form">
-            {areas.length ? areas.map((area) => {
-              const kind = areaKindOf(area.kind)
-              const value = values[area.id]
-              return (
-                <div key={area.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label className="ga-hint">
-                    {kind ? t(kind.label) : area.kind}
-                    {' · '}{area.id}
-                    {' · '}{`${area.size_m[0].toFixed(2)} × ${area.size_m[1].toFixed(2)} m`}
-                  </label>
-                  {kind?.value === 'image' ? (
-                    <ImagePicker
-                      value={value?.image || ''}
-                      onChange={(url) => set(area.id, url ? { image: url } : null)}
-                    />
-                  ) : kind?.value === 'preset' ? (
-                    <select
-                      className="ga-input" style={{ maxWidth: 180 }}
-                      value={value?.preset || ''}
-                      title={t('Which look this pane gets.')}
-                      onChange={(e) => set(area.id,
-                        e.target.value ? { preset: e.target.value } : null)}
-                    >
-                      <option value="">{t('None')}</option>
-                      {MATERIAL_PRESETS.map((p) => (
-                        <option key={p} value={p}>{t(PRESET_LABELS[p] ?? p)}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="ga-hint">
-                      {t('This area kind is not editable in this admin build.')}
-                    </span>
-                  )}
-                </div>
-              )
-            }) : (
-              <span className="ga-hint">
-                {t('This prop has no key areas yet — detect or draw one first.')}
-              </span>
-            )}
-            <label className="ga-hint">{t('Name')}</label>
-            <input
-              className="ga-input" value={label}
-              placeholder={t('from the picture file names')}
-              title={t('How this variant is listed. Left untouched the server names it after the pictures on it.')}
-              onChange={(e) => { setLabel(e.target.value); setLabelTouched(true) }}
-            />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>
-                {t('Cancel')}
-              </button>
-              <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
-                disabled={!filled || !!busy}
-                title={filled ? undefined
-                  : t('Pick at least one picture — an empty assignment is a plain model variant, not a picture one.')}
-                onClick={() => onSubmit(values, labelTouched ? label.trim() : undefined)}>
-                {busy ? t('Saving…') : t('Save')}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>,
-    document.body,
+      </Modal>
+      {discardDialog}
+    </>
   )
 }
