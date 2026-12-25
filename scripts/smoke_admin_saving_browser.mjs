@@ -49,6 +49,11 @@
  *             entry while it is edited names it
  *   frame     Model Capabilities (a row; the sampler preset), LLM Templates and User management inside the settings page: with an edit another section
  *             asks, Cancel keeps the edit, Discard opens the section; without an edit nothing is asked
+ *   controls  four things that look the same on every page. The resting Save of a clean place does not change under the mouse;
+ *             the open sub-tab is no coloured button (background clear, line in the colour of its text), an arrow key moves the focus
+ *             and opens nothing; a bare number field is 7 x its font size wide (plus nothing: border-box). Two refused saves -> one
+ *             message "x2" with role alert that still stands after 4 s and goes with its x. Server -> Agent loop leads to
+ *             /admin/settings#_agent_loop with that page in the frame, also after a reload; the log opened at one turn (as the Agent loop does) keeps its query; "Back to Game-Admin" leads back
  *   preset    choosing -> 0 writes; "Apply preset now" -> 1 write
  *   face      skin colour correction 40 %, then the source "Front view" -> 0 writes and the slider still says 40 (the source was
  *             stored at once before, and its reload put the slider back); another part of the tab asks; Save -> 1 write
@@ -262,7 +267,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
   await run('gallery', async () => {
     await open('Locations')
     await page.locator('.ga-list-row').filter({ hasText: 'Tavern' }).first().click()
-    await page.getByRole('button', { name: '2D world', exact: true }).click()
+    await page.getByRole('tab', { name: '2D world', exact: true }).click()
     const cards = page.locator('.ga-gallery-card')
     await cards.nth(1).waitFor()
     const card = file => cards.filter({ has: page.locator('img[alt="' + file + '"]') })
@@ -273,7 +278,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await settle()
     assert.deepEqual([writes, await cards.count()], [[], 2])
     await shot('gallery')
-    await page.getByRole('button', { name: '3D world', exact: true }).click()
+    await page.getByRole('tab', { name: '3D world', exact: true }).click()
     await page.getByText('Discard unsaved changes?').waitFor()
     await page.getByRole('button', { name: 'Cancel' }).last().click()
     const stored = () => json('/world/locations/' + ready.place + '/gallery')
@@ -337,7 +342,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
   const openManor = async tab => {
     await open('Locations')
     await page.locator('.ga-list-row').filter({ hasText: 'Manor' }).first().click()
-    await page.getByRole('button', { name: tab, exact: true }).click()
+    await page.getByRole('tab', { name: tab, exact: true }).click()
     await settle()
     writes = []
   }
@@ -355,7 +360,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await shot('building')
     const changes = { rotation: { x: 0, y: 90, z: 0 }, width_m: 12, offset_x: 2 }
     assert.deepEqual([writes, previews.at(-1)], [[], { '': changes }])
-    await page.getByRole('button', { name: '2D world', exact: true }).click()
+    await page.getByRole('tab', { name: '2D world', exact: true }).click()
     await asksAndStay()
     await fields.getByRole('button', { name: 'Save', exact: true }).click()
     await settle()
@@ -699,7 +704,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
   await run('access', async () => {
     await open('Characters')
     await page.locator('.ga-list-row').filter({ hasText: 'Kai' }).first().click()
-    await page.getByRole('button', { name: 'Gallery', exact: true }).first().click()
+    await page.getByRole('tab', { name: 'Gallery', exact: true }).first().click()
     await page.locator('.ga-gallery-access label').filter({ hasText: 'Mira' }).locator('input').check()
     await settle()
     await shot('access')
@@ -714,21 +719,21 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
   const openNora = async tab => {
     await open('Characters')
     await page.locator('.ga-list-row').filter({ hasText: 'Nora' }).first().click()
-    await page.getByRole('button', { name: tab, exact: true }).first().click()
+    await page.getByRole('tab', { name: tab, exact: true }).first().click()
     await settle()
     writes = []
   }
   /** The question comes, and the admin stays. */
   await run('face', async () => {
     await openNora('Base body')
-    await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('tab', { name: 'Settings', exact: true })).first().click()
+    await page.getByRole('tab', { name: 'Settings', exact: true }).first().click()
     const face = page.locator('.ga-face-settings'), skin = face.locator('input[type=range]').first()
     await skin.fill('40')
     await face.locator('select:has(option[value="front"])').selectOption('front')
     await page.waitForTimeout(2500)
     await shot('face')
     assert.deepEqual([writes, await skin.inputValue()], [[], '40'])
-    await page.getByRole('button', { name: 'Collision capsules', exact: true }).or(page.getByRole('tab', { name: 'Collision capsules', exact: true })).first().click()
+    await page.getByRole('tab', { name: 'Collision capsules', exact: true }).first().click()
     await asksAndStay()
     await face.getByRole('button', { name: 'Save', exact: true }).click()
     await settle()
@@ -755,7 +760,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
 
   await run('hairstyle', async () => {
     await openNora('Hairstyles')
-    await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('tab', { name: 'Settings', exact: true })).first().click()
+    await page.getByRole('tab', { name: 'Settings', exact: true }).first().click()
     await page.getByLabel('Hair mode').first().selectOption('hairdeck')
     await page.locator('textarea.ga-input').first().fill('a long braid')
     await settle()
@@ -896,7 +901,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     const input = page.locator(field.type === 'bool' ? '.ga-form-check' : '.ga-field').filter({ hasText: field.label || key }).locator('input').first()
     await (field.type === 'bool' ? input.setChecked(want) : input.fill(String(want)))
     await input.blur()
-    await page.getByRole('button', { name: 'Activity & Home', exact: true }).click()
+    await page.getByRole('tab', { name: 'Activity & Home', exact: true }).click()
     await settle()
     const selects = page.locator('.ga-form select')
     await selects.nth(0).selectOption(ready.place)
@@ -930,7 +935,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await settle()
     assert.deepEqual(writes, [])
     await shot('address')
-    await page.getByRole('button', { name: 'Skills', exact: true }).first().click()
+    await page.getByRole('tab', { name: 'Skills', exact: true }).first().click()
     await asksAndStay()
     await page.locator('.ga-inline-toolbar').getByRole('button', { name: 'Save', exact: true }).click()
     await settle()
@@ -941,9 +946,9 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
 
   await run('clip', async () => {
     await open('Poses')
-    await page.getByRole('button', { name: 'Library', exact: true }).or(page.getByRole('tab', { name: 'Library', exact: true })).first().click()
+    await page.getByRole('tab', { name: 'Library', exact: true }).first().click()
     await page.locator('[data-kind="greeting-hug"]').click()
-    await page.getByTestId('inner-tab-files').click()
+    await page.locator('[data-tab=files]').click()
     const half = page.getByTestId('clip-viewer').locator('li').filter({ hasText: 'greeting-hug__a' })
     const loop = half.locator('label').filter({ hasText: 'Loop' }).locator('input'), was = await loop.isChecked()
     await settle()
@@ -974,7 +979,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     writes = []
     await page.locator('input.ga-input').and(page.locator('input:not([type=search])')).evaluateAll(all => all.find(i => i.value === 'Coat').setAttribute('data-probe', ''))
     await page.locator('[data-probe]').fill('Long coat')
-    await page.getByRole('button', { name: 'Mesh', exact: true }).or(page.getByRole('tab', { name: 'Mesh', exact: true })).first().click()
+    await page.getByRole('tab', { name: 'Mesh', exact: true }).first().click()
     await page.locator('label').filter({ hasText: /placeable/i }).locator('input[type=checkbox]').first().check()
     await page.getByPlaceholder('0.25').fill('0.6')
     await settle()
@@ -1082,6 +1087,63 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await page.getByRole('button', { name: 'Discover now' }).click()
     await page.locator('[role=dialog]').getByText('"new-name"').waitFor()
     assert.equal(await item.count(), 0)
+  })
+
+  await run('controls', async () => {
+    await openManor('2D world')
+    const style = (locator, ...names) => locator.evaluate((el, list) => list.map(name => getComputedStyle(el)[name]), names)
+    const rest = page.locator('.ga-btn:disabled:visible').first()
+    const calm = await style(rest, 'backgroundColor', 'borderColor', 'cursor', 'opacity')
+    await rest.hover({ force: true })
+    await settle()
+    assert.deepEqual(await style(rest, 'backgroundColor', 'borderColor', 'cursor', 'opacity'), calm)
+    const on = page.getByRole('tab', { name: '2D world', exact: true }), next = page.getByRole('tab', { name: '3D world', exact: true })
+    const [back, line, ink] = await style(on, 'backgroundColor', 'borderBottomColor', 'color')
+    assert.deepEqual([back, line, await on.getAttribute('aria-selected')], ['rgba(0, 0, 0, 0)', ink, 'true'])
+    await on.focus()
+    await page.keyboard.press('ArrowRight')
+    assert.deepEqual([await next.evaluate(el => el === document.activeElement), await next.getAttribute('aria-selected')], [true, 'false'])
+    const [width, size] = await page.evaluate(() => {
+      const el = Object.assign(document.createElement('input'), { type: 'number', className: 'ga-input' })
+      document.querySelector('.ga-app, #root').append(el)
+      const out = [el.getBoundingClientRect().width, parseFloat(getComputedStyle(el).fontSize)]
+      el.remove()
+      return out
+    })
+    assert.ok(Math.abs(width - 7 * size) < 0.5, `${width} px at ${size} px`)
+
+    await page.getByRole('tab', { name: 'General', exact: true }).click()
+    await page.locator('input.ga-input').evaluateAll(all => all.find(i => i.value === 'Manor').setAttribute('data-probe', ''))
+    await page.locator('[data-probe]').fill('Manor house')
+    const place = '/world/locations/' + ready.manor
+    await page.route(url => url.pathname === place, route => (route.request().method() === 'GET' ? route.fallback()
+      : route.fulfill({ status: 400, json: { detail: 'not like this' } })))
+    for (let i = 0; i < 2; i += 1) { await saveButton().first().click(); await settle() }
+    const said = page.locator('.ga-toasts [role=alert]')
+    await page.waitForTimeout(4000)
+    assert.equal(await said.count(), 1)
+    assert.match(await said.innerText(), /not like this[^]*×2/)
+    await page.getByRole('button', { name: /^Server/ }).click()
+    await shot('controls')
+    await said.getByRole('button', { name: 'Close' }).click()
+    assert.equal(await said.count(), 0)
+
+    await open('Locations')
+    await page.getByRole('button', { name: /^Server/ }).click()
+    await page.getByRole('link', { name: 'Agent loop' }).click()
+    const frame = page.locator('#content iframe')
+    await frame.waitFor()
+    for (const again of [false, true]) {
+      if (again) { await page.reload(); await frame.waitFor() }
+      assert.deepEqual([new URL(page.url()).pathname + new URL(page.url()).hash, await frame.getAttribute('src')], ['/admin/settings#_agent_loop', '/admin/agent-loop'])
+    }
+    await settle()
+    await shot('controls-server')
+    await page.evaluate(() => activateIframe('_llm_log', '/logs/llm?task=x')) // eslint-disable-line no-undef
+    assert.deepEqual([new URL(page.url()).hash, await frame.getAttribute('src')], ['#_llm_log', '/logs/llm?task=x'])
+    await page.getByRole('link', { name: /Back to Game-Admin/ }).click()
+    await page.locator('.ga-tabs').waitFor()
+    assert.equal(new URL(page.url()).pathname, '/game-admin')
   })
 
   await run('frame', async () => {
