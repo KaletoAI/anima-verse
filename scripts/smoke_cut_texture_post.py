@@ -87,6 +87,10 @@ channel distance from white exceeds ``WHITE_TOL`` (24); the synthetic answers pa
     means' (which would land on (150, 40, 40)); the island's Lab = Lab(200, 60, 60) + (-5, -5, -5) (+-0.6 per
     channel after the uint8 round trip); ``by`` "base", ``de_before`` = |(-5, -5, -5)| = 8.66, ``de_after`` 0.0 (not clamped). With
     the item's ``plain`` 0.03 (< FABRIC_MIN_PLAIN 0.05: an all-over pattern) -> ``by`` "mean" as in [5].
+[13] A motif keeps its colour (POST_VERSION 13; Liv's leaves 2026-12-25). Cloth (230, 222, 196) with a green block
+    (90, 140, 70), the item's plain cloth uniform in the same cloth colour, both bases equal: shift 0; the item's sigma is
+    0, so the gain on the cloth is 0 (the cloth is uniform, it stays), but the green lies > 24 from the cloth in a*b*
+    (a* -31 / b* 32 against -1 / 13: 35) -> gain 1 -> unchanged. The gain over all pixels flattened it onto the mean.
 [12] A thin island painted a hair too wide (``EDGE_CM`` 0.25; Ylva's narrow briefs 2026-12-24). A 400 x 20 strip (8 000 px)
     at 20 px/cm -> the free rim is 5 px, the spill zone starts at 20 px. Painted 2 px (1 mm) too wide all round:
     404 x 24 = 9 696 px -> iou 8 000 / 9 696 = 0.825 as before, iou_edge 1.0 -> passes. Painted 8 px (4 mm) too wide:
@@ -320,6 +324,18 @@ got11 = ctp.srgb_to_lab(out11[60, 60].astype(float))
 want11 = ctp.srgb_to_lab(np.array([200, 60, 60], float)) - 5.0
 check("[11] island = Lab(200,60,60) - 5 per channel (+-0.6)", bool(np.all(np.abs(got11 - want11) <= 0.6)),
       f"{got11} vs {want11}")
+# [13] a motif keeps its colour under a base-onto-base match
+img13 = np.full((200, 200, 3), 255, np.uint8)
+m13 = np.zeros((200, 200), bool)
+m13[20:180, 20:180] = True
+img13[20:180, 20:180] = (230, 222, 196)
+img13[80:120, 60:140] = (90, 140, 70)
+base13 = {"lab": list(ctp.srgb_to_lab(np.array([230, 222, 196], float))), "plain": 0.5}
+out13, inf13 = ctp.colour_match(img13, m13, None, matte=None, base=(base13, base13),
+                                fabric=np.tile(np.array([[230, 222, 196]], np.uint8), (500, 1)))
+check("[13] equal bases: the green motif and the cloth stay (+-1)",
+      bool((np.abs(out13[100, 100].astype(int) - (90, 140, 70)) <= 1).all()
+           and (np.abs(out13[40, 40].astype(int) - (230, 222, 196)) <= 1).all()), f"{out13[100, 100]} {out13[40, 40]}")
 check("[11] by base, de_before 8.66, de_after 0", inf11["by"] == "base" and abs(inf11["de_before"] - 8.66) <= 0.01
       and inf11["de_after"] == 0.0, str(inf11))
 _, inf11b = ctp.colour_match(img5, m5, item, matte=None, base=({**base_i, "plain": 0.03}, base_a))

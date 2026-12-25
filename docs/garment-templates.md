@@ -1302,7 +1302,10 @@ The upsampler rewrites the prompt; a P-H3 backend without that entry still runs,
   the match never adds contrast: a photo's sigma is shading and highlights. Live 2026-11-22, Lirien's glossy brown
   leather: the item's pixel mean L* 34.1 sat 5 above its base 29.1 and its sigma L* 8.6 against the plain answer's
   1.1 gave a 7.7 x gain — the faithful answer (ΔE00 1.0 from the item) came out pale taupe with a weave of noise.
-- `POST_VERSION` = 12 — bump it whenever the post-processing changes an atlas; it is part of `csig` (2: the
+- Base onto base, the gain compares cloth with cloth (`POST_VERSION` 13, 2026-12-25): only the answer's pixels within
+  `FABRIC_AB_RADIUS` of its base in a*b* are levelled, a motif in another colour is moved by the shift alone. Liv's
+  embroidered dress: the item's plain cloth against an answer with green leaves gave a* the gain 0.36 — olive leaves.
+- `POST_VERSION` = 13 — bump it whenever the post-processing changes an atlas; it is part of `csig` (2: the
   post-processing runs per job and the two answers are composed; 3: pre-fill, answer gates, sleeve fabric fill; 4:
   foreground pieces apart from the islands dropped before the registration; 5: the back job in its zoom frame; 6: a
   plain back is the front's fabric, no back job; 7: the erosion is the answer's outline width, `outline_rim`; 8: only a whole island thinner than the erosion keeps

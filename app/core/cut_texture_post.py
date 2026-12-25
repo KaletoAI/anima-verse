@@ -72,8 +72,9 @@ CLAMP_DE = 25.0
 #: (``outline_rim``'s fine pass, ``RIM_MAX_PX`` 20). 11 (2026-11-22): the eroded rim and the bleed MIRROR the core
 #: across its border instead of regrowing rays from it (``cut_and_bleed``; the waist line of Lirien's dress).
 #: 12 (2026-11-23, stage "details"): an invented texture field round a decorated front's motif is filled with the plain
-#: fabric (``busy_halo``; Dario's dot grid).
-POST_VERSION = 12
+#: fabric (``busy_halo``; Dario's dot grid). 13 (2026-12-25): the colour match levels the cloth against the cloth and
+#: leaves a motif in another colour its own (``colour_match``; Liv's green leaves had turned olive).
+POST_VERSION = 13
 #: The version of ``draw_placket``'s painting: part of the assembly key of a piece with a placket (it is drawn onto
 #: the composed atlas at assembly, never into the record's atlas — a changed placket costs no image job). 2: phase E,
 #: the model's own placket is wiped first. 3: the wipe keeps a decoration reaching into its band
@@ -743,6 +744,11 @@ def colour_match(img, mask, item_rgba: np.ndarray | None = None, *, matte=garmen
     2026-11-22: item mean L* 34.1 against its base 29.1, so a faithful answer at base L* 27.1 was lightened to taupe),
     and the base is what the gate compared. ``info["by"]`` = "base" or "mean".
 
+    Base onto base, ``sigma_atlas`` / ``mu_atlas`` are the answer's CLOTH only (the pixels within ``FABRIC_AB_RADIUS``
+    of its base in a*b*), and a colour further off — an embroidery, a print — is moved by the shift alone (the gain
+    fades out up to twice the radius). The item's sigma is its plain cloth's: held against an answer with its green
+    leaves (Liv's embroidered dress, 2026-12-25) it gave a* the gain 0.36 and turned the leaves olive.
+
     The gain never ADDS contrast: a photo's sigma is shading, highlights and folds, not the cloth's pattern, and the
     same answer (sigma L* 1.1 against the item's 8.6) was multiplied 7.7 x — a weave of noise over the plain leather
     and the bleed's faint seam residue turned into dark and light streaks.
@@ -763,19 +769,27 @@ def colour_match(img, mask, item_rgba: np.ndarray | None = None, *, matte=garmen
     mu_i, sd_i = item_lab.mean(0), item_lab.std(0)
     lab = srgb_to_lab(rgb[mask].astype(np.float64))
     mu_a, sd_a = lab.mean(0), np.maximum(lab.std(0), SIGMA_FLOOR)
-    gain = np.minimum(SIGMA_GAIN_MAX, sd_i / sd_a)
     item_base, answer_base = base if base else (None, None)
     by_base = bool(item_base and answer_base
                    and float(item_base.get("plain", 0.0)) >= FABRIC_MIN_PLAIN
                    and float(answer_base.get("plain", 0.0)) >= FABRIC_MIN_PLAIN)
     src, dst = ((np.asarray(answer_base["lab"], float), np.asarray(item_base["lab"], float)) if by_base
                 else (mu_a, mu_i))
+    # base onto base: the cloth is levelled against the cloth, the motif keeps its colours
+    motif = np.zeros(len(lab))
+    if by_base:
+        away = np.linalg.norm(lab[:, 1:] - src[1:], axis=1)
+        motif = np.clip(away / FABRIC_AB_RADIUS - 1.0, 0.0, 1.0)
+        cloth = lab[away <= FABRIC_AB_RADIUS]
+        if len(cloth):
+            mu_a, sd_a = cloth.mean(0), np.maximum(cloth.std(0), SIGMA_FLOOR)
+    gain = np.minimum(SIGMA_GAIN_MAX, sd_i / sd_a)
     shift = dst - src
     de_before = float(np.linalg.norm(shift))
     clamped = de_before > CLAMP_DE
     if clamped:
         shift = shift * (CLAMP_DE / de_before)
-    new = (lab - mu_a) * gain + mu_a + shift
+    new = (lab - mu_a) * (gain + (1.0 - gain) * motif[:, None]) + mu_a + shift
     out[mask] = np.clip(np.rint(lab_to_srgb(new)), 0, 255).astype(np.uint8)
     # what is left: the island mean against the item's (by mean) / the shift's own residual (by base: non-zero only
     # when clamped)
