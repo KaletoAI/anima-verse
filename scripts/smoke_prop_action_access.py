@@ -75,7 +75,7 @@ def scenario(table=None):
         loc = F.W.get_location_by_id(target['location_id'])
         loc['rooms'][0]['layout']['props'].append(dict(id='table', prop_id=table_id, at=at))
         F.W.upsert_location(loc, sync_world=True)
-    target['definition_revision'] = F.props.get_prop(pid)['revision']
+    target['definition_revision'] = F.props.get_prop(pid)['action_revision']
     F.C.set_character_pos(name, 10, 5)
     F.places.invalidate()
     return name, target

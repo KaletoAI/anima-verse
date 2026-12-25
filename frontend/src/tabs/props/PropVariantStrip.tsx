@@ -1,12 +1,12 @@
 /**
  * Operations for the variant selected in the workspace's single selector.
- * Seasons are drafted; add, activation and deletion use the existing
+ * Seasons and on/off are drafted; add and deletion use the existing
  * UUID-resolved save barrier. The full list still determines active limits
  * and generation/deletion safety, including background variants.
  */
 import { useCallback, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiDelete, apiPost } from '../../lib/api'
+import { apiDelete } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { VariantMark } from '../../components/VariantMark'
 import { markOf, useVariantMarks } from '../../lib/variantMarks'
@@ -30,7 +30,7 @@ export function PropVariantStrip({ propId, variants, max, selected,
    *  strip and the prop's mesh signature). */
   onChanged: () => Promise<unknown>
   /** Put one variant's field edit into the detail's change buffer — nothing is
-   *  written until Save. From this strip the patch is always `{seasons}`; the
+   *  written until Save. From this strip it is `{seasons}` or `{active}`; the
    *  other fields are drawn beside the model, in the second column. */
   onEditVariant: (index: number, patch: Record<string, unknown>) => void
   /** A variant was really deleted on the server (STORE index). The detail
@@ -59,27 +59,6 @@ export function PropVariantStrip({ propId, variants, max, selected,
   const [busy, setBusy] = useState(false)
 
   const activeCount = variants.filter((v) => v.active).length
-
-  const run = useCallback(async (uid: string, fn: (target: PropVariant) => Promise<unknown>, ok: string) => {
-    const target = await prepareVariantOperation(uid, ok)
-    if (!target) return
-    setBusy(true)
-    try {
-      await fn(target)
-      await onChanged()
-      toast(ok)
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }, [onChanged, t, toast, prepareVariantOperation])
-
-  const toggle = useCallback((v: PropVariant) => {
-    void run(v.uid,
-      (target) => apiPost(`/world/props/${enc}/variants/${target.index}/active`, { active: !v.active }),
-      v.active ? t('Variant switched off') : t('Variant switched on'))
-  }, [enc, run, t])
 
   // Toggling ONE season on a variant: the chips are a set, and the server
   // stores what it is sent — so the new set is computed here and drafted whole.
@@ -201,8 +180,8 @@ export function PropVariantStrip({ propId, variants, max, selected,
                   type="button"
                   className={`ga-btn ga-btn-sm${v.active ? ' ga-btn-primary' : ''}`}
                   aria-pressed={v.active}
-                  disabled={busy || isBusy}
-                  onClick={() => toggle(v)}
+                  disabled={busy || isBusy || (v.active && activeCount < 2)}
+                  onClick={() => onEditVariant(v.index, { active: !v.active })}
                   title={isBusy
                     ? t('This variant is generating right now — switching it off would move the primary variant under the running job.')
                     : v.active
@@ -236,7 +215,7 @@ export function PropVariantStrip({ propId, variants, max, selected,
       {/* One short line — the details live in the field tooltips (user
           2026-08-24: the footer paragraph was long and half-translated). */}
       <span className="ga-hint">
-        {t("The variant selector above the editor determines geometry. Activation, addition and deletion apply immediately; seasons belong to the draft.")}
+        {t("The variant selector above the editor determines geometry. Adding and deleting a variant act at once; on/off and seasons are stored by Save.")}
         {worldSeasons.length ? ' ' + t('Season chips limit when a variant renders.') : null}
         {' '}
         {`${t('Active:')} ${activeCount}/${max}`}

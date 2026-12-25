@@ -12,11 +12,11 @@ one prop, own action "rest" = pose "sitting", one capacity-1 "seat" marker
 a. ``pack_action_id`` is ``pack-`` + uuid5(URL, "anima:pack-action:<owner>:<key>"):
    the same owner+key give the same id, another owner another id.
 b. No loaded source: ``effective_document`` returns the SAME object, the
-   signature is "", ``action_revision`` == ``revision``.
+   signature is "", ``action_revision`` == ``document_revision``.
 c. Source with "sit back" (pose "sitting" -> group seat) and "doze"
    (ability sleep -> group lie): the runtime document holds rest + both,
    ``action_sources`` names testpack for both; "sit back" binds marker
-   "body", "doze" binds none (no lie marker). ``revision`` is still the hash
+   "body", "doze" binds none (no lie marker). ``document_revision`` is still the hash
    of the raw sidecar, ``action_revision`` differs. The offer list carries
    "sit back" (enabled, with the runtime revision) under its German name
    for lang "de" ("Zurücklehnen") and its English one for "en". "doze" binds
@@ -120,7 +120,7 @@ def main():
     raw = props.read_sidecar(pid)
     assert P.effective_document(raw) is raw and SRC.signature() == ""
     record = props.get_prop(pid)
-    assert record["action_revision"] == record["revision"] == props._document_revision(raw)
+    assert record["action_revision"] == record["document_revision"] == props._document_revision(raw)
     print("PASS b: without a source the runtime document is the raw one")
 
     # c
@@ -131,8 +131,8 @@ def main():
     bindings = {b["action_id"]: b["marker_ids"] for b in P.derive_bindings(effective, raw["model_variants"][0])}
     assert bindings == {"rest": ["body"], SIT["id"]: ["body"], DOZE["id"]: []}, bindings
     record = props.get_prop(pid)
-    assert record["revision"] == props._document_revision(raw)
-    assert record["action_revision"] == props._document_revision(effective) != record["revision"]
+    assert record["document_revision"] == props._document_revision(raw)
+    assert record["action_revision"] == props._document_revision(effective) != record["document_revision"]
     assert [a["id"] for a in record["actions"]] == ["rest"]
     en, de = offers(name), offers(name, "de")
     assert en[SIT["id"]]["label"] == "Sit back" and de[SIT["id"]]["label"] == "Zurücklehnen"
@@ -230,7 +230,7 @@ def main():
     saved = props.bulk_update(pid, {"exclude_actions": [SIT["id"], SIT["id"]]}, base_revision=base)
     assert props.read_sidecar(pid)["exclude_actions"] == [SIT["id"]]
     assert saved["exclude_actions"] == [SIT["id"]] and saved["revision"] != base
-    assert saved["action_revision"] == saved["revision"]   # nothing added any more
+    assert saved["action_revision"] == saved["document_revision"]   # nothing added any more
     assert SIT["id"] not in offers(name)
     for bad, error in (({"exclude_actions": ["rest"]}, props.PropDocumentInvalid),
                        ({"exclude_actions": "rest"}, ValueError)):
@@ -254,7 +254,7 @@ def main():
     assert props.read_sidecar(pid) == before and "rest" in offers(name)
     cleared = props.bulk_update(pid, {"exclude_actions": []}, base_revision=saved["revision"])
     assert "exclude_actions" not in props.read_sidecar(pid) and SIT["id"] in offers(name)
-    assert cleared["action_revision"] != cleared["revision"]
+    assert cleared["action_revision"] != cleared["document_revision"]
     print("PASS j: the editor lists package actions read-only and saves the prop's exclusion;"
           " the single-prop route refuses an own id")
     SRC.unregister_source("testpack")

@@ -58,7 +58,7 @@ def two_markers():
     doc = F.props.read_sidecar(pid)
     doc['model_variants'][0]['markers'].append(dict(id='other', group='lie', at=[.5, .5, .5], facing=0))
     F.props._write_sidecar(pid, doc)
-    target['definition_revision'] = F.props.get_prop(pid)['revision']
+    target['definition_revision'] = F.props.get_prop(pid)['action_revision']
     F.C.set_character_pos(name, 8.3, 5)
     return name, target, pid
 

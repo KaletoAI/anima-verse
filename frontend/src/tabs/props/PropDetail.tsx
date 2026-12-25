@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { VariantMark } from '../../components/VariantMark'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -43,7 +44,7 @@ export function PropDetail(props: PropDetailProps) {
   const { scope: forms, guard, dialog: leaveDialog } = useUnsavedScope()
   const [addingVariant, setAddingVariant] = useState(false)
   const { t, prop, enc, nameNow, area, navigate, mobilePane, setMobilePane,
-    dirtyCount, saving, save, discard, discardArmed, setDiscardArmed,
+    dirtyCount, saving, savesBlender, save, discard,
     variant, variants, variantMax, shownVariant, setVariant, queueVariant,
     meshesChanged, prepareVariantOperation, conflicts, saveError,
     resolveConflict, beforeImmediate, operation, finishOperation,
@@ -114,21 +115,12 @@ export function PropDetail(props: PropDetailProps) {
     <header className="prop-workspace-header">
       <div className="prop-workspace-title">
         <h2>{nameNow || prop.name}</h2>
-        <span className="ga-hint">{t("Entire prop")} · {dirtyCount
-          ? t("{n} unsaved fields").replace('{n}', String(dirtyCount))
-          : t("Saved")}</span>
+        <span className="ga-hint">{t("Entire prop")}</span>
       </div>
       <div className="prop-workspace-save">
-        {dirtyCount > 0 && <button type="button"
-          className={`ga-btn${discardArmed ? ' ga-btn-danger' : ''}`} disabled={saving}
-          onClick={() => discardArmed ? discard() : setDiscardArmed(true)}>
-          {t(discardArmed ? "Really discard changes?" : "Discard changes")}
-        </button>}
-        {discardArmed && <button type="button" className="ga-btn" onClick={() => setDiscardArmed(false)}>{t('Cancel')}</button>}
-        <button type="button" className="ga-btn ga-btn-primary"
-          disabled={!dirtyCount || saving || conflicts.length > 0 || !revisionReady || authoringIssues.length > 0}
-          onClick={() => { void save() }}>{t(saving ? 'Saving…' : "Save")}</button>
-        <details className="prop-object-menu" onKeyDown={(event) => {
+        <DetailToolbar dirty={dirtyCount > 0} count={dirtyCount} saving={saving} saveKind={savesBlender ? 'blender' : undefined}
+          saveDisabled={conflicts.length > 0 || !revisionReady || authoringIssues.length > 0}
+          onSave={() => { void save() }} onDiscard={discard} extra={<details className="prop-object-menu" onKeyDown={(event) => {
           if (event.key !== 'Escape') return
           event.preventDefault(); event.stopPropagation()
           event.currentTarget.open = false
@@ -148,7 +140,7 @@ export function PropDetail(props: PropDetailProps) {
                 message: t('“{name}” is deleted for good, with all its variants, pictures and meshes.').replace('{name}', prop.name),
                 run: async () => { if (await beforeImmediate(t('Delete prop'))) props.onDelete() } })}>{t('Delete prop')}</button>
           </div>
-        </details>
+        </details>} />
       </div>
     </header>
     {confirmDialog}

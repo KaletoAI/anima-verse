@@ -28,7 +28,7 @@ import { Model3DViewer } from '../characters/Model3DViewer'
 import { useRecordDraft } from '../../lib/useDraft'
 import { ModelPlacementEditor } from './ModelPlacementEditor'
 import {
-  placementChanges, placementOf, savePlacement, turnOf, useShownPlacement, type PlacedModel, type PlacementDraft,
+  bakesSurface, placementChanges, placementOf, savePlacement, turnOf, useShownPlacement, type PlacedModel, type PlacementDraft,
 } from './modelPlacement'
 import { notifyModel3dChanged } from './topDownSnapshot'
 import type { GalleryResponse, Map3D, ScenePayload } from './worldTypes'
@@ -528,7 +528,8 @@ export function BuildingModelPanel({
             figureHeightWorld: scene?.figures?.base_height_m_world }}
       />
 
-      <ModelPlacementEditor record={editor} onSave={savePlaced} room={!!roomId} area={!!map3d?.area_model}
+      <ModelPlacementEditor record={editor} onSave={savePlaced} room={!!roomId}
+        bakes={!!roomId && !!current?.active && bakesSurface(stored, editor.draft)} area={!!map3d?.area_model}
         fallbackWidthM={roomId ? 0 : boundaryWidthM} bindMeasure={roomId ? undefined : bindMeasure} />
 
       {/* "Rotation on tile (°)" used to stand here, then moved to the

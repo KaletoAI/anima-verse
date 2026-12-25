@@ -8,7 +8,7 @@ import { propMetresPerUnit } from './accessGeometry'
 import { actionPreviewPose } from './propActionAuthoring'
 
 export function PropPreview({ workspace }: { workspace: PropWorkspace }) {
-  const { t, viewerRef, shownHasMesh, previewFile, enc, variant, reloadKey, prop, variantRotation, areaFrontal, setAreaView, areasOnView, areaOutlines, variantAreas, previewSlots, drawKind, onPolygonFaces, setShownBbox, light, waterController, markers, poseCatalog, previewPose, groups, shownDims, shownVariant, shownBbox, scaleFigure, placing, onPickPoint, variants, setScaleFigure } = workspace
+  const { t, viewerRef, shownHasMesh, previewFile, enc, variant, reloadKey, prop, variantRotation, areaFrontal, setAreaView, areasOnView, areaOutlines, variantAreas, previewSlots, drawKind, onPolygonFaces, setShownBbox, light, waterController, shownWater, markers, poseCatalog, previewPose, groups, shownDims, shownVariant, shownBbox, scaleFigure, placing, onPickPoint, variants, setScaleFigure } = workspace
   const { showStoredFile, saving } = workspace
   const action = workspace.actions.find(entry => entry.id === workspace.selectedActionId)
   const binding = (workspace.derivedBindings[shownVariant?.uid || ''])?.find(entry => entry.action_id === action?.id)
@@ -100,7 +100,7 @@ export function PropPreview({ workspace }: { workspace: PropWorkspace }) {
               // pose catalog because this prop is UNCOMPOSED — the payload's
               // `root_offset` only exists for a placed one.
               lightPoint={light || undefined}
-              waterRegions={previewFile ? null : waterController.water}
+              waterRegions={previewFile ? null : shownWater}
               onPickModelPoint={!saving && waterController.shape && !previewFile ? waterController.pick : undefined}
               markers={markerOverlays}
               // The DISPLAYED variant's own size — the three numbers the strip

@@ -262,6 +262,7 @@ def _document_revision(meta):
 from app.core.game_time import (current_season_tokens, sanitize_season_tags,
                                 season_tags_active)
 from app.core import hub_ops, light_spec, small_motion, variant_base, write_gate
+from app.core.keyed_lock import keyed_lock
 from app.core.log import get_logger
 from app.core.model_store import (DEFAULT_TIER, ModelGallery, companion_files,
                                   export_files as store_export_files,
@@ -3551,7 +3552,7 @@ MOVED_TO_VARIANT = {
     "ground_offset_m":
         "POST /world/props/{id}/bulk -> variants.<i>.ground_offset_m",
     "markers": "POST /world/props/{id}/bulk -> variants.<i>.markers",
-    AREA_DEFAULTS_KEY: "POST /world/props/{id}/variants/{i}/area-defaults",
+    AREA_DEFAULTS_KEY: "POST /world/props/{id}/bulk -> variants.<i>.area_defaults",
 }
 
 
@@ -3791,20 +3792,36 @@ def set_rotation(prop_id: str, rotation: Any, variant: Any = None,
         target = active_full
         if not target:
             raise ValueError("this variant has no full-tier mesh to orient")
-    cur = file_areas(target)[ROTATION_KEY]
-    set_file_areas(target, rotation=rotation)
-    rot = file_areas(target)[ROTATION_KEY]
     if active_full and target == active_full:
-        low = g.find(LOW_TIER, fallback=False)
-        if low and low != target:
-            set_file_areas(low, rotation=rot)
         # The fix is part of a surface's identity (spec-surface-height § 4):
         # a turned mesh invalidates THIS variant's lattice. In the
         # background, so the dial answers at once.
-        if rot != cur:
+        if _turn_files(_fix_files(pid, index), rotation):
             bake_surfaces(pid, index, background=True)
-    return {"variant": index, "filename": target.name, "rotation": rot,
+    else:
+        set_file_areas(target, rotation=rotation)
+    return {"variant": index, "filename": target.name, "rotation": file_areas(target)[ROTATION_KEY],
             "prop": _prop_record(pid, read_sidecar(pid), full=True)}
+
+
+def _fix_files(pid: str, index: int) -> List[Path]:
+    """The files that carry a variant's orientation fix: its active full mesh, and the active low one made from it."""
+    gallery = model_gallery(pid, index)
+    full = gallery.find(DEFAULT_TIER, fallback=False) if gallery else None
+    if not full:
+        raise ValueError("this variant has no full-tier mesh to orient")
+    low = gallery.find(LOW_TIER, fallback=False)
+    return [full, low] if low and low != full else [full]
+
+
+def _turn_files(files: Sequence[Path], rotation: Any) -> bool:
+    """Write the fix onto the files of ``_fix_files``. True = the mesh stands differently now, its surface is due."""
+    before = file_areas(files[0])[ROTATION_KEY]
+    set_file_areas(files[0], rotation=rotation)
+    after = file_areas(files[0])[ROTATION_KEY]
+    for low in files[1:]:
+        set_file_areas(low, rotation=after)
+    return after != before
 
 
 @_author_write
@@ -4257,8 +4274,8 @@ def list_variants(prop_id: str) -> List[Dict[str, Any]]:
     seasons, in_season, tiers, has_model, model_file, model_url, signature,
     has_source, source_url, image, images, dims, dims_estimated, description,
     ground_offset_m, markers, slot_values, label, target_faces_high,
-    target_faces_low, stale, surface_status}]`` — every variant, active or
-    not, in order.
+    target_faces_low, stale, surface_status, rotation, water}]`` — every
+    variant, active or not, in order.
 
     ``target_faces_high`` / ``target_faces_low`` are what this version should
     COST in triangles (v2 E5), ``None`` where it states nothing — and that
@@ -4301,6 +4318,7 @@ def list_variants(prop_id: str) -> List[Dict[str, Any]]:
     primary_name = primary_file.name if primary_file else ""
     primary_sig = primary_gallery.signature(DEFAULT_TIER) if primary_gallery else ""
     now = current_season_tokens()
+    from app.core.model_water import read_water
     out: List[Dict[str, Any]] = []
     for i, entry in enumerate(entries):
         g = model_gallery(prop_id, i)
@@ -4339,6 +4357,10 @@ def list_variants(prop_id: str) -> List[Dict[str, Any]]:
             SLOT_VALUES_KEY: dict(entry.get(SLOT_VALUES_KEY) or {}),
             AREA_DEFAULTS_KEY: dict(entry.get(AREA_DEFAULTS_KEY) or {}),
             VARIANT_LABEL_KEY: entry.get(VARIANT_LABEL_KEY, ""),
+            # What the editor sets on the FILE: its orientation fix and, of
+            # each water area found in it, the fields an admin may change.
+            ROTATION_KEY: file_areas(active_file)[ROTATION_KEY],
+            "water": _water_fields(read_water(active_file, file_areas(active_file)[ROTATION_KEY])),
             # What this version should COST in triangles (v2 E5) — `None`
             # where it states nothing, which is what the strip shows as the
             # backend default in its placeholder rather than as a value.
@@ -4761,8 +4783,42 @@ VARIANT_PATCH_APPLIERS = {
     "face_targets": _apply_variant_face_targets,
     GENERATOR_KEY: _apply_variant_generator,
 }
-#: The same names as a tuple, for the refusal message.
-VARIANT_PATCH_KEYS = tuple(VARIANT_PATCH_APPLIERS)
+
+
+def _apply_variant_active(pid: str, index: int, entry: Dict[str, Any], active: Any) -> None:
+    if not isinstance(active, bool):
+        raise ValueError("active must be true or false")
+    if active != bool(entry["active"]) and variant_generating(pid, index):
+        raise ValueError("This variant is generating right now — switch it on or off when that is done")
+    entry["active"] = active
+
+
+def _apply_variant_area_defaults(pid: str, index: int, entry: Dict[str, Any], raw: Any) -> None:
+    clean = sanitize_area_defaults(raw, file_areas(_variant_full_file(pid, index))[AREAS_KEY])
+    if clean:
+        entry[AREA_DEFAULTS_KEY] = clean
+    else:
+        entry.pop(AREA_DEFAULTS_KEY, None)
+
+
+#: Fields of the entry that are checked against the variant's files or its running jobs.
+VARIANT_STATE_APPLIERS = {"active": _apply_variant_active, AREA_DEFAULTS_KEY: _apply_variant_area_defaults}
+#: Fields the batch save writes into the variant's MODEL FILE instead of the entry.
+VARIANT_FILE_KEYS = (ROTATION_KEY, "water")
+
+
+def _checked_rotation(raw: Any) -> Dict[str, Any]:
+    if not isinstance(raw, dict) or set(raw) != {"x", "y", "z"} or not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in raw.values()):
+        raise ValueError("rotation must be {x, y, z} in degrees")
+    return raw
+
+
+def _checked_water(raw: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list) or not all(
+            isinstance(area, dict) and area.get("id") and not set(area) - {"id", "enabled", "look", "level"} for area in raw):
+        raise ValueError("water must be a list of {id, enabled?, look?, level?}")
+    return raw
 
 
 @_author_write
@@ -4948,12 +5004,7 @@ def set_variant_area_defaults(prop_id: str, variant: int,
     if not ctx:
         return None
     pid, meta, entries, i = ctx
-    clean = sanitize_area_defaults(
-        area_defaults, file_areas(_variant_full_file(pid, i))[AREAS_KEY])
-    if clean:
-        entries[i][AREA_DEFAULTS_KEY] = clean
-    else:
-        entries[i].pop(AREA_DEFAULTS_KEY, None)
+    _apply_variant_area_defaults(pid, i, entries[i], area_defaults)
     meta[VARIANTS_KEY] = entries
     _write_sidecar(pid, meta)
     return list_variants(pid)[i]
@@ -5209,37 +5260,111 @@ def _prune_variant_values(pid: str, index: int) -> None:
         return
 
 
+def _author_revision(prop_id: str, meta: Dict[str, Any]) -> str:
+    """What a draft of this prop is saved under: the document plus what the editor writes into the model FILES, their
+    orientation fix and water areas. A file's name counts too: a draft made on one mesh must not land on another. A prop
+    without a mesh reads as its document alone. The runtime compares documents (``action_revision``), never this."""
+    from app.core.model_water import read_water
+    marks = []
+    for i, _entry in enumerate(_variant_list(meta)):
+        path = model_path(prop_id, variant=i)
+        if not path:
+            continue
+        fix = file_areas(path)[ROTATION_KEY]
+        water = read_water(path, fix)
+        marks.append([i, path.name, fix, water.get("detected_at") if water else None, _water_fields(water)])
+    document = _document_revision(meta)
+    return hashlib.sha256(json.dumps([document, marks], sort_keys=True).encode()).hexdigest() if marks else document
+
+
+def _water_fields(water: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The fields of each water area an admin may set (``bulk_update``: ``water``)."""
+    from app.core.model_water import sanitize_look
+    return [{"id": r["id"], "enabled": r["enabled"], "look": sanitize_look(r["look"]), "level": r["level"]}
+            for r in (water or {}).get("regions", [])]
+
+
+@contextlib.contextmanager
+def _files_or_none(files: Sequence[Path]):
+    """Puts these files back as they were when the block does not get through."""
+    before = {path: path.read_bytes() if path.is_file() else None for path in files}
+    try:
+        yield
+    except BaseException:
+        for path, content in before.items():
+            if content is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(content)
+        from app.core.model_water import forget_water
+        forget_water()
+        raise
+
+
 @_author_write
 def bulk_update(prop_id: str, general: Any = None, variants: Any = None, *,
                 base_revision: str, actions: Any = _KEEP) -> Optional[Dict[str, Any]]:
-    """Compare-and-write an author document; variant patches use stable UIDs."""
-    from app.core.prop_actions import validate_document
+    """Compare-and-write an author document; variant patches use stable UIDs.
+
+    ``rotation`` and ``water`` of a variant live in its model file. They are under the same revision, everything is
+    checked before the first write, and a write that fails puts every file back. A turned mesh gets its walking surface
+    baked anew in the background."""
     pid = safe_prop_id(prop_id)
     meta = read_sidecar(pid) if pid else {}
     if not meta:
         return None
-    if not isinstance(base_revision, str) or base_revision != _document_revision(meta):
+    if variants is not None and not isinstance(variants, dict):
+        raise ValueError("variants must be an object keyed by variant UID")
+    # A water detection that ends now waits: it would renumber the areas between the comparison and the write.
+    wet = sorted(str(path.resolve()) for i, entry in enumerate(_variant_list(meta))
+                 if isinstance(patch := (variants or {}).get(entry["uid"]), dict) and "water" in patch
+                 and (path := model_path(pid, variant=i)))
+    with contextlib.ExitStack() as locks:
+        for path in wet:
+            locks.enter_context(keyed_lock("model_water", path))
+        return _bulk_update(pid, meta, general, variants, base_revision, actions)
+
+
+def _bulk_update(pid: str, meta: Dict[str, Any], general: Any, variants: Optional[Dict[str, Any]],
+                 base_revision: str, actions: Any) -> Dict[str, Any]:
+    """The body of :func:`bulk_update`, under its locks."""
+    from app.core.model_water import patch_water, water_path
+    from app.core.prop_actions import validate_document
+    if not isinstance(base_revision, str) or base_revision != _author_revision(pid, meta):
         raise PropRevisionConflict("Prop changed on the server; reload before saving")
     if general is not None and not isinstance(general, dict):
         raise ValueError("general must be an object")
-    if variants is not None and not isinstance(variants, dict):
-        raise ValueError("variants must be an object keyed by variant UID")
     prop_patch = general or {}
     _check_prop_patch(prop_patch, meta)
     if prop_patch.get(small_motion.KEY):
         small_motion.check_for(pid, prop_patch[small_motion.KEY])
     entries = _variant_list(meta)
-    by_uid = {entry["uid"]: entry for entry in entries}
+    by_uid = {entry["uid"]: (i, entry) for i, entry in enumerate(entries)}
+    turns: List[Tuple[int, List[Path], Dict[str, Any]]] = []
+    waters: List[Tuple[Path, List[Dict[str, Any]]]] = []
     for uid, patch in (variants or {}).items():
         if uid not in by_uid:
             raise ValueError(f"this prop has no variant UID {uid!r}")
         if not isinstance(patch, dict):
             raise ValueError("variant patch must be an object")
-        unknown = set(patch) - set(VARIANT_PATCH_APPLIERS)
+        unknown = set(patch) - set(VARIANT_PATCH_APPLIERS) - set(VARIANT_STATE_APPLIERS) - set(VARIANT_FILE_KEYS)
         if unknown:
             raise ValueError("unknown variant fields: " + ", ".join(sorted(unknown)))
+        i, entry = by_uid[uid]
         for field, value in patch.items():
-            VARIANT_PATCH_APPLIERS[field](by_uid[uid], value)
+            if field in VARIANT_PATCH_APPLIERS:
+                VARIANT_PATCH_APPLIERS[field](entry, value)
+            elif field in VARIANT_STATE_APPLIERS:
+                VARIANT_STATE_APPLIERS[field](pid, i, entry, value)
+        if ROTATION_KEY in patch:
+            turns.append((i, _fix_files(pid, i), _checked_rotation(patch[ROTATION_KEY])))
+        if "water" in patch:
+            model = model_path(pid, variant=i)
+            if not model:
+                raise ValueError("this variant has no mesh, so it has no water")
+            waters.append((model, _checked_water(patch["water"])))
+    if not any(entry["active"] for entry in entries):
+        raise ValueError("A prop needs at least one active variant")
     _apply_prop_fields(meta, prop_patch)
     meta[VARIANTS_KEY] = entries
     if actions is not _KEEP:
@@ -5248,7 +5373,16 @@ def bulk_update(prop_id: str, general: Any = None, variants: Any = None, *,
     if any(i["severity"] == "error" for i in issues):
         raise PropDocumentInvalid(issues)
     if prop_patch or variants or actions is not _KEEP:
-        _write_sidecar(pid, meta)
+        touched = [_sidecar_path(pid), *(water_path(model) for model, _areas in waters),
+                   *(file.with_suffix(".json") for _i, files, _fix in turns for file in files)]
+        with _files_or_none([path for path in touched if path]):
+            # The water first: it was found on the mesh as it stands, and it is checked against that orientation.
+            for model, areas in waters:
+                patch_water(model, file_areas(model)[ROTATION_KEY], {"regions": areas})
+            turned = [i for i, files, fix in turns if _turn_files(files, fix)]
+            _write_sidecar(pid, meta)
+        for i in turned:
+            bake_surfaces(pid, i, background=True)
     return _prop_record(pid, meta, full=True, ensure_bbox=False)
 
 
@@ -6899,15 +7033,17 @@ def _prop_record(prop_id: str, meta: Dict[str, Any], *, full: bool,
         })
         if meta.get("bbox"):
             rec["bbox"] = meta["bbox"]
-    rec["revision"] = _document_revision(meta)
+    rec["revision"] = _author_revision(prop_id, meta)
+    # The document alone: what a placement was authored against (``definition_revision``).
+    rec["document_revision"] = _document_revision(meta)
     rec["actions"] = meta.get("actions", [])
     # What the RUNTIME offers and checks against: the document plus the
-    # package actions it admits (prop_actions.effective_document). Equal to
-    # ``revision`` while no package adds anything; ``revision`` stays the
-    # author's save base, ``actions`` the author's own list.
+    # package actions it admits (prop_actions.effective_document).
+    # ``revision`` stays the author's save base (it covers the model files
+    # too), ``actions`` the author's own list.
     from app.core.prop_actions import effective_document
     effective = effective_document(meta)
-    rec["action_revision"] = rec["revision"] if effective is meta else _document_revision(effective)
+    rec["action_revision"] = _document_revision(effective)
     if isinstance(meta.get("exclude_actions"), list):
         rec["exclude_actions"] = meta["exclude_actions"]
     from app.core.prop_actions import derive_bindings
@@ -8009,7 +8145,7 @@ def trigger_generation_repair(prop_id: str, op_id: str, *, variant: Any,
     """Bind retained paid work to an explicitly confirmed current UID."""
     pid = safe_prop_id(prop_id)
     meta = read_sidecar(pid) if pid else {}
-    if (not base_revision or not meta or base_revision != _document_revision(meta)
+    if (not base_revision or not meta or base_revision != _author_revision(pid, meta)
             or not variant_uid or not _generation_identity_matches(pid, variant, variant_uid)):
         raise PropRevisionConflict("Review the current variant UID and revision before repairing this mesh")
     op = hub_ops.get(op_id)
@@ -8187,7 +8323,7 @@ def trigger_generation(prop_id: str, *, prompt: str = "", negative: str = "",
     meta = read_sidecar(pid) if pid else {}
     if not meta:
         return False
-    if base_revision and base_revision != _document_revision(meta):
+    if base_revision and base_revision != _author_revision(pid, meta):
         raise PropRevisionConflict("Prop changed after generation confirmation; review the target again")
     if variant_uid and not _generation_identity_matches(pid, variant, variant_uid):
         raise PropRevisionConflict("The confirmed target variant was removed or replaced")

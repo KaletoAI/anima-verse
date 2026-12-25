@@ -2666,7 +2666,9 @@ async def prop_bulk_update(prop_id: str, request: Request) -> Dict[str, Any]:
 
     ``base_revision`` is mandatory. Stale drafts return 409; invalid author
     documents return 422 with structured issues, without partial writes.
-    File operations remain immediate.
+    A variant patch may also carry ``active``, ``area_defaults`` and, for its
+    model file, ``rotation`` and ``water`` (``[{id, enabled?, look?, level?}]``).
+    Everything that makes, moves or removes a file stays immediate.
     """
     data = await request.json()
     return await asyncio.to_thread(_prop_bulk_update_sync, prop_id, data)
@@ -2823,38 +2825,6 @@ def prop_surface_delete(prop_id: str, variant: Optional[str] = None,
         raise HTTPException(status_code=409,
                             detail="A surface bake is running for this prop")
     return {"deleted": deleted, "surface_status": surface_status_for(prop_id, idx)}
-
-
-@router.post("/props/{prop_id}/rotation")
-async def prop_rotation(prop_id: str, request: Request,
-                        variant: Optional[int] = None,
-                        filename: str = "") -> Dict[str, Any]:
-    """Persist the orientation fix of ONE model FILE (body: {x,y,z} in
-    degrees, free values with 0.1° resolution — the 3D client applies it on
-    load). ``?variant=<store index>`` names the variant (default: the primary
-    one), ``&filename=`` one of its gallery files (default: its active full
-    file; a distance mesh inherits from its full file). An unknown prop,
-    variant or file name is a 404. Answers ``{status, variant, filename,
-    rotation, prop}``."""
-    data = await request.json()
-    return await asyncio.to_thread(_prop_rotation_sync, prop_id, data,
-                                   variant, filename)
-
-
-def _prop_rotation_sync(prop_id: str, data: Any, variant: Optional[int],
-                        filename: str) -> Dict[str, Any]:
-    """The blocking body of ``prop_rotation`` — runs in the threadpool."""
-    from app.core.props import set_rotation
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="Body must be an object")
-    try:
-        out = set_rotation(prop_id, data, variant=variant, filename=filename)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    if not out:
-        raise HTTPException(status_code=404,
-                            detail="Prop, variant or model file not found")
-    return {"status": "ok", **out}
 
 
 async def _prop_source_upload(prop_id: str, file: UploadFile,

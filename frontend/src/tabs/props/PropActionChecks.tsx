@@ -107,7 +107,7 @@ export function PropActionChecks({ workspace, onIssue }: {
     ? { target: placement.target, action_id: savedAction.id, revision: targets!.revision,
       actor, members: partners } : null
   const requestKey = request ? JSON.stringify(request) : ''
-  const savedReady = !dirtyCount && !saving && revisionReady && targets?.revision === prop.revision
+  const savedReady = !dirtyCount && !saving && revisionReady && targets?.revision === prop.action_revision
   const missing = dirtyCount || saving ? 'Missing: save or discard the draft'
     : !revisionReady ? 'Missing: wait for the saved configuration'
       : !locationsLoaded ? 'Missing: load the saved locations'
@@ -304,7 +304,7 @@ export function PropActionChecks({ workspace, onIssue }: {
       </>}
     </>}
     <p>{t('Selected saved action')}: {savedAction?.name || t('Choose an action and save it if needed')}</p>
-    {targets && targets.revision !== prop.revision && <p role="status">{t('Check data and workspace have different saved revisions. Refresh the workspace and placements; no draft is overwritten.')}</p>}
+    {targets && targets.revision !== prop.action_revision && <p role="status">{t('Check data and workspace have different saved revisions. Refresh the workspace and placements; no draft is overwritten.')}</p>}
     <button type="button" className="ga-btn ga-btn-sm" disabled={!canCheck}
       onClick={() => { void checkPlacement() }}>{t(busy ? 'Request in progress…' : 'Check in room (read only)')}</button>
     {missing && <p className="ga-hint" role="status">{t(missing)}</p>}

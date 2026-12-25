@@ -88,7 +88,7 @@ function variantName(v: PropVariant, t: (s: string) => string): string {
 }
 
 export function PropAreasPanel({ prop, variant, variants, variantMax, reloadKey,
-  info, infoFailed, tools, onVariantsChanged, prepareVariantOperation }: {
+  info, infoFailed, tools, paneLooks, onPaneLooks, onVariantsChanged, prepareVariantOperation }: {
   prop: PropFull
   /** STORE index of the variant the detail has open — the mesh this panel
    *  reads, draws on and splits. Every route below takes it. */
@@ -112,8 +112,10 @@ export function PropAreasPanel({ prop, variant, variants, variantMax, reloadKey,
   /** The one 3D view above: what this panel may switch on it, and the call
    *  lock its verbs share with the polygon tool up there (V11). */
   tools: PropAreaTools
-  /** Reload the variant list (one was added, re-copied, or its pane
-   *  defaults changed). */
+  /** What THIS variant's panes show when nobody hung anything on them, as the draft has it, and its change. */
+  paneLooks: PropSlotValues
+  onPaneLooks: (next: PropSlotValues) => void
+  /** Reload the variant list (one was added or re-copied). */
   onVariantsChanged: () => void
   prepareVariantOperation: PreparePropVariantOperation
 }) {
@@ -194,20 +196,11 @@ export function PropAreasPanel({ prop, variant, variants, variantMax, reloadKey,
   const removeArea = (areaId: string) => run('delete',
     (index) => apiDelete(`/world/props/${enc}/areas/${encodeURIComponent(areaId)}?variant=${index}`))
 
-  /** What THIS variant's pane shows when nobody hung anything on it. The
-   *  defaults describe ONE mesh, so they live on the variant entry like its
-   *  slot values do (v2 E1) — and the variant list has to be reloaded with
-   *  the record, because that is where the dialog reads them from. */
   const setDefault = (areaId: string, preset: string) => {
-    const next: PropSlotValues = { ...(info?.area_defaults || {}) }
+    const next = { ...paneLooks }
     if (preset) next[areaId] = { preset }
     else delete next[areaId]
-    run('defaults', async (index) => {
-      await apiPost(`/world/props/${enc}/variants/${index}/area-defaults`,
-        { area_defaults: next })
-      onVariantsChanged()
-      return undefined
-    })
+    onPaneLooks(next)
   }
 
   const submitVariant = async (values: PropSlotValues, label: string | undefined) => {
@@ -291,7 +284,7 @@ export function PropAreasPanel({ prop, variant, variants, variantMax, reloadKey,
         {t('Areas')}
         {shownVariant?.label ? ` · ${shownVariant.label}` : ''}
       </div>
-      <p className="ga-hint">{t("Surfaces, materials and picture variants apply immediately. Discard does not undo these changes.")}</p>
+      <p className="ga-hint">{t("Detecting, drawing, dissolving and picture variants act at once. The pane looks are stored by Save.")}</p>
       <span className="ga-hint" style={{ display: 'block' }}>
         {t('The key surfaces of THIS variant’s mesh — the panel a picture hangs on, the pane of a door. Each one is a material of that model file; a picture is hung on it as a variant of this prop.')}
       </span>
@@ -454,7 +447,7 @@ export function PropAreasPanel({ prop, variant, variants, variantMax, reloadKey,
                 <span className="ga-hint">{a.id}</span>
                 <select className="ga-input" style={{ width: 120 }}
                   disabled={running}
-                  value={info?.area_defaults?.[a.id]?.preset || ''}
+                  value={paneLooks[a.id]?.preset || ''}
                   onChange={(e) => setDefault(a.id, e.target.value)}>
                   <option value="">{t('None')}</option>
                   {/* The looks a renderer actually draws — @anima/scene-render

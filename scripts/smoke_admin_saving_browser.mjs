@@ -20,7 +20,13 @@
  *   roommodel the hall's model on the floor plan: rotation, width 7, floor 0.3 -> 0 writes; with the attic selected a bar
  *             with the hall's name stays; Save there -> 1 write (/placement with the three), stored.
  *             Then the pool of the model (water answered here): look Lake -> 0 writes, the rotation rests; Save -> 1 write (the
- *             area with its look alone)
+ *             area with its look alone). Look Pool and floor 0.4 with the placement refused -> 2 writes, the pool stored, the
+ *             floor still 0.4 and unsaved; Save again -> 1 write (the floor alone). "Save (Blender run)" with a turn or a width.
+ *   prop      two variants, 1 with a pane, 2 with water of level 0.5 m (1 unit = 1 m). Variant 1 turned by 90 -> the picture in the viewer
+ *             changes at once, its water rests; pane Mirror and Active off; of variant 2 the level 70 cm and look Lake -> 0
+ *             writes, 5 unsaved fields; leaving the tab asks. Save -> 1 write (/bulk with exactly these, 0.7 as level), stored.
+ *             Focusing the level and leaving it is no edit. Level 60 while the water is switched off elsewhere: Save -> 409, the 60
+ *             stands, the area is off; Save -> stored. Discard changes asks and puts the angle back
  *   boundary  a corner of the 20 m plot dragged -> 0 writes, Save lights up; Save -> 1 write (the place), the corner stored
  *   map       Tavern set down (it gets the 10 m square) and turned by 90, Manor set down 40 m beside it -> 0 writes, "Save (2)"; Save ->
  *             1 write (/placements with both, a boundary with its base for Tavern alone), stored. A corner of Tavern dragged ->
@@ -87,6 +93,19 @@ for room in ("", "hall"):
     gallery = location_model3d._gallery(manor["id"], room); gallery.dir.mkdir(parents=True, exist_ok=True)
     path = gallery.new_path(); path.write_bytes(box_glb())
     write_sidecar(path, {"format": "glb", "tier": "full"}); gallery.select(path.name, "full"); models[room or "building"] = path.name
+from app.core import props
+from app.core.model_surface import _source_of
+from app.core.model_water import water_path
+prop = props.create_prop(name="Basin")["id"]
+props.add_variant(prop)
+for i, areas in enumerate(([{"id": "glass_1", "kind": "glass", "size_m": [1, 1], "normal": [0, 0, 1], "source": "manual", "faces": 2}], [])):
+    gallery = props.model_gallery(prop, i); path = gallery.new_path(); path.write_bytes(box_glb())
+    write_sidecar(path, {"format": "glb", "tier": "full", "areas": areas}); gallery.select(path.name, "full")
+    water_path(path).write_text(json.dumps({"version": 1, "source": _source_of(path), "rotation": {"x": 0, "y": 0, "z": 0},
+        "detected_at": "2026-01-01T00:00:00", "target_m": 2, "measure": "xyz", "box_min": [-1, 0, -0.5], "box_max": [1, 1, 0.5],
+        "extent_snapped": [2, 1, 1], "regions": [{"id": "r1", "kind": "basin", "confidence": "sure", "enabled": True, "holes": [],
+        "level": 0.5, "bed": 0.0, "outline": [[-0.8, -0.4], [0.8, -0.4], [0.8, 0.4], [-0.8, 0.4]], "area_m2": 1.28, "depth_m": 0.5,
+        "look": {"preset": "pool", "tint": "#3aa7c4", "clarity": 0.75}}]}))
 folder = w.get_gallery_dir(place); folder.mkdir(parents=True)
 for i, name in enumerate(("a.png", "b.png")):
     Image.new("RGB", (32, 32), (90 + 60 * i, 90, 60)).save(folder / name)
@@ -102,12 +121,12 @@ work, leisure = (add_character_outfit("Nora", {"name": name, "pieces": []}) for 
 mug = inventory.add_item("Mug")["id"]
 inventory.add_item_to_room(place, "taproom", mug)
 lora_library.add_manual_entry("old-name")
-ready = {"place": place, "mug": mug, "manor": manor["id"], "models": models, "bun": bun, "coat": coat, "work": work, "leisure": leisure}
+ready = {"place": place, "mug": mug, "manor": manor["id"], "models": models, "prop": prop, "bun": bun, "coat": coat, "work": work, "leisure": leisure}
 `
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNsaGj4DwAFhAKAjM1mJgAAAABJRU5ErkJggg==', 'base64')
 
 /** POSTs that only ask for something. */
-const ASKING = /^\/events|^\/play\/scene-preview$/
+const ASKING = /^\/events|^\/play\/scene-preview$|^\/world\/props\/[^/]+\/validate$/
 
 let failed = 0
 await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }, async ({ page, base, ready, shot, step }) => {
@@ -336,7 +355,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     const bar = page.locator('.ga-inline-toolbar').filter({ hasText: 'Hall' })
     await bar.waitFor()
     await shot('roommodel-bar')
-    await bar.getByRole('button', { name: 'Save', exact: true }).click()
+    await bar.getByRole('button', { name: 'Save (Blender run)', exact: true }).click()
     await settle()
     const path = '/world/locations/' + ready.manor + '/rooms/hall/model3d/'
     assert.deepEqual(writes, [[path + 'placement', { rotation: { x: 0, y: 90, z: 0 }, width_m: 7, walk_y: 0.3, file: ready.models.hall }]])
@@ -354,7 +373,91 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await settle()
     assert.deepEqual(writes, [[path + 'water', { regions: [{ id: 'w1', look: { preset: 'lake', tint: '#2d6a86', clarity: 0.5 } }] }]])
     assert.equal(await fields.getByText('Unsaved changes').count(), 0)
-    await page.unroute(url => url.pathname.endsWith('/model3d/water'))
+    await page.route(url => url.pathname.endsWith('/model3d/placement'), route => route.fulfill({ status: 400, json: { detail: 'no' } }), { times: 1 })
+    writes = []
+    await page.locator('select:has(option[value="lake"])').selectOption('pool')
+    await field('Walkable floor (m)').fill('0.4')
+    await fields.getByRole('button', { name: 'Save', exact: true }).click()
+    await settle()
+    assert.deepEqual([writes.map(w => w[0]), water.regions[0].look.preset, await field('Walkable floor (m)').inputValue()],
+      [[path + 'water', path + 'placement'], 'pool', '0.4'])
+    writes = []
+    await fields.getByRole('button', { name: 'Save', exact: true }).click()
+    await settle()
+    assert.deepEqual([writes, (await status('/rooms/hall')).walk_y], [[[path + 'placement', { walk_y: 0.4, file: ready.models.hall }]], 0.4])
+    assert.equal(await fields.getByText('Unsaved changes').count(), 0)
+  })
+
+  await run('prop', async () => {
+    const url = '/world/props/' + ready.prop
+    const variants = async () => (await json(url + '/variants')).variants
+    const [one, two] = await variants()
+    await open('Props')
+    await page.locator('.ga-list-row').filter({ hasText: 'Basin' }).first().click()
+    const area = id => page.locator('#prop-tab-' + id).click()
+    const pick = n => page.locator('.prop-variant-buttons button').nth(n).click()
+    const bar = page.locator('.prop-workspace-save'), save = bar.getByRole('button', { name: /^Save/ })
+    const canvas = page.locator('.prop-workspace-preview canvas').first()
+    await area('assets')
+    await canvas.waitFor()
+    await page.waitForTimeout(2500)
+    const before = await canvas.screenshot()
+    assert.equal(await save.isDisabled(), true)
+    await page.getByRole('button', { name: '↻ Y' }).click()
+    await page.waitForTimeout(1000)
+    assert.equal(await page.getByLabel('Rotation Y').inputValue(), '90')
+    assert.equal(before.equals(await canvas.screenshot()), false, 'the viewer did not turn')
+    await shot('prop-turned')
+    await area('appearance')
+    const level = page.locator('input[type=number][aria-label="r1: Water level (cm)"]'), look = page.locator('select:has(option[value="lake"])')
+    assert.equal(await level.isDisabled(), true)
+    await page.locator('select:has(option[value="mirror"])').selectOption('mirror')
+    await area('overview')
+    await page.getByRole('button', { name: /Active$/ }).click()
+    await pick(1)
+    assert.equal(await page.getByRole('button', { name: /Active$/ }).isDisabled(), true)
+    await area('appearance')
+    await level.fill('70')
+    await look.selectOption('lake')
+    await settle()
+    await shot('prop')
+    assert.deepEqual([writes, await save.innerText(), await level.inputValue()], [[], 'Save (Blender run)', '70'])
+    await page.locator('.ga-tabs button, [role="tablist"].ga-tabs [role="tab"]').filter({ hasText: /^Items$/ }).first().click()
+    await page.getByText('This tab holds changes that were never saved').waitFor()
+    await page.getByRole('button', { name: 'Stay' }).click()
+    await save.click()
+    await page.getByText('the walking surface is baked again').first().waitFor()
+    await settle()
+    const [[path, sent]] = writes
+    assert.deepEqual([writes.length, path, Object.keys(sent).sort(), sent.variants], [1, url + '/bulk', ['base_revision', 'variants'], {
+      [one.uid]: { rotation: { x: 0, y: 90, z: 0 }, area_defaults: { glass_1: { preset: 'mirror' } }, active: false },
+      [two.uid]: { water: [{ id: 'r1', level: 0.7, look: { preset: 'lake', tint: '#2d6a86', clarity: 0.5 } }] } }])
+    const now = await variants()
+    assert.deepEqual([now[0].rotation.y, now[0].active, now[0].area_defaults.glass_1.preset, now[1].water[0].level, now[1].water[0].look.preset],
+      [90, false, 'mirror', 0.7, 'lake'])
+    assert.equal(await save.isDisabled(), true)
+    await level.focus()
+    await level.blur()
+    await page.locator('input[type=range][aria-label="r1: Water level (cm)"]').focus()
+    await look.focus()
+    assert.equal(await save.isDisabled(), true)
+    await level.fill('60')
+    const other = await page.request.patch(base + url + '/variants/1/water', { data: { regions: [{ id: 'r1', enabled: false }] } })
+    assert.equal(other.status(), 200)
+    await save.click()
+    await page.getByText('Draft is retained').waitFor()
+    await page.waitForTimeout(1000)
+    assert.deepEqual([await level.inputValue(), await page.locator('label').filter({ hasText: 'r1 ·' }).locator('input').isChecked()], ['60', false])
+    assert.equal((await variants())[1].water[0].level, 0.7)
+    await bar.getByRole('button', { name: 'Save (1)' }).click()
+    await settle()
+    assert.deepEqual((await variants())[1].water[0].level, 0.6)
+    await pick(0)
+    await area('assets')
+    await page.getByLabel('Rotation Y').fill('45')
+    await bar.getByRole('button', { name: 'Discard changes' }).click()
+    await page.getByRole('button', { name: 'Discard', exact: true }).last().click()
+    assert.deepEqual([await page.getByLabel('Rotation Y').inputValue(), await save.isDisabled()], ['90', true])
   })
 
   await run('boundary', async () => {

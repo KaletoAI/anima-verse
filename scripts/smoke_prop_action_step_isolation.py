@@ -66,7 +66,7 @@ def three_runs():
     marker.pop("access", None)
     marker.update(capacity=3, spacing_m=.6)
     F.props._write_sidecar(pid, doc)
-    target["definition_revision"] = F.props.get_prop(pid)["revision"]
+    target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
     people = [name] + [F.actor(target["location_id"], at=(x, 5)) for x in (2, 3)]
     for person in people[1:]:
         profile = F.C.get_character_profile(person)

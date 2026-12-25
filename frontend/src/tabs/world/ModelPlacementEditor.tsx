@@ -16,6 +16,8 @@ interface Props {
   }
   onSave: () => void
   room: boolean
+  /** The Save starts a Blender run (`bakesSurface`). */
+  bakes?: boolean
   /** An area location: its model IS the ground, so there is no height offset. */
   area?: boolean
   /** The width that counts while none is declared (building: the location's own). */
@@ -28,7 +30,7 @@ interface Props {
 }
 
 /** The fields that place a model, of a building or of a room, with their one Save. */
-export function ModelPlacementEditor({ record, onSave, room, area = false, fallbackWidthM = 0, rotationRests = '', bindMeasure, children }: Props) {
+export function ModelPlacementEditor({ record, onSave, room, bakes = false, area = false, fallbackWidthM = 0, rotationRests = '', bindMeasure, children }: Props) {
   const { t } = useI18n()
   const { draft, set } = record
   const lengths: { key: LengthField; label: string; hint: string; min?: number; max: number; step: number; empty?: string }[] = [
@@ -79,7 +81,7 @@ export function ModelPlacementEditor({ record, onSave, room, area = false, fallb
         <span className="ga-hint">{t('undeclared — boundary width {n} m').replace('{n}', fallbackWidthM.toFixed(1))}</span>
       ) : null}
       {children}
-      <DetailToolbar inline dirty={record.dirty} saving={record.saving} onSave={onSave} onDiscard={record.discard} />
+      <DetailToolbar inline saveKind={bakes ? 'blender' : undefined} dirty={record.dirty} saving={record.saving} onSave={onSave} onDiscard={record.discard} />
       <span className="ga-hint">{t('How this model stands. The preview shows a change at once; Save stores it.')}</span>
     </div>
   )

@@ -161,7 +161,7 @@ def main():
         from app.models import world
         from app.core.auth_dependency import require_admin
         assert pv.prop_variant_water(pid, 1)['status'] == 'valid'
-        assert pv.prop_variant_water(pid, 0) == {'status':'none','water':None}
+        assert pv.prop_variant_water(pid, 0) == {'status':'none','water':None,'looks':w.LOOK_PRESETS}
         # Check all six route registrations explicitly require admin, including reads.
         routes = [r for router in (pv.router, wr.router) for r in router.routes
                   if '/water' in r.path and ('variants/' in r.path or 'model3d/' in r.path)]

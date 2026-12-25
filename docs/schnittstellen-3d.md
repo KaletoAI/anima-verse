@@ -9889,6 +9889,16 @@ path (`actions`, not `general.actions`). The response includes `revision`,
 409. Rejected requests perform no partial writes. Preserve a conflicted local
 draft; do not silently rebase it onto a fresh revision.
 
+A variant patch may also carry `active` (at least one variant stays on; not
+while that variant generates), `area_defaults` (checked against the areas of
+its mesh), and two fields that live in its model FILE: `rotation` `{x, y, z}`
+in degrees and `water` `[{id, enabled?, look?, level?}]` (areas not named stay).
+`revision` covers these files as well, so turning a mesh, editing its water or
+making another mesh active outdates an open draft. Everything is checked before the
+first write, and a write that fails puts all files back. A changed rotation has
+the walking surface baked again in the background. `action_revision` stays the
+document's alone.
+
 Action definitions include stable IDs, name/description, enabled, ability
 (`pose`, `combined`, `sleep`, `pair`), pose key, participants, presence policy,
 presence interruption, named finite-duration phases, typed AND requirements
@@ -9917,11 +9927,12 @@ definition (`match` on category/tags, not in the document's `exclude_actions`)
 behind the prop's own actions and names its package in `action_sources`. Every
 runtime reader goes through it: `places._GeometryQuery.prop_document`, the
 composed bindings, offers, requests and their revalidation. The sidecar, the
-editor's save base and every export stay raw. Hence two revisions on the prop
-record: `revision` (raw document — the author save base and a placement's stored
+editor's save base and every export stay raw. Hence three revisions on the prop
+record: `revision` (the author save base: raw document and the state of its model
+files), `document_revision` (the raw document alone — a placement's stored
 provenance) and `action_revision` (the runtime document — what bindings, the
 scene's `definition_revision`, offers and requests carry). Without package
-actions both are equal. The scene fingerprint, the places cache and the offers
+actions the last two are equal. The scene fingerprint, the places cache and the offers
 key carry `prop_action_sources.signature()`, so a changed package setting needs
 no restart; a running action whose runtime revision is gone ends with
 `stale_definition`. Ids of package actions carry the reserved prefix `pack-`.
@@ -11456,8 +11467,8 @@ Entscheid **E1** (`spec-bild-props-v2.md`): **Flächen gehören zur Modelldatei.
 | **Prop-Record** | `variant_tiers[i]` += `areas`, `rotation`, `area_defaults`, `areas_warning` (immer) und `leaf_bbox` (nur solange das Mesh einen `leaf`-Knoten hat) | die prop-weiten Felder `areas`/`area_defaults`/`leaf_bbox`/`rotation` **entfallen ohne Alias**; `model_signature` nimmt jetzt **jeder** Variante `area_defaults`+`slot_values` und den Fix jeder aktiven Datei mit (eine gedrehte Variante 1 invalidiert die Szenen, die sie zeigen) |
 
 Regel für neue Dateien: die **Orientierung wird je Datei gesetzt**
-(`POST /world/props/{id}/rotation?variant=i[&filename=…]`, Muster
-`location_model3d.set_placement`); eine neue Datei derselben Variante (Upload,
+(`rotation` der Variante in `POST /world/props/{id}/bulk`, immer für ihre
+aktive Full-Datei); eine neue Datei derselben Variante (Upload,
 Generierung) **startet mit dem Fix der Datei, die sie ersetzt**, ein Split
 (`_land_split`) übernimmt den Fix seiner Eingabedatei — die Dial-Vorbelegung
 der Befunde. Ein Fix auf der aktiven Full-Datei wird auf die aktive Low-Datei
@@ -11498,12 +11509,10 @@ mit `variant_tiers[0].rotation {y: 270}` → `fix_euler {0, 270, 0}`.
 area_defaults, leaf_bbox, rotation, blender, last_run, error, warning}` — alles
 außer `key_areas` von der aktiven Datei dieser Variante. `POST` mit `mode:
 "auto"` nimmt optional `kinds: ["picture","glass","leaf"]` (das „Jetzt
-erkennen" des Tabs, E3: **genau** diese Arten). Neu: `POST
-/world/props/{id}/variants/{i}/area-defaults {area_defaults}`; ein Prop-PATCH
+erkennen" des Tabs, E3: **genau** diese Arten). `area_defaults` und `rotation` einer Variante
+schreibt `POST /world/props/{id}/bulk` (siehe „Prop authoring“); ein Prop-PATCH
 mit `area_defaults` ist ein 400, das diese Route nennt (`MOVED_TO_VARIANT`).
-`POST /world/props/{id}/rotation?variant=i&filename=` antwortet `{status,
-variant, filename, rotation, prop}`; ein unbekanntes Prop, eine unbekannte
-Variante oder ein fremder Dateiname ist ein 404. Eine Variante **ohne** Mesh
+Eine Variante **ohne** Mesh
 hat keine Datei und damit keine Flächen: `slot_values`/`area_defaults` werden
 gegen die Flächen ihrer aktiven Full-Datei geprüft und sind bis zum ersten
 gelandeten Mesh nicht setzbar (E1 — es gibt nichts, worauf ein Bild hängen

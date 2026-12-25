@@ -70,7 +70,7 @@ def author(name, target, pid, effects):
     doc = F.props.read_sidecar(pid)
     doc['actions'][0]['effects'] = effects
     F.props._write_sidecar(pid, doc)
-    target['definition_revision'] = F.props.get_prop(pid)['revision']
+    target['definition_revision'] = F.props.get_prop(pid)['action_revision']
     profile = F.C.get_character_profile(name)
     profile.update(template='run-person', status_effects={'run_energy': 40})
     assert F.C.save_character_profile(name, profile)
@@ -491,7 +491,7 @@ class Effects(unittest.TestCase):
         self.assertEqual(A.respond(partner, ref, True)['reason'], 'stale_definition')
         self.assertFalse(R.claims())
         self.assertFalse(F.C.get_character_profile(name).get('interaction'))
-        target['definition_revision'] = F.props.get_prop(pid)['revision']
+        target['definition_revision'] = F.props.get_prop(pid)['action_revision']
         other = dict(target, placement_id='not-the-accepted-object')
         self.assertEqual(S.request(name, other, members=[partner])['reason'], 'placement_not_found')
         self.assertFalse(R.claims())
@@ -600,7 +600,7 @@ class Effects(unittest.TestCase):
         doc = F.props.read_sidecar(pid)
         doc['actions'][0]['effects'] = [{**boost, 'repeat': 'ignore'}]
         F.props._write_sidecar(pid, doc)
-        target['definition_revision'] = F.props.get_prop(pid)['revision']
+        target['definition_revision'] = F.props.get_prop(pid)['action_revision']
         third = S.request(name, target)['execution_id']
         S.tick(30)
         S.tick(2)

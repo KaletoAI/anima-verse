@@ -94,7 +94,7 @@ class Switch(unittest.TestCase):
         alone.update(id="sit-alone", name="sit-alone", ability="pose", participants=1, pose_key="sitting")
         doc["actions"].append(alone)
         F.props._write_sidecar(pid, doc)
-        self.revision = F.props.get_prop(pid)["revision"]
+        self.revision = F.props.get_prop(pid)["action_revision"]
         self.target = {k: target[k] for k in TARGET_KEYS}
         return name, partner
 

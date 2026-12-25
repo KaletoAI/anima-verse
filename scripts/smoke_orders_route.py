@@ -444,7 +444,7 @@ class Orders(unittest.TestCase):
         again.update(id="share-again", name="share-again")
         doc["actions"].append(again)
         F.props._write_sidecar(pid, doc)
-        revision = F.props.get_prop(pid)["revision"]
+        revision = F.props.get_prop(pid)["action_revision"]
         short = {k: target[k] for k in TARGET_KEYS}
         hooks.register_provider("pair_reaction", lambda **kw: None, owner="smoke.orders")
         self.addCleanup(hooks._providers.pop, "pair_reaction", None)

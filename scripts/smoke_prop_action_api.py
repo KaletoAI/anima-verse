@@ -503,7 +503,7 @@ class ApiContracts(unittest.TestCase):
         for phase, ident, label in zip(document['actions'][0]['phases'], phase_ids, phase_labels):
             phase.update(id=ident, label=label)
         F.props._write_sidecar(pid, document)
-        target['definition_revision'] = F.props.get_prop(pid)['revision']
+        target['definition_revision'] = F.props.get_prop(pid)['action_revision']
         owner = client(name)
         requested = owner.post('/play/prop-actions/request', json=payload(target))
         self.assertEqual(requested.status_code, 200, requested.text)
@@ -650,7 +650,7 @@ class ApiContracts(unittest.TestCase):
         self.assertEqual(F.C.get_character_profile(name)['status_effects']['run_energy'], 65)
         self.assertEqual(F.db.get_connection().execute('SELECT count(*) FROM prop_action_effect_receipts WHERE execution_id=?', (ref,)).fetchone()[0], 1)
         # Explicit pose/cancel remain authoritative, unlike narration.
-        next_run = S.request(name, dict(target, definition_revision=F.props.get_prop(pid)['revision']))
+        next_run = S.request(name, dict(target, definition_revision=F.props.get_prop(pid)['action_revision']))
         F.C.set_pose_key_detail(name, 'standing', 'explicit new action')
         self.assertEqual(R.get(next_run['execution_id'])['status'], 'cancelled')
 
@@ -661,7 +661,7 @@ class ApiContracts(unittest.TestCase):
         doc = F.props.read_sidecar(pid)
         doc['actions'][0]['presence'] = 'alone'
         F.props._write_sidecar(pid, doc)
-        target['definition_revision'] = F.props.get_prop(pid)['revision']
+        target['definition_revision'] = F.props.get_prop(pid)['action_revision']
         before = F.C.get_character_profile(other), F.C.get_character_pos(other), F.C.get_character_pos(name)
         self.assertEqual(P.offers(name)[0]['reason'], 'presence_not_met')
         self.assertEqual(S.request(name, target)['reason'], 'presence_not_met')
@@ -686,7 +686,7 @@ class ApiContracts(unittest.TestCase):
             doc['actions'][0]['requirements'] = [dict(id='minimum', target='actor', type='stat',
                                                       stat=stat, op='ge', value=75)]
             F.props._write_sidecar(pid, doc)
-            target['definition_revision'] = F.props.get_prop(pid)['revision']
+            target['definition_revision'] = F.props.get_prop(pid)['action_revision']
             profile = F.C.get_character_profile(name)
             profile['status_effects']['run_energy'] = value
             F.C.save_character_profile(name, profile)
@@ -736,7 +736,7 @@ class ApiContracts(unittest.TestCase):
             doc['actions'][0].update(interrupt_on_presence_change=interrupt,
                 requirements=[dict(id='minimum', target='actor', type='stat', stat='run_energy', op='ge', value=40)])
             F.props._write_sidecar(pid, doc)
-            target['definition_revision'] = F.props.get_prop(pid)['revision']
+            target['definition_revision'] = F.props.get_prop(pid)['action_revision']
             run = S.request(name, target)
             S.tick(30)
             S.tick(2)
@@ -799,7 +799,7 @@ def scenario():
     doc['actions'][0]['effects'] = [dict(id='energy', type='stat_delta', target='actor',
                                         when='success', stat='run_energy', amount=15)]
     F.props._write_sidecar(pid, doc)
-    target['definition_revision'] = F.props.get_prop(pid)['revision']
+    target['definition_revision'] = F.props.get_prop(pid)['action_revision']
     prompts = rendered(name)
     offer = offered_rows(prompts['chat'])[0]
     token = login(name)

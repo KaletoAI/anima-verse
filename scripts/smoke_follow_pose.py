@@ -96,7 +96,7 @@ def with_sit_action(pid, target):
     # per-role points would send a solo action of slot 1 to slot 0's side.
     doc["model_variants"][0]["markers"][0].pop("access", None)
     F.props._write_sidecar(pid, doc)
-    target["definition_revision"] = F.props.get_prop(pid)["revision"]
+    target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
     clips._write_world_transitions([{"from": "walking", "to": pose, "kind": "run-enter", "accel": 0}
                                     for pose in ("run-pair", "sitting")])
 
@@ -222,7 +222,7 @@ class FollowPose(unittest.TestCase):
         doc = F.props.read_sidecar(pid)
         doc["actions"].append(dict(SIT, id="sit-2", name="Sit again"))
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         first = RUNS.request(name, target)
         for _ in range(40):
             RUNS.tick(2)

@@ -6,7 +6,7 @@
  */
 import { useEffect } from 'react'
 import { apiPost } from '../../lib/api'
-import { changedFields } from '../../lib/recordDraft'
+import { changedFields, sameValue } from '../../lib/recordDraft'
 
 export type Axis = 'x' | 'y' | 'z'
 export const AXES: Axis[] = ['x', 'y', 'z']
@@ -53,6 +53,11 @@ export function placementChanges(changed: Partial<PlacementDraft>): Partial<Plac
   const out: Partial<PlacementDraft> = {}
   for (const key of FIELDS) if (key in changed) Object.assign(out, { [key]: changed[key] ?? null })
   return Object.keys(out).length ? out : null
+}
+
+/** Does storing this bake the walking surface of a ROOM model again? Its lattice depends on the rotation and the width. */
+export function bakesSurface(stored: PlacementDraft, draft: PlacementDraft): boolean {
+  return !sameValue(turnOf(stored), turnOf(draft)) || stored.width_m !== draft.width_m
 }
 
 /** `subject`: the place, or place/rooms/room, as in the path. Answers whether the walking surface is baked again. */

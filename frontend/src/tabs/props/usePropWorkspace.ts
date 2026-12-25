@@ -1,5 +1,6 @@
 /** One draft, revision, variant and viewer-tool owner for the five prop areas. */
-import { useModelWater } from './WaterPanel'
+import { useModelWater, type WaterEdit } from './WaterPanel'
+import { draftRegions, waterEdit, waterFields } from './waterDraft'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEnlarge } from '../../components/ZoomButton'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -7,8 +8,8 @@ import { ApiError, announceWrite, apiDelete, apiGet, apiPost } from '../../lib/a
 import { useToast } from '../../lib/Toast'
 import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import {
-  applyVariantDraft, draftValue, emptyFields, fieldConflicts, dropPendingField,
-  GENERAL_TARGET, pendingFieldCount, queueFields, toBulkFieldBody,
+  applyVariantDraft, draftValue, dropGoneWater, emptyFields, fieldConflicts, dropPendingField,
+  GENERAL_TARGET, pendingFieldCount, pendingWater, queueFields, toBulkFieldBody,
   variantTarget, type PendingFields, type AuthorFields, type FieldConflict,
 } from './pendingFields'
 import {
@@ -84,6 +85,18 @@ export const AT_AXES: Array<{ label: string; dim: DimKey; min: number }> = [
   { label: 'Z (depth)', dim: 'depth_m', min: AT_MIN },
 ]
 
+/** The fields of a variant whose stored value makes an edit no edit. Size and budgets are absent: their inputs pin the
+ *  field while it is typed in. */
+function storedFields(v: PropVariant): Record<string, unknown> {
+  return { active: v.active, description: v.description, ground_offset_m: v.ground_offset_m, markers: v.markers,
+    seasons: v.seasons, light: v.light ?? null, generator: v.generator || 'img2mesh', ...fileFields(v) }
+}
+
+/** …and those that belong to its model file. */
+function fileFields(v: PropVariant): Record<string, unknown> {
+  return { area_defaults: v.area_defaults || {}, rotation: v.rotation, ...waterFields({ regions: v.water }) }
+}
+
 function authorSnapshot(prop: PropFull, variants: PropVariant[]): AuthorFields {
   return new Map<string, Record<string, unknown>>([
     [GENERAL_TARGET, { name: prop.name, category: prop.category,
@@ -93,10 +106,9 @@ function authorSnapshot(prop: PropFull, variants: PropVariant[]): AuthorFields {
       exclude_actions: prop.exclude_actions || [], surface: prop.surface ?? null,
       blocks: !!prop.blocks, block_pad_m: prop.block_pad_m ?? 0 }],
     ...variants.map((v): [string, Record<string, unknown>] => [
-      variantTarget(v.uid), { dims: v.dims, description: v.description,
-        ground_offset_m: v.ground_offset_m, markers: v.markers,
-        seasons: v.seasons, light: v.light ?? null,
-        generator: v.generator || 'img2mesh',
+      variantTarget(v.uid), { ...storedFields(v), dims: v.dims,
+        // An edit made on one mesh is a conflict when another one has landed, even with equal values.
+        ...Object.fromEntries(Object.entries(fileFields(v)).map(([field, value]) => [field, { file: v.model_file, value }])),
         face_targets: { target_faces_high: v.target_faces_high ?? null,
           target_faces_low: v.target_faces_low ?? null } },
     ]),
@@ -226,10 +238,9 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   useEffect(() => { setSaveIssues([]) }, [buf, variantRevision, prop.revision])
   const [selectedActionId, setSelectedActionId] = useState('')
   const { catalog, reloadActionCatalog } = usePropActionCatalog()
-  /** The Discard button's second click (no `window.confirm` in this UI). */
-  const [discardArmed, setDiscardArmed] = useState(false)
   const dirtyCount = pendingFieldCount(buf)
-  useEffect(() => { if (!dirtyCount) setDiscardArmed(false) }, [dirtyCount])
+  /** A turned mesh gets its walking surface baked anew by the Save. */
+  const savesBlender = [...buf.values()].some((patch) => 'rotation' in patch)
   const [serverVariants, setServerVariants] = useState<PropVariant[]>([])
   const queueGeneral = useCallback((patch: Record<string, unknown>) => {
     setBuf(previous => {
@@ -238,7 +249,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   }, [])
   const queueVariant = useCallback((index: number, patch: Record<string, unknown>) => {
     const row = serverVariants.find(v => v.index === index)
-    if (row) setBuf(b => queueFields(b, variantTarget(row.uid), patch))
+    if (row) setBuf(b => queueFields(b, variantTarget(row.uid), patch, storedFields(row)))
   }, [serverVariants])
   const [variantMax, setVariantMax] = useState(1)
   // The world's season names + the one it is in now (E2c) — the season chips
@@ -313,6 +324,9 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
       baseRevision.current = prop.revision
     }
   }, [prop, serverVariants, variantRevision, buf])
+  useEffect(() => {
+    if (variantRevision === prop.revision) setBuf((b) => dropGoneWater(b, authorSnapshot(prop, serverVariants)))
+  }, [prop, serverVariants, variantRevision])
   const revisionReady = variantRevision === prop.revision && !variantLoadError
   const resolveConflict = (conflict: FieldConflict, keepLocal: boolean) => {
     if (variantRevision !== prop.revision) return
@@ -355,9 +369,9 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   // `_resolve_variant`, 404 only for an index the prop does not have), while
   // the record's `variant_tiers` publishes the effective variants alone.
   //
-  // ONE request feeds everything that needs them: the fix of the 3D preview,
-  // the turn the strip applies to the measured box, and the areas panel below
-  // — which is why the fetch lives here and not inside that panel.
+  // ONE request feeds everything that needs them: the outlines on the 3D
+  // preview and the areas panel below — which is why the fetch lives here and
+  // not inside that panel.
   const [areasInfo, setAreasInfo] = useState<PropAreasInfo | null>(null)
   const [areasFailed, setAreasFailed] = useState(false)
   /** Bumped by the areas panel when one of its verbs changed the file. */
@@ -385,8 +399,8 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
    *  not used instead of being applied to the wrong mesh. */
   const variantAreas = areasInfo && areasInfo.variant === variant
     ? areasInfo : null
-  /** The orientation fix of THIS variant's active full file. */
-  const variantRotation = variantAreas?.rotation
+  /** The orientation fix of THIS variant's active full file, as the draft has it: every view turns with it at once. */
+  const variantRotation = shownVariant?.rotation
   /** A verb of the panel answered with a fresh payload. It names the store
    *  index it was read for, so one that finished after the admin moved on is
    *  dropped rather than applied to the mesh now on screen. */
@@ -409,11 +423,27 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   const [areaFrontal, setAreaFrontal] = useState(false)
   const waterController = useModelWater(
     shownHasMesh ? `/world/props/${enc}/variants/${variant}/water` : '',
-    `${reloadKey}-${prop.revision}-${JSON.stringify(variantRotation)}`, async () => {
+    `${reloadKey}-${prop.revision}`, async () => {
       const target = await prepareVariantOperation(shownVariant?.uid || '', t('Change water'))
       return target ? `/world/props/${enc}/variants/${target.index}/water` : null
     }, meshesChanged, shownVariant?.uid || '')
-  const { setShape: cancelWaterPlacement } = waterController
+  const { setShape: cancelWaterPlacement, water: storedWater, scale: waterScale } = waterController
+  const waterUnsaved = useMemo(() => pendingWater(buf, shownVariant?.uid || ''), [buf, shownVariant?.uid])
+  const waterRegions = useMemo(() => draftRegions(storedWater, waterUnsaved, waterScale),
+    [storedWater, waterUnsaved, waterScale])
+  // The areas were found on the mesh as it stands: they rest while it is turned, and it rests while they are edited.
+  const turning = 'rotation' in (buf.get(variantTarget(shownVariant?.uid || '')) || {})
+  const rotationRests = Object.keys(waterUnsaved).length
+    ? t('Save or discard the water changes first — a turned model needs its water detected again.') : ''
+  const waterEditor: WaterEdit = {
+    regions: waterRegions,
+    change: (id, values) => queueVariant(variant, waterEdit(id, values)),
+    rests: turning ? t('The water rests until the new rotation is saved or discarded; then detect it again.') : '',
+    // Detecting, adding and removing ask to save first (`prepareVariantOperation`).
+    unsaved: false,
+  }
+  const shownWater = useMemo(() => (storedWater && !turning ? { ...storedWater, regions: waterRegions } : null),
+    [storedWater, turning, waterRegions])
   /** The kind the polygon tool is drawing for ('' = not drawing). */
   const [drawKind, setDrawKind] = useState('')
   /** Which picture variant the preview is assembled with (null = the open
@@ -574,12 +604,12 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
    *  every background poll while a generation runs. */
   const previewSlotsKey = useMemo(() => {
     const shown = areaPreview ?? variant
-    const entry = serverVariants.find((v) => v.index === shown) || null
+    const entry = variants.find((v) => v.index === shown) || null
     const merged = entry
       ? { ...(entry.area_defaults || {}), ...(entry.slot_values || {}) }
       : {}
     return Object.keys(merged).length ? JSON.stringify(merged) : ''
-  }, [areaPreview, variant, serverVariants])
+  }, [areaPreview, variant, variants])
   const previewSlots = useMemo(
     () => (previewSlotsKey
       ? JSON.parse(previewSlotsKey) as PropSlotValues : undefined),
@@ -703,7 +733,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
       // The prop record (name, category, the library row) is the container's —
       // it reloads the list, which is also what the marker/mesh counts hang on.
       await onChanged()
-      toast(t('Saved'))
+      toast(t(savesBlender ? 'Saved · the walking surface is baked again in the background' : 'Saved'))
       return true
     } catch (e) {
       const message = (e as Error).message
@@ -720,13 +750,12 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
     } finally {
       setSaving(false)
     }
-  }, [buf, enc, onChanged, t, toast, saving, conflicts.length,
+  }, [buf, savesBlender, enc, onChanged, t, toast, saving, conflicts.length,
     revisionReady, loadVariants, cancelWaterPlacement, catalog, prop.actions])
 
-  /** Discard only author fields; already changed files remain on the server. */
+  /** Back to what is stored; what acted at once stays done. */
   const discard = useCallback(() => {
     setBuf(emptyFields())
-    setDiscardArmed(false)
     setSaveError('')
     setSaveIssues([])
     setDimDraft({})
@@ -867,43 +896,12 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
     } })
   }, [shownVariant, queueVariant, variant])
 
-  // THE FIX IS THE FILE'S (v2 E1): the route takes the variant, and what comes
-  // back has to reach the viewers below — the preview here, the areas viewer
-  // and the strip's dims all turn with it, so this reloads the meshes rather
-  // than the record alone.
-  const rotate = useCallback(async (axis: 'x' | 'y' | 'z') => {
-    const target = await prepareVariantOperation(shownVariant?.uid || '', t('Orientation fix'))
-    if (!target) return
-    try {
-      const fresh = await apiGet<PropAreasInfo>(`/world/props/${enc}/areas?variant=${target.index}`)
-      const cur = fresh.rotation || {}
-      await apiPost(`/world/props/${enc}/rotation?variant=${target.index}`, {
-        x: cur.x || 0, y: cur.y || 0, z: cur.z || 0,
-        [axis]: ((cur[axis] || 0) + 90) % 360,
-      })
-      await meshesChanged()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [enc, shownVariant?.uid, meshesChanged, t, toast, prepareVariantOperation])
-
-  const setRotationAxis = useCallback(async (axis: 'x' | 'y' | 'z', raw: string) => {
-    const n = parseFloat(raw)
-    const v = Number.isFinite(n) ? ((n % 360) + 360) % 360 : 0
-    if (v === (variantRotation?.[axis] || 0)) return
-    const target = await prepareVariantOperation(shownVariant?.uid || '', t('Orientation fix'))
-    if (!target) return
-    try {
-      const fresh = await apiGet<PropAreasInfo>(`/world/props/${enc}/areas?variant=${target.index}`)
-      const cur = fresh.rotation || {}
-      await apiPost(`/world/props/${enc}/rotation?variant=${target.index}`, {
-        x: cur.x || 0, y: cur.y || 0, z: cur.z || 0, [axis]: v,
-      })
-      await meshesChanged()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [variantRotation, enc, shownVariant?.uid, meshesChanged, t, toast, prepareVariantOperation])
+  /** Turn the mesh of the open variant to `degrees` on one axis. */
+  const turnAxis = (axis: 'x' | 'y' | 'z', degrees: number) => {
+    if (!variantRotation) return
+    cancelWaterPlacement(null)
+    queueVariant(variant, { rotation: { ...variantRotation, [axis]: ((degrees % 360) + 360) % 360 } })
+  }
 
   // The walkable surface of the SHOWN variant's mesh. Blender bakes it in the
   // background, so the answer is only "queued" — but the record is reloaded
@@ -1275,16 +1273,15 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
     sourceUploadRef, uploadSource, onRefresh, setUploadView, viewUploadRef,
     deleteView, uploadView, openMeshGeneration,
     dimDraft, editDim, commitDim, commitSink, descOpen, descDraft,
-    setDescOpen, setDescDraft, commitDesc, variantAreas, rotate,
-    variantRotation, setRotationAxis, areasFailed, surfaceLabel, bakeSurface,
+    setDescOpen, setDescDraft, commitDesc, variantAreas,
+    variantRotation, turnAxis, rotationRests, areasFailed, surfaceLabel, bakeSurface,
     shownSurface, removeSurface, showStoredFile,
     meshesChanged, commitFaces, backendFaces, onGenerating, lightPreset,
-    queueVariant, light, editLight, waterController, setDrawKind, viewerRef,
+    queueVariant, light, editLight, waterController, waterEditor, shownWater, setDrawKind, viewerRef,
     serverVariants, variantMax, areaTools, loadVariants, areaFrontal,
     setAreaView, areasOnView, areaOutlines, previewSlots, onPolygonFaces,
     setShownBbox, poseCatalog, previewPose, shownBbox, scaleFigure, onPickPoint,
-    setScaleFigure, dirtyCount, saving, save, discard, discardArmed,
-    setDiscardArmed, setVariant, generatingVariants, worldSeasons,
+    setScaleFigure, dirtyCount, saving, savesBlender, save, discard, setVariant, generatingVariants, worldSeasons,
     currentSeason, onDelete, openRegeneration, buf, baseRevision,
     actions, conflicts, saveError, resolveConflict, beforeImmediate,
     operation, finishOperation,

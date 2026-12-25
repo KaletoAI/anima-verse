@@ -28,9 +28,10 @@ THE PER-FIELD VARIANT ROUTES ARE GONE (2026-09-21): ``/dims``,
 "everything is checked before anything is written" rule — two ways in, one of
 them laxer. The one way in is ``POST /world/props/{id}/bulk``
 (``props.bulk_update``), one request and one sidecar write for the whole prop;
-its appliers ARE the bodies those routes used to have. ``/area-defaults``,
-``/slot-values`` and ``/picture`` stay: they are the picture-prop verbs the
-Areas tab calls and the batch does not carry them.
+its appliers ARE the bodies those routes used to have. ``/active`` and
+``/area-defaults`` followed (2026-12-25). ``/slot-values`` and ``/picture``
+stay: they are the picture-prop verbs the Areas tab calls and the batch does
+not carry them.
 """
 import asyncio
 from typing import Any, Dict
@@ -235,34 +236,6 @@ async def prop_variant_slot_values(
     return result_payload
 
 
-@router.post("/props/{prop_id}/variants/{index}/area-defaults")
-async def prop_variant_area_defaults(
-        prop_id: str, index: int, request: Request,
-        _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """What this variant shows in its PANES when nobody hung anything — body
-    ``{area_defaults: {"<area id>": {"preset": "glass"}}}``; an EMPTY object
-    clears them (spec-bild-props-v2.md E1: the defaults describe ONE
-    variant's mesh, so they live on the variant like its ``slot_values``).
-
-    Checked against THAT variant's file areas: the area has to exist on its
-    active full mesh and be a ``glass`` one, the preset one of
-    ``SLOT_PRESETS``. Anything else is a 400 and nothing is written."""
-    from app.core.props import set_variant_area_defaults
-    _variant(prop_id, index)
-    body = await _body(request)
-    try:
-        entry = set_variant_area_defaults(prop_id, index,
-                                          body.get("area_defaults"))
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
-    if entry is None:
-        raise HTTPException(status_code=404, detail="Variant not found")
-    result_payload = {"status": "ok", "index": index,
-            "area_defaults": entry["area_defaults"], "variant": entry}
-    invalidate_prop_lib_token()
-    return result_payload
-
-
 @router.post("/props/{prop_id}/variants/{index}/recopy")
 def prop_variant_recopy(
         prop_id: str, index: int,
@@ -289,28 +262,6 @@ def prop_variant_recopy(
         raise HTTPException(status_code=404, detail="Variant not found")
     result_payload = {"status": "ok", "index": index,
             "variant": list_variants(prop_id)[index]}
-    invalidate_prop_lib_token()
-    return result_payload
-
-
-@router.post("/props/{prop_id}/variants/{index}/active")
-async def prop_variant_active(prop_id: str, index: int,
-                              request: Request) -> Dict[str, Any]:
-    """Switch one variant on or off (body: ``{active: bool}``). Switching the
-    LAST active one off is refused with a 409: a prop that renders nothing is
-    the ``__none__`` selection sentinel's job, not a toggle's. A variant with a
-    generation in flight is refused too, with its own reason."""
-    from app.core.props import set_variant_active, variant_generating
-    _variant(prop_id, index)
-    active = bool((await _body(request)).get("active", True))
-    if variant_generating(prop_id, index):
-        raise HTTPException(
-            status_code=409,
-            detail="This variant is generating right now")
-    if not set_variant_active(prop_id, index, active):
-        raise HTTPException(status_code=409,
-                            detail="A prop needs at least one active variant")
-    result_payload = {"status": "ok", "index": index, "active": active}
     invalidate_prop_lib_token()
     return result_payload
 
@@ -589,9 +540,9 @@ def _variant_water_model(prop_id: str, index: int):
 @router.get("/props/{prop_id}/variants/{index}/water")
 def prop_variant_water(prop_id: str, index: int,
                        _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    from app.core.model_water import read_water, water_status
+    from app.core.model_water import LOOK_PRESETS, read_water, water_status
     mp, rot, _target, _measure = _variant_water_model(prop_id, index)
-    return {**water_status(mp, rot), "water": read_water(mp, rot)}
+    return {**water_status(mp, rot), "water": read_water(mp, rot), "looks": LOOK_PRESETS}
 
 
 @router.post("/props/{prop_id}/variants/{index}/water/detect")

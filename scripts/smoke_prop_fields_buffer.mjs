@@ -1,20 +1,19 @@
 /** Behavioral prop draft regression. Run: node scripts/smoke_prop_fields_buffer.mjs */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-const require = createRequire(new URL('../frontend/package.json', import.meta.url));
-const ts = require('typescript');
+const { build } = createRequire(new URL('../frontend/package.json', import.meta.url))('esbuild');
 const dir = await mkdtemp(join(tmpdir(), 'prop-fields-'));
 try {
-  const source = await readFile(new URL('../frontend/src/tabs/props/pendingFields.ts', import.meta.url), 'utf8');
-  const out = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } });
-  const file = join(dir, 'pendingFields.mjs');
-  await writeFile(file, out.outputText);
+  const file = join(dir, 'buffer.mjs');
+  const props = new URL('../frontend/src/tabs/props/', import.meta.url).pathname;
+  await build({ bundle: true, format: 'esm', outfile: file, logLevel: 'silent',
+    stdin: { resolveDir: props, contents: "export * from './pendingFields'; export * from './waterDraft'" } });
   const { emptyFields, queueFields, variantTarget, GENERAL_TARGET, toBulkFieldBody,
     applyVariantDraft, dropDeletedVariant, pendingFieldCount, draftValue,
-    fieldConflicts, dropPendingField } = await import(`file://${file}`);
+    fieldConflicts, dropPendingField, pendingWater, dropGoneWater, waterEdit, waterFields, draftRegions } = await import(`file://${file}`);
   let draft = emptyFields();
   draft = queueFields(draft, variantTarget('uid-b'), { description: 'mine' });
   draft = queueFields(draft, variantTarget('uid-b'), { dims: { height_m: 4 }, markers: [{ id: 'seat', exclude_actions: ['rest'] }] });
@@ -91,5 +90,37 @@ try {
     ['dims', 'description', 'face_targets']);
   assert.deepEqual(toBulkFieldBody(typing, 'old-base').variants['uid-b'].dims,
     base.get(variantTarget('uid-b')).dims);
+  // Orientation, on/off, pane looks and water wait with the rest. An edit back to the stored value is no edit: counted by
+  // hand below. Water r1: level 0.5 over bed 0.2, 2 m per model unit -> depth 0.6 m; at level 0.7 it is (0.7 - 0.2) * 2 = 1.
+  const look = { preset: 'pool', tint: '#3aa7c4', clarity: 0.75 };
+  const region = { id: 'r1', enabled: true, look, level: 0.5, bed: 0.2, depth_m: 0.6 };
+  const b = variantTarget('uid-b');
+  const stored = { active: true, area_defaults: {}, rotation: { x: 0, y: 0, z: 0 }, ...waterFields({ regions: [region] }) };
+  const put = (buf, patch) => queueFields(buf, b, patch, stored);
+  let files = put(emptyFields(), { rotation: { x: 0, y: 90, z: 0 } });
+  files = put(files, { active: false });
+  files = put(files, { area_defaults: { glass_1: { preset: 'mirror' } } });
+  files = put(files, waterEdit('r1', { level: 0.7 }));
+  assert.equal(pendingFieldCount(files), 4);
+  assert.deepEqual(toBulkFieldBody(files, 'r').variants, { 'uid-b': { rotation: { x: 0, y: 90, z: 0 }, active: false,
+    area_defaults: { glass_1: { preset: 'mirror' } }, water: [{ id: 'r1', level: 0.7 }] } });
+  const [turned] = applyVariantDraft([{ ...row('uid-b', 0), active: true, rotation: stored.rotation }], files);
+  assert.deepEqual([turned.rotation.y, turned.active, Object.keys(turned).some((key) => key.startsWith('water'))], [90, false, false]);
+  const [wet] = draftRegions({ regions: [region] }, pendingWater(files, 'uid-b'), 2);
+  assert.deepEqual([wet.level, +wet.depth_m.toFixed(6)], [0.7, 1]);
+  files = put(files, { rotation: { z: 0, y: 0, x: 0 }, active: true, area_defaults: {} });
+  files = put(files, waterEdit('r1', { look: { ...look } }));
+  assert.equal(pendingFieldCount(files), 1);
+  // Detecting again renumbered the areas: r1 is gone, its edit goes too, any other stays.
+  files = put(files, { active: false });
+  files = dropGoneWater(files, new Map([[b, { active: true }]]));
+  assert.deepEqual(toBulkFieldBody(files, 'r').variants, { 'uid-b': { active: false } });
+  files = put(files, { active: true });
+  assert.equal(files.size, 0);
+  // The same edit over another mesh is a conflict although the stored values are equal.
+  const onMesh = (name) => new Map([[b, { rotation: { file: name, value: stored.rotation } }]]);
+  const turn = put(emptyFields(), { rotation: { x: 0, y: 90, z: 0 } });
+  assert.equal(fieldConflicts(turn, onMesh('a.glb'), onMesh('a.glb')).length, 0);
+  assert.equal(fieldConflicts(turn, onMesh('a.glb'), onMesh('b.glb')).length, 1);
   console.log('PASS: merged fields, actions/exclusions, stable UUIDs, disjoint rebase and explicit overlap resolution');
 } finally { await rm(dir, { recursive: true, force: true }); }

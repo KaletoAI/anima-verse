@@ -91,7 +91,7 @@ def authored_pair():
     variant["markers"][0]["access"] = dict(
         actor=dict(x=-.3, z=2, yaw=180), partner=dict(x=.3, z=2, yaw=180))
     F.props._write_sidecar(pid, doc)
-    target["definition_revision"] = F.props.get_prop(pid)["revision"]
+    target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
     measured_entry("run-pair")
     return name, partner, target, pid
 
@@ -115,7 +115,7 @@ def authored_shared_pair():
     marker.pop("access", None)
     marker.pop("spacing_m", None)
     F.props._write_sidecar(pid, doc)
-    target["definition_revision"] = F.props.get_prop(pid)["revision"]
+    target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
     return name, partner, target, pid
 
 
@@ -129,7 +129,7 @@ def setup_run(ability="pose"):
         definition["phases"] = [dict(id=p, label=p, duration_game_s=5, pose_key="sitting")
                                 for p in ("prepare", "drink")]
     F.props._write_sidecar(pid, doc)
-    target["definition_revision"] = F.props.get_prop(pid)["revision"]
+    target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
 
     profile = F.C.get_character_profile(name)
     profile["height"] = 170
@@ -165,7 +165,7 @@ class Runs(unittest.TestCase):
         doc = F.props.read_sidecar(pid)
         doc["model_variants"][0]["markers"][0].pop("access")
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         answer = request(name, target)
         self.assertEqual(answer["status"], "approaching", answer)
         row = R.get(answer["execution_id"])
@@ -181,7 +181,7 @@ class Runs(unittest.TestCase):
         marker.pop("access")
         marker.update(capacity=3, spacing_m=.6)
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         # Entry travel +2 at facing0 starts at z3. The obstacle blocks only
         # the left slot x7.4; the next point (8,3) remains walkable.
         block = F.furniture_prop("First slot obstacle", width=.1, depth=.1, height=1)
@@ -218,7 +218,7 @@ class Runs(unittest.TestCase):
         marker.pop("access")
         marker.update(capacity=3, spacing_m=.6)
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         from app.core.prop_action_paths import plan_approach
         from app.core.prop_action_access import preview_access
         previews = preview_access(doc, prop_id=pid)["rest"][target["variant_uid"]]["body"]
@@ -243,7 +243,7 @@ class Runs(unittest.TestCase):
         doc["actions"][0]["pose_key"] = "lying"
         F.props._write_sidecar(pid, doc)
         clips._write_world_transitions([{"from": "walking", "to": "lying", "kind": "run-enter", "accel": 0}])
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         for mid, x, yaw in (("left", 9.5, 90), ("right", 6.5, -90)):
             plan = plan_approach(name, dict(target, marker_id=mid, slot=0), "actor")
             self.assertEqual(plan["status"], "ok", plan)
@@ -253,7 +253,7 @@ class Runs(unittest.TestCase):
             self.assertEqual(A._entry_spec(name, plan, "lying")[1], "")
         doc["model_variants"][0]["markers"][0]["access"] = {"actor": dict(x=2, z=2, yaw=41)}
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         plan = plan_approach(name, dict(target, marker_id="left", slot=0), "actor")
         self.assertEqual(plan["access"], dict(x=10, z=7, yaw=41, y=0))
         self.assertEqual(A._entry_spec(name, plan, "lying")[1], "entry_transition_mismatch")
@@ -467,7 +467,7 @@ class Runs(unittest.TestCase):
         doc["actions"][0]["pose_key"] = "sleeping"
         doc["model_variants"][0]["markers"][0]["group"] = "lie"
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         measured_entry("sleeping")
         result = request(name, target)
         tick(30)
@@ -612,7 +612,7 @@ class Runs(unittest.TestCase):
         doc = F.props.read_sidecar(pid)
         doc["actions"][0]["presence"] = "alone"
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         other = F.actor(target["location_id"])
         self.assertEqual(request(name, target)["reason"], "presence_not_met")
         F.C.set_character_status(other, "pooled")
@@ -638,7 +638,7 @@ class Runs(unittest.TestCase):
         doc = F.props.read_sidecar(pid)
         doc["actions"][0]["presence"] = "alone"
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         pet = F.actor(target["location_id"])
         profile = F.C.get_character_profile(pet)
         profile["template"] = "animal-default"
@@ -657,7 +657,7 @@ class Runs(unittest.TestCase):
         doc["actions"][0]["presence"] = "policy"
         pose = doc["actions"][0].get("pose_key") or ""
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         F.actor(target["location_id"])
         self.assertIn(A.check(name, {k: target[k] for k in ("location_id", "room_id", "placement_id", "variant_uid")},
                               target["action_id"], target["definition_revision"])["reason"],
@@ -711,7 +711,7 @@ class Runs(unittest.TestCase):
         doc["actions"][0]["requirements"] = [dict(id="energy", target="actor", type="stat",
                                                    stat="run_energy", op="ge", value=40)]
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         result = request(name, target)
         self.assertEqual(result["status"], "approaching", result)
         profile = F.C.get_character_profile(name)
@@ -734,7 +734,7 @@ class Runs(unittest.TestCase):
         requirement = dict(id="rested", target="actor", type="condition", condition_id="run-rested", present=True)
         doc["actions"][0]["requirements"] = [requirement]
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         profile = F.C.get_character_profile(name)
         profile["active_conditions"] = [dict(name="run-rested", duration_hours=1,
             started_at=(F.game_time() - GameDuration.of(hours=2)).canonical())]
@@ -743,13 +743,13 @@ class Runs(unittest.TestCase):
         requirement = dict(id="energy", target="actor", type="stat", stat="run_energy", op="ge", value=40)
         doc["actions"][0]["requirements"] = [requirement]
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         profile["status_effects"] = {}
         F.C.save_character_profile(name, profile)
         self.assertEqual(request(name, target)["reason"], "missing_character_stat")
         requirement["stat"] = "not-a-real-stat"
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         self.assertEqual(request(name, target)["reason"], "unknown_requirement_reference")
         self.assertFalse(R.claims())
 
@@ -826,7 +826,7 @@ class Runs(unittest.TestCase):
                                       interrupt_on_presence_change=interrupt)
             doc["model_variants"][0]["markers"][0]["group"] = "lie"
             F.props._write_sidecar(pid, doc)
-            target["definition_revision"] = F.props.get_prop(pid)["revision"]
+            target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
             measured_entry("sleeping")
             result = request(name, target)
             tick(30)
@@ -955,7 +955,7 @@ class Runs(unittest.TestCase):
         doc["actions"][0]["pose_key"] = "sleeping"
         doc["model_variants"][0]["markers"][0]["group"] = "lie"
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         measured_entry("sleeping")
         result = request(name, target)
         tick(30)
@@ -1115,7 +1115,7 @@ class Runs(unittest.TestCase):
         tick(30)
         tick(2)
         original = F.props.read_sidecar(pid)
-        saved = F.props.bulk_update(pid, base_revision=F.props._document_revision(original),
+        saved = F.props.bulk_update(pid, base_revision=F.props.get_prop(pid)["revision"],
             variants={F.UID: {"markers": []}}, actions=[])
         self.assertTrue(saved)
         geometry = F.S.room_geometry(target["location_id"], target["room_id"])
@@ -1132,11 +1132,10 @@ class Runs(unittest.TestCase):
         self.assertFalse(F.S._in_footprint(after["x"], after["z"], box, F.S.BODY_R_M))
         variant = original["model_variants"][0]
         variant["markers"][0]["id"] = "replacement"
-        current = F.props.read_sidecar(pid)
-        saved = F.props.bulk_update(pid, base_revision=F.props._document_revision(current),
+        saved = F.props.bulk_update(pid, base_revision=F.props.get_prop(pid)["revision"],
             variants={F.UID: {"markers": variant["markers"]}},
             actions=original["actions"])
-        target["definition_revision"] = saved["revision"]
+        target["definition_revision"] = saved["action_revision"]
         restarted = request(name, target)
         self.assertEqual(restarted["status"], "approaching", restarted)
         self.assertEqual(R.get(restarted["execution_id"])["data"]["plans"][name]["entry_anchor"]["marker_id"],
@@ -1207,7 +1206,7 @@ def execution_scenario(stage):
         doc["actions"][0]["pose_key"] = "sleeping"
         doc["model_variants"][0]["markers"][0]["group"] = "lie"
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         measured_entry("sleeping")
         result = request(name, target)
         tick(30)

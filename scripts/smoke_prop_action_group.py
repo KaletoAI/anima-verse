@@ -151,7 +151,7 @@ def authored_trio(genders=None, role_gender=None, *, roles=3, people=3, kind="ru
     marker.update(capacity=roles, spacing_m=.6)
     marker.pop("access", None)
     F.props._write_sidecar(pid, doc)
-    target["definition_revision"] = F.props.get_prop(pid)["revision"]
+    target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
     S.measured_entry(kind)
     people = [name, partner, *others]
     for who, gender in zip(people, genders or ()):
@@ -396,7 +396,7 @@ class Carries(unittest.TestCase):
         copy.update(id=action_id, name=action_id)
         doc["actions"].append(copy)
         F.props._write_sidecar(pid, doc)
-        target["definition_revision"] = F.props.get_prop(pid)["revision"]
+        target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
         return dict(target, action_id=action_id)
 
     def active(self, target, people):

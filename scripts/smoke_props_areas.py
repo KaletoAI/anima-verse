@@ -49,8 +49,8 @@ report "Saved" over a request that reached nothing).
 [2] area_defaults ARE A VARIANT'S, CHECKED AGAINST ITS FILE AREAS
 ---------------------------------------------------------------------------
 `area_defaults` is no prop patch key either. It rides its own writer,
-`set_variant_area_defaults(pid, i, …)` (`POST /world/props/{id}/variants/{i}
-/area-defaults`), and is checked against THAT variant's file areas. With the
+`set_variant_area_defaults(pid, i, …)` (over HTTP `variants` of `POST
+/world/props/{id}/bulk`), and is checked against THAT variant's file areas. With the
 two areas of [1] on variant 0's full file:
 
     {"glass_1": {"preset": "glass"}}    -> stored on the variant entry, and
@@ -1610,7 +1610,7 @@ def main() -> int:
               False, "no ValueError")
     except ValueError as exc:
         check("a PROP patch naming area_defaults is refused (moved to the variant)",
-              "variants/{i}/area-defaults" in str(exc) and sidecar_text(pid) == before,
+              "variants.<i>.area_defaults" in str(exc) and sidecar_text(pid) == before,
               str(exc)[:80])
     check("an unknown variant index answers None",
           store.set_variant_area_defaults(pid, 7, {}) is None)

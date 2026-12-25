@@ -1,9 +1,9 @@
 /** Unsaved edits of a model's water areas: one draft field per value, so that only what was changed is sent. */
-import type { ModelWater, WaterRegion } from './propTypes'
+import type { ModelWater, WaterAreaFields, WaterRegion } from './propTypes'
 
 type Look = WaterRegion['look']
 export type WaterFields = { [field: `water:${string}`]: boolean | number | Look | undefined }
-export type WaterValues = Partial<Pick<WaterRegion, 'enabled' | 'look' | 'level'>>
+export type WaterValues = Partial<Omit<WaterAreaFields, 'id'>>
 const NAMES = ['enabled', 'look', 'level'] as const
 const fieldOf = (id: string, name: (typeof NAMES)[number]) => `water:${id}:${name}` as const
 
@@ -15,7 +15,7 @@ export function waterEdit(id: string, values: WaterValues): WaterFields {
 }
 
 /** Every field the stored water has. */
-export function waterFields(water: ModelWater | null): WaterFields {
+export function waterFields(water: { regions: WaterAreaFields[] } | null): WaterFields {
   return Object.assign({}, ...(water?.regions || []).map((region) => waterEdit(region.id, region)))
 }
 
@@ -31,7 +31,7 @@ export function draftRegions(water: ModelWater | null, draft: WaterFields, scale
   })
 }
 
-/** The changed areas, as `PATCH …/water` takes them. */
+/** The changed areas, as `PATCH …/water` and the `water` of a prop's bulk save take them. */
 export function waterChanges(changed: WaterFields): ({ id: string } & WaterValues)[] {
   const areas = new Map<string, { id: string } & WaterValues>()
   for (const [field, value] of Object.entries(changed)) {

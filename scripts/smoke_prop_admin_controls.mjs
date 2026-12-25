@@ -47,7 +47,7 @@ const api = {
     return { enabled: true, reason: '' };
   },
 };
-for (const name of ['pendingFields', 'propActionAuthoring', 'propActionChecks', 'PropActionChecks']) {
+for (const name of ['../../lib/recordDraft', 'waterDraft', 'pendingFields', 'propActionAuthoring', 'propActionChecks', 'PropActionChecks']) {
   const source = await readFile(new URL(`../frontend/src/tabs/props/${name}.${name.startsWith('Prop') ? 'tsx' : 'ts'}`, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } });
   const module = { exports: {} };
@@ -55,12 +55,12 @@ for (const name of ['pendingFields', 'propActionAuthoring', 'propActionChecks', 
     if (id === 'react') return hooks;
     if (id === '@anima/player-ui') return { Field: () => null, GROUP_MIN_OTHERS: 2 };
     if (id === '../../lib/api') return api;
-    if (id.startsWith('./') && modules.has(id.slice(2))) return modules.get(id.slice(2));
+    if (modules.has(id.replace(/^\.\//, ""))) return modules.get(id.replace(/^\.\//, ''));
     return require(id);
   } });
   modules.set(name, module.exports);
 }
-const workspace = { t: text => text, prop: { id: 'bench', name: 'Bench', revision: 'r1', actions: [{ id: 'rest', name: 'Rest', participants: 1 }] },
+const workspace = { t: text => text, prop: { id: 'bench', name: 'Bench', revision: 'e1', action_revision: 'r1', actions: [{ id: 'rest', name: 'Rest', participants: 1 }] },
   variants: [], buf: modules.get('pendingFields').emptyFields(), catalog: { status: 'ready' }, selectedActionId: 'rest', dirtyCount: 0, saving: false, revisionReady: true };
 let tree;
 function render() {

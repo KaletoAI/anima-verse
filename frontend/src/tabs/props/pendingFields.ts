@@ -1,4 +1,6 @@
-import type { PropVariantGenerator } from './propTypes'
+import { sameValue } from '../../lib/recordDraft'
+import type { PropSlotValues, PropVariantGenerator } from './propTypes'
+import { waterChanges, type WaterFields } from './waterDraft'
 
 /**
  * The prop detail's CHANGE BUFFER — one local draft, one explicit Save.
@@ -39,11 +41,17 @@ import type { PropVariantGenerator } from './propTypes'
  * - Actions share the general draft; serialization moves them to the canonical
  *   top-level `actions` field. Bindings share each variant's UUID-keyed patch.
  *
- * WHAT IS NOT IN THE BUFFER, deliberately: everything that moves a FILE.
- * Rendering or uploading a source image, meshing, picking a mesh from the
- * gallery, the orientation fix, and the variant verbs add / on-off / delete.
- * They change what the mesh signature, the store indices and a running
- * generation address — a draft of them would be a promise about files that do
+ * - Turn a mesh and turn it back → nothing is waiting: a field that says what
+ *   is stored leaves the buffer (`queueFields`, `stored`).
+ * - The orientation fix and the water areas live in the variant's model FILE,
+ *   but they are fields like any other here: the server writes them under the
+ *   same revision. A water area contributes one key per value
+ *   (`water:<area>:<name>`, waterDraft.ts), so only what was changed is sent.
+ *
+ * WHAT IS NOT IN THE BUFFER, deliberately: everything that makes, moves or
+ * removes a file. Rendering or uploading a source image, meshing, picking a
+ * mesh from the gallery, looking for areas or water in it, and the variant
+ * verbs add / delete. A draft of them would be a promise about files that do
  * not exist yet, and the strip's own gallery would be reading a list the server
  * has never heard of. They stay immediate and their reload lands under the
  * draft, which `applyVariantDraft` then puts back on top.
@@ -95,12 +103,38 @@ export function isFieldsDirty(buf: PendingFields): boolean {
 /**
  * Remember these fields for this target. The patch is MERGED into what the
  * target already holds — a later edit of another field must not drop the
- * earlier one — and within one field the last value wins.
+ * earlier one — and within one field the last value wins. `stored`: the values
+ * the server holds; a field edited back to its own is no edit any more.
  */
 export function queueFields(buf: PendingFields, target: string,
-  patch: FieldPatch): PendingFields {
+  patch: FieldPatch, stored: FieldPatch = {}): PendingFields {
+  const fields = { ...(buf.get(target) || {}), ...patch }
+  for (const key of Object.keys(patch)) {
+    if (key in stored && sameValue(fields[key], stored[key])) delete fields[key]
+  }
   const next = new Map(buf)
-  next.set(target, { ...(buf.get(target) || {}), ...patch })
+  if (Object.keys(fields).length) next.set(target, fields)
+  else next.delete(target)
+  return next
+}
+
+const isWater = (field: string) => field.startsWith('water:')
+
+/** The unsaved water values of one variant. */
+export function pendingWater(buf: PendingFields, uid: string): WaterFields {
+  return Object.fromEntries(Object.entries(buf.get(variantTarget(uid)) || {})
+    .filter(([field]) => isWater(field))) as WaterFields
+}
+
+/** Without the water values of areas that are gone from the stored list: nothing on screen could save or drop them. */
+export function dropGoneWater(buf: PendingFields, stored: AuthorFields): PendingFields {
+  let next = buf
+  for (const [target, patch] of buf) {
+    const fields = stored.get(target)
+    for (const field of Object.keys(patch)) {
+      if (fields && isWater(field) && !(field in fields)) next = dropPendingField(next, target, field)
+    }
+  }
   return next
 }
 
@@ -145,15 +179,19 @@ export function toBulkFieldBody(buf: PendingFields, baseRevision: string): {
       if ('actions' in patch) body.actions = actions
       if (Object.keys(general).length) body.general = general
     } else if (target.startsWith('v:')) {
-      variants[target.slice(2)] = patch
+      const areas = waterChanges(patch as WaterFields)
+      variants[target.slice(2)] = {
+        ...Object.fromEntries(Object.entries(patch).filter(([field]) => !isWater(field))),
+        ...(areas.length ? { water: areas } : {}),
+      }
     }
   }
   if (Object.keys(variants).length) body.variants = variants
   return body
 }
 
-/** The variant fields this buffer may carry — the same five the server's
- *  `VARIANT_PATCH_APPLIERS` knows, spelled the same way. */
+/** The variant fields this buffer may carry, spelled the way the server's
+ *  batch save spells them. */
 interface VariantDraftFields {
   index: number
   uid: string
@@ -166,6 +204,9 @@ interface VariantDraftFields {
   generator?: PropVariantGenerator
   target_faces_high?: number | null
   target_faces_low?: number | null
+  active: boolean
+  area_defaults?: PropSlotValues
+  rotation: { x: number; y: number; z: number }
 }
 
 /**
@@ -209,6 +250,8 @@ export function applyVariantDraft<T extends VariantDraftFields>(
       // find a second, stale copy of it under another name.
       delete (out as Record<string, unknown>).face_targets
     }
+    // The same for the water values: who shows the areas lays them on top (`draftRegions`).
+    for (const field of Object.keys(patch)) if (isWater(field)) delete (out as Record<string, unknown>)[field]
     return out
   })
 }

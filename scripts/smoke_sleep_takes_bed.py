@@ -43,7 +43,7 @@ def bed():
     doc["actions"][0]["pose_key"] = "sleeping"
     doc["model_variants"][0]["markers"][0]["group"] = "lie"
     F.props._write_sidecar(pid, doc)
-    target["definition_revision"] = F.props.get_prop(pid)["revision"]
+    target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
     RUNS.measured_entry("sleeping")
     return name, target
 

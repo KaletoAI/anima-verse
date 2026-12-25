@@ -204,7 +204,6 @@ const STATES = {
   'tabs/characters/TemplateCutTextureBox.tsx#confirmBack': 'starts a job and names its cost, deletes nothing',
   'tabs/map/MapTab.tsx#armedProp': 'the prop the next click on the map sets down',
   'tabs/map/TerrainTools.tsx#convArmed': LOCAL,
-  'tabs/props/usePropWorkspace.ts#discardArmed': LOCAL,
   'tabs/variant/OwnMedia.tsx#asking': 'the row whose request is under way, no question',
   'tabs/world/FurnishDialog.tsx#confirmClear': LOCAL,
   'tabs/world/PlanPropStrip.tsx#confirmRemove': LOCAL,
@@ -224,7 +223,7 @@ for (const f of ['components/ModelGallery.tsx', 'tabs/props/PropDetail.tsx', 'ta
 eq('ParkedList asks', text('tabs/variant/ParkedList.tsx').includes('<ConfirmDialog'), true);
 
 /** A click that changes its own button into a question; the rest throw away or convert a local draft. */
-const DRAFTS = ['tabs/characters/CharactersTab.tsx', 'tabs/props/PropDetail.tsx', 'tabs/map/TerrainTools.tsx'];
+const DRAFTS = ['tabs/characters/CharactersTab.tsx', 'tabs/map/TerrainTools.tsx'];
 const armed = tree(join(ROOT, 'frontend/src'))
   .filter((f) => /\bt\([^)]*["'](?:Really (?:delete|remove|reset|discard|convert)|Sure\?|Click again to delete)/.test(readFileSync(f, 'utf8')))
   .map((f) => relative(join(ROOT, 'frontend/src'), f)).sort();

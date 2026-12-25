@@ -397,7 +397,7 @@ name, target, pid = RUNS.setup_run()
 doc = F.props.read_sidecar(pid)
 doc["model_variants"][0]["markers"][0].update(capacity=3, spacing_m=.6)
 F.props._write_sidecar(pid, doc)
-target["definition_revision"] = F.props.get_prop(pid)["revision"]
+target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
 places.invalidate()
 reads = {"n": 0}
 real_list = world_model.list_locations

@@ -747,7 +747,7 @@ def part_p() -> None:
     doc = F.props.read_sidecar(pid)
     doc["actions"][0]["phases"][1]["pose_key"] = second
     F.props._write_sidecar(pid, doc)
-    target["definition_revision"] = F.props.get_prop(pid)["revision"]
+    target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
     eid = RUNS.request(name, target)["execution_id"]
     for step in (30, 2, 2):
         RUNS.tick(step)

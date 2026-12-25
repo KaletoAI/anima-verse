@@ -106,11 +106,13 @@ Hand-derived expectations
     duplicates to the same two lists (DE-7/DE-8/DE-10). Each is a second way
     into data that another route already owns, so what 5a/5b pin is the pair:
     the duplicate is gone AND the surviving one answers.
-      * the six per-field prop-variant routes (``/dims``, ``/description``,
-        ``/ground-offset``, ``/markers``, ``/seasons``, ``/face-targets``)
+      * the per-field prop-variant routes (``/dims``, ``/description``,
+        ``/ground-offset``, ``/markers``, ``/seasons``, ``/face-targets``,
+        since 2026-12-25 also ``/area-defaults`` and ``/active``, and the
+        prop's ``/rotation``)
         wrote what ``POST /world/props/{id}/bulk`` writes, but without its
         "check everything before writing anything" rule.
-        ``/area-defaults``, ``/slot-values``, ``/picture`` and ``/recopy``
+        ``/slot-values``, ``/picture`` and ``/recopy``
         STAY — the Areas tab calls them and the batch does not carry them.
       * the eight unqualified prop MESH routes in ``routes/world.py`` were the
         shorthand for variant 1 of what ``…/variants/{i}/…`` does to the
@@ -406,6 +408,9 @@ DELETED = [
     ("POST", "/world/locations/{location_name}/gallery/{image_name}/toggle-background"),
     # DE-7 — the per-field variant routes, superseded by the batch save.
     ("POST", "/world/props/{prop_id}/variants/{index}/face-targets"),
+    ("POST", "/world/props/{prop_id}/variants/{index}/area-defaults"),
+    ("POST", "/world/props/{prop_id}/variants/{index}/active"),
+    ("POST", "/world/props/{prop_id}/rotation"),
     ("POST", "/world/props/{prop_id}/variants/{index}/seasons"),
     ("POST", "/world/props/{prop_id}/variants/{index}/dims"),
     ("POST", "/world/props/{prop_id}/variants/{index}/description"),
@@ -479,7 +484,6 @@ KEPT = [
     # The survivors of the three duplicate groups above (2026-09-21).
     ("POST", "/world/props/{prop_id}/bulk"),
     ("POST", "/world/props/{prop_id}/generate"),
-    ("POST", "/world/props/{prop_id}/variants/{index}/area-defaults"),
     ("POST", "/world/props/{prop_id}/variants/{index}/slot-values"),
     ("POST", "/world/props/{prop_id}/variants/picture"),
     ("POST", "/world/props/{prop_id}/variants/{index}/recopy"),

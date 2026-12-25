@@ -3129,6 +3129,7 @@ select.ga-input optgroup {
 .prop-workspace-title { min-width: 0; }
 .prop-workspace-title h2 { margin: 0 0 4px; font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
 .prop-workspace-save { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.prop-workspace-save > .ga-detail-toolbar { position: static; flex-wrap: wrap; margin: 0; padding: 0; border: 0; box-shadow: none; }
 .prop-workspace .ga-hint { font-size: 12px; line-height: 1.5; }
 .prop-workspace p { margin: 4px 0 10px; max-width: 76ch; }
 .prop-workspace h3 { font-size: 16px; line-height: 1.4; margin: 0 0 8px; }
@@ -3226,8 +3227,7 @@ select.ga-input optgroup {
 @media (max-width: 799px) {
   .prop-workspace-header { align-items: flex-start; flex-wrap: wrap; padding-top: 4px; gap: 8px; }
   .prop-workspace-save { width: 100%; }
-  .prop-workspace-save > .ga-btn { min-height: 36px; white-space: normal; }
-  .prop-workspace-save > .ga-btn-primary { margin-left: auto; }
+  .prop-workspace-save .ga-btn { min-height: 36px; white-space: normal; }
   .prop-workspace-context { gap: 6px; padding: 8px 0; }
   .prop-workspace-context .ga-hint { flex-basis: 100%; }
   .prop-workspace-body { display: flex; flex-direction: column; gap: 0; }

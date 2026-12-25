@@ -1004,7 +1004,7 @@ def _join_placements(lay: Dict[str, Any], place: Any, room_yaw: float,
             placement.get("action_dependency_invalid")
             or (placement.get("variant_uid") and placement["variant_uid"] != entry["variant_uid"])
             or (placement.get("definition_revision")
-                and placement["definition_revision"] not in (prop.get("revision"), entry["definition_revision"])))
+                and placement["definition_revision"] not in (prop.get("document_revision"), entry["definition_revision"])))
         entry["has_model"] = bool(prop.get("has_model"))
         if prop.get("has_model"):
             # Which resolution tiers the prop has, plus the change key of its

@@ -10,7 +10,7 @@
  * The height OFFSET is not here — for rooms it lives in the plan (layout.model_offset_y). Full model management
  * (list/select/upload) stays in the room editor's 3D tab.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPatch, apiPost } from '../../lib/api'
@@ -24,7 +24,7 @@ import { draftRegions, waterChanges, waterEdit, waterFields, type WaterFields } 
 import { ModelPlacementEditor } from './ModelPlacementEditor'
 import { sameValue } from '../../lib/recordDraft'
 import {
-  AXES, placementChanges, placementOf, savePlacement, turnOf, useShownPlacement, type PlacedModel, type PlacementDraft,
+  AXES, bakesSurface, placementChanges, placementOf, savePlacement, turnOf, useShownPlacement, type PlacedModel, type PlacementDraft,
 } from './modelPlacement'
 import { notifyModel3dChanged, type Model3dChange } from './topDownSnapshot'
 
@@ -83,23 +83,29 @@ export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, o
   const waterController = useModelWater(file ? waterUrl : '', JSON.stringify(model?.rotation) || '', undefined, undefined, waterUrl, file)
   const { water, scale } = waterController
 
-  const reload = useCallback((reset: boolean) => {
-    let stale = false
-    if (reset) {
-      setLoaded(false)
-      setModels([])
-      setSurface(null)
+  // How the model stands and its water are ONE stored state: shown one after the other, the first answer would put the
+  // old values of the second back into a form that was just saved. A reload that fails changes nothing.
+  const readWater = useRef(waterController.read)
+  readWater.current = waterController.read
+  const latest = useRef(0)
+  const reload = useCallback(async () => {
+    const request = ++latest.current
+    try {
+      const d = await apiGet<{ models?: StoredModel[]; meta?: { surface_status?: SurfaceStatus } }>(
+        `/world/locations/${enc}/model3d/status`)
+      if (request !== latest.current) return
+      const showWater = file && d.models?.some((m) => m.filename === file) ? await readWater.current() : null
+      if (request !== latest.current) return
+      setModels(d.models || [])
+      setSurface(d.meta?.surface_status || null)
+      showWater?.()
+    } catch (e) {
+      if (request === latest.current) toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-    apiGet<{ models?: StoredModel[]; meta?: { surface_status?: SurfaceStatus } }>(`/world/locations/${enc}/model3d/status`)
-      .then((d) => {
-        if (stale) return
-        setModels(d.models || [])
-        setSurface(d.meta?.surface_status || null)
-        setLoaded(true)
-      })
-      .catch(() => { if (!stale) setLoaded(true) })
-    return () => { stale = true }
-  }, [enc])
+    if (request === latest.current) setLoaded(true)
+  }, [enc, file, t, toast])
+  const reloadRef = useRef(reload)
+  reloadRef.current = reload
 
   const stored = useMemo((): AdjustDraft => ({ ...placementOf(model, true), ...waterFields(water) }), [model, water])
   const record = useRecordDraft<AdjustDraft>({
@@ -127,12 +133,13 @@ export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, o
   const turning = AXES.some((axis) => (draft.rotation[axis] ?? 0) !== (stored.rotation[axis] ?? 0))
   const wet = Object.keys(draft).some((key) => key.startsWith('water:')
     && !sameValue(draft[key as keyof WaterFields], stored[key as keyof WaterFields]))
+  const bakes = !!model?.active && bakesSurface(stored, draft)
   const change = (patch: Partial<AdjustDraft>) => { setPinned(file); set(patch) }
   const drop = () => { discard(); setPinned('') }
   const save = () => {
     void record.save().then((ok) => {
       if (ok) setPinned('')
-      void waterController.reload()
+      // The listener below reads the stored state again.
       notifyModel3dChanged({ locationId, roomId })
     })
   }
@@ -143,7 +150,13 @@ export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, o
   // The preview shows the active file.
   useShownPlacement(stored, draft, model?.active ? show : undefined)
 
-  useEffect(() => reload(true), [reload])
+  useEffect(() => {
+    setLoaded(false)
+    setModels([])
+    setSurface(null)
+    void reloadRef.current()
+    return () => { latest.current++ }
+  }, [enc])
 
   // A model that appears while this strip is open (a generation finishing in
   // the room editor) has to reach it — otherwise the model renders and its
@@ -151,11 +164,11 @@ export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, o
   useEffect(() => {
     const onChanged = (e: Event) => {
       const det = (e as CustomEvent).detail as Model3dChange
-      if (det.locationId === locationId && (!det.roomId || det.roomId === roomId)) reload(false)
+      if (det.locationId === locationId && (!det.roomId || det.roomId === roomId)) void reloadRef.current()
     }
     window.addEventListener('anima-model3d-changed', onChanged)
     return () => window.removeEventListener('anima-model3d-changed', onChanged)
-  }, [locationId, roomId, reload])
+  }, [locationId, roomId])
 
   // The walkable surface is baked in the background (Blender), so the answer
   // is only "queued" — the status line tells the truth again on the next
@@ -183,7 +196,7 @@ export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, o
     return dirty ? (
       <div className="ga-inline-toolbar">
         <span>{t('3D room model')}: <strong>{roomName}</strong></span>
-        <DetailToolbar inline dirty saving={saving} onSave={save} onDiscard={drop} />
+        <DetailToolbar inline dirty saveKind={bakes ? 'blender' : undefined} saving={saving} onSave={save} onDiscard={drop} />
       </div>
     ) : null
   }
@@ -201,7 +214,7 @@ export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, o
   return createPortal(
     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
       <span className="ga-hint" style={{ fontWeight: 600 }}>{roomName}:</span>
-      <ModelPlacementEditor room record={{ draft, set: change, dirty, saving, discard: drop }} onSave={save}
+      <ModelPlacementEditor room bakes={bakes} record={{ draft, set: change, dirty, saving, discard: drop }} onSave={save}
         rotationRests={wet ? t('Save or discard the water changes first — a turned model needs its water detected again.') : ''}>
       {/* The lattice a figure's feet are put on — baked from the mesh, so it
           is a state to read, not a value to dial. */}

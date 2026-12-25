@@ -221,7 +221,7 @@ def fixture(*, yaw=0, support=False, floor_y=0):
     W.upsert_location(loc, sync_world=True)
     places.invalidate()
     target = {"location_id": loc["id"], "room_id": "hall", "placement_id": "device",
-              "variant_uid": UID, "action_id": "rest", "definition_revision": props.get_prop(pid)["revision"]}
+              "variant_uid": UID, "action_id": "rest", "definition_revision": props.get_prop(pid)["action_revision"]}
     return actor(loc["id"]), target, pid
 
 
@@ -425,7 +425,7 @@ class Paths(unittest.TestCase):
         doc = props.read_sidecar(pid)
         doc["model_variants"][0]["markers"][0]["access"]["actor"]["z"] = .6
         props._write_sidecar(pid, doc)
-        target["definition_revision"] = props.get_prop(pid)["revision"]
+        target["definition_revision"] = props.get_prop(pid)["action_revision"]
         relaxed = N.plan_approach(name, target, "actor")
         self.assertEqual((relaxed["status"], relaxed["entry_mode"]), ("ok", "bridge"))
 

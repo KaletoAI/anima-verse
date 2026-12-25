@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { LiveNumber } from '../../components/LiveNumber'
 import { apiGet, apiPatch, apiPost } from '../../lib/api'
 import { useI18n } from '../../i18n/I18nProvider'
 import type { ModelWater, WaterRegion } from './propTypes'
@@ -7,7 +8,7 @@ import type { WaterValues } from './waterDraft'
 interface WaterResponse {
   status: 'none' | 'valid' | 'stale'
   water: ModelWater | null
-  /** Tint and clarity of each preset (room models). */
+  /** Tint and clarity of each preset. */
   looks?: Record<string, { tint: string; clarity: number }>
 }
 const looks = ['Pool', 'Bath', 'Pond', 'Hot spring', 'Lake', 'Custom']
@@ -86,15 +87,13 @@ export function useModelWater(endpoint: string, revision: string | number,
   const water = data.water
   const extent = water ? (water.measure === 'xyz' ? Math.max(...water.extent_snapped) : Math.max(water.extent_snapped[0], water.extent_snapped[2])) : 1
   const scale = water ? water.target_m / (extent || 1) : 1
-  /** Reads the water again; what is shown stays until the answer. */
-  const reload = async () => {
+  /** Reads the water again and answers what shows it, so that the caller can show it together with something else. */
+  const read = async () => {
     const gen = generation.current
-    try {
-      const d = await apiGet<WaterResponse>(endpoint + query)
-      if (generation.current === gen) setData(d)
-    } catch (e) { if (generation.current === gen) setError((e as Error).message) }
+    const d = await apiGet<WaterResponse>(endpoint + query)
+    return () => { if (generation.current === gen) setData(d) }
   }
-  return { ...data, busy, detecting, error, shape, setShape, size, setSize, scale, patch, detect, reload,
+  return { ...data, busy, detecting, error, shape, setShape, size, setSize, scale, patch, detect, read,
     pick: (point: [number, number, number]) => {
       if (!water || !shape) return
       void patch({ add: { shape, center: [point[0], point[2]], size: size.map(v => v / scale), level: point[1] - water.box_min[1] } })
@@ -102,33 +101,18 @@ export function useModelWater(endpoint: string, revision: string | number,
     } }
 }
 
-/** Keep the drag local; publish its final value as soon as the gesture ends. `live`: publish every value, for a draft. */
-function WaterRange({ value, min, max, step, onCommit, label, live = false }: {
-  value: number; min: number; max: number; step: number; onCommit: (value: number) => void; label: string; live?: boolean
+/** A slider and a number field for one value of the draft. The value shown is rounded to the step, the draft is not. */
+function WaterRange({ value, min, max, step, onChange, label }: {
+  value: number; min: number; max: number; step: number; onChange: (value: number) => void; label: string
 }) {
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
-  const show = (next: number) => { setDraft(next); if (live) onCommit(next) }
-  const commit = (input: HTMLInputElement) => {
-    const parsed = input.valueAsNumber
-    if (!Number.isFinite(parsed)) return
-    const next = Math.min(max, Math.max(min, parsed))
-    if (next !== value) onCommit(next)
-  }
-  return <><input type="range" aria-label={label} min={min} max={max} step={step} value={draft}
-    onChange={e => show(+e.target.value)}
-    onPointerUp={e => commit(e.currentTarget)} onKeyUp={e => commit(e.currentTarget)}
-    onBlur={e => commit(e.currentTarget)} />
-    <input className="ga-input" type="number" aria-label={label} min={min} max={max} step={step}
-      value={draft} style={{ width: 88 }} onChange={e => {
-        const next = e.currentTarget.valueAsNumber
-        if (Number.isFinite(next)) show(Math.min(max, Math.max(min, next)))
-      }} onBlur={e => commit(e.currentTarget)}
-      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+  return <><input type="range" aria-label={label} min={min} max={max} step={step} value={value}
+    onChange={e => onChange(Math.min(max, Math.max(min, e.target.valueAsNumber)))} />
+    <LiveNumber label={label} min={min} max={max} step={step} width={88} onChange={onChange}
+      value={Number((Math.round(value / step) * step).toFixed(6))} />
   </>
 }
 
-/** Unsaved edits of the areas; without it a change is stored at once. */
+/** The unsaved edits of the areas, held by the editor whose Save stores them. */
 export interface WaterEdit {
   regions: WaterRegion[]
   change: (id: string, values: WaterValues) => void
@@ -139,20 +123,13 @@ export interface WaterEdit {
 }
 
 export function WaterPanel({ controller: c, onPlace, edit }: {
-  controller: ReturnType<typeof useModelWater>; onPlace?: () => void; edit?: WaterEdit
+  controller: ReturnType<typeof useModelWater>; onPlace?: () => void; edit: WaterEdit
 }) {
   const { t } = useI18n()
   const { setShape } = c
-  const change = (r: WaterRegion, fields: object) => {
-    if (edit) edit.change(r.id, fields)
-    else void c.patch({ regions: [{ id: r.id, ...fields }] })
-  }
-  const lookOf = (r: WaterRegion, preset: string) => {
-    if (preset === 'custom') return { ...r.look, preset }
-    return edit ? { preset, ...c.looks?.[preset] } : { preset }
-  }
-  const live = !!edit
-  const blocked = !!edit?.unsaved
+  const change = (r: WaterRegion, fields: WaterValues) => edit.change(r.id, fields)
+  const lookOf = (r: WaterRegion, preset: string) => ({ ...r.look, preset, ...c.looks?.[preset] })
+  const blocked = edit.unsaved
   const blockedWhy = blocked ? t('Save or discard your edits first') : undefined
   useEffect(() => {
     const cancel = (e: KeyboardEvent) => { if (e.key === 'Escape') setShape(null) }
@@ -161,8 +138,7 @@ export function WaterPanel({ controller: c, onPlace, edit }: {
   }, [setShape])
   return <section className="ga-form" style={{ width: '100%', gap: 8 }}>
     <div className="ga-form-section-label">{t('Water')}</div>
-    {edit ? edit.rests && <p className="ga-hint">{edit.rests}</p>
-      : <p className="ga-hint">{t("Applies immediately. Discard does not undo water changes.")}</p>}
+    {edit.rests && <p className="ga-hint">{edit.rests}</p>}
     <div aria-live="polite">{t(c.status === 'valid' ? 'Water detected' : c.status === 'stale' ? 'Water is stale — detect again' : 'No water detected')}
       {c.water && <> · {t('Regions')}: {c.water.regions.length}</>}
     </div>
@@ -170,8 +146,8 @@ export function WaterPanel({ controller: c, onPlace, edit }: {
       {c.detecting ? <> <span className="tool-status-spinner" style={{ display: 'inline-block', verticalAlign: 'middle' }} /> {t('Detecting water…')}</> : t('Detect water')}
     </button>
     {c.error && <div role="alert" className="ga-hint">{t(c.error)}</div>}
-    <fieldset disabled={c.busy || c.detecting || !!edit?.rests} style={{ border: 0, padding: 0, margin: 0 }}>
-      {(edit?.regions || c.water?.regions)?.map(r => <div key={r.id} className="ga-form" style={{ marginBottom: 12, gap: 6 }}>
+    <fieldset disabled={c.busy || c.detecting || !!edit.rests} style={{ border: 0, padding: 0, margin: 0 }}>
+      {c.water && edit.regions.map(r => <div key={r.id} className="ga-form" style={{ marginBottom: 12, gap: 6 }}>
         <label><input type="checkbox" checked={r.enabled} onChange={e => change(r, { enabled: e.target.checked })} /> {r.id} · {t(r.kind === 'basin' ? 'Basin' : r.kind === 'painted' ? 'Painted water' : 'Manual water')} · {t(r.confidence === 'sure' ? 'Sure' : 'Candidate')}</label>
         <span>{r.area_m2.toFixed(2)} m² · {t('Depth')}: {(r.depth_m * 100).toFixed(0)} cm</span>
         <label>{t('Look')} <select className="ga-input" value={r.look.preset} onChange={e => change(r, { look: lookOf(r, e.target.value) })}>
@@ -179,9 +155,9 @@ export function WaterPanel({ controller: c, onPlace, edit }: {
         </select></label>
         {r.look.preset === 'custom' && <>
           <label>{t('Tint')} <input type="color" value={r.look.tint} onChange={e => change(r, { look: { ...r.look, tint: e.target.value } })} /></label>
-          <div>{t('Clarity')} <WaterRange label={`${r.id}: ${t('Clarity')}`} min={0} max={1} step={0.01} value={r.look.clarity} live={live} onCommit={v => change(r, { look: { ...r.look, clarity: v } })} /></div>
+          <div>{t('Clarity')} <WaterRange label={`${r.id}: ${t('Clarity')}`} min={0} max={1} step={0.01} value={r.look.clarity} onChange={v => change(r, { look: { ...r.look, clarity: v } })} /></div>
         </>}
-        <div>{t('Water level (cm)')} <WaterRange label={`${r.id}: ${t('Water level (cm)')}`} min={r.bed * c.scale * 100} max={(c.water!.box_max[1] - c.water!.box_min[1]) * c.scale * 100} step={1} value={r.level * c.scale * 100} live={live} onCommit={v => change(r, { level: v / (100 * c.scale) })} /> cm · {t('Depth')}: {(r.depth_m * 100).toFixed(0)} cm</div>
+        <div>{t('Water level (cm)')} <WaterRange label={`${r.id}: ${t('Water level (cm)')}`} min={r.bed * c.scale * 100} max={(c.water!.box_max[1] - c.water!.box_min[1]) * c.scale * 100} step={1} value={r.level * c.scale * 100} onChange={v => change(r, { level: v / (100 * c.scale) })} /> cm · {t('Depth')}: {(r.depth_m * 100).toFixed(0)} cm</div>
         {r.kind === 'manual' && <button type="button" className="ga-btn ga-btn-sm" disabled={blocked} title={blockedWhy} onClick={() => { void c.patch({ remove: [r.id] }) }}>{t('Remove')}</button>}
       </div>)}
       {c.water && <>

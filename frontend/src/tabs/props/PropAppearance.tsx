@@ -8,12 +8,12 @@ import type { PropWorkspace } from './usePropWorkspace'
 export function PropAppearance({ workspace }: { workspace: PropWorkspace }) {
   const { shownVariant, t, lightPreset, setPlacing, queueVariant, variant, light,
     editLight, placing, shownHasMesh, previewFile, drawKind, armPlacing,
-    variants, waterController, setDrawKind, prop, serverVariants, variantMax,
+    variants, waterController, waterEditor, setDrawKind, prop, serverVariants, variantMax,
     reloadKey, variantAreas, areasFailed, areaTools, meshesChanged,
-    beforeImmediate, prepareVariantOperation, setMobilePane, dirtyCount } = workspace
+    prepareVariantOperation, setMobilePane } = workspace
   return <div className="ga-form prop-area-content">
     <h3>{t("Appearance")}</h3>
-    <p className="ga-hint">{t("Light belongs to the shared draft. Surfaces and water apply immediately.")}</p>
+    <p className="ga-hint">{t("Light, pane looks and the water values are stored by Save. Detecting, adding and removing act at once.")}</p>
           {shownVariant && <fieldset className="prop-editor-fields" disabled={!!previewFile}>
             <div className="ga-form-section-label">{t('Prop light')}</div>
             <Field label={t('Light preset')}>
@@ -110,17 +110,11 @@ export function PropAppearance({ workspace }: { workspace: PropWorkspace }) {
           </fieldset>}
     {previewFile && <p role="status" className="ga-hint">{t("Historical mesh preview: light, surface and water editing are locked. Return to the published model in the preview.")}</p>}
     <fieldset className="prop-editor-fields" disabled={!!previewFile}>
-
-    {dirtyCount > 0 && <button type="button" className="ga-btn" onClick={async () => {
-      if (await beforeImmediate(t("Use water tools"))) await meshesChanged()
-    }}>{t("Save draft & use water tools")}</button>}
-    <fieldset className="prop-editor-fields" disabled={dirtyCount > 0}>
-          {shownVariant && shownHasMesh && <WaterPanel controller={waterController} onPlace={() => {
+          {shownVariant && shownHasMesh && <WaterPanel controller={waterController} edit={waterEditor} onPlace={() => {
             setPlacing(null)
             setDrawKind('')
             setMobilePane('preview')
           }} />}
-    </fieldset>
           {shownHasMesh ? (
             <PropAreasPanel
               prop={prop}
@@ -136,6 +130,8 @@ export function PropAppearance({ workspace }: { workspace: PropWorkspace }) {
               // switches the preview in the column beside it and shares its
               // call lock.
               tools={areaTools}
+              paneLooks={shownVariant?.area_defaults || {}}
+              onPaneLooks={(area_defaults) => queueVariant(variant, { area_defaults })}
               prepareVariantOperation={prepareVariantOperation}
               onVariantsChanged={() => { void meshesChanged() }}
             />

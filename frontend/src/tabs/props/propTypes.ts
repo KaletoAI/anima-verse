@@ -102,7 +102,10 @@ export interface SurfaceStatus {
 
 export interface PropFull {
   id: string
+  /** What a draft is saved under: the document and what the editor writes into the model files. */
   revision: string
+  /** The document as the game runs it, package actions included. */
+  action_revision: string
   actions: ActionDefinition[]
   unmatched_action_count?: number
   /** Package actions this prop does not offer (ids with the `pack-` prefix). */
@@ -309,12 +312,10 @@ export interface PropVariantTier {
    *  any?" costs no second request. Full records only. */
   areas?: PropArea[]
   /** The orientation fix of this variant's active FULL FILE, in degrees —
-   *  what the 3D client applies on load and what `POST …/rotation?variant=i`
-   *  writes. Full records only. */
+   *  what the 3D client applies on load. Full records only. */
   rotation?: { x?: number; y?: number; z?: number }
   /** What this variant shows in its PANES when nothing was hung on them — the
-   *  counterpart of `slot_values` on the same entry, edited through
-   *  `POST …/variants/{i}/area-defaults`. Full records only. */
+   *  counterpart of `slot_values` on the same entry. Full records only. */
   area_defaults?: PropSlotValues
   /** What THIS variant shows in its picture areas (absent/empty = a plain
    *  model variant). */
@@ -516,9 +517,12 @@ export interface PropVariant {
   slot_values?: PropSlotValues
   /** What THIS variant's panes show when nothing was hung on them, keyed by
    *  area id — the counterpart of `slot_values`, checked against this
-   *  variant's own file (v2 E1) and written by
-   *  `POST …/variants/{i}/area-defaults`. */
+   *  variant's own file (v2 E1). */
   area_defaults?: PropSlotValues
+  /** The orientation fix of its active model file, in degrees. */
+  rotation: { x: number; y: number; z: number }
+  /** What an admin may set of each water area found in that file. */
+  water: WaterAreaFields[]
   /** The name the variant is listed under. Derived from the picture file
    *  names when it was created without one. */
   label?: string
@@ -872,6 +876,8 @@ export interface WaterRegion {
   depth_m: number
   look: { preset: string; tint: string; clarity: number }
 }
+/** What an admin may set of a water area. */
+export type WaterAreaFields = Pick<WaterRegion, 'id' | 'enabled' | 'look' | 'level'>
 export interface ModelWater {
   detected_at: string
   target_m: number

@@ -10,6 +10,7 @@ import { SignBuildPanel } from './SignBuildPanel'
 import { TreeBuildPanel } from './TreeBuildPanel'
 import { PROP_EXTRA_VIEWS, PROP_VARIANT_GENERATORS, type PropVariantGenerator } from './propTypes'
 import { propGenerationTarget } from './propOperations'
+import { LiveNumber } from '../../components/LiveNumber'
 import { SliderInput } from '../../components/SliderInput'
 import { DESC_ROWS_OPEN, DESC_ROWS_REST, DIM_FIELDS, SINK_LIMIT_M } from './variantFields'
 import { VIEW_LABEL } from './usePropWorkspace'
@@ -35,8 +36,8 @@ export function PropAssets({ workspace, guard }: {
     sourceUploadRef, uploadSource, onRefresh, setUploadView, viewUploadRef,
     deleteView, uploadView, openMeshGeneration,
     dimDraft, editDim, commitDim, commitSink, descOpen, descDraft, setDescOpen,
-    setDescDraft, commitDesc, shownHasMesh, variantAreas, rotate, variantRotation,
-    setRotationAxis, areasFailed, surfaceLabel, bakeSurface, shownSurface,
+    setDescDraft, commitDesc, shownHasMesh, variantRotation,
+    turnAxis, rotationRests, surfaceLabel, bakeSurface, shownSurface,
     removeSurface, previewFile, showStoredFile,
     meshesChanged, commitFaces, backendFaces, onGenerating, openRegeneration,
     variantMax, queueVariant, generatingVariants, prepareVariantOperation,
@@ -139,7 +140,7 @@ export function PropAssets({ workspace, guard }: {
       />
     )}
     {generator === 'img2mesh' && <>
-    <p className="ga-hint">{t('Uploads, generation, orientation and walkable surfaces apply immediately. Description, dimensions, ground offset and budgets belong to the draft.')}</p>
+    <p className="ga-hint">{t('Uploads, generation and “Bake surface” act at once. Everything else is stored by Save.')}</p>
     <div className="ga-form-row" style={{ gap: 6, flexWrap: 'wrap' }}>
       <button type="button" className="ga-btn" disabled={variantBusy || !shownVariant}
         title={variantBusy ? t('This variant is generating right now.') : undefined}
@@ -461,33 +462,23 @@ export function PropAssets({ workspace, guard }: {
               <div className="ga-form-section-label">
                 {t('Orientation fix')}
               </div>
-              <div className="ga-form-row">
+              <fieldset className="ga-form-row" disabled={!!rotationRests} style={{ border: 0, padding: 0, margin: 0 }}>
                 {(['x', 'y', 'z'] as const).map((axis) => (
                   <span key={axis} style={{ display: 'inline-flex', gap: 2, alignItems: 'center' }}>
                     <button type="button" className="ga-btn ga-btn-sm"
-                      disabled={!variantAreas}
-                      onClick={() => { void rotate(axis) }} title={t('+90°')}>
+                      onClick={() => turnAxis(axis, (variantRotation?.[axis] || 0) + 90)} title={t('+90°')}>
                       ↻ {axis.toUpperCase()}
                     </button>
-                    <input
-                      key={`${axis}-${variant}-${variantRotation?.[axis] || 0}`}
-                      className="ga-input" type="number" min={-360} max={720} step={0.1}
-                      style={{ width: 64 }}
-                      disabled={!variantAreas}
-                      defaultValue={variantRotation?.[axis] || 0}
+                    <LiveNumber key={`${axis}-${variant}`} min={-360} max={720} step={0.1} width={64}
+                      label={`${t('Rotation')} ${axis.toUpperCase()}`}
+                      value={variantRotation?.[axis] || 0}
                       title={t('Exact angle in degrees — free rotation for meshes that came out tilted.')}
-                      onBlur={(e) => { void setRotationAxis(axis, e.target.value) }}
-                      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-                    />
+                      onChange={(degrees) => turnAxis(axis, degrees)} />
                   </span>
                 ))}
-              </div>
+              </fieldset>
               <span className="ga-hint">
-                {variantAreas
-                  ? t('Orientation fix of this variant’s model file — persisted; the 3D client applies it on load.')
-                  : (areasFailed
-                    ? t('Could not read this prop’s areas — reload the page.')
-                    : t('Reading the areas…'))}
+                {rotationRests || t('Turns this variant’s model file; the 3D client applies it on load.')}
               </span>
             </>
           ) : null}

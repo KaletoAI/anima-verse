@@ -58,7 +58,7 @@ def second_action(pid, target):
     doc = F.props.read_sidecar(pid)
     doc['actions'].append(dict(deepcopy(doc['actions'][0]), id='rest-2', name='Rest 2'))
     F.props._write_sidecar(pid, doc)
-    target['definition_revision'] = F.props.get_prop(pid)['revision']
+    target['definition_revision'] = F.props.get_prop(pid)['action_revision']
 
 
 def until_active(execution_id, limit=12):

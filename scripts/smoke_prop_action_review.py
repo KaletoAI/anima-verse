@@ -225,7 +225,7 @@ class Review(unittest.TestCase):
         doc = F.props.read_sidecar(pid)
         doc['actions'].append(dict(deepcopy(doc['actions'][0]), id='rest-2', name='Rest 2'))
         F.props._write_sidecar(pid, doc)
-        target['definition_revision'] = F.props.get_prop(pid)['revision']
+        target['definition_revision'] = F.props.get_prop(pid)['action_revision']
         directory = F.ROOT / 'clips'
         (directory / 'run-exit.fbx').write_bytes(b'private deterministic asset fixture')
         (directory / 'run-exit.json').write_text(json.dumps(dict(
@@ -266,7 +266,7 @@ class Review(unittest.TestCase):
         doc = F.props.read_sidecar(pid)
         doc['actions'].append(dict(deepcopy(doc['actions'][0]), id='rest-2', name='Rest 2'))
         F.props._write_sidecar(pid, doc)
-        target['definition_revision'] = F.props.get_prop(pid)['revision']
+        target['definition_revision'] = F.props.get_prop(pid)['action_revision']
         first = S.request(name, target)
         S.tick(30)
         S.tick(2)
@@ -296,7 +296,7 @@ class Review(unittest.TestCase):
         doc = F.props.read_sidecar(pid)
         doc['actions'].append(dict(deepcopy(doc['actions'][0]), id='rest-2', name='Rest 2'))
         F.props._write_sidecar(pid, doc)
-        target['definition_revision'] = F.props.get_prop(pid)['revision']
+        target['definition_revision'] = F.props.get_prop(pid)['action_revision']
         first = S.request(name, target)
         S.tick(30)
         S.tick(2)
