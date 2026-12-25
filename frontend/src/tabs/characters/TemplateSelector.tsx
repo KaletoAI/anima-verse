@@ -8,7 +8,7 @@
  * Afterwards `onSwitched()` → reload the editor.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -35,7 +35,7 @@ export function TemplateSelector({
   const { t } = useI18n()
   const { toast } = useToast()
   const [templates, setTemplates] = useState<TmplRef[]>([])
-  const [pending, setPending] = useState<DiffResp | null>(null) // Diff wartet auf Bestätigung
+  const [pending, setPending] = useState<DiffResp | null>(null) // a diff that waits for the answer
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -76,10 +76,10 @@ export function TemplateSelector({
           { new_template: newTemplate, mode: 'diff' },
         )
         if ((d.added || []).length || (d.removed || []).length) {
-          setPending(d) // Bestätigung anzeigen
+          setPending(d) // ask
           setBusy(false)
         } else {
-          await apply(newTemplate) // nichts geht verloren → direkt
+          await apply(newTemplate) // nothing gets lost: switch at once
         }
       } catch (e) {
         toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -125,49 +125,33 @@ export function TemplateSelector({
 
       {/* The select sits in the toolbar next to the name, where nothing may
           grow: the field diff of a switch is a modal on document.body. */}
-      {pending ? createPortal(
-        <div className="ga-modal-backdrop" role="presentation">
-          <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Switch template')}
-               style={{ maxWidth: 560 }}>
-            <div className="ga-modal-header">
-              <h3>{t('Switch template')}: {pending.old_template} → {pending.new_template}</h3>
-            </div>
-            <div className="ga-modal-body" style={{ fontSize: 13 }}>
-              {pending.added.length > 0 ? (
-                <div>
-                  <div className="ga-template-diff-head">{t('New fields (filled with default):')}</div>
-                  {pending.added.map((f) => (
-                    <div key={f.key} className="ga-template-diff-add">
-                      + {fieldLabel(f)}
-                      {f.default !== null && f.default !== undefined && f.default !== '' ? ` = ${String(f.default)}` : ''}
-                    </div>
-                  ))}
+      {pending ? (
+        <ConfirmDialog open title={t('Switch template')} message={`${pending.old_template} → ${pending.new_template}`}
+          busy={busy} confirmLabel={t('Switch')} onConfirm={() => { void apply(pending.new_template) }}
+          onClose={() => setPending(null)}>
+          {pending.added.length > 0 ? (
+            <div>
+              <div className="ga-template-diff-head">{t('New fields (filled with default):')}</div>
+              {pending.added.map((f) => (
+                <div key={f.key} className="ga-template-diff-add">
+                  + {fieldLabel(f)}
+                  {f.default !== null && f.default !== undefined && f.default !== '' ? ` = ${String(f.default)}` : ''}
                 </div>
-              ) : null}
-              {pending.removed.length > 0 ? (
-                <div>
-                  <div className="ga-template-diff-head">{t('Removed fields (values are lost!):')}</div>
-                  {pending.removed.map((f) => (
-                    <div key={f.key} className="ga-template-diff-rem">
-                      − {fieldLabel(f)}
-                      {f.current_value ? ` (${String(f.current_value).slice(0, 50)})` : ''}
-                    </div>
-                  ))}
+              ))}
+            </div>
+          ) : null}
+          {pending.removed.length > 0 ? (
+            <div>
+              <div className="ga-template-diff-head">{t('Removed fields (values are lost!):')}</div>
+              {pending.removed.map((f) => (
+                <div key={f.key} className="ga-template-diff-rem">
+                  − {fieldLabel(f)}
+                  {f.current_value ? ` (${String(f.current_value).slice(0, 50)})` : ''}
                 </div>
-              ) : null}
+              ))}
             </div>
-            <div className="ga-modal-footer">
-              <button type="button" className="ga-btn" disabled={busy} onClick={() => setPending(null)}>
-                {t('Cancel')}
-              </button>
-              <button type="button" className="ga-btn ga-btn-primary" disabled={busy}
-                onClick={() => apply(pending.new_template)}>
-                {t('Switch')}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body,
+          ) : null}
+        </ConfirmDialog>
       ) : null}
     </>
   )

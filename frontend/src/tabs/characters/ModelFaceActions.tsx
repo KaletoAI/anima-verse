@@ -31,8 +31,7 @@
  * asks it to poll until the run ends; completion toasts are raised here.
  */
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Field } from '@anima/player-ui'
+import { Field, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -467,182 +466,174 @@ export function ModelFaceActions({ character, st, face, signature, cleanup, hasM
         {t('The rigger changed the baked face texture — the face correction may be lost. Revert restores the previous model.')}
       </p> : null}
 
-      {cleanupOpen && cleanup ? createPortal(
-        <div className="ga-modal-backdrop" onClick={() => { if (!busy) setCleanupOpen(false) }}>
-          <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Re-apply face cleanup')}
-            style={{ maxWidth: 520 }} onClick={e => e.stopPropagation()}>
-            <div className="ga-modal-header">{t('Re-apply face cleanup')}</div>
-            <div className="ga-modal-body">
-              <p>{t('The stored mesh is cleaned in place (lash flaps folded back onto their root, lips neutralised), then everything after it is rebuilt from it.')}</p>
-              <p><strong>{t('Hub jobs')}:</strong> {jobsText}</p>
-              <p className="ga-hint">{t('Normalize, extension bones and collision capsules follow the rig locally.')}</p>
-              {pipeline ? <p className="ga-hint">{t('Every figure is built on the base body: each one turns stale and the next Build rebuilds it.')}</p> : null}
-              {cleanup.status === 'applied' ? <p className="ga-hint">{t('The stored mesh was cleaned by an older version; the new version starts again from the mesher\'s original mesh.')}</p> : null}
-            </div>
-            <div className="ga-modal-footer">
+      {cleanupOpen && cleanup ? (
+        <Modal title={t('Re-apply face cleanup')} busy={busy}
+          onClose={() => setCleanupOpen(false)} style={{ maxWidth: 520 }}
+          footer={
+            <>
               <button type="button" className="ga-btn" disabled={busy} onClick={() => setCleanupOpen(false)}>{t('Cancel')}</button>
               <button type="button" className="ga-btn ga-btn-primary" disabled={pending || !cleanup.can_reapply}
                 onClick={() => { void reapplyCleanup() }}>{t('Re-apply face cleanup')}</button>
-            </div>
-          </div>
-        </div>, document.body) : null}
-      {faceOpen ? createPortal(
-        <div className="ga-modal-backdrop" onClick={() => { if (!busy) setFaceOpen(false) }}>
-          <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Face retexture')}
-            style={{ maxWidth: 560 }} onClick={e => e.stopPropagation()}>
-            <div className="ga-modal-header">{t('Face retexture')}</div>
-            <div className="ga-modal-body ga-form">
-              <p className="ga-hint">{t('Corrects the face texture from the original photo, then rebuilds the rig and derived meshes. Each run starts from the original unrigged mesh.')}</p>
-              {pipeline ? <p className="ga-hint" role="status">{t('Face applies to the base body; outfits are rebuilt.')}</p> : null}
-              <fieldset className="ga-fieldset">
-                <legend className="ga-fieldset-title">{t('Source check')}</legend>
-                <Field label={t('Reference image')}>
-                  <div className="ga-hint" title={t('Face texture source — chosen in the Base body settings')}>
-                    {faceCheck ? (faceCheck.reference === 'face' ? t('Face view') : t('Front view (pose render)')) : '…'}
-                    {' · '}{t('set in the face settings')}
-                  </div>
-                  {faceCheck && faceCheck.reference === 'face' && faceCheck.face_problem ? <div className="ga-field-hint" role="status" style={WARN}>
-                    {faceReferenceNotice(faceCheck, t)}
-                    {faceViewFirst ? ` · ${t('+1 image job (face view)')}` : ''}
-                  </div> : null}
-                </Field>
-                <Field label={`${t('Skin colour correction')} ${Math.round(facePhoto.skin_recolor * 100)} %`}
-                  tip={t("Recolours the model's own skin (face, neck, arms, hands) toward the photo's skin tone — for meshes that came out too red. Clothes and hair stay. Runs on the hub (needs GLBFaceRetexture 1.3).")}>
-                  <input type="range" min={0} max={100} step={5} value={facePhoto.skin_recolor * 100}
-                    disabled={busy || !faceCheck?.skin_recolor_supported}
-                    title={!faceCheck?.skin_recolor_supported ? t('needs GLBFaceRetexture >= 1.3') : undefined}
-                    onChange={e => setFacePhoto(v => ({ ...v, skin_recolor: e.target.valueAsNumber / 100 }))} />
-                </Field>
-                {photoPreview.error ? <div role="alert">{t(photoPreview.error)}</div> : <div style={{ display: 'flex', gap: 12 }}>
-                  <div>{t('Original')}{photoPreview.original ? <img src={photoPreview.original} alt={t('Original')} style={{ display: 'block', maxWidth: 160, maxHeight: 160 }} /> : null}</div>
-                  <div>{t('Adjusted')}{photoPreview.adjusted ? <img src={photoPreview.adjusted} alt={t('Adjusted')} style={{ display: 'block', maxWidth: 160, maxHeight: 160 }} /> : null}</div>
-                </div>}
-                {hubPhotoControls ? <div className="ga-field-hint">{t('Light balance and tone match run on the hub with face landmarks; the preview is an approximation without tone match.')}</div> : null}
-                {faceCheckError ? <div className="ga-status-danger" role="alert">✗ {faceCheckError}</div> : null}
-                {!faceCheck && !faceCheckError ? <div className="ga-hint" role="status">{t('Checking face retexture eligibility…')}</div> : null}
-                {faceCheck ? <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {[...faceCheck.problems, ...faceCheck.runnable_problems].map(p => <div key={p.code} role="alert">
-                    <div className="ga-status-danger">✗ {p.message}{p.detail ? ` (${p.detail})` : ''}</div>
-                    {p.fix ? <div className="ga-field-hint">→ {p.fix}</div> : null}
-                  </div>)}
-                  {faceCheck.warnings.map(w => <div key={w.code} className="ga-field-warn">⚠ {w.message}</div>)}
-                  {faceCheck.ok && faceCheck.runnable && photoPreviewReady ? <div className="ga-status-ok">✓ {t('Ready for face retexture.')}</div> : null}
-                </div> : null}
-              </fieldset>
-              <fieldset className="ga-fieldset">
-                <legend className="ga-fieldset-title">{t('Backends')}</legend>
-                <Field label={t('Face retexture backend')}
-                  hint={t('Auto uses the routing chain of the occasion "Face retexture". An explicit pick has no fallback.')}>
-                  <select className="ga-input" value={faceBackend} disabled={busy}
-                    onChange={e => { setFaceCheck(null); setFaceBackend(e.target.value) }}>
-                    <option value="">{t('Auto (routing)')}</option>
-                    {(st.face_retexture_backends || []).map(b => <option key={b.name} value={b.name}>{b.name}{b.model ? ` · ${b.model}` : ''}</option>)}
-                  </select>
-                </Field>
-                <label className="ga-check-row" style={{ margin: '8px 0 4px' }}>
-                  <input type="checkbox" checked={upscaleFirst} disabled={busy} onChange={e => setUpscaleFirst(e.target.checked)} />
-                  <span>{t('Upscale reference first')}</span>
-                </label>
-                {upscaleFirst ? <Field label={t('Upscale backend')}
-                  hint={t('A sharper photo gives a sharper face. If the upscaler fails, the original photo is used.')}>
-                  <select className="ga-input" value={upscaleBackend} disabled={busy} onChange={e => setUpscaleBackend(e.target.value)}>
-                    <option value="">{t('Auto (routing)')}</option>
-                    {(st.upscale_backends || []).map(b => <option key={b.name} value={b.name}>{b.name}</option>)}
-                  </select>
-                </Field> : null}
-              </fieldset>
-              <details>
-                <summary style={{ cursor: 'pointer' }}>{t('Advanced')}{advanced ? ` · ${t('{n} not at the default').replace('{n}', String(advanced))}` : ''}</summary>
-                <Field label={`${t('Light balance')} ${Math.round(facePhoto.balance * 100)} %`}
-                  tip={t('Removes broad light from the face photo: side light and, on the hub (GLBFaceRetexture 1.2), the darker face edges that show as a shadow along the projection border. Features stay; nothing is mirrored.')}>
-                  <input type="range" min={0} max={100} step={5} value={facePhoto.balance * 100}
-                    disabled={busy || (!hubPhotoControls && faceReference !== 'face')}
-                    title={!hubPhotoControls && faceReference !== 'face' ? t('Light balance needs the face view (a cut-out head)') : undefined}
-                    onChange={e => setFacePhoto(v => ({ ...v, balance: e.target.valueAsNumber / 100 }))} />
-                </Field>
-                <Field label={`${t('Skin tone match')} ${Math.round(facePhoto.tone_match * 100)} %`}
-                  tip={t("Pulls the face's overall skin colour and brightness toward the model's own face skin, so the projection blends in without a seam. Runs on the hub (needs GLBFaceRetexture 1.1.1).")}>
-                  <input type="range" min={0} max={100} step={5} value={facePhoto.tone_match * 100}
-                    disabled={busy || !hubPhotoControls}
-                    title={!hubPhotoControls ? t('the face retexture backend does not support tone match (needs node GLBFaceRetexture >= 1.1)') : undefined}
-                    onChange={e => setFacePhoto(v => ({ ...v, tone_match: e.target.valueAsNumber / 100 }))} />
-                </Field>
-                <Field label={`${t('Face brightness')} ${Math.round(facePhoto.brightness * 100)} %`}
-                  tip={t("Scales the photo's brightness before projection — lower it when the face looks too bright on the model.")}>
-                  <input type="range" min={50} max={150} step={5} value={facePhoto.brightness * 100} disabled={busy}
-                    onChange={e => setFacePhoto(v => ({ ...v, brightness: e.target.valueAsNumber / 100 }))} />
-                </Field>
-                <div className="ga-form-row">
-                  <Field label={t('Strength')} compact tip={t('How strongly the photo replaces the face texture (0–1).')}>
-                    <input className="ga-input" type="number" min={0} max={1} step={0.05}
-                      value={faceControls.strength} disabled={busy}
-                      onChange={e => setFaceControls(v => ({ ...v, strength: e.target.valueAsNumber }))} />
-                  </Field>
-                  <Field label={t('Feather')} compact tip={t('Width of the soft blend at the edge of the face (0–0.5).')}>
-                    <input className="ga-input" type="number" min={0} max={0.5} step={0.01}
-                      value={faceControls.feather} disabled={busy}
-                      onChange={e => setFaceControls(v => ({ ...v, feather: e.target.valueAsNumber }))} />
-                  </Field>
-                  <Field label={t('Render resolution')} compact tip={t('Resolution of the render used to align the photo with the mesh (256–2048).')}>
-                    <input className="ga-input" type="number" min={256} max={2048} step={1}
-                      value={faceControls.render_resolution} disabled={busy}
-                      onChange={e => setFaceControls(v => ({ ...v, render_resolution: e.target.valueAsNumber }))} />
-                  </Field>
-                  <Field label={t('Yaw (degrees)')} compact tip={t('Turns only the alignment view. Leave at 0 unless the model does not face forward (−180–180).')}>
-                    <input className="ga-input" type="number" min={-180} max={180} step={1}
-                      value={faceControls.yaw} disabled={busy}
-                      onChange={e => setFaceControls(v => ({ ...v, yaw: e.target.valueAsNumber }))} />
-                  </Field>
-                </div>
-              </details>
-            </div>
-            <div className="ga-modal-footer">
+            </>
+          }>
+          <p>{t('The stored mesh is cleaned in place (lash flaps folded back onto their root, lips neutralised), then everything after it is rebuilt from it.')}</p>
+          <p><strong>{t('Hub jobs')}:</strong> {jobsText}</p>
+          <p className="ga-hint">{t('Normalize, extension bones and collision capsules follow the rig locally.')}</p>
+          {pipeline ? <p className="ga-hint">{t('Every figure is built on the base body: each one turns stale and the next Build rebuilds it.')}</p> : null}
+          {cleanup.status === 'applied' ? <p className="ga-hint">{t('The stored mesh was cleaned by an older version; the new version starts again from the mesher\'s original mesh.')}</p> : null}
+        </Modal>
+      ) : null}
+      {faceOpen ? (
+        <Modal title={t('Face retexture')} busy={busy}
+          onClose={() => setFaceOpen(false)} style={{ maxWidth: 560 }} bodyClassName="ga-form"
+          footer={
+            <>
               <button type="button" className="ga-btn" disabled={busy} onClick={() => setFaceOpen(false)}>{t('Cancel')}</button>
               <button type="button" className="ga-btn ga-btn-primary"
                 disabled={pending || !faceCheck?.ok || !faceCheck.runnable || !photoPreviewReady || !Number.isFinite(faceControls.strength) || faceControls.strength < 0 || faceControls.strength > 1 || !Number.isFinite(faceControls.feather) || faceControls.feather < 0 || faceControls.feather > 0.5 || !Number.isInteger(faceControls.render_resolution) || faceControls.render_resolution < 256 || faceControls.render_resolution > 2048 || !Number.isFinite(faceControls.yaw) || faceControls.yaw < -180 || faceControls.yaw > 180}
                 onClick={applyFaceRetexture}>{t('Start face retexture')}</button>
+            </>
+          }>
+          <p className="ga-hint">{t('Corrects the face texture from the original photo, then rebuilds the rig and derived meshes. Each run starts from the original unrigged mesh.')}</p>
+          {pipeline ? <p className="ga-hint" role="status">{t('Face applies to the base body; outfits are rebuilt.')}</p> : null}
+          <fieldset className="ga-fieldset">
+            <legend className="ga-fieldset-title">{t('Source check')}</legend>
+            <Field label={t('Reference image')}>
+              <div className="ga-hint" title={t('Face texture source — chosen in the Base body settings')}>
+                {faceCheck ? (faceCheck.reference === 'face' ? t('Face view') : t('Front view (pose render)')) : '…'}
+                {' · '}{t('set in the face settings')}
+              </div>
+              {faceCheck && faceCheck.reference === 'face' && faceCheck.face_problem ? <div className="ga-field-hint" role="status" style={WARN}>
+                {faceReferenceNotice(faceCheck, t)}
+                {faceViewFirst ? ` · ${t('+1 image job (face view)')}` : ''}
+              </div> : null}
+            </Field>
+            <Field label={`${t('Skin colour correction')} ${Math.round(facePhoto.skin_recolor * 100)} %`}
+              tip={t("Recolours the model's own skin (face, neck, arms, hands) toward the photo's skin tone — for meshes that came out too red. Clothes and hair stay. Runs on the hub (needs GLBFaceRetexture 1.3).")}>
+              <input type="range" min={0} max={100} step={5} value={facePhoto.skin_recolor * 100}
+                disabled={busy || !faceCheck?.skin_recolor_supported}
+                title={!faceCheck?.skin_recolor_supported ? t('needs GLBFaceRetexture >= 1.3') : undefined}
+                onChange={e => setFacePhoto(v => ({ ...v, skin_recolor: e.target.valueAsNumber / 100 }))} />
+            </Field>
+            {photoPreview.error ? <div role="alert">{t(photoPreview.error)}</div> : <div style={{ display: 'flex', gap: 12 }}>
+              <div>{t('Original')}{photoPreview.original ? <img src={photoPreview.original} alt={t('Original')} style={{ display: 'block', maxWidth: 160, maxHeight: 160 }} /> : null}</div>
+              <div>{t('Adjusted')}{photoPreview.adjusted ? <img src={photoPreview.adjusted} alt={t('Adjusted')} style={{ display: 'block', maxWidth: 160, maxHeight: 160 }} /> : null}</div>
+            </div>}
+            {hubPhotoControls ? <div className="ga-field-hint">{t('Light balance and tone match run on the hub with face landmarks; the preview is an approximation without tone match.')}</div> : null}
+            {faceCheckError ? <div className="ga-status-danger" role="alert">✗ {faceCheckError}</div> : null}
+            {!faceCheck && !faceCheckError ? <div className="ga-hint" role="status">{t('Checking face retexture eligibility…')}</div> : null}
+            {faceCheck ? <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {[...faceCheck.problems, ...faceCheck.runnable_problems].map(p => <div key={p.code} role="alert">
+                <div className="ga-status-danger">✗ {p.message}{p.detail ? ` (${p.detail})` : ''}</div>
+                {p.fix ? <div className="ga-field-hint">→ {p.fix}</div> : null}
+              </div>)}
+              {faceCheck.warnings.map(w => <div key={w.code} className="ga-field-warn">⚠ {w.message}</div>)}
+              {faceCheck.ok && faceCheck.runnable && photoPreviewReady ? <div className="ga-status-ok">✓ {t('Ready for face retexture.')}</div> : null}
+            </div> : null}
+          </fieldset>
+          <fieldset className="ga-fieldset">
+            <legend className="ga-fieldset-title">{t('Backends')}</legend>
+            <Field label={t('Face retexture backend')}
+              hint={t('Auto uses the routing chain of the occasion "Face retexture". An explicit pick has no fallback.')}>
+              <select className="ga-input" value={faceBackend} disabled={busy}
+                onChange={e => { setFaceCheck(null); setFaceBackend(e.target.value) }}>
+                <option value="">{t('Auto (routing)')}</option>
+                {(st.face_retexture_backends || []).map(b => <option key={b.name} value={b.name}>{b.name}{b.model ? ` · ${b.model}` : ''}</option>)}
+              </select>
+            </Field>
+            <label className="ga-check-row" style={{ margin: '8px 0 4px' }}>
+              <input type="checkbox" checked={upscaleFirst} disabled={busy} onChange={e => setUpscaleFirst(e.target.checked)} />
+              <span>{t('Upscale reference first')}</span>
+            </label>
+            {upscaleFirst ? <Field label={t('Upscale backend')}
+              hint={t('A sharper photo gives a sharper face. If the upscaler fails, the original photo is used.')}>
+              <select className="ga-input" value={upscaleBackend} disabled={busy} onChange={e => setUpscaleBackend(e.target.value)}>
+                <option value="">{t('Auto (routing)')}</option>
+                {(st.upscale_backends || []).map(b => <option key={b.name} value={b.name}>{b.name}</option>)}
+              </select>
+            </Field> : null}
+          </fieldset>
+          <details>
+            <summary style={{ cursor: 'pointer' }}>{t('Advanced')}{advanced ? ` · ${t('{n} not at the default').replace('{n}', String(advanced))}` : ''}</summary>
+            <Field label={`${t('Light balance')} ${Math.round(facePhoto.balance * 100)} %`}
+              tip={t('Removes broad light from the face photo: side light and, on the hub (GLBFaceRetexture 1.2), the darker face edges that show as a shadow along the projection border. Features stay; nothing is mirrored.')}>
+              <input type="range" min={0} max={100} step={5} value={facePhoto.balance * 100}
+                disabled={busy || (!hubPhotoControls && faceReference !== 'face')}
+                title={!hubPhotoControls && faceReference !== 'face' ? t('Light balance needs the face view (a cut-out head)') : undefined}
+                onChange={e => setFacePhoto(v => ({ ...v, balance: e.target.valueAsNumber / 100 }))} />
+            </Field>
+            <Field label={`${t('Skin tone match')} ${Math.round(facePhoto.tone_match * 100)} %`}
+              tip={t("Pulls the face's overall skin colour and brightness toward the model's own face skin, so the projection blends in without a seam. Runs on the hub (needs GLBFaceRetexture 1.1.1).")}>
+              <input type="range" min={0} max={100} step={5} value={facePhoto.tone_match * 100}
+                disabled={busy || !hubPhotoControls}
+                title={!hubPhotoControls ? t('the face retexture backend does not support tone match (needs node GLBFaceRetexture >= 1.1)') : undefined}
+                onChange={e => setFacePhoto(v => ({ ...v, tone_match: e.target.valueAsNumber / 100 }))} />
+            </Field>
+            <Field label={`${t('Face brightness')} ${Math.round(facePhoto.brightness * 100)} %`}
+              tip={t("Scales the photo's brightness before projection — lower it when the face looks too bright on the model.")}>
+              <input type="range" min={50} max={150} step={5} value={facePhoto.brightness * 100} disabled={busy}
+                onChange={e => setFacePhoto(v => ({ ...v, brightness: e.target.valueAsNumber / 100 }))} />
+            </Field>
+            <div className="ga-form-row">
+              <Field label={t('Strength')} compact tip={t('How strongly the photo replaces the face texture (0–1).')}>
+                <input className="ga-input" type="number" min={0} max={1} step={0.05}
+                  value={faceControls.strength} disabled={busy}
+                  onChange={e => setFaceControls(v => ({ ...v, strength: e.target.valueAsNumber }))} />
+              </Field>
+              <Field label={t('Feather')} compact tip={t('Width of the soft blend at the edge of the face (0–0.5).')}>
+                <input className="ga-input" type="number" min={0} max={0.5} step={0.01}
+                  value={faceControls.feather} disabled={busy}
+                  onChange={e => setFaceControls(v => ({ ...v, feather: e.target.valueAsNumber }))} />
+              </Field>
+              <Field label={t('Render resolution')} compact tip={t('Resolution of the render used to align the photo with the mesh (256–2048).')}>
+                <input className="ga-input" type="number" min={256} max={2048} step={1}
+                  value={faceControls.render_resolution} disabled={busy}
+                  onChange={e => setFaceControls(v => ({ ...v, render_resolution: e.target.valueAsNumber }))} />
+              </Field>
+              <Field label={t('Yaw (degrees)')} compact tip={t('Turns only the alignment view. Leave at 0 unless the model does not face forward (−180–180).')}>
+                <input className="ga-input" type="number" min={-180} max={180} step={1}
+                  value={faceControls.yaw} disabled={busy}
+                  onChange={e => setFaceControls(v => ({ ...v, yaw: e.target.valueAsNumber }))} />
+              </Field>
             </div>
-          </div>
-        </div>, document.body) : null}
-      {revertFaceOpen ? createPortal(
-        <div className="ga-modal-backdrop" onClick={() => { if (!busy) setRevertFaceOpen(false) }}>
-          <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Revert face retexture')}
-            style={{ maxWidth: 520 }} onClick={e => e.stopPropagation()}>
-            <div className="ga-modal-header">{t('Revert face retexture')}</div>
-            <div className="ga-modal-body">
-              {face?.face_retexture_revert === 'rerig' ? <p>{t('Re-rig the original mesh without face correction? This starts a rigging job and rebuilds the model.')}</p> : <>
-              <p>{t('Restore the model snapshot from {time}?').replace('{time}', face?.face_retexture_snapshot?.created_at ? formatDateTime(face.face_retexture_snapshot.created_at, clockSettings()) : t('Unknown'))}</p>
-              <p>{t('This also resets all later changes to this model, including re-rigging, extension bones and distance meshes. No generation job is started.')}</p>
-              </>}
-            </div>
-            <div className="ga-modal-footer">
+          </details>
+        </Modal>
+      ) : null}
+      {revertFaceOpen ? (
+        <Modal title={t('Revert face retexture')} busy={busy}
+          onClose={() => setRevertFaceOpen(false)} style={{ maxWidth: 520 }}
+          footer={
+            <>
               <button type="button" className="ga-btn" disabled={busy} onClick={() => setRevertFaceOpen(false)}>{t('Cancel')}</button>
               <button type="button" className="ga-btn ga-btn-primary" disabled={pending || !face?.face_retexture_revert} onClick={revertFaceRetexture}>{t('Revert face retexture')}</button>
-            </div>
-          </div>
-        </div>, document.body) : null}
-      {rerigOpen ? createPortal(
-        <div className="ga-modal-backdrop" onClick={() => { if (!busy) setRerigOpen(false) }}>
-          <div className="ga-modal" role="dialog" aria-modal="true" aria-label={pipeline ? t('Re-rig base body') : t('Re-rig from mesh')}
-            style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
-            <div className="ga-modal-header">{pipeline ? t('Re-rig base body') : t('Re-rig from mesh')}</div>
-            <div className="ga-modal-body ga-form">
-              <p className="ga-hint">{pipeline
-                ? t('Re-rigs the base body from its retained mesh. Every figure is built on the base body, so the next Build rebuilds each one.')
-                : t('Reuses the retained mesh and rebuilds the rig, extension bones and existing low tier.')}</p>
-              <label>{t('Rigger')}
-                <select className="ga-input" value={rerigBackend} disabled={busy} onChange={e => setRerigBackend(e.target.value)}>
-                  <option value="">{t('Auto (routing)')}</option>
-                  {(st.rig_backends || []).map(b => <option key={b.name} value={b.name}>{b.name}{b.model ? ` · ${b.model}` : ''}</option>)}
-                </select>
-              </label>
-            </div>
-            <div className="ga-modal-footer">
+            </>
+          }>
+          {face?.face_retexture_revert === 'rerig' ? <p>{t('Re-rig the original mesh without face correction? This starts a rigging job and rebuilds the model.')}</p> : <>
+          <p>{t('Restore the model snapshot from {time}?').replace('{time}', face?.face_retexture_snapshot?.created_at ? formatDateTime(face.face_retexture_snapshot.created_at, clockSettings()) : t('Unknown'))}</p>
+          <p>{t('This also resets all later changes to this model, including re-rigging, extension bones and distance meshes. No generation job is started.')}</p>
+          </>}
+        </Modal>
+      ) : null}
+      {rerigOpen ? (
+        <Modal title={pipeline ? t('Re-rig base body') : t('Re-rig from mesh')} busy={busy}
+          onClose={() => setRerigOpen(false)} style={{ maxWidth: 460 }} bodyClassName="ga-form"
+          footer={
+            <>
               <button type="button" className="ga-btn" disabled={busy} onClick={() => setRerigOpen(false)}>{t('Cancel')}</button>
               <button type="button" className="ga-btn ga-btn-primary" disabled={pending} onClick={rerig}>{pipeline ? t('Re-rig base body') : t('Re-rig from mesh')}</button>
-            </div>
-          </div>
-        </div>, document.body) : null}
+            </>
+          }>
+          <p className="ga-hint">{pipeline
+            ? t('Re-rigs the base body from its retained mesh. Every figure is built on the base body, so the next Build rebuilds each one.')
+            : t('Reuses the retained mesh and rebuilds the rig, extension bones and existing low tier.')}</p>
+          <label>{t('Rigger')}
+            <select className="ga-input" value={rerigBackend} disabled={busy} onChange={e => setRerigBackend(e.target.value)}>
+              <option value="">{t('Auto (routing)')}</option>
+              {(st.rig_backends || []).map(b => <option key={b.name} value={b.name}>{b.name}{b.model ? ` · ${b.model}` : ''}</option>)}
+            </select>
+          </label>
+        </Modal>
+      ) : null}
     </div>
   )
 }

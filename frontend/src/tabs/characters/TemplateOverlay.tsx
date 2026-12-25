@@ -13,9 +13,9 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
+import { PictureModal } from './PictureModal'
 import type { TemplateParams } from './figureModel'
 
 interface Shape { role: string; kind: 'fill' | 'cut' | 'line' | 'dash'; points: [number, number][] }
@@ -166,14 +166,10 @@ export function TemplateOverlay({ path, draft, onPreview }: { path: string; draf
           <span style={{ display: 'block' }}>{t(data.figure.reason)}</span>
         ) : null}
       </figcaption>
-      {big && ready ? createPortal(
-        <div className="ga-modal-backdrop" style={{ zIndex: 2000, cursor: 'zoom-out' }} onMouseDown={() => setBig(false)}
-          role="dialog" aria-modal="true" aria-label={t('The piece on the plain body')}>
-          <div style={{ margin: 'auto', background: '#f4f4f4', borderRadius: 6 }}>
-            <OverlaySvg data={data} height={Math.round(window.innerHeight * 0.92)} sheer={sheer} />
-          </div>
-        </div>,
-        document.body,
+      {big && ready ? (
+        <PictureModal label={t('The piece on the plain body')} onClose={() => setBig(false)}>
+          <OverlaySvg data={data} height={Math.round(window.innerHeight * 0.8)} sheer={sheer} />
+        </PictureModal>
       ) : null}
     </figure>
   )

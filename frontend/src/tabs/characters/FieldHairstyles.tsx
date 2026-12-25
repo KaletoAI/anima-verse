@@ -39,9 +39,8 @@
  * Without a figure the list and the settings stay, no step runs (a temporary NPC has no Hairstyles tab at all: its
  * hair is part of its body, Ruling A13b).
  */
-import { SubTabs } from '@anima/player-ui'
+import { SubTabs, Modal } from '@anima/player-ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { STRAND_RECORD_VERSION } from '@anima/scene-render'
 import type { HairStrandRecord } from '@anima/scene-render'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -119,7 +118,7 @@ function NewHairstyleDialog({ character, defaultMode, built, standard, onClose, 
   const [mode, setMode] = useState<HairMode>(startMode)
   const [startText] = useState(standard)
   const { guard, dialog: discardDialog } = useDiscardGuard(description !== startText || mode !== startMode)
-  const leave = () => { if (!posting) guard(onClose) }
+  const leave = () => guard(onClose)
   const [posting, setPosting] = useState(false)
   const reason = newHairstyleDisabled(description, mode, built)
   const field = newHairstyleText(standard, description)
@@ -136,59 +135,56 @@ function NewHairstyleDialog({ character, defaultMode, built, standard, onClose, 
       setPosting(false)
     }
   }
-  return createPortal(<>
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) leave() }}>
-      <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('New hairstyle')}
-        style={{ maxWidth: 560 }}>
-        <div className="ga-modal-header"><h3>{t('New hairstyle')}</h3></div>
-        <div className="ga-modal-body" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 170px', gap: 10 }}>
-          <div className="ga-form-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {t('Description')}
-              <textarea className="ga-input" rows={3} value={description} disabled={posting}
-                placeholder={t('e.g. shoulder-length wavy auburn hair with a side parting')}
-                onChange={(e) => setDescription(e.target.value)} />
-            </label>
-            {field.hint ? <span className="ga-hint" role="note" style={WARN_STYLE}>{t(field.hint)}</span> : null}
-            {field.fromStandard ? <span className="ga-hint">{t('Standard text from the hair in Appearance')}</span> : null}
-            {field.reset ? (
-              <button type="button" disabled={posting} title={standard}
-                style={{ alignSelf: 'flex-start', background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-                  color: 'var(--accent, #58a6ff)', textDecoration: 'underline', fontSize: '0.95em' }}
-                onClick={() => setDescription(standard)}>
-                {t('Reset to standard text')}
-              </button>
-            ) : null}
-          </div>
-          <label className="ga-form-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            {t('Mode')}
-            <select className="ga-input" value={mode} disabled={posting} aria-label={t('Hair mode')}
-              onChange={(e) => setMode(e.target.value as HairMode)}>
-              {HAIR_MODES.map((m) => (
-                <option key={m} value={m} disabled={!!hairModeDisabled(m, built)}>
-                  {t(HAIR_MODE_LABELS[m])}{hairModeDisabled(m, built) ? ` — ${t(hairModeDisabled(m, built) || '')}` : ''}
-                </option>
-              ))}
-            </select>
-            <span className="ga-hint">{t(HAIR_MODE_HINTS[mode])}</span>
+  return (
+    <>
+      <Modal title={t('New hairstyle')} busy={posting} onClose={leave} style={{ maxWidth: 560 }}
+        bodyStyle={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 170px', gap: 10 }}
+        footer={
+          <>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="ga-btn" disabled={posting} onClick={leave}>{t('Cancel')}</button>
+              <button type="button" className="ga-btn ga-btn-primary" disabled={!!reason || posting}
+                onClick={() => { void create() }}>{t('Create')}</button>
+            </div>
+            {reason && !field.hint ? <span className="ga-hint">{t(reason)}</span> : null}
+          </>
+        }>
+        <div className="ga-form-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {t('Description')}
+            <textarea className="ga-input" rows={3} value={description} disabled={posting}
+              placeholder={t('e.g. shoulder-length wavy auburn hair with a side parting')}
+              onChange={(e) => setDescription(e.target.value)} />
           </label>
-          <span className="ga-hint" style={{ gridColumn: '1 / -1' }}>
-            {t('Creating runs nothing and wears nothing — Wear it, then the Build makes it.')}
-          </span>
+          {field.hint ? <span className="ga-hint" role="note" style={WARN_STYLE}>{t(field.hint)}</span> : null}
+          {field.fromStandard ? <span className="ga-hint">{t('Standard text from the hair in Appearance')}</span> : null}
+          {field.reset ? (
+            <button type="button" disabled={posting} title={standard}
+              style={{ alignSelf: 'flex-start', background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                color: 'var(--accent, #58a6ff)', textDecoration: 'underline', fontSize: '0.95em' }}
+              onClick={() => setDescription(standard)}>
+              {t('Reset to standard text')}
+            </button>
+          ) : null}
         </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="ga-btn" disabled={posting} onClick={leave}>{t('Cancel')}</button>
-            <button type="button" className="ga-btn ga-btn-primary" disabled={!!reason || posting}
-              onClick={() => { void create() }}>{t('Create')}</button>
-          </div>
-          {reason && !field.hint ? <span className="ga-hint">{t(reason)}</span> : null}
-        </div>
-      </div>
-    </div>
-    {discardDialog}
-  </>,
-    document.body,
+        <label className="ga-form-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {t('Mode')}
+          <select className="ga-input" value={mode} disabled={posting} aria-label={t('Hair mode')}
+            onChange={(e) => setMode(e.target.value as HairMode)}>
+            {HAIR_MODES.map((m) => (
+              <option key={m} value={m} disabled={!!hairModeDisabled(m, built)}>
+                {t(HAIR_MODE_LABELS[m])}{hairModeDisabled(m, built) ? ` — ${t(hairModeDisabled(m, built) || '')}` : ''}
+              </option>
+            ))}
+          </select>
+          <span className="ga-hint">{t(HAIR_MODE_HINTS[mode])}</span>
+        </label>
+        <span className="ga-hint" style={{ gridColumn: '1 / -1' }}>
+          {t('Creating runs nothing and wears nothing — Wear it, then the Build makes it.')}
+        </span>
+      </Modal>
+      {discardDialog}
+    </>
   )
 }
 
@@ -225,42 +221,38 @@ function DeleteHairstyleDialog({ character, entry, onClose, onDeleted }: {
     }
   }
   const summary = preview ? deleteSummary(preview, t) : null
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !posting) onClose() }}>
-      <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Delete hairstyle')}
-        style={{ maxWidth: 560 }}>
-        <div className="ga-modal-header"><h3>{t('Delete hairstyle')}</h3></div>
-        <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
-          <div>{t('Delete “{name}”?').replace('{name}', preview?.name || entry.label)}</div>
-          {error ? <div className="ga-hint" style={WARN_STYLE}>{error}</div> : null}
-          {!summary && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
-          {summary ? (
-            <>
-              <div>
-                <div className="ga-form-hint">{t('Removed')}</div>
-                <ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>
-                  {summary.removed.map((line) => <li key={line}>{line}</li>)}
-                </ul>
-              </div>
-              {summary.notes.map((line, i) => (
-                <div key={line} className="ga-hint"
-                  title={i === 0 && preview?.worn ? (preview?.estimate?.steps || []).join(' · ') || undefined
-                    : undefined}
-                  style={i === summary.notes.length - 1 || (preview?.worn && i === 0) ? WARN_STYLE : undefined}>
-                  {line}
-                </div>
-              ))}
-            </>
-          ) : null}
-        </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+  return (
+    <Modal title={t('Delete hairstyle')} busy={posting} onClose={onClose} style={{ maxWidth: 560 }}
+      bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}
+      footer={
+        <>
           <button type="button" className="ga-btn" disabled={posting} onClick={onClose}>{t('Cancel')}</button>
           <button type="button" className="ga-btn ga-btn-danger" disabled={!preview || posting}
             onClick={() => { void remove() }}>{posting ? t('Deleting…') : t('Delete')}</button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+        </>
+      }>
+      <div>{t('Delete “{name}”?').replace('{name}', preview?.name || entry.label)}</div>
+      {error ? <div className="ga-hint" style={WARN_STYLE}>{error}</div> : null}
+      {!summary && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
+      {summary ? (
+        <>
+          <div>
+            <div className="ga-form-hint">{t('Removed')}</div>
+            <ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>
+              {summary.removed.map((line) => <li key={line}>{line}</li>)}
+            </ul>
+          </div>
+          {summary.notes.map((line, i) => (
+            <div key={line} className="ga-hint"
+              title={i === 0 && preview?.worn ? (preview?.estimate?.steps || []).join(' · ') || undefined
+                : undefined}
+              style={i === summary.notes.length - 1 || (preview?.worn && i === 0) ? WARN_STYLE : undefined}>
+              {line}
+            </div>
+          ))}
+        </>
+      ) : null}
+    </Modal>
   )
 }
 
@@ -287,33 +279,29 @@ function CleanupHairstylesDialog({ character, entries, names, onClose, onDone }:
       setPosting(false)
     }
   }
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !posting) onClose() }}>
-      <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Clean up hairstyles')}
-        style={{ maxWidth: 560 }}>
-        <div className="ga-modal-header"><h3>{t('Clean up hairstyles')}</h3></div>
-        <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
-          <div>{t('These hairstyles are not worn, in no outfit set and are exact copies (same text, mode and settings) of another hairstyle:')}</div>
-          <ul style={{ margin: 0, paddingLeft: 18 }}>
-            {entries.map((e) => (
-              <li key={e.item_id}>
-                {e.name} <span className="ga-hint">({e.mode})</span>
-                {e.kept ? <span className="ga-hint"> — {t('copy of “{name}”').replace('{name}', names[e.kept] || e.kept)}</span> : null}
-              </li>
-            ))}
-          </ul>
-          <div className="ga-hint" style={WARN_STYLE}>
-            {t('Each goes with its files, like its Delete. Runs no job and no Build. This cannot be undone.')}
-          </div>
-        </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+  return (
+    <Modal title={t('Clean up hairstyles')} busy={posting} onClose={onClose} style={{ maxWidth: 560 }}
+      bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}
+      footer={
+        <>
           <button type="button" className="ga-btn" disabled={posting} onClick={onClose}>{t('Cancel')}</button>
           <button type="button" className="ga-btn ga-btn-danger" disabled={posting}
             onClick={() => { void run() }}>{posting ? t('Deleting…') : t('Clean up')}</button>
-        </div>
+        </>
+      }>
+      <div>{t('These hairstyles are not worn, in no outfit set and are exact copies (same text, mode and settings) of another hairstyle:')}</div>
+      <ul style={{ margin: 0, paddingLeft: 18 }}>
+        {entries.map((e) => (
+          <li key={e.item_id}>
+            {e.name} <span className="ga-hint">({e.mode})</span>
+            {e.kept ? <span className="ga-hint"> — {t('copy of “{name}”').replace('{name}', names[e.kept] || e.kept)}</span> : null}
+          </li>
+        ))}
+      </ul>
+      <div className="ga-hint" style={WARN_STYLE}>
+        {t('Each goes with its files, like its Delete. Runs no job and no Build. This cannot be undone.')}
       </div>
-    </div>,
-    document.body,
+    </Modal>
   )
 }
 

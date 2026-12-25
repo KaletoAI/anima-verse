@@ -23,11 +23,11 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { guardedInterval } from '../../lib/guardedPoll'
 import { useToast } from '../../lib/Toast'
+import { PictureModal } from './PictureModal'
 import type { TemplateParams } from './figureModel'
 
 interface CutMetrics {
@@ -159,24 +159,6 @@ function cutMetricsLine(m: CutMetrics | undefined, t: (s: string) => string, pxP
   return parts.join(' · ')
 }
 
-/** A picture enlarged over the page (click or Escape closes). */
-export function PictureModal({ src, label, onClose }: { src: string; label: string; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-  return createPortal(
-    <div className="ga-modal-backdrop" style={{ zIndex: 2000, cursor: 'zoom-out', flexDirection: 'column', gap: 6 }}
-      onMouseDown={(e) => { e.stopPropagation(); onClose() }} role="dialog" aria-modal="true" aria-label={label}>
-      <img src={src} alt={label}
-        style={{ maxWidth: '92vw', maxHeight: '88vh', objectFit: 'contain', display: 'block', background: '#fff' }} />
-      <span style={{ color: '#fff', fontSize: 12 }}>{label}</span>
-    </div>,
-    document.body,
-  )
-}
-
 /** One captioned thumbnail; click enlarges. An empty `src` shows the `empty` text in the frame. */
 export function Thumb({ src, label, empty, size = THUMB, tip }: {
   src: string; label: string; empty?: string; size?: number; tip?: string
@@ -197,7 +179,7 @@ export function Thumb({ src, label, empty, size = THUMB, tip }: {
           className="ga-hint" title={tip}>{empty || t('Not made yet')}</div>
       )}
       <figcaption className="ga-form-hint" style={{ textAlign: 'center', fontSize: 10, lineHeight: 1.2 }}>{label}</figcaption>
-      {big ? <PictureModal src={src} label={label} onClose={() => setBig(false)} /> : null}
+      {big ? <PictureModal label={label} onClose={() => setBig(false)}><img src={src} alt={label} /></PictureModal> : null}
     </figure>
   )
 }

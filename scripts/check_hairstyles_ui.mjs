@@ -331,7 +331,7 @@ check('[10] no other flow\'s run route', [/\/model3d\//.test(all), /figure\/buil
 const viewers = tab.match(/<Model3DViewer\b[\s\S]*?\/>/g) || [];
 check('[10] every 3D preview shows Built <time>', [viewers.length > 0, viewers.every((v) => /builtAt=/.test(v))],
   [true, true]);
-check('[10] dialog through createPortal', /return createPortal\([\s\S]*?document\.body,\s*\)/.test(tab), true);
+check('[10] dialogs built from Modal', (tab.match(/<Modal\b/g) || []).length >= 3, true);
 
 // [11]
 const hairdeckViewer = viewers.find((v) => /preview_url/.test(v)) || '';
@@ -407,7 +407,7 @@ check('[11] no client carries a cutoff of its own', [sources.length > 100, hardC
   const prev = (route.match(/@router\.get\("\/\{character_name\}\/hairstyles\/\{item_id\}\/delete-preview"\)[\s\S]*?\n\n\n/) || [''])[0];
   check('[13] wiring', [
     /onClick=\{\(e\) => \{ e\.stopPropagation\(\); setDeleting\(\{ id: h\.id/.test(tab),
-    /return createPortal\([\s\S]*?document\.body,\s*\)/.test(dlg), /delete-preview/.test(dlg),
+    /<Modal\b/.test(dlg), /delete-preview/.test(dlg),
     /deleteSummary\(preview, t\)/.test(dlg), /apiDelete</.test(dlg), /t\('Cancel'\)/.test(dlg),
     /window\.(prompt|alert|confirm)\(/.test(dlg), /setSelected\(afterDeleteSelection\(next\)\)/.test(tab),
     /selected === NONE_SELECTED \? null/.test(tab),

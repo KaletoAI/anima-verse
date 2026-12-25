@@ -183,7 +183,7 @@
  *      `/hair` route) but its saved-outfit panel renders OutfitHairstyleSelect, which posts
  *      `/outfit-sets/{id}/hairstyle` (D5); CharactersTab lists `hairstyles` directly after the Wardrobe entry in
  *      the order that places it (`afterAussehen`), gates it on the template feature `humanoid` and renders
- *      FieldHairstyles; FieldHairstyles' dialog is a createPortal to document.body, "New hairstyle" posts
+ *      FieldHairstyles; FieldHairstyles' dialogs are built from Modal, "New hairstyle" posts
  *      `/hairstyles`, Wear posts `/hairstyles/{id}/wear`, the detail reads `/hair?item_id=`; R3 — the placement,
  *      colour and Swing are fields of the hairstyle's draft (HairLiveControls sends nothing), its Save starts no garment run; FieldFigure has no hair row
  *      any more (user 2026-12-08: it is the Base body tab's Hair sub-tab), and "Worn now (n)" counts only the pieces.
@@ -813,7 +813,7 @@ check('[19] tab sits directly after the Wardrobe',
 check('[19] tab gated on humanoid, renders FieldHairstyles', [/hairstyles: 'humanoid'/.test(charactersTab),
   /subTab === 'hairstyles' \? \(\s*<FieldHairstyles/.test(charactersTab)], [true, true]);
 const tabSrc = src('frontend/src/tabs/characters/FieldHairstyles.tsx');
-check('[19] dialog through createPortal', /return createPortal\([\s\S]*?document\.body,\s*\)/.test(tabSrc), true);
+check('[19] dialogs built from Modal', (tabSrc.match(/<Modal\b/g) || []).length >= 3, true);
 check('[19] routes', [tabSrc.includes('`/characters/${encodeURIComponent(character)}/hairstyles`'),
   tabSrc.includes('/hairstyles/${encodeURIComponent(id)}/wear`'),
   tabSrc.includes('/hair?item_id=${encodeURIComponent(itemId)}`')], [true, true, true]);
@@ -930,8 +930,8 @@ check('[21] Figure tab source', [/<StepRowView\b/.test(fieldFigure), /<SubTabs\b
   w.widenInPlace(xyz, 1.06, { centre_x: 0.1, centre_z: -0.05, half_width: 0.2 });
   check('[22] widen (smoke_fit_widen_parity [1])', xyz.map((v) => Math.round(v * 1e9) / 1e9), [0.259, 1, 0.056, 0.612, 0.5, -0.05]);
   const meshView = src('frontend/src/tabs/characters/GarmentMeshView.tsx');
-  check('[22] viewer source: larger view portalled, Esc goes back first, zoom reset on double-click, no native dialogs',
-    [/createPortal\(/.test(meshView), /if \(large\) setLarge\(false\)/.test(meshView), /resetViewOnDoubleClick/.test(meshView),
+  check('[22] viewer source: larger view in the common dialog, whose Esc goes back first, zoom reset on double-click, no native dialogs',
+    [/<Modal\b/.test(meshView), /setLarge\(false\)/.test(meshView), /resetViewOnDoubleClick/.test(meshView),
       /window\.(prompt|alert|confirm)/.test(meshView)], [true, true, true, false]);
 }
 
@@ -1355,7 +1355,7 @@ check('[25] the Wardrobe chip\'s fit', m.acceptedWhat({ step: 'fit', on: '', rea
   const tile = src('frontend/src/tabs/characters/FullBodyReferenceTile.tsx');
   check('[29] one tile, on the Base body', [
     /<FullBodyReferenceTile /.test(src('frontend/src/tabs/characters/FieldBaseBody.tsx')),
-    /createPortal\(/.test(tile), !/window\.(confirm|alert|prompt)/.test(tile)], [true, true, true]);
+    /<Modal\b/.test(tile), !/window\.(confirm|alert|prompt)/.test(tile)], [true, true, true]);
 }
 
 if (failures.length) {

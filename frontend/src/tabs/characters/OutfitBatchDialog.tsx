@@ -19,7 +19,7 @@
  * POST .../outfit-batch/start, POST .../outfit-batch/stop.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -319,209 +319,200 @@ export function OutfitBatchDialog({
   const slots = Object.keys(options)
   const results = status?.results || []
 
-  return createPortal(<>
-    <div className="ga-modal-backdrop"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="ga-modal" role="dialog"
-        aria-label={t('3D models for all outfit combinations')}
-        style={{ maxWidth: 760, width: 'min(760px, 94vw)' }}>
-        <div className="ga-modal-header">
-          <span>⚙ {t('3D models for all outfit combinations')} — {character}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}
-            aria-label={t('Close')}>×</button>
-        </div>
-        <div className="ga-modal-body">
-          <div className="ga-hint">
-            {t('Makes the 3D input and the model for every combination of the outfit pieces in this inventory — for a humanoid the dressed views of its base body and the outfit model built on it, for an animal the T-pose reference and its mesh — per slot one piece or nothing, without changing what the character wears. Carried items are not part of these combinations, and combinations that already have a model are skipped.')}
-          </div>
-
-          {!loaded ? (
-            <div className="ga-loading">{t('Loading…')}</div>
-          ) : !slots.length ? (
-            <div className="ga-hint">{t('This inventory has no outfit pieces.')}</div>
-          ) : (
-            <>
-              <div className="ga-outfit-batch-summary">
-                {statsError ? (
-                  <span className="ga-hint">{statsError}</span>
-                ) : !stats ? (
-                  <span className="ga-hint">{t('Calculating…')}</span>
-                ) : (
-                  <>
-                    <span>{t('Combinations')}: <b>
-                      {stats.total_exact ? '' : `${t('up to')} `}
-                      {stats.total.toLocaleString()}</b></span>
-                    <span>{t('missing')}: <b>
-                      {stats.missing_exact ? '' : `${t('up to')} `}
-                      {stats.missing.toLocaleString()}</b></span>
-                    <span>{t('estimated')}: <b>~{humanDuration(stats.est_seconds, t)}</b></span>
-                  </>
-                )}
-                <label className="ga-check-row" style={{ marginLeft: 'auto' }}
-                  title={t('Only render combinations whose visible pieces share an outfit type (casual, business, beach, …) — a party shirt with work trousers is dropped. Pieces without a type fit everything.')}>
-                  <input type="checkbox" checked={coherentOnly} disabled={busyQueue}
-                    onChange={(e) => setCoherentOnly(e.target.checked)} />
-                  <span>{t('Only matching combinations')}</span>
-                </label>
-                <label className="ga-check-row">
-                  <input type="checkbox" checked={force} disabled={busyQueue}
-                    onChange={(e) => setForce(e.target.checked)} />
-                  <span>{t('Re-render cached')}</span>
-                </label>
-              </div>
-
-              <div className="ga-outfit-batch-list">
-                {slots.map((slot) => {
-                  const pieces = options[slot] || []
-                  const sel = picked[slot] || new Set<string>()
-                  const only = sel.size <= 1
-                  return (
-                    <div key={slot}>
-                      <div className="ga-outfit-batch-slot-head">
-                        <span>{slot}</span>
-                        <button type="button" className="ga-btn ga-btn-sm"
-                          disabled={busyQueue}
-                          onClick={() => setSlot(slot,
-                            [EMPTY, ...pieces.map((p) => p.item_id)])}>
-                          {t('All')}
-                        </button>
-                        <button type="button" className="ga-btn ga-btn-sm"
-                          disabled={busyQueue}
-                          title={t('Keep this slot empty in every combination.')}
-                          onClick={() => setSlot(slot, [EMPTY])}>
-                          {t('None')}
-                        </button>
-                      </div>
-                      <div className="ga-outfit-batch-row">
-                        <label className="ga-outfit-batch-opt">
-                          <input type="checkbox" checked={sel.has(EMPTY)}
-                            disabled={busyQueue || (only && sel.has(EMPTY))}
-                            onChange={() => toggle(slot, EMPTY)} />
-                          <span className="ga-hint">{t('(empty)')}</span>
-                        </label>
-                        {/* The "only" button sits NEXT to the label, not
-                            inside it — inside, a click would activate the
-                            label and toggle the checkbox as well. */}
-                        {pieces.map((p) => (
-                          <span key={p.item_id} className="ga-outfit-batch-opt">
-                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                              <input type="checkbox" checked={sel.has(p.item_id)}
-                                disabled={busyQueue || (only && sel.has(p.item_id))}
-                                onChange={() => toggle(slot, p.item_id)} />
-                              <span className="ga-outfit-batch-name">{p.name}</span>
-                            </label>
-                            <button type="button" className="ga-btn ga-btn-sm"
-                              disabled={busyQueue}
-                              title={t('Use only this piece in this slot.')}
-                              onClick={() => setSlot(slot, [p.item_id])}>
-                              {t('only')}
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </>
-          )}
-
-          {/* Cache section: what is lying in the two caches that no
-              combination can reach any more (deleted pieces, signature-rule
-              changes). Deliberately on demand — see verifyCache. */}
-          <div className="ga-outfit-batch-summary">
-            <button type="button" className="ga-btn ga-btn-sm"
-              disabled={cacheBusy}
-              title={t('Check both render caches against this inventory: which reference renders and meshes belong to combinations that can no longer exist.')}
-              onClick={() => { void verifyCache() }}>
-              {cacheBusy ? t('Checking…') : t('Verify cache')}
+  return (
+    <>
+      <Modal title={`⚙ ${t('3D models for all outfit combinations')} — ${character}`}
+          onClose={onClose} style={{ maxWidth: 760, width: 'min(760px, 94vw)' }}
+        footer={
+          <>
+            <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>
+              {t('Close')}
             </button>
-            {cacheError ? (
-              <span className="ga-hint">{cacheError}</span>
-            ) : cache ? (
-              <>
-                <span>{t('Refs')}: {cache.refs.total}
-                  {cache.refs.stale ? ` (${cache.refs.stale} ${t('stale')})` : ''}</span>
-                <span>{t('Meshes')}: {cache.meshes.total}
-                  {cache.meshes.stale ? ` (${cache.meshes.stale} ${t('stale')})` : ''}</span>
-                {cache.garments?.total ? (
-                  <span>{t('Garments')}: {cache.garments.total}
-                    {cache.garments.stale ? ` (${cache.garments.stale} ${t('stale')})` : ''}</span>
-                ) : null}
-                <span>{t('reclaim')} ~{fmtBytes(
-                  cache.refs.stale_bytes + cache.meshes.stale_bytes + (cache.garments?.stale_bytes ?? 0))}</span>
-              </>
-            ) : (
-              <span className="ga-hint">{t('Not checked yet.')}</span>
-            )}
-            {cache?.stale_signatures.length ? (
+            {busyQueue ? (
               <button type="button" className="ga-btn ga-btn-sm"
-                disabled={cacheBusy} onClick={() => ask({ title: t('Delete stale'), run: purgeCache,
-                  message: t('The stored pictures and models of {n} outdated outfit combinations are deleted for good.')
-                    .replace('{n}', String(cache.stale_signatures.length)) })}>
-                {t('Delete stale')} ({cache.stale_signatures.length})
+                onClick={() => { void stop() }}>
+                {t('Stop after current combination')}
               </button>
-            ) : null}
-          </div>
+            ) : (
+              <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
+                disabled={busy || !complete || !stats?.missing}
+                onClick={() => { void start() }}>
+                {t('Start')}{stats ? ` (${stats.missing.toLocaleString()})` : ''}
+              </button>
+            )}
+          </>
+        }>
+        <div className="ga-hint">
+          {t('Makes the 3D input and the model for every combination of the outfit pieces in this inventory — for a humanoid the dressed views of its base body and the outfit model built on it, for an animal the T-pose reference and its mesh — per slot one piece or nothing, without changing what the character wears. Carried items are not part of these combinations, and combinations that already have a model are skipped.')}
+        </div>
 
-          {queue.state === 'pending' ? (
-            <div className="ga-form-hint">
-              {t('Queued at low priority — it starts once the normal work is done.')}
-            </div>
-          ) : null}
-
-          {status && (status.running || status.total) ? (
-            <div className="ga-form-hint">
-              {status.running ? (
-                <>
-                  {t('Rendering')} {status.done + 1}/{status.total}
-                  {status.skipped ? ` · ${status.skipped} ${t('cached')}` : ''}
-                  {status.current ? ` — ${status.current.name} (${
-                    status.current.step === 'ref' ? t('reference render') : t('mesh')})` : ''}
-                </>
+        {!loaded ? (
+          <div className="ga-loading">{t('Loading…')}</div>
+        ) : !slots.length ? (
+          <div className="ga-hint">{t('This inventory has no outfit pieces.')}</div>
+        ) : (
+          <>
+            <div className="ga-outfit-batch-summary">
+              {statsError ? (
+                <span className="ga-hint">{statsError}</span>
+              ) : !stats ? (
+                <span className="ga-hint">{t('Calculating…')}</span>
               ) : (
-                <>{t('Last run')}: {status.done}/{status.total}
-                  {' · '}{status.skipped} {t('cached')}
-                  {' · '}{status.failed} {t('failed')}
+                <>
+                  <span>{t('Combinations')}: <b>
+                    {stats.total_exact ? '' : `${t('up to')} `}
+                    {stats.total.toLocaleString()}</b></span>
+                  <span>{t('missing')}: <b>
+                    {stats.missing_exact ? '' : `${t('up to')} `}
+                    {stats.missing.toLocaleString()}</b></span>
+                  <span>{t('estimated')}: <b>~{humanDuration(stats.est_seconds, t)}</b></span>
                 </>
               )}
+              <label className="ga-check-row" style={{ marginLeft: 'auto' }}
+                title={t('Only render combinations whose visible pieces share an outfit type (casual, business, beach, …) — a party shirt with work trousers is dropped. Pieces without a type fit everything.')}>
+                <input type="checkbox" checked={coherentOnly} disabled={busyQueue}
+                  onChange={(e) => setCoherentOnly(e.target.checked)} />
+                <span>{t('Only matching combinations')}</span>
+              </label>
+              <label className="ga-check-row">
+                <input type="checkbox" checked={force} disabled={busyQueue}
+                  onChange={(e) => setForce(e.target.checked)} />
+                <span>{t('Re-render cached')}</span>
+              </label>
             </div>
-          ) : null}
 
-          {results.length ? (
-            <div className="ga-form-hint">
-              {t('Last')}: {results.slice(-3).reverse().map((r) => (
-                r.ok ? r.name : `${r.name} — ${r.error}`)).join(' | ')}
+            <div className="ga-outfit-batch-list">
+              {slots.map((slot) => {
+                const pieces = options[slot] || []
+                const sel = picked[slot] || new Set<string>()
+                const only = sel.size <= 1
+                return (
+                  <div key={slot}>
+                    <div className="ga-outfit-batch-slot-head">
+                      <span>{slot}</span>
+                      <button type="button" className="ga-btn ga-btn-sm"
+                        disabled={busyQueue}
+                        onClick={() => setSlot(slot,
+                          [EMPTY, ...pieces.map((p) => p.item_id)])}>
+                        {t('All')}
+                      </button>
+                      <button type="button" className="ga-btn ga-btn-sm"
+                        disabled={busyQueue}
+                        title={t('Keep this slot empty in every combination.')}
+                        onClick={() => setSlot(slot, [EMPTY])}>
+                        {t('None')}
+                      </button>
+                    </div>
+                    <div className="ga-outfit-batch-row">
+                      <label className="ga-outfit-batch-opt">
+                        <input type="checkbox" checked={sel.has(EMPTY)}
+                          disabled={busyQueue || (only && sel.has(EMPTY))}
+                          onChange={() => toggle(slot, EMPTY)} />
+                        <span className="ga-hint">{t('(empty)')}</span>
+                      </label>
+                      {/* The "only" button sits NEXT to the label, not
+                          inside it — inside, a click would activate the
+                          label and toggle the checkbox as well. */}
+                      {pieces.map((p) => (
+                        <span key={p.item_id} className="ga-outfit-batch-opt">
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <input type="checkbox" checked={sel.has(p.item_id)}
+                              disabled={busyQueue || (only && sel.has(p.item_id))}
+                              onChange={() => toggle(slot, p.item_id)} />
+                            <span className="ga-outfit-batch-name">{p.name}</span>
+                          </label>
+                          <button type="button" className="ga-btn ga-btn-sm"
+                            disabled={busyQueue}
+                            title={t('Use only this piece in this slot.')}
+                            onClick={() => setSlot(slot, [p.item_id])}>
+                            {t('only')}
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
-          ) : null}
+          </>
+        )}
 
-          {busyQueue ? (
-            <div className="ga-form-hint">
-              {t('This runs in the background — you can close the dialog and come back later. It also survives a server restart and continues where it left off.')}
-            </div>
-          ) : null}
-        </div>
-        <div className="ga-modal-footer">
-          <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>
-            {t('Close')}
+        {/* Cache section: what is lying in the two caches that no
+            combination can reach any more (deleted pieces, signature-rule
+            changes). Deliberately on demand — see verifyCache. */}
+        <div className="ga-outfit-batch-summary">
+          <button type="button" className="ga-btn ga-btn-sm"
+            disabled={cacheBusy}
+            title={t('Check both render caches against this inventory: which reference renders and meshes belong to combinations that can no longer exist.')}
+            onClick={() => { void verifyCache() }}>
+            {cacheBusy ? t('Checking…') : t('Verify cache')}
           </button>
-          {busyQueue ? (
-            <button type="button" className="ga-btn ga-btn-sm"
-              onClick={() => { void stop() }}>
-              {t('Stop after current combination')}
-            </button>
+          {cacheError ? (
+            <span className="ga-hint">{cacheError}</span>
+          ) : cache ? (
+            <>
+              <span>{t('Refs')}: {cache.refs.total}
+                {cache.refs.stale ? ` (${cache.refs.stale} ${t('stale')})` : ''}</span>
+              <span>{t('Meshes')}: {cache.meshes.total}
+                {cache.meshes.stale ? ` (${cache.meshes.stale} ${t('stale')})` : ''}</span>
+              {cache.garments?.total ? (
+                <span>{t('Garments')}: {cache.garments.total}
+                  {cache.garments.stale ? ` (${cache.garments.stale} ${t('stale')})` : ''}</span>
+              ) : null}
+              <span>{t('reclaim')} ~{fmtBytes(
+                cache.refs.stale_bytes + cache.meshes.stale_bytes + (cache.garments?.stale_bytes ?? 0))}</span>
+            </>
           ) : (
-            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
-              disabled={busy || !complete || !stats?.missing}
-              onClick={() => { void start() }}>
-              {t('Start')}{stats ? ` (${stats.missing.toLocaleString()})` : ''}
-            </button>
+            <span className="ga-hint">{t('Not checked yet.')}</span>
           )}
+          {cache?.stale_signatures.length ? (
+            <button type="button" className="ga-btn ga-btn-sm"
+              disabled={cacheBusy} onClick={() => ask({ title: t('Delete stale'), run: purgeCache,
+                message: t('The stored pictures and models of {n} outdated outfit combinations are deleted for good. Stored own-mesh files of pieces that are not in Own mesh at the moment go too, also when the character still has the piece.')
+                  .replace('{n}', String(cache.stale_signatures.length)) })}>
+              {t('Delete stale')} ({cache.stale_signatures.length})
+            </button>
+          ) : null}
         </div>
-      </div>
-    </div>
-    {confirmDialog}
-  </>,
-    document.body,
+
+        {queue.state === 'pending' ? (
+          <div className="ga-form-hint">
+            {t('Queued at low priority — it starts once the normal work is done.')}
+          </div>
+        ) : null}
+
+        {status && (status.running || status.total) ? (
+          <div className="ga-form-hint">
+            {status.running ? (
+              <>
+                {t('Rendering')} {status.done + 1}/{status.total}
+                {status.skipped ? ` · ${status.skipped} ${t('cached')}` : ''}
+                {status.current ? ` — ${status.current.name} (${
+                  status.current.step === 'ref' ? t('reference render') : t('mesh')})` : ''}
+              </>
+            ) : (
+              <>{t('Last run')}: {status.done}/{status.total}
+                {' · '}{status.skipped} {t('cached')}
+                {' · '}{status.failed} {t('failed')}
+              </>
+            )}
+          </div>
+        ) : null}
+
+        {results.length ? (
+          <div className="ga-form-hint">
+            {t('Last')}: {results.slice(-3).reverse().map((r) => (
+              r.ok ? r.name : `${r.name} — ${r.error}`)).join(' | ')}
+          </div>
+        ) : null}
+
+        {busyQueue ? (
+          <div className="ga-form-hint">
+            {t('This runs in the background — you can close the dialog and come back later. It also survives a server restart and continues where it left off.')}
+          </div>
+        ) : null}
+      </Modal>
+      {confirmDialog}
+    </>
   )
 }

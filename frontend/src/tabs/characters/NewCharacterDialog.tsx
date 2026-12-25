@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useDiscardGuard } from '../../lib/useDraft'
-import { Field } from '@anima/player-ui'
+import { Field, Modal } from '@anima/player-ui'
 
 /**
  * Game-Admin "New character" dialog. A real in-app modal (no window.prompt) with
@@ -55,7 +55,7 @@ export function NewCharacterDialog({ existing, onClose, onCreated }: Props) {
   const canSubmit = !!trimmed && !!template && !duplicate && !busy
 
   const { guard, dialog: discardDialog } = useDiscardGuard(trimmed !== '')
-  const close = () => { if (!busy) guard(onClose) }
+  const close = () => guard(onClose)
 
   const submit = async () => {
     if (!canSubmit) return
@@ -72,80 +72,69 @@ export function NewCharacterDialog({ existing, onClose, onCreated }: Props) {
     }
   }
 
-  // The question stands beside the backdrop, not in it: a click in it would reach the backdrop's handler.
-  return (<>
-    <div className="ga-modal-backdrop" onMouseDown={close}>
-      <div
-        className="ga-modal"
-        style={{ maxWidth: 440 }}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="ga-modal-header">
-          <span>{t('New character')}</span>
-          <button className="ga-modal-close" onClick={close} disabled={busy}>
-            ×
-          </button>
-        </div>
-        <div className="ga-modal-body">
-          <Field
-            label={t('Name')}
-            hint={
-              duplicate ? (
-                <span className="ga-img-nomatch">
-                  {t('A character with this name already exists.')}
-                </span>
-              ) : error ? (
-                <span className="ga-img-nomatch">{error}</span>
-              ) : (
-                t("Letters, digits, spaces, - ' . _ — up to 60 characters")
-              )
-            }
-          >
-            <input
-              className="ga-input"
-              autoFocus
-              value={name}
-              maxLength={60}
-              placeholder={t('Character name')}
-              onChange={(e) => {
-                setName(e.target.value)
-                setError('')
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') submit()
-              }}
-            />
-          </Field>
-          <Field label={t('Template')}>
-            {templates == null ? (
-              <div className="ga-loading">{t('Loading…')}</div>
-            ) : templates.length === 0 ? (
-              <span className="ga-img-nomatch">{t('No templates available.')}</span>
+  return (
+    <>
+      <Modal title={t('New character')} busy={busy} onClose={close} style={{ maxWidth: 440 }}
+        footer={
+          <>
+            <button className="ga-btn" onClick={close} disabled={busy}>
+              {t('Cancel')}
+            </button>
+            <button className="ga-btn ga-btn-primary" onClick={submit} disabled={!canSubmit}>
+              {busy ? t('Creating…') : t('Create')}
+            </button>
+          </>
+        }>
+        <Field
+          label={t('Name')}
+          hint={
+            duplicate ? (
+              <span className="ga-img-nomatch">
+                {t('A character with this name already exists.')}
+              </span>
+            ) : error ? (
+              <span className="ga-img-nomatch">{error}</span>
             ) : (
-              <select
-                className="ga-input"
-                value={template}
-                onChange={(e) => setTemplate(e.target.value)}
-              >
-                {templates.map((tpl) => (
-                  <option key={tpl.name} value={tpl.name}>
-                    {tpl.label || tpl.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-        </div>
-        <div className="ga-modal-footer">
-          <button className="ga-btn" onClick={close} disabled={busy}>
-            {t('Cancel')}
-          </button>
-          <button className="ga-btn ga-btn-primary" onClick={submit} disabled={!canSubmit}>
-            {busy ? t('Creating…') : t('Create')}
-          </button>
-        </div>
-      </div>
-    </div>
-    {discardDialog}
-  </>)
+              t("Letters, digits, spaces, - ' . _ — up to 60 characters")
+            )
+          }
+        >
+          <input
+            className="ga-input"
+            autoFocus
+            value={name}
+            maxLength={60}
+            placeholder={t('Character name')}
+            onChange={(e) => {
+              setName(e.target.value)
+              setError('')
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submit()
+            }}
+          />
+        </Field>
+        <Field label={t('Template')}>
+          {templates == null ? (
+            <div className="ga-loading">{t('Loading…')}</div>
+          ) : templates.length === 0 ? (
+            <span className="ga-img-nomatch">{t('No templates available.')}</span>
+          ) : (
+            <select
+              className="ga-input"
+              value={template}
+              onChange={(e) => setTemplate(e.target.value)}
+            >
+              {templates.map((tpl) => (
+                <option key={tpl.name} value={tpl.name}>
+                  {tpl.label || tpl.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      </Modal>
+      {discardDialog}
+    </>
+  )
 }

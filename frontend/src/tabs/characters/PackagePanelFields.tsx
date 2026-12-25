@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { useEffect, useMemo, useState } from 'react'
+import { thumbUrl, thumbWidth, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { apiGet } from '../../lib/api'
 
 /**
@@ -120,14 +120,8 @@ function ItemPickerDialog({
   const { t, lang } = useI18n()
   const [query, setQuery] = useState('')
   const [chosen, setChosen] = useState<string[]>(selected)
-  const searchRef = useRef<HTMLInputElement | null>(null)
-  useEffect(() => { searchRef.current?.focus() }, [])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
-
+  const { guard, dialog: discardDialog } = useDiscardGuard(
+    multi && [...chosen].sort().join('|') !== [...selected].sort().join('|'))
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     const list = q
@@ -141,49 +135,44 @@ function ItemPickerDialog({
     setChosen((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onClick={onClose}>
-      <div className="ga-modal" role="dialog" aria-label={title} style={{ maxWidth: 640 }}
-        onClick={(e) => e.stopPropagation()}>
-        <div className="ga-modal-header">
-          <span>{title}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>×</button>
-        </div>
-        <div className="ga-modal-body">
-          <input ref={searchRef} className="ga-input" placeholder={t('Search…')} value={query}
-            onChange={(e) => setQuery(e.target.value)} />
-          {shown.length === 0 ? (
-            <div className="ga-placeholder">{t('No matches.')}</div>
-          ) : (
-            <div className="ga-pp-grid">
-              {shown.map((it) => {
-                const on = (multi ? chosen : selected).includes(it.id)
-                return (
-                  <button type="button" key={it.id} title={itemName(it, lang)}
-                    className={'ga-pp-tile' + (on ? ' ga-pp-tile-on' : '')}
-                    onClick={() => click(it.id)}>
-                    <ItemThumb item={it} size={64} />
-                    <span className="ga-pp-tile-name">{itemName(it, lang)}</span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </div>
-        <div className="ga-modal-footer">
-          {!multi && allowNone && selected.length > 0 ? (
-            <button type="button" className="ga-btn ga-btn-sm" style={{ marginRight: 'auto' }}
-              onClick={() => onPick([])}>{t('Clear')}</button>
-          ) : null}
-          <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>{t('Cancel')}</button>
-          {multi ? (
-            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
-              onClick={() => onPick(chosen)}>{t('Done')}</button>
-          ) : null}
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <>
+      <Modal title={title} onClose={() => guard(onClose)} style={{ maxWidth: 640 }}
+        footer={
+          <>
+            {!multi && allowNone && selected.length > 0 ? (
+              <button type="button" className="ga-btn ga-btn-sm" style={{ marginRight: 'auto' }}
+                onClick={() => onPick([])}>{t('Clear')}</button>
+            ) : null}
+            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)}>{t('Cancel')}</button>
+            {multi ? (
+              <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
+                onClick={() => onPick(chosen)}>{t('Done')}</button>
+            ) : null}
+          </>
+        }>
+        <input className="ga-input" placeholder={t('Search…')} value={query}
+          onChange={(e) => setQuery(e.target.value)} />
+        {shown.length === 0 ? (
+          <div className="ga-placeholder">{t('No matches.')}</div>
+        ) : (
+          <div className="ga-pp-grid">
+            {shown.map((it) => {
+              const on = (multi ? chosen : selected).includes(it.id)
+              return (
+                <button type="button" key={it.id} title={itemName(it, lang)}
+                  className={'ga-pp-tile' + (on ? ' ga-pp-tile-on' : '')}
+                  onClick={() => click(it.id)}>
+                  <ItemThumb item={it} size={64} />
+                  <span className="ga-pp-tile-name">{itemName(it, lang)}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </Modal>
+      {discardDialog}
+    </>
   )
 }
 

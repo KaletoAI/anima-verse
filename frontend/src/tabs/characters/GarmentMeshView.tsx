@@ -29,7 +29,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { useClockSettings } from '../../lib/clockFormat'
@@ -524,16 +524,6 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
   const transform = transformOf(settings)
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation(); e.preventDefault()
-      if (large) setLarge(false)
-      else onClose()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose, large])
-  useEffect(() => {
     if (!large) return
     const onResize = () => setBigHeight(largeHeight())
     onResize()
@@ -600,98 +590,82 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
     ? { position: 'fixed', left: '5vw', top: '5vh', width: '90vw', height: '90vh', maxWidth: 'none', maxHeight: 'none',
       margin: 0, display: 'flex', flexDirection: 'column' }
     : { width: 'min(1240px, 96vw)', maxWidth: 'none' }
-  return createPortal(
-    <div className="ga-modal-backdrop" style={{ zIndex: 1100 }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) { if (large) setLarge(false); else onClose() } }}>
-      <div className="ga-modal ga-garment-dialog" role="dialog" aria-modal="true" data-large={large ? '1' : '0'}
-        aria-label={`${t('Mesh')} · ${pieceName}`} style={dialogStyle}>
-        <div className="ga-modal-header ga-garment-dialog-head">
-          <span className="ga-garment-dialog-title">{`${t('Mesh')} · ${pieceName} · ${source.label}`}</span>
-          {large ? (
-            <button type="button" className="ga-btn ga-btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setLarge(false)}
-              aria-label={t('Back to the normal view')} title={`${t('Back to the normal view')} (Esc)`}>×</button>
-          ) : (
-            <>
-              <button type="button" className="ga-btn ga-btn-sm" style={{ marginLeft: 'auto' }}
-                onClick={() => setLarge(true)} title={t('Opens the same view at about 90 % of the window; Esc goes back')}>
-                {t('Larger view')}
-              </button>
-              <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}
-                aria-label={t('Close')}>{t('Close')}</button>
-            </>
-          )}
-        </div>
-        <div className="ga-modal-body" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 260px', gap: 10,
+  return (
+    <Modal title={`${t('Mesh')} · ${pieceName} · ${source.label}`} onClose={large ? () => setLarge(false) : onClose}
+      actions={large ? null : (
+        <button type="button" className="ga-btn ga-btn-sm" style={{ margin: '0 8px 0 auto' }}
+          onClick={() => setLarge(true)} title={t('Opens the same view at about 90 % of the window; Esc goes back')}>
+          {t('Larger view')}
+        </button>
+      )}
+      className="ga-garment-dialog" style={dialogStyle} bodyStyle={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 260px', gap: 10,
           ...(large ? { flex: '1 1 auto', minHeight: 0, overflow: 'auto' } : {}) }}>
-          <Model3DViewer key={file.url} url={file.url} format="glb" height={large ? bigHeight : 560}
-            builtAt={source.builtAt} companions={companions} deform={deform} resetViewOnDoubleClick
-            onCompanionState={(key, state) => setCompanionState((prev) => ({ ...prev, [key]: state }))} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.85em', minWidth: 0 }}>
-            {sources.length > 1 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                {sources.map((s) => (
-                  <button key={s.id} type="button" title={s.note || undefined}
-                    className={`ga-btn ga-btn-sm${s.id === source.id ? ' ga-btn-primary' : ''}`}
-                    aria-pressed={s.id === source.id} onClick={() => setSourceId(s.id)}>
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            <div role="group" aria-label={t('Mesh file')} style={{ display: 'flex', gap: 3 }}>
-              {(['prepared', 'raw'] as Which[]).map((w) => (
-                <button key={w} type="button" disabled={!source[w]}
-                  className={`ga-btn ga-btn-sm${shown === w ? ' ga-btn-primary' : ''}`} aria-pressed={shown === w}
-                  title={w === 'prepared' ? t('The decimated mesh the fit takes') : t('The mesh as the generator delivered it')}
-                  onClick={() => setWhich(w)}>
-                  {w === 'prepared' ? t('Prepared') : t('Raw')}
-                </button>
-              ))}
-            </div>
-            <label style={SWITCH_ROW} title={t('The base body as a translucent ghost, placed as the fit places the piece')}>
-              <input type="checkbox" checked={bodyOn} disabled={!view} onChange={(e) => setBodyOn(e.target.checked)} />
-              {t('Body')}
-              {bodyOn && ghostState === 'loading' ? <span className="ga-hint">{t('Loading…')}</span> : null}
-            </label>
-            <label style={SWITCH_ROW} title={t('Faces whose centres lie inside the base body, in red')}>
-              <input type="checkbox" checked={insideOn} disabled={!view?.inside_url}
-                onChange={(e) => setInsideOn(e.target.checked)} />
-              <span style={{ color: 'var(--danger, #f85149)' }}>■</span>
-              {t('Inside the body')}
-              {insideOn && insideState === 'loading' ? <span className="ga-hint">{t('Loading…')}</span> : null}
-            </label>
-            {view ? (
-              <div title={shareTitle}>
-                <div className="ga-hint">{t('Share inside the body')}</div>
-                <div data-allowance-share="" style={{ fontSize: '1.6em', fontWeight: 600,
-                  color: share > 0.1 ? 'var(--danger, #f85149)' : share > 0.02
-                    ? 'var(--warning, #d29922)' : 'var(--success, #3fb950)' }}>
-                  {pct(share)}
-                </div>
-                <div className="ga-hint">{table ? `${t('of the mesh area')} · ${factorText(factor)}` : t('of the mesh area')}</div>
-              </div>
-            ) : loadingBody ? (
-              <div className="ga-hint">{t('Placing the mesh on the body…')}</div>
-            ) : (
-              <div className="ga-hint" style={{ color: 'var(--warning, #d29922)' }}>{viewError}</div>
-            )}
-            {allowance ? allowance.bar : null}
-            {table && allowance ? (
-              <AllowancePanel allowance={allowance} table={table} factor={factor} autoStep={autoStep !== null}
-                onAutoStep={setAutoStep} shown={shown} />
-            ) : null}
-            {allowance && view?.placement?.pivot && allowance.info.mesh_shape?.resolved !== 'shell' ? (
-              <TransformPanel allowance={allowance} />
-            ) : null}
-            <div className="ga-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span>{`${t('Triangles')} ${file.tris?.toLocaleString() ?? '–'}`}</span>
-              {built ? <span>{`${t('Built')} ${built}`}</span> : null}
-              {source.note ? <span style={{ whiteSpace: 'pre-line', color: source.id === 'shell' ? 'inherit' : 'var(--danger, #f85149)' }}>{source.note}</span> : null}
-            </div>
+      <Model3DViewer key={file.url} url={file.url} format="glb" height={large ? bigHeight : 560}
+        builtAt={source.builtAt} companions={companions} deform={deform} resetViewOnDoubleClick
+        onCompanionState={(key, state) => setCompanionState((prev) => ({ ...prev, [key]: state }))} />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.85em', minWidth: 0 }}>
+        {sources.length > 1 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            {sources.map((s) => (
+              <button key={s.id} type="button" title={s.note || undefined}
+                className={`ga-btn ga-btn-sm${s.id === source.id ? ' ga-btn-primary' : ''}`}
+                aria-pressed={s.id === source.id} onClick={() => setSourceId(s.id)}>
+                {s.label}
+              </button>
+            ))}
           </div>
+        ) : null}
+        <div role="group" aria-label={t('Mesh file')} style={{ display: 'flex', gap: 3 }}>
+          {(['prepared', 'raw'] as Which[]).map((w) => (
+            <button key={w} type="button" disabled={!source[w]}
+              className={`ga-btn ga-btn-sm${shown === w ? ' ga-btn-primary' : ''}`} aria-pressed={shown === w}
+              title={w === 'prepared' ? t('The decimated mesh the fit takes') : t('The mesh as the generator delivered it')}
+              onClick={() => setWhich(w)}>
+              {w === 'prepared' ? t('Prepared') : t('Raw')}
+            </button>
+          ))}
+        </div>
+        <label style={SWITCH_ROW} title={t('The base body as a translucent ghost, placed as the fit places the piece')}>
+          <input type="checkbox" checked={bodyOn} disabled={!view} onChange={(e) => setBodyOn(e.target.checked)} />
+          {t('Body')}
+          {bodyOn && ghostState === 'loading' ? <span className="ga-hint">{t('Loading…')}</span> : null}
+        </label>
+        <label style={SWITCH_ROW} title={t('Faces whose centres lie inside the base body, in red')}>
+          <input type="checkbox" checked={insideOn} disabled={!view?.inside_url}
+            onChange={(e) => setInsideOn(e.target.checked)} />
+          <span style={{ color: 'var(--danger, #f85149)' }}>■</span>
+          {t('Inside the body')}
+          {insideOn && insideState === 'loading' ? <span className="ga-hint">{t('Loading…')}</span> : null}
+        </label>
+        {view ? (
+          <div title={shareTitle}>
+            <div className="ga-hint">{t('Share inside the body')}</div>
+            <div data-allowance-share="" style={{ fontSize: '1.6em', fontWeight: 600,
+              color: share > 0.1 ? 'var(--danger, #f85149)' : share > 0.02
+                ? 'var(--warning, #d29922)' : 'var(--success, #3fb950)' }}>
+              {pct(share)}
+            </div>
+            <div className="ga-hint">{table ? `${t('of the mesh area')} · ${factorText(factor)}` : t('of the mesh area')}</div>
+          </div>
+        ) : loadingBody ? (
+          <div className="ga-hint">{t('Placing the mesh on the body…')}</div>
+        ) : (
+          <div className="ga-hint" style={{ color: 'var(--warning, #d29922)' }}>{viewError}</div>
+        )}
+        {allowance ? allowance.bar : null}
+        {table && allowance ? (
+          <AllowancePanel allowance={allowance} table={table} factor={factor} autoStep={autoStep !== null}
+            onAutoStep={setAutoStep} shown={shown} />
+        ) : null}
+        {allowance && view?.placement?.pivot && allowance.info.mesh_shape?.resolved !== 'shell' ? (
+          <TransformPanel allowance={allowance} />
+        ) : null}
+        <div className="ga-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span>{`${t('Triangles')} ${file.tris?.toLocaleString() ?? '–'}`}</span>
+          {built ? <span>{`${t('Built')} ${built}`}</span> : null}
+          {source.note ? <span style={{ whiteSpace: 'pre-line', color: source.id === 'shell' ? 'inherit' : 'var(--danger, #f85149)' }}>{source.note}</span> : null}
         </div>
       </div>
-    </div>,
-    document.body,
+    </Modal>
   )
 }

@@ -24,7 +24,7 @@ import { openLightbox } from '../../components/Lightbox'
 import { clockSettings, formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { ExpressionCleanupButton, ExpressionCleanupPreview } from './ExpressionCleanupPreview'
 import { useExpressionCleanup } from './useExpressionCleanup'
-import { useExpressionAttempt } from '@anima/player-ui'
+import { useExpressionAttempt, Modal } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
 
 interface Expression {
@@ -358,41 +358,25 @@ export function ExpressionsTab({ character, settings }: {
 
         {/* Prompt viewer (viewable + copyable) */}
         {promptOf && (
-          <div onClick={() => setPromptOf(null)}
-            style={{
-              position: 'fixed', inset: 0, zIndex: 1000, display: 'flex',
-              alignItems: 'center', justifyContent: 'center', padding: 24,
-              background: 'rgba(8,10,14,0.7)',
-            }}>
-            <div onClick={(ev) => ev.stopPropagation()}
-              style={{
-                width: 'min(720px, 100%)', maxHeight: '80vh', display: 'flex', flexDirection: 'column',
-                gap: 10, padding: 16, borderRadius: 10, background: 'var(--bg, #0d1117)',
-                border: '1px solid var(--border, #30363d)',
-              }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
-                <strong style={{ fontSize: '0.9em' }}>
-                  {t('Final prompt')} — {promptOf.expression_label || promptOf.expression_key || t('Unverified')}
-                  {promptOf.expression_set ? ` · ${promptOf.expression_set}` : ''}
-                </strong>
-                <button type="button" className="ga-btn ga-btn-sm" onClick={() => setPromptOf(null)}>{t('Close')}</button>
-              </div>
-              <div style={{ fontSize: '0.8em', opacity: 0.8 }}>
-                {t('LoRAs')}: {loraLabel(promptOf) || '—'}
-              </div>
-              <textarea readOnly value={promptOf.prompt} onFocus={(ev) => ev.currentTarget.select()}
-                style={{
-                  flex: 1, minHeight: 200, resize: 'vertical', width: '100%', boxSizing: 'border-box',
-                  fontFamily: 'monospace', fontSize: '0.82em', lineHeight: 1.4, padding: 10, borderRadius: 8,
-                  background: 'var(--bg-elev, #161b22)', color: 'inherit', border: '1px solid var(--border, #30363d)',
-                }} />
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" onClick={() => copyPrompt(promptOf.prompt)}>
-                  📋 {t('Copy prompt')}
-                </button>
-              </div>
+          <Modal onClose={() => setPromptOf(null)} style={{ maxWidth: 720 }}
+            title={`${t('Final prompt')} — ${promptOf.expression_label || promptOf.expression_key || t('Unverified')}${
+              promptOf.expression_set ? ` · ${promptOf.expression_set}` : ''}`}
+            bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+            footer={
+              <button type="button" className="ga-btn ga-btn-primary" onClick={() => copyPrompt(promptOf.prompt)}>
+                📋 {t('Copy prompt')}
+              </button>
+            }>
+            <div style={{ fontSize: '0.8em', opacity: 0.8 }}>
+              {t('LoRAs')}: {loraLabel(promptOf) || '—'}
             </div>
-          </div>
+            <textarea readOnly value={promptOf.prompt} onFocus={(ev) => ev.currentTarget.select()}
+              style={{
+                flex: 1, minHeight: 200, resize: 'vertical', width: '100%', boxSizing: 'border-box',
+                fontFamily: 'monospace', fontSize: '0.82em', lineHeight: 1.4, padding: 10, borderRadius: 8,
+                background: 'var(--bg-elev, #161b22)', color: 'inherit', border: '1px solid var(--border, #30363d)',
+              }} />
+          </Modal>
         )}
       </div>
     </>

@@ -9,7 +9,7 @@
  * its own. `rosterKey` changes when the roster does (a character deleted), and the list is read again then.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -67,36 +67,32 @@ export function HairstyleCleanupButton({ rosterKey }: { rosterKey: string }) {
         onClick={() => setOpen(true)}>
         {t('Clean up hairstyles ({n})').replace('{n}', String(unneeded.length))}
       </button>
-      {open ? createPortal(
-        <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !posting) setOpen(false) }}>
-          <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Clean up hairstyles')}
-            style={{ maxWidth: 560 }}>
-            <div className="ga-modal-header"><h3>{t('Clean up hairstyles')}</h3></div>
-            <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
-              <div>{t('These hairstyles are worn by nobody, in no outfit set and referenced nowhere:')}</div>
-              <ul style={{ margin: 0, paddingLeft: 18, maxHeight: 320, overflowY: 'auto' }}>
-                {unneeded.map((u) => (
-                  <li key={u.item_id}>
-                    {u.name} <span className="ga-hint">({u.mode})</span>
-                    <span className="ga-hint"> — {u.reason === 'orphan'
-                      ? (u.owner ? t('owner {name} no longer exists').replace('{name}', u.owner) : t('no owner'))
-                      : t('{owner}: copy of “{name}”').replace('{owner}', u.owner)
-                        .replace('{name}', u.kept_name || u.kept)}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="ga-hint" style={WARN_STYLE}>
-                {t('Each goes with its files, like its Delete. Runs no job and no Build. This cannot be undone.')}
-              </div>
-            </div>
-            <div className="ga-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+      {open ? (
+        <Modal title={t('Clean up hairstyles')} busy={posting} onClose={() => setOpen(false)}
+          style={{ maxWidth: 560 }} bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}
+          footer={
+            <>
               <button type="button" className="ga-btn" disabled={posting} onClick={() => setOpen(false)}>{t('Cancel')}</button>
               <button type="button" className="ga-btn ga-btn-danger" disabled={posting}
                 onClick={() => { void run() }}>{posting ? t('Deleting…') : t('Clean up')}</button>
-            </div>
+            </>
+          }>
+          <div>{t('These hairstyles are worn by nobody, in no outfit set and referenced nowhere:')}</div>
+          <ul style={{ margin: 0, paddingLeft: 18, maxHeight: 320, overflowY: 'auto' }}>
+            {unneeded.map((u) => (
+              <li key={u.item_id}>
+                {u.name} <span className="ga-hint">({u.mode})</span>
+                <span className="ga-hint"> — {u.reason === 'orphan'
+                  ? (u.owner ? t('owner {name} no longer exists').replace('{name}', u.owner) : t('no owner'))
+                  : t('{owner}: copy of “{name}”').replace('{owner}', u.owner)
+                    .replace('{name}', u.kept_name || u.kept)}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="ga-hint" style={WARN_STYLE}>
+            {t('Each goes with its files, like its Delete. Runs no job and no Build. This cannot be undone.')}
           </div>
-        </div>,
-        document.body,
+        </Modal>
       ) : null}
     </div>
   )

@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut, apiDelete } from '../../lib/api'
 import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
-import { useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
+import { useUnsavedGuard, useUnsavedScope, useDiscardGuard } from '../../lib/useDraft'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
 import {
@@ -15,7 +14,7 @@ import {
   type LocationRef,
   type RoomRef,
 } from '../../lib/refs'
-import { SoulEditor, SubTabs } from '@anima/player-ui'
+import { SoulEditor, SubTabs, Modal, ConfirmDialog } from '@anima/player-ui'
 import { ImagegenOverrideFields } from './ImagegenOverrideFields'
 import { GalleryTab } from './GalleryTab'
 import { ExpressionsTab } from './ExpressionsTab'
@@ -241,6 +240,7 @@ export function CharactersTab() {
   // "Fresh start" dialog: open state, the intro text, and the running flag.
   const [freshOpen, setFreshOpen] = useState(false)
   const [freshIntro, setFreshIntro] = useState('')
+  const { guard: freshGuard, dialog: freshDiscard } = useDiscardGuard(freshOpen && freshIntro.trim() !== '')
   const [freshing, setFreshing] = useState(false)
   // Leader whose MIND a linked body shares ('' = not linked). Fetched when the
   // fresh-start dialog opens: memories, thoughts, secrets and the
@@ -1076,45 +1076,42 @@ export function CharactersTab() {
                   >
                     🌱 {t('Fresh start')}
                   </button>
-                  {freshOpen ? createPortal(
-                    <div className="ga-modal-backdrop" role="presentation">
-                      <div className="ga-modal" role="dialog" aria-modal="true"
-                        aria-label={t('Fresh start')} style={{ maxWidth: 560 }}>
-                        <div className="ga-modal-header">
-                          <h3>{t('Fresh start for {name}').replace('{name}', selected)}</h3>
-                        </div>
-                        <div className="ga-modal-body">
-                          <p style={{ marginTop: 0 }}>
-                            {t('Deleted: memories, summaries and the whole day timeline, chat history, knowledge, relationships in both directions, intents, schedules, party/group/story membership, the explored map, notifications, derived beliefs/lessons/goals, and the room record of its conversations (lines it spoke or that were addressed to it, and the scenes it took part in). Its position falls back to the profile.')}
+                  {freshOpen ? (
+                    <>
+                      <Modal title={t('Fresh start for {name}').replace('{name}', selected)} busy={freshing}
+                        onClose={() => freshGuard(() => setFreshOpen(false))} style={{ maxWidth: 560 }}
+                        footer={
+                          <>
+                            <button className="ga-btn" disabled={freshing} onClick={() => freshGuard(() => setFreshOpen(false))}>
+                              {t('Cancel')}
+                            </button>
+                            <button className="ga-btn ga-btn-danger" disabled={freshing}
+                              onClick={() => { void freshStart() }}>
+                              {freshing ? t('Resetting…') : t('Fresh start — irreversible')}
+                            </button>
+                          </>
+                        }>
+                        <p style={{ marginTop: 0 }}>
+                          {t('Deleted: memories, summaries and the whole day timeline, chat history, knowledge, relationships in both directions, intents, schedules, party/group/story membership, the explored map, notifications, derived beliefs/lessons/goals, and the room record of its conversations (lines it spoke or that were addressed to it, and the scenes it took part in). Its position falls back to the profile.')}
+                        </p>
+                        <p>
+                          {t('Kept: profile, authored soul files, outfits, inventory, manual secrets, daily routine, gallery. Other characters keep their own memories of it.')}
+                        </p>
+                        {mindOwner ? (
+                          <p style={{ color: '#e0a356' }}>
+                            {t("Memories, thoughts, secrets and diary belong to {leader}'s mind and stay.").replace('{leader}', mindOwner)}
                           </p>
-                          <p>
-                            {t('Kept: profile, authored soul files, outfits, inventory, manual secrets, daily routine, gallery. Other characters keep their own memories of it.')}
-                          </p>
-                          {mindOwner ? (
-                            <p style={{ color: '#e0a356' }}>
-                              {t("Memories, thoughts, secrets and diary belong to {leader}'s mind and stay.").replace('{leader}', mindOwner)}
-                            </p>
-                          ) : null}
-                          <label style={{ display: 'block', fontSize: '0.85em', opacity: 0.8, marginBottom: 4 }}>
-                            {t('Starting memory')}
-                          </label>
-                          <textarea className="ga-input" rows={4} style={{ width: '100%' }}
-                            value={freshIntro} disabled={freshing}
-                            onChange={(e) => setFreshIntro(e.target.value)}
-                            placeholder={t('What does the character know and intend at the start? Becomes its only memory.')} />
-                        </div>
-                        <div className="ga-modal-footer">
-                          <button className="ga-btn" disabled={freshing} onClick={() => setFreshOpen(false)}>
-                            {t('Cancel')}
-                          </button>
-                          <button className="ga-btn ga-btn-danger" disabled={freshing}
-                            onClick={() => { void freshStart() }}>
-                            {freshing ? t('Resetting…') : t('Fresh start — irreversible')}
-                          </button>
-                        </div>
-                      </div>
-                    </div>,
-                    document.body,
+                        ) : null}
+                        <label style={{ display: 'block', fontSize: '0.85em', opacity: 0.8, marginBottom: 4 }}>
+                          {t('Starting memory')}
+                        </label>
+                        <textarea className="ga-input" rows={4} style={{ width: '100%' }}
+                          value={freshIntro} disabled={freshing}
+                          onChange={(e) => setFreshIntro(e.target.value)}
+                          placeholder={t('What does the character know and intend at the start? Becomes its only memory.')} />
+                      </Modal>
+                      {freshDiscard}
+                    </>
                   ) : null}
                   <button className="ga-btn ga-btn-sm ga-btn-danger" disabled={deleting}
                     onClick={() => ask({ title: t('Delete character'), run: deleteCharacter,
@@ -1321,41 +1318,17 @@ export function CharactersTab() {
         {/* The character-switch guard. The same question the shell asks before
             a tab switch, asked here because it stays inside the tab — and
             asked as UI, never as window.confirm. */}
-        {leaveTo !== null ? (
-          <div className="ga-modal-backdrop" role="presentation">
-            <div className="ga-modal" role="dialog" aria-modal="true"
-              aria-label={t('Unsaved changes')} style={{ maxWidth: 460 }}>
-              <div className="ga-modal-header">
-                <h3>{t('Unsaved changes')}</h3>
-              </div>
-              <div className="ga-modal-body">
-                {dirtyCount > 0 ? (
-                  <p style={{ margin: 0 }}>
-                    {t('This character holds {n} field changes that were never saved. Opening another character discards them.')
-                      .replace('{n}', String(dirtyCount))}
-                  </p>
-                ) : null}
-                {panels.hasUnsaved() ? (
-                  <p style={{ margin: dirtyCount > 0 ? '8px 0 0' : 0 }}>
-                    {t('An open panel holds edits that were never saved. Opening another character discards them.')}
-                  </p>
-                ) : null}
-              </div>
-              <div className="ga-modal-footer">
-                <button className="ga-btn" onClick={() => {
-                  setLeaveTo(null)
-                  leaveToSubTab.current = null
-                }}>
-                  {t('Stay')}
-                </button>
-                <button className="ga-btn ga-btn-danger"
-                  onClick={() => goTo(leaveTo)}>
-                  {t('Leave and discard')}
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
+        <ConfirmDialog open={leaveTo !== null} danger title={t('Unsaved changes')}
+          message={[
+            dirtyCount > 0
+              ? t('This character holds {n} field changes that were never saved. Opening another character discards them.')
+                .replace('{n}', String(dirtyCount)) : '',
+            panels.hasUnsaved()
+              ? t('An open panel holds edits that were never saved. Opening another character discards them.') : '',
+          ].filter(Boolean).join('\n\n')}
+          cancelLabel={t('Stay')} confirmLabel={t('Leave and discard')}
+          onConfirm={() => { if (leaveTo !== null) goTo(leaveTo) }}
+          onClose={() => { setLeaveTo(null); leaveToSubTab.current = null }} />
       </section>
       {creating && (
         <NewCharacterDialog

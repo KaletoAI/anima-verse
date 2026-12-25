@@ -29,8 +29,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
-import { SubTabs, thumbUrl, thumbWidth } from '@anima/player-ui'
+import { SubTabs, thumbUrl, thumbWidth, Modal } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut, apiUpload } from '../../lib/api'
@@ -41,6 +40,7 @@ import { TEMPLATE_STATE_COLOR, TEMPLATE_STATE_LABELS, failureLines, templateLive
 import { FailureDetails } from './BuildProblem'
 import type { TemplateFieldSpec, TemplateInfo, TemplateParams, TemplateProgress } from './figureModel'
 import { FigureBuildButton } from './FigureBuildButton'
+import { PictureModal } from './PictureModal'
 import { TemplateOverlay } from './TemplateOverlay'
 import { StepLine, TemplateCutTextureBox, Thumb } from './TemplateCutTextureBox'
 import { ModelSteps } from './ModelSteps'
@@ -140,13 +140,10 @@ function FrontPicture({ picture }: { picture?: TemplatePayload['front_picture'] 
       <figcaption className="ga-form-hint" style={{ textAlign: 'center', maxWidth: wide ? PICTURE_W.square : PICTURE_W.portrait }}>
         {caption}<br />{t('Edit it in the Items tab')}
       </figcaption>
-      {big && src ? createPortal(
-        <div className="ga-modal-backdrop" style={{ zIndex: 2000, cursor: 'zoom-out' }} onMouseDown={() => setBig(false)}
-          role="dialog" aria-modal="true" aria-label={caption}>
-          <img src={src} alt={caption}
-            style={{ maxWidth: '92vw', maxHeight: '92vh', objectFit: 'contain', margin: 'auto', display: 'block' }} />
-        </div>,
-        document.body,
+      {big && src ? (
+        <PictureModal label={caption} onClose={() => setBig(false)}>
+          <img src={src} alt={caption} />
+        </PictureModal>
       ) : null}
     </figure>
   )
@@ -436,214 +433,210 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
       light: views?.views.some((v) => v.running) ? 'blue' : views && views.hub_jobs > 0 ? 'yellow'
         : views && views.missing.length && !views.optional ? 'yellow' : 'green' },
   ]
-  return createPortal(<>
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !pending) guard(onClose) }}>
-      <div className="ga-modal" role="dialog" aria-modal="true" aria-label={title}
-        style={{ maxWidth: 1480, width: '96vw', minHeight: 'min(70vh, 760px)', maxHeight: '92vh' }}>
-        <div className="ga-modal-header" style={{ gap: 12, flexWrap: 'wrap' }}>
-          <h3 style={{ margin: 0 }}>{title}</h3>
-          {data && draft ? (
+  return (
+    <>
+      <Modal title={title} busy={pending} onClose={() => guard(onClose)}
+          actions={data && draft ? (
+          <div style={{ margin: '0 auto 0 12px' }}>
             <SubTabs inline label={t('Template sections')} value={tab} onChange={setTab}
-              tabs={tabs.map((tb) => ({ id: tb.id, title: tb.tip, label: <>
-                <span className={`ga-model3d-status-dot ga-model3d-status-${tb.light}`}
-                  style={{ width: 8, height: 8, flex: '0 0 8px', boxShadow: '0 0 0 1px rgba(255,255,255,0.55)', ...(tb.light === 'blue' ? { background: 'var(--accent, #6aa9ff)' } : {}) }} />
-                {tb.label}
-              </> }))} />
-          ) : null}
-        </div>
-        <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, flex: 1, minHeight: 0 }}>
-          {!data && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
-          {data && draft && tab === 'cut' ? (
-            <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }} data-template-panel="cut">
-              <TemplateOverlay path={path} draft={draft} onPreview={(r) => setHemHeld(Number(r.hem_clamped || 0))} />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 0', minWidth: 0 }}>
-                {presets.length ? (
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }} data-template-presets="">
-                    <span className="ga-form-hint">{t('Preset')}</span>
-                    {presets.map(([name, values]) => (
-                      <button key={name} type="button" className="ga-btn" disabled={!!busy}
-                        title={t(TEMPLATE_PRESET_HINTS[name] || '')} onClick={() => applyPreset(values)}>
-                        {t(TEMPLATE_PRESET_LABELS[name] || name)}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                <div style={GRID}>
-                  {ORDER.filter((key) => data.spec[key] && shown(key, draft, data.kind_fields || {})).map((key) => {
-                    const f = data.spec[key]
-                    return (
-                      <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}
-                        title={key === 'texture' ? textureNote : undefined}>
-                        <span className="ga-form-hint">
-                          {t(key === 'length_m' ? lengthLabel(draft.kind, draft.cups) : TEMPLATE_FIELD_LABELS[key])}
+            tabs={tabs.map((tb) => ({ id: tb.id, title: tb.tip, label: <>
+              <span className={`ga-model3d-status-dot ga-model3d-status-${tb.light}`}
+                style={{ width: 8, height: 8, flex: '0 0 8px', boxShadow: '0 0 0 1px rgba(255,255,255,0.55)', ...(tb.light === 'blue' ? { background: 'var(--accent, #6aa9ff)' } : {}) }} />
+              {tb.label}
+            </> }))} />
+          </div>
+        ) : null} style={{ maxWidth: 1480, width: '96vw', minHeight: 'min(70vh, 760px)', maxHeight: '92vh' }} bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, flex: 1, minHeight: 0 }}
+        footer={
+          <>
+            <button type="button" className="ga-btn" disabled={!data || pending} onClick={() => { void suggest() }}
+              title={t('Reads the item picture and text with the vision model; fills the fields, saves nothing')}>
+              {busy === 'suggest' ? t('Asking the LLM…') : t('Suggest from picture (1 LLM call)')}
+            </button>
+            <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <DetailToolbar inline dirty={data && !data.params && !dirty ? undefined : dirty} disabled={!draft || !!busy}
+                saving={record.saving || cloth.saving || busy === 'save'} onSave={() => { void save() }} onDiscard={discard} />
+              <button type="button" className="ga-btn" disabled={pending} onClick={() => guard(onClose)}>{t('Close')}</button>
+            </span>
+          </>
+        }>
+        {!data && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
+        {data && draft && tab === 'cut' ? (
+          <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }} data-template-panel="cut">
+            <TemplateOverlay path={path} draft={draft} onPreview={(r) => setHemHeld(Number(r.hem_clamped || 0))} />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 0', minWidth: 0 }}>
+              {presets.length ? (
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }} data-template-presets="">
+                  <span className="ga-form-hint">{t('Preset')}</span>
+                  {presets.map(([name, values]) => (
+                    <button key={name} type="button" className="ga-btn" disabled={!!busy}
+                      title={t(TEMPLATE_PRESET_HINTS[name] || '')} onClick={() => applyPreset(values)}>
+                      {t(TEMPLATE_PRESET_LABELS[name] || name)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <div style={GRID}>
+                {ORDER.filter((key) => data.spec[key] && shown(key, draft, data.kind_fields || {})).map((key) => {
+                  const f = data.spec[key]
+                  return (
+                    <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+                      title={key === 'texture' ? textureNote : undefined}>
+                      <span className="ga-form-hint">
+                        {t(key === 'length_m' ? lengthLabel(draft.kind, draft.cups) : TEMPLATE_FIELD_LABELS[key])}
+                      </span>
+                      {f.type === 'choice' ? (
+                        <select className="ga-input" value={String(draft[key])}
+                          onChange={(e) => set(key, e.target.value)}>
+                          {f.choices.filter((c) => choiceAllowed(key, c, draft)).map((c) => (
+                            <option key={c} value={c}>
+                              {key === 'back_job' && c === 'auto'
+                                ? t('Default of the kind ({value})').replace('{value}',
+                                  t(choiceLabel('back_job', data.back_job_defaults?.[draft.kind] || 'front')))
+                                : t(choiceLabel(key, c))}
+                              {key === 'kind' && !data.built.includes(c) ? ` (${t('not built yet')})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <input type="range" min={f.min} max={f.max}
+                            step={key === 'buttons' ? 1 : f.max - f.min < 0.05 ? 0.001 : 0.01} style={{ flex: 1, minWidth: 0 }}
+                            value={Number(draft[key])} onChange={(e) => set(key, Number(e.target.value))} />
+                          <span style={{ width: 52, textAlign: 'right' }}>
+                            {key === 'buttons' ? (Number(draft[key]) > 0 ? String(Number(draft[key])) : t('auto'))
+                              : SHARES.has(key) ? Number(draft[key]).toFixed(2)
+                              : key === 'string_width_m' ? `${Math.round(Number(draft[key]) * 1000)} mm`
+                                : cm(Number(draft[key]))}
+                          </span>
                         </span>
-                        {f.type === 'choice' ? (
-                          <select className="ga-input" value={String(draft[key])}
-                            onChange={(e) => set(key, e.target.value)}>
-                            {f.choices.filter((c) => choiceAllowed(key, c, draft)).map((c) => (
-                              <option key={c} value={c}>
-                                {key === 'back_job' && c === 'auto'
-                                  ? t('Default of the kind ({value})').replace('{value}',
-                                    t(choiceLabel('back_job', data.back_job_defaults?.[draft.kind] || 'front')))
-                                  : t(choiceLabel(key, c))}
-                                {key === 'kind' && !data.built.includes(c) ? ` (${t('not built yet')})` : ''}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <input type="range" min={f.min} max={f.max}
-                              step={key === 'buttons' ? 1 : f.max - f.min < 0.05 ? 0.001 : 0.01} style={{ flex: 1, minWidth: 0 }}
-                              value={Number(draft[key])} onChange={(e) => set(key, Number(e.target.value))} />
-                            <span style={{ width: 52, textAlign: 'right' }}>
-                              {key === 'buttons' ? (Number(draft[key]) > 0 ? String(Number(draft[key])) : t('auto'))
-                                : SHARES.has(key) ? Number(draft[key]).toFixed(2)
-                                : key === 'string_width_m' ? `${Math.round(Number(draft[key]) * 1000)} mm`
-                                  : cm(Number(draft[key]))}
+                      )}
+                      {TEMPLATE_FIELD_HINTS[key] ? (
+                        <span className="ga-form-hint" data-field-hint={key}>{t(TEMPLATE_FIELD_HINTS[key] as string)}</span>
+                      ) : null}
+                      {key === 'fabric' && TEMPLATE_FABRIC_NOTES[draft.fabric] ? (
+                        <span className="ga-form-hint" data-fabric-note={draft.fabric}>
+                          {t(TEMPLATE_FABRIC_NOTES[draft.fabric])}
+                          {data.params && data.params.fabric !== draft.fabric
+                            ? ` ${t(TEMPLATE_DRAPE_FABRIC[draft.fabric] && TEMPLATE_DRAPE_FABRIC[draft.fabric] === TEMPLATE_DRAPE_FABRIC[data.params.fabric]
+                              ? 'Switching between these finishes only re-assembles the model on the CPU (no new drape, 0 hub jobs).'
+                              : 'Switching the fabric re-drapes the piece in the next Build.')}` : ''}
+                        </span>
+                      ) : null}
+                      {key === 'fabric' && data.material ? (
+                        <span data-material-select="" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <MaterialSelect material={data.material} value={cloth.draft.material} disabled={pending}
+                            onChange={(next) => cloth.set({ material: next })} />
+                          <span className="ga-form-hint" data-material-hint="">{t(TEMPLATE_MATERIAL_HINT)}</span>
+                          {draft.fabric.startsWith('leather_') ? (
+                            <span className="ga-form-hint">
+                              {t('A leather finish sets its own surface: the material preset\'s metal and sheen do not apply.')}
                             </span>
-                          </span>
-                        )}
-                        {TEMPLATE_FIELD_HINTS[key] ? (
-                          <span className="ga-form-hint" data-field-hint={key}>{t(TEMPLATE_FIELD_HINTS[key] as string)}</span>
-                        ) : null}
-                        {key === 'fabric' && TEMPLATE_FABRIC_NOTES[draft.fabric] ? (
-                          <span className="ga-form-hint" data-fabric-note={draft.fabric}>
-                            {t(TEMPLATE_FABRIC_NOTES[draft.fabric])}
-                            {data.params && data.params.fabric !== draft.fabric
-                              ? ` ${t(TEMPLATE_DRAPE_FABRIC[draft.fabric] && TEMPLATE_DRAPE_FABRIC[draft.fabric] === TEMPLATE_DRAPE_FABRIC[data.params.fabric]
-                                ? 'Switching between these finishes only re-assembles the model on the CPU (no new drape, 0 hub jobs).'
-                                : 'Switching the fabric re-drapes the piece in the next Build.')}` : ''}
-                          </span>
-                        ) : null}
-                        {key === 'fabric' && data.material ? (
-                          <span data-material-select="" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <MaterialSelect material={data.material} value={cloth.draft.material} disabled={pending}
-                              onChange={(next) => cloth.set({ material: next })} />
-                            <span className="ga-form-hint" data-material-hint="">{t(TEMPLATE_MATERIAL_HINT)}</span>
-                            {draft.fabric.startsWith('leather_') ? (
-                              <span className="ga-form-hint">
-                                {t('A leather finish sets its own surface: the material preset\'s metal and sheen do not apply.')}
-                              </span>
-                            ) : null}
-                          </span>
-                        ) : null}
-                        {key === 'collar' && lapelNeck(draft) ? (
-                          <span className="ga-form-hint" data-lapel-note="">
-                            {t('A lapel opens the front in a V down to the chest; it replaces the neckline.')}
-                          </span>
-                        ) : null}
-                        {key === 'placket' ? (
-                          <span className="ga-form-hint" data-placket-note="">
-                            {draft.kind === 'top' && draft.shoulders === 'covered'
-                              ? t('Painted onto the texture from cut along the front. On a top, switching it on or off cuts the pattern again (the next Build renders the texture from cut again, image jobs); the style and the button count only re-assemble the figure.')
-                              : t('Painted onto the texture from cut along the front; a switch only re-assembles the figure (0 hub jobs).')}
-                          </span>
-                        ) : null}
-                        {key === 'texture' ? (
-                          <span className="ga-form-hint" data-texture-note={draft.texture || 'projection'}>
-                            {t(draft.texture === 'cut'
-                              ? 'A switch only re-assembles the figure (no new drape, 0 hub jobs); the texture from cut itself is made in the Texture tab, its count is on its button.'
-                              : 'A switch only re-assembles the figure (no new drape, 0 hub jobs).')}
-                          </span>
-                        ) : null}
-                        {key === 'texture' && data.progress ? (
-                          <TextureSidesNote path={path} progress={data.progress} cut={draft.texture === 'cut'}
-                            onStarted={reloadProgress} />
-                        ) : null}
-                        {key === 'cups' && cuppedTop(draft) ? (
-                          <span className="ga-form-hint" data-cups-hides-bra="">
-                            {t('A bra worn under this top is hidden: the top\'s cups replace it.')}
-                          </span>
-                        ) : null}
-                        {key === 'length_m' && cuppedTop(draft) && hemHeld ? (
-                          <span className="ga-form-hint" style={WARN} data-hem-held={hemHeld > 0 ? 'waist' : 'cups'}>
-                            {t(hemHeld > 0 ? 'Hem held at the waist' : 'Hem held under the cups')}
-                          </span>
-                        ) : null}
-                        {key === 'opacity' ? (
-                          <span className="ga-form-hint">
-                            {t('Only the material: a change re-assembles the figure, no new drape.')}
-                          </span>
-                        ) : null}
-                      </label>
-                    )
-                  })}
+                          ) : null}
+                        </span>
+                      ) : null}
+                      {key === 'collar' && lapelNeck(draft) ? (
+                        <span className="ga-form-hint" data-lapel-note="">
+                          {t('A lapel opens the front in a V down to the chest; it replaces the neckline.')}
+                        </span>
+                      ) : null}
+                      {key === 'placket' ? (
+                        <span className="ga-form-hint" data-placket-note="">
+                          {draft.kind === 'top' && draft.shoulders === 'covered'
+                            ? t('Painted onto the texture from cut along the front. On a top, switching it on or off cuts the pattern again (the next Build renders the texture from cut again, image jobs); the style and the button count only re-assemble the figure.')
+                            : t('Painted onto the texture from cut along the front; a switch only re-assembles the figure (0 hub jobs).')}
+                        </span>
+                      ) : null}
+                      {key === 'texture' ? (
+                        <span className="ga-form-hint" data-texture-note={draft.texture || 'projection'}>
+                          {t(draft.texture === 'cut'
+                            ? 'A switch only re-assembles the figure (no new drape, 0 hub jobs); the texture from cut itself is made in the Texture tab, its count is on its button.'
+                            : 'A switch only re-assembles the figure (no new drape, 0 hub jobs).')}
+                        </span>
+                      ) : null}
+                      {key === 'texture' && data.progress ? (
+                        <TextureSidesNote path={path} progress={data.progress} cut={draft.texture === 'cut'}
+                          onStarted={reloadProgress} />
+                      ) : null}
+                      {key === 'cups' && cuppedTop(draft) ? (
+                        <span className="ga-form-hint" data-cups-hides-bra="">
+                          {t('A bra worn under this top is hidden: the top\'s cups replace it.')}
+                        </span>
+                      ) : null}
+                      {key === 'length_m' && cuppedTop(draft) && hemHeld ? (
+                        <span className="ga-form-hint" style={WARN} data-hem-held={hemHeld > 0 ? 'waist' : 'cups'}>
+                          {t(hemHeld > 0 ? 'Hem held at the waist' : 'Hem held under the cups')}
+                        </span>
+                      ) : null}
+                      {key === 'opacity' ? (
+                        <span className="ga-form-hint">
+                          {t('Only the material: a change re-assembles the figure, no new drape.')}
+                        </span>
+                      ) : null}
+                    </label>
+                  )
+                })}
+              </div>
+              {!kindBuilt ? (
+                <div className="ga-hint" style={WARN}>
+                  {t('This kind is not draped yet — the piece stays left off until it is supported.')}
                 </div>
-                {!kindBuilt ? (
-                  <div className="ga-hint" style={WARN}>
-                    {t('This kind is not draped yet — the piece stays left off until it is supported.')}
+              ) : null}
+              {isFitted(draft) && !cuppedTop(draft) ? (
+                <div className="ga-hint">{t('A close-fitting piece is cut from the body itself and pinned at its bands — it has no length of its own.')}</div>
+              ) : null}
+              {draft.kind === 'trousers' ? (
+                <div className="ga-hint">{t('Trousers are cut from the body from the waistband to the hem and widened round each leg by the leg shape. Above the crotch the seat decides: fitted lies on the skin (a skinny leg starts fitted), regular and relaxed span the hollows and stand off the seat. A skinny full-length leg goes into the shoe; every other leg hangs over it. The fly and belt loops come from the picture.')}</div>
+              ) : null}
+              {draft.kind === 'jacket' ? (
+                <div className="ga-hint">{t('A jacket is draped over the tops and dresses worn with it (built first).')}</div>
+              ) : null}
+              {warnings.length ? (
+                <div className="ga-hint" style={WARN} title={warnings.join('\n')}>
+                  {t('The suggestion had {n} value(s) out of range — corrected').replace('{n}', String(warnings.length))}
+                </div>
+              ) : null}
+              {!data.params && !saved ? (
+                <div className="ga-hint" style={WARN}>
+                  {t(draft.kind === data.default_kind
+                    ? 'Not saved yet — starting values for a {kind} (from the item); Suggest or adjust, then Save'
+                    : 'Not saved yet — starting values for a {kind}; Suggest or adjust, then Save')
+                    .replace('{kind}', t(TEMPLATE_CHOICE_LABELS[draft.kind] || draft.kind).toLowerCase())}
+                </div>
+              ) : null}
+              <div className="ga-hint">
+                {source === 'llm' ? t('Values from the picture suggestion') : t('Values set by hand')}
+                {data.updated_at ? ` · ${t('saved {at}').replace('{at}', data.updated_at.replace('T', ' ').slice(0, 16))}` : ''}
+                {' · '}{templateCost(data.cost, t)}
+              </div>
+              {saved ? <div className="ga-hint" style={{ color: 'var(--success, #3fb950)' }}>{saved}</div> : null}
+              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                <FrontPicture picture={data.front_picture} />
+                {data.progress ? (
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <TemplateProgressBox character={character} progress={data.progress} onStarted={reloadProgress} />
                   </div>
                 ) : null}
-                {isFitted(draft) && !cuppedTop(draft) ? (
-                  <div className="ga-hint">{t('A close-fitting piece is cut from the body itself and pinned at its bands — it has no length of its own.')}</div>
-                ) : null}
-                {draft.kind === 'trousers' ? (
-                  <div className="ga-hint">{t('Trousers are cut from the body from the waistband to the hem and widened round each leg by the leg shape. Above the crotch the seat decides: fitted lies on the skin (a skinny leg starts fitted), regular and relaxed span the hollows and stand off the seat. A skinny full-length leg goes into the shoe; every other leg hangs over it. The fly and belt loops come from the picture.')}</div>
-                ) : null}
-                {draft.kind === 'jacket' ? (
-                  <div className="ga-hint">{t('A jacket is draped over the tops and dresses worn with it (built first).')}</div>
-                ) : null}
-                {warnings.length ? (
-                  <div className="ga-hint" style={WARN} title={warnings.join('\n')}>
-                    {t('The suggestion had {n} value(s) out of range — corrected').replace('{n}', String(warnings.length))}
-                  </div>
-                ) : null}
-                {!data.params && !saved ? (
-                  <div className="ga-hint" style={WARN}>
-                    {t(draft.kind === data.default_kind
-                      ? 'Not saved yet — starting values for a {kind} (from the item); Suggest or adjust, then Save'
-                      : 'Not saved yet — starting values for a {kind}; Suggest or adjust, then Save')
-                      .replace('{kind}', t(TEMPLATE_CHOICE_LABELS[draft.kind] || draft.kind).toLowerCase())}
-                  </div>
-                ) : null}
-                <div className="ga-hint">
-                  {source === 'llm' ? t('Values from the picture suggestion') : t('Values set by hand')}
-                  {data.updated_at ? ` · ${t('saved {at}').replace('{at}', data.updated_at.replace('T', ' ').slice(0, 16))}` : ''}
-                  {' · '}{templateCost(data.cost, t)}
-                </div>
-                {saved ? <div className="ga-hint" style={{ color: 'var(--success, #3fb950)' }}>{saved}</div> : null}
-                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                  <FrontPicture picture={data.front_picture} />
-                  {data.progress ? (
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <TemplateProgressBox character={character} progress={data.progress} onStarted={reloadProgress} />
-                    </div>
-                  ) : null}
-                </div>
               </div>
             </div>
-          ) : null}
-          {data && draft && hasTexture ? (
-            <div data-template-panel="texture" style={{ display: tab === 'texture' ? 'block' : 'none' }}>
-              <TemplateCutTextureBox path={path} options={draft} unsaved={dirty}
-                onOption={(patch) => { record.set(patch); setEdited('user'); setSaved('') }} onChanged={reloadProgress} onLight={onCutLight}
-                refreshKey={`${data.progress?.state || ''}:${data.progress?.built_at || ''}:${data.params?.texture || ''}:${data.updated_at}`} />
-            </div>
-          ) : null}
-          {data && draft && tab === 'views' && data.views ? (
-            <div data-template-panel="views">
-              <TemplateViewsBox path={path} views={data.views}
-                onChange={(v) => { setData((d) => (d ? { ...d, views: v } : d)); reloadProgress() }} />
-            </div>
-          ) : null}
-          {error ? <div className="ga-hint" style={WARN}>{error}</div> : null}
-        </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-          <button type="button" className="ga-btn" disabled={!data || pending} onClick={() => { void suggest() }}
-            title={t('Reads the item picture and text with the vision model; fills the fields, saves nothing')}>
-            {busy === 'suggest' ? t('Asking the LLM…') : t('Suggest from picture (1 LLM call)')}
-          </button>
-          <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            <DetailToolbar inline dirty={data && !data.params && !dirty ? undefined : dirty} disabled={!draft || !!busy}
-              saving={record.saving || cloth.saving || busy === 'save'} onSave={() => { void save() }} onDiscard={discard} />
-            <button type="button" className="ga-btn" disabled={pending} onClick={() => guard(onClose)}>{t('Close')}</button>
-          </span>
-        </div>
-      </div>
-    </div>
-    {discardDialog}
-  </>,
-    document.body,
+          </div>
+        ) : null}
+        {data && draft && hasTexture ? (
+          <div data-template-panel="texture" style={{ display: tab === 'texture' ? 'block' : 'none' }}>
+            <TemplateCutTextureBox path={path} options={draft} unsaved={dirty}
+              onOption={(patch) => { record.set(patch); setEdited('user'); setSaved('') }} onChanged={reloadProgress} onLight={onCutLight}
+              refreshKey={`${data.progress?.state || ''}:${data.progress?.built_at || ''}:${data.params?.texture || ''}:${data.updated_at}`} />
+          </div>
+        ) : null}
+        {data && draft && tab === 'views' && data.views ? (
+          <div data-template-panel="views">
+            <TemplateViewsBox path={path} views={data.views}
+              onChange={(v) => { setData((d) => (d ? { ...d, views: v } : d)); reloadProgress() }} />
+          </div>
+        ) : null}
+        {error ? <div className="ga-hint" style={WARN}>{error}</div> : null}
+      </Modal>
+      {discardDialog}
+    </>
   )
 }
 

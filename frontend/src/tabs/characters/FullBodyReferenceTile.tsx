@@ -16,10 +16,9 @@
  */
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
-import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { thumbUrl, thumbWidth, Modal, ConfirmDialog } from '@anima/player-ui'
 import { useClockSettings } from '../../lib/clockFormat'
 import { stampLabel } from './freshnessText'
 import { RefImage } from './RefImage'
@@ -47,30 +46,21 @@ export function GalleryPickDialog({ character, title, onPick, onClose }: {
         .filter((i) => i.url && !/\.(mp4|webm)$/i.test(i.filename))))
       .catch(() => setImages([]))
   }, [character])
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={onClose}>
-      <div className="ga-modal" style={{ maxWidth: 720 }} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="ga-modal-header">
-          <span>{title}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>×</button>
-        </div>
-        <div className="ga-modal-body">
-          {images == null ? <div className="ga-loading">{t('Loading…')}</div>
-            : images.length === 0 ? <div className="ga-placeholder">{t('No images available.')}</div> : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 8 }}>
-                {images.map((img) => (
-                  <button key={img.filename} type="button" className="ga-btn" style={{ padding: 2 }}
-                    title={img.filename} onClick={() => onPick(img.filename)}>
-                    <img src={thumbUrl(img.url, TILE_W)} alt={img.filename} loading="lazy" decoding="async"
-                      style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block' }} />
-                  </button>
-                ))}
-              </div>
-            )}
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <Modal title={title} onClose={onClose} style={{ maxWidth: 720 }}>
+      {images == null ? <div className="ga-loading">{t('Loading…')}</div>
+        : images.length === 0 ? <div className="ga-placeholder">{t('No images available.')}</div> : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 8 }}>
+            {images.map((img) => (
+              <button key={img.filename} type="button" className="ga-btn" style={{ padding: 2 }}
+                title={img.filename} onClick={() => onPick(img.filename)}>
+                <img src={thumbUrl(img.url, TILE_W)} alt={img.filename} loading="lazy" decoding="async"
+                  style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', display: 'block' }} />
+              </button>
+            ))}
+          </div>
+        )}
+    </Modal>
   )
 }
 
@@ -82,24 +72,9 @@ export function ClearConfirm({ label, note, onConfirm, onClose }: {
   onClose: () => void
 }) {
   const { t } = useI18n()
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={onClose}>
-      <div className="ga-modal" style={{ maxWidth: 420 }} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="ga-modal-header">
-          <span>{t('Clear the full-body reference?')}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>×</button>
-        </div>
-        <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div>{label}</div>
-          <div className="ga-hint">{note}</div>
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-            <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>{t('Cancel')}</button>
-            <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" onClick={onConfirm}>{t('Clear reference')}</button>
-          </div>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <ConfirmDialog open danger title={t('Clear the full-body reference?')} message={`${label}\n${note}`}
+      confirmLabel={t('Clear reference')} onConfirm={onConfirm} onClose={onClose} />
   )
 }
 

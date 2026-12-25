@@ -96,7 +96,7 @@ import {
   retryLabel, servedLines, shortCost, stateMeshAction, stateToggleNote, statusLight, templateBuilt, templateCost,
   templateSummary, templateTextureWarning, templateStretchWarning, templateCutLine, wornState, isOwnMeshMode, isThinPieceRefusal,
 } from './figureModel'
-import { PictureModal } from './TemplateCutTextureBox'
+import { PictureModal } from './PictureModal'
 import type { FigurePayload, FigureWornRow, GenerationPause, PieceState, WaitingJob } from './figureModel'
 import type { Light } from './hairstylesModel'
 
@@ -553,7 +553,9 @@ function CutTextureLine({ character, itemId, template }: {
         </button>
       ) : null}
       <span>{line}</span>
-      {big && src ? <PictureModal src={src} label={label} onClose={() => setBig(false)} /> : null}
+      {big && src ? (
+        <PictureModal label={label} onClose={() => setBig(false)}><img src={src} alt={label} /></PictureModal>
+      ) : null}
     </div>
   )
 }

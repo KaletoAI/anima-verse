@@ -66,8 +66,7 @@
 import { cpuProgressText } from '../../lib/cpuProgress'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { createPortal } from 'react-dom'
-import { ConfirmDialog } from '@anima/player-ui'
+import { ConfirmDialog, Modal } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost, apiUpload, setPieceState } from '../../lib/api'
@@ -739,11 +738,6 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
   const unsaved = shoe.dirty || piece.dirty
   const { scope, guard, dialog: leaveDialog } = useUnsavedScope(unsaved)
   const close = useCallback(() => guard(onClose), [guard, onClose])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [close])
 
   // The shod preview's pose and the library clips it plays (one fetch per footwear dialog).
   const [pose, setPose] = useState('stand')
@@ -1253,13 +1247,12 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
     )
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
-      {leaveDialog}
-      <div className="ga-modal ga-garment-dialog" role="dialog" aria-modal="true"
-        aria-label={`${t('Mesh steps')} · ${name}`}>
-        <div className="ga-modal-header ga-garment-dialog-head">
-          <span className="ga-garment-dialog-title" title={name}>{name}</span>
+  return (
+    <>
+      <Modal title={<span title={name}>{name}</span>}
+        label={`${t('Mesh steps')} · ${name}`} onClose={close}
+        className="ga-garment-dialog" bodyStyle={{ padding: 0 }}
+        actions={<>
           <div style={{ flex: '1 1 auto', minWidth: 0, fontWeight: 400 }}>
             {running || feedback.pending !== null
               ? <RunStatusLine garment={runState} feedback={feedback} stepLabels={stepLabels} bare
@@ -1287,12 +1280,11 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
               label={runAll.label}
             />
           ) : null}
-          <button type="button" className="ga-modal-close" aria-label={t('Close')} onClick={close}>×</button>
-        </div>
+        </>}>
         <UnsavedScopeProvider scope={scope}>{body}</UnsavedScopeProvider>
-      </div>
-    </div>,
-    document.body,
+      </Modal>
+      {leaveDialog}
+    </>
   )
 }
 

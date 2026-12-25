@@ -35,7 +35,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
@@ -286,218 +286,217 @@ export function AccessoryDialog({ character, itemId, onClose }: {
     radius: focusM,
   } : null
   const state = data?.state
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) close() }}>
-      {leaveDialog}
-      <div className="ga-modal" role="dialog" aria-modal="true" aria-label={title} style={{ maxWidth: 1100 }}>
-        <div className="ga-modal-header"><h3>{title}</h3></div>
-        <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
-          {!data && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
-          {error ? <div role="alert">{error}</div> : null}
-          {data && draft ? (
-            <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <div style={{ flex: '1 1 420px', minWidth: 0 }}>
-                <Model3DViewer key={data.glb_url} url={data.glb_url} format="glb" height={460} subject="figure"
-                  builtAt={state === 'current' ? data.built_at : null}
-                  figureHeight={focus ? 0 : 1.7} scaleFigure={!focus} focus={focus}
-                  surfacePoints={[
-                    ...points.map((at) => ({ at, color: dirty || state !== 'current' ? '#ffb000' : '#d4af37' })),
-                    ...boxDots.map((at) => ({ at, color: '#58a6ff' })),
-                  ]} />
-                <div className="ga-hint" style={{ fontSize: '0.75em' }}>
-                  {draft.kind === 'necklace'
-                    ? t('Drag rotates the body, Shift+drag moves it. The dots are the chain for the values beside it; the 1.70 m figure gives the scale.')
-                    : focus ? t('Drag rotates the body, Shift+drag moves it. The dots are the piece for the values beside it, on the body\'s surface; the view is framed close on it.')
-                      : t('Drag rotates the body, Shift+drag moves it. The dots are the piece for the values beside it, on the body\'s surface (the clothing under it is taken by Build); the 1.70 m figure gives the scale.')}
-                  {boxDots.length ? ' ' + t('A blue box is where a linked part goes, at its size, until the build carries it.') : ''}
-                </div>
+  return (
+    <>
+      <Modal title={title} busy={saving} onClose={close} style={{ maxWidth: 1100 }}
+        bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}
+        footer={
+          <>
+            <button type="button" className="ga-btn" disabled={saving} onClick={close}>{t('Close')}</button>
+          </>
+        }>
+        {!data && !error ? <div className="ga-hint">{t('Loading…')}</div> : null}
+        {error ? <div role="alert">{error}</div> : null}
+        {data && draft ? (
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div style={{ flex: '1 1 420px', minWidth: 0 }}>
+              <Model3DViewer key={data.glb_url} url={data.glb_url} format="glb" height={460} subject="figure"
+                builtAt={state === 'current' ? data.built_at : null}
+                figureHeight={focus ? 0 : 1.7} scaleFigure={!focus} focus={focus}
+                surfacePoints={[
+                  ...points.map((at) => ({ at, color: dirty || state !== 'current' ? '#ffb000' : '#d4af37' })),
+                  ...boxDots.map((at) => ({ at, color: '#58a6ff' })),
+                ]} />
+              <div className="ga-hint" style={{ fontSize: '0.75em' }}>
+                {draft.kind === 'necklace'
+                  ? t('Drag rotates the body, Shift+drag moves it. The dots are the chain for the values beside it; the 1.70 m figure gives the scale.')
+                  : focus ? t('Drag rotates the body, Shift+drag moves it. The dots are the piece for the values beside it, on the body\'s surface; the view is framed close on it.')
+                    : t('Drag rotates the body, Shift+drag moves it. The dots are the piece for the values beside it, on the body\'s surface (the clothing under it is taken by Build); the 1.70 m figure gives the scale.')}
+                {boxDots.length ? ' ' + t('A blue box is where a linked part goes, at its size, until the build carries it.') : ''}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 300px', minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span data-accessory-state={state}
-                    title={t(data.reason)}
-                    style={{ ...CHIP, border: `1px solid ${ACCESSORY_STATE_COLOR[state || ''] || '#888'}` }}>
-                    {t(ACCESSORY_STATE_LABELS[state || ''] || state || '')}
-                  </span>
-                  <span className="ga-hint" style={{ fontSize: '0.75em' }}>{t(data.reason)}</span>
-                </div>
-                <div style={GRID}>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 300px', minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span data-accessory-state={state}
+                  title={t(data.reason)}
+                  style={{ ...CHIP, border: `1px solid ${ACCESSORY_STATE_COLOR[state || ''] || '#888'}` }}>
+                  {t(ACCESSORY_STATE_LABELS[state || ''] || state || '')}
+                </span>
+                <span className="ga-hint" style={{ fontSize: '0.75em' }}>{t(data.reason)}</span>
+              </div>
+              <div style={GRID}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span className="ga-form-hint">{t('Kind')}</span>
+                  <select className="ga-input" value={draft.kind}
+                    onChange={(e) => setKind(e.target.value)}>
+                    {data.kinds.map((k) => (
+                      <option key={k} value={k}>
+                        {t(ACCESSORY_KIND_LABELS[k] || k)}
+                        {!data.built_kinds.includes(k) ? ` (${t('not built yet')})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {data.suggested && data.suggested !== draft.kind ? (
+                    <button type="button" className="ga-btn ga-btn-sm"
+                      onClick={() => setKind(data.suggested || draft.kind)}>
+                      {t('Use suggested: {kind}').replace('{kind}', t(ACCESSORY_KIND_LABELS[data.suggested] || data.suggested))}
+                    </button>
+                  ) : null}
+                </label>
+                {isBand ? (
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <span className="ga-form-hint">{t('Kind')}</span>
-                    <select className="ga-input" value={draft.kind}
-                      onChange={(e) => setKind(e.target.value)}>
-                      {data.kinds.map((k) => (
-                        <option key={k} value={k}>
-                          {t(ACCESSORY_KIND_LABELS[k] || k)}
-                          {!data.built_kinds.includes(k) ? ` (${t('not built yet')})` : ''}
-                        </option>
+                    <span className="ga-form-hint">{t('Band material')}</span>
+                    <select className="ga-input" value={draft.band?.material || 'from_image'}
+                      onChange={(e) => setDraft({ ...draft, band: { ...(draft.band || {}), material: e.target.value } })}>
+                      {(data.band_materials || []).map((m) => (
+                        <option key={m} value={m}>{t(ACCESSORY_BAND_MATERIAL_LABELS[m] || m)}</option>
                       ))}
                     </select>
-                    {data.suggested && data.suggested !== draft.kind ? (
-                      <button type="button" className="ga-btn ga-btn-sm"
-                        onClick={() => setKind(data.suggested || draft.kind)}>
-                        {t('Use suggested: {kind}').replace('{kind}', t(ACCESSORY_KIND_LABELS[data.suggested] || data.suggested))}
-                      </button>
-                    ) : null}
                   </label>
-                  {isBand ? (
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <span className="ga-form-hint">{t('Band material')}</span>
-                      <select className="ga-input" value={draft.band?.material || 'from_image'}
-                        onChange={(e) => setDraft({ ...draft, band: { ...(draft.band || {}), material: e.target.value } })}>
-                        {(data.band_materials || []).map((m) => (
-                          <option key={m} value={m}>{t(ACCESSORY_BAND_MATERIAL_LABELS[m] || m)}</option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : null}
-                  {isBand && draft.band?.material !== 'metal' ? (
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}
-                      title={t('The band\'s own colour; without one, leather and fabric keep their preset and "from the image" reads the item picture')}>
-                      <span className="ga-form-hint">{t('Band colour')}</span>
-                      <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                        <input type="color" aria-label={t('Band colour')} value={draft.color || '#2b2b2b'}
-                          onChange={(e) => setDraft((d) => (d ? { ...d, color: e.target.value } : d))} />
-                        {draft.color ? (
-                          <button type="button" className="ga-btn ga-btn-sm"
-                            onClick={() => setDraft((d) => { if (!d) return d; const { color: _c, ...rest } = d; void _c; return rest as Jewellery })}>
-                            {t('No own colour')}
-                          </button>
-                        ) : <span className="ga-form-hint">{t('preset')}</span>}
-                      </span>
-                    </label>
-                  ) : null}
-                  {!isGlasses && (!isBand || draft.band?.material === 'metal') ? (
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <span className="ga-form-hint">{t(isBand ? 'Metal' : 'Material')}</span>
-                      <select className="ga-input" value={draft.metal || 'gold'}
-                        onChange={(e) => setMaterial(e.target.value)}>
-                        {data.metals.filter((m) => m !== 'custom' && (!isBand || !data.cords.includes(m))).map((m) => (
-                          <option key={m} value={m}>{t(ACCESSORY_METAL_LABELS[m] || m)}</option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : null}
+                ) : null}
+                {isBand && draft.band?.material !== 'metal' ? (
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+                    title={t('The band\'s own colour; without one, leather and fabric keep their preset and "from the image" reads the item picture')}>
+                    <span className="ga-form-hint">{t('Band colour')}</span>
+                    <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                      <input type="color" aria-label={t('Band colour')} value={draft.color || '#2b2b2b'}
+                        onChange={(e) => setDraft((d) => (d ? { ...d, color: e.target.value } : d))} />
+                      {draft.color ? (
+                        <button type="button" className="ga-btn ga-btn-sm"
+                          onClick={() => setDraft((d) => { if (!d) return d; const { color: _c, ...rest } = d; void _c; return rest as Jewellery })}>
+                          {t('No own colour')}
+                        </button>
+                      ) : <span className="ga-form-hint">{t('preset')}</span>}
+                    </span>
+                  </label>
+                ) : null}
+                {!isGlasses && (!isBand || draft.band?.material === 'metal') ? (
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span className="ga-form-hint">{t(isBand ? 'Metal' : 'Material')}</span>
+                    <select className="ga-input" value={draft.metal || 'gold'}
+                      onChange={(e) => setMaterial(e.target.value)}>
+                      {data.metals.filter((m) => m !== 'custom' && (!isBand || !data.cords.includes(m))).map((m) => (
+                        <option key={m} value={m}>{t(ACCESSORY_METAL_LABELS[m] || m)}</option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+              </div>
+              {isGlasses ? (
+                <GlassesFields data={data} draft={draft} setDraft={setDraft} />
+              ) : draft.kind !== 'necklace' ? (
+                <AroundFields data={data} draft={draft} setDraft={setDraft} />
+              ) : null}
+              {isGlasses && previewError ? (
+                <div className="ga-hint" role="alert" style={{ fontSize: '0.75em', color: 'var(--danger, #f85149)' }}>
+                  {previewError}
                 </div>
-                {isGlasses ? (
-                  <GlassesFields data={data} draft={draft} setDraft={setDraft} />
-                ) : draft.kind !== 'necklace' ? (
-                  <AroundFields data={data} draft={draft} setDraft={setDraft} />
-                ) : null}
-                {isGlasses && previewError ? (
-                  <div className="ga-hint" role="alert" style={{ fontSize: '0.75em', color: 'var(--danger, #f85149)' }}>
-                    {previewError}
-                  </div>
-                ) : null}
-                {isGlasses && liveGlasses && (dirty || state !== 'current') ? (
-                  <div className="ga-hint" style={{ fontSize: '0.75em' }}
-                    title={t('The sizes for the values beside it, from the face; the Build may still move the lenses forward to clear the brow')}>
-                    {t('Preview')}: {glassesLine(liveGlasses, t)}
-                  </div>
-                ) : null}
-                {draft.kind === 'earrings' && draft.earring?.style === 'drop' ? (
-                  <ImagePartFields data={data} draft={draft} setDraft={setDraft} row={pendantRow} dirty={dirty}
-                    busy={pendantBusy} onBuild={() => { void buildPendant() }} />
-                ) : null}
-                {draft.kind === 'belt' || draft.kind === 'choker' ? (
+              ) : null}
+              {isGlasses && liveGlasses && (dirty || state !== 'current') ? (
+                <div className="ga-hint" style={{ fontSize: '0.75em' }}
+                  title={t('The sizes for the values beside it, from the face; the Build may still move the lenses forward to clear the brow')}>
+                  {t('Preview')}: {glassesLine(liveGlasses, t)}
+                </div>
+              ) : null}
+              {draft.kind === 'earrings' && draft.earring?.style === 'drop' ? (
+                <ImagePartFields data={data} draft={draft} setDraft={setDraft} row={pendantRow} dirty={dirty}
+                  busy={pendantBusy} onBuild={() => { void buildPendant() }} />
+              ) : null}
+              {draft.kind === 'belt' || draft.kind === 'choker' ? (
+                <PartLinkFields hostId={itemId} jewellery={draft as unknown as ItemJewellery} dirty={dirty}
+                  options={data.part_options || []} rows={partRows}
+                  onChange={(next) => setDraft(next as unknown as Jewellery)}
+                  onChanged={() => { setDraft(null); void load() }} />
+              ) : null}
+              {draft.kind === 'necklace' ? (
+                <>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span className="ga-form-hint">
+                      {t('Drop below the neck notch')}: {drop.toFixed(1)} cm{preset ? ` · ${t(preset)}` : ''}
+                    </span>
+                    <input type="range" aria-label={t('Drop below the neck notch')}
+                      min={ranges.drop_cm?.[0] ?? 0} max={ranges.drop_cm?.[1] ?? 30} step={0.5} value={drop}
+                      onChange={(e) => setChain('drop_cm', Number(e.target.value))} />
+                    <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      {Object.entries(data.drop_presets).map(([name, cm]) => (
+                        <button key={name} type="button" className="ga-btn ga-btn-sm"
+                          onClick={() => setChain('drop_cm', cm)}>{t(name)} {cm} cm</button>
+                      ))}
+                    </span>
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span className="ga-form-hint">{t('Chain thickness')}: {thick.toFixed(1)} mm</span>
+                    <input type="range" aria-label={t('Chain thickness')}
+                      min={ranges.thickness_mm?.[0] ?? 0.5} max={ranges.thickness_mm?.[1] ?? 6} step={0.1}
+                      value={thick} onChange={(e) => setChain('thickness_mm', Number(e.target.value))} />
+                  </label>
                   <PartLinkFields hostId={itemId} jewellery={draft as unknown as ItemJewellery} dirty={dirty}
                     options={data.part_options || []} rows={partRows}
                     onChange={(next) => setDraft(next as unknown as Jewellery)}
                     onChanged={() => { setDraft(null); void load() }} />
-                ) : null}
-                {draft.kind === 'necklace' ? (
-                  <>
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <span className="ga-form-hint">
-                        {t('Drop below the neck notch')}: {drop.toFixed(1)} cm{preset ? ` · ${t(preset)}` : ''}
-                      </span>
-                      <input type="range" aria-label={t('Drop below the neck notch')}
-                        min={ranges.drop_cm?.[0] ?? 0} max={ranges.drop_cm?.[1] ?? 30} step={0.5} value={drop}
-                        onChange={(e) => setChain('drop_cm', Number(e.target.value))} />
-                      <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                        {Object.entries(data.drop_presets).map(([name, cm]) => (
-                          <button key={name} type="button" className="ga-btn ga-btn-sm"
-                            onClick={() => setChain('drop_cm', cm)}>{t(name)} {cm} cm</button>
-                        ))}
-                      </span>
-                    </label>
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <span className="ga-form-hint">{t('Chain thickness')}: {thick.toFixed(1)} mm</span>
-                      <input type="range" aria-label={t('Chain thickness')}
-                        min={ranges.thickness_mm?.[0] ?? 0.5} max={ranges.thickness_mm?.[1] ?? 6} step={0.1}
-                        value={thick} onChange={(e) => setChain('thickness_mm', Number(e.target.value))} />
-                    </label>
-                    <PartLinkFields hostId={itemId} jewellery={draft as unknown as ItemJewellery} dirty={dirty}
-                      options={data.part_options || []} rows={partRows}
-                      onChange={(next) => setDraft(next as unknown as Jewellery)}
-                      onChanged={() => { setDraft(null); void load() }} />
-                  </>
-                ) : null}
-                {!built ? (
-                  <div className="ga-hint" style={{ color: 'var(--warning, #d29922)' }}>
-                    {t('This kind is stored but not built yet in this version.')}
-                  </div>
-                ) : null}
-                {/* A238 review: the numbers are the STORED build's — shown only while the draft keeps the stored
-                    kind (a ring's metrics and the others' share no field), the line picked by what they carry */}
-                {data.metrics && data.jewellery?.kind !== draft.kind ? null
-                  : data.metrics && data.metrics.frame_mm !== undefined ? (
-                  <div className="ga-hint" style={{ fontSize: '0.75em' }}
-                    title={t('The glasses\' size comes from the face: the nose root and the nose\'s width set the bridge, the head\'s width the frame. Gap: the smallest distance from the frame to the face; the nose pads keep about 1 mm.')}>
-                    {glassesLine(data.metrics, t)}
-                    {' · '}{data.metrics.triangles} {t('triangles')}
-                    {' · '}{t('gap')} {data.metrics.gap_mm?.min ?? '–'} mm
-                    {data.metrics.pad_gap_mm != null ? ` · ${t('nose pads')} ${data.metrics.pad_gap_mm} mm` : ''}
-                    {data.metrics.forward_mm ? ` · ${t('moved forward to clear the brow')} ${data.metrics.forward_mm} mm` : ''}
-                    {Object.values(data.metrics.ear_used || {}).some((u) => !u) ? (
-                      <div>{t('Ear not used — the temple runs straight back')} ({earReason(data.metrics, t)})</div>
-                    ) : null}
-                  </div>
-                ) : data.metrics && data.metrics.inner_radius_mm !== undefined ? (
-                  <div className="ga-hint" style={{ fontSize: '0.75em' }}
-                    title={t('The ring\'s size comes from the skeleton: the hand\'s width across the knuckles and the length of the finger\'s first bone, within a range set by the body\'s height. It is not measured on the skin, so it can cut into a thick finger.')}>
-                    {t('Inner radius')}: {data.metrics.inner_radius_mm ?? '–'} mm
-                    {' · '}{t('hand width')}: {data.metrics.hand_width_mm ?? '–'} mm
-                    {' · '}{t('finger bone')}: {data.metrics.bone_length_mm ?? '–'} mm
-                    {data.metrics.clamped ? ` · ${t('limited to the range for this height')}` : ''}
-                    {' · '}{data.metrics.triangles} {t('triangles')}
-                  </div>
-                ) : data.metrics ? (
-                  <div className="ga-hint" style={{ fontSize: '0.75em' }}
-                    title={draft.kind === 'necklace'
-                      ? t('Distance from the chain to the skin along the whole chain, in the rest pose')
-                      : t('Distance from the piece to the layer under it (skin or clothing) in the rest pose; the poses: the smallest distance to the body in the rest, walk, sit and run test poses')}>
-                    {t(draft.kind === 'necklace' ? 'Gap to the skin' : 'Gap to the layer under it')}: {data.metrics.gap_mm?.min ?? '–'}–{data.metrics.gap_mm?.p95 ?? '–'} mm
-                    {' · '}{t('inside the body')}: {Math.round((data.metrics.inside_share || 0) * 100)} %
-                    {data.metrics.on_clothing_share !== undefined
-                      ? ` · ${t('on clothing')}: ${Math.round(data.metrics.on_clothing_share * 100)} %` : ''}
-                    {' · '}{data.metrics.triangles} {t('triangles')}
-                    {data.metrics.poses && draft.kind !== 'necklace' ? (
-                      <div>{Object.entries(data.metrics.poses).map(([pose, m]) =>
-                        `${t(ACCESSORY_POSE_LABELS[pose] || pose)} ${m.gap_min_mm} mm`).join(' · ')}</div>
-                    ) : null}
-                  </div>
-                ) : null}
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <DetailToolbar inline dirty={dirty} saving={saving} onSave={() => { void save() }}
-                    onDiscard={() => { setDraft(null); void load() }} />
-                  <span className="ga-hint" style={{ fontSize: '0.75em' }}>
-                    {dirty ? t(draft.kind === 'necklace' ? 'Saving spends nothing; the chain is made again on the next Build (CPU, 0 hub jobs).'
-                      : 'Saving spends nothing; the piece is made again on the next Build (CPU, 0 hub jobs).')
-                      : t('Saved')}
-                  </span>
+                </>
+              ) : null}
+              {!built ? (
+                <div className="ga-hint" style={{ color: 'var(--warning, #d29922)' }}>
+                  {t('This kind is stored but not built yet in this version.')}
                 </div>
-                <FigureBuildButton character={character} onStarted={() => { window.setTimeout(() => { void load() }, 2500) }} />
+              ) : null}
+              {/* A238 review: the numbers are the STORED build's — shown only while the draft keeps the stored
+                  kind (a ring's metrics and the others' share no field), the line picked by what they carry */}
+              {data.metrics && data.jewellery?.kind !== draft.kind ? null
+                : data.metrics && data.metrics.frame_mm !== undefined ? (
+                <div className="ga-hint" style={{ fontSize: '0.75em' }}
+                  title={t('The glasses\' size comes from the face: the nose root and the nose\'s width set the bridge, the head\'s width the frame. Gap: the smallest distance from the frame to the face; the nose pads keep about 1 mm.')}>
+                  {glassesLine(data.metrics, t)}
+                  {' · '}{data.metrics.triangles} {t('triangles')}
+                  {' · '}{t('gap')} {data.metrics.gap_mm?.min ?? '–'} mm
+                  {data.metrics.pad_gap_mm != null ? ` · ${t('nose pads')} ${data.metrics.pad_gap_mm} mm` : ''}
+                  {data.metrics.forward_mm ? ` · ${t('moved forward to clear the brow')} ${data.metrics.forward_mm} mm` : ''}
+                  {Object.values(data.metrics.ear_used || {}).some((u) => !u) ? (
+                    <div>{t('Ear not used — the temple runs straight back')} ({earReason(data.metrics, t)})</div>
+                  ) : null}
+                </div>
+              ) : data.metrics && data.metrics.inner_radius_mm !== undefined ? (
+                <div className="ga-hint" style={{ fontSize: '0.75em' }}
+                  title={t('The ring\'s size comes from the skeleton: the hand\'s width across the knuckles and the length of the finger\'s first bone, within a range set by the body\'s height. It is not measured on the skin, so it can cut into a thick finger.')}>
+                  {t('Inner radius')}: {data.metrics.inner_radius_mm ?? '–'} mm
+                  {' · '}{t('hand width')}: {data.metrics.hand_width_mm ?? '–'} mm
+                  {' · '}{t('finger bone')}: {data.metrics.bone_length_mm ?? '–'} mm
+                  {data.metrics.clamped ? ` · ${t('limited to the range for this height')}` : ''}
+                  {' · '}{data.metrics.triangles} {t('triangles')}
+                </div>
+              ) : data.metrics ? (
+                <div className="ga-hint" style={{ fontSize: '0.75em' }}
+                  title={draft.kind === 'necklace'
+                    ? t('Distance from the chain to the skin along the whole chain, in the rest pose')
+                    : t('Distance from the piece to the layer under it (skin or clothing) in the rest pose; the poses: the smallest distance to the body in the rest, walk, sit and run test poses')}>
+                  {t(draft.kind === 'necklace' ? 'Gap to the skin' : 'Gap to the layer under it')}: {data.metrics.gap_mm?.min ?? '–'}–{data.metrics.gap_mm?.p95 ?? '–'} mm
+                  {' · '}{t('inside the body')}: {Math.round((data.metrics.inside_share || 0) * 100)} %
+                  {data.metrics.on_clothing_share !== undefined
+                    ? ` · ${t('on clothing')}: ${Math.round(data.metrics.on_clothing_share * 100)} %` : ''}
+                  {' · '}{data.metrics.triangles} {t('triangles')}
+                  {data.metrics.poses && draft.kind !== 'necklace' ? (
+                    <div>{Object.entries(data.metrics.poses).map(([pose, m]) =>
+                      `${t(ACCESSORY_POSE_LABELS[pose] || pose)} ${m.gap_min_mm} mm`).join(' · ')}</div>
+                  ) : null}
+                </div>
+              ) : null}
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <DetailToolbar inline dirty={dirty} saving={saving} onSave={() => { void save() }}
+                  onDiscard={() => { setDraft(null); void load() }} />
+                <span className="ga-hint" style={{ fontSize: '0.75em' }}>
+                  {dirty ? t(draft.kind === 'necklace' ? 'Saving spends nothing; the chain is made again on the next Build (CPU, 0 hub jobs).'
+                    : 'Saving spends nothing; the piece is made again on the next Build (CPU, 0 hub jobs).')
+                    : t('Saved')}
+                </span>
               </div>
+              <FigureBuildButton character={character} onStarted={() => { window.setTimeout(() => { void load() }, 2500) }} />
             </div>
-          ) : null}
-        </div>
-        <div className="ga-modal-footer">
-          <button type="button" className="ga-btn" disabled={saving} onClick={close}>{t('Close')}</button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+          </div>
+        ) : null}
+      </Modal>
+      {leaveDialog}
+    </>
   )
 }
 

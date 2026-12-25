@@ -137,8 +137,7 @@ eq('[3] de.json: none of the note strings (A78)', ['Extension bones on this mode
 
 // [4]
 const dialog = src('frontend/src/tabs/characters/StoredDeleteDialog.tsx');
-has('[4] dialog: portal', dialog, 'createPortal(');
-has('[4] dialog: to body', dialog, 'document.body');
+has('[4] dialog: built from Modal', dialog, '<Modal ');
 has('[4] dialog: loads the preview', dialog, 'apiGet<StoredDeletePreview>(`${path}/preview`)');
 has('[4] dialog: deletes', dialog, 'await apiDelete(path)');
 has('[4] dialog: no Delete when refused', dialog, '{preview && !preview.deletable ? null : (');
