@@ -876,6 +876,14 @@ async def lifespan(app: FastAPI):
     except Exception as _bhs:
         logger.warning("Base head stamp failed (retried at the next start): %s", _bhs)
 
+    # The appearance words leave the identity of a body made from a picture (review 2026-12-25); carries the stored sets
+    # over once, renders nothing.
+    try:
+        from app.core.figure_migration import stamp_base_pictures_once
+        stamp_base_pictures_once()
+    except Exception as _bps:
+        logger.warning("Base picture stamp failed (retried at the next start): %s", _bps)
+
     # Items in the world (Task 6): one anchor per unit — first the one-time move
     # of the old single ``anchor`` into ``anchors``, then a spot for every
     # world-placeable unit that has none yet (both idempotent, every start).

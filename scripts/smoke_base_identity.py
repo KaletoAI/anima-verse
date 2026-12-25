@@ -14,13 +14,13 @@ The incident (2026-11-11): commit ad341e95 reworded the base prompts, and
 character got a new signature, the Base body tab was empty although every
 file was still on disk, and every outfit model built on the old signature
 counted as stale. The rule now: the signature covers what the base IS
-(``base_identity``: appearance, profile image, head, BASE_BODY_VERSION); the
+(``base_identity``: profile image — the appearance without one —, head, BASE_BODY_VERSION); the
 wording is a ``prompt_fingerprint`` in the sidecar and only shows as the
 freshness note ``OLDER_PROMPTS``. Expectations, derived from that rule:
 
 [1] base_identity and prompt_fingerprint are the documented shapes
-    ("base" + 8 hex; 12 hex) over ``{"appearance", "head", "profile_image",
-    "version"}``. Rewording a prompt (BASE_VIEW_PROMPTS["back"] patched to
+    ("base" + 8 hex; 12 hex) over ``{"head", "picture", "version"}`` — without a
+    profile image ``{"appearance", "head", "profile_image", "version"}``. Rewording a prompt (BASE_VIEW_PROMPTS["back"] patched to
     another sentence) leaves base_identity unchanged and changes
     prompt_fingerprint; a different profile image or another head changes
     base_identity.
@@ -80,6 +80,7 @@ def main() -> int:
         os.environ["ANIMATION_RIG_FILE"] = str(root / "reference.fbx")
         from app.core import paths
         paths.init(root / "world")
+        paths.init_instance(Path(root / "world") / "instance")
         paths.get_config_path().write_text(json.dumps({"packages": {"enabled": "human"}}))
         from app.core import config
         config.load(paths.get_config_path(), instance_path=root / "instance/config.json")

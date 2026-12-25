@@ -24,10 +24,13 @@ Hand derivation of expected values:
   Pre-head identity (``figure_migration._old_identity``, frozen at version 2):
     OLD_ID = "base" + md5(json.dumps({"version": 2, "appearance": APPEARANCE,
              "profile_image": ["Demo_1.png", 108]}, sort_keys=True))[:8].
-  Current identity with head ``"short black hair"`` (version 4):
-    NEW_ID = "base" + md5(json.dumps({"version": 4, "appearance": APPEARANCE,
+  Identity with head ``"short black hair"`` (version 4) before the words left it (review 2026-12-25):
+    WORDS_ID = "base" + md5(json.dumps({"version": 4, "appearance": APPEARANCE,
              "profile_image": ["Demo_1.png", 108], "head": "short black hair"},
-             sort_keys=True))[:8] != OLD_ID.
+             sort_keys=True))[:8].
+  Current identity (a body made from a picture is the picture's content and the head):
+    NEW_ID = "base" + md5(json.dumps({"version": 4, "picture": sha256 of the 108 bytes,
+             "head": "short black hair"}, sort_keys=True))[:8] != OLD_ID.
 
   Stored old-identity base set exported via ``export_character_to_zip("Demo")``:
     - ``model_refs/tpose_<OLD_ID>.png`` + ``.json`` (``base_identity == OLD_ID``,
@@ -42,6 +45,8 @@ Hand derivation of expected values:
       carries ``base_identity == NEW_ID`` (and no ``head`` key),
       ``base_hairstyle`` is gone from the profile, and
       ``base_body.base_signature("Demo") == OLD_ID``.
+  [1b] The same pack with ``base_identity == WORDS_ID`` in its sidecars and ``PICTURE_STAMP_FLAG == "1"``: NEW_ID after
+      the import, ``base_signature == OLD_ID``; without the flag WORDS_ID stays for the next start.
   [2] With ``HEAD_STAMP_FLAG`` unset (``""``): delete ``Demo``, import the ZIP
       -> sidecars stay untouched (``base_identity == OLD_ID``) and
       ``base_hairstyle`` remains in the profile for ``stamp_base_heads_once`` at
@@ -147,9 +152,12 @@ def main() -> int:
         old_id = "base" + hashlib.md5(json.dumps(
             {"version": 2, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108]},
             sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
-        new_id = "base" + hashlib.md5(json.dumps(
+        words_id = "base" + hashlib.md5(json.dumps(
             {"version": 4, "appearance": APPEARANCE, "profile_image": ["Demo_1.png", 108],
              "head": "short black hair"},
+            sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
+        new_id = "base" + hashlib.md5(json.dumps(
+            {"version": 4, "picture": hashlib.sha256(PNG).hexdigest(), "head": "short black hair"},
             sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
         check("hand-derived old_id == _old_identity",
               old_id, figure_migration._old_identity(name, get_character_profile(name)))
@@ -197,6 +205,21 @@ def main() -> int:
         check("[1] base_hairstyle gone from profile",
               "base_hairstyle" in (get_character_profile(name) or {}), False)
         check("[1] base_signature == old_id", base_body.base_signature(name), old_id)
+
+        print("[1b] a pack from before the words left the identity")
+        for path in sidecars1:
+            path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "base_identity": words_id}))
+        words_pack = character_io.export_character_to_zip(name)
+        for flag, want in (("", words_id), ("1", new_id)):
+            set_world_setting(figure_migration.PICTURE_STAMP_FLAG, flag)
+            check(f"[1b] flag {flag!r}: delete Demo", delete_character(name), True)
+            with base_body._status_lock:
+                base_body._stored_base_memo.clear()
+            check(f"[1b] flag {flag!r}: import", character_io.import_character_from_zip(words_pack)["status"], "success")
+            check(f"[1b] flag {flag!r}: identity",
+                  {json.loads(p.read_text(encoding="utf-8")).get("base_identity")
+                   for p in get_model_refs_dir(name).glob(f"tpose*_{old_id}.json")}, {want})
+        check("[1b] base_signature == old_id", base_body.base_signature(name), old_id)
 
         print("[2] HEAD_STAMP_FLAG unset: delete + import leaves sidecars untouched")
         set_world_setting(figure_migration.HEAD_STAMP_FLAG, "")

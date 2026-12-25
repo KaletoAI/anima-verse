@@ -231,8 +231,9 @@ def main() -> int:
 
         def write_view(view, fingerprint, created, rgb):
             tiny_png(stem(view).with_suffix(".png"), rgb)
+            made_from = {"front_reference": base_body.front_reference("Kira")} if view == "front" else {}
             stem(view).with_suffix(".json").write_text(json.dumps({
-                "base_signature": bsig, "base_identity": bsig, "prompt_fingerprint": fingerprint,
+                "base_signature": bsig, "base_identity": bsig, "prompt_fingerprint": fingerprint, **made_from,
                 "created_at": created}))
 
         def old_base():

@@ -70,7 +70,8 @@ no slot of the pack).
         base_view_states all four "current", base_refresh_plan reason ""
         (nothing to refresh).
     A real change still counts:
-      * eyes "blue" — a new appearance clause: base_signature != OLD_ID;
+      * eyes "blue" — a new appearance clause: without a profile image another body (base_signature != OLD_ID); with
+        one the front names no eyes, the body stays (review 2026-12-25);
       * BODY_TEXT + ", light freckles" — a new clause: prompts_current False;
       * the front sidecar marked ``prompt_rules`` (rendered since): its old
         fingerprint is compared as it is — prompts_current False;
@@ -357,7 +358,10 @@ def main() -> int:
 
         blue = copy.deepcopy(prof)
         blue["body_slots"]["eyes"]["color"] = "blue"
-        check("eyes blue: a new body", base_body.base_signature(name, profile=blue) != old_id, True)
+        check("eyes blue: the same body from the picture", base_body.base_signature(name, profile=blue), old_id)
+        check("eyes blue without a picture: a new body",
+              base_body.base_signature(name, profile={**blue, "profile_image": ""})
+              != base_body.base_signature(name, profile={**prof, "profile_image": ""}), True)
         with patch.object(base_body, "BODY_TEXT", base_body.BODY_TEXT + ", light freckles"):
             check("a clause added: stale", base_body.prompts_current(name, old_id, profile=prof), False)
         front_json = refs / f"tpose_{old_id}.json"

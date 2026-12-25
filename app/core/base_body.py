@@ -530,12 +530,15 @@ def profile_image_id(character_name: str, profile: Dict[str, Any]) -> List[Any]:
 
 def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
                   head: Optional[str] = None) -> str:
-    """``"base" + 8 hex`` over what the base body IS: the character's base
-    appearance (gender, age, height, the body slots' base fragments), the
-    current profile image (file name and size), the head (``base_head``: the
+    """``"base" + 8 hex`` over what the base body IS: the current profile image
+    (its content), the head (``base_head``: the
     worn ``body`` hairstyle's text, a temporary NPC's hair field, or "" = bald
     — decision 2026-11-27: a hairstyle change goes through the plain body) and
-    ``BASE_BODY_VERSION`` —
+    ``BASE_BODY_VERSION``. Only without a profile image also the character's base
+    appearance (gender, age, height, the body slots' base fragments): a front made
+    from a picture names none of it (Ruling A155, ``edit_character``), so a changed
+    word is no other body (review 2026-12-25; the sets stored before are carried
+    over by ``figure_migration.stamp_base_pictures_once``) —
     never the prompt wording (pose text, bald head, hair prompt clauses, body
     text, negatives, styles). A stored base keeps its identity when the
     prompts are reworded (incident 2026-11-11: the signature used to hash the
@@ -548,10 +551,15 @@ def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = No
     profile = _profile_of(character_name, profile)
     if body_shape.uses_sliders(profile):
         return body_shape.identity(profile)
-    payload = {"version": BASE_BODY_VERSION,
-               "appearance": base_appearance(character_name, profile=profile, base_fragments=True),
-               "profile_image": profile_image_id(character_name, profile),
-               "head": base_head(character_name, profile=profile) if head is None else head}
+    from app.core.model_refs import current_profile_image
+    payload: Dict[str, Any] = {"version": BASE_BODY_VERSION,
+                               "head": base_head(character_name, profile=profile) if head is None else head}
+    picture = file_sha256(current_profile_image(character_name, profile=profile))
+    if picture:
+        payload["picture"] = picture
+    else:
+        payload.update(appearance=base_appearance(character_name, profile=profile, base_fragments=True),
+                       profile_image=profile_image_id(character_name, profile))
     digest = hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     return "base" + digest[:8]
 
@@ -576,11 +584,15 @@ def prompt_fingerprint(character_name: str, *, profile: Optional[Dict[str, Any]]
 
     Ruling A94: the views' texts are those of ``picture`` (``base_prompt``) —
     None = whether the stored front of the current base is an edit of a
-    picture (``front_from_picture``), else what the front is made from now."""
+    picture (``front_from_picture``), else what the front is made from now.
+    The front's character block is the text render's, so it counts for a
+    front made from text only: the block of an edit (``edit_character``) is
+    judged by ``front_reference``."""
     profile = _profile_of(character_name, profile)
     if picture is None:
         picture = front_from_picture(character_name, profile=profile)
-    payload: Dict[str, Any] = {view: [_fingerprint_form(base_character(character_name, view, profile=profile)),
+    payload: Dict[str, Any] = {view: [None if picture else
+                                      _fingerprint_form(base_character(character_name, view, profile=profile)),
                                       *base_prompt(character_name, view, profile=profile, picture=picture)]
                                for view in BASE_VIEWS}
     from app.core import base_skin
@@ -3254,7 +3266,7 @@ def assemble_refusal(character_name: str, signature: str, fig) -> Optional[Dict[
 
 def plain_body_inputs(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """What the plain body is rendered and meshed from besides ``base_identity`` (which already covers
-    ``BASE_BODY_VERSION``, ``base_appearance(..., base_fragments=True)``, ``profile_image_id`` and ``head``):
+    ``BASE_BODY_VERSION``, the profile image — without one ``base_appearance`` — and ``head``):
     ``front_reference`` (the full-body reference or profile picture sha256, edit prompt fingerprint and post-process
     operations), ``prompt_fingerprint`` (the four views' character blocks, prompts, negatives and the skin detail step)
     and the content hashes of any stored base views of ``base_signature`` (a mirrored or regenerated view changes the

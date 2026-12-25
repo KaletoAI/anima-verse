@@ -123,6 +123,14 @@ and ``plain_hair_text`` — including the ``_LEGACY_BASE_HAIRSTYLE_KEY`` step
 ``"completely bald"`` in the front sidecar's ``final_prompt`` (else ``prompt``),
 and ``_LEGACY_BASE_HAIRSTYLE_KEY`` leaves every profile. Files keep their names;
 nothing is rendered.
+
+BASE PICTURE STAMP (review 2026-12-25) — ``stamp_base_pictures_once``, once per
+world (world_kv ``PICTURE_STAMP_FLAG``), directly after the head stamp and waiting
+for it: the gender, age, height and build words left the identity and the prompt
+fingerprint of a base made from a picture. Every stored set that was current under
+the old rule for a head the character owns gets today's identity (and fingerprint,
+when its own was current) in its sidecars, and a remembered plain-body failure moves
+along. Nothing is renamed or rendered.
 """
 from __future__ import annotations
 
@@ -1099,6 +1107,8 @@ def drop_pipeline_key_once() -> Optional[Dict[str, str]]:
 HAIRSTYLE_FLAG = "migrated_hairstyle_items"
 #: world_kv key of the base head stamp's done flag.
 HEAD_STAMP_FLAG = "stamped_base_heads"
+#: world_kv key of the base picture stamp's done flag.
+PICTURE_STAMP_FLAG = "stamped_base_pictures"
 _LEGACY_BASE_HAIRSTYLE_KEY = "base_hairstyle"
 
 
@@ -1476,4 +1486,175 @@ def stamp_base_heads_once() -> Optional[Dict[str, str]]:
     logger.info("Base head stamp: %d stored base set(s) stamped%s — nothing rendered",
                 len(result),
                 f": {', '.join(f'{n} ({s})' for n, s in sorted(result.items()))}" if result else "")
+    return result
+
+
+# --- Base picture stamp (review 2026-12-25) --------------------------------------
+#
+# Until then ``base_body.base_identity`` hashed the base appearance (gender, age,
+# height, build words) and the profile image's name and size for every base, and
+# ``prompt_fingerprint`` the text render's character block — also for a front made
+# from the picture, whose prompt names none of it (Ruling A155). The two frozen
+# functions below are that rule.
+
+_WORDS_VERSION = 4
+
+
+def _identity_with_words(name: str, profile: Dict[str, Any]) -> str:
+    """``base_body.base_identity`` of a character with a profile image as it stood at commit ``be98c7dbb``."""
+    from app.core import base_body
+    payload = {"version": _WORDS_VERSION,
+               "appearance": base_body.base_appearance(name, profile=profile, base_fragments=True),
+               "profile_image": base_body.profile_image_id(name, profile),
+               "head": base_body.base_head(name, profile=profile)}
+    digest = hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return "base" + digest[:8]
+
+
+def _fingerprint_with_words(name: str, profile: Dict[str, Any], source: str) -> str:
+    """``base_body.prompt_fingerprint(source=source, picture=True)`` as it stood at commit ``be98c7dbb``."""
+    from app.core import base_body, base_skin
+    payload: Dict[str, Any] = {
+        view: [base_body._fingerprint_form(base_body.base_character(name, view, profile=profile)),
+               *base_body.base_prompt(name, view, profile=profile, picture=True)] for view in base_body.BASE_VIEWS}
+    skin = base_skin.fingerprint_part(profile, source=source)
+    if skin is not None:
+        payload["skin_step"] = skin
+    return hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+
+
+def _head_profiles(name: str, profile: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The profile as it is, without a worn hairstyle and with each owned one worn — one per head a set can have."""
+    from app.core import garment_hair
+    bald = garment_hair.without_worn_hair(profile)
+    out = [profile, bald]
+    for item in garment_hair.hairstyles(name):
+        out.append({**bald, "equipped_mesh_pieces": {**(bald.get("equipped_mesh_pieces") or {}),
+                                                     garment_hair.HAIR_KIND: str(item.get("id") or "")}})
+    return out
+
+
+def _write_json(path: Path, data: Dict[str, Any]) -> None:
+    staged = path.with_name(f".picturestamp-{path.name}.tmp")
+    try:
+        staged.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def _stamp_base_set(name: str, refs: Path, signature: str, profile: Dict[str, Any], identity: str) -> bool:
+    """Give the stored set ``signature`` today's ``identity``, and today's fingerprint to every view whose recorded one
+    was current under the old rule. True when a sidecar was written."""
+    from app.core import base_body
+    front_path = refs / f"tpose_{signature}.json"
+    front = _read_sidecar_dict(front_path)
+    made_from = front.get("front_reference") if isinstance(front.get("front_reference"), dict) else {}
+    old = new = ""
+    earlier: Set[str] = set()
+    if made_from.get("method") == base_body.FRONT_FROM_REFERENCE:
+        source = str(made_from.get("source") or "")
+        old = _fingerprint_with_words(name, profile, source)
+        # Ruling A92: a full-body front rendered with the skin step counts as current without it.
+        earlier = {old, _fingerprint_with_words(name, profile, "")}
+        new = base_body.prompt_fingerprint(name, profile=profile, source=source, picture=True)
+    paths = {front_path: front, **{p: _read_sidecar_dict(p) for p in sorted(refs.glob(f"tpose*_{signature}.json"))}}
+    current = [p for p, meta in paths.items() if new and meta and (
+        meta.get("prompt_fingerprint") in earlier or base_body.recorded_fingerprint(
+            name, signature, _view_of(p, signature), meta, current=old, profile=profile) == old)]
+    wrote = False
+    for path, meta in paths.items():
+        if not meta and path != front_path:
+            continue
+        data = {**meta, "base_identity": identity, **({"prompt_fingerprint": new} if path in current else {})}
+        if data != meta:
+            _write_json(path, data)
+            wrote = True
+    return wrote
+
+
+def _view_of(path: Path, signature: str) -> str:
+    """The base view of a sidecar ``tpose[_<view>]_<signature>.json``."""
+    return path.name[len("tpose"):-len(f"_{signature}.json")].strip("_") or "front"
+
+
+def _move_plain_body_failure(name: str, old_id: str, identity: str, profile: Dict[str, Any]) -> None:
+    """Keep a remembered plain-body failure that held under the old identity."""
+    from app.core import base_body
+    folder = base_body._refusal_dir(name, base_body.PLAIN_BODY_FAILED_DIR)
+    path = folder / f"{old_id}.json"
+    record = _read_sidecar_dict(path)
+    if not record or old_id == identity:
+        return
+    inputs = base_body.plain_body_inputs(name, profile=profile)
+    made_from = inputs.get("front_reference") or {}
+    before = _fingerprint_with_words(name, profile, str(made_from.get("source") or "")) \
+        if base_body.front_from_picture(name, profile=profile) else inputs["prompt_fingerprint"]
+    if record.get("inputs") == {**inputs, "prompt_fingerprint": before}:
+        _write_json(folder / f"{identity}.json", {**record, "identity": identity, "inputs": inputs})
+        path.unlink(missing_ok=True)
+
+
+def stamp_base_pictures(name: str) -> List[str]:
+    """Carry one character's base sets made before the words left the identity over to it (section above). Returns the
+    signatures of the sets a sidecar of which was written."""
+    from app.core import base_body, body_shape
+    from app.models.character import get_character_dir, get_character_profile
+    refs = get_character_dir(name) / "model_refs"
+    if base_body.BASE_BODY_VERSION != _WORDS_VERSION or not refs.is_dir():
+        return []
+    profile = get_character_profile(name, strict=True) or {}
+    stamped: Set[str] = set()
+    with body_shape.forced(body_shape.PICTURE):
+        if not base_body.profile_image_id(name, profile)[0]:
+            return []   # made from text: the words are the prompt, the identity is what it was
+        moves = {_identity_with_words(name, p): (base_body.base_identity(name, profile=p), p)
+                 for p in reversed(_head_profiles(name, profile))}
+        for image in sorted(refs.glob("tpose_base*.png")):
+            signature = image.stem[len("tpose_"):]
+            if not base_body.is_base_signature(signature):
+                continue
+            recorded = _read_sidecar_dict(refs / f"tpose_{signature}.json").get("base_identity")
+            move = moves.get(str(recorded or signature)) or moves.get(signature)
+            # An imported set may have got today's identity from the head stamp just now, its fingerprint not yet.
+            move = move or next((m for m in moves.values() if m[0] == recorded), None)
+            if move and _stamp_base_set(name, refs, signature, move[1], move[0]):
+                stamped.add(signature)
+        with base_body._status_lock:
+            base_body._stored_base_memo.pop(name, None)
+        for old_id, (identity, head_profile) in moves.items():
+            _move_plain_body_failure(name, old_id, identity, head_profile)
+    if stamped:
+        base_body._invalidate_figure()
+    return sorted(stamped)
+
+
+def stamp_base_pictures_once() -> Optional[Dict[str, List[str]]]:
+    """``stamp_base_pictures`` for every character, once per world (``PICTURE_STAMP_FLAG``). None when it already ran or
+    still waits for the head stamp, else ``{character: stamped signatures}``."""
+    from app.models.character import list_available_characters
+    from app.models.world import get_world_setting, set_world_setting
+    if get_world_setting(PICTURE_STAMP_FLAG, strict=True):
+        return None
+    if not get_world_setting(HEAD_STAMP_FLAG, strict=True):
+        logger.info("Base picture stamp waits for the head stamp (retried at the next start)")
+        return None
+    result: Dict[str, List[str]] = {}
+    failed: List[str] = []
+    for name in list_available_characters(include_pooled=True, include_dormant=True, strict=True):
+        try:
+            stamped = stamp_base_pictures(name)
+        except Exception as e:  # noqa: BLE001 — the next character still goes
+            logger.warning("Base picture stamp %s: failed: %s", name, e)
+            failed.append(name)
+            continue
+        if stamped:
+            result[name] = stamped
+    if failed:
+        logger.warning("Base picture stamp not done — %d character(s) failed (%s); retried at the next start",
+                       len(failed), ", ".join(failed))
+    else:
+        set_world_setting(PICTURE_STAMP_FLAG, "1")
+    logger.info("Base picture stamp: %d stored base set(s) of %d character(s) carried over — nothing rendered",
+                sum(map(len, result.values())), len(result))
     return result

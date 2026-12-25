@@ -575,6 +575,9 @@ def import_character_from_zip(
             if stamped:
                 logger.info("Import: %s — base head stamped (%s)",
                             character_name, stamped)
+            # The same for a pack exported before the appearance words left the identity of a picture-made body.
+            if get_world_setting(figure_migration.PICTURE_STAMP_FLAG):
+                figure_migration.stamp_base_pictures(character_name)
     except Exception as e:
         logger.warning("Import: base head stamp failed for %s: %s",
                        character_name, e)

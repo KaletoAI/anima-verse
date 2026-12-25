@@ -26,7 +26,9 @@ Hand-derived from the ruling:
     the pinned old module's (commit OLD_COMMIT = 6c4824a7e6e7ed93fcfdcd1d7978b81f4a0f5dd6, before the ruling — never
     HEAD; OLD_COMMIT's garment_hair.py is bound while the old base_body runs so it sees the plain-body hair helper
     removed in decision 2026-11-27), today's front_reference()["prompt"] == old._edit_fingerprint, and base_identity
-    (which gained ``"head"`` in decision 2026-11-27) still never hashes BODY_TEXT.
+    (which gained ``"head"`` in decision 2026-11-27) still never hashes BODY_TEXT. Since the review of 2026-12-25 a base
+    made from a picture (Pic, Full) hashes no text-render block at all: its old fingerprint is
+    ``figure_migration._fingerprint_with_words``, which ``stamp_base_pictures`` carries over.
 [3] Stored base front/back/left/right made with the OLD texts (sidecars carry the old module's fingerprint and
     front record): prompts_current True, base_prompts_freshness state "current" (no OLDER_PROMPTS),
     front_reference_state current, base_refresh_plan reason "" (the improvement spends nothing).
@@ -153,7 +155,7 @@ def main() -> int:
         from app.plugins.loader import discover_packages
         discover_packages(plugins, force=True)
 
-        from app.core import base_body, expression_regen, full_body_reference, garment_hair
+        from app.core import base_body, expression_regen, figure_migration, full_body_reference, garment_hair
         from app.models.character import get_character_images_dir, get_character_profile, save_character_profile
         data = {"template": "human-roleplay", "gender": "female", "age": 30, "height": 168,
                 "character_appearance": "{gender}, {age} years old",
@@ -190,7 +192,9 @@ def main() -> int:
             with old_garment_hair(old_gh):
                 old_fp = old.prompt_fingerprint(name)
                 old_edit_fp = old._edit_fingerprint(name, profile)
-            check(f"{name} prompt_fingerprint", base_body.prompt_fingerprint(name), old_fp)
+            source = str(base_body.front_reference(name).get("source") or "")
+            check(f"{name} prompt_fingerprint", base_body.prompt_fingerprint(name) if name == "Text"
+                  else figure_migration._fingerprint_with_words(name, profile, source), old_fp)
             # Decision 2026-11-27: base_identity gained "head"; BODY_TEXT is still not part of it.
             with patch.object(base_body, "BODY_TEXT", OLD_BODY):
                 id_with_old_body = base_body.base_identity(name)
@@ -218,15 +222,16 @@ def main() -> int:
                 path.write_text(json.dumps(meta))
                 views += 1
             check(f"{name}: four stored views", views, 4)
+            check(f"{name}: carried over", figure_migration.stamp_base_pictures(name), [] if name == "Text" else [bsig])
             check(f"{name}: prompts current", base_body.prompts_current(name, bsig), True)
             check(f"{name}: no OLDER_PROMPTS", base_body.base_prompts_freshness(name)["state"], "current")
             check(f"{name}: front reference current", base_body.front_reference_state(name)["current"], True)
             check(f"{name}: refresh plan empty", base_body.base_refresh_plan(name)["reason"], "")
 
         print("[4] only the A111 literal is mapped")
-        before = base_body.prompt_fingerprint("Pic")
+        before = base_body.prompt_fingerprint("Text")
         with patch.object(base_body, "BODY_TEXT", base_body.BODY_TEXT + ", light freckles"):
-            check("a clause added ages", base_body.prompt_fingerprint("Pic") != before, True)
+            check("a clause added ages", base_body.prompt_fingerprint("Text") != before, True)
 
         print("[5] the reference framing")
         check("style framing", config._REFERENCE_STYLE.startswith(

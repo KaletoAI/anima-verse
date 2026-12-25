@@ -128,6 +128,7 @@ KV_KEYS: Dict[str, str] = assign({
         "accessory_parts_v1", "derived_piece_back_texts", "discovery_scale", "dropped_model_pipeline_key",
         "dropped_removed_fit_globs", "hull_wall_kinds_cleanup_v1", "prefilled_open_below",
         "redefaulted_unworn_piece_modes", "rekeyed_figure_bodies", "remade_model_fit_views", "stamped_base_heads",
+        "stamped_base_pictures",
         "stamped_outfit_model_figures",
     ),
     DERIVED: ("garment_transfer_sources",),     # index of finished drapes; without an entry a piece is draped again
