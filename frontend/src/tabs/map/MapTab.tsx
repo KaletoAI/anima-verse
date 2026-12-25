@@ -54,7 +54,7 @@ import {
   applyPending, dropConflicts, emptyBuffer, hasConflicts, keepRejected,
   pendingCount, queueDelete, queueUpsert, toBulkBody, type PendingMap,
 } from './pendingBuffer'
-import { setUnsavedGuard } from '../../lib/unsavedGuard'
+import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import { BlockerLayer } from './BlockerLayer'
 import { EdgeDraftLayer, HardBordersPanel, useHardBorders } from './HardBorders'
 import { RailwayLayer, RailwayPanel, useRailways } from './Railways'
@@ -935,31 +935,16 @@ export function MapTab() {
   pxPerMRef.current = view.pxPerM
   const edgeDirtyRef = useRef(false)
   edgeDirtyRef.current = hb.edgeDirty || rail.dirty || air.dirty
-  const anyDirty = dirtyCount > 0 || hb.edgeDirty || rail.dirty || air.dirty
 
   // Leaving with a full buffer must not happen silently — the browser's own
   // question for a reload or a closed tab, the shell's for a tab switch.
-  useEffect(() => {
-    if (!anyDirty) return
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      // The browser shows its own generic wording; the value only needs to be
-      // non-null for legacy engines.
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [anyDirty])
-  useEffect(() => {
-    setUnsavedGuard(() => dirtyRef.current > 0 || edgeDirtyRef.current)
-    return () => setUnsavedGuard(null)
-  }, [])
+  useEffect(() => registerUnsavedGuard(() => dirtyRef.current > 0 || edgeDirtyRef.current), [])
 
+  /** What this tab's own boundary writes made of the loaded revisions. */
+  const ownRevisions = useRef(new Map<string, string>())
   /** The four loaders return whether they got what they came for. Only the
    *  Reload button reads it — a silent success reads as a dead button, and a
    *  "reloaded" toast on top of a "failed to load" one would be a lie. */
-  /** What this tab's own boundary writes made of the loaded revisions. */
-  const ownRevisions = useRef(new Map<string, string>())
   const reload = useCallback(async () => {
     try {
       const data = await apiGet<{ locations?: EditorLocation[] }>('/world/locations')

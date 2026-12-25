@@ -3,7 +3,7 @@ import { ConfirmDialog, Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { formatDateTime, useClockSettings } from '../../lib/clockFormat'
-import { setUnsavedGuard } from '../../lib/unsavedGuard'
+import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import { takeWantedList } from '../../lib/variantMarks'
 import { CharacterList, type CharacterStep } from './CharacterList'
 import { ParkedList } from './ParkedList'
@@ -78,10 +78,7 @@ export function VariantTab() {
   const decided = useRef(decisions)
   useEffect(() => { decided.current = decisions }, [decisions])
 
-  useEffect(() => {
-    setUnsavedGuard(() => decided.current.size > 0)
-    return () => setUnsavedGuard(null)
-  }, [])
+  useEffect(() => registerUnsavedGuard(() => decided.current.size > 0), [])
 
   const load = useCallback(async () => {
     try {

@@ -1,37 +1,50 @@
 /**
- * "There is unsaved work in the open tab" — one question, asked by the shell.
+ * "There is unsaved work" — one question, asked by the shell and the browser.
  *
  * A tab switch UNMOUNTS the tab (`App` renders exactly one), so a local draft
- * dies with it silently. The map editor keeps such a draft since it saves in
- * one explicit batch (`tabs/map/pendingBuffer`), and it must not be possible
- * to lose twenty brush strokes by clicking the next tab.
+ * dies with it silently; a reload or a closed browser tab does the same. The
+ * shell cannot know what an editor considers unsaved, and the editor cannot
+ * know when it is about to be replaced — so every editor with a draft registers
+ * a predicate here. Several may be registered at once: a panel inside a tab
+ * stands beside the tab's own guard, and one that is clean never hides another
+ * that is not.
  *
- * The shell cannot know what a tab considers unsaved, and the tab cannot know
- * when it is about to be replaced — so the tab registers a predicate here and
- * `App` asks it before switching. One registration at a time, which is all
- * there can be: only one tab is mounted.
- *
- * The predicate is called during an event handler, so it must be cheap and it
- * must not throw — a guard that raises would otherwise block every navigation.
+ * The predicates are called during an event handler, so they must be cheap. One
+ * that throws counts as "nothing unsaved": a broken guard must not trap the
+ * user in a tab, nor hide the draft of another editor.
  */
 
 type Guard = () => boolean
 
-let guard: Guard | null = null
+/** Keyed per registration, so the same function registered twice counts twice. */
+const guards = new Map<symbol, Guard>()
 
-/** Register (or, with null, clear) the mounted tab's unsaved-work predicate.
- *  Always clear it on unmount, or a dead tab keeps blocking navigation. */
-export function setUnsavedGuard(fn: Guard | null): void {
-  guard = fn
+/** The browser's own question for a reload or a closed tab. */
+function warnBeforeUnload(e: BeforeUnloadEvent): void {
+  if (!hasUnsavedWork()) return
+  e.preventDefault()
+  // The browser shows its own generic wording; the value only needs to be
+  // non-null for legacy engines.
+  e.returnValue = ''
 }
 
-/** Does the mounted tab hold unsaved work? False when nothing registered —
- *  and false when the predicate throws: a broken guard must not trap the user
- *  in a tab. */
-export function hasUnsavedWork(): boolean {
-  try {
-    return !!guard?.()
-  } catch {
-    return false
+/** Register an editor's unsaved-work predicate; returns the function that takes
+ *  it out again. Call that on unmount, or a dead editor keeps asking. */
+export function registerUnsavedGuard(fn: Guard): () => void {
+  const key = Symbol('unsavedGuard')
+  if (!guards.size) window.addEventListener('beforeunload', warnBeforeUnload)
+  guards.set(key, fn)
+  return () => {
+    if (guards.delete(key) && !guards.size) window.removeEventListener('beforeunload', warnBeforeUnload)
   }
+}
+
+/** Does any registered editor hold unsaved work? */
+export function hasUnsavedWork(): boolean {
+  for (const guard of guards.values()) {
+    try {
+      if (guard()) return true
+    } catch { /* a broken guard has no say */ }
+  }
+  return false
 }

@@ -5,7 +5,7 @@ import { useEnlarge } from '../../components/ZoomButton'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, announceWrite, apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { setUnsavedGuard } from '../../lib/unsavedGuard'
+import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import {
   applyVariantDraft, draftValue, emptyFields, fieldConflicts, dropPendingField,
   GENERAL_TARGET, pendingFieldCount, queueFields, toBulkFieldBody,
@@ -741,21 +741,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   // for a switch to another prop.
   const dirtyRef = useRef(0)
   dirtyRef.current = dirtyCount
-  useEffect(() => {
-    if (!dirtyCount) return
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      // The browser shows its own generic wording; the value only needs to be
-      // non-null for legacy engines.
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirtyCount])
-  useEffect(() => {
-    setUnsavedGuard(() => dirtyRef.current > 0)
-    return () => setUnsavedGuard(null)
-  }, [])
+  useEffect(() => registerUnsavedGuard(() => dirtyRef.current > 0), [])
   useEffect(() => { onDirtyChange(dirtyCount) }, [dirtyCount, onDirtyChange])
   // The panel is gone (the prop was deleted, the create form opened): nothing
   // is unsaved any more, and a container that still believed otherwise would

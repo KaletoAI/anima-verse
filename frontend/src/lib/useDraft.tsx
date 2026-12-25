@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
-import { setUnsavedGuard } from './unsavedGuard'
+import { registerUnsavedGuard } from './unsavedGuard'
 
 /**
  * A detail form's draft together with the state it was opened in, so the tab
@@ -34,18 +34,15 @@ export function useDraft<T>() {
  *   {dialog}
  *
  * `guard(fn)` runs `fn` at once while nothing is unsaved, otherwise after the
- * user confirmed. The tab switch asks through `lib/unsavedGuard` — so only a
- * tab that registers no guard of its own may use this hook.
+ * user confirmed. The tab switch and a reload of the page ask through
+ * `lib/unsavedGuard`, for every editor that uses this hook at the same time.
  */
 export function useDiscardGuard(dirty: boolean) {
   const { t } = useI18n()
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
   const [pending, setPending] = useState<(() => void) | null>(null)
-  useEffect(() => {
-    setUnsavedGuard(() => dirtyRef.current)
-    return () => setUnsavedGuard(null)
-  }, [])
+  useEffect(() => registerUnsavedGuard(() => dirtyRef.current), [])
   const guard = useCallback((fn: () => void) => {
     if (dirtyRef.current) setPending(() => fn)
     else fn()

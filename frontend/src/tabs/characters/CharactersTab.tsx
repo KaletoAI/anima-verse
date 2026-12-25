@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut, apiDelete } from '../../lib/api'
-import { setUnsavedGuard } from '../../lib/unsavedGuard'
+import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import { useToast } from '../../lib/Toast'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
@@ -661,21 +661,7 @@ export function CharactersTab() {
   // question for a reload or a closed tab, the shell's for a tab switch (the
   // tab is unmounted then, and the draft would die with it), ours for a
   // switch to another character (see `onSelect`).
-  useEffect(() => {
-    if (!unsavedCount) return
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      // The browser shows its own generic wording; the value only needs to be
-      // non-null for legacy engines.
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [unsavedCount])
-  useEffect(() => {
-    setUnsavedGuard(() => dirtyRef.current > 0)
-    return () => setUnsavedGuard(null)
-  }, [])
+  useEffect(() => registerUnsavedGuard(() => dirtyRef.current > 0), [])
 
   // A character switch (and a deletion) starts a fresh sheet — a draft of the
   // previous one would write its fields onto this character.

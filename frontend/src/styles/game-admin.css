@@ -3543,6 +3543,9 @@ select.ga-input optgroup {
   cursor: not-allowed;
 }
 
+/* World tab — a refused save of a place (StalePlaceNotice). */
+.ga-stale-place { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 8px 0; color: var(--danger, #f85149); }
+
 /* Quests tab — template editor (frontend/src/tabs/quests/). */
 .ga-quest-cond { display: flex; flex-direction: column; gap: 6px; }
 .ga-quest-cond-head > select { width: auto; }
@@ -3566,7 +3569,6 @@ select.ga-input optgroup {
 .ga-quest-role > .ga-field:nth-child(3) { flex: 0 1 360px; }
 .ga-quest-remove { align-self: flex-end; }
 .ga-quest-form [role="alert"],
-.ga-stale-place { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 8px 0; color: var(--danger, #f85149); }
 .ga-quest-error { color: var(--danger, #f85149); margin: 2px 0; font-size: 12px; }
 .ga-quest-error ul { margin: 4px 0 0; padding-left: 18px; }
 /* An inline issue stands UNDER its control, never beside it: the control row of a field wraps, the issue takes a

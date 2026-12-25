@@ -21,7 +21,7 @@
  */
 import { ConfirmDialog } from '@anima/player-ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { setUnsavedGuard } from '../../lib/unsavedGuard'
+import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import { PoseAnimationDialog } from './PoseAnimationDialog'
 import { ExpressionSetsEditor } from './ExpressionSetsEditor'
 import type { PoseAnimationRequest } from './PoseAnimationDialog'
@@ -258,10 +258,7 @@ export function PosesTab() {
    *  The draft survives a view switch on the pose axis, but not a tab switch, another entry, a new one or
    *  an axis switch — those ask through `guardEntry`, the tab switch through the shell's guard. */
   const entryDirtyRef = useRef(false)
-  useEffect(() => {
-    setUnsavedGuard(() => libraryUnsavedRef.current || entryDirtyRef.current)
-    return () => setUnsavedGuard(null)
-  }, [])
+  useEffect(() => registerUnsavedGuard(() => libraryUnsavedRef.current || entryDirtyRef.current), [])
   /** A view switch waiting for "discard the Library's unsaved edits?" (in-app, never window.confirm). */
   const [leaveLibrary, setLeaveLibrary] = useState<(() => void) | null>(null)
   /** That question names the open entry's draft too (the Library's open-pose link replaces both at once). */

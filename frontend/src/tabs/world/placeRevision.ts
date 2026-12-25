@@ -25,7 +25,7 @@ export interface PlaceRevision {
   /** The `base_revision` of the next save. */
   base: () => string
   written: (answer: PlaceRevisions | null | undefined) => void
-  /** Reports a failed save; a refused one keeps the draft and shows the notice. */
+  /** Reports a failed save: a refused one with the notice alone (the draft stays), any other one with a toast. */
   failed: (error: unknown) => void
   stale: boolean
 }
@@ -51,7 +51,7 @@ export function usePlaceRevision(location: Location): PlaceRevision {
   }, [])
   const failed = useCallback((error: unknown) => {
     if (isStalePlace(error)) setStale(true)
-    toast(t('Error') + ': ' + (error as Error).message, 'error')
+    else toast(t('Error') + ': ' + (error as Error).message, 'error')
   }, [t, toast])
   return useMemo(() => ({ base: () => base.current, written, failed, stale }), [written, failed, stale])
 }
