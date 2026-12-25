@@ -1,24 +1,11 @@
 /** Real change/change/blur resize arithmetic and before-blur author conflicts. */
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-const require = createRequire(new URL('../frontend/package.json', import.meta.url));
-const ts = require('typescript');
-const root = fileURLToPath(new URL('..', import.meta.url));
-const dir = await mkdtemp(join(tmpdir(), 'prop-dimension-gesture-'));
-try {
-  for (const name of ['dims', 'dimensionGesture', 'pendingFields']) {
-    const source = await readFile(join(root, 'frontend/src/tabs/props', name + '.ts'), 'utf8');
-    const out = ts.transpileModule(source, {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-    });
-    await writeFile(join(dir, name + '.js'), out.outputText);
-  }
-  const { editDimensionGesture, dimsPatch, dimRatios } = require(join(dir, 'dimensionGesture.js'));
-  const { emptyFields, queueFields, variantTarget, fieldConflicts, toBulkFieldBody } = require(join(dir, 'pendingFields.js'));
+import { loadPropModules } from './propModules.mjs';
+
+const modules = await loadPropModules('dimensionGesture', 'pendingFields');
+{
+  const { editDimensionGesture, dimsPatch, dimRatios } = modules.dimensionGesture;
+  const { emptyFields, queueFields, variantTarget, fieldConflicts, toBulkFieldBody } = modules.pendingFields;
   const original = { width_m: 20, depth_m: 0.01, height_m: 20 };
   const target = variantTarget('meshless-B');
   const base = new Map([[target, { dims: original }]]);
@@ -47,4 +34,4 @@ try {
   assert.deepEqual(editDimensionGesture(edit.gesture, 'other-UID', other,
     'width_m', '2', null).dims, { width_m: 2, depth_m: 1, height_m: 0.5 });
   console.log('PASS: multi-keystroke equals one-step resize; blur, UID reset and before-blur conflict retention');
-} finally { await rm(dir, { recursive: true, force: true }); }
+}

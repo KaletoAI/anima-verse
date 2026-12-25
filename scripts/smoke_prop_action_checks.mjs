@@ -1,23 +1,11 @@
 /** Real configuration-check composition and request/snapshot ownership, without a backend or UI runner. */
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-const require = createRequire(new URL('../frontend/package.json', import.meta.url));
-const ts = require('typescript');
-const root = fileURLToPath(new URL('..', import.meta.url));
-const dir = await mkdtemp(join(tmpdir(), 'prop-action-checks-'));
-try {
-  for (const name of ['propActionAuthoring', 'propActionChecks', 'pendingFields']) {
-    const source = await readFile(join(root, 'frontend/src/tabs/props', name + '.ts'), 'utf8');
-    await writeFile(join(dir, name + '.js'), ts.transpileModule(source, {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-    }).outputText);
-  }
+import { loadPropModules } from './propModules.mjs';
+
+const modules = await loadPropModules('propActionChecks');
+{
   const { composePropConfigurationResult, samePropConfigurationSnapshot,
-    isCurrentPropConfigurationRequest, resolveCheckIssue } = require(join(dir, 'propActionChecks.js'));
+    isCurrentPropConfigurationRequest, resolveCheckIssue } = modules.propActionChecks;
   const catalog = { status: 'ready', stats: ['energy'], conditions: [], groups: {},
     poses: [{ key: 'sitting', group: 'seat', participants: 1, animation: 'sit' }],
     kinds: ['sit'], pairKinds: [] };
@@ -91,4 +79,4 @@ try {
   const returned = { snapshot, sequence: 3 };
   assert.equal(isCurrentPropConfigurationRequest(firstRequest, returned), false);
   console.log('PASS: configuration blockers, retained diagnostics and exact-snapshot request ownership');
-} finally { await rm(dir, { recursive: true, force: true }); }
+}

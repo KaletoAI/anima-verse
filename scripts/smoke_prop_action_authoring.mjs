@@ -1,24 +1,13 @@
 /** Real authoring boundaries: executable presets, independent identity and illegal effect timing. */
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-const require = createRequire(new URL('../frontend/package.json', import.meta.url));
-const ts = require('typescript');
-const root = fileURLToPath(new URL('..', import.meta.url));
-const dir = await mkdtemp(join(tmpdir(), 'prop-action-authoring-'));
-try {
-  for (const name of ['propActionAuthoring', 'propActionChecks', 'pendingFields']) {
-    const source = await readFile(join(root, 'frontend/src/tabs/props', name + '.ts'), 'utf8');
-    await writeFile(join(dir, name + '.js'), ts.transpileModule(source, {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-    }).outputText);
-  }
-  const { actionId, createRequirement, createActionPreset, copyAction, actionEditorIssues, effectTimings, presentations, actionPreviewPose } = require(join(dir, 'propActionAuthoring.js'));
-  const { propActionCheckDocument, resolveCheckIssue } = require(join(dir, 'propActionChecks.js'));
-  const { emptyFields, queueFields, applyVariantDraft } = require(join(dir, 'pendingFields.js'));
+import { webcrypto } from 'node:crypto';
+import { loadPropModules } from './propModules.mjs';
+
+const modules = await loadPropModules('propActionAuthoring', 'propActionChecks', 'pendingFields');
+{
+  const { actionId, createRequirement, createActionPreset, copyAction, actionEditorIssues, effectTimings, presentations, actionPreviewPose } = modules.propActionAuthoring;
+  const { propActionCheckDocument, resolveCheckIssue } = modules.propActionChecks;
+  const { emptyFields, queueFields, applyVariantDraft } = modules.pendingFields;
   const catalog = { status: 'ready', stats: ['energy'], conditions: [{ name: 'alert', label: 'Alert' }],
     poses: [{ key: 'driving', group: 'seat', participants: 1, animation: 'driving' },
       { key: 'sitting', group: 'seat', participants: 1, animation: 'sit' },
@@ -30,7 +19,6 @@ try {
       { key: 'fake_pair', group: 'seat', participants: 2, animation: 'missing_pair' }],
     kinds: ['driving', 'sit', 'lie', 'cooking', 'drinking'], pairKinds: ['embrace'], groups: {} };
   const originalCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
-  const webcrypto = require('node:crypto').webcrypto;
   try {
     Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {
       getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
@@ -111,4 +99,4 @@ try {
   assert.deepEqual(resolveCheckIssue({ path: 'model_variants.1.markers.0.access.actor.x' }, document),
     { variantUid: 'A', field: 'markers.0.access.actor.x' });
   console.log('PASS: executable presets, immutable copy, unknown-ref repair and semantic timing');
-} finally { await rm(dir, { recursive: true, force: true }); }
+}

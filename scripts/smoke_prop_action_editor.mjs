@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { loadPropModules } from './propModules.mjs';
 const require = createRequire(new URL('../frontend/package.json', import.meta.url));
 const ts = require('typescript');
 const jsx = (type, props) => ({ type, props });
@@ -34,7 +35,7 @@ const author = await load('propActionAuthoring.ts', {});
 const effects = await load('PropActionEffects.tsx', {
   '../../lib/moods': { useMoods: () => ['relaxed'] }, './propActionAuthoring': author,
 });
-const pending = await load('pendingFields.ts', {});
+const { pendingFields: pending } = await loadPropModules('pendingFields');
 const { PropActionsPanel } = await load('PropActionsPanel.tsx', {
   '../../lib/api': {}, './PropWorkspaceDialog': { PropWorkspaceDialog() {} },
   './PropActionChecks': { PropActionChecks() {} }, './PropActionEffects': effects,
