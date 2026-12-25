@@ -34,18 +34,21 @@ const OWN_HEAD = 'own_head'
 /** … and the one that takes its texture alone. */
 const OWN_TEXTURE = 'own_texture'
 
-export function BodySourceSwitch({ character, shape, disabled, onSave, onSaved }: {
+export function BodySourceSwitch({ character, shape, disabled, onSave, onSaved, onDirty }: {
   character: string
   shape: BodyShapeInfo
   disabled: boolean
   /** Throws when it was refused. */
   onSave: (source: BodyShapeInfo['source']) => Promise<unknown>
   onSaved: () => void
+  /** Run all rests meanwhile. */
+  onDirty: (dirty: boolean) => void
 }) {
   const { t } = useI18n()
   const stored = useMemo(() => ({ source: shape.source }), [shape.source])
   const { draft, set, dirty, saving, save, discard } = useRecordDraft({
     id: character, stored, save: async (_, next) => { await onSave(next.source); return {} } })
+  useEffect(() => { onDirty(dirty) }, [dirty, onDirty])
   const sliders = draft.source === 'sliders'
   const choice = (source: BodyShapeInfo['source'], label: string, title: string, off = false) => (
     <button type="button" className={`ga-btn ga-btn-sm${draft.source === source ? ' ga-btn-primary' : ''}`}

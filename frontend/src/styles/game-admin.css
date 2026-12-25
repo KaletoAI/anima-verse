@@ -165,6 +165,8 @@ html, * {
 }
 
 .ga-btn:hover { background: var(--border, #30363d); }
+/* A resting button looks like one: Save and Discard changes while nothing was edited. */
+.ga-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* A LINK that is a button: a download href, or the way from the map palette
    into the Terrain tab (`#/terrain` — a hash href is how this app switches

@@ -50,6 +50,7 @@
  *   face      skin colour correction 40 %, then the source "Front view" -> 0 writes and the slider still says 40 (the source was
  *             stored at once before, and its reload put the slider back); another part of the tab asks; Save -> 1 write
  *             (/model3d/options with both), stored
+ *   bodyfrom  "Body from: Sliders" -> 0 writes, Run all rests; Save -> 1 write (/base-body/shape with the source alone), and every Save rests
  *   hairstyle text and mode edited -> 0 writes; Save -> 1 write (/hair/settings with both), stored
  *   outfit    hairstyle of the saved outfit chosen -> 0 writes, Apply rests; another outfit asks; Save -> 1 write, stored
  *   piece     "Can be worn open" (on for an outer piece) taken off and the material of a held coat -> 0 writes; a filter asks, "Remove from inventory" names the edits; Save -> 1 write (/outfit-piece with
@@ -119,7 +120,7 @@ for i, name in enumerate(("a.png", "b.png")):
     w.set_gallery_image_type(place, name, "day")
 for name in ("Kai", "Mira"):
     save_character_profile(name, {"name": name}, create_new=True)
-save_character_profile("Nora", {"name": "Nora", "template": "human-roleplay"}, create_new=True)
+save_character_profile("Nora", {"name": "Nora", "template": "human-roleplay", "age": "30", "gender": "female"}, create_new=True)
 bun = garment_hair._mint_hairstyle("Nora", "head", "a bun", "body")["id"]
 from app.models import inventory
 coat = inventory.add_item("Coat", category="outfit_piece", outfit_piece={"slots": ["outer"], "mesh_mode": "own_mesh"})["id"]
@@ -686,6 +687,21 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     assert.deepEqual([options.face_source, options.face_photo.skin_recolor, await skin.inputValue()], ['front', 0.4, '40'])
   })
 
+  await run('bodyfrom', async () => {
+    await openNora('Base body')
+    const from = name => page.getByRole('button', { name, exact: true }).and(page.locator('[aria-pressed]')).first()
+    await from('Sliders').click()
+    await settle()
+    await shot('bodyfrom')
+    assert.deepEqual([writes, await from('Sliders').getAttribute('aria-pressed')], [[], 'true'])
+    assert.equal(await page.getByRole('button', { name: /^Run all/ }).first().isDisabled(), true)
+    await saveButton().and(page.locator(':enabled')).click()
+    await settle()
+    // The preview of the sliders that opens now is a question, it stores nothing.
+    assert.deepEqual(writes.filter(([path]) => !path.endsWith('/preview')), [['/characters/Nora/base-body/shape', { source: 'sliders' }]])
+    assert.equal(await saveButton().and(page.locator(':enabled')).count(), 0)
+  })
+
   await run('hairstyle', async () => {
     await openNora('Hairstyles')
     await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('tab', { name: 'Settings', exact: true })).first().click()
@@ -694,7 +710,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await settle()
     await shot('hairstyle')
     assert.deepEqual(writes, [])
-    await saveButton().first().click()
+    await saveButton().and(page.locator(':enabled')).click()
     await settle()
     assert.deepEqual(writes, [['/characters/Nora/hair/settings', { item_id: ready.bun, mode: 'hairdeck', description: 'a long braid' }]])
     const { hairstyles } = await json('/characters/Nora/hairstyles')

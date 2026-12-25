@@ -401,7 +401,7 @@ function BaseFullBodyReference({ character, jobs, refreshKey, onChanged, onOpenG
 
 /** The tab's head (Task UI5): the light with its words, "Run all" (rule R1) with its count, its plan in one line,
  *  why it is disabled, its last error; the link to the Figure tab. */
-function RunAllHeader({ runAll, lights, busy, buildRunning, activity, fullBody, onRun, onOpenFigure }: {
+function RunAllHeader({ runAll, lights, busy, resting, buildRunning, activity, fullBody, onRun, onOpenFigure }: {
   runAll: BaseRunAll | null | undefined
   /** Ruling A87: the line that no full-body reference is set — Run all then generates it first (user 2026-12-08,
    *  its plan names the step); "" when one is set. */
@@ -409,6 +409,8 @@ function RunAllHeader({ runAll, lights, busy, buildRunning, activity, fullBody, 
   /** The step rows' lights (the views, the model). */
   lights: BaseLight[]
   busy: boolean
+  /** Why it rests while the body's source or its sliders are unsaved: it would run for the stored ones; '' = it does not. */
+  resting: string
   /** A Build of the character runs: Run all waits for it (the server answers 409). */
   buildRunning: boolean
   /** `plain_body.activity` (Ruling A55): only base-body work turns the head blue; an outfit build is one neutral
@@ -419,7 +421,7 @@ function RunAllHeader({ runAll, lights, busy, buildRunning, activity, fullBody, 
 }) {
   const { t } = useI18n()
   const button = runAllButton(runAll, t)
-  const disabled = busy || button.disabled || buildRunning
+  const disabled = busy || !!resting || button.disabled || buildRunning
   const head = baseHead(runAll, lights, !!activity?.base, t)
   const what = runAll?.optional ? t(OPTIONAL_WHAT) : runAll ? runAllWhat(runAll.kind, t, runAll.face_due) : ''
   const plan = runAllPlanLine(runAll, t)
@@ -430,7 +432,7 @@ function RunAllHeader({ runAll, lights, busy, buildRunning, activity, fullBody, 
         <StepLight light={head.light} />
         <strong style={{ color: LIGHT_COLOR[head.light] }}>{head.words}</strong>
         <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={disabled}
-          title={[what, runAll?.kind && runAll.hub_jobs ? t(ESTIMATE_NOTE) : '', runAll?.note || '', fullBody].filter(Boolean)
+          title={resting || [what, runAll?.kind && runAll.hub_jobs ? t(ESTIMATE_NOTE) : '', runAll?.note || '', fullBody].filter(Boolean)
             .join('\n') || undefined} onClick={onRun}>
           {button.label}
         </button>
@@ -561,8 +563,10 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   const [shapeSaving, setShapeSaving] = useState(false)
   const storedShape = info?.body_shape
   // The sliders live here and outlast a sub-tab; the panels' own drafts go with their sub-tab, so leaving it asks.
-  useUnsavedGuard(!!shapeDraft && storedShape?.source === 'sliders'
-    && !sameValues(shapeDraft, storedShape, storedShape.sliders))
+  const slidersUnsaved = !!shapeDraft && storedShape?.source === 'sliders'
+    && !sameValues(shapeDraft, storedShape, storedShape.sliders)
+  useUnsavedGuard(slidersUnsaved)
+  const [sourceUnsaved, setSourceUnsaved] = useState(false)
   const { scope: panels, guard: guardPanels, dialog: leavePanelDialog } = useUnsavedScope()
   /** The state preview (Ruling A66): the picked state ('' = none, at rest) and its motion once it arrived — view
    *  state of the open tab, never sent anywhere but the GET. */
@@ -835,13 +839,14 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   return (
     <div>
     <RunAllHeader runAll={info.run_all} lights={lights} busy={posting || viewsRunning(info) || modelBusy}
+      resting={sourceUnsaved || slidersUnsaved ? t('Save or discard your edits first') : ''}
       buildRunning={!!figure?.build.running} activity={info.activity} onRun={() => { void runAll() }}
       fullBody={info.front_reference && !sliders ? fullBodyBuildNote(info.front_reference.source === 'full_body',
         info.front_reference.method, t) : ''}
       onOpenFigure={onOpenFigure} />
     {figure?.build.running && info.activity?.base ? <div className="ga-hint">{t(BUILD_RUNNING_NOTE)}</div> : null}
     {shape ? <BodySourceSwitch character={character} shape={shape} disabled={shapeBusy}
-      onSave={putShape} onSaved={() => startPoll()} /> : null}
+      onSave={putShape} onSaved={() => startPoll()} onDirty={setSourceUnsaved} /> : null}
     <div className="ga-split ga-split-views ga-split-figure">
       <div className="ga-split-col">
         {shape && shapeValues && !shape.refused && (tab === 'shape' || !model?.url) ? (
