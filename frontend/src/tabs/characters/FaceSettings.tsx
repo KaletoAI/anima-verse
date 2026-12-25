@@ -87,7 +87,7 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
   )
   const number = (key: keyof FaceControls, label: string, tip: string, lo: number, hi: number, step: number) => (
     <Field label={t(label)} compact tip={t(tip)}>
-      <input className="ga-input" style={{ width: 90 }} type="number" min={lo} max={hi} step={step}
+      <input className="ga-input" type="number" min={lo} max={hi} step={step}
         value={controls[key]} disabled={saving || !humanoid}
         onChange={(e) => { const v = e.target.valueAsNumber; set((d) => ({ controls: { ...d.controls, [key]: v } })) }} />
     </Field>

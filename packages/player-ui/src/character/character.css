@@ -45,14 +45,15 @@
 }
 
 /* Inputs, selects and textareas in a Field always fill the field — keeps
-   widths predictable across rows. Compact fields use a fixed width via
-   `compact` + inline `style={{ width }}` on the input itself. */
+   widths predictable across rows; only a number field is short (7em).
+   Compact fields use the control's own width, or an inline one. */
 .ga-field-control > .ga-input,
 .ga-field-control > .ga-textarea {
   width: 100%;
 }
+.ga-field-control > .ga-input:where([type="number"]) { width: 7em; }
 
-.ga-field-compact .ga-field-control > .ga-input,
+.ga-field-compact .ga-field-control > .ga-input:where(:not([type="number"])),
 .ga-field-compact .ga-field-control > .ga-textarea {
   width: auto;
 }
@@ -162,8 +163,8 @@
   min-width: 0;
   max-width: 20em;
 }
-.tpl-field--narrow .ga-input { width: auto; max-width: 100%; }
-.tpl-field--narrow input[type="number"].ga-input { width: 7em; }
+.tpl-field--narrow .ga-input { max-width: 100%; }
+.tpl-field--narrow .ga-input:where(:not([type="number"])) { width: auto; }
 
 /* A section that declares `grow` in its template takes the height its column
    has left over, and hands it to its single slot child. */

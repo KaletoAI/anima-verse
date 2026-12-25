@@ -191,7 +191,6 @@ export function FenceBuildPanel({ propId, propHint, variantUid, initialDims, pre
             step={0.25}
             min={0.5}
             max={20}
-            style={{ width: 74 }}
             value={lengthM}
             onChange={(e) => setLengthM(Number(e.target.value) || 2.5)}
           />
@@ -204,7 +203,6 @@ export function FenceBuildPanel({ propId, propHint, variantUid, initialDims, pre
             step={0.1}
             min={0.3}
             max={6}
-            style={{ width: 74 }}
             value={heightM}
             onChange={(e) => setHeightM(Number(e.target.value) || 1.2)}
           />
@@ -251,7 +249,6 @@ export function FenceBuildPanel({ propId, propHint, variantUid, initialDims, pre
           <input
             className="ga-input"
             type="number"
-            style={{ width: 80 }}
             value={seed}
             onChange={(e) => setSeed(Number(e.target.value) || 0)}
           />

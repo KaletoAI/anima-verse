@@ -270,7 +270,6 @@ export function PropModelPanel({ propId, variant, variantUid, reloadKey, preview
                   min={FACE_TARGET_MIN}
                   max={FACE_TARGET_MAX}
                   step={500}
-                  style={{ width: 96 }}
                   value={shown}
                   placeholder={f.placeholder(backendFaces, t)}
                   onChange={(e) => {

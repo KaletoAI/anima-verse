@@ -228,6 +228,10 @@ a.ga-btn {
   min-width: 0;
 }
 
+/* A number is short: 7em, not the column. A place that wants another width says so with one class or inline
+   (`:where` keeps this rule as weak as `.ga-input` itself). */
+.ga-input:where([type="number"]) { width: 7em; }
+
 select.ga-input option,
 select.ga-input optgroup {
   background: var(--bg, #0d1117);
@@ -2888,7 +2892,7 @@ select.ga-input optgroup {
 /* Metadata owns a separate row, so it never consumes the input's width. */
 .ga-setup-field-meta { flex: 0 0 100%; }
 .ga-setup-field .ga-field-caption { white-space: normal; overflow: visible; line-height: 1.4; }
-.ga-setup-field .ga-input, .ga-setup-field .ga-textarea { flex: 0 0 100%; }
+.ga-setup-field .ga-input:where(:not([type="number"])), .ga-setup-field .ga-textarea { flex: 0 0 100%; }
 .ga-setup .ga-input:focus-visible, .ga-setup .ga-textarea:focus-visible,
 .ga-setup button:focus-visible { outline: 2px solid var(--primary, #58a6ff); outline-offset: 2px; }
 .ga-setup .ga-form-hint { font-size: 11px; line-height: 1.5; color: var(--text-muted, #8b949e); }
@@ -3106,7 +3110,8 @@ select.ga-input optgroup {
 .prop-library-import > .ga-btn::before { content: '↑'; font-size: 20px; }
 .prop-library-search { display: flex; flex-direction: column; gap: 5px; padding: 0 8px; }
 .prop-library-filter-selects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-.prop-library-content .ga-input { box-sizing: border-box; min-width: 0; width: 100%; max-width: 100%; }
+.prop-library-content .ga-input { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.prop-library-content .ga-input:where(:not([type="number"])) { width: 100%; }
 .prop-library-search .ga-input { padding: 5px 6px; font-size: 12px; }
 .prop-library-selection { padding: 0 8px; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .prop-library-selection > span { min-width: 0; max-width: 100%; }
@@ -3651,6 +3656,8 @@ select.ga-input optgroup {
 /* Setup → Atmosphere: short fields in a grid, one fieldset per group. */
 .ga-atm-section { margin: 10px 0; }
 .ga-atm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; align-items: end; }
+/* The cells are short themselves: here a number fills its cell. */
+.ga-atm-grid .ga-input[type="number"] { width: 100%; }
 /* A hint explains the group: its own row under the fields. */
 .ga-atm-grid > .ga-hint { grid-column: 1 / -1; margin: 4px 0 0; }
 .ga-atm-field { display: flex; flex-direction: column; gap: 2px; }

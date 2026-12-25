@@ -68,7 +68,6 @@ export function FurnishNeedsList({ needs, onChange, lib, dropped, poseGroups,
       title={label}>
       <span className="ga-hint">{label}</span>
       <input className="ga-input" type="number" step={0.05} min={0.05} max={5}
-        style={{ width: 74 }}
         value={value} onChange={(e) => onValue(Number(e.target.value))} />
     </label>
   )

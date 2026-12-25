@@ -696,7 +696,6 @@ function RuleForm({ draft, locations, characters, skills, quantities, onUpdate }
             className="ga-input"
             min={1}
             max={5}
-            style={{ width: 80 }}
             value={draft.target_min_danger}
             onChange={(e) => onUpdate('target_min_danger', parseInt(e.target.value, 10) || 0)}
           />

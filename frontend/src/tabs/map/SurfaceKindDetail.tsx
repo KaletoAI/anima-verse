@@ -199,7 +199,6 @@ export function SurfaceKindDetail({
                   min={min}
                   max={max}
                   step={step}
-                  style={{ width: 84 }}
                   value={(mat[key] as number | undefined)
                     ?? (CLASS_DEFAULTS[cls]?.[key] as number) ?? 0}
                   onChange={(e) => {

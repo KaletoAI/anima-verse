@@ -60,7 +60,6 @@ export function PlanModelPlacement({ layout: lay, onPatch }: Props) {
         title={t('Height offset of the MODEL in real metres, relative to the room floor — negative sinks it.')}>
         {t('Model height (m)')}
         <input className="ga-input" type="number" step={0.05}
-          style={{ width: 78 }}
           value={lay.model_offset_y ?? 0}
           onChange={(e) => {
             const v = Number(e.target.value)

@@ -203,7 +203,6 @@ export function PlanSidePanel({
               className="ga-input"
               type="number"
               step={0.05}
-              style={{ width: 78 }}
               value={layout.floor_offset_y ?? 0}
               onChange={(e) => {
                 const v = Number(e.target.value)

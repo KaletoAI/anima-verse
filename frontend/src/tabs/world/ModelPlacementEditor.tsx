@@ -72,7 +72,7 @@ export function ModelPlacementEditor({ record, onSave, room, bakes = false, area
       {lengths.map(({ key, label, hint, min, max, step, empty }) => (
         <label key={key} title={hint}>
           {label}
-          <input className="ga-input" type="number" min={min} max={max} step={step} style={{ width: 84 }}
+          <input className="ga-input" type="number" min={min} max={max} step={step}
             value={draft[key] ?? ''} placeholder={empty} {...measured(key)}
             onChange={(e) => set({ [key]: typed(e.target) })} />
         </label>

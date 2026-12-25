@@ -129,7 +129,7 @@ export function RockBuildPanel({ propId, propHint, variantDescription, prepareBa
         </label>
         <label style={field}>
           <span className="ga-hint">{t('Seed')}</span>
-          <input className="ga-input" type="number" style={{ width: 80 }} value={seed}
+          <input className="ga-input" type="number" value={seed}
             onChange={(e) => setSeed(Number(e.target.value) || 0)} />
           <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
             onClick={() => setSeed(Math.floor(Math.random() * 100000))} title={t('Random seed')}>🎲</button>

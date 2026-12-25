@@ -574,22 +574,22 @@ export function ModelFaceActions({ character, st, face, signature, cleanup, hasM
                 </Field>
                 <div className="ga-form-row">
                   <Field label={t('Strength')} compact tip={t('How strongly the photo replaces the face texture (0–1).')}>
-                    <input className="ga-input" style={{ width: 90 }} type="number" min={0} max={1} step={0.05}
+                    <input className="ga-input" type="number" min={0} max={1} step={0.05}
                       value={faceControls.strength} disabled={busy}
                       onChange={e => setFaceControls(v => ({ ...v, strength: e.target.valueAsNumber }))} />
                   </Field>
                   <Field label={t('Feather')} compact tip={t('Width of the soft blend at the edge of the face (0–0.5).')}>
-                    <input className="ga-input" style={{ width: 90 }} type="number" min={0} max={0.5} step={0.01}
+                    <input className="ga-input" type="number" min={0} max={0.5} step={0.01}
                       value={faceControls.feather} disabled={busy}
                       onChange={e => setFaceControls(v => ({ ...v, feather: e.target.valueAsNumber }))} />
                   </Field>
                   <Field label={t('Render resolution')} compact tip={t('Resolution of the render used to align the photo with the mesh (256–2048).')}>
-                    <input className="ga-input" style={{ width: 90 }} type="number" min={256} max={2048} step={1}
+                    <input className="ga-input" type="number" min={256} max={2048} step={1}
                       value={faceControls.render_resolution} disabled={busy}
                       onChange={e => setFaceControls(v => ({ ...v, render_resolution: e.target.valueAsNumber }))} />
                   </Field>
                   <Field label={t('Yaw (degrees)')} compact tip={t('Turns only the alignment view. Leave at 0 unless the model does not face forward (−180–180).')}>
-                    <input className="ga-input" style={{ width: 90 }} type="number" min={-180} max={180} step={1}
+                    <input className="ga-input" type="number" min={-180} max={180} step={1}
                       value={faceControls.yaw} disabled={busy}
                       onChange={e => setFaceControls(v => ({ ...v, yaw: e.target.valueAsNumber }))} />
                   </Field>

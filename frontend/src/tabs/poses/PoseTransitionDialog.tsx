@@ -56,7 +56,7 @@ export function PoseTransitionDialog({ poses, listing, onClose, onStarted, initi
       <span style={{ minWidth: 130 }}>{label}</span>
       <input aria-label={label} type="range" min={min} max={max} step={step} value={value} disabled={busy}
         onChange={(e) => change(Number(e.target.value))} />
-      <input aria-label={label} className="ga-input" style={{ width: 90 }} type="number" required
+      <input aria-label={label} className="ga-input" type="number" required
         min={min} max={max} step={step} value={value} disabled={busy}
         onChange={(e) => change(Number(e.target.value))} />
     </label>

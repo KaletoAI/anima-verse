@@ -831,7 +831,6 @@ export function ImageGenDialog({
                       min={RES_MIN}
                       max={RES_MAX}
                       step={RES_GRID}
-                      style={{ width: 84 }}
                       value={widthText}
                       placeholder={t('auto')}
                       disabled={submitting}
@@ -849,7 +848,6 @@ export function ImageGenDialog({
                       min={RES_MIN}
                       max={RES_MAX}
                       step={RES_GRID}
-                      style={{ width: 84 }}
                       value={heightText}
                       placeholder={t('auto')}
                       disabled={submitting}

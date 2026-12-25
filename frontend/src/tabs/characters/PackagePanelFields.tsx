@@ -305,7 +305,7 @@ export function PanelFieldControl({
     case 'int':
       return (
         <span className="ga-pp-inline">
-          <input className="ga-input" type="number" step={1} style={{ width: 90 }}
+          <input className="ga-input" type="number" step={1}
             min={field.min ?? undefined} max={field.max ?? undefined}
             value={value == null ? '' : String(value)}
             onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))} />

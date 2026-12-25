@@ -74,7 +74,7 @@ function LiftInput({ value, fallback, onCommit }: { value: number | null; fallba
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       <input type="range" min={0} max={1} step={0.05} style={{ flex: 1 }}
         value={value ?? fallback} onChange={e => onCommit(Number(e.target.value))} />
-      <input className="ga-input" type="number" min={0} max={1} step="any" style={{ width: 90 }}
+      <input className="ga-input" type="number" min={0} max={1} step="any"
         placeholder={String(fallback)} value={text} onChange={e => setText(e.target.value)} onBlur={() => {
           const parsed = Number(text)
           if (!text.trim()) onCommit(null)
@@ -428,7 +428,6 @@ function SpellFields({ extras, items, draftId, onUpdateExtra }: SpellFieldsProps
           <input
             type="number"
             className="ga-input"
-            style={{ width: 90 }}
             min={0}
             max={100}
             value={(extras.success_chance as number) ?? 100}
@@ -774,7 +773,6 @@ export function ItemForm({ draft, items, outfitTypeOptions, conditionOptions, on
               <input
                 type="number"
                 className="ga-input"
-                style={{ width: 90 }}
                 min={1}
                 value={draft.condition_duration}
                 onChange={(e) => onUpdate('condition_duration', parseInt(e.target.value, 10) || 0)}

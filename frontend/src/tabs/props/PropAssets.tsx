@@ -394,7 +394,6 @@ export function PropAssets({ workspace, guard }: {
                         min={0.01}
                         max={100}
                         step={0.05}
-                        style={{ width: 74 }}
                         value={shown}
                         onChange={(e) => editDim(f.key, e.target.value)}
                         onBlur={(e) => commitDim(f.key, e.target.value)}

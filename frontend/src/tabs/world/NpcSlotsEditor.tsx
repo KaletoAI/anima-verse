@@ -280,7 +280,6 @@ export function NpcSlotsEditor({
                 min={0}
                 max={2000}
                 step={5}
-                style={{ width: 90 }}
                 value={slot.radius_m ?? 0}
                 onChange={(e) =>
                   update(idx, { radius_m: Math.max(0, parseInt(e.target.value, 10) || 0) })

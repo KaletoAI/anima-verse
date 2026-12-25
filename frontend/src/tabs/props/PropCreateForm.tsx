@@ -158,7 +158,6 @@ export function PropCreateForm({ imageBackends, meshBackends, onCreated, onGener
           <Field label={t('Approx. size (m)')} compact
             hint={t('Largest edge of the FIRST model variant — width/depth/height land on it and refine automatically from the model’s proportions once it exists. Every further variant gets its own size in the variant strip.')}>
             <input className="ga-input" type="number" min={0.05} step={0.05}
-              style={{ width: 90 }}
               value={sizeM} onChange={(e) => setSizeM(e.target.value)} />
           </Field>
         </div>

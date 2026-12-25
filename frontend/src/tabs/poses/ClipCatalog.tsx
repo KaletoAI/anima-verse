@@ -838,7 +838,7 @@ export function ClipCatalog({ onCreatePose, rootDropOf }: {
 
               <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <span className="ga-hint">{t('Playback speed ×')}</span>
-              <input className="ga-input" type="number" step="0.05" min="0.1" max="4" style={{ width: 80 }}
+              <input className="ga-input" type="number" step="0.05" min="0.1" max="4"
                 value={speed} onChange={(e) => setSpeed(e.target.value)} />
               <span className="ga-hint">{t('0.5 = half speed (twice as long); baked into the clip')}</span>
             </label>

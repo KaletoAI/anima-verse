@@ -445,7 +445,6 @@ export function TreeBuildPanel({ propId, prepareBase, onBuilt }: {
               <input
                 className="ga-input"
                 type="number"
-                style={{ width: 84 }}
                 value={seed}
                 onChange={(e) => setSeed(Number(e.target.value) || 0)}
               />
