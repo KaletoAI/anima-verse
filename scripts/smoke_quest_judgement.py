@@ -235,6 +235,8 @@ def main() -> int:
                          location_id="inn", room_id="hall", source="loop")
         newest1 = perception_store.newest_perception_id("Ava")
         check("newest_perception_id grew on normal line", newest1 > newest0, True)
+        # The engine's worker evaluates these lines too; it must be done before the runs and the counts below exist.
+        check("engine drained after the lines", quest_engine.drain(), True)
 
         t_soon_iso = (t0 + timedelta(seconds=5)).isoformat(timespec="microseconds")
         with patch.object(quest_judgement, "utc_now_iso", return_value=t_soon_iso):
@@ -362,6 +364,9 @@ def main() -> int:
         # ── [4] End-to-end, error retry & delete ────────────────────────────
         SECTION[0] = "[4]"
         print("[4] end-to-end, error retry & delete")
+        # The lines of [3] are evaluated by the engine's worker: what it still held would ask for the runs of [1] and [2]
+        # after the list of submits has been emptied.
+        check("engine drained after the lines of [3]", quest_engine.drain(), True)
         for r in [r1, r2, *cap_runs]:
             quests.set_run_state(r["id"], "cancelled")
         quest_engine._refresh_live()
