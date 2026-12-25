@@ -1147,15 +1147,16 @@ the pose catalog (`get_catalog`); the id of a package that is not installed is k
 | `package_active(pose_key) -> bool` | False only for a pose whose `requires_package` is not active; True without the field and for an unknown key |
 
 A package that marks poses as its own once (its older setting → the field) writes the catalog like the editor does:
-`write_gate.writing()` outside, then `pose_catalog_edit.catalog_txn("pose")`, inside it read → change → write of the
-store the entry lives in, and a done-marker of its own.
+the write gate outside, the catalog transaction inside it, there read → change → write of the store the entry lives in,
+and a done-marker of its own.
 
 | Function | Semantics |
 |---|---|
 | `app.core.write_gate.writing()` | Context manager around a write of build data outside a request: waits while a variant sync holds. Not on the event loop |
 | `app.core.pose_catalog_edit.catalog_txn(axis)` | Context manager that serializes one catalog against every other writer |
 | `app.core.pose_catalog_edit.store_of(axis, key) -> str` | `shared` or `world` — where the entry lives |
-| `app.core.pose_catalog_edit.read_store(axis, store="shared") -> dict` / `write_store(axis, data, store="shared")` | The whole document of one store, only inside `catalog_txn` |
+| `app.core.pose_catalog_edit.read_store(axis, store="shared") -> dict` | The whole document of one store, for a change only inside the transaction |
+| `app.core.pose_catalog_edit.write_store(axis, data, store="shared")` | Writes it back as a whole, only inside the transaction |
 | `app.models.world.set_world_setting(key, value)` | A `world_kv` key; the package names its prefix in `world_kv` or uses a `migration.` marker |
 
 ## Pose — `app.models.character` ✅ (set_pose-Paket)
