@@ -17,7 +17,7 @@ from types import MappingProxyType
 from typing import Any, Dict, Iterable, Optional, Set, Tuple
 import uuid
 
-from app.imagegen.base import BackendBusyError, MediaGenerationDisabled
+from app.imagegen.base import BackendBusyError, GenerationCancelled, GpuTaskCancelled, MediaGenerationDisabled
 from app.imagegen.routing import ROUTE_META_KEYS
 from app.core.config_schema import field_default
 from app.core.keyed_lock import keyed_lock
@@ -1053,9 +1053,10 @@ def render_character_image(character_name: str, *, output_stem: Path,
     is cut back to its source frame (``garment_images.crop_back``) BEFORE
     the post-processing — the outfit's dressed views (fix round T12-F1,
     ruling F14 g).
-    ``raise_load`` (the garment image steps): a ``BackendBusyError`` or
-    ``MediaGenerationDisabled`` of the render is RAISED instead of ending in
-    None — a chain that persists refusals must never record load as one.
+    ``raise_load`` (the garment image steps): a ``BackendBusyError``,
+    ``MediaGenerationDisabled`` or cancel of the render is RAISED instead of
+    ending in None — a chain that persists refusals must never record one of
+    them as a refusal.
     Every other caller keeps None for every failure.
     ``require_reference`` (Ruling A74b): the render is an EDIT of
     ``reference_image`` — a routed backend that does not slot it is not
@@ -1556,8 +1557,8 @@ def render_character_image(character_name: str, *, output_stem: Path,
 
         return final_path
 
-    except (BackendBusyError, MediaGenerationDisabled) as e:
-        # Load or the media switch, not a defect of the render.
+    except (BackendBusyError, MediaGenerationDisabled, GenerationCancelled, GpuTaskCancelled) as e:
+        # Load, the media switch or a cancel, not a defect of the render.
         if raise_load:
             raise
         logger.error("Expression generation failed: %s", e)

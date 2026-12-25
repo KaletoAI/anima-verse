@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""A failed Build step is remembered, and only the step that failed is repeated (review 2026-12-25, body-build
+findings 2.1, 2.3 and 2.4: ``base_body.rig_due`` / ``rig_again`` / ``shape_failure``, the plan's reason ``rig``).
+
+Usage:
+    ./.venv/bin/python scripts/smoke_build_failed_step_only.py
+
+Throwaway storage + instance, a copy of the ``human`` package, network blocked, a fake image / mesh / rig service that
+only counts. No server, hub, LLM or GPU. Real are the plan, the Build run, ``prepare_shape`` and the staged
+mesh -> rig chain; the runners of ``views``, ``fits`` and ``assemble`` (no hub jobs) answer "".
+
+Fixture: ``Demo`` (``human-roleplay``) with a profile image; the in-body piece ``coat`` makes the figure need a meshed
+shape. Skin step, side views of the shape and the face step are off. Every ordered mesh has other bytes.
+
+Expected orders, derived by hand (I = image job, M = mesh job, R = rig job; p = plain body, s = shape):
+  plain body from nothing: 4 views, mesh, rig                      = 4 I + Mp + Rp
+  shape from nothing: dressed picture, front, back, mesh, rig      = 3 I + Ms + Rs
+  [1] plain rig fails, coat worn, automatic: 4 I + Mp + Rp, and no shape on a body without a rig. Afterwards the plan's
+      reason is "rig", its step list [("rig", 1)], and the pending changes name the body. (Old code: no reason — current.)
+  [2] next automatic Build, the rig fails again: Rp only, no shape. The same mesh was refused twice: remembered.
+  [3] next automatic Build: nothing.
+  [4] manual Build, rig works: the refused mesh is not rigged a third time: Mp + Rp, then the shape 3 I + Ms + Rs.
+  [5] plain rig fails once, then works: Mp + Rp (forced by a deleted model, the views stay), then Rp and only then the
+      shape. The shape is still stored for the unchanged views, so Rp alone.
+  [6] shape mesh fails (stored shape deleted, views stay): automatic Ms; second automatic: nothing, the step is listed
+      with "failed"; a manual Build orders Ms again (fails again); a changed dressed picture makes the automatic Build
+      order again: Ms; after dismiss_failure as well: Ms.
+  [7] load and a cancel are no failure: the automatic Build after each orders Ms again.
+  [8] shape rig fails: Ms + Rs; the next automatic Build orders Rs alone (fails); the next nothing; a manual Build
+      Ms + Rs (fails); the next automatic Build, rig works: Rs alone, and the shape is stored with its parent record.
+  [9] a shape view changed after a failed rig: not the rig alone — the mesh is not of the current views: Ms + Rs.
+  [10] a cancelled dressed picture (from nothing): 1 I, nothing remembered.
+  [11] old code, pinned to d2ceaea6e: ``base_refresh_plan`` never reads ``rig_error``; no rig-only run, no shape memo.
+"""
+import hashlib
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+OLD_COMMIT = "d2ceaea6e"
+FAILS = []
+ORDERS = []
+FAIL = {"image": None, "mesh": None, "rig": None}
+SERIAL = [0]
+
+
+def check(label, got, want):
+    ok = got == want
+    print(("  OK   " if ok else "  FAIL ") + f"{label}: {got!r}"[:400] + ("" if ok else f" — expected {want!r}"))
+    if not ok:
+        FAILS.append(label)
+
+
+def block_network():
+    def refuse(*_a, **_kw):
+        raise OSError("network blocked in smoke")
+    socket.socket.connect = refuse
+
+
+def glb(rig=False) -> bytes:
+    """A fixture GLB no other call returns: a serial number in the asset block."""
+    import struct
+    from smoke_outfit_body_mesh import fixture_glb
+    raw = fixture_glb(rig)
+    size = struct.unpack("<I", raw[12:16])[0]
+    doc = json.loads(raw[20:20 + size])
+    SERIAL[0] += 1
+    doc["asset"]["extras"] = {"serial": SERIAL[0]}
+    head = json.dumps(doc).encode()
+    head += b" " * (-len(head) % 4)
+    body = struct.pack("<II", len(head), 0x4e4f534a) + head + raw[20 + size:]
+    return b"glTF" + struct.pack("<II", 2, len(body) + 12) + body
+
+
+class FakeService:
+    def _run(self, kind, stem, output_path, rig=False):
+        ORDERS.append((kind, stem))
+        outcome = FAIL[kind]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        if outcome:
+            return {"ok": False, "error": outcome}
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(glb(rig))
+        return {"ok": True, "path": output_path, "backend": f"fake-{kind}"}
+
+    def generate_mesh(self, *, output_path, **kw):
+        return self._run("mesh", Path(output_path).stem, output_path)
+
+    def generate_rig(self, *, mesh_path, output_path, rig, **kw):
+        result = self._run("rig", Path(mesh_path).stem, output_path, rig=True)
+        return {**result, "rig": rig} if result.get("ok") else result
+
+
+def main() -> int:
+    block_network()
+    with tempfile.TemporaryDirectory(prefix="failed-step-only-") as tmp:
+        root = Path(tmp)
+        os.environ["STORAGE_DIR"] = str(root / "world")
+        os.environ["INSTANCE_DIR"] = str(root / "instance")
+        os.environ["ANIMATION_CLIPS_DIR"] = str(root / "clips")
+        os.environ["ANIMATION_RIG_FILE"] = str(root / "reference.fbx")
+        from app.core import paths
+        paths.init(root / "world")
+        paths.init_instance(root / "instance")
+        paths.get_config_path().write_text(json.dumps({"packages": {"enabled": "human"}}))
+        from app.core import config
+        config.load(paths.get_config_path(), instance_path=root / "instance" / "config.json")
+        from app.core import db
+        db.init_schema()
+        shutil.copytree(ROOT / "plugins" / "human", root / "plugins" / "human")
+        from app.plugins.loader import discover_packages
+        discover_packages(root / "plugins", force=True)
+
+        from app.core import (base_body, base_body_gates, base_skin, collision, expression_regen, extension_rig,
+                              figure, figure_build, glb_delivery, model3d, model_refs, sync_topics, view_composite)
+        from app.imagegen import service
+        from app.imagegen.base import BackendBusyError, GenerationCancelled
+        from app.models import character as charmod
+        from app.models import inventory
+        from app.models.character import (get_character_dir, get_character_images_dir, get_character_profile,
+                                          save_character_profile)
+        from _figure_build_fixtures import record_requests
+        from smoke_outfit_body_mesh import colour_of, png
+
+        # --- stubs ---
+        name = "Demo"
+        salt = [""]
+
+        def render(character_name, *, output_stem, **kw):
+            from PIL import Image
+            stem = Path(output_stem).name
+            ORDERS.append(("image", stem))
+            if FAIL["image"] is not None:
+                raise FAIL["image"]
+            target = Path(str(output_stem) + ".png")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            image = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
+            image.paste(colour_of(stem + salt[0]) + (255,), (2, 2, 6, 6))
+            image.save(target)
+            target.with_suffix(".json").write_text(json.dumps(
+                {"prompt": kw.get("bare_prompt") or "", "created_at": f"2026-12-25T00:{len(ORDERS):02d}:00+00:00",
+                 **(kw.get("sidecar_extra") or {})}))
+            return target
+
+        def compose(base_view, draft, target, **kw):
+            Path(target).write_bytes(Path(draft).read_bytes())
+            return {"version": view_composite.VERSION, "rule": kw.get("rule", "outfit"), "ok": True, "reasons": [],
+                    "iou": 0.99, "coverage": {"score": 0.9}}
+
+        expression_regen.render_character_image = render
+        view_composite.compose = compose
+        base_body_gates.hand_pose_gate = lambda path, *a, **k: {"ok": True, "score": 1.0, "limit": 0.5}
+        base_skin.enabled = lambda: False
+        base_skin.applies = lambda *a, **k: False
+        charmod.run_rembg = lambda data, *a, **k: data
+        service.get_image_service = lambda: FakeService()
+        for hook in ("_auto_retexture", "_auto_normalize", "_attach_measurement"):
+            setattr(model3d, hook, lambda *a, **k: None)
+        model3d._run_hair_strip = lambda c, sig, blob, *a, **k: (blob, {"status": "skipped"})
+        model3d._extension_rig_once = lambda *a, **k: {"ok": True, "noop": True}
+        model3d._auto_lod_enabled = lambda: False
+        collision.refresh = lambda *a, **k: False
+        extension_rig.rig_groups_for = lambda *a, **k: []
+        extension_rig.resolved_extension_groups = lambda *a, **k: []
+        extension_rig.extension_bone_names = lambda *a, **k: {}
+        glb_delivery.delivery_path = lambda path, **kw: path
+        sync_topics.changed_at = lambda *a, **k: None
+        model_refs.trigger_now = lambda *a, **k: None
+        model_refs.schedule_outfit_render = lambda *a, **k: None
+        record_requests()
+        for step in ("views", "fits", "assemble"):
+            if step in figure_build._RUNNERS:
+                figure_build._RUNNERS[step] = lambda *a, **k: ""
+        config._CONFIG.setdefault("base_body", {})["dressed_side_views"] = False
+
+        # --- fixture ---
+        check("create Demo", save_character_profile(
+            name, {"template": "human-roleplay", "gender": "female", "age": 30, "height": 168}, create_new=True), True)
+        images = get_character_images_dir(name)
+        images.mkdir(parents=True, exist_ok=True)
+        (images / "Demo_1.png").write_bytes(png((50, 60, 70)))
+        inventory.add_item(name="Wool Coat", category="outfit_piece", item_id="coat", prompt_fragment="wool coat",
+                           outfit_piece={"slots": ["outer"], "outfit_types": ["casual"], "mesh_mode": "in_body"})
+        inventory.add_to_inventory(name, "coat")
+        profile = get_character_profile(name)
+        profile["profile_image"] = "Demo_1.png"
+        profile["equipped_pieces"] = {"outer": "coat"}
+        check("profile", save_character_profile(name, profile), True)
+        mdir = get_character_dir(name) / "model3d"
+
+        def ids():
+            wanted = figure.wanted_figure(name)
+            return wanted.bsig, wanted.shape
+
+        def build(automatic=True):
+            """One Build; its orders as short words: I, Mp, Rp, Ms, Rs."""
+            figure.invalidate()
+            start = len(ORDERS)
+            figure_build._run_planned(name, "outfit_change" if automatic else "manual",
+                                      get_character_profile(name), automatic=automatic)
+            _bsig, shape = ids()
+            out = []
+            for kind, stem in ORDERS[start:]:
+                out.append("I" if kind == "image" else
+                           {"mesh": "M", "rig": "R"}[kind] + ("s" if stem == shape else "p"))
+            return out
+
+        def drop_model(sig):
+            for path in mdir.rglob(f"{sig}.*"):
+                path.unlink()
+            figure.invalidate()
+
+        PLAIN, SHAPE = ["I"] * 4 + ["Mp", "Rp"], ["I"] * 3 + ["Ms", "Rs"]
+
+        print("[1] the plain rig fails")
+        FAIL["rig"] = "rigger refused"
+        check("[1] 4 views, mesh, rig — no shape", build(), PLAIN)
+        plan = base_body.base_refresh_plan(name, missing=True)
+        check("[1] the plan says rig, never current", (plan.get("reason"), plan.get("model")), ("rig", True))
+        check("[1] one rig job", base_body.base_rebuild_steps(name, plan), [("rig", 1)])
+        check("[1] the body is a pending change",
+              [c.get("note") for c in figure.pending_changes(name) if c["key"] == figure.BODY_KEY],
+              [figure.BASE_UNRIGGED])
+
+        print("[2] the repeated rig fails too")
+        check("[2] exactly one rig job, no shape", build(), ["Rp"])
+        print("[3] remembered")
+        check("[3] automatic: nothing", build(), [])
+        print("[4] manual")
+        FAIL["rig"] = None
+        check("[4] a new mesh and rig, then the shape", build(automatic=False), ["Mp", "Rp"] + SHAPE)
+        check("[4] nothing left to order", build(), [])
+
+        print("[5] the plain rig fails once")
+        bsig, shape = ids()
+        drop_model(bsig)
+        FAIL["rig"] = "rigger refused"
+        check("[5] mesh and rig", build(), ["Mp", "Rp"])
+        FAIL["rig"] = None
+        check("[5] the rig alone", build(), ["Rp"])
+        check("[5] the base is current", base_body.base_refresh_plan(name, missing=True).get("reason") or "", "")
+
+        print("[6] the shape's mesh fails")
+        drop_model(shape)
+        FAIL["mesh"] = "mesher refused"
+        check("[6] one mesh job", build(), ["Ms"])
+        check("[6] automatic again: nothing", build(), [])
+        listed = [s for s in figure_build.plan(name) if s.name == "shape"]
+        check("[6] listed as failed", [(bool(s.failed), s.label.endswith(figure_build.FAILED_SUFFIX))
+                                       for s in listed], [(True, True)])
+        check("[6] manual orders again", build(automatic=False), ["Ms"])
+        check("[6] remembered again", build(), [])
+        picture = base_body.dressed_reference(name, shape)
+        picture.write_bytes(png((1, 2, 3)))
+        check("[6] a changed input orders again", "Ms" in build(), True)
+        check("[6] remembered for the new input", build(), [])
+        check("[6] dismissed", figure_build.dismiss_failure(name, "shape"), True)
+        check("[6] orders again after the dismiss", build(), ["Ms"])
+
+        print("[7] load and a cancel are no failure")
+        figure_build.dismiss_failure(name, "shape")
+        for label, error in (("load", BackendBusyError("queue full")), ("cancel", GenerationCancelled("cancelled"))):
+            FAIL["mesh"] = error
+            build()
+            check(f"[7] {label}: not remembered", base_body.shape_failure(name, shape, bsig), None)
+            check(f"[7] {label}: ordered again", build()[:1], ["Ms"])
+        FAIL["mesh"] = None
+
+        print("[8] the shape's rig fails")
+        drop_model(shape)
+        FAIL["rig"] = "rigger refused"
+        check("[8] mesh and rig", build(), ["Ms", "Rs"])
+        check("[8] the rig alone", build(), ["Rs"])
+        check("[8] remembered", build(), [])
+        check("[8] manual: a new mesh", build(automatic=False), ["Ms", "Rs"])
+        FAIL["rig"] = None
+        check("[8] the rig alone, and it lands", build(), ["Rs"])
+        record = json.loads((mdir / f"{shape}.json").read_text())
+        check("[8] stored, rigged, with its parent record",
+              (record.get("rig"), record.get("rig_error"), (record.get("outfit_body") or {}).get("shape_key"),
+               figure._shape_stored(name, shape, bsig)), ("mixamo", None, shape, True))
+        check("[8] nothing left", build(), [])
+
+        print("[9] another view after a failed rig")
+        drop_model(shape)
+        FAIL["rig"] = "rigger refused"
+        build()
+        check("[9] the rig is due", base_body.shape_rig_due(name, shape, bsig), True)
+        back = model_refs.find_ref_image(name, "tpose_back", shape)
+        from PIL import Image
+        with Image.open(back) as opened:
+            changed = opened.convert("RGBA")
+        changed.putpixel((3, 3), (9, 9, 9, 255))
+        changed.save(back)
+        check("[9] not the rig alone", base_body.shape_rig_due(name, shape, bsig), False)
+        FAIL["rig"] = None
+        check("[9] a new mesh and rig", build()[-2:], ["Ms", "Rs"])
+
+        print("[10] a cancelled dressed picture")
+        drop_model(shape)
+        for path in model_refs.get_model_refs_dir(name).rglob(f"*{shape}*"):
+            if path.is_file():
+                path.unlink()
+        FAIL["image"] = GenerationCancelled("cancelled")
+        check("[10] one image job", build(), ["I"])
+        check("[10] not remembered", base_body.shape_failure(name, shape, bsig), None)
+        FAIL["image"] = None
+
+        print(f"[11] old code {OLD_COMMIT}")
+        old = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/base_body.py"],
+                             capture_output=True, text=True, check=True).stdout
+        refresh = old.split("def base_refresh_plan(", 1)[1].split("\ndef ", 1)[0]
+        check("[11] the plan never reads the rig, no rig-only run, no shape memo",
+              ["rig_error" in refresh, "rerig_model" in old, "shape_failure" in old], [False, False, False])
+
+    print("FAILED: " + ", ".join(FAILS) if FAILS else "ALL OK")
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

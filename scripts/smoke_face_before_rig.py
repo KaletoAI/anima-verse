@@ -23,6 +23,7 @@ import sys
 import tempfile
 from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -55,6 +56,7 @@ def main():
         image.write_bytes(photo())
         rig_inputs, operations = [], []
         class Service:
+            pool = SimpleNamespace(backends=[])
             face_calls = 0
             upscale_calls = 0
             mesh_calls = 0
@@ -169,6 +171,21 @@ def main():
                 info = model3d.get_model3d_info('demo')
                 assert info['rig'] == 'mixamo' and info['options']['face_before_rig']
                 assert info['model']['face_retexture_revert'] == 'rerig'
+            # A failed rig keeps the corrected source: the repeated rig takes it and orders no face job again. A new
+            # mesh without the face step drops it, also when its rig fails.
+            faces = svc.face_calls
+            with patch.object(svc, 'generate_rig', return_value={'ok': False, 'error': 'rigger refused'}):
+                assert not model3d.generate_for_current_outfit('demo', signature=sig, force=True, backend_glob='mesh-fixture')['ok']
+            assert model3d._read_sidecar(root / f'{sig}.glb')['rig_error'] == 'rigger refused'
+            assert svc.face_calls == faces + 1
+            assert model3d.rerig_model('demo', sig)['ok']
+            assert svc.face_calls == faces + 1 and rig_inputs[-1] == baked
+            assert model3d._read_sidecar(root / f'{sig}.glb')['face_retexture']['status'] == 'applied'
+            model3d.set_model3d_options('demo', {'face_before_rig': False})
+            with patch.object(svc, 'generate_rig', return_value={'ok': False, 'error': 'rigger refused'}):
+                assert not model3d.generate_for_current_outfit('demo', signature=sig, force=True, backend_glob='mesh-fixture')['ok']
+            assert model3d.retained_rig_source(root, sig) == root / 'unrigged' / f'{sig}.glb'
+            run(True)
             count = svc.mesh_calls
             assert model3d.revert_face_retexture('demo', sig)['ok']
             assert svc.mesh_calls == count and rig_inputs[-1] == fixture()
@@ -373,7 +390,7 @@ def main():
             assert not operations[-1].inputs['face_before_rig']
             assert not operations[-1].abs('inputs/photo.png').exists()
             hub_ops.delete(operations[-1])
-    print('PASS: face-before-rig off/on, baked rig once, provenance, failure, skipped, terminal errors, five persisted restart boundaries, collection fallbacks, unrigged revert (including restart), validation, non-humanoid gating')
+    print('PASS: face-before-rig off/on, baked rig once, provenance, failure, skipped, terminal errors, five persisted restart boundaries, corrected source kept after a failed rig, collection fallbacks, unrigged revert (including restart), validation, non-humanoid gating')
 
 
 if __name__ == '__main__':

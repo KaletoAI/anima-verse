@@ -344,7 +344,7 @@ def _render(character_name: str, *, occasion: str, use_case: str, block: str, so
             variants: Optional[Dict[str, Any]] = None) -> Tuple[bytes, str, str, str]:
     """One edit of ``source`` (frozen for the run inside ``model_refs``, as the base front's) with ``block`` in the
     use case's slot. Returns ``(image bytes, suffix, prompt sent, sha256 of the source)``; RuntimeError when the
-    render delivered nothing."""
+    render delivered nothing, load and a cancel raise as themselves."""
     from app.core import base_body, expression_regen
     from app.core.model_refs import _tpose_size, get_model_refs_dir
     refs_dir = get_model_refs_dir(character_name)
@@ -368,7 +368,9 @@ def _render(character_name: str, *, occasion: str, use_case: str, block: str, so
             # A reference picture as the backend delivered it: no matte, no trim.
             postprocess=False,
             # Per-backend block/negative (Ruling A103); the sidecar's prompt is the one really sent.
-            backend_variants=variants)
+            backend_variants=variants,
+            # Load and a cancel are no failure of the picture: the caller must be able to tell them apart.
+            raise_load=True)
         if not path or not Path(path).is_file():
             raise RuntimeError("The render delivered no picture")
         path = Path(path)

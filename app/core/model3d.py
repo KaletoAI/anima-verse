@@ -4556,6 +4556,8 @@ def _character_mesh_stages(character_name: str, op) -> Dict[str, Any]:
                 stop = _stop_unwanted(character_name, signature, "rig")  # Ruling A18
                 if stop is not None:
                     return stop
+                # The corrected source outlives a failed rig: a repeated rig starts from it, without new face jobs.
+                _checkpoint_mesh(character_name, signature)
             result = _rig_from_source(character_name, signature, corrected["source"],
                                       replacement_mask=corrected["mask"], op=op)
             if result.get("ok"):
@@ -4710,6 +4712,16 @@ def rerig_model(character_name: str, signature: Optional[str] = None, *,
         character_name, signature, backend_glob=backend_glob, track_id=track_id, _op_ctx=ctx))
 
 
+def retained_rig_source(directory: Path, signature: str, *, original: bool = False) -> Optional[Path]:
+    """The mesh a re-rig of ``signature`` starts from: the face-corrected source when there is one (unless
+    ``original``), else the mesher's. None without one, or for a body from sliders."""
+    for folder in (("unrigged",) if original else ("facefix", "unrigged")):
+        source = directory / folder / f"{signature}.glb"
+        if source.is_file():
+            return None if is_slider_body(source) else source
+    return None
+
+
 @_serial_model
 def _rerig_model(character_name: str, signature: Optional[str] = None, *,
                  backend_glob: str = "", track_id: str = "", _revert_face: bool = False,
@@ -4718,10 +4730,8 @@ def _rerig_model(character_name: str, signature: Optional[str] = None, *,
     directory = get_model3d_dir(character_name)
     op = (_op_ctx or {}).get("op")
     if op is None:
-        source = directory / ("unrigged" if _revert_face else "facefix") / f"{signature}.glb"
-        if not source.is_file():
-            source = directory / "unrigged" / f"{signature}.glb"
-        if not source.is_file() or is_slider_body(source):
+        source = retained_rig_source(directory, signature, original=_revert_face)
+        if source is None:
             return {"ok": False, "error": "No retained unrigged mesh source. Generate a new model to enable re-rigging."}
         op = hub_ops.create(_OP_RERIG, _op_subject(character_name, signature), {
             "character": character_name, "signature": signature,

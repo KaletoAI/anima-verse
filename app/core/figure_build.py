@@ -18,11 +18,14 @@ order ``STEP_ORDER`` (a step with nothing to do is not in it):
    (``model3d.rebuild_extension_rig``) — CPU, no hub job, in automatic Builds too. A base repaired or rebuilt
    before it in the same Build was smoothed by that run; the step then finds nothing due.
 2. (Ruling A119: there is no interim step — a piece that is not ready is left off the figure shown meanwhile.)
+   A plain body whose rig failed keeps its mesh: the step is the one rig job (reason ``rig``), in both modes.
 3. ``shape`` — the wanted meshed shape is not stored
    (``base_body.prepare_shape``): first every view the shape needs
    (``dressed_views()``) is rendered from the dressed picture
    (``base_body.shape_view_jobs``: 2 for a missing front, 1 per missing back
-   or side view) — then it is meshed; never from a partial or stale set.
+   or side view) — then it is meshed; never from a partial or stale set. When only its rig failed, only the rig
+   runs again. A shape that failed for its inputs (``base_body.shape_failure``) is listed "failed — Retry": an
+   automatic Build spends nothing on it, a manual one retries it.
 4. ``pieces`` — one step per own-mesh piece whose chain has something to
    run (``garments.run_estimate``), run through the character's garment
    FIFO (``garments.run_queued``).
@@ -550,7 +553,7 @@ def planned_work(character_name: str, *, explicit: bool,
     return planned, _runnable(planned, explicit)
 
 
-#: The steps that render views (Ruling FR-I3: a refused view makes them a cached failure).
+#: The steps that render views (Ruling FR-I3: their remembered failure holds everything built on the views).
 VIEW_STEPS = frozenset({"shape"})
 
 
@@ -588,7 +591,8 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
 
     refresh = base_body.base_refresh_plan(character_name, profile=profile, missing=True)
     stale = bool(refresh.get("views") or refresh.get("model"))
-    no_base = refresh.get("reason") == "missing"   # no stored front or no base model
+    rig_only = bool(refresh.get("rig"))            # the base mesh is there, its rig failed: the views stay
+    no_base = rig_only or refresh.get("reason") == "missing"   # no stored front or no usable base model
     plain_failed = _plain_body_held(character_name, profile) if stale else None
     if stale:
         rebuild = base_body.base_rebuild_steps(character_name, refresh)
@@ -617,13 +621,17 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     set_jobs = base_body.dressed_view_jobs()
     take_out = ""
     meshed = not figure.is_plain(wanted.shape)
-    shape_stored = meshed and not rebased and figure._shape_stored(character_name, wanted.shape, bsig)
-    if meshed and (rebased or not shape_stored):
+    new_base = rebased and not rig_only
+    shape_stored = meshed and not new_base and figure._shape_stored(character_name, wanted.shape, bsig)
+    if meshed and not shape_stored:
         # Ruling C4: every view the shape needs is refreshed before it is meshed (a stale one re-made).
-        views = set_jobs if rebased else base_body.shape_view_jobs(character_name, wanted.shape, bsig)
-        stages = model3d.mesh_hub_stages(character_name, wanted.shape)
-        step = Step("shape", "Body shape: " + " + ".join(([f"views {views}"] if views else []) + stages),
-                    views + len(stages), manual=take_out)
+        views = set_jobs if new_base else base_body.shape_view_jobs(character_name, wanted.shape, bsig)
+        stages = (model3d.mesh_hub_stages(character_name, wanted.shape) if new_base
+                  else base_body.shape_hub_stages(character_name, wanted.shape, bsig))
+        shape_failed = None if new_base else base_body.shape_failure(character_name, wanted.shape, bsig)
+        step = Step("shape", "Body shape: " + " + ".join(([f"views {views}"] if views else []) + stages)
+                    + (FAILED_SUFFIX if shape_failed else ""),
+                    views + len(stages), failed=shape_failed["error"] if shape_failed else "", manual=take_out)
         steps.append(step)
 
     # STEP_ORDER: the own-mesh pieces before the template drapes — a drape's key folds in the accepted fit of
@@ -1139,8 +1147,9 @@ def state(character_name: str) -> Dict[str, Any]:
 
 def dismiss_failure(character_name: str, step: str) -> bool:
     """A166: forget the last run's failure of ``step`` (and, for ``assemble``, the recorded refusal of the figure
-    delivered now) — the status no longer says "a step failed" for it; the next Build tries it again. A chain that
-    failed for its current input stays listed (its own row offers its fix). True when something was dropped."""
+    delivered now, for ``plain_body`` / ``shape`` the remembered failure) — the status no longer says "a step failed"
+    for it; the next Build tries it again. A chain that failed for its current input stays listed (its own row offers
+    its fix). True when something was dropped."""
     from app.core import base_body
     dropped = False
     with _lock:
@@ -1149,7 +1158,15 @@ def dismiss_failure(character_name: str, step: str) -> bool:
         if step in failed:
             failed.pop(step)
             dropped = True
-    if step == "assemble":
+    if step == "shape":
+        try:
+            _profile, wanted, _delivered, _items = _now(character_name)
+            if base_body.shape_failure(character_name, wanted.shape, wanted.bsig) is not None:
+                dropped = True
+            base_body.clear_shape_failure(character_name, wanted.shape)
+        except Exception:  # noqa: BLE001 — the last run's record is dropped either way
+            logger.debug("Build %s: body shape failure not cleared", character_name, exc_info=True)
+    elif step == "assemble":
         try:
             _profile, wanted, _delivered, _items = _now(character_name)
             if base_body.assemble_refusal(character_name, wanted.signature, _delivered) is not None:
@@ -1695,29 +1712,12 @@ def _run_step(character_name: str, step: Step, explicit: bool) -> str:
         return _run_step_inner(character_name, step, explicit)
 
 
-def _is_transient_plain_error(e: BaseException) -> bool:
-    """Whether ``e`` (or an exception in its cause/context chain) is a transient or non-verdict outcome that must
-    not be cached as a plain-body failure: load/busy (``BackendBusyError``, ``HubOpBusy``), the media switch off
-    (``MediaGenerationDisabled``) or a cancelled GPU task."""
-    from app.core import base_body
-    from app.core.hub_ops import HubOpBusy
-    from app.imagegen.base import GenerationCancelled, GpuTaskCancelled
-    if base_body._is_load(e):
-        return True
-    seen = set()
-    cur: Optional[BaseException] = e
-    while cur is not None and id(cur) not in seen:
-        if isinstance(cur, (HubOpBusy, GenerationCancelled, GpuTaskCancelled)):
-            return True
-        seen.add(id(cur))
-        cur = cur.__cause__ or cur.__context__
-    return False
-
-
 def _note_plain_body_outcome(character_name: str, identity: str, error: Any) -> None:
     """Record or clear the plain-body failure memo after ``_run_plain_body`` ran. Transient outcomes (load/busy,
     ``MediaGenerationDisabled``, cancellation) and the A96 side-view hold (``view_facing.HOLD_PREFIX``) record no
-    memo; success clears any memo of ``identity`` (and of the current identity if it moved)."""
+    memo; success clears any memo of ``identity`` (and of the current identity if it moved). A failure that leaves
+    only the rig to do clears it too: the next Build, an automatic one included, orders that one rig job; when that
+    fails as well (``base_body.rig_again``), the failure is remembered."""
     from app.core import base_body, view_facing
     from app.imagegen.base import media_generation_enabled
     if not error:
@@ -1734,11 +1734,14 @@ def _note_plain_body_outcome(character_name: str, identity: str, error: Any) -> 
             or not media_generation_enabled()
             or text.startswith(view_facing.HOLD_PREFIX)):
         return
+    if base_body.base_refresh_plan(character_name, missing=True).get("rig"):
+        base_body.clear_plain_body_failure(character_name, identity)
+        return
     base_body.record_plain_body_failure(character_name, identity, text)
 
 
 def _run_step_inner(character_name: str, step: Step, explicit: bool) -> str:
-    from app.core import model3d
+    from app.core import base_body, model3d
     from app.imagegen.base import require_media_character
     try:
         require_media_character(character_name)
@@ -1751,7 +1754,7 @@ def _run_step_inner(character_name: str, step: Step, explicit: bool) -> str:
     except Exception as e:  # noqa: BLE001 — the step failed, the run goes on
         logger.exception("Build %s: %s failed", character_name, step.label)
         text = str(e) or type(e).__name__
-        if step.name == "plain_body" and _is_transient_plain_error(e):
+        if step.name == "plain_body" and base_body.is_transient(e):
             return StepError(text, transient=True)
         return text
 
@@ -1804,9 +1807,13 @@ def _run_plain_body(character_name: str, step: Step, explicit: bool = False) -> 
     """The plain body's views (all four in one run when the front is among them — the
     others edit the new front — else each view alone), then its model; forced. A skin step left due by load
     (plan ``skin``, review 08b#2) runs first and alone on the stored neutral front — the current front is not
-    rendered again; load raises (the step's error, the step stays due, nothing is meshed from the neutral front)."""
+    rendered again; load raises (the step's error, the step stays due, nothing is meshed from the neutral front).
+    Plan ``rig``: the stored mesh of the current views gets its rig again, nothing else is made."""
     from app.core import base_body, base_skin, view_facing
     refresh = base_body.base_refresh_plan(character_name, missing=True)
+    if refresh.get("rig"):
+        result = base_body.generate_base_model(character_name, rig_only=True)
+        return "" if result.get("ok") else str(result.get("error") or "Rig generation failed")
     if refresh.get("skin"):
         base_skin.apply_skin_step(character_name, raise_load=True)
     views = list(refresh.get("views") or ())
@@ -2662,10 +2669,10 @@ def _accepted_by_user(character_name: str, item_id: str, shape: str, profile: Di
 
 
 def _is_dismissable(name: str, build_failed: Dict[str, Any], steps: List[Step]) -> bool:
-    """Whether ``dismiss_failure`` clears ``name``: ``assemble`` and ``plain_body`` clear their stored failure memo
-    too; every other step is dismissable only when it lives in ``_last["failed"]`` with at least one piece that
+    """Whether ``dismiss_failure`` clears ``name``: ``assemble``, ``plain_body`` and ``shape`` clear their stored failure
+    memo too; every other step is dismissable only when it lives in ``_last["failed"]`` with at least one piece that
     is not re-derived from a stored record (``Step.failed``)."""
-    if name in ("assemble", "plain_body"):
+    if name in ("assemble", "plain_body", "shape"):
         return True
     entry = build_failed.get(name)
     if entry is None:
@@ -2708,7 +2715,7 @@ def _with_cached_failures(failed: Dict[str, Dict[str, Any]], steps: List[Step]) 
     current fsig (``Step.failed``), in the same shape — a cached failure shows
     as "failed — Retry" before any Build ran. Each entry carries ``dismissable``:
     False when it is re-derived from ``Step.failed`` (other than ``assemble`` /
-    ``plain_body``, whose stored memo ``dismiss_failure`` clears)."""
+    ``plain_body`` / ``shape``, whose stored memo ``dismiss_failure`` clears)."""
     out = {name: {**entry, **({"items": dict(entry["items"])} if entry.get("items") else {})}
            for name, entry in failed.items()}
     for step in steps:
@@ -3263,7 +3270,9 @@ def start_base_run_all(character_name: str) -> Dict[str, Any]:
                 _tracks[character_name] = (queue, task_id, label)  # A194: the row follows the live line
             error = _run_full_body_reference(character_name) if reference_first else ""
             if not error:
+                identity = base_body.base_identity(character_name)
                 error = _run_step(character_name, step, True)
+                _note_plain_body_outcome(character_name, identity, error)
         finally:
             base_body.release_views(character_name, views)
             lock.release()
@@ -3840,7 +3849,7 @@ def _build_problem(character_name: str, steps: List[Step], failures: Dict[str, D
         unknown = any(s.jobs is None for s in _runnable(steps, True))
         any_failed = any(s.name == name and s.failed for s in steps)
         dismissable = bool(entry["dismissable"]) if "dismissable" in entry else (
-            name in ("assemble", "plain_body") or not any_failed)
+            name in ("assemble", "plain_body", "shape") or not any_failed)
         return {"kind": PROBLEM_FAILED, "step": name, "step_label": label,
                 "view": found.group(1) if found else "",
                 "body": "", "detail": detail, "action": "retry",

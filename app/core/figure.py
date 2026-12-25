@@ -336,23 +336,29 @@ def predicted_keys(character_name: str, pieces: Optional[Dict[str, str]], items:
                               profile=profile)
 
 
+def shape_record_current(character_name: str, key: str, *, view_shas: Dict[str, str]) -> bool:
+    """Whether the parent record ``outfit_body`` of the stored model of shape ``key`` — rigged or not — names ``key``
+    as ``body_id`` and ``shape_key``, ``version == SHAPE_VERSION`` and exactly the dressed view contents
+    ``view_shas`` it was meshed from. Read-only."""
+    from app.core import base_body
+    if not base_body.is_outfit_body_signature(key):
+        return False
+    path = base_body.outfit_body_path(character_name, key)
+    record = base_body._dict_of(base_body._ref_sidecar(path).get("outfit_body"))
+    return (path.is_file() and record.get("body_id") == key and record.get("shape_key") == key
+            and record.get("version") == SHAPE_VERSION and record.get("views") == view_shas)
+
+
 def stored_shape(character_name: str, key: str, *, view_shas: Dict[str, str]) -> Optional[Dict[str, Any]]:
     """The sidecar of the stored shape ``key`` (an outfit body,
     ``model3d/<key>.glb``) when it is current: a rigged humanoid GLB without
-    ``rig_error`` whose parent record ``outfit_body`` names ``key`` as
-    ``body_id`` and ``shape_key``, ``version == SHAPE_VERSION`` and exactly
-    the dressed view contents ``view_shas`` it was meshed from
-    (``base_body.texture_view_shas``); else None. Read-only."""
+    ``rig_error`` whose parent record is current for the dressed view
+    contents ``view_shas`` (``shape_record_current``); else None. Read-only."""
     from app.core import base_body
-    if not base_body.is_outfit_body_signature(key):
+    if not shape_record_current(character_name, key, view_shas=view_shas):
         return None
-    path = base_body.outfit_body_path(character_name, key)
-    meta = base_body._ref_sidecar(path)
-    record = base_body._dict_of(meta.get("outfit_body"))
-    if not path.is_file() or meta.get("rig") != "mixamo" or meta.get("rig_error"):
-        return None
-    if (record.get("body_id") != key or record.get("shape_key") != key
-            or record.get("version") != SHAPE_VERSION or record.get("views") != view_shas):
+    meta = base_body._ref_sidecar(base_body.outfit_body_path(character_name, key))
+    if meta.get("rig") != "mixamo" or meta.get("rig_error"):
         return None
     return meta
 
@@ -426,6 +432,8 @@ BODY_KEY, HAIR_KEY = "body", "hair"
 #: ``note`` (a Build of either kind creates it).
 BASE_OUTDATED = "Base body outdated — Build to refresh"
 BASE_MISSING = "No base body yet — the Build creates it"
+#: The ``body`` change's ``note`` of a base model without a rig (``base_body.unrigged_model``): nothing stands on it.
+BASE_UNRIGGED = "The rig of the base body failed — the Build repeats it"
 #: The wanted / delivered words of a piece in ``pending_changes``.
 LEFT_OUT = "left_out"
 #: ``delivered`` of a template piece worn with an earlier drape (``garment_template.worn_meanwhile``): due, not left off.
@@ -911,7 +919,7 @@ def pending_changes(character_name: str, *, profile: Optional[Dict[str, Any]] = 
     piece worn with an earlier drape is listed, ``OUTDATED_DRAPE``), then ``body`` when the plain body is missing or was
     rendered with older prompts (``base_body.OLDER_PROMPTS``) or its front
     from another reference (``base_body.front_reference_state``, Ruling A74b;
-    its ``note`` = ``BASE_MISSING`` / ``BASE_OUTDATED``, ruling 8a amended by decision E1; the front's entry also carries ``front``, the
+    its ``note`` = ``BASE_MISSING`` / ``BASE_UNRIGGED`` / ``BASE_OUTDATED``, ruling 8a amended by decision E1; the front's entry also carries ``front``, the
     method the front is made from now — ``reference`` / ``text``, Ruling A86), then ``hair`` (named
     after the worn hairstyle) when the hair is not delivered as its mode says
     or another hairstyle than the worn one is shown. Read-only.
@@ -981,6 +989,9 @@ def _pending(character_name: str, wanted: "Figure", delivered: "Figure",
             or not base_body.base_model_sha256(character_name, wanted.bsig)):
         out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built", "delivered": "missing",
                     "note": BASE_MISSING})
+    elif base_body.unrigged_model(character_name, wanted.bsig):
+        out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built", "delivered": "missing",
+                    "note": BASE_UNRIGGED})
     elif not base_body.prompts_current(character_name, wanted.bsig, profile=profile):
         out.append({"key": BODY_KEY, "name": "Plain body", "wanted": "built",
                     "delivered": base_body.OLDER_PROMPTS, "note": BASE_OUTDATED})

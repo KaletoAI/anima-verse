@@ -20,7 +20,7 @@ from app.imagegen import ImageBackend, BACKEND_REGISTRY
 from app.imagegen.backends.openai_mesh import (HAIR_CATEGORY, MESH2MESH_CATEGORY,
                                                MESH_UPLOAD_MAX_BYTES, STRANDS_CATEGORY,
                                                STRANDS_IMAGE_CATEGORY)
-from app.imagegen.base import (BackendBusyError, GenerationCancelled, HubJobLost,
+from app.imagegen.base import (BackendBusyError, GenerationCancelled, GpuTaskCancelled, HubJobLost,
                                MediaGenerationDisabled, media_generation_enabled, require_media_character)
 from app.imagegen.selection import BackendPool
 
@@ -3503,9 +3503,10 @@ class ImageService:
         story images, frames, portraits and variants call it with a JSON
         payload (keys: ``_parse_input``).
 
-        ``raise_load`` (opt-in; the garment image steps): load and the media
-        switch — ``BackendBusyError`` / ``MediaGenerationDisabled`` — are
-        RAISED instead of answered as an ``Error: …`` string, so a caller
+        ``raise_load`` (opt-in; the garment image steps): load, the media
+        switch and a user's cancel — ``BackendBusyError`` /
+        ``MediaGenerationDisabled`` / ``GenerationCancelled`` /
+        ``GpuTaskCancelled`` — are RAISED instead of answered as an ``Error: …`` string, so a caller
         that must tell load from a defect (a chain that persists refusals)
         can. Every other caller keeps the string contract.
 
@@ -3630,6 +3631,8 @@ class ImageService:
             return ("Error: the image backend is busy right now — please try "
                     f"again later ({e}).")
         except Exception as e:  # noqa: BLE001 — the contract is a string
+            if raise_load and isinstance(e, (GenerationCancelled, GpuTaskCancelled)):
+                raise
             logger.error("Image generation failed: %s", e)
             text = str(e) or type(e).__name__
             name = rendering["name"]

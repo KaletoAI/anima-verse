@@ -2051,7 +2051,7 @@ def check_model_ready(character_name: str, *,
 
 
 def generate_base_model(character_name: str, *, force: bool = False,
-                        raise_load: bool = False) -> Dict[str, Any]:
+                        raise_load: bool = False, rig_only: bool = False) -> Dict[str, Any]:
     """Build the rigged base model from the base images. Blocking (minutes)
     — call from a worker thread.
 
@@ -2066,6 +2066,9 @@ def generate_base_model(character_name: str, *, force: bool = False,
 
     A body from sliders is built by ``body_shape.build`` instead (its base
     images come out of it; no hub job).
+
+    ``rig_only`` (the plan's ``rig``): the stored mesh only misses its rig —
+    ``rig_again``, one rig job, no new mesh.
 
     ``raise_load`` (the improvements queue's ``base_refresh``): load — a
     ``BackendBusyError`` / ``MediaGenerationDisabled`` (``_is_load``) or a
@@ -2085,6 +2088,8 @@ def generate_base_model(character_name: str, *, force: bool = False,
         from app.core import body_shape
         if body_shape.uses_sliders(_profile):
             result = body_shape.build(character_name, bsig, force=force)
+        elif rig_only:
+            result = rig_again(character_name, bsig)
         else:
             result = model3d.generate_for_current_outfit(character_name, force=force,
                                                          signature=bsig, base=True)
@@ -2504,6 +2509,23 @@ def _is_load(e: BaseException) -> bool:
     seen = set()
     while e is not None and id(e) not in seen:
         if isinstance(e, (BackendBusyError, MediaGenerationDisabled)):
+            return True
+        seen.add(id(e))
+        e = e.__cause__ or e.__context__
+    return False
+
+
+def is_transient(e: Optional[BaseException]) -> bool:
+    """Whether ``e`` (or an exception in its cause/context chain) is no verdict on what was built and must not be
+    remembered as a failure: load / the media switch (``_is_load``), a target in flight (``HubOpBusy``) or a
+    cancelled job."""
+    from app.core.hub_ops import HubOpBusy
+    from app.imagegen.base import GenerationCancelled, GpuTaskCancelled
+    if e is not None and _is_load(e):
+        return True
+    seen = set()
+    while e is not None and id(e) not in seen:
+        if isinstance(e, (HubOpBusy, GenerationCancelled, GpuTaskCancelled)):
             return True
         seen.add(id(e))
         e = e.__cause__ or e.__context__
@@ -3145,6 +3167,10 @@ def clear_view_refusals(character_name: str, signature: str, views: Optional[Ite
 ASSEMBLE_REFUSED_DIR = "assemble"
 #: Subfolder of ``VIEW_REFUSED_DIR`` for a plain-body build that failed: one JSON per ``base_identity``.
 PLAIN_BODY_FAILED_DIR = "plain_body"
+#: Subfolder of ``VIEW_REFUSED_DIR`` for a body shape that failed: one JSON per shape key.
+SHAPE_FAILED_DIR = "shape"
+#: Subfolder of ``VIEW_REFUSED_DIR`` for a mesh whose repeated rig failed too: one JSON per body signature.
+RIG_REFUSED_DIR = "rig"
 
 
 def _refusal_dir(character_name: str, kind: str) -> Path:
@@ -3295,6 +3321,131 @@ def plain_body_failure(character_name: str, *, profile: Optional[Dict[str, Any]]
     except Exception:  # noqa: BLE001 — inputs unreadable: no verdict, the Build may try
         logger.debug("Plain body failure of %s not read", character_name, exc_info=True)
         return None
+
+
+# --- A failed rig is repeated alone, a failed body shape is remembered ---------------------------------------------
+#
+# The mesh of a body (the plain one or a shape) is published before its rig job. When the rig fails, the mesh and its
+# source stay: the next run of that body orders the ONE rig job (``rig_again``), an automatic Build included, and so
+# nothing is remembered as failed yet. When that rig fails as well, the mesh itself is suspect: its content is recorded
+# (``RIG_REFUSED_DIR``) and the next run meshes the body again — which only a manual Build starts, because by then the
+# failure is remembered (``plain_body_failure`` / ``shape_failure``).
+
+def unrigged_model(character_name: str, signature: str) -> bool:
+    """Whether the stored body ``signature`` is only the static mesh of a run whose rig failed or never landed
+    (``rig_error``, or no Mixamo rig). False without a stored model. Read-only."""
+    from app.models.character import get_character_dir
+    path = get_character_dir(character_name) / "model3d" / f"{signature}.glb"
+    if not path.is_file():
+        return False
+    meta = _ref_sidecar(path)
+    return meta.get("rig") != "mixamo" or bool(meta.get("rig_error"))
+
+
+def _rig_source_sha(character_name: str, signature: str) -> str:
+    """Content of the retained mesh a re-rig of ``signature`` starts from, "" when there is none."""
+    from app.core.model3d import retained_rig_source
+    from app.models.character import get_character_dir
+    return file_sha256(retained_rig_source(get_character_dir(character_name) / "model3d", signature))
+
+
+def rig_due(character_name: str, signature: str) -> bool:
+    """Whether the rig ALONE is what the stored body ``signature`` misses: a static mesh (``unrigged_model``) with
+    its retained source, which no repeated rig has refused yet. Read-only."""
+    if not unrigged_model(character_name, signature):
+        return False
+    sha = _rig_source_sha(character_name, signature)
+    record = _read_record(_refusal_dir(character_name, RIG_REFUSED_DIR) / f"{signature}.json") or {}
+    return bool(sha) and record.get("mesh_sha256") != sha
+
+
+def _record_rig_refusal(character_name: str, signature: str, error: str) -> None:
+    from app.core.timeutils import utc_now_iso
+    _write_record(_refusal_dir(character_name, RIG_REFUSED_DIR) / f"{signature}.json",
+                  {"signature": signature, "mesh_sha256": _rig_source_sha(character_name, signature),
+                   "error": error, "refused_at": utc_now_iso()})
+
+
+def rig_again(character_name: str, signature: str) -> Dict[str, Any]:
+    """The one rig job of a body whose rig failed (``rig_due``): ``model3d.rerig_model`` on its retained mesh. A
+    failure is recorded against that mesh, except when no rigger judged it: load, a cancel, no usable rigger
+    (``reason``), or a model that changed meanwhile (``status`` stale)."""
+    from app.core import model3d
+    from app.imagegen.routing import NoRouteError
+    try:
+        result = model3d.rerig_model(character_name, signature)
+    except Exception as e:
+        if not is_transient(e) and not isinstance(e, NoRouteError):
+            _record_rig_refusal(character_name, signature, str(e) or type(e).__name__)
+        raise
+    if not result.get("ok") and not result.get("reason") and result.get("status") != "stale":
+        _record_rig_refusal(character_name, signature, str(result.get("error") or "Rig generation failed"))
+    return result
+
+
+def shape_build_inputs(character_name: str, shape: str, bsig: str) -> Dict[str, Any]:
+    """What the body shape ``shape`` is built from besides its key: the content of the picture it is dressed on, of
+    its dressed reference and of its current views. Read-only."""
+    return {"picture": file_sha256(_dress_source(character_name, bsig, _profile_of(character_name, None))),
+            "reference": file_sha256(dressed_reference(character_name, shape)),
+            "views": shape_view_shas(character_name, shape, bsig)}
+
+
+def _note_shape_failure(character_name: str, shape: str, bsig: str, error: str) -> None:
+    """Remember that building ``shape`` failed: an automatic Build skips it while ``shape_build_inputs`` stay the
+    same, a manual one retries it. A failure that leaves only the rig to do (``shape_rig_due``) is not remembered. Nothing
+    while media generation is off. Never raises."""
+    from app.core.timeutils import utc_now_iso
+    from app.imagegen.base import media_generation_enabled
+    try:
+        if not media_generation_enabled():
+            return
+        if shape_rig_due(character_name, shape, bsig):
+            clear_shape_failure(character_name, shape)
+            return
+        _write_record(_refusal_dir(character_name, SHAPE_FAILED_DIR) / f"{shape}.json",
+                      {"shape": shape, "error": error, "failed_at": utc_now_iso(),
+                       "inputs": shape_build_inputs(character_name, shape, bsig)})
+        _invalidate_figure()
+    except Exception:  # noqa: BLE001 — without a record the next Build tries again
+        logger.warning("Failure of body shape %s of %s not recorded", shape, character_name, exc_info=True)
+
+
+def clear_shape_failure(character_name: str, shape: str) -> None:
+    """Drop the remembered failure of ``shape``. Never raises."""
+    try:
+        (_refusal_dir(character_name, SHAPE_FAILED_DIR) / f"{shape}.json").unlink(missing_ok=True)
+        _invalidate_figure()
+    except (OSError, ValueError):
+        pass
+
+
+def shape_failure(character_name: str, shape: str, bsig: str) -> Optional[Dict[str, str]]:
+    """``{error, failed_at}`` while the remembered failure of ``shape`` holds (``shape_build_inputs`` unchanged),
+    else None. Read-only, never raises."""
+    try:
+        record = _read_record(_refusal_dir(character_name, SHAPE_FAILED_DIR) / f"{shape}.json")
+        if not record or not record.get("error") \
+                or record.get("inputs") != shape_build_inputs(character_name, shape, bsig):
+            return None
+        return {"error": str(record["error"]), "failed_at": str(record.get("failed_at") or "")}
+    except Exception:  # noqa: BLE001 — inputs unreadable: no verdict, the Build may try
+        logger.debug("Failure of body shape %s of %s not read", shape, character_name, exc_info=True)
+        return None
+
+
+def shape_hub_stages(character_name: str, shape: str, bsig: str) -> List[str]:
+    """The hub stages that make the stored body shape ``shape`` out of its current views, first attempts: ``rig``
+    alone when only the rig failed (``shape_rig_due``), else a fresh mesh run. Read-only."""
+    from app.core import model3d
+    return ["rig"] if shape_rig_due(character_name, shape, bsig) else model3d.mesh_hub_stages(character_name, shape)
+
+
+def shape_rig_due(character_name: str, shape: str, bsig: str) -> bool:
+    """Whether the shape's static mesh was made from its current views and misses only its rig. Read-only."""
+    from app.core import figure
+    return (figure.shape_record_current(character_name, shape, view_shas=shape_view_shas(character_name, shape, bsig))
+            and rig_due(character_name, shape))
 
 
 def _invalidate_figure() -> None:
@@ -5184,20 +5335,31 @@ def dressed_reference(character_name: str, shape: str) -> Optional[Path]:
                  if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")), None)
 
 
+def _dressed_on_front(profile: Dict[str, Any]) -> bool:
+    """Whether a body shape is dressed on the plain body's front view (a body from sliders) and not on the profile
+    image."""
+    from app.core import body_shape
+    from app.core.outfit_renderer import is_free_text_npc
+    return body_shape.uses_sliders(profile) and not is_free_text_npc(profile)
+
+
+def _dress_source(character_name: str, bsig: str, profile: Dict[str, Any]) -> Optional[Path]:
+    """The picture a body shape's dressed reference is an edit of; None when it is missing."""
+    from app.core.model_refs import current_profile_image, find_ref_image
+    return find_ref_image(character_name, _kind("front"), bsig) if _dressed_on_front(profile) \
+        else current_profile_image(character_name, profile=profile)
+
+
 def _render_dressed_reference(character_name: str, shape: str, *, bsig: str, profile: Dict[str, Any], dress: str) -> Path:
     """Render and store the dressed full-body reference of ``shape`` (step 1 above); raises on failure. A body from
     sliders is dressed on its own front view — the profile image shows another figure, and it may have none. A temporary
     NPC keeps the profile image: its dressed figure is all anybody sees, and face and hair must be the portrait's."""
-    from app.core import body_shape
     from app.core import full_body_reference as fbr
     from app.core.body_slots import appearance_reference_negative
-    from app.core.model_refs import current_profile_image, find_ref_image, get_model_refs_dir
-    from app.core.outfit_renderer import is_free_text_npc
-    sliders = body_shape.uses_sliders(profile) and not is_free_text_npc(profile)
-    image = find_ref_image(character_name, _kind("front"), bsig) if sliders \
-        else current_profile_image(character_name, profile=profile)
+    from app.core.model_refs import get_model_refs_dir
+    image = _dress_source(character_name, bsig, profile)
     if image is None:
-        raise OutfitError(DRESSED_NO_FRONT if sliders else DRESSED_NO_PROFILE_IMAGE)
+        raise OutfitError(DRESSED_NO_FRONT if _dressed_on_front(profile) else DRESSED_NO_PROFILE_IMAGE)
     block = ", ".join(p for p in (fbr._attributes(character_name, profile), dress) if p)
     negative = appearance_reference_negative(character_name, profile=profile)
     data, suffix, prompt, source_sha = fbr._render(
@@ -5221,7 +5383,7 @@ def _render_picture_views(character_name: str, *, shape: str, bsig: str, views: 
                           profile: Dict[str, Any], dress: str) -> Dict[str, Any]:
     """The views ``views`` of the body shape ``shape`` from a dressed picture (section note above). A view current for
     ``bsig`` is kept unless ``force``; a forced front makes its dressed reference anew too. ``{ok, error}`` as
-    ``render_shape_views`` (``missing`` when a view is still missing). Load (``BackendBusyError``) raises."""
+    ``render_shape_views`` (``missing`` when a view is still missing). Load and a cancel (``is_transient``) raise."""
     import tempfile
     from app.core import expression_regen
     from app.core.model_refs import _tpose_size, get_model_refs_dir, neutral_view_reference
@@ -5259,8 +5421,8 @@ def _render_picture_views(character_name: str, *, shape: str, bsig: str, views: 
                     gate = base_body_gates.hand_pose_gate(Path(draft))
                     if _publish_staged(Path(draft), refs_dir / f"tpose_{shape}", gate) is None:
                         raise OutfitError(DRESSED_FRONT_FAILED)
-            except Exception as e:  # noqa: BLE001 — load raises, anything else is the front's error
-                if _is_load(e):
+            except Exception as e:  # noqa: BLE001 — load and a cancel raise, anything else is the front's error
+                if is_transient(e):
                     raise
                 errors.append(str(e) if isinstance(e, OutfitError) else f"{DRESSED_FRONT_FAILED}: {e}")
                 logger.warning("Dressed front %s (%s) failed: %s", character_name, shape, e)
@@ -5286,8 +5448,8 @@ def _render_picture_views(character_name: str, *, shape: str, bsig: str, views: 
                             errors.append(f"Dressed {v} failed")
                         elif v in view_facing.SIDE_VIEWS:
                             view_facing.auto_correct(v, Path(path))
-                    except Exception as e:  # noqa: BLE001 — one view never kills the pass; load raises
-                        if _is_load(e):
+                    except Exception as e:  # noqa: BLE001 — one view never kills the pass; load and a cancel raise
+                        if is_transient(e):
                             raise
                         errors.append(f"Dressed {v} failed: {e}")
                         logger.warning("Dressed %s %s (%s) failed: %s", v, character_name, shape, e)
@@ -5436,6 +5598,12 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
     (stage ``body``); a failure is recorded for the outfit and returned
     ``{ok: False, error, body_id}``.
 
+    A shape whose rig failed keeps its mesh: while that was made from the
+    current views, only the rig runs again (``shape_rig_due``,
+    ``rig_again``: one job). Any other failure is remembered with its inputs
+    (``shape_failure``; not load, not a cancel) — what an automatic Build
+    asks before it spends on the shape again.
+
     Ruling A18: a caller that registered ``model3d.shape_guard`` for the
     shape is asked before the mesh (here, after the views) and before each
     further hub stage (``model3d._character_mesh_stages``); a shape no longer
@@ -5501,22 +5669,34 @@ def prepare_shape(character_name: str, fig, *, items: Optional[list] = None, reb
                 logger.info("Outfit body %s of %s: no longer wanted — not meshed", shape, character_name)
                 return {"ok": False, "superseded": True, "error": SHAPE_NOT_WANTED.format(shape=shape),
                         "body_id": shape}
-            logger.info("Outfit body %s of %s (in the body: %s, outfit %s): meshing %s", shape, character_name,
-                        list(fig.in_body), signature or "-", parent["used_views"])
-            result = model3d.generate_for_current_outfit(
-                character_name, force=True, signature=shape,
-                outfit_body={"outfit_body": parent, "base_variant": variant})
+            if not rebuild and shape_rig_due(character_name, shape, bsig):
+                logger.info("Outfit body %s of %s: its rig failed before — only the rig runs again", shape,
+                            character_name)
+                result = rig_again(character_name, shape)
+            else:
+                logger.info("Outfit body %s of %s (in the body: %s, outfit %s): meshing %s", shape, character_name,
+                            list(fig.in_body), signature or "-", parent["used_views"])
+                result = model3d.generate_for_current_outfit(
+                    character_name, force=True, signature=shape,
+                    outfit_body={"outfit_body": parent, "base_variant": variant})
             if result.get("superseded"):
                 return {**result, "body_id": shape}   # Ruling A18: stopped between stages, not a failure
-            if not result.get("ok"):
+            if result.get("ok"):
+                clear_shape_failure(character_name, shape)
+            else:
                 error = str(result.get("error") or "Outfit body generation failed")
+                if result.get("status") != "stale":
+                    _note_shape_failure(character_name, shape, bsig, error)
             return {**result, "body_id": shape, **({"error": error} if error else {})}
         except OutfitError as e:
             error = str(e) or type(e).__name__
             logger.warning("Outfit body %s of %s failed: %s", shape, character_name, error)
+            _note_shape_failure(character_name, shape, bsig, error)
             return {"ok": False, "error": error, "body_id": shape}
         except Exception as e:
             error = str(e) or type(e).__name__
+            if not is_transient(e):
+                _note_shape_failure(character_name, shape, bsig, error)
             raise
         finally:
             _outfit_end(character_name, status_sig, "body", error)
@@ -5784,7 +5964,8 @@ def rebuild_cost(character_name: str, signature: str, *, profile: Optional[Dict[
     * ``body_needed``: the WANTED figure (``figure.wanted_figure`` of the
       outfit's pieces) stands on a meshed shape that is not stored
       (``figure.stored_shape``) → img2mesh + rig = 2, plus one set of views
-      for the shape when its own views are not all current.
+      for the shape when its own views are not all current; the rig alone = 1
+      when only that failed (``shape_rig_due``).
     * ``views_needed``: a ``dressed_views()`` view has no ``dressed_image``
       for the figure delivered now — no job: the outfit's views are copies of
       its shape's views (A224).
@@ -5807,6 +5988,7 @@ def rebuild_cost(character_name: str, signature: str, *, profile: Optional[Dict[
         shape_views = shape_view_shas(character_name, wanted.shape, bsig) if meshed else {}
         body_needed = meshed and figure.stored_shape(character_name, wanted.shape, view_shas=shape_views) is None
         shape_views_needed = body_needed and not all(shape_views.values())
+        rig_only = body_needed and shape_rig_due(character_name, wanted.shape, bsig)
         # A224: the outfit's own views are copies of its shape's views (no job) — only the shape's own views cost.
         now = figure.delivered_figure(character_name, profile=profile, pieces=pieces, items=items)
         views_needed = any(dressed_image(character_name, v, signature, bsig, fig=now) is None for v in views)
@@ -5815,7 +5997,7 @@ def rebuild_cost(character_name: str, signature: str, *, profile: Optional[Dict[
         return {"image_jobs": None, "mesh_jobs": None, "hub_jobs": None, "views_needed": None,
                 "body_needed": None, "note": f"cost unknown — {e}"}
     image_jobs = dressed_view_jobs() * int(shape_views_needed)
-    mesh_jobs = OUTFIT_BODY_JOBS if body_needed else 0
+    mesh_jobs = 0 if not body_needed else 1 if rig_only else OUTFIT_BODY_JOBS
     parts = ([f"views {image_jobs}"] if image_jobs else []) + ([f"body {mesh_jobs}"] if mesh_jobs else [])
     what = (" + ".join(parts) + " (first attempts)" if parts
             else "body shape stored, CPU only" if meshed else "CPU only")
@@ -5841,6 +6023,7 @@ REFRESH_REASON_TEXT = {"older_prompts": "older prompts",
                        "model": "model built from older views",
                        "skin": "the skin detail step met a busy backend",
                        "missing": "missing",
+                       "rig": "its rig failed",
                        "template": "newer body template"}
 #: Hub jobs of one base view render on its first attempt (the front's hand
 #: gate may render it up to ``HAND_GATE_ATTEMPTS`` times).
@@ -5915,6 +6098,11 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
       (``base_view_states``; they edit the front, so after the step), then the
       model. Load is no failure, so the step stays due until it lands; the
       improvement re-queues it at idle time.
+    * ``rig`` (only with ``missing=True``) — the stored base model is the
+      static mesh of the current views whose rig failed (``rig_due``):
+      ``rig`` True beside ``model`` — the one rig job, no new mesh. Once a
+      repeated rig failed on that mesh too, it is ``missing`` (the model
+      alone, meshed again).
     * ``template`` (only with ``missing=True``) — a body from sliders built
       with an older body template: the model alone (its views come out of
       that step); apart from this it is only ever ``missing``.
@@ -5950,6 +6138,9 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
             model3d._read_sidecar(path),
             model_overview._base_view_shas(character_name, bsig))["state"] == model_overview.STALE:
         return {**plan, "model": True, "reason": "model"}
+    if missing and unrigged_model(character_name, bsig):
+        return ({**plan, "model": True, "rig": True, "reason": "rig"} if rig_due(character_name, bsig)
+                else {**plan, "model": True, "reason": "missing"})
     return plan
 
 
@@ -5980,7 +6171,8 @@ def base_rebuild_steps(character_name: str, plan: Dict[str, Any]) -> List[Tuple[
     (``base_skin.applies``, Ruling A92), its ``skin front`` step right after
     it (one edit) — then, with the model, the hub stages of a fresh base mesh
     run (``model3d.mesh_hub_stages``: mesh, [upscale, face], rig; normalize
-    and the other Blender steps are CPU work). A body from sliders: its one
+    and the other Blender steps are CPU work) — the ``rig`` alone when the
+    plan carries it. A body from sliders: its one
     local step."""
     from app.core import base_skin, body_shape, model3d
     steps: List[Tuple[str, int]] = []
@@ -5992,7 +6184,9 @@ def base_rebuild_steps(character_name: str, plan: Dict[str, Any]) -> List[Tuple[
         steps.append((f"view {v}", BASE_VIEW_JOBS))
         if v == "front" and base_skin.applies(character_name):
             steps.append(("skin front", SKIN_STEP_JOBS))
-    if plan.get("model"):
+    if plan.get("rig"):
+        steps.append(("rig", 1))
+    elif plan.get("model"):
         steps += [(stage, 1) for stage in model3d.mesh_hub_stages(character_name, plan["signature"])]
     return steps
 

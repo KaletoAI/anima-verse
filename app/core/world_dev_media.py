@@ -769,8 +769,8 @@ def _portrait_present(name: str, profile: Dict[str, Any]) -> bool:
 
 def _base_body_present(name: str, profile: Dict[str, Any]) -> bool:
     """The build step's output: the character has a base body
-    (``base_body.base_refresh_plan(missing=True)`` reason other than
-    ``missing``). May hash the base model. Read only: without a
+    (``base_body.base_refresh_plan(missing=True)`` reason neither
+    ``missing`` nor ``rig``: a mesh whose rig failed carries nothing). May hash the base model. Read only: without a
     ``model_refs`` directory there is no stored front (the plan's reason
     would be ``missing``), and asking the plan would create that directory
     (``model_refs.get_model_refs_dir``) — a write outside the journal."""
@@ -780,7 +780,7 @@ def _base_body_present(name: str, profile: Dict[str, Any]) -> bool:
     if not (get_character_dir(name) / ("model3d" if body_shape.uses_sliders(profile) else "model_refs")).is_dir():
         return False
     return (base_body.base_refresh_plan(name, profile=profile, missing=True) or {}).get(
-        "reason") != "missing"
+        "reason") not in ("missing", "rig")
 
 
 #: Step id -> name of the presence check of its output, for a character
