@@ -110,7 +110,7 @@
  * [14] Describe from profile picture (Ruling A105). The hairstyle text (HairstyleText) of a HAAR hairstyle has a
  *     button `t('Describe from profile picture')` (busy label `t('Describing…')`) whose mouse-over names its cost:
  *     "one LLM call, no image and no hub job"; it posts `{ item_id: itemId }` to `…/hair/describe-from-profile`,
- *     puts the answer into the draft (`setDraft(d.text)`) and saves nothing (no `/hair/description` call in
+ *     puts the answer into the draft (`onChange(d.text)`) and saves nothing (no `/hair/description` call in
  *     `describe`); a failure is an error line (`role="alert"`), no native dialog. The button only for
  *     `mode === 'haar'`. The route is `@router.post("/{character_name}/hair/describe-from-profile")` with
  *     `Depends(require_admin)`. Every new string has a de.json key.
@@ -415,7 +415,7 @@ check('[11] no client carries a cutoff of its own', [sources.length > 100, hardC
   check('[14] describe button', [
     /mode === 'haar' \? <button[\s\S]*?t\('Describe from profile picture'\)/.test(text),
     /t\('Describing…'\)/.test(text), /one LLM call, no image and no hub job/.test(text),
-    /hair\/describe-from-profile`, \{ item_id: itemId \}/.test(describe), /setDraft\(d\.text\)/.test(describe),
+    /hair\/describe-from-profile`, \{ item_id: itemId \}/.test(describe), /onChange\(d\.text\)/.test(describe),
     /hair\/description/.test(describe), /role="alert"/.test(text), /window\.(prompt|alert|confirm)\(/.test(text),
     /Depends\(require_admin\)/.test(post), keys.every((k) => typeof de[k] === 'string' && de[k].length > 0)],
   [true, true, true, true, true, false, true, false, true, true]);

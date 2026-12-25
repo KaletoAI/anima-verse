@@ -19,8 +19,8 @@
  *     strand-hair spec § 6.2.5, ruling H-R2): a drag turns the figure so the hair reacts, Sway / Walk / Turn /
  *     Stop beside the viewer; with Swing off, or without a record, the hair stays still and says why;
  *   - sub-tabs: Steps (one row per step: traffic light, the reason in plain words, its single button that redoes
- *     the step even when current, with its cost), Settings (mode, the text — saved on its own, nothing runs, what
- *     became due written beside it —, colour and placement facts) and HairDeck images (three small tiles, a click
+ *     the step even when current, with its cost), Settings (mode, the text, the SAFE-Hair options, colour and
+ *     placement facts) and HairDeck images (three small tiles, a click
  *     enlarges) or, for HAAR hair, HAAR variants (strand-hair spec § 6.3.4: one small tile per seed, a click
  *     enlarges; its light with the reason, the numbers on mouse-over; "In use" or "Use this — no hub job, CPU
  *     refit", which saves the pick and runs nothing).
@@ -43,11 +43,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { STRAND_RECORD_VERSION } from '@anima/scene-render'
 import type { HairStrandRecord } from '@anima/scene-render'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
-import { useDiscardGuard, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
+import { useDiscardGuard, useRecordDraft, useUnsavedScope } from '../../lib/useDraft'
 import { stampLabel } from './freshnessText'
 import { GateChips, RecordNumbers, RunButton, RunStatusLine } from './GarmentSteps'
 import { EMPTY_TILE, HAIRDECK_FIT_CHIPS, HAIR_STEP_LABELS, SAFEHAIR_STEP_LABELS, WARN_STYLE, flatFit, num } from './garmentStyle'
@@ -55,7 +56,8 @@ import type { GarmentRunBody } from './garmentStyle'
 import { cutOverride, cutRuler, decodeRails } from './hairCut'
 import type { HaarCutSource } from './hairCut'
 import { HairLiveControls } from './HairLiveControls'
-import type { HairDrafts } from './HairLiveControls'
+import { hairDrafts, hairstyleBody, hairstyleDraftOf, hairstyleSavedText } from './hairstyleDraft'
+import type { HairstyleDraft } from './hairstyleDraft'
 import { FigureBuildLine } from './HairstyleParts'
 import {
   HAAR_NO_ROUTE, SAFEHAIR_NO_ROUTE, SAFEHAIR_OUTLINE, SAFEHAIR_WAVES, NONE_SELECTED, ROUTING_URL, afterDeleteSelection, colourTint, deleteSummary, fittedPlacement,
@@ -326,43 +328,19 @@ function NoRouteLine({ safehair = false }: { safehair?: boolean }) {
 
 const VARIANT_LIGHT: Record<VariantLight, Light> = { ok: 'green', bad: 'red', wait: 'grey' }
 
-/** A SAFE-Hair hairstyle's own options (Settings sub-tab): two selects, saved on change (POST
- *  …/hair/safehair-options) — nothing runs; a changed option makes the strands due, and the line under the
- *  selects names what Run all then spends. */
-function SafeHairOptions({ character, itemId, options, busy, onSaved }: {
-  character: string
-  itemId: string
-  options: { safehair_waves: string; safehair_outline: string }
+/** A SAFE-Hair hairstyle's own options (Settings sub-tab), part of the hairstyle's draft: a changed option makes the
+ *  strands due. */
+function SafeHairOptions({ draft, busy, onChange }: {
+  draft: HairstyleDraft
   busy: boolean
-  onSaved: () => void
+  onChange: (patch: Partial<HairstyleDraft>) => void
 }) {
   const { t } = useI18n()
-  const { toast } = useToast()
-  const [posting, setPosting] = useState(false)
-  const [note, setNote] = useState('')
-  const save = async (key: 'waves' | 'outline', value: string) => {
-    if (posting) return
-    setPosting(true)
-    try {
-      const d = await apiPost<{ run?: { steps: string[]; hub_jobs: number | null; cpu_fits?: number } | null }>(
-        `/characters/${encodeURIComponent(character)}/hair/safehair-options`, { item_id: itemId, [key]: value })
-      const run = d.run ?? null
-      setNote(!run ? t('Saved — nothing ran.')
-        : !run.steps.length ? t('Saved — nothing ran, nothing is due.')
-          : t('Saved — nothing ran. Run all makes a new variant with it: {cost}.')
-            .replace('{cost}', haarRunCost(run, t, 'safehair')))
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setPosting(false)
-      onSaved()
-    }
-  }
-  const select = (key: 'waves' | 'outline', label: string, hint: string, value: string, choices: Array<[string, string]>) => (
+  const select = (key: 'waves' | 'outline', label: string, hint: string, choices: Array<[string, string]>) => (
     <label className="ga-form-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }} title={t(hint)}>
       {t(label)}
-      <select className="ga-input" data-testid={`safehair-${key}`} value={value} disabled={busy || posting}
-        onChange={(e) => { void save(key, e.target.value) }}>
+      <select className="ga-input" data-testid={`safehair-${key}`} value={draft[key]} disabled={busy}
+        onChange={(e) => onChange({ [key]: e.target.value })}>
         {choices.map(([id, text]) => <option key={id} value={id}>{t(text)}</option>)}
       </select>
     </label>
@@ -370,11 +348,11 @@ function SafeHairOptions({ character, itemId, options, busy, onSaved }: {
   return (
     <>
       {select('waves', 'Waves', 'How wavy the strands come out. “As in the picture” follows the waves SAFE-Hair reads off the picture; “Straight” smooths them away; “Strong waves” exaggerates them.',
-        options.safehair_waves, SAFEHAIR_WAVES)}
+        SAFEHAIR_WAVES)}
       {select('outline', 'Outline and length', 'Whether the hair is pulled to the hair outline of the picture. Following it keeps the picture’s silhouette, but hair that leaves the picture at the bottom edge ends there. Falling freely ignores the outline: the hair comes out a few centimetres longer and calmer.',
-        options.safehair_outline, SAFEHAIR_OUTLINE)}
-      <div className="ga-hint" style={{ gridColumn: '1 / -1', color: note ? LIGHT_COLOR.yellow : undefined }}>
-        {note || t('Saved on change — nothing runs. A changed option needs a new variant: 1 hub job (~25–70 s) and its CPU fit.')}
+        SAFEHAIR_OUTLINE)}
+      <div className="ga-hint" style={{ gridColumn: '1 / -1' }}>
+        {t('A changed option needs a new variant: 1 hub job (~25–70 s) and its CPU fit.')}
       </div>
     </>
   )
@@ -478,85 +456,54 @@ function HaarVariants({ character, itemId, panel, busy, onSaved, safehair = fals
   )
 }
 
-/** The hairstyle's text, saved on its own (rule: saving runs nothing); what the save made due is written beside it
- *  (POST …/hair/description answers the Run all estimate after the save). */
-function HairstyleText({ character, itemId, mode, text, busy, onSaved }: {
+/** The hairstyle's text, part of its draft. */
+function HairstyleText({ character, itemId, mode, text, edited, busy, onChange }: {
   character: string
   itemId: string
   mode: HairMode
   text: string
+  edited: boolean
   busy: boolean
-  onSaved: () => void
+  onChange: (text: string) => void
 }) {
   const { t } = useI18n()
-  const { toast } = useToast()
-  const [draft, setDraft] = useState<string | null>(null)
-  const [posting, setPosting] = useState(false)
-  const [note, setNote] = useState('')
+  const [suggested, setSuggested] = useState('')
   const [describing, setDescribing] = useState(false)
   const [describeError, setDescribeError] = useState('')
-  const value = draft ?? text
-  const changed = draft !== null && draft.trim() !== text.trim()
-  useUnsavedGuard(changed)
-  const save = async () => {
-    if (!changed || posting || !value.trim()) return
-    setPosting(true)
-    try {
-      const d = await apiPost<{ run?: { steps: string[]; hub_jobs: number | null; cpu_fits?: number } | null }>(
-        `/characters/${encodeURIComponent(character)}/hair/description`, { item_id: itemId, description: value })
-      const run = d.run ?? null
-      const stepName = (s: string) => t((mode === 'safehair' ? SAFEHAIR_STEP_LABELS : HAIR_STEP_LABELS)[s] || s)
-      setNote(mode === 'body' ? t('Saved — nothing ran; the Figure tab’s Build makes it.')
-        : !run ? t('Saved — nothing ran.')
-          : !run.steps.length ? t('Saved — nothing ran, nothing is due.')
-            : t('Saved — nothing ran. Now due: {steps} ({cost}).')
-              .replace('{steps}', run.steps.map(stepName).join(' → '))
-              .replace('{cost}', isStrandMode(mode) ? haarRunCost(run, t, mode) : jobsLabel(run.hub_jobs, t)))
-      setDraft(null)
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setPosting(false)
-      onSaved()
-    }
-  }
   // Ruling A105: one vision LLM call writes the HAAR prompt off the profile picture into the field — saved only by Save.
   const describe = async () => {
-    if (describing || posting) return
+    if (describing) return
     setDescribing(true)
     setDescribeError('')
     try {
       const d = await apiPost<{ text: string }>(
         `/characters/${encodeURIComponent(character)}/hair/describe-from-profile`, { item_id: itemId })
-      setDraft(d.text)
-      setNote(t('Suggestion from the profile picture — check it, then Save.'))
+      onChange(d.text)
+      setSuggested(d.text)
     } catch (e) {
       setDescribeError(t('No suggestion') + ': ' + (e as Error).message)
     } finally {
       setDescribing(false)
     }
   }
+  const suggestion = edited && !!suggested && text === suggested
   return (
     <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 3 }}>
       <label className="ga-form-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {mode === 'haar' ? t('Text (the HAAR prompt)') : t('Description')}
-        <textarea className="ga-input" rows={2} value={value} disabled={busy || posting || describing}
-          onChange={(e) => { setDraft(e.target.value); setNote('') }} />
+        <textarea className="ga-input" rows={2} value={text} disabled={busy || describing}
+          onChange={(e) => onChange(e.target.value)} />
       </label>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={busy || posting || !changed || !value.trim()}
-          title={t('Saves the text — nothing runs')} onClick={() => { void save() }}>{t('Save')}</button>
-        {changed ? <button type="button" className="ga-btn ga-btn-sm" disabled={posting || describing}
-          onClick={() => setDraft(null)}>{t('Discard')}</button> : null}
         {mode === 'haar' ? <button type="button" className="ga-btn ga-btn-sm" data-testid="haar-describe"
-          disabled={busy || posting || describing}
+          disabled={busy || describing}
           title={t('Writes the HAAR prompt from the profile picture into the field: one LLM call, no image and no hub job. Nothing is saved until you Save.')}
           onClick={() => { void describe() }}>
           {describing ? t('Describing…') : t('Describe from profile picture')}</button> : null}
-        <span className="ga-hint" style={{ color: note ? LIGHT_COLOR.yellow : undefined }}>
-          {note || (changed ? (mode === 'haar'
-            ? t('Saving runs nothing; then the strands are due — Run all makes 3 new variants (3 hub jobs).')
-            : t('Saving runs nothing.')) : t('Saved on Save — nothing runs.'))}
+        <span className="ga-hint" style={{ color: suggestion ? LIGHT_COLOR.yellow : undefined }}>
+          {suggestion ? t('Suggestion from the profile picture — check it, then Save.')
+            : edited && mode === 'haar'
+              ? t('Saving runs nothing; then the strands are due — Run all makes 3 new variants (3 hub jobs).') : ''}
         </span>
       </div>
       {describeError ? <div className="ga-hint" role="alert" style={{ color: LIGHT_COLOR.red }}>{describeError}</div> : null}
@@ -570,24 +517,19 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
   entry: HairstyleEntry
   /** The modes the server lists as built (GET …/hairstyles `built_modes`). */
   built: readonly string[]
-  /** The mode was saved: the list and the Build line reload. */
+  /** A save that the plain body or the figure follows (the mode, hair in the body): the list and the Build line reload. */
   onChanged: () => void
-  /** A run of this hairstyle ended: the list (its light) reloads. */
-  /** Reloads the list (a run ended, a pick or a text was saved): no Build line, unlike `onChanged`. */
+  /** Reloads the list (a run ended, a pick or a setting was saved): no Build line, unlike `onChanged`. */
   onRunEnded: () => void
   onOpenFigure?: () => void
 }) {
   const { t } = useI18n()
-  const { toast } = useToast()
   const enc = encodeURIComponent(character)
   const itemId = entry.id
   const { info, error: pollError, startPoll } = useGarment<HairDetail>(
     `/characters/${enc}/hair?item_id=${encodeURIComponent(itemId)}`)
   const { feedback, start, cancel } = useGarmentRun(character, itemId, info, startPoll)
-  const [posting, setPosting] = useState(false)
   const [sub, setSub] = useState<'steps' | 'settings' | 'images'>('steps')
-  const { scope, guard, dialog: leaveDialog } = useUnsavedScope()
-  const [drafts, setDrafts] = useState<HairDrafts>({ placement: null, colour: null, stiffness: null, cut: null })
   const [ruler, setRuler] = useState<'forward' | 'up' | null>(null)
   const [side, setSide] = useState(false)
   const [modeSaved, setModeSaved] = useState(0)
@@ -597,10 +539,28 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
     if (wasRunning.current && !runningNow) onRunEnded()
     wasRunning.current = runningNow
   }, [runningNow, onRunEnded])
-  const onDraft = useCallback((d: HairDrafts) => setDrafts(d), [])
   const reload = useCallback(() => startPoll(300), [startPoll])
 
+  const stored = useMemo(() => hairstyleDraftOf(info ?? { method: 'hairdeck' }, entry.description), [info, entry.description])
+  const { draft, set, dirty, saving, save, discard } = useRecordDraft({
+    id: info ? itemId : '',
+    stored,
+    save: async (changed) => {
+      const d = await apiPost<{ mode: string; run?: { steps: string[]; hub_jobs: number | null; cpu_fits?: number } | null }>(
+        `/characters/${enc}/hair/settings`, { ...hairstyleBody(changed), item_id: itemId })
+      return { message: hairstyleSavedText(d.run, d.mode, entry.worn, t) }
+    },
+  })
+  const saveAll = async () => {
+    const modeChanged = draft.mode !== stored.mode
+    if (!await save()) return
+    if (modeChanged) setModeSaved((v) => v + 1)
+    if (modeChanged || draft.mode === 'body') onChanged()
+    else onRunEnded()
+    reload()
+  }
   const hd = info?.hairdeck ?? null
+  const drafts = useMemo(() => hairDrafts(draft, stored, hd), [draft, stored, hd])
   const haarPanel = info?.haar ?? null
   const isHaar = isStrandMode(info?.method)
   const garment = info?.garment ?? null
@@ -695,25 +655,13 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
 
   const mode: HairMode = (HAIR_MODES as string[]).includes(info.method) ? info.method as HairMode : 'hairdeck'
   const running = garmentRunning(info)
-  const busy = posting || feedback.pending !== null || running
+  const busy = saving || feedback.pending !== null || running
+  /** A run takes the saved values: it waits for the Save. */
+  const unsaved = dirty ? t('Save or discard your edits first') : ''
   const when = (s: string | null | undefined) => stampLabel(s)
   const rows = hairStepRows(info, t, when)
   const actions = hairstyleActions(mode, info.run, t)
   const onRun = (body: GarmentRunBody, slot?: string) => { void start(body, slot) }
-  const setMode = async (next: HairMode) => {
-    if (hairModeDisabled(next, built) || next === mode || posting) return
-    setPosting(true)
-    try {
-      await apiPost(`/characters/${enc}/hair/method`, { method: next, item_id: itemId })
-      setModeSaved((v) => v + 1)
-      onChanged()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setPosting(false)
-      startPoll(300)
-    }
-  }
   const title = `${entry.name || entry.id} · ${t(HAIR_MODE_LABELS[mode])}`
   // HAAR without a routed backend: the strands cannot be made — said beside Run all, nothing is spent.
   const strand = isStrandMode(mode)
@@ -729,10 +677,10 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
       strandHair={strandHair}
       strandNote={strandState === 'swing_off' ? t('Swing is off — the hair stays still.') : strandIssue || undefined}
       motionToolbar={hd ? (
-        <HairLiveControls character={character} itemId={itemId} mode={strand ? 'haar' : 'hairdeck'} hd={hd}
+        <HairLiveControls mode={strand ? 'haar' : 'hairdeck'} hd={hd} draft={draft} stored={stored} onChange={set}
           info={info} busy={busy || !info.pipeline} previewSwings={strandState} strandIssue={strandIssue}
           cutPanel={isHaar ? haarPanel?.cut ?? null : null} cutLive={cutLive}
-          onDraft={onDraft} onRuler={setRuler} onSaved={reload} />
+          onRuler={setRuler} />
       ) : undefined} />
   ) : mode === 'body' && info.plain && info.body_url ? (
     <Model3DViewer key={info.body_url} url={info.body_url} format="glb" height={VIEWER_HEIGHT}
@@ -751,9 +699,9 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
       </div>
       {fitted3d && hd && info.pipeline ? (
         <aside className="ga-model3d-toolbar" style={{ flex: '0 0 220px' }}>
-          <HairLiveControls character={character} itemId={itemId} mode={strand ? 'haar' : 'hairdeck'} hd={hd}
+          <HairLiveControls mode={strand ? 'haar' : 'hairdeck'} hd={hd} draft={draft} stored={stored} onChange={set}
             info={info} busy={busy} previewSwings="no_preview" cutPanel={isHaar ? haarPanel?.cut ?? null : null}
-            onDraft={onDraft} onRuler={setRuler} onSaved={reload} />
+            onRuler={setRuler} />
         </aside>
       ) : null}
     </div>
@@ -774,8 +722,8 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
         {actions.runAll && info.pipeline ? (
           <>
             <RunButton feedback={feedback} slot="all" primary
-              disabled={busy || !garment || actions.runAll.disabled || (noRoute && strandsDue)}
-              title={[t('Runs every step that is missing or out of date, in order, and skips what is current'),
+              disabled={busy || dirty || !garment || actions.runAll.disabled || (noRoute && strandsDue)}
+              title={unsaved || [t('Runs every step that is missing or out of date, in order, and skips what is current'),
                 haarCost || info.run?.note || ''].filter(Boolean).join(' — ')}
               onClick={() => onRun({}, 'all')} label={actions.runAll.label} />
             {haarCost && !(noRoute && strandsDue) ? <span className="ga-hint">{haarCost}</span> : null}
@@ -799,6 +747,8 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
           </span>
         ) : null}
       </div>
+      <DetailToolbar inline dirty={dirty} saving={saving} disabled={running} onDiscard={discard}
+        saveDisabled={!draft.text.trim() && draft.text !== stored.text} onSave={() => { void saveAll() }} />
       {!info.pipeline ? (
         <div className="ga-hint" style={WARN_STYLE}>{t('No figure — the hairstyles are not built.')}</div>
       ) : null}
@@ -814,13 +764,12 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
           <nav className="ga-subtabs" style={{ margin: 0 }}>
             {(['steps', 'settings', ...(fitted3d ? ['images'] as const : [])] as const).map((id) => (
               <button key={id} type="button" className={`ga-btn ga-btn-sm${sub === id ? ' ga-btn-primary' : ''}`}
-                onClick={() => { if (id !== sub) guard(() => setSub(id)) }}>
+                onClick={() => setSub(id)}>
                 {id === 'steps' ? t('Steps') : id === 'settings' ? t('Settings')
                   : safehair ? t('SAFE-Hair variants') : mode === 'haar' ? t('HAAR variants') : t('HairDeck images')}
               </button>
             ))}
           </nav>
-          {leaveDialog}
 
           {sub === 'steps' ? (
             <>
@@ -829,8 +778,8 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
                   {row.button ? (
                     <div>
                       <RunButton feedback={feedback} slot={runSlot({ step: row.id })}
-                        disabled={busy || !!row.button.disabled}
-                        title={row.button.disabled || (row.id === 'haar'
+                        disabled={busy || dirty || !!row.button.disabled}
+                        title={unsaved || row.button.disabled || (row.id === 'haar'
                           ? (safehair ? t('Asks SAFE-Hair for another variant (the older ones stay), then fits it on the CPU — {cost}')
                             : t('Asks HAAR for the next {n} seeds (the older variants stay), then fits them on the CPU — {cost}'))
                             .replace('{n}', String(haarPanel?.jobs ?? 3)).replace('{cost}', haarRunCost(
@@ -860,10 +809,10 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
           ) : sub === 'settings' ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '8px 12px' }}>
               <label className="ga-form-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}
-                title={t(HAIR_MODE_HINTS[mode]) || undefined}>
+                title={t(HAIR_MODE_HINTS[draft.mode as HairMode]) || undefined}>
                 {t('Mode')}
-                <select className="ga-input" value={mode} disabled={posting || running} aria-label={t('Hair mode')}
-                  onChange={(e) => { void setMode(e.target.value as HairMode) }}>
+                <select className="ga-input" value={draft.mode} disabled={saving || running} aria-label={t('Hair mode')}
+                  onChange={(e) => set({ mode: e.target.value })}>
                   {HAIR_MODES.map((m) => (
                     <option key={m} value={m} disabled={!!hairModeDisabled(m, built)}>
                       {t(HAIR_MODE_LABELS[m])}{hairModeDisabled(m, built) ? ` — ${t(hairModeDisabled(m, built) || '')}` : ''}
@@ -871,24 +820,13 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
                   ))}
                 </select>
               </label>
-              <div className="ga-hint" style={{ alignSelf: 'end' }}>
-                {modeSaved ? (entry.worn ? t('Saved — nothing ran; the Figure tab’s Build makes it.')
-                  : t('Saved — nothing ran; it applies when worn.'))
-                  : t('Saved on change — nothing runs.')}
-              </div>
+              <div className="ga-hint" style={{ alignSelf: 'end' }}>{t(HAIR_MODE_HINTS[draft.mode as HairMode])}</div>
               {modeSaved && entry.worn ? (
                 <div style={{ gridColumn: '1 / -1' }}><FigureBuildLine character={character} version={modeSaved} /></div>
               ) : null}
-              <div className="ga-hint" style={{ gridColumn: '1 / -1' }}>{t(HAIR_MODE_HINTS[mode])}</div>
-              <UnsavedScopeProvider scope={scope}>
-                <HairstyleText key={itemId} character={character} itemId={itemId} mode={mode}
-                  text={info.description || entry.description || ''} busy={busy || running}
-                  onSaved={() => { reload(); if (mode === 'body') onChanged(); else onRunEnded() }} />
-              </UnsavedScopeProvider>
-              {safehair && haarPanel?.options ? (
-                <SafeHairOptions key={itemId} character={character} itemId={itemId} options={haarPanel.options}
-                  busy={busy || running} onSaved={() => { reload(); onRunEnded() }} />
-              ) : null}
+              <HairstyleText key={itemId} character={character} itemId={itemId} mode={mode} text={draft.text}
+                edited={draft.text !== stored.text} busy={busy} onChange={(text) => set({ text })} />
+              {safehair && haarPanel?.options ? <SafeHairOptions draft={draft} busy={busy} onChange={set} /> : null}
               {hd && strand ? (
                 <>
                   <div className="ga-hint">
@@ -907,8 +845,8 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
                     {haarPanel?.picked != null ? ` · ${t('picked')}` : ` · ${t('automatic')}`}
                   </div>
                   <div className="ga-hint" style={{ gridColumn: '1 / -1' }}>
-                    {safehair ? t('Colour and motion sit beside the preview: they act while dragged and save on their own. SAFE-Hair hair has no placement — its strands are fitted to the head and its hairline is set to the face.')
-                      : t('Colour and motion sit beside the preview: they act while dragged and save on their own. HAAR hair has no placement — its strands are fitted to the head.')}
+                    {safehair ? t('Colour and motion sit beside the preview: they act while dragged. SAFE-Hair hair has no placement — its strands are fitted to the head and its hairline is set to the face.')
+                      : t('Colour and motion sit beside the preview: they act while dragged. HAAR hair has no placement — its strands are fitted to the head.')}
                   </div>
                 </>
               ) : hd ? (
@@ -930,7 +868,7 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
                       ? ` · ${t('Hairline')} ${hd.placement.fitted.hairline_y.toFixed(3)} m` : ''}
                   </div>
                   <div className="ga-hint" style={{ gridColumn: '1 / -1' }}>
-                    {t('Placement, colour and motion sit beside the preview: they act while dragged and save on their own.')}
+                    {t('Placement, colour and motion sit beside the preview: they act while dragged.')}
                   </div>
                 </>
               ) : null}

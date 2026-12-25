@@ -19,6 +19,16 @@
  *   needs a rebuild, the motion part alone does not. "0.80" typed over 0.8 -> nothing to send. A field the group does not
  *   declare (zeta) is never sent. Without the sliders (the 3D tab holds them beside the viewer) the draft has no bounce, so
  *   a save cannot put an old one back.
+ * HAIRSTYLE (hairstyleDraft.ts). Stored: hairdeck, "a bun", forward +10 mm, tilt automatic (the fit solved 4 deg), colour
+ *   #112233, stiffness 1.
+ *   Tilt dragged to 6, then the mode set to haar, then the state is read again (a new object, the text changed meanwhile)
+ *     -> both edits stand, the text follows. (Before, the mode was stored at once and its reload dropped the drag.)
+ *   Save -> {mode: "haar", placement: {tilt_deg: 6}}: the untouched forward shift is not sent.
+ *   Every "Automatic" -> the fields only: {placement: {forward_m: null}, colour: "", cut: all null}.
+ *   Preview: tilt 6 with the stored forward 0.01, width 1, up 0; an untouched colour, cut and stiffness show nothing.
+ *   Automatic colour previews the profile's #5c3b26. The automatic tilt is known (the fit solved it), the one of a fit made
+ *   with a manual tilt is not.
+ *   What is said: body worn "Build makes it"; no step due "nothing is due"; hairdeck and fit due "Now due: …".
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -56,6 +66,7 @@ try {
     'export * from ' + from('lib/recordDraft.ts'),
     'export * from ' + from('tabs/characters/faceDraft.ts'),
     'export * from ' + from('tabs/characters/extensionDraft.ts'),
+    'export * from ' + from('tabs/characters/hairstyleDraft.ts'),
   ].join('\n'));
   const outfile = join(dir, 'drafts.mjs');
   await esbuild.build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'neutral', logLevel: 'silent',
@@ -94,6 +105,32 @@ try {
   eq('box: the same number', m.extensionBoxChanges(motion({ gain: '0.80' }), box, source), {});
   eq('box: an undeclared field', m.extensionBoxChanges(motion({ zeta: '0.4' }), box, source), {});
   eq('box: without sliders', Object.keys(m.extensionBoxDraft({ ...source, sliders: false })['motion:P']), ['gain', 'zeta']);
+
+  // ── hairstyle ─────────────────────────────────────────────────────────────
+  const hd = { colour: { target: '#112233', auto: '#000000', profile: { name: 'brown', hex: '#5c3b26' } },
+    placement: { forward_m: 0.01, tilt_deg: null, width_scale: null, up_m: null, default_forward_m: 0.006,
+      fitted: { forward_m: 0.01, forward_source: 'manual', tilt_deg: 4, tilt_source: 'auto', width_scale: 1 } },
+    chains: { swing: true, stiffness: 1 } };
+  const hair = { method: 'hairdeck', description: 'a bun', hairdeck: hd };
+  const worn = m.hairstyleDraftOf(hair);
+  let style = m.openRecord('h', worn, worn);
+  style = m.setFields(style, { tilt_deg: 6 });
+  style = m.setFields(style, { mode: 'haar' });
+  const later = m.hairstyleDraftOf({ ...hair, description: 'a braid' });
+  style = m.syncRecord(style, 'h', later, later);
+  eq('hair: a reload keeps the drag and the mode', style.draft, { ...worn, tilt_deg: 6, mode: 'haar', text: 'a braid' });
+  eq('hair: one save', m.hairstyleBody(m.changedFields(style)), { mode: 'haar', placement: { tilt_deg: 6 } });
+  eq('hair: automatic', m.hairstyleBody({ forward_m: null, colour: '', cut: {} }),
+    { placement: { forward_m: null }, colour: '', cut: { max_cm: null, at: null, ends_cm: null } });
+  eq('hair: preview', m.hairDrafts({ ...worn, tilt_deg: 6 }, worn, hd),
+    { placement: { forward_m: 0.01, tilt_deg: 6, width_scale: 1, up_m: 0 }, colour: null, stiffness: null, cut: null });
+  eq('hair: automatic colour', m.hairDrafts({ ...worn, colour: '' }, worn, hd).colour, '#5c3b26');
+  eq('hair: automatic tilt known', [hd.placement, { ...hd.placement, fitted: { tilt_source: 'manual' } }]
+    .map((p) => m.automaticKnown('tilt_deg', p)), [true, false]);
+  const say = (run, mode, isWorn) => m.hairstyleSavedText(run, mode, isWorn, (s) => s);
+  eq('hair: said', [say(null, 'body', true), say({ steps: [], hub_jobs: 0 }, 'hairdeck', true),
+    say({ steps: ['hairdeck', 'fit'], hub_jobs: 1 }, 'hairdeck', true).startsWith('Saved — nothing ran. Now due: ')],
+    ['Saved — nothing ran; the Figure tab’s Build makes it.', 'Saved — nothing ran, nothing is due.', true]);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

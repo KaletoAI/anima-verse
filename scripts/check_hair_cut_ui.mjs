@@ -84,11 +84,13 @@ try {
     `import { I18nProvider } from ${at('frontend/src/i18n/I18nProvider.tsx')}`,
     `import { ToastProvider } from ${at('frontend/src/lib/Toast.tsx')}`,
     `import { HairLiveControls } from ${at('frontend/src/tabs/characters/HairLiveControls.tsx')}`,
+    `import { hairstyleDraftOf } from ${at('frontend/src/tabs/characters/hairstyleDraft.ts')}`,
+    `const draftOf = (hairdeck, cut) => hairstyleDraftOf({ method: 'haar', hairdeck, haar: { cut } })`,
     `export * as cut from ${at('frontend/src/tabs/characters/hairCut.ts')}`,
     `export * as model from ${at('frontend/src/tabs/characters/hairstylesModel.ts')}`,
     `export const render = (mode, hd, info, cutPanel) => renderToStaticMarkup(<I18nProvider><ToastProvider>`,
-    `  <HairLiveControls character="demo" itemId="hair_demo_1" mode={mode} hd={hd} info={info} busy={false}`,
-    `    previewSwings="swing_off" cutPanel={cutPanel} onDraft={() => {}} onRuler={() => {}} onSaved={() => {}} />`,
+    `  <HairLiveControls mode={mode} hd={hd} draft={draftOf(hd, cutPanel)} stored={draftOf(hd, cutPanel)} info={info} busy={false}`,
+    `    previewSwings="swing_off" cutPanel={cutPanel} onChange={() => {}} onRuler={() => {}} />`,
     `</ToastProvider></I18nProvider>)`,
   ].join('\n'));
   const file = join(dir, 'ssr.cjs');
@@ -170,8 +172,9 @@ check('[6] the group and its choices', [/>Cut</.test(html), /<option value="full
   /<option value="max">Max length<\/option>/.test(html), /<optgroup label="Ends at"><option value="at:chin">Chin · 147 cm<\/option>/.test(html),
   /<option value="at:shoulder_blades">Shoulder blades · 127 cm<\/option>/.test(html), />Waist · 104 cm<\/option><\/optgroup>/.test(html), /3 cm auto/.test(text)],
 [true, true, true, true, true, true, true]);
-const saveBtn = (group.match(/<button[^>]*title="Saves the cut — nothing runs"[^>]*>/) || [''])[0];
-check('[6] Save disabled without a drag', [!!saveBtn, /disabled=""/.test(saveBtn)], [true, true]);
+const autoBtn = (group.match(/<button[^>]*title="Back to automatic"[^>]*>/) || [''])[0];
+check('[6] Automatic rests while the cut is automatic; no Save of its own', [/disabled=""/.test(autoBtn), />Save</.test(group)],
+  [true, false]);
 check('[6] in use', /In use\|*: Full length · soft tip Auto \(3 cm\)/.test(text), true);
 check('[6] due line', /Saved, not applied — Re-fit applies it \(no hub job\)/.test(
   render('haar', hd, info(['cut_changed']), P)), true);
@@ -187,11 +190,10 @@ const tab = src('frontend/src/tabs/characters/FieldHairstyles.tsx');
 const viewer = src('frontend/src/tabs/characters/Model3DViewer.tsx');
 const route = src('app/routes/characters.py');
 const cutGroup = (live.match(/<Group title=\{t\('Cut'\)\}>[\s\S]*?<\/Group>/) || [''])[0];
-check('[7] Save / Automatic post the setting only', [
-  /post\('cut', cutPostBody\(cut\)\)/.test(cutGroup), /post\('cut', cutPostBody\(\{\}\)\)/.test(cutGroup),
-  (cutGroup.match(/post\(/g) || []).length, /apiPost|apiGet|fetch\(/.test(cutGroup),
-  /apiPost\(`\/characters\/\$\{enc\}\/hair\/\$\{path\}`, \{ \.\.\.body, item_id: itemId \}\)/.test(live)],
-[true, true, 2, false, true]);
+check('[7] the controls edit the draft, the one Save posts the settings', [
+  /onChange\(\{ cut: \{\} \}\)/.test(cutGroup), /apiPost|apiGet|fetch\(/.test(live),
+  /\/hair\/settings`, \{ \.\.\.hairstyleBody\(changed\), item_id: itemId \}\)/.test(tab)],
+[true, false, true]);
 check('[7] the tab previews live', [
   /haarPanel\?\.cut\?\.source_url/.test(tab), /cutOverride\(cutSource\.source, cutSource\.rails, drafts\.cut\)/.test(tab),
   /\{ match: `garment_hair_\$\{info\.item_id\}`, map, tint, cut \}/.test(tab), /cutRuler\(/.test(tab),

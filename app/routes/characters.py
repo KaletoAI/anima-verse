@@ -2107,6 +2107,21 @@ class SafeHairOptionsRequest(BaseModel):
     item_id: str = ""
 
 
+class HairSettingsRequest(BaseModel):
+    # One Save of the hairstyle editor: only the fields sent are changed. Plain Any, validated by
+    # garment_hair.save_hairstyle (400 with its message, not a schema 422). ``item_id`` "" = the worn hairstyle.
+    item_id: str = ""
+    mode: Any = None
+    description: Any = None
+    colour: Any = None
+    placement: Any = None
+    cut: Any = None
+    swing: Any = None
+    stiffness: Any = None
+    waves: Any = None
+    outline: Any = None
+
+
 class HairColourRequest(BaseModel):
     # "#rrggbb" or "" (automatic); validated by garment_hair.set_hair_colour. ``item_id`` "" = the worn hairstyle.
     hex: str = ""
@@ -2692,6 +2707,45 @@ def set_character_hair_method(character_name: str, body: HairMethodRequest,
             "item_id": item_id}
 
 
+def _hair_run_estimate(character_name: str, item_id: str) -> Optional[Dict[str, Any]]:
+    """What a hairstyle's Run all would run now; None off the figure pipeline, or when it cannot be told."""
+    from app.core import base_body, garments
+    if not base_body.is_base_pipeline(character_name):
+        return None
+    try:
+        return garments.run_estimate(character_name, item_id)
+    except Exception:  # noqa: BLE001 — a label, never a failure of the save
+        logger.exception("Hairstyle settings: no run estimate for %s/%s", character_name, item_id)
+        return None
+
+
+@router.post("/{character_name}/hair/settings")
+def set_character_hair_settings(character_name: str, body: HairSettingsRequest,
+                                _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """One Save of the hairstyle editor (``item_id`` "" = the worn one): the sent fields together or, when one is
+    invalid (400), none (``garment_hair.save_hairstyle``). Runs no job: ``run`` is what its Run all would run
+    afterwards. A changed mode re-assembles the served model, like ``/hair/method``. ``{item_id, mode, run}``."""
+    from app.core import garment_assembly, garment_hair
+    from app.models.inventory import get_item
+    _require_character(character_name)
+    item_id = _hairstyle_id(character_name, body.item_id)
+    changes = {key: getattr(body, key) for key in body.model_fields_set - {"item_id"}}
+    before = garment_hair.hairstyle_mode(get_item(item_id))
+    try:
+        saved = garment_hair.save_hairstyle(character_name, item_id, changes)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not saved:
+        raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
+    mode = garment_hair.hairstyle_mode(get_item(item_id))
+    if mode != before:
+        try:
+            garment_assembly.schedule(character_name)
+        except Exception as e:  # noqa: BLE001 — a failed schedule must not undo the stored choice
+            logger.warning("garment assembly schedule for %s failed: %s", character_name, e)
+    return {"item_id": item_id, "mode": mode, "run": _hair_run_estimate(character_name, item_id)}
+
+
 @router.post("/{character_name}/hair/haar-seed")
 def set_character_haar_seed(character_name: str, body: HaarSeedRequest,
                             _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
@@ -2730,7 +2784,7 @@ def set_character_safehair_options(character_name: str, body: SafeHairOptionsReq
     come out) and ``outline`` (whether they follow the hair outline of the picture). Runs nothing: the options are
     part of the job fingerprint, so the strands read due and ``run`` says what its Run all would spend. 400 for an
     unknown choice or an item that is no hairstyle of the character. ``{options, run, item_id}``."""
-    from app.core import base_body, garment_hair, garments
+    from app.core import garment_hair
     from app.models.inventory import get_item
     _require_character(character_name)
     item_id = _hairstyle_id(character_name, body.item_id)
@@ -2744,13 +2798,8 @@ def set_character_safehair_options(character_name: str, body: SafeHairOptionsReq
         raise HTTPException(status_code=400, detail=str(e))
     if not saved:
         raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
-    run = None
-    if base_body.is_base_pipeline(character_name):
-        try:
-            run = garments.run_estimate(character_name, item_id)
-        except Exception:  # noqa: BLE001 — the saved options stand without the estimate
-            logger.exception("SAFE-Hair options: no run estimate for %s/%s", character_name, item_id)
-    return {"options": garment_hair.safehair_options(get_item(item_id)), "run": run, "item_id": item_id}
+    return {"options": garment_hair.safehair_options(get_item(item_id)),
+            "run": _hair_run_estimate(character_name, item_id), "item_id": item_id}
 
 
 @router.post("/{character_name}/hair/description")
@@ -2759,7 +2808,7 @@ def set_character_hairstyle_text(character_name: str, body: HairstyleTextRequest
     """Save a hairstyle's text (``item_id`` "" = the worn one; ``garment_hair.set_hairstyle_description``). Runs
     nothing: ``run`` is what its Run all would run afterwards (``garments.run_estimate``; None off the pipeline) —
     the tab writes it beside the text. 400 for an empty text or an item that is no hairstyle of the character."""
-    from app.core import base_body, garment_hair, garments
+    from app.core import garment_hair
     from app.models.inventory import get_item
     _require_character(character_name)
     item_id = _hairstyle_id(character_name, body.item_id)
@@ -2771,13 +2820,8 @@ def set_character_hairstyle_text(character_name: str, body: HairstyleTextRequest
         raise HTTPException(status_code=400, detail=str(e))
     if not saved:
         raise HTTPException(status_code=500, detail="Saving the hairstyle failed")
-    run = None
-    if base_body.is_base_pipeline(character_name):
-        try:
-            run = garments.run_estimate(character_name, item_id)
-        except Exception:  # noqa: BLE001 — a label, never a failure of the save
-            logger.exception("Hairstyle text: no run estimate for %s/%s", character_name, item_id)
-    return {"item_id": item_id, "description": garment_hair.hairstyle_description(get_item(item_id)), "run": run}
+    return {"item_id": item_id, "description": garment_hair.hairstyle_description(get_item(item_id)),
+            "run": _hair_run_estimate(character_name, item_id)}
 
 
 @router.post("/{character_name}/hair/describe-from-profile", dependencies=[Depends(active_character)])

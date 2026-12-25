@@ -372,6 +372,22 @@ def _own_hairstyle(character_name: str, item_id: str) -> Dict[str, Any]:
     return item
 
 
+def _check_settings(values: Dict[str, Any]) -> None:
+    """ValueError for a key that is no setting or an unknown choice."""
+    unknown = sorted(set(values) - set(SETTING_KEYS))
+    if unknown:
+        raise ValueError(f"no hairstyle setting: {', '.join(unknown)}")
+    for key, choices in SAFEHAIR_OPTIONS.items():
+        if values.get(key) not in (None, "") and values[key] not in choices:
+            raise ValueError(f"{key} must be one of: {', '.join(choices)}")
+
+
+def _with_settings(item: Dict[str, Any], values: Dict[str, Any]) -> Dict[str, Any]:
+    """The item's ``garment`` with ``values`` in it; an empty value (None, "", {}) drops its key."""
+    garment = {**(item.get("garment") or {}), **values}
+    return {key: value for key, value in garment.items() if key not in values or value not in (None, "", {})}
+
+
 def set_hairstyle_settings(character_name: str, item_id: str, values: Dict[str, Any]) -> bool:
     """Store settings of one hairstyle (``SETTING_KEYS``; ``""`` / None =
     automatic, the key is dropped) in ONE read-modify-write of the item under
@@ -380,23 +396,66 @@ def set_hairstyle_settings(character_name: str, item_id: str, values: Dict[str, 
     update result; True without a write when unchanged."""
     from app.core.keyed_lock import keyed_lock
     from app.models import inventory
-    unknown = sorted(set(values) - set(SETTING_KEYS))
-    if unknown:
-        raise ValueError(f"no hairstyle setting: {', '.join(unknown)}")
-    for key, choices in SAFEHAIR_OPTIONS.items():
-        if values.get(key) not in (None, "") and values[key] not in choices:
-            raise ValueError(f"{key} must be one of: {', '.join(choices)}")
+    _check_settings(values)
     with keyed_lock("garment_item", character_name):
         item = _own_hairstyle(character_name, item_id)
-        garment = dict(item.get("garment") or {})
-        for key, value in values.items():
-            if value is None or value == "":
-                garment.pop(key, None)
-            else:
-                garment[key] = value
+        garment = _with_settings(item, values)
         if garment == (item.get("garment") or {}):
             return True
         return inventory.update_item(item["id"], {"garment": garment}) is not None
+
+
+def save_hairstyle(character_name: str, item_id: str, changes: Dict[str, Any]) -> bool:
+    """Store what one Save of the hairstyle editor sends, in ONE read-modify-write of the item under
+    ``keyed_lock("garment_item", character_name)``. ``changes`` holds only the changed fields: ``mode``,
+    ``description``, ``colour`` ("" = automatic), ``placement`` (any of ``PLACEMENT_KEYS``, None = automatic), ``cut``,
+    ``swing``, ``stiffness``, ``waves``, ``outline`` — each with the rules of its own ``set_…`` function. ValueError when
+    one of them is invalid or the item is no hairstyle of the character: nothing is stored then. Runs nothing. The
+    update result; True without a write when unchanged."""
+    from app.core import hair_cut as cut_rule
+    from app.core import hair_motion
+    from app.core.keyed_lock import keyed_lock
+    from app.models import inventory
+    unknown = sorted(set(changes) - {"mode", "description", "colour", "placement", "cut", "swing", "stiffness",
+                                     "waves", "outline"})
+    if unknown:
+        raise ValueError(f"no hairstyle field: {', '.join(unknown)}")
+    settings: Dict[str, Any] = {}
+    if "colour" in changes:
+        settings["hair_colour"] = _checked_colour(changes["colour"])
+    if "placement" in changes:
+        placement = changes["placement"]
+        if not isinstance(placement, dict) or set(placement) - set(PLACEMENT_KEYS):
+            raise ValueError(f"hair placement takes: {', '.join(PLACEMENT_KEYS)}")
+        settings.update({PLACEMENT_KEYS[name]: _placement_value(name, value) for name, value in placement.items()})
+    if "cut" in changes:
+        settings["hair_cut"] = cut_rule.normalise(changes["cut"])
+    if "swing" in changes:
+        settings[hair_motion.SETTING_SWING] = hair_motion.stored_swing(changes["swing"])
+    if "stiffness" in changes:
+        settings[hair_motion.SETTING_STIFFNESS] = hair_motion.stored_stiffness(changes["stiffness"])
+    settings.update({f"safehair_{name}": changes[name] for name in ("waves", "outline") if name in changes})
+    _check_settings(settings)
+    if "mode" in changes:
+        mode = _checked_mode(changes["mode"])
+    if "description" in changes:
+        text = " ".join(str(changes["description"] or "").split())
+        if not text:
+            raise ValueError("Describe the hairstyle")
+    with keyed_lock("garment_item", character_name):
+        item = _own_hairstyle(character_name, item_id)
+        garment = _with_settings(item, settings)
+        updates: Dict[str, Any] = {"garment": garment}
+        if "mode" in changes:
+            garment["mesh_mode"] = mode
+        old = hairstyle_description(item)
+        if "description" in changes and text != old:
+            garment["description"] = updates["prompt_fragment"] = text
+            if str(item.get("name") or "") in ("", hairstyle_name(old)):
+                updates["name"] = hairstyle_name(text)
+        if garment == (item.get("garment") or {}):
+            return True
+        return inventory.update_item(item["id"], updates) is not None
 
 
 def set_hairstyle_mode(character_name: str, item_id: str, mode: str) -> bool:
@@ -404,16 +463,7 @@ def set_hairstyle_mode(character_name: str, item_id: str, mode: str) -> bool:
     ValueError for an unknown mode or an item that is no hairstyle of the character. Starts nothing: a mode
     change of the worn hairstyle changes the plain body's head (``base_body.base_identity``), built by a
     Build."""
-    from app.core.keyed_lock import keyed_lock
-    from app.models import inventory
-    mode = _checked_mode(mode)
-    with keyed_lock("garment_item", character_name):
-        item = _own_hairstyle(character_name, item_id)
-        garment = dict(item.get("garment") or {})
-        if garment.get("mesh_mode") == mode:
-            return True
-        garment["mesh_mode"] = mode
-        return inventory.update_item(item["id"], {"garment": garment}) is not None
+    return save_hairstyle(character_name, item_id, {"mode": mode})
 
 
 def _checked_mode(mode: str) -> str:
@@ -462,21 +512,7 @@ def set_hairstyle_description(character_name: str, item_id: str, description: st
     (``garment_store.garment_ssig``), a HairDeck fit, the plain body's prompts of hair in the body. ValueError for
     an empty text or an item that is no hairstyle of the character. The update result; True without a write when
     unchanged."""
-    from app.core.keyed_lock import keyed_lock
-    from app.models import inventory
-    text = " ".join(str(description or "").split())
-    if not text:
-        raise ValueError("Describe the hairstyle")
-    with keyed_lock("garment_item", character_name):
-        item = _own_hairstyle(character_name, item_id)
-        old = hairstyle_description(item)
-        if text == old:
-            return True
-        garment = {**(item.get("garment") or {}), "description": text}
-        changes: Dict[str, Any] = {"garment": garment, "prompt_fragment": text}
-        if str(item.get("name") or "") in ("", hairstyle_name(old)):
-            changes["name"] = hairstyle_name(text)
-        return inventory.update_item(item["id"], changes) is not None
+    return save_hairstyle(character_name, item_id, {"description": description})
 
 
 # --- The HAAR prompt from the profile picture (Ruling A105) -------------------------------------------------------
@@ -554,10 +590,14 @@ def set_hair_colour(character_name: str, item_id: str, hex_colour: str) -> bool:
     ``#rrggbb``); ``""`` = automatic (HairDeck's own colours). ValueError for
     anything else. Only the HairDeck fit fingerprint changes: the next run
     re-fits from the cached HairDeck job."""
+    return set_hairstyle_settings(character_name, item_id, {"hair_colour": _checked_colour(hex_colour)})
+
+
+def _checked_colour(hex_colour: Any) -> str:
     value = str(hex_colour or "").strip()
     if value and not _HEX_COLOUR.fullmatch(value):
         raise ValueError("hair colour must be #rrggbb or empty")
-    return set_hairstyle_settings(character_name, item_id, {"hair_colour": value.lower()})
+    return value.lower()
 
 
 #: The setting keys of the HairDeck placement correction (``garment_hairdeck.fit_hairdeck``'s ``forward_m`` /

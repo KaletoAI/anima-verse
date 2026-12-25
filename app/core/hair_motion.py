@@ -128,12 +128,21 @@ def set_hair_motion(character_name: str, item_id: str, swing: Any, stiffness: An
     nothing is stored then. The update result; True without a write when unchanged. Stiffness changes only the
     motion payload; Swing is a fit input (the caller starts the CPU refit)."""
     from app.core import garment_hair
+    return garment_hair.set_hairstyle_settings(character_name, item_id, {
+        SETTING_SWING: stored_swing(swing), SETTING_STIFFNESS: stored_stiffness(stiffness)})
+
+
+def stored_swing(swing: Any) -> str:
+    """Swing as it is stored; ValueError for a non-bool."""
     if not isinstance(swing, bool):
         raise ValueError("hair swing must be true or false")
+    return SWING_ON if swing else SWING_OFF
+
+
+def stored_stiffness(stiffness: Any) -> Any:
+    """The Stiffness factor as it is stored, "" for the default; ValueError for an invalid one."""
     value = _stiffness_value(stiffness)
-    return garment_hair.set_hairstyle_settings(character_name, item_id, {
-        SETTING_SWING: SWING_ON if swing else SWING_OFF,
-        SETTING_STIFFNESS: "" if value is None or value == DEFAULT_STIFFNESS else value})
+    return "" if value is None or value == DEFAULT_STIFFNESS else value
 
 
 def freq_zeta(stiffness: float) -> Tuple[float, float]:

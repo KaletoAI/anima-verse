@@ -310,7 +310,11 @@ try {
   }
 
   mount();
-  const { HairLiveControls } = await load(join(SRC, 'tabs/characters/HairLiveControls.tsx'), [livePlugin]);
+  const hairEntry = join(dir, 'hair.ts');
+  await writeFile(hairEntry, [['HairLiveControls', 'tabs/characters/HairLiveControls.tsx'], ['useRecordDraft', 'lib/useDraft.tsx'],
+    ['hairstyleDraftOf', 'tabs/characters/hairstyleDraft.ts']]
+    .map(([name, path]) => 'export { ' + name + ' } from ' + JSON.stringify(join(SRC, path)) + ';').join('\n'));
+  const { HairLiveControls, useRecordDraft: useHairDraft, hairstyleDraftOf } = await load(hairEntry, [livePlugin]);
   const nodes = (n) => (Array.isArray(n) ? n.flatMap(nodes) : n && typeof n === 'object' ? [n, ...nodes(n.props?.children)] : []);
   const hd = { placement: { forward_m: 0.01, tilt_deg: null, width_scale: null, up_m: null, default_forward_m: 0,
     limits: { forward_m: 0.05, up_m: 0.05, tilt_deg: [-15, 30], width_scale: [0.5, 2] }, fitted: null },
@@ -319,8 +323,12 @@ try {
   const listening = listeners.size;
   const hairAsks = (mode, drags) => {
     mount();
-    const show = () => render(() => HairLiveControls({ character: 'demo', itemId: 'i', mode, hd, info: {}, busy: false,
-      previewSwings: 'swings', cutPanel: mode === 'haar' ? cutPanel : null, onDraft() {}, onRuler() {}, onSaved() {} }));
+    const stored = hairstyleDraftOf({ method: mode, hairdeck: hd, haar: { cut: cutPanel } });
+    const show = () => render(() => {
+      const { draft, set } = useHairDraft({ id: 'i', stored, save: async () => ({}) });
+      return HairLiveControls({ mode, hd, draft, stored, onChange: set, info: {}, busy: false, previewSwings: 'swings',
+        cutPanel: mode === 'haar' ? cutPanel : null, onRuler() {} });
+    });
     let tree = show();
     for (const [label, value] of drags) {
       const node = nodes(tree).find((x) => x.props?.label === label || x.props?.['aria-label'] === label);
@@ -406,7 +414,7 @@ try {
     'characters/LinkedCharacterPanel', 'characters/PackagePanel', 'characters/MeshRepairPanel',
     'characters/CollisionScales', 'characters/CollisionChannels', 'intents/IntentsTab', 'events/EventsTab',
     'states/ValuesPane', 'world/LocationEditor', 'world/RoomEditor', 'world/LightEditors', 'world/HullStyleEditor',
-    'characters/HairLiveControls', 'characters/NewCharacterDialog', 'characters/NewNpcDialog', 'map/SurfaceTexturesTab',
+    'characters/NewCharacterDialog', 'characters/NewNpcDialog', 'map/SurfaceTexturesTab',
     'props/SignBuildPanel', 'props/HouseBuildPanel', 'props/MotionBuildPanel', 'props/PropCreateForm',
     'scheduler/SchedulerTab', 'world/DescriptionSyncPanel'];
   const oldText = (path) => execFileSync('git', ['show', 'd2ceaea6e:' + path], { cwd: ROOT }).toString();

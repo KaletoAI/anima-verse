@@ -185,7 +185,7 @@
  *      the order that places it (`afterAussehen`), gates it on the template feature `humanoid` and renders
  *      FieldHairstyles; FieldHairstyles' dialog is a createPortal to document.body, "New hairstyle" posts
  *      `/hairstyles`, Wear posts `/hairstyles/{id}/wear`, the detail reads `/hair?item_id=`; R3 — the placement,
- *      colour and Swing saves (HairLiveControls, one `post(path, body)` adding `item_id`) start no garment run; FieldFigure has no hair row
+ *      colour and Swing are fields of the hairstyle's draft (HairLiveControls sends nothing), its Save starts no garment run; FieldFigure has no hair row
  *      any more (user 2026-12-08: it is the Base body tab's Hair sub-tab), and "Worn now (n)" counts only the pieces.
  * [20] Ruling A42 — "Pause automatic generation" (GenerationPausePanel):
  *      pauseLine: not paused → "Automatic generation on"; paused with 2 waiting → "Automatic generation paused —
@@ -816,11 +816,13 @@ check('[19] routes', [tabSrc.includes('`/characters/${encodeURIComponent(charact
   tabSrc.includes('/hairstyles/${encodeURIComponent(id)}/wear`'),
   tabSrc.includes('/hair?item_id=${encodeURIComponent(itemId)}`')], [true, true, true]);
 const liveSrc = src('frontend/src/tabs/characters/HairLiveControls.tsx');
+const hairSave = (tabSrc.match(/const saveAll = async[\s\S]*?\n {2}}\n/) || [''])[0];
 check('[19] R3: placement, colour and Swing saved with item_id, no run', [
-  /apiPost\(`\/characters\/\$\{enc\}\/hair\/\$\{path\}`, \{ \.\.\.body, item_id: itemId \}\)/.test(liveSrc),
-  /post\('placement', \{ forward_m: /.test(liveSrc), /post\('colour', \{ hex: /.test(liveSrc),
-  /post\('motion', \{ swing: e\.target\.checked, stiffness: /.test(liveSrc), /garments\//.test(liveSrc)],
-  [true, true, true, true, false]);
+  /hair\/settings`, \{ \.\.\.hairstyleBody\(changed\), item_id: itemId \}\)/.test(tabSrc),
+  /onChange\(\{ forward_m: /.test(liveSrc), /onChange\(\{ colour: /.test(liveSrc),
+  /onChange\(\{ swing: e\.target\.checked \}\)/.test(liveSrc), /apiPost|garments\//.test(liveSrc),
+  /await save\(\)/.test(hairSave), /start\(|onRun\(|\/run/.test(hairSave)],
+  [true, true, true, true, false, true, false]);
 // User 2026-12-08: the hair row moved to the Base body tab's Hair sub-tab (BaseBodyHair, check_base_body_ui [16]).
 check('[19] Figure tab: no hair row (Base body → Hair)', [/hair\.name \|\| t\('Hair'\)/.test(fieldFigure),
   /onOpenHairstyles|HAIR_MODE_LABELS/.test(fieldFigure), /const wornCount = data\.worn\.length$/m.test(fieldFigure)],
