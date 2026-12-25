@@ -1446,7 +1446,18 @@ async def age_refused_handler(request, exc: AgeRefused):
 
 
 # Static files (the legacy vanilla-JS UI in templates/index.html was removed)
-app.mount("/static", StaticFiles(directory="static"), name="static")
+class _StaticFiles(StaticFiles):
+    """The static files. A built Game-Admin asset carries the hash of its content in its name, so it never changes
+    under its address; everything else (``static/admin``, the HUD, the pages themselves) keeps being revalidated."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if path.startswith("game_admin/assets/") and response.status_code in (200, 206, 304):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
+app.mount("/static", _StaticFiles(directory="static"), name="static")
 
 
 @app.get("/")
