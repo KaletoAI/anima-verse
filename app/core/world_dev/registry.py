@@ -1,7 +1,8 @@
 """World Dev free mode — the tool registry the agent works through.
 
 The tools stand in the other modules of this package; app/core/world_dev_tools.py loads them and fixes their order.
-Whoever offers, lists or runs tools imports it first. Plan docs/superpowers/plans/2026-11-22-world-dev-free-mode.md,
+``available()`` loads that index itself, so the tools it answers are always complete; whoever reads TOOLS directly imports the
+index first. Plan docs/superpowers/plans/2026-11-22-world-dev-free-mode.md,
 spec docs/superpowers/specs/2026-11-22-world-dev-free-mode-design.md ("Tools").
 
 ONE ENTRY POINT. run_tool() runs one tool call and journals it as one step
@@ -110,6 +111,7 @@ def _tool(name: str, write: bool, signature: str, summary: str, pinned: bool = F
 
 def available() -> Dict[str, ToolSpec]:
     """The tools of this world, in registry order. One that is not among them is an unknown tool."""
+    from app.core import world_dev_tools  # noqa: F401 — registers every tool; not at the top, it imports this module
     return {name: spec for name, spec in TOOLS.items() if spec.only_in is None or spec.only_in()}
 
 

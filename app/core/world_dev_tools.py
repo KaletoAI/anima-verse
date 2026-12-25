@@ -3,7 +3,8 @@
 The tools stand in app/core/world_dev/, one module per subject; a tool registers itself when its module is imported
 (world_dev/registry.py, which also runs them: ``run_tool``). This module imports them all and puts them in ONE fixed
 order: it is the order of the tool list in the system prompt, whose bytes are a prompt-cache contract
-(scripts/smoke_world_dev_roles.py). Import it before the registry is read; it has nothing else to offer.
+(scripts/smoke_world_dev_roles.py). ``registry.available()`` loads it; import it before ``registry.TOOLS`` is read directly. It
+has nothing else to offer.
 
 A new tool gets its place in ``TOOL_ORDER``.
 """

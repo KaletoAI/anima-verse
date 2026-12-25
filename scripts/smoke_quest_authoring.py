@@ -53,8 +53,10 @@ WHAT FOLLOWS BY HAND
       characters contain Ava with " (avatar)" and Bram with " (giver)",
       rendered catalog length <= MAX_CATALOG_CHARS, a line starting with
       "llm_judgement (condition, step only)" exists.
-  (j) world_dev.systems no longer defines _quest_issue_blocks or
-      MAX_QUEST_TEMPLATE_BYTES; quest_engine.blocking_issue({"path":
+  (j) The two helpers _quest_issue_blocks and MAX_QUEST_TEMPLATE_BYTES of
+      world_dev_tools were promoted into quest_engine: neither world_dev_tools
+      nor any module of app/core/world_dev/ (its tools stand there since) has
+      one of the names; quest_engine.blocking_issue({"path":
       "rewards.0.type", "code": "x"}) is True and
       quest_engine.blocking_issue({"path": "steps.0.text", "code": "required"})
       is False.
@@ -78,8 +80,10 @@ WHAT FOLLOWS BY HAND
 """
 from __future__ import annotations
 
+import importlib
 import json
 import os
+import pkgutil
 import sys
 import tempfile
 from pathlib import Path
@@ -165,8 +169,9 @@ def main() -> int:
         quest_context,
         quest_engine,
         quest_types,
+        world_dev,
+        world_dev_tools,
     )
-    from app.core.world_dev import systems as world_dev_systems
     from app.core.users import create_user, update_user
     from app.models import character as chars, quests, world
 
@@ -349,10 +354,13 @@ def main() -> int:
         str([ln for ln in ctx["catalog"] if ln.startswith("llm_judgement")]),
     )
 
-    # (j) Promoted helpers moved out of world_dev.systems into quest_engine
+    # (j) Promoted helpers moved out of world_dev_tools into quest_engine
     print("(j) promoted helpers in quest_engine")
-    check("j. world_dev.systems lacks _quest_issue_blocks", not hasattr(world_dev_systems, "_quest_issue_blocks"))
-    check("j. world_dev.systems lacks MAX_QUEST_TEMPLATE_BYTES", not hasattr(world_dev_systems, "MAX_QUEST_TEMPLATE_BYTES"))
+    tool_modules = [world_dev_tools] + [importlib.import_module(f"{world_dev.__name__}.{m.name}")
+                                        for m in pkgutil.iter_modules(world_dev.__path__)]
+    check("j. the modules of world_dev are found", len(tool_modules) > 15, str(len(tool_modules)))
+    for name in ("_quest_issue_blocks", "MAX_QUEST_TEMPLATE_BYTES"):
+        check(f"j. no World Dev module has {name}", not [m.__name__ for m in tool_modules if hasattr(m, name)])
     check("j. blocking_issue rewards.0.type True", quest_engine.blocking_issue({"path": "rewards.0.type", "code": "x"}) is True)
     check("j. blocking_issue steps.0.text False", quest_engine.blocking_issue({"path": "steps.0.text", "code": "required"}) is False)
 

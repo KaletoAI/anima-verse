@@ -2,7 +2,7 @@
 
 One character draft (profile fields, soul sections, config fields, body
 slots, outfits, home and daily schedule) is written through the character
-model savers. Called by the World Dev free mode (``world_dev_tools``) and by
+model savers. Called by the World Dev free mode (``world_dev.characters``) and by
 the temp-NPC generator (``npc_ops.apply_npc``). Errors are ``ValueError``;
 the free mode turns them into a refused tool call, the NPC generator into
 its own error.

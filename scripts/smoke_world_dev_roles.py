@@ -16,7 +16,8 @@ WHAT IS CHECKED, and where every expected value comes from
 (a) Catalog vs registry (app/core/world_dev_roles.py vs world_dev.registry.TOOLS):
     ``general`` may call every tool of this world (wt.available()); every specialist names only
     registered tools and holds world_overview, list_catalog, check_run and
-    delete_created; every WRITE tool (TOOLS[n].write) belongs to at least one
+    delete_created; a fresh process that imports world_dev.registry alone gets the same tools from available(), in the
+    same order; every WRITE tool (TOOLS[n].write) belongs to at least one
     specialist; the pinned manuals of the brief: terrain = map, borders,
     atmosphere; places = locations, layout, lights; characters = characters,
     homes, naming; systems = systems.
@@ -254,6 +255,17 @@ print(json.dumps(said))
 '''
 
 
+REGISTRY_ALONE_SNIPPET = r'''
+import json, tempfile
+from app.core import paths
+paths.init(tempfile.mkdtemp())
+from app.core import db
+db.init_schema()
+from app.core.world_dev import registry
+print(json.dumps(list(registry.available())))
+'''
+
+
 def tree_of(commit: str) -> Path:
     base = Path(tempfile.mkdtemp(prefix="smoke_wd_roles_base_"))
     subprocess.run(["git", "-C", str(REPO), "archive", "-o", str(base / "base.tar"), commit,
@@ -279,6 +291,7 @@ def section_a():
     general = wroles.get_role("general")
     check("(a) general may call every tool of this world",
           general.tool_names() == list(wt.available()) and len(wt.available()) > 80)
+    check("(a) the registry imported alone has every tool, in order", render_in(REPO, REGISTRY_ALONE_SNIPPET) == list(wt.available()))
     specs = [r for r in wroles.ROLES.values() if r.specialist]
     check("(a) four specialists", [r.id for r in specs]
           == ["terrain", "places", "characters", "systems"], [r.id for r in specs])
