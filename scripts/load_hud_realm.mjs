@@ -16,6 +16,8 @@ export function loadHudRealm() {
   const realmWindow = new Proxy(events, {
     get(target, key) {
       if (key === 'setTimeout' || key === 'clearTimeout') return globalThis[key].bind(globalThis);
+      // The API client reads the page's address (its language) on every call.
+      if (key === 'location' && !globalThis.window) return { href: 'http://localhost/?lang=en' };
       const host = globalThis.window ?? target;
       const value = Reflect.get(host, key, host);
       return typeof value === 'function' ? value.bind(host) : value;

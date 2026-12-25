@@ -16,6 +16,9 @@
  * [5] hud/src/hud/bus.ts declares itemMenu, pickItemAction, closeItemMenu and openItemReader.
  * [6] hud/src/hud/bridge.ts gameNames includes 'pickItemAction' and 'closeItemMenu', and uiNames includes 'openItemReader'.
  * [7] hud/src/hud/Hud.tsx renders <ItemMenu, <ItemLookModal and <ReadingModal.
+ * [8] The chips show the ONE offer the game published (bus.ts field `offer`, also what the F key does): Hud.tsx reads
+ *     `game.offer` and has a chip per kind (talk, elevator, stairs, enter, item); the file that decided a second time
+ *     (hud/src/game/offers.ts) is gone.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -113,6 +116,13 @@ const hudSrc = readFileSync(HUD_PATH, 'utf8');
 check('[7] Hud.tsx renders <ItemMenu', hudSrc.includes('<ItemMenu'));
 check('[7] Hud.tsx renders <ItemLookModal', hudSrc.includes('<ItemLookModal'));
 check('[7] Hud.tsx renders <ReadingModal', hudSrc.includes('<ReadingModal'));
+
+// [8] one offer, decided once
+check('[8] Hud.tsx reads game.offer', /const offer = game\.offer\b/.test(hudSrc));
+for (const kind of ['talk', 'elevator', 'stairs', 'enter', 'item']) {
+  check(`[8] a chip for ${kind}`, hudSrc.includes(`offer?.kind === '${kind}'`));
+}
+check('[8] no second decision', !existsSync(join(ROOT, 'hud/src/game/offers.ts')));
 
 if (failures.length > 0) {
   console.error(`\nFAILED (${failures.length}): ${failures.join('; ')}`);

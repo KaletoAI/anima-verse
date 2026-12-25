@@ -208,8 +208,7 @@ public class ItemPayloadTests
 
         var cmd = SceneKeys.Interact(new JsonObject
         {
-            ["talkTarget"] = new JsonObject { ["dist"] = 2.0 },
-            ["itemOffer"] = new JsonObject { ["dist"] = 0.6 },
+            ["offer"] = new JsonObject { ["kind"] = "item", ["name"] = "Brass key" },
         });
         Assert.Equal("openNearestItemMenu", cmd?.Name);
         Assert.False(cmd?.Ui ?? true);

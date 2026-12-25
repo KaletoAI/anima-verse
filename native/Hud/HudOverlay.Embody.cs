@@ -8,7 +8,7 @@ namespace AnimaNative.Hud;
 /// <summary>Task 48 / E7-T3: capture-phase browser key rules, before CEF can close its modal.</summary>
 public partial class HudOverlay
 {
-    /// <summary>Task 51: scene offers read by the same F/picker resolution as the HUD; callers never mutate this value.</summary>
+    /// <summary>The last value the scene published for a field; callers never mutate it.</summary>
     public JsonNode? SceneOwned(string field) => _state.Get(field);
     public Action? SceneEscape { get; set; }
     /// <summary>Photo input precedes HUD Escape, including while the restored HUD waits for an upload.</summary>
@@ -21,12 +21,16 @@ public partial class HudOverlay
             ["imageId"]=id,["imageUrl"]=url,["view"]=System.Text.Json.JsonSerializer.SerializeToNode(view) });
     /// <summary>Later entry wiring can explain a locked neighbour even when it publishes no visible offer.</summary>
     public Func<bool>? LockedEntry { get; set; }
-    /// <summary>Nearest room-item distance in the confirmed room (joins F's nearestOffer pool without adding a HUD wire field).</summary>
-    public Func<double?>? ItemOfferDistance { get; set; }
+    /// <summary>The nearest visible item of the confirmed room; it competes with the published offers (<see cref="RefreshOffer"/>).</summary>
+    public Func<(string Name, double Dist)?>? ItemOffer { get; set; }
+
+    /// <summary>Decide the one offer again and publish it when it changed. Every write of one of its inputs does this by itself.</summary>
+    public void RefreshOffer() => SetState("offer", ResolveOffer());
+    private JsonObject? ResolveOffer() => Offers.Resolve(_state.Get, ItemOffer?.Invoke());
 
     /// <summary>
     /// One keydown from _Input; public for the offline check. Escape cancels pending control even while
-    /// typing, then closes exactly one layer. F reads scene-owned offers; Enter remains unbound.
+    /// typing, then closes exactly one layer. F reads the published offer; Enter remains unbound.
     /// </summary>
     public bool RouteSceneKey(InputEventKey key)
     {
@@ -46,10 +50,8 @@ public partial class HudOverlay
         if (key.Keycode == Key.M) { SendUi("toggleMenu"); return true; }
         if (key.Keycode != Key.F) return false;
         var state = new JsonObject();
-        foreach (var field in new[] { "mode", "selected", "talkTarget", "stairs", "elevator", "elevatorOpen", "enterOffer" })
+        foreach (var field in new[] { "mode", "selected", "offer", "elevator", "elevatorOpen" })
             state[field] = _state.Get(field)?.DeepClone();
-        if (ItemOfferDistance?.Invoke() is double itemDist)
-            state["itemOffer"] = new JsonObject { ["dist"] = itemDist };
         var command = SceneKeys.Interact(state, LockedEntry?.Invoke() == true);
         if (command is { Ui: true }) SendUi(command.Name);
         else if (command?.Name == "elevatorOpen") SetState(command.Name, command.Argument);

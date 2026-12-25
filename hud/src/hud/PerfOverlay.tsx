@@ -10,8 +10,8 @@
  *
  * Presentational only. It subscribes to the perf store of `bus.ts` — its own
  * store with its own listeners, so these three-per-second updates re-render
- * this block and nothing else in the HUD. `main.ts` decides WHEN to measure
- * and `game/perfstats.ts` does the arithmetic; nothing is computed here.
+ * this block and nothing else in the HUD. The scene decides WHEN to measure
+ * and does the arithmetic; nothing is computed here.
  *
  * The tier line is the point of the whole display: it says whether the
  * resolution choice is doing anything. Without it one sees that a picture got

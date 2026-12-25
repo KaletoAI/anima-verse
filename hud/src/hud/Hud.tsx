@@ -60,7 +60,6 @@ import { Minimap } from './Minimap';
 import { PerfOverlay } from './PerfOverlay';
 import { authStatus, ttsSpeak, ttsStatus } from '../api';
 import { elevatorOptions, elevatorSoleOption } from '../game/elevator';
-import { nearestOffer } from '../game/offers';
 import { loadGraphicsPrefs, loadPrefs, loadScatterPrefs, saveGraphicsPrefs,
   savePrefs, saveScatterPrefs, GRAPHICS_PREFS_KEY, PREFS_KEY, SCATTER_PREFS_KEY,
   type GraphicsPrefs, type Prefs, type ScatterPrefs } from '../game/prefs';
@@ -1296,11 +1295,9 @@ export function Hud({ avatar, username, role }: {
   // direction F leads and the picker never unfolds (Stairs v2 task 4).
   const soleFloor = game.elevator ? elevatorSoleOption(game.elevator) : null;
 
-  // WHICH offer the bottom row shows: the NEAREST one standing, decided by the
-  // same function the F key asks (`game/offers.ts`, bug round 2026-08-30). All
-  // four may stand at once and exactly one is drawn — the one the key answers,
-  // so the player always sees what F does.
-  const offer = nearestOffer(game);
+  // WHICH offer the bottom row shows: the one the F key answers, decided by the
+  // scene, so the player always sees what F does.
+  const offer = game.offer;
 
   // A window too narrow for all of them shows the NEWEST that fit (240px
   // minimum + 10px gap each); the older ones stay open and come back when the
@@ -1703,9 +1700,9 @@ export function Hud({ avatar, username, role }: {
         {boot.note?.kind === 'characters' && (
           <div className="hud-talk" role="status">{t('Loading characters…')}</div>
         )}
-        {offer === 'talk' && game.talkTarget && (
+        {offer?.kind === 'talk' && (
           <div className="hud-talk">
-            {t('Press F to talk to {name}').replace('{name}', game.talkTarget.name)}
+            {t('Press F to talk to {name}').replace('{name}', offer.name)}
           </div>
         )}
         {/* Elevator (E3, floors on foot): the same prompt shape as the talk
@@ -1715,7 +1712,7 @@ export function Hud({ avatar, username, role }: {
             only ONE storey to ride to there is nothing to unfold: the chip
             says which way F leads and the press is the ride (Stairs v2
             task 4). */}
-        {offer === 'elevator' && game.elevator && (
+        {offer?.kind === 'elevator' && game.elevator && (
           soleFloor !== null ? (
             <div className="hud-talk">
               {soleFloor > game.elevator.current
@@ -1740,7 +1737,7 @@ export function Hud({ avatar, username, role }: {
             up or down, so the offer IS the button. The vanilla side only
             publishes the offer when the destination storey really has a room
             to enter, so a press can always be honoured. */}
-        {offer === 'stairs' && game.stairs && (
+        {offer?.kind === 'stairs' && game.stairs && (
           <div className="hud-elevator">
             <button className="hud-elevator-floor"
               onClick={() => gameActions.rideStairs?.()}>
@@ -1752,9 +1749,15 @@ export function Hud({ avatar, username, role }: {
         {/* Entering an adjacent location (stage 3): same prompt shape. The
             vanilla side owns the rule of WHEN the offer stands (opening
             proximity / free rim) and performs the real server entry on F. */}
-        {offer === 'enter' && game.enterOffer && (
+        {offer?.kind === 'enter' && (
           <div className="hud-talk">
-            {t('Press F to enter {name}').replace('{name}', game.enterOffer.name)}
+            {t('Press F to enter {name}').replace('{name}', offer.name)}
+          </div>
+        )}
+        {/* An item of the room: F opens its menu (look, take, …). */}
+        {offer?.kind === 'item' && (
+          <div className="hud-talk">
+            {t('Press F to use {name}').replace('{name}', offer.name)}
           </div>
         )}
         {/* Selected figure (E3-T1): always mounted, renders null without a

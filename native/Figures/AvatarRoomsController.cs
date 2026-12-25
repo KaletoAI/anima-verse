@@ -212,8 +212,7 @@ public sealed class AvatarRoomsController : IDisposable
     /// <summary>Run after all offers publish; an invisible picker must never capture Escape.</summary>
     public void SyncElevatorPicker()
     {
-        double? Dist(string field) => _hud.SceneOwned(field)?["dist"]?.GetValue<double>();
-        if(_hud.SceneOwned("elevatorOpen")?.GetValue<bool>()==true && Offers.NearestOffer(Dist("talkTarget"),Dist("elevator"),Dist("stairs"),Dist("enterOffer"))!="elevator")
+        if(_hud.SceneOwned("elevatorOpen")?.GetValue<bool>()==true && Offers.Kind(_hud.SceneOwned("offer"))!="elevator")
             _hud.SetState("elevatorOpen",false);
     }
 

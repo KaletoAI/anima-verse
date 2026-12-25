@@ -87,6 +87,7 @@ public static class HudProtocol
     // Task 87: additive scene -> HUD text, enabled only by a new page's textInput flag; older pages keep CEF keys.
     // Task 93: additive screenshot-photo ui name, with the existing ui message shape.
     // Tasks 9/10 (items-in-world): additive itemMenu field, pickItemAction/closeItemMenu game actions, and openItemReader ui action.
+    // Additive offer field: the one offer the F key answers, decided by the scene (Offers.Resolve).
     public const int Version = 4;
 
     /// <summary><c>gameNames</c> of bridge.ts — actions HUD → scene.</summary>
@@ -109,7 +110,7 @@ public static class HudProtocol
     public static readonly string[] SceneFields =
     {
         "clock", "connection", "info", "openView", "placeMenu", "itemMenu", "mode", "selected", "talkTarget",
-        "elevator", "elevatorOpen", "stairs", "enterOffer", "clientCache", "propActionSnapshot", "focusRoom",
+        "elevator", "elevatorOpen", "stairs", "enterOffer", "offer", "clientCache", "propActionSnapshot", "focusRoom",
     };
 
     /// <summary>

@@ -1,21 +1,18 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace AnimaNative.Embody;
 
-/// <summary>Task 48 / E7-T3: main.ts scene keys consume the same published offers as the HUD chip.</summary>
+/// <summary>Task 48 / E7-T3: the scene keys. F performs the published <c>offer</c> — the one the HUD chip draws.</summary>
 public sealed record SceneKeyCommand(string Name, bool Ui = false, JsonNode? Argument = null);
 public static class SceneKeys
 {
     public static string Escape(bool typing, bool overlay, bool menu, JsonObject state)
         => KeyRouting.EscTarget(typing, overlay, menu, Bool(state["elevatorOpen"]));
 
-    /// <summary>Nearest visible offer, then locked entry, then overview + selected avatar. No unconditional chat.</summary>
+    /// <summary>The published offer, then locked entry, then overview + selected avatar. No unconditional chat.</summary>
     public static SceneKeyCommand? Interact(JsonObject state, bool lockedEntry = false)
     {
-        double? Dist(string field) => state[field] is JsonObject o && o["dist"] is JsonValue v
-            && v.GetValueKind() == JsonValueKind.Number ? v.Deserialize<double>() : null;
-        var kind = Offers.NearestOffer(Dist("talkTarget"), Dist("elevator"), Dist("stairs"), Dist("enterOffer"), Dist("itemOffer"));
+        var kind = Offers.Kind(state["offer"]);
         if (kind == "talk") return new("openChat", Ui: true);
         if (kind == "stairs") return new("rideStairs");
         if (kind == "enter") return new("enterLocation");

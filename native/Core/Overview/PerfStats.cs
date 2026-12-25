@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace AnimaNative.Overview;
 
 /// <summary>
-/// Port of the frame-rate half of hud/src/game/perfstats.ts: <c>pushFrame</c>/<c>fpsOf</c> — a sliding
+/// Port of the frame-rate half of the browser scene's perfstats.ts: <c>pushFrame</c>/<c>fpsOf</c> — a sliding
 /// one-second window of frame times, the rate = frames in the window / their summed time.
 /// <list type="bullet">
 /// <item>A <c>dt</c> that is not a positive finite number is ignored (the reading is kept).</item>

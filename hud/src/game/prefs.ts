@@ -149,7 +149,7 @@ export function savePrefs(p: Prefs): string {
  * The field names carry the `scatter` prefix although the object holds nothing
  * else — they are what is written into the store, and a store key called
  * `nearM` would be unreadable next to whatever the next view setting brings.
- * `scatterLodCfgOf` turns them into the `ScatterLodCfg` the maths wants.
+ * The scene turns them into the distances its scatter uses.
  */
 export interface ScatterPrefs {
   scatterNearM: number;
@@ -269,15 +269,6 @@ export function saveScatterPrefs(p: ScatterPrefs): string {
     scatterFarM: p.scatterFarM,
     scatterCullM: p.scatterCullM,
   });
-}
-
-/** The stored shape → the `ScatterLodCfg` the LOD maths takes. Structural, not
- *  an imported type: this module stays import-free, and the field names are
- *  what the two sides agree on. */
-export function scatterLodCfgOf(p: ScatterPrefs): {
-  nearM: number; farM: number; cullM: number;
-} {
-  return { nearM: p.scatterNearM, farM: p.scatterFarM, cullM: p.scatterCullM };
 }
 
 /* ==========================================================================

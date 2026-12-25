@@ -19,7 +19,7 @@ import type { ScreenshotPhoto } from '@anima/player-ui';
  * `floorRoomIds` and the two lock maps of task C2).
  */
 import type { PropActionSnapshot } from '@anima/player-ui/propActions';
-import type { BootState, bootReport } from '../game/boot';
+import type { BootState, BootReport } from '../game/boot';
 import type { ElevatorState } from '../game/elevator';
 import type { MinimapState } from '../game/minimap';
 import type { PerfStats } from '../game/perfstats';
@@ -28,8 +28,6 @@ import type { StairPrompt } from '../game/stairs';
 import type { InfoPanelData } from '../game/infoPanel';
 import type { MapCharacter, PlaceOffer, PropActionTarget } from '../types';
 import type { PropActionConsent } from '@anima/player-ui/propActions';
-import type { ChannelReadout } from '@anima/scene-render';
-import type { ChannelReadoutState } from '../game/channelReadouts';
 
 export type GameMode = 'overview' | 'embodied';
 
@@ -52,8 +50,7 @@ export interface HudGameState {
   /** selected figure (worldmap snapshot, refreshed on every poll) or null */
   selected: { char: MapCharacter; isAvatar: boolean } | null;
   /** NPC currently in talk range (embodied mode) with its measured distance in
-   *  world metres, or null. The distance is what decides against the other
-   *  three offers — see `stairs` below. */
+   *  world metres, or null. */
   talkTarget: { name: string; dist: number } | null;
   /** avatar cannot move on its own (party follower) — HUD hint, server enforces */
   movementLocked: boolean;
@@ -90,30 +87,28 @@ export interface HudGameState {
    *  range in which a locked way has to be visible before one walks to it. */
   lockedLocations: Record<string, string>;
   /** elevator the avatar is standing at (embodied mode), or null. Whether it
-   *  is the offer F answers is decided by DISTANCE, not by rank — see
-   *  `stairs` below. */
+   *  is what F answers says `offer`. */
   elevator: ElevatorState | null;
   /** the storey choice is unfolded (F opens and closes it, Esc closes it) */
   elevatorOpen: boolean;
   /** flight of stairs the avatar is standing at (embodied mode), or null. Like
    *  the lift this is one storey change on foot, but there is nothing to
    *  choose: a flight leads exactly one storey up or down, so the offer IS the
-   *  button.
-   *
-   *  THESE FOUR OFFERS COMPETE BY DISTANCE (bug round 2026-08-30). All four
-   *  may stand at once; `game/offers.nearestOffer` picks the ONE the bottom
-   *  row shows and the F key answers — the nearest one measured, since the
-   *  reaches differ in size (2.5 m to talk, 1.5 m to a landing). Both the HUD
-   *  and the key handler call that one function on this very state, so the
-   *  chip can never name something else than the key does. */
+   *  button. */
   stairs: StairPrompt | null;
   /** adjacent location the avatar could enter (standing near a boundary
    *  opening, or next to a location without authored openings) — the
    *  "Enter" offer of Stage 3, with its measured distance. A LOCKED
    *  neighbour is deliberately not published here: it shows no chip, so it
-   *  must not be able to win the key either (main.ts answers it with the
+   *  must not be able to win the key either (the scene answers it with the
    *  server's refusal when nothing else stands). */
   enterOffer: { name: string; dist: number } | null;
+  /** The ONE offer the F key answers, or null. Several may stand at once (a
+   *  person, a lift, stairs, a door, an item of the room); the scene picks the
+   *  nearest and performs exactly this one on F. The HUD only draws it and
+   *  never picks for itself. `name`: the person, place or item, "" for the
+   *  lift and the stairs. */
+  offer: { kind: 'talk' | 'elevator' | 'stairs' | 'enter' | 'item'; name: string } | null;
 }
 
 /** Hud.tsx is the single writer of these fields; the scene owns the rest. */
@@ -236,7 +231,7 @@ const state: HudGameState = {
   mode: 'overview', selected: null, talkTarget: null,
   movementLocked: false, partyLeader: '', groundRoomId: '', floorRoomIds: {},
   lockedRooms: {}, lockedLocations: {}, lockedLoc: '',
-  elevator: null, elevatorOpen: false, stairs: null, enterOffer: null,
+  elevator: null, elevatorOpen: false, stairs: null, enterOffer: null, offer: null,
 };
 const listeners = new Set<() => void>();
 let snapshot: HudGameState = { ...state };
@@ -311,34 +306,9 @@ export function subscribeMinimap(fn: () => void): () => void {
   return () => { minimapListeners.delete(fn); };
 }
 
-// --- Channel readouts (live values, no UI yet) ------------------------------
-//
-// A store of its own like the perf readout: it ticks up to ten times a second while a channel is engaged, and the
-// game state's listeners must not re-render for it. `NpcManager.tickSecondary` is the only writer (throttled by
-// `game/channelReadouts.ts`); game logic reads `getChannelReadouts` / `channelReadoutFor`.
-
-let channelReadouts: ChannelReadoutState | null = null;
-const channelReadoutListeners = new Set<() => void>();
-
-/** The scene publishes the engaged channels' readouts (null = none engaged; the final null after a release). */
-export function setChannelReadouts(next: ChannelReadoutState | null): void {
-  channelReadouts = next;
-  for (const fn of channelReadoutListeners) fn();
-}
-export function getChannelReadouts(): ChannelReadoutState | null { return channelReadouts; }
-export function subscribeChannelReadouts(fn: () => void): () => void {
-  channelReadoutListeners.add(fn);
-  return () => { channelReadoutListeners.delete(fn); };
-}
-/** The last published readout of `entering`'s part in `receiver`'s `channel`; null when it is not engaged. */
-export function channelReadoutFor(receiver: string, channel: string, entering: string): ChannelReadout | null {
-  return channelReadouts?.readouts.find((r) => r.receiver === receiver && r.channel === channel
-    && r.entering === entering) ?? null;
-}
-
 /** Boot has its own snapshot because progress and measurements change independently
  *  of the running world. Only main.ts reads the scene's boot store. */
-export interface HudBoot { state: BootState; report: ReturnType<typeof bootReport> | null }
+export interface HudBoot { state: BootState; report: BootReport | null }
 let boot: HudBoot = { state: { percent: 0, label: 'world', note: null, stages: [] }, report: null };
 const bootListeners = new Set<() => void>();
 export function setBoot(next: HudBoot): void {
@@ -366,12 +336,4 @@ export function getHudUiState(): HudUiState { return hudUi; }
 export function subscribeHudUiState(fn: () => void): () => void {
   hudUiListeners.add(fn);
   return () => { hudUiListeners.delete(fn); };
-}
-
-/** Preserve keyboard ownership without asking the scene to inspect HUD DOM. */
-export function keyForScene(ui: HudUiState): boolean { return !ui.typing && !ui.overlayOpen; }
-export function escTarget(ui: HudUiState, elevatorOpen: boolean): 'ignore' | 'elevator' | 'menu' | 'mode' {
-  if (!keyForScene(ui)) return 'ignore';
-  if (elevatorOpen) return 'elevator';
-  return ui.menuOpen ? 'menu' : 'mode';
 }

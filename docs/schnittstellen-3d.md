@@ -14788,8 +14788,8 @@ and the depth scale k its guidance applied. s(P) = (P − O)·u.
 - Engagements of the frame: `FigureRuntime.channelReadouts()` (receiver '' — the owner names it) and
   `inspect().readouts`; `inspectFrame` attaches each one to its engagement (`readout`, receiver filled in). The admin
   Poses preview prints it under "Channels" with its maxima over the last whole clip loop. The browser scene (deleted in E3) collected them after
-  every phase B (`NpcManager.channelReadouts()`, raw) and publishes them on the HUD bus (`setChannelReadouts`,
-  `channelReadoutFor`): at most 10 Hz, only while something is engaged, a final null on release (`game/channelReadouts.ts`).
+  every phase B; the HUD receives none. The throttle (at most 10 Hz, only while something is engaged, a final null on
+  release) is `hud/src/game/channelReadouts.ts`, kept for its check.
   Nothing is sent to the server. Checks: `scripts/smoke_channel_grows.mjs` [6]–[7], `scripts/smoke_mouth_opening.mjs`
   [7], `scripts/smoke_mouth_open.mjs` [3b].
 

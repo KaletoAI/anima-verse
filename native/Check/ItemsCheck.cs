@@ -349,6 +349,17 @@ public static class ItemsCheck
             manager.SnapPlayerTo(avatar.CharacterName, new Vector3(-2.0f, 0.01f, -0.2f));
             offers.UpdateOffers();
             Is("I9 nearest offer is item", offers.NearestOffer == "item");
+            // The chip gets the same decision with the item's name; a person at 0.1 m (nearer than the item) takes both over.
+            string packName = hall.Items.Items.Single(i => i.ItemId == "hall-pack").Name;
+            Is("I9 the published offer names the item", packName.Length > 0
+                && hud.SceneOwned("offer")?["name"]?.GetValue<string>() == packName
+                && wireMessages.Any(m => m.Contains("\"offer\":{\"kind\":\"item\"", StringComparison.Ordinal)));
+            hud.SetState("talkTarget", new JsonObject { ["name"] = "Ann", ["dist"] = .001 });
+            Is("I9 a nearer person takes the offer over", offers.NearestOffer == "talk");
+            hud.SetState("talkTarget", null);
+            hud.Ui.Apply(new JsonObject { ["menuOpen"] = true }); hud.RefreshOffer();
+            Is("I9 an open menu withdraws the item", hud.SceneOwned("offer") is null);
+            hud.Ui.Apply(new JsonObject { ["menuOpen"] = false }); hud.RefreshOffer();
             hud.RouteSceneKey(new InputEventKey { Keycode = Key.F, Pressed = true });
             Is("I9 F key opens itemMenu", hud.SceneOwned("itemMenu")?["item"]?["item_id"]?.GetValue<string>() == "hall-pack");
 

@@ -3,7 +3,7 @@
  * portraits the picture column shows, and which transcript row governs that
  * column (plan-hud-chat-portraits.md, task 2).
  *
- * Pure like `game/walk.ts`, `game/offers.ts` and `game/prefs.ts`: plain values,
+ * Pure like `game/prefs.ts`: plain values,
  * no DOM, no React, no module state and no import at all. That is what lets
  * `scripts/smoke_chat_portraits.mjs` check the whole behaviour against numbers
  * derived by hand. The DOM side stays in `Hud.tsx` — it measures and calls in

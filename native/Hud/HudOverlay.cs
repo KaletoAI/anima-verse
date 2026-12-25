@@ -406,6 +406,8 @@ public partial class HudOverlay : CanvasLayer
     public void SetState(string field, JsonNode? value)
     {
         _state.Set(field, value);
+        // In the same patch as its input, so the page never draws a chip for an offer that is gone.
+        if (AnimaNative.Embody.Offers.Inputs.Contains(field)) _state.Set("offer", ResolveOffer());
         if (_state.TakePatch() is { } patch) Send(HudProtocol.State(patch));
     }
 
@@ -464,6 +466,7 @@ public partial class HudOverlay : CanvasLayer
         {
             case "hud":
                 Ui.Apply(msg.Patch!);
+                if (msg.Patch!.ContainsKey("menuOpen") || msg.Patch.ContainsKey("overlayOpen")) RefreshOffer();   // an open menu withdraws the item
                 break;
             case "state":
                 var (accepted, dropped) = HudProtocol.SplitOwned(msg.Patch!);

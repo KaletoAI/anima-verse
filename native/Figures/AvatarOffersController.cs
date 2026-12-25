@@ -18,7 +18,7 @@ namespace AnimaNative.Embody;
 /// <summary>
 /// Task 52 / E7-T7: main.ts talk/entry glue. Main owns this controller alongside rooms and position;
 /// Dispose removes subscriptions, handlers, entry pins and the PlaceTargets node/resource ledger.
-/// Published offers feed both SceneKeys/F and the unchanged HUD chip's nearestOffer rule.
+/// The published <c>offer</c> feeds both the F key and the HUD chip.
 /// Prop meshes/actions remain a separate Task 57 pick/menu extension, never room-marker aliases.
 /// </summary>
 public sealed partial class AvatarOffersController : IDisposable, IEntryDeps
@@ -58,8 +58,7 @@ public sealed partial class AvatarOffersController : IDisposable, IEntryDeps
     public Task? PendingEntry { get; private set; }
     public bool HasLockedEntry => _entry is not null && _entryReason is not null;
     public PlaceTargets Places { get; }
-    public string? NearestOffer => Offers.NearestOffer(Distance("talkTarget"),Distance("elevator"),Distance("stairs"),Distance("enterOffer"),NearestItemOfferDistance);
-    private double? Distance(string field) => _hud.SceneOwned(field)?["dist"]?.GetValue<double>();
+    public string? NearestOffer => Offers.Kind(_hud.SceneOwned("offer"));
     private static string Text(JsonElement row,string field) => row.TryGetProperty(field,out var v) && v.ValueKind==JsonValueKind.String ? v.GetString()! : "";
     private static JsonElement? Self(JsonElement map)
     {
@@ -184,18 +183,6 @@ public sealed partial class AvatarOffersController : IDisposable, IEntryDeps
         else _hud.SetState("enterOffer",null);
     }
 
-    /// <summary>Task 52: explicit chip action uses exactly SceneKeys' resolution, including sole/multi-stop lifts.</summary>
-    public void TriggerOffer()
-    {
-        var state=new JsonObject();
-        foreach(var name in new[]{"talkTarget","stairs","elevator","enterOffer","elevatorOpen"}) state[name]=_hud.SceneOwned(name)?.DeepClone();
-        if(NearestItemOfferDistance is double itemDist) state["itemOffer"]=new JsonObject { ["dist"]=itemDist };
-        var command=SceneKeys.Interact(state,HasLockedEntry);
-        if(command is null) return;
-        if(command.Ui) _hud.SendUi(command.Name);
-        else if(command.Name=="elevatorOpen") _hud.SetState(command.Name,command.Argument);
-        else if(_hud.Handlers.TryGetValue(command.Name,out var action)) action(command.Argument is null ? new() : new(command.Argument.DeepClone()));
-    }
     private static string Key(EntryOffer e) => JsonSerializer.Serialize(new[]{e.LocId,e.Point.X.ToString("R",System.Globalization.CultureInfo.InvariantCulture),e.Point.Z.ToString("R",System.Globalization.CultureInfo.InvariantCulture),e.Inward.X.ToString("R",System.Globalization.CultureInfo.InvariantCulture),e.Inward.Z.ToString("R",System.Globalization.CultureInfo.InvariantCulture)});
     public async Task EnterAsync()
     {

@@ -52,16 +52,16 @@ public sealed partial class AvatarOffersController
         || _hud.SceneOwned("placeMenu") is not null
         || _hud.SceneOwned("itemMenu") is not null;
 
-    /// <summary>Distance in metres to the nearest visible item in the avatar's confirmed room, or null.</summary>
-    public double? NearestItemOfferDistance
-        => CanUse && !AnyMenuOrOverlayOpen && FindNearestConfirmedItem() is { } nearest ? nearest.Dist : null;
+    /// <summary>The nearest visible item in the avatar's confirmed room with its distance in metres, or null.</summary>
+    private (string Name, double Dist)? NearestItemOffer()
+        => CanUse && !AnyMenuOrOverlayOpen && FindNearestConfirmedItem() is { } nearest ? (nearest.Item.Name, nearest.Dist) : null;
 
     private void AttachItems()
     {
         _hud.Handlers["pickItemAction"] = PickItemActionHandler;
         _hud.Handlers["closeItemMenu"] = CloseItemMenuHandler;
         _hud.Handlers["openNearestItemMenu"] = OpenNearestItemMenuHandler;
-        _hud.ItemOfferDistance = () => NearestItemOfferDistance;
+        _hud.ItemOffer = NearestItemOffer;
         _world.Ready += OnItemSlotReady;
         _world.Remounted += OnItemSlotRemounted;
         _position.RoomChanged += OnItemRoomChanged;
@@ -76,8 +76,8 @@ public sealed partial class AvatarOffersController
     {
         CancelPendingItemWalk();
         ClearItemHover();
+        _hud.ItemOffer = null;
         _hud.SetState("itemMenu", null);
-        _hud.ItemOfferDistance = null;
         _hud.Handlers.Remove("pickItemAction");
         _hud.Handlers.Remove("closeItemMenu");
         _hud.Handlers.Remove("openNearestItemMenu");
@@ -226,7 +226,9 @@ public sealed partial class AvatarOffersController
                     var items = ItemPayload.Parse(doc.RootElement);
                     await layer.Apply(items);
                     if (_disposed) return;
-                    if (slot.Loc.Id == nowLoc) RefreshOpenItemMenu(layer);
+                    if (slot.Loc.Id != nowLoc) continue;
+                    RefreshOpenItemMenu(layer);
+                    _hud.RefreshOffer();   // a piece came or went
                 }
             }
             catch (Exception e)

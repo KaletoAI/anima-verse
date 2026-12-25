@@ -140,32 +140,6 @@ export const MINIMAP_MIN_SPAN_M = 10;
 export const MINIMAP_VIEW_RADIUS_M = FOG_FAR_M;
 
 /**
- * How far the avatar walks before the window is re-anchored — IN PIXELS OF THE
- * MAP, not in metres of the world.
- *
- * The map follows the figure, but not per frame and not per step: re-anchoring
- * on every published position would redraw the canvas for a picture nobody can
- * tell apart. What "nobody can tell apart" means, though, is a pixel budget, and
- * a fixed metre budget only reads as one at ONE scale. At the full 520 m sight
- * radius a metre is 0.15 px on the 160 px canvas, so four metres are 0.6 px —
- * the right number. In a small world at, say, a 50 m radius a metre is 1.6 px
- * and those same four metres would be a 6.4 px jerk of the whole picture, four
- * times a second.
- *
- * So the step is 0.6 px and `minimapFollowStepM` turns it into metres for
- * whatever radius applies. The avatar dot is drawn on the ANCHOR, so it never
- * leaves the middle while the ground under it lags by less than that.
- */
-export const MINIMAP_FOLLOW_STEP_PX = 0.6;
-
-/** Fill for a kind the terrain catalog does not know — the same neutral grey
- *  the server hands out for a type without a colour
- *  (`app/core/terrain_types.py: DEFAULT_COLOR`). THE one fallback colour of
- *  this app: the ground (`scene/ground.ts`) imports it from here instead of
- *  keeping a second literal, so an unknown kind is one colour everywhere. */
-export const TERRAIN_FALLBACK_COLOR = '#888888';
-
-/**
  * "Contain" fit of the whole frame into a square canvas, centred on the
  * shorter axis. The longer axis decides the scale, so no part of the world is
  * ever cut off and the frame stays still while the fog lifts — the bounds are
@@ -240,20 +214,6 @@ export function minimapRadius(bounds: WorldBounds | null | undefined): number {
 }
 
 /**
- * The follow step in METRES for a given radius: `MINIMAP_FOLLOW_STEP_PX`
- * divided by the scale that radius gives, which is the same as
- *
- *     stepM = stepPx · 2 · radiusM / sizePx.
- *
- * Constant on the CANVAS by construction — `stepM · scale` is `stepPx` for
- * every radius — which is the whole point of counting the step in pixels.
- */
-export function minimapFollowStepM(radiusM: number,
-                                   sizePx: number = MINIMAP_SIZE_PX): number {
-  return MINIMAP_FOLLOW_STEP_PX * 2 * radiusM / sizePx;
-}
-
-/**
  * WHICH OF THE TWO FRAMINGS applies — the one decision, made once per redraw.
  *
  * A figure on the map means the embodied window around it; without one there is
@@ -274,27 +234,6 @@ export function minimapView(avatar: { x: number; z: number } | null | undefined,
 }
 
 /**
- * Where the window is centred, given where it was centred and where the avatar
- * stands now: the old anchor while the figure has not walked more than `stepM`,
- * a fresh one once it has. The step comes from `minimapFollowStepM` over the
- * radius the window actually has — it is a pixel budget, not a metre one.
- *
- * Returning the PREVIOUS object identity on a small move is the point — the
- * publisher puts the anchor into its redraw signature, so an unchanged anchor
- * is an unchanged picture and costs neither a publish nor a canvas.
- *
- * No position (no figure yet, or the mode was left) clears the anchor: a window
- * kept around a metre from minutes ago would be worse than none.
- */
-export function minimapAnchor(prev: MinimapDot | null,
-                              pos: { x: number; z: number } | null | undefined,
-                              stepM: number): MinimapDot | null {
-  if (!pos) return null;
-  if (prev && Math.hypot(pos.x - prev.x, pos.z - prev.z) <= stepM) return prev;
-  return { x: pos.x, z: pos.z };
-}
-
-/**
  * A world point in canvas pixels. `py` grows with the world's z, and north is
  * `-z`, so north ends up UP on the canvas without any extra flip.
  *
@@ -306,72 +245,6 @@ export function minimapAnchor(prev: MinimapDot | null,
 export function worldToPx(p: { x: number; z: number },
                           layout: MinimapLayout): { px: number; py: number } {
   return { px: layout.offX + p.x * layout.scale, py: layout.offY + p.z * layout.scale };
-}
-
-/**
- * The DOTS of a location list, as one string — the redraw signature of the
- * places on the map.
- *
- * The publisher in `main.ts` only redraws the minimap when its signature
- * changes, and the places used to enter that signature by their COUNT alone.
- * A count answers "has one been discovered", never "has one moved": since the
- * seamless world a location can be dragged to another metre without the list
- * growing, and the map then kept a dot at the old spot until something else
- * (a step, an orbit) happened to move the signature.
- *
- * Id AND point, because both change the picture on their own: a place that
- * moves is a dot in a new spot, and one place replaced by another at the very
- * same metre is a different place under the same dot — the tooltip and the
- * fog reveal that follow it are not the same. Unplaced (`null`) stringifies to
- * "null" and is thereby its own state as well: the dot is not drawn, and a
- * place that gets a position must bring it back.
- *
- * Computed once per list — when `main.ts` TAKES a payload — never per redraw
- * tick: the publisher runs four times a second and would otherwise walk every
- * known location of the world for a string that only a poll can change.
- */
-export function locationsSignature(
-  locations: { id: string; pos_x: number | null; pos_z: number | null }[],
-): string {
-  return locations.map((l) => `${l.id}:${l.pos_x},${l.pos_z}`).join(';');
-}
-
-/**
- * The GEOMETRY of one location, as one string — the rebuild signature of the
- * tile that stands on it.
- *
- * The same lesson as above, for the other consumer (finding B13). A tile is
- * built from the centre `pos_x`/`pos_z`, the rotation `yaw_deg` and — since
- * contract v6 — THE DRAWN OUTLINE `boundary` (with `plan_width_m`, its derived
- * bounding-box width, along for the texture scale). None of them is in `map3d`
- * on the worldmap row — they sit on the location ROW — so the layout signature
- * that watches `map3d` + the room layouts cannot see any of them, and a place
- * moved, turned or REDRAWN in the world editor kept its tile standing at the
- * old metres in every running client. The server meanwhile judges walking,
- * entering and leaving against the new footprint, so the two sides disagreed
- * about where the walls of a place are.
- *
- * THE OUTLINE POINTS GO IN, not just its width: v6 lets an author reshape a
- * place without changing the bounding box at all — pulling a notch into a
- * square keeps `plan_width_m` exactly where it was, and a signature made of the
- * old four numbers would never notice.
- *
- * The numbers go in verbatim rather than rounded: they arrive rounded from the
- * server (`build_worldmap_payload`), and a rounding of our own would be a
- * second opinion about when a place has moved. `null`/`undefined` stringify to
- * themselves and are thereby their own state — an unplaced location is not a
- * location at the origin, and a location with no area is not one with a
- * boundary.
- */
-export function footprintSignature(loc: {
-  pos_x: number | null; pos_z: number | null;
-  yaw_deg?: number; plan_width_m?: number | null;
-  boundary?: [number, number][] | null;
-}): string {
-  const outline = loc.boundary
-    ? loc.boundary.map(([x, z]) => `${x} ${z}`).join(' ')
-    : `${loc.boundary}`;
-  return `${loc.pos_x},${loc.pos_z},${loc.yaw_deg},${loc.plan_width_m},${outline}`;
 }
 
 /**
@@ -391,24 +264,3 @@ export function yawToCompassDeg(yaw: number): number {
   return ((deg % 360) + 360) % 360;
 }
 
-/**
- * Colour of a terrain kind — looked up in the world's own TYPE CATALOG
- * (`/play/terrain → types[].color`), never guessed.
- *
- * This used to be a regular-expression table over a de/en vocabulary, with the
- * fills copied from the procedural textures. That table was a second source of
- * truth for something the world already declares per kind, and it could not
- * know a kind an admin had just invented. Now the map is drawn in the colours
- * the catalog gives, and a kind that is not in it gets ONE neutral grey.
- *
- * `colors` maps the lower-cased kind to `#rrggbb`; `main.ts` builds it from
- * the terrain payload.
- */
-export function terrainColor(kind: string | undefined,
-                             colors: Record<string, string> | Map<string, string>
-): string {
-  const key = (kind || '').toLowerCase().trim();
-  if (!key) return TERRAIN_FALLBACK_COLOR;
-  const hit = colors instanceof Map ? colors.get(key) : colors[key];
-  return hit || TERRAIN_FALLBACK_COLOR;
-}
