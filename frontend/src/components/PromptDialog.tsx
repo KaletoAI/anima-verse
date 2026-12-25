@@ -24,6 +24,8 @@ export function PromptDialog({
   initialValue,
   placeholder,
   confirmLabel,
+  error,
+  busy,
   onSubmit,
   onClose,
 }: {
@@ -38,6 +40,10 @@ export function PromptDialog({
   placeholder?: string
   /** Defaults to "OK"; name the action instead ("Create") where you can. */
   confirmLabel?: string
+  /** Why the last submit was refused; the caller keeps the dialog open. */
+  error?: string
+  /** A submit is on its way: no second one until it is answered. */
+  busy?: boolean
   /** Receives the TRIMMED value; never called with an empty string. */
   onSubmit: (value: string) => void
   onClose: () => void
@@ -76,7 +82,7 @@ export function PromptDialog({
 
   const trimmed = value.trim()
   const submit = () => {
-    if (!trimmed) return
+    if (!trimmed || busy) return
     onSubmit(trimmed)
   }
 
@@ -114,6 +120,7 @@ export function PromptDialog({
               }
             }}
           />
+          {error ? <div className="ga-field-warn" role="alert">{error}</div> : null}
         </div>
         <div
           className="ga-modal-footer"
@@ -125,7 +132,7 @@ export function PromptDialog({
           <button
             type="button"
             className="ga-btn ga-btn-sm ga-btn-primary"
-            disabled={!trimmed}
+            disabled={!trimmed || busy}
             onClick={submit}
           >
             {confirmLabel || t('OK')}

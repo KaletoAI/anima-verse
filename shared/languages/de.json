@@ -1054,6 +1054,7 @@
     "Location": "Ort",
     "Location copied": "Ort kopiert",
     "Location created": "Ort angelegt",
+    "A place named \"{name}\" already exists.": "Ein Ort namens \"{name}\" existiert bereits.",
     "Location not found": "Ort nicht gefunden",
     "Locations": "Orte",
     "locked": "verschlossen",

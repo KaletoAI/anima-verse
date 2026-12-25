@@ -236,13 +236,13 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
   const doRemove = useCallback(async () => {
     setConfirmRemove(false)
     try {
-      await apiDelete(`/world/locations/${encodeURIComponent(location.name)}`)
+      await apiDelete(`/world/locations/${encodeURIComponent(location.id)}`)
       toast(t('Deleted'))
       onDeleted()
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-  }, [location.name, onDeleted, t, toast])
+  }, [location.id, onDeleted, t, toast])
 
   const addRoom = useCallback(() => {
     const name = newRoomName.trim()

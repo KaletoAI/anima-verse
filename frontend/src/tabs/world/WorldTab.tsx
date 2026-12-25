@@ -41,15 +41,7 @@ export function WorldTab() {
   const reload = useCallback(async () => {
     try {
       const data = await apiGet<{ locations?: Location[] }>('/world/locations')
-      // Dedupe by lowercased name as a final guard against legacy data
-      // with duplicate labels.
-      const seen = new Map<string, Location>()
-      for (const loc of data.locations || []) {
-        const key = (loc.name || loc.id || '').toLowerCase().trim()
-        if (!key) continue
-        if (!seen.has(key)) seen.set(key, loc)
-      }
-      setLocations(Array.from(seen.values()))
+      setLocations(data.locations || [])
     } catch (e) {
       toast(t('Failed to load') + ': ' + (e as Error).message, 'error')
     }
@@ -82,17 +74,27 @@ export function WorldTab() {
   // Both name questions are in-app dialogs (PromptDialog): the toolbar button
   // only opens the dialog, its submit — which never hands over an empty or
   // untrimmed value — creates. `copyName` is the prefill of the copy dialog.
+  // A refusal (the name is taken) stays in the dialog, beside the typed name.
   const [askNewName, setAskNewName] = useState(false)
   const [copyName, setCopyName] = useState('')
-  const newLocation = useCallback(() => { setAskNewName(true) }, [])
+  const [nameError, setNameError] = useState('')
+  const [creating, setCreating] = useState(false)
+  const newLocation = useCallback(() => {
+    setNameError('')
+    setAskNewName(true)
+  }, [])
   const createLocation = useCallback(async (name: string) => {
-    setAskNewName(false)
+    setNameError('')
+    setCreating(true)
     try {
-      await apiPost('/world/locations', { name, description: '', rooms: [] })
+      await apiPost('/world/locations', { name, description: '', rooms: [], create_new: true })
+      setAskNewName(false)
       toast(t('Location created'))
       await reload()
     } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
+      setNameError((e as Error).message)
+    } finally {
+      setCreating(false)
     }
   }, [reload, t, toast])
 
@@ -100,13 +102,15 @@ export function WorldTab() {
     if (!locations || !selection || selection.kind !== 'location') return
     const src = locations.find((l) => l.id === selection.locationId)
     if (!src) return
+    setNameError('')
     setCopyName(`${src.name} (copy)`)
   }, [locations, selection])
   const doCopyLocation = useCallback(async (newName: string) => {
-    setCopyName('')
     if (!locations || !selection || selection.kind !== 'location') return
     const src = locations.find((l) => l.id === selection.locationId)
     if (!src) return
+    setNameError('')
+    setCreating(true)
     try {
       await apiPost('/world/locations', {
         name: newName,
@@ -133,13 +137,24 @@ export function WorldTab() {
         map3d: src.map3d,
         terrain: src.terrain,
         event_settings: src.event_settings,
+        create_new: true,
       })
+      setCopyName('')
       toast(t('Location copied'))
       await reload()
     } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
+      setNameError((e as Error).message)
+    } finally {
+      setCreating(false)
     }
   }, [locations, selection, reload, t, toast])
+
+  // Two places may share a name (a map draft, a rename): those rows show their id.
+  const sharedNames = useMemo(() => {
+    const count = new Map<string, number>()
+    for (const l of locations || []) count.set(nameKey(l), (count.get(nameKey(l)) || 0) + 1)
+    return new Set([...count].filter(([, n]) => n > 1).map(([name]) => name))
+  }, [locations])
 
   const selectedLocation = useMemo(() => {
     if (!locations || !selection) return null
@@ -178,7 +193,7 @@ export function WorldTab() {
           {locations.length === 0 ? (
             <li className="ga-list-empty">{t('No places yet')}</li>
           ) : locations.map((l) => (
-            <LocationTreeRow key={l.id} location={l} selection={selection} onSelect={guardedSelect} />
+            <LocationTreeRow key={l.id} location={l} showId={sharedNames.has(nameKey(l))} selection={selection} onSelect={guardedSelect} />
           ))}
         </ul>
       </ListPane>
@@ -241,6 +256,8 @@ export function WorldTab() {
         title={t('New place')}
         label={t('Name of the new location')}
         confirmLabel={t('Create')}
+        error={nameError}
+        busy={creating}
         onSubmit={(name) => { void createLocation(name) }}
         onClose={() => setAskNewName(false)}
       />
@@ -250,6 +267,8 @@ export function WorldTab() {
         label={t('Name of the copy')}
         initialValue={copyName}
         confirmLabel={t('Copy')}
+        error={nameError}
+        busy={creating}
         onSubmit={(name) => { void doCopyLocation(name) }}
         onClose={() => setCopyName('')}
       />
@@ -257,8 +276,13 @@ export function WorldTab() {
   )
 }
 
+/** What makes two place names equal for the reader (and for the server's check of a new name). */
+const nameKey = (l: Location) => (l.name || '').trim().toLowerCase()
+
 interface LocationTreeRowProps {
   location: Location
+  /** Another place has the same name: the id tells the two rows apart. */
+  showId: boolean
   selection: Selection
   onSelect: (s: Selection) => void
 }
@@ -279,7 +303,7 @@ const HIDDEN_KINDS = ['place', 'room', 'placement', 'marker', 'room_light', 'fac
 // Danger-level color (0 = no display, 1..5 increasingly red).
 const DANGER_COLORS = ['', '#6cc24a', '#d9c200', '#e0930b', '#e0560b', '#d62828']
 
-function LocationTreeRow({ location, selection, onSelect }: LocationTreeRowProps) {
+function LocationTreeRow({ location, showId, selection, onSelect }: LocationTreeRowProps) {
   const { t } = useI18n()
   const marks = useVariantMarks()
   const isLocSelected = selection?.kind === 'location' && selection.locationId === location.id
@@ -319,8 +343,9 @@ function LocationTreeRow({ location, selection, onSelect }: LocationTreeRowProps
           {/* A mark that finds no room beside the name goes below it. */}
           <span style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 6px', minWidth: 0 }}>
             <strong style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {location.name}
+              {location.name || location.id}
             </strong>
+            {showId && location.name ? <span className="ga-form-hint">{location.id}</span> : null}
             <VariantMark mark={markOf(marks, 'place', location.id)} />
           </span>
         </span>

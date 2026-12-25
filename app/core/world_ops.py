@@ -2700,6 +2700,24 @@ def _sanitize_rooms_layout(rooms: Any) -> Any:
 # location boundary (see ``_sanitize_map3d``), never as a precondition.
 
 
+def create_place(data: Dict[str, Any], lang: str = "en") -> Dict[str, Any]:
+    """Create a place from the admin's New or Copy dialog; a name the world already has is refused with 409.
+
+    Only a person naming ONE place is asked for a free name. World Dev and the imports call
+    :func:`create_location_with_extras` themselves: there two mills are two mills.
+    """
+    from app.core.i18n import t
+    from app.models.world import world_write_lock
+    name = str(data.get("name") or "").strip()
+    with world_write_lock:  # re-entrant: nobody takes the name between the look and the write
+        taken = next((stored for loc in list_locations()
+                      if (stored := str(loc.get("name") or "").strip()).casefold() == name.casefold()), "")
+        if taken:
+            raise HTTPException(status_code=409,
+                                detail=t('A place named "{name}" already exists.', lang).replace("{name}", taken))
+        return create_location_with_extras({**data, "create_new": True})
+
+
 def create_location_with_extras(data: Dict[str, Any]) -> Dict[str, Any]:
     """Create or update a location from a parsed request body (incl. extra fields)."""
     user_id = data.get("user_id", "").strip()

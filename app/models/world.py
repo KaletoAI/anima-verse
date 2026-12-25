@@ -2765,8 +2765,11 @@ def move_orphan_gallery_files() -> Dict[str, int]:
     }
 
 
-def delete_location(identifier: str) -> bool:
-    """Delete a location by id or name. True when something was removed.
+def delete_location(location_id: str) -> bool:
+    """Delete the one location with this id. True when it was removed.
+
+    Never by name: a name is a label two places may share, and deleting by it
+    took both of them with their galleries.
 
     Deleting the record is only half the job: characters point AT places, and
     a dangling pointer is not inert. A daily-schedule slot naming the deleted
@@ -2779,26 +2782,17 @@ def delete_location(identifier: str) -> bool:
     lock — see :func:`_remove_location_media`.
     """
     with world_write_lock:
-        locations = list_locations()
-        target_ids = {loc.get("id") for loc in locations
-                      if loc.get("id") == identifier or loc.get("name") == identifier}
-        target_ids = {tid for tid in target_ids if tid}
-        if not target_ids:
-            return False
-
-        # One explicit DELETE per place, never "everything the snapshot does
+        # One explicit DELETE of this row, never "everything the snapshot does
         # not mention" — a concurrent writer's fresh location is none of this
         # delete's business.
-        removed_ids = {tid for tid in target_ids if delete_location_row(tid)}
-        if removed_ids:
-            # AFTER the write: the reference sweep reads the world list to
-            # decide what is dangling, so it has to see the place already gone.
-            purge_location_references(removed_ids)
-    if not removed_ids:
-        return False
+        if not location_id or not delete_location_row(location_id):
+            return False
+        # AFTER the write: the reference sweep reads the world list to decide
+        # what is dangling, so it has to see the place already gone.
+        purge_location_references({location_id})
     # The files go OUTSIDE the write lock: an rmtree of a big gallery must not
     # block every other world write.
-    _remove_location_media(removed_ids)
+    _remove_location_media({location_id})
     return True
 
 

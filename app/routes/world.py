@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, StreamingResponse, JSONResponse, Res
 from app.core.http_files import etag_matches
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from app.core.i18n import language_of
 from app.core.log import get_logger
 from app.core.play_origin import without_marks
 from app.core.auth_dependency import require_admin, get_current_user
@@ -71,15 +72,21 @@ def get_locations_route(request: Request,
 
 @router.post("/locations")
 async def create_location_route(request: Request) -> Dict[str, Any]:
-    """Creates or updates a location."""
+    """Creates or updates a location.
+
+    With ``create_new`` (the New and Copy dialogs) it only ever creates: a name
+    that is taken, in any case, is a 409 with a message for the dialog.
+    """
     data = await request.json()
-    return await asyncio.to_thread(_create_location_route_sync, data)
+    return await asyncio.to_thread(_create_location_route_sync, data, language_of(request.headers))
 
 
-def _create_location_route_sync(data: Any) -> Dict[str, Any]:
+def _create_location_route_sync(data: Any, lang: str) -> Dict[str, Any]:
     """The blocking body of ``create_location_route`` — runs in the
     threadpool."""
     try:
+        if data.get("create_new"):
+            return world_ops.create_place(data, lang)
         return world_ops.create_location_with_extras(data)
     except HTTPException:
         raise
@@ -1202,15 +1209,15 @@ def delete_height_area_route(area_id: str) -> Dict[str, Any]:
     return {"status": "success"}
 
 
-@router.delete("/locations/{location_name}")
+@router.delete("/locations/{location_id}")
 def delete_location_route(
-    location_name: str,
+    location_id: str,
     character_name: str = Query("", alias="agent_name")
 ) -> Dict[str, Any]:
-    """Deletes a location (by ID or name)."""
-    if delete_location(location_name):
-        return {"status": "success", "deleted": location_name}
-    raise HTTPException(status_code=404, detail="Ort nicht gefunden")
+    """Deletes the one location with this ID."""
+    if delete_location(location_id):
+        return {"status": "success", "deleted": location_id}
+    raise HTTPException(status_code=404, detail="Location not found")
 
 
 # ── Location 3D building model (AV3D-9) ──
