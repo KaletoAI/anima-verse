@@ -57,6 +57,9 @@ public static class HairStrandCheck
         + "\"spill\":0,\"translate\":0,\"squash\":[1,1],\"length\":1,\"girth\":1,\"rest_deg\":0,\"rest_max_deg\":90,\"rigid_tail\":0,"
         + "\"scale_axis\":\"centroid\",\"straighten_deg\":0,\"hair\":true";
 
+    /// <summary>A model with strand hair, for the checks of what surrounds it.</summary>
+    internal static byte[] Glb() => BuildHair(6).Glb;
+
     public static string Run(Node3D world)
     {
         var hair = BuildHair(6);

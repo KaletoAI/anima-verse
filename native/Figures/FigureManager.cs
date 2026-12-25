@@ -321,6 +321,7 @@ public partial class FigureManager : Node3D
             fig.AvatarUrl = row.AvatarUrl;
             fig.IsAvatar = row.Name == AvatarName;
             ApplyPlan(fig, plan, fresh);
+            if (fresh) fig.WantedTier = FirstTier(fig);
             // The order of a figure this poll created was parked by AdoptRowOrders above: accepted now, from the point
             // the first placement put it on, on this poll's clock.
             if (fresh) AcceptParked(fig);
@@ -986,8 +987,10 @@ public partial class FigureManager : Node3D
         var url = UrlFor(info, want);
         if (url == fig.LoadedUrl)
         {
-            // No low edition (low_url absent → url): the same mesh, nothing to swap.
+            // No low edition (low_url absent → url): the same mesh, nothing to swap. A body that began as the low one gets
+            // the full tier's strand hair now.
             fig.LoadedTier = want;
+            if (fig.StrandSource is null && Templates.Built(url, fig.Sets, fig.HeightM) is { } shown) fig.SetStrandSource(StrandSourceFor(shown, info, want));
             return Task.CompletedTask;
         }
         if (Templates.Built(url, fig.Sets, fig.HeightM) is { } cached)
@@ -1192,8 +1195,8 @@ public partial class FigureManager : Node3D
         else if (fig.WantedTier != fig.LoadedTier) await SyncTier(fig);
     }
 
-    /// <summary>A model on its way before its figure stands: the row's revision it was asked for, and the server's answer.</summary>
-    private sealed record Preload(string? Sig, string? Rev, Task<ModelInfo?> Info)
+    /// <summary>A model on its way before its figure stands: the row's revision it was asked for, the tier, and the server's answer.</summary>
+    private sealed record Preload(string? Sig, string? Rev, FigureTier Tier, Task<ModelInfo?> Info)
     {
         /// <summary>The answer once it is there: both editions of the model stay (<see cref="RetireStaleTemplates"/>).</summary>
         public ModelInfo? Known => Info.IsCompletedSuccessfully ? Info.Result : null;
@@ -1204,7 +1207,8 @@ public partial class FigureManager : Node3D
 
     /// <summary>
     /// The models of the first world map, fetched and built while the places are still going up: through the figures' own
-    /// queue, the avatar first, then by the way to it. The figure that appears later finds its template finished
+    /// queue, the avatar first, then by the way to it. The tier follows from that way too (the avatar full); without an avatar
+    /// the start looks at the world from above, so everyone is far away. The figure that appears later finds its template finished
     /// (<see cref="LoadModelAsync"/>). A character that would not be drawn (no position, no placed location) is left out.
     /// </summary>
     public void PreloadModels(JsonElement map)
@@ -1219,13 +1223,14 @@ public partial class FigureManager : Node3D
         {
             if (At(row) is not { } at || _figures.ContainsKey(row.Name) || _preloads.ContainsKey(row.Name)) continue;
             double way = centre is { } c ? (at.X - c.X) * (at.X - c.X) + (at.Z - c.Z) * (at.Z - c.Z) : 0;
+            var tier = row.Name == avatar ? FigureTier.Full : centre is null ? FigureTier.Low : FigureTiers.Next(FigureTier.Full, Math.Sqrt(way));
             var info = new TaskCompletionSource<ModelInfo?>();
-            _preloads[row.Name] = new Preload(row.ModelSig, row.ModelRev, info.Task);
+            _preloads[row.Name] = new Preload(row.ModelSig, row.ModelRev, tier, info.Task);
             _preloading++;
-            _ = Run(row, way, info);
+            _ = Run(row, way, tier, info);
         }
 
-        async Task Run(CharacterRow row, double way, TaskCompletionSource<ModelInfo?> info)
+        async Task Run(CharacterRow row, double way, FigureTier tier, TaskCompletionSource<ModelInfo?> info)
         {
             await _models.Push(new FocusJob(() => way, async () =>
             {
@@ -1234,7 +1239,7 @@ public partial class FigureManager : Node3D
                     var answer = await FetchInfo(row.Name);
                     info.TrySetResult(answer);
                     if (answer is not null && !_clipsStopped)
-                        await Templates.GetAsync(UrlFor(answer, FigureTier.Full), answer, SetsOf(row) ?? Array.Empty<string>(), HeightOf(row) ?? DefaultHeightM);
+                        await Templates.GetAsync(UrlFor(answer, tier), answer, SetsOf(row) ?? Array.Empty<string>(), HeightOf(row) ?? DefaultHeightM);
                 }
                 catch (Exception e) { _log($"figure {row.Name}: early load failed: {e.Message} — the figure asks again"); }
             }, PreloadKey(row.Name), row.Name == avatar));
@@ -1255,6 +1260,17 @@ public partial class FigureManager : Node3D
         try { return (true, await early.Info); }
         catch (Exception) { return (false, null); }
     }
+
+    /// <summary>
+    /// The tier a new figure starts with, so one that stands far away never asks for its full model: the avatar full, a
+    /// preloaded one the tier its template was built for, any other by its distance from the camera (<see cref="TickTiers"/>
+    /// goes on from there).
+    /// </summary>
+    private FigureTier FirstTier(Figure fig)
+        => fig.IsAvatar ? FigureTier.Full
+           : _preloads.TryGetValue(fig.CharacterName, out var early) ? early.Tier
+           : CameraPosition?.Invoke() is { } camera ? FigureTiers.Next(FigureTier.Full, camera.DistanceTo(fig.Position))
+           : FigureTier.Full;
 
     private static double? HeightOf(CharacterRow row) => row.HeightCm is > 30 and < 400 ? row.HeightCm.Value / 100.0 : null;
     private static IReadOnlyList<string>? SetsOf(CharacterRow row) => row.AnimationSets.Count > 0 ? row.AnimationSets : null;

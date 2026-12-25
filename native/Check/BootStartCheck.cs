@@ -31,6 +31,10 @@ namespace AnimaNative.Check;
 /// "visible" no figure stands, the figures do not run and there is no scatter; at "figures" both are there.
 /// B7 two foreign areas lie over the avatar's point (all three at 0 m), stand before loc-open in the map and their recipes
 /// never come: the two places of the mount queue go to loc-open first, so it stands all the same.
+/// B8 a figure that stands far away asks for its low model only. Bram is the avatar at (63, 127); Ada at (-50, 30) is
+/// √(113² + 97²) = 148.9 m off → low, at (93, 127) 30 m → full (the 25–35 m band keeps the full one); the avatar is full
+/// wherever the camera is. Nobody is the avatar = the start looks at the world from above → low. A figure that comes later is
+/// measured from the camera. Beside the camera the full model follows, and so does the strand hair of a model without a low file.
 /// </summary>
 public static class BootStartCheck
 {
@@ -47,7 +51,8 @@ public static class BootStartCheck
         await FiguresEarly(host, fixtures, changed: true);
         await LiveMain(host, fixtures);
         await OwnFirst(host, fixtures);
-        return "boot start B1-B7 ok (indoor models side by side, own place first, figures with the world)";
+        await FarFigures(host, fixtures);
+        return "boot start B1-B8 ok (indoor models side by side, own place first, figures with the world)";
     }
 
     private const int Pieces = 11;
@@ -103,7 +108,8 @@ public static class BootStartCheck
         {
             var build = builder.BuildAsync(world, null, new WorldBuilder.BuildHooks { Stage = stages.Add, OwnPlaceFirst = early });
             await Wait(host, () => recipe ? source.ScenesAsked.Contains("loc-closed") : source.Held.Count > 0);
-            await Frames(host, 60);
+            if (early) await Wait(host, () => build.IsCompleted);
+            else await Frames(host, 60);
             if (early)
             {
                 Need("B2 the world is handed over", build.IsCompletedSuccessfully && string.Join(",", stages) == "world,scenes,tiles");
@@ -141,7 +147,7 @@ public static class BootStartCheck
         {
             var build = builder.BuildAsync(world, null, new WorldBuilder.BuildHooks { OwnPlaceFirst = true });
             await Wait(host, () => source.ScenesAsked.Count(id => id.StartsWith("over-", StringComparison.Ordinal)) == 2);
-            await Frames(host, 60);
+            await Wait(host, () => build.IsCompleted);
             Need("B7 the own place stands before two slow foreign ones", build.IsCompletedSuccessfully
                 && builder.Slots["loc-open"] is { Ready: true, Ring: Ring.Near } && !builder.Slots.ContainsKey("over-0") && !builder.Slots.ContainsKey("over-1"));
             source.FreeAll();
@@ -191,6 +197,56 @@ public static class BootStartCheck
             Need("B4 a figure stands on the model", figures.Figures.Values.Any(f => f.Api == Figure.ModelAnswer.Ready));
         }
         finally { await Close(source, builder, world); }
+    }
+
+    private const string Ada = "Ada Wren", Bram = "Bram Holt";
+    private const string AdaFull = "/characters/Ada%20Wren/model3d/file?v=fixtureada000001", AdaLow = "/characters/Ada%20Wren/model3d/file?tier=low&v=fixtureadalow01";
+
+    private static async Task FarFigures(Node3D host, string fixtures)
+    {
+        await One("far", Bram, (-50, 30), early: true, FigureTier.Low);
+        await One("in the band", Bram, (93, 127), early: true, FigureTier.Full);
+        await One("herself", Ada, (-50, 30), early: true, FigureTier.Full);
+        await One("without an avatar", null, (-50, 30), early: true, FigureTier.Low);
+        await One("later", Bram, (-50, 30), early: false, FigureTier.Low);
+        await One("strand hair", Bram, (-50, 30), early: true, FigureTier.Low, HairStrandCheck.Glb());
+
+        async Task One(string what, string? avatar, (double X, double Z) at, bool early, FigureTier first, byte[]? hair = null)
+        {
+            var source = hair is null ? new FixtureSource(fixtures) : new FixtureSource(fixtures)
+                { ByteDownload = url => url == AdaFull ? Task.FromResult(hair) : Task.FromException<byte[]>(new IOException(url)) };
+            if (hair is not null)
+                source.ModelAnswers[Ada] = "{\"model\": {\"format\": \"glb\", \"rig\": \"mixamo\", \"url\": \"" + AdaFull
+                    + "\", \"hair_strands\": {\"url\": \"/strands\", \"sha256\": \"aa\"}}, \"animation_sets\": []}";
+            using var plain = await source.GetWorldMapAsync();
+            var map = JsonNode.Parse(plain.RootElement.GetRawText())!;
+            map["avatar"] = avatar;
+            var rows = (JsonArray)map["characters"]!;
+            rows.Single(r => (string?)r!["name"] == Ada)!["pos"] = new JsonObject { ["x"] = at.X, ["z"] = at.Z };
+            using var polled = JsonDocument.Parse(map.ToJsonString());
+            using var relief = await source.GetHeightfieldAsync();
+            var figures = new FigureManager(source, new WorldHeight(HeightfieldOverview.Parse(relief.RootElement)), _ => { }, strict: false)
+                { AutoTick = false, CameraPosition = () => new Vector3(63, 1000, 127) };
+            host.AddChild(figures);
+            try
+            {
+                await figures.InitAsync();
+                if (early) figures.PreloadModels(polled.RootElement);
+                await Frames(host, 3);
+                figures.ApplyPolled(polled.RootElement.Clone());
+                await Wait(host, () => figures.FirstPollDone.IsCompleted);
+                var ada = figures.Figures[Ada];
+                Need($"B8 {what}: stands on the {first} model: {ada.LoadedTier} {ada.LoadedUrl}", ada.Api == Figure.ModelAnswer.Ready && ada.LoadedTier == first && ada.WantedTier == first);
+                if (hair is null)
+                    Need($"B8 {what}: asks for one of the two files: {string.Join(" ", source.ByteRequests)}",
+                        source.ByteRequests.Contains(AdaFull) == (first == FigureTier.Full) && source.ByteRequests.Contains(AdaLow) == (first == FigureTier.Low));
+                if (avatar is not null) Need($"B8 {what}: the avatar is full", figures.Figures[avatar].LoadedTier == FigureTier.Full);
+                await figures.TickTiers(ada.Position);
+                Need($"B8 {what}: full beside the camera", ada.LoadedTier == FigureTier.Full && ada.LoadedUrl == AdaFull);
+                if (hair is not null) Need("B8 strand hair: it has its source there", ada.StrandSource is not null);
+            }
+            finally { figures.Free(); }
+        }
     }
 
     private static async Task LiveMain(Node3D host, string fixtures)
