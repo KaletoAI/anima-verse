@@ -48,7 +48,6 @@ SLOW_ROUTES = {
     ("POST", _GALLERY + "/gallery/{image_name}/time-variant"): "a render",
     ("POST", "/world/props/mount-classify"): "an LLM",
     ("POST", _PROP + "/surface"): "Blender",
-    ("POST", _PROP + "/rotation"): "Blender",
     ("POST", _PROP + "/areas"): "Blender",
     ("DELETE", _PROP + "/areas/{area_id}"): "Blender",
     ("DELETE", _VARIANT): "Blender",

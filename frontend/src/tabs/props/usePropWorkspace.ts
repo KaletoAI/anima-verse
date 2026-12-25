@@ -438,7 +438,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   const waterEditor: WaterEdit = {
     regions: waterRegions,
     change: (id, values) => queueVariant(variant, waterEdit(id, values)),
-    rests: turning ? t('The water rests until the new rotation is saved or discarded; then detect it again.') : '',
+    rests: turning ? t('The water rests until the new rotation is saved or discarded. After the save it is detected again in the background.') : '',
     // Detecting, adding and removing ask to save first (`prepareVariantOperation`).
     unsaved: false,
   }
@@ -742,10 +742,9 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
         ? e.detail as { issues?: PropActionIssue[] } : null
       setSaveIssues(Array.isArray(detail?.issues) ? detail.issues : [])
       toast(t('Error') + ': ' + message, 'error')
-      if ((e as ApiError).status === 409) {
-        await onChanged()
-        await loadVariants()
-      }
+      if ((e as ApiError).status === 409) await onChanged()
+      // 422 too: an edited water area can be gone since a detection, and the list read again drops its draft.
+      if ([409, 422].includes((e as ApiError).status)) await loadVariants()
       return false
     } finally {
       setSaving(false)

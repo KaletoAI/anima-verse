@@ -193,7 +193,7 @@ export function PropVariantStrip({ propId, variants, max, selected,
                 <button
                   type="button"
                   className="ga-btn ga-btn-sm"
-                  disabled={busy || isBusy || behindBusy || variants.length < 2}
+                  disabled={busy || isBusy || behindBusy || variants.length < 2 || (v.active && activeCount < 2)}
                   onClick={() => ask({ title: t('Delete variant'), run: () => remove(v.uid),
                     message: t('“{name}” is deleted for good, with its picture and all its stored meshes.')
                       .replace('{name}', v.label || `${t('Variant')} ${v.index + 1}`) })}
@@ -203,6 +203,8 @@ export function PropVariantStrip({ propId, variants, max, selected,
                       ? t('A variant after this one is generating — a delete would renumber it under the running job.')
                       : variants.length < 2
                       ? t('A prop always keeps one variant.')
+                      : v.active && activeCount < 2
+                      ? t('The last active variant cannot be deleted. Switch another one on first.')
                       : t('Delete this variant with all its stored meshes.')}
                 >
                   ×

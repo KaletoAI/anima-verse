@@ -5262,17 +5262,16 @@ def _prune_variant_values(pid: str, index: int) -> None:
 
 def _author_revision(prop_id: str, meta: Dict[str, Any]) -> str:
     """What a draft of this prop is saved under: the document plus what the editor writes into the model FILES, their
-    orientation fix and water areas. A file's name counts too: a draft made on one mesh must not land on another. A prop
-    without a mesh reads as its document alone. The runtime compares documents (``action_revision``), never this."""
-    from app.core.model_water import read_water
+    orientation fix and water areas. Of the water only the admin's edits count, not what a detection found: that runs by
+    itself after a turn. A file's name counts too: a draft made on one mesh must not land on another. A prop without a
+    mesh reads as its document alone. The runtime compares documents (``action_revision``), never this."""
+    from app.core.model_water import water_edits
     marks = []
     for i, _entry in enumerate(_variant_list(meta)):
         path = model_path(prop_id, variant=i)
         if not path:
             continue
-        fix = file_areas(path)[ROTATION_KEY]
-        water = read_water(path, fix)
-        marks.append([i, path.name, fix, water.get("detected_at") if water else None, _water_fields(water)])
+        marks.append([i, path.name, file_areas(path)[ROTATION_KEY], water_edits(path)])
     document = _document_revision(meta)
     return hashlib.sha256(json.dumps([document, marks], sort_keys=True).encode()).hexdigest() if marks else document
 
@@ -5363,7 +5362,7 @@ def _bulk_update(pid: str, meta: Dict[str, Any], general: Any, variants: Optiona
             if not model:
                 raise ValueError("this variant has no mesh, so it has no water")
             waters.append((model, _checked_water(patch["water"])))
-    if not any(entry["active"] for entry in entries):
+    if any("active" in patch for patch in (variants or {}).values()) and not any(entry["active"] for entry in entries):
         raise ValueError("A prop needs at least one active variant")
     _apply_prop_fields(meta, prop_patch)
     meta[VARIANTS_KEY] = entries
@@ -5390,7 +5389,7 @@ def _bulk_update(pid: str, meta: Dict[str, Any], general: Any, variants: Optiona
 def _delete_variant_record(prop_id: str, variant: int) -> bool:
     """Remove one variant WITH its stored meshes, its selection entry and its
     SOURCE IMAGE. Refused for the last remaining variant — a prop always has
-    one.
+    one — and for the last ACTIVE one, without which it renders nothing.
 
     The image goes because it belongs to this variant and to no other (the
     source-image law); a freed stem is handed out again, and an inherited
@@ -5410,6 +5409,8 @@ def _delete_variant_record(prop_id: str, variant: int) -> bool:
     except (TypeError, ValueError):
         return False
     if not 0 <= i < len(entries) or len(entries) <= 1:
+        return False
+    if entries[i]["active"] and sum(entry["active"] for entry in entries) == 1:
         return False
     if variant_delete_blocked(pid, i):
         return False

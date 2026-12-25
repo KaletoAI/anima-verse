@@ -104,6 +104,7 @@ export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, o
     }
     if (request === latest.current) setLoaded(true)
   }, [enc, file, t, toast])
+  const dropReload = useCallback(() => { latest.current++ }, [])
   const reloadRef = useRef(reload)
   reloadRef.current = reload
 
@@ -155,8 +156,8 @@ export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, o
     setModels([])
     setSurface(null)
     void reloadRef.current()
-    return () => { latest.current++ }
-  }, [enc])
+    return dropReload
+  }, [enc, dropReload])
 
   // A model that appears while this strip is open (a generation finishing in
   // the room editor) has to reach it — otherwise the model renders and its
@@ -277,7 +278,10 @@ export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, o
         <summary>{t('Water')}</summary>
         <WaterPanel controller={waterController} edit={{
           regions, unsaved: dirty, change: (id, values) => change(waterEdit(id, values)),
-          rests: turning ? t('The water rests until the new rotation is saved or discarded; then detect it again.') : '',
+          // Only the active model is baked after the save, and its water is found again with that.
+          rests: !turning ? '' : model.active
+            ? t('The water rests until the new rotation is saved or discarded. After the save it is detected again in the background.')
+            : t('The water rests until the new rotation is saved or discarded; then detect it again.'),
         }} />
         {waterOpen && <Model3DViewer url={`/world/locations/${enc}/model3d/files/${encodeURIComponent(model.filename)}`}
           format="glb" rotation={turnOf(draft)} height={320}

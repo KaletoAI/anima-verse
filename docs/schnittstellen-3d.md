@@ -9889,12 +9889,13 @@ path (`actions`, not `general.actions`). The response includes `revision`,
 409. Rejected requests perform no partial writes. Preserve a conflicted local
 draft; do not silently rebase it onto a fresh revision.
 
-A variant patch may also carry `active` (at least one variant stays on; not
+A variant patch may also carry `active` (then at least one variant stays on; not
 while that variant generates), `area_defaults` (checked against the areas of
 its mesh), and two fields that live in its model FILE: `rotation` `{x, y, z}`
 in degrees and `water` `[{id, enabled?, look?, level?}]` (areas not named stay).
 `revision` covers these files as well, so turning a mesh, editing its water or
-making another mesh active outdates an open draft. Everything is checked before the
+making another mesh active outdates an open draft. Water found by a detection
+does not: it counts as nobody's edit, and a known area keeps its id. Everything is checked before the
 first write, and a write that fails puts all files back. A changed rotation has
 the walking surface baked again in the background. `action_revision` stays the
 document's alone.
@@ -12283,7 +12284,8 @@ sidecar writes invalidate the scene fingerprint and the walk gate cache.
 The model's fixed glTF frame owns `.water.json`, like `.surface.json`:
 version 1, source size/mtime and orientation fix must match. Invalid files
 read as no water. Re-detection preserves enabled/look and user-set levels
-by containment of the new outline centroid; manual regions survive unchanged.
+by containment of the new outline centroid, and the first match keeps its id;
+manual regions survive unchanged. `edits` counts the admin's changes (`PATCH`, bulk save).
 Shape basins run only for props (`measure=xyz`); room dioramas use colour
 regions, so enclosing room walls do not flood an ordinary floor.
 

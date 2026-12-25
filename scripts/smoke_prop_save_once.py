@@ -24,7 +24,15 @@ EXPECTED, by hand
 [4] The three routes that wrote one of these fields alone are gone; detect/add/remove of water keep theirs.
 [5] The revisions of the game (``action_revision``, ``document_revision``) are still the document's alone: a turned mesh is
     no other action, and a placement authored against the document stays valid.
+[6] What a detection finds is nobody's edit. Variant 1 is turned by 90 (its water is stale, none is listed), then the detection
+    after the bake finds one area: the revision from before it still saves (200). Found again at level 0.4 instead of 0.5 beside
+    a new second area -> the revision stands, the known area keeps its id r1, the new one is r2. Switching r1 off moves the
+    revision, and finding it again after that does not.
+[7] Only a save that switches a variant is asked for one that stays on: with every variant off in the store (an old record), a
+    description saves (200), a switch-off is refused (422), a switch-on saves. The last ACTIVE variant is not deleted, 409 and
+    every file as it was, though others stand beside it; a variant that is off is.
 """
+import copy
 import json
 import os
 import sys
@@ -46,7 +54,7 @@ from fastapi import HTTPException  # noqa: E402
 from app.core import db, props as store  # noqa: E402
 from app.core.model_store import read_sidecar, write_sidecar  # noqa: E402
 from app.core.model_surface import _source_of  # noqa: E402
-from app.core.model_water import read_water, water_path  # noqa: E402
+from app.core.model_water import detect_water, read_water, water_path  # noqa: E402
 from app.routes import prop_variants, world  # noqa: E402
 
 FAILED = []
@@ -204,6 +212,61 @@ def main():
     now = store.get_prop(pid)
     check("a turned mesh is no other action", all(
         old[key] == now[key] for key in ("action_revision", "document_revision")) and old["revision"] != now["revision"])
+
+    print("[6] a detection is nobody's edit")
+    found = [json.loads(water_path(pool).read_text())]
+    found[0]["regions"] = [{**found[0]["regions"][0], "level": 0.5, "enabled": True,
+                            "look": {"preset": "pool", "tint": "#3aa7c4", "clarity": 0.75}}]
+    found[0]["regions"][0].pop("level_user", None)
+
+    def detect(fix):
+        with patch("app.blender.runner.is_available", return_value=True), \
+             patch("app.blender.runner.run", side_effect=lambda *a, **k: {"ok": True, "data": copy.deepcopy(found[0])}), \
+             patch("app.blender.refine.take_lod_slot", return_value=True), \
+             patch("app.blender.refine.free_lod_slot"):
+            result, reason = detect_water(pool, fix, target_m=2, measure="xyz")
+        assert reason == "ok", reason
+        return result
+    turned = {"x": 0, "y": 90, "z": 0}
+    status, answer = save(pid, {b: {"rotation": turned}})
+    check("the water of a turned mesh is not listed", status == 200 and not answer["variants"][1]["water"], str(answer))
+    detect(turned)
+    check("the detection after the bake leaves the revision", revision(pid) == answer["revision"])
+    status, detail = save(pid, {b: {"description": "a round pool"}}, answer["revision"])
+    check("the next Save goes through", status == 200, str(detail))
+    old = revision(pid)
+    far = {**found[0]["regions"][0], "id": "r1", "outline": [[5, 5], [6, 5], [6, 6], [5, 6]]}
+    found[0]["regions"] = [far, {**found[0]["regions"][0], "id": "r2", "level": 0.4}]
+    again = {r["id"]: r for r in detect(turned)["regions"]}
+    check("found again at another level: the revision stands", revision(pid) == old)
+    check("a known area keeps its id, a new one gets the next", sorted(again) == ["r1", "r2"] and again["r1"]["level"] == 0.4
+          and again["r2"]["outline"][0] == [5, 5], str({k: r["level"] for k, r in again.items()}))
+    status, _ = save(pid, {b: {"water": [{"id": "r1", "enabled": False}]}})
+    edited = revision(pid)
+    check("an admin's choice moves it", status == 200 and edited != old)
+    kept = {r["id"]: r["enabled"] for r in detect(turned)["regions"]}
+    check("found again after it: choice and revision stand", kept == {"r1": False, "r2": True} and revision(pid) == edited, str(kept))
+
+    print("[7] the last active variant")
+    raw = store.read_sidecar(pid)
+    for entry in raw["model_variants"]:
+        entry["active"] = False
+    store._write_sidecar(pid, raw)
+    status, detail = save(pid, {c: {"description": "a bowl"}})
+    check("a save that switches nothing", status == 200, str(detail))
+    status, detail = save(pid, {c: {"active": False}})
+    check("a switch-off with none left", status == 422, str((status, detail)))
+    status, detail = save(pid, {b: {"active": True}})
+    check("a switch-on", status == 200, str(detail))
+    before = files(pid)
+    try:
+        prop_variants.prop_variant_delete(pid, 1)
+        check("deleting the last active one is refused", False)
+    except HTTPException as exc:
+        check("deleting the last active one is refused", exc.status_code == 409 and files(pid) == before, str(exc.detail))
+    if len(store.list_variants(pid)) == 3:
+        prop_variants.prop_variant_delete(pid, 2)
+    check("one that is off is deleted", [v["uid"] for v in store.list_variants(pid)] == [a, b])
 
     print(f"FAILED: {len(FAILED)}" if FAILED else "all checks passed")
     return 1 if FAILED else 0

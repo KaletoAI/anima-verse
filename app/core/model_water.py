@@ -21,6 +21,7 @@ both scene payloads and the server's walk gate see the published water.
 """
 
 import copy
+import itertools
 import json
 import logging
 import math
@@ -298,6 +299,12 @@ def water_status(model_path, rotation):
     return {"status": "valid" if read_water(model_path, rotation) else "stale"}
 
 
+def water_edits(model_path):
+    """How often an admin changed this model's water, stale or not. What a
+    detection finds does not count: it is nobody's edit."""
+    return (_load(model_path) or {}).get("edits", 0) if model_path else 0
+
+
 def forget_water(location_id=""):
     """Invalidate parsed water and all derived scene/walk-gate caches.
 
@@ -340,8 +347,9 @@ def detect_water(model_path, rotation, *, target_m, measure, wait_s=0.0, preview
     failure handling. Detection runs outside the per-model lock. Publication
     reads and merges the latest structurally valid file under that lock, even
     when source identity is stale, so concurrent PATCHes are retained. Match each new outline centroid to an old region
-    because raster topology and numbered IDs may change on re-detection.
-    Carry enabled/look and explicitly edited levels; copy manual regions."""
+    because raster topology may change on re-detection. The first match keeps
+    the old id and a new region gets an unused one: an edit names its region by
+    id. Carry enabled/look and explicitly edited levels; copy manual regions."""
     from app.blender import refine, runner
 
     source = _source_of(model_path)
@@ -387,11 +395,13 @@ def detect_water(model_path, rotation, *, target_m, measure, wait_s=0.0, preview
     with write_gate.writing(), keyed_lock("model_water", str(Path(model_path).resolve())):
         if not _valid(data, model_path, rotation):
             return (None, "failed")
+        data["edits"] = water_edits(model_path)
         old = _load(model_path)
         if not old or not _valid(old, model_path, rotation, check_source=False):
             old = {"regions": []}
-        for index, region in enumerate(data["regions"], 1):
-            region["id"] = f"r{index}"
+        known = {old_region["id"] for old_region in old["regions"]}
+        unused = (f"r{n}" for n in itertools.count(1) if f"r{n}" not in known)
+        for region in data["regions"]:
             centroid_x, centroid_z = _centroid(region["outline"])
             match = next(
                 (
@@ -401,6 +411,11 @@ def detect_water(model_path, rotation, *, target_m, measure, wait_s=0.0, preview
                 ),
                 None,
             )
+            if match and match["id"] in known and match.get("kind") != "manual":
+                region["id"] = match["id"]
+                known.discard(match["id"])
+            else:
+                region["id"] = next(unused)
             if match:
                 region["enabled"] = match["enabled"]
                 region["look"] = copy.deepcopy(match["look"])
@@ -508,6 +523,7 @@ def patch_water(model_path, rotation, patch):
                 data["regions"].append(region)
         except (KeyError, TypeError, IndexError):
             raise ValueError("Invalid patch or unknown region id") from None
+        data["edits"] = data.get("edits", 0) + 1
         _write(model_path, data)
         return data
 
