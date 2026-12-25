@@ -9931,7 +9931,7 @@ composed bindings, offers, requests and their revalidation. The sidecar, the
 editor's save base and every export stay raw. Hence three revisions on the prop
 record: `revision` (the author save base: raw document and the state of its model
 files), `document_revision` (the raw document alone — a placement's stored
-provenance) and `action_revision` (the runtime document — what bindings, the
+provenance; on the record of one prop, not in the library list) and `action_revision` (the runtime document — what bindings, the
 scene's `definition_revision`, offers and requests carry). Without package
 actions the last two are equal. The scene fingerprint, the places cache and the offers
 key carry `prop_action_sources.signature()`, so a changed package setting needs

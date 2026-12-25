@@ -7071,7 +7071,9 @@ def list_props(*, full: bool = False, read_only: bool = False) -> List[Dict[str,
     for pid in _all_prop_ids():
         meta = read_sidecar(pid, read_only=read_only)
         if meta:
-            out.append(_prop_record(pid, meta, full=full, read_only=read_only))
+            rec = _prop_record(pid, meta, full=full, read_only=read_only)
+            del rec["document_revision"]    # read off the record of one prop only (room_recipe, a placement's provenance)
+            out.append(rec)
     return out
 
 

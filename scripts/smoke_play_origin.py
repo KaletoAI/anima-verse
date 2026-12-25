@@ -165,7 +165,9 @@ def payloads():
         "places, 3d": world_ops.build_locations_payload_3d(),
         "room entries": inventory_routes.list_room_items_route("L1", "hall", user=admin),
         "prop library": props.list_props(full=True),
-        "prop": [props.get_prop(p["id"]) for p in props.list_props()],
+        # "document_revision" came later, here and not in the library: what the scene compares a placement's stored
+        # "definition_revision" with, since "revision" covers the model files too (smoke_prop_save_once.py)
+        "prop": [{k: v for k, v in props.get_prop(p["id"]).items() if k != "document_revision"} for p in props.list_props()],
         "world props": world_routes.get_world_props_route(),
         # "revision" came later: the base of an item save (smoke_item_patch_revision.py)
         "items": [{k: v for k, v in one.items() if k != "revision"}
