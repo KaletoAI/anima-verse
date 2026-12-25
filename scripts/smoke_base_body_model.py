@@ -12,8 +12,10 @@ image service (``generate_mesh`` writes an unrigged fixture GLB,
 ``_auto_normalize`` / ``_attach_measurement`` / ``request_lod`` (recorders),
 the extension declarations (``rig_groups_for`` / ``resolved_extension_groups``
 return four enabled groups: ``part`` op attached_part, ``part_bone`` op
-attached_part_bone, ``inset`` op inset_part, ``jiggle`` op jiggle) and the
-GLB delivery copy (identity).
+attached_part_bone, ``inset`` op inset_part, ``jiggle`` op jiggle), the
+shape a package declares for a part (``part_shape``: a neutral one, build 1
+without params — a part without a shape is not built, which
+smoke_attached_part_pipeline.py covers) and the GLB delivery copy (identity).
 
 Fixtures: ``Demo`` (template human-default, profile image), ``DemoFox``
 (animal-default, profile image), ``DemoBare`` (human-default, profile image,
@@ -193,6 +195,7 @@ def main() -> int:
         from app.core import base_body, extension_rig, glb_delivery, hub_ops, model3d, model_refs
         from app.blender import refine
         from app.imagegen import service
+        from app.plugins.registry import PartShape
         from app.models.character import (get_character_dir, get_character_images_dir,
                                           get_character_profile, save_character_profile)
 
@@ -233,6 +236,7 @@ def main() -> int:
             (model3d, "request_lod"): model3d.request_lod,
             (extension_rig, "rig_groups_for"): extension_rig.rig_groups_for,
             (extension_rig, "resolved_extension_groups"): extension_rig.resolved_extension_groups,
+            (extension_rig, "part_shape"): extension_rig.part_shape,
             (glb_delivery, "delivery_path"): glb_delivery.delivery_path,
             (hub_ops, "create"): hub_ops.create,
         }
@@ -255,6 +259,7 @@ def main() -> int:
         extension_rig.rig_groups_for = lambda *a, **k: [dict(g) for g in GROUPS]
         extension_rig.resolved_extension_groups = lambda *a, **k: [
             {**g, "enabled": True, "flip": False} for g in GROUPS]
+        extension_rig.part_shape = lambda group_id: PartShape(1, {}) if group_id in ("part", "inset") else None
         glb_delivery.delivery_path = lambda path, **kw: path
         hub_ops.create = recording_create
         model_dir = get_character_dir("Demo") / "model3d"

@@ -39,7 +39,8 @@ up +y, front +z).
     Without an opening (rig not built): no channel, skipped with "Rig mouth_channel is not built on this model".
 [4] The extension step runs the mouth in its own isolated run, after the parts and before the extension bones:
     groups [capture, mouth, inset, attached] -> calls attached_part, inset_part, mouth_part, extension_bones;
-    a failing mouth run restores the bytes before it (the model still gets the other groups: bytes A I C).
+    a failing mouth run restores the bytes before it (the model still gets the other groups: bytes A I C). The two
+    parts have a neutral shape (build 1, no params), as a package would declare it: without one they are not built.
 [5] A model WITHOUT package groups (review of A203: the mouth group must not drag it through the clean-source and
     normalising machinery). Fixture: model bytes X, no ``prerig/``; ``_auto_normalize`` raises when called.
     a. Blender off (``refine.unavailable_reason`` = "blender refinement is disabled"): ok, nothing applied, status
@@ -217,6 +218,7 @@ def main():
 
     print("[4] the extension step")
     from app.core.rig_contract import BASE_JOINT_NAMES
+    from app.plugins.registry import PartShape
     from scripts.smoke_extension_rig_p0 import glb
     clean = glb(["mixamorig:" + name for name in BASE_JOINT_NAMES])
     source = tmp / "step/prerig/model.glb"
@@ -244,6 +246,7 @@ def main():
             stack.enter_context(patch("app.models.character.get_character_profile", return_value={}))
             stack.enter_context(patch.object(extension_rig, "rig_groups_for", return_value=declared))
             stack.enter_context(patch.object(extension_rig, "resolved_extension_groups", return_value=declared))
+            stack.enter_context(patch.object(extension_rig, "part_shape", return_value=PartShape(1, {})))
             stack.enter_context(patch.object(model3d, "_auto_normalize"))
             stack.enter_context(patch.object(model3d, "_validator_for",
                                              return_value=lambda blob: {"ok": blob.startswith(clean), "errors": []}))
