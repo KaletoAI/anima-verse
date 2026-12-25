@@ -1392,6 +1392,18 @@ select.ga-input optgroup {
 
 /* Gallery — vertical card list with thumbnail + meta + actions per row.
    Click the thumbnail to open a full-size lightbox overlay. */
+/* The one Save of the gallery's tags: in view however long the list is. */
+.ga-gallery-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  margin-top: 8px;
+  padding: 6px 10px 10px;
+  background: var(--bg-container, #161b22);
+  border: 1px solid var(--border, #30363d);
+  border-radius: var(--radius, 6px);
+}
+
 .ga-gallery-generate {
   display: flex;
   flex-wrap: wrap;

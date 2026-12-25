@@ -448,7 +448,6 @@ try {
     'tabs/quests/StartRunDialog.tsx#StartRunDialog': JOB,
     'tabs/world/FurnishDialog.tsx#FurnishDialog': JOB,
     'tabs/world/ImageSetDialog.tsx#ImageSetDialog': JOB,
-    'tabs/world/LocationGallery.tsx#LocationGallery': PICK,
   };
   const mute = files.filter((f) => f.endsWith('.tsx')).flatMap((f) => silentDialogs(relative(SRC, f), readFileSync(f, 'utf8')));
   eq('dialogs with fields that never ask', mute.filter((k) => !(k in DIALOGS)).join('\n'), '');

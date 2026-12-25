@@ -5,7 +5,8 @@ import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { WindowGlowEditor } from './LightEditors'
 import { FacadeSignsEditor } from './FacadeSigns'
 import { useToast } from '../../lib/Toast'
-import { useRecordDraft, type SaveResult } from '../../lib/useDraft'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useRecordDraft, useUnsavedScope, type SaveResult } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -40,9 +41,6 @@ interface LocationEditorProps {
   allLocations: Location[]
   /** Reloads the places; false = they could not be read. */
   onChanged: () => Promise<boolean>
-  /** Reports whether the draft differs from the saved location — the tree
-   *  guards selection changes against silently discarding it. */
-  onDirty?: (dirty: boolean) => void
   onDeleted: () => void
 }
 
@@ -103,7 +101,7 @@ export function PromptChangedBadge({
   )
 }
 
-export function LocationEditor({ location, items, allLocations, onChanged, onDirty, onDeleted }: LocationEditorProps) {
+export function LocationEditor({ location, items, allLocations, onChanged, onDeleted }: LocationEditorProps) {
   const { t } = useI18n()
   const { toast } = useToast()
   // Everything edits the ONE draft and only Save persists it. A reload of the places keeps the edited fields; when one
@@ -115,6 +113,8 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
   /** "Reload" of the stale notice: the next state replaces the edits. */
   const reloadPlace = useCallback(() => { void takeNext(onChanged) }, [onChanged, takeNext])
   const [tab, setTab] = useState<LocTab>('general')
+  // The place's own draft outlives a tab switch; what a tab keeps for itself (the gallery's tags) does not.
+  const { scope: tabScope, guard: guardTab, dialog: tabDialog } = useUnsavedScope()
   // Floor-plan tab: selected room, for the model adjustment strip.
   const [floorRoomSel, setFloorRoomSel] = useState('')
   // Inline "+ Room" input — no browser prompt dialogs in this UI.
@@ -142,11 +142,6 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
   const terrainText = (draft.terrain || '').trim().toLowerCase()
   const terrainEntry = terrainKinds.find((k) => k.kind === terrainText)
   const terrainUnknown = !!terrainText && terrainKinds.length > 0 && !terrainEntry
-
-  // The tab around it asks before the draft is replaced or left.
-  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
-  // Leaving the editor entirely never leaves a stale dirty flag behind.
-  useEffect(() => () => { onDirty?.(false) }, [onDirty])
 
   useEffect(() => {
     // A floor-plan selection belongs to the previous location — never carry
@@ -788,7 +783,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
             key={tb.id}
             type="button"
             className={`ga-btn ga-btn-sm${tab === tb.id ? ' ga-btn-primary' : ''}`}
-            onClick={() => setTab(tb.id)}
+            onClick={() => { if (tb.id !== tab) guardTab(() => setTab(tb.id)) }}
           >
             {t(tb.label)}
           </button>
@@ -800,10 +795,13 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
         changed={location.prompt_changed}
         onCleared={onChanged}
       />
-      {tab === 'general' ? generalTab
-        : tab === '2d' ? tab2d
-        : tab === '3d' ? tab3d
-        : tabFloor}
+      <UnsavedScopeProvider scope={tabScope}>
+        {tab === 'general' ? generalTab
+          : tab === '2d' ? tab2d
+          : tab === '3d' ? tab3d
+          : tabFloor}
+      </UnsavedScopeProvider>
+      {tabDialog}
 
       <ConfirmDialog
         open={confirmRemove}

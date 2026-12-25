@@ -27,12 +27,10 @@ interface RoomEditorProps {
   items: ItemRef[]
   /** Reloads the places; false = they could not be read. */
   onChanged: () => Promise<boolean>
-  /** Reports unsaved edits — the tree asks before another place or room replaces them. */
-  onDirty?: (dirty: boolean) => void
   onDeleted: () => void
 }
 
-export function RoomEditor({ location, room, items, onChanged, onDirty, onDeleted }: RoomEditorProps) {
+export function RoomEditor({ location, room, items, onChanged, onDeleted }: RoomEditorProps) {
   const { t } = useI18n()
   const { toast } = useToast()
   // A save writes the whole room list of the place, so the draft belongs to the place it was made from (`loaded`).
@@ -43,8 +41,6 @@ export function RoomEditor({ location, room, items, onChanged, onDirty, onDelete
   const revision = usePlaceRevision(loaded)
   /** "Reload" of the stale notice: the next state replaces the edits. */
   const reloadPlace = useCallback(() => { void takeNext(onChanged) }, [onChanged, takeNext])
-  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
-  useEffect(() => () => { onDirty?.(false) }, [onDirty])
   // Two tabs, mirroring the location editor: General (fields + items) and
   // 3D world (the room model). One draft spans both — Save persists it all.
   const [tab, setTab] = useState<'general' | '3d'>('general')

@@ -10,18 +10,26 @@ import { openLightbox } from '../../components/Lightbox'
 import { useEnlarge } from '../../components/ZoomButton'
 import { thumbUrl, thumbWidth } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
+import { useDropGoneFields, useRecordDraft } from '../../lib/useDraft'
+import { DetailToolbar } from '../../components/DetailToolbar'
 
 /** Card thumb: 100 CSS px (.ga-gallery-thumb). The card's click and the
  *  move dialog keep the ORIGINAL file. */
 const TILE_W = thumbWidth(100)
+
+type TagKey = `type:${string}` | `room:${string}`
+/** Type and room of every picture of the place, each a field of ONE draft: tag many, save once. */
+type GalleryTags = Record<TagKey, string>
 
 // ── Gallery — list, type-change, night-variant, delete, enlarge. ───────────
 
 interface GalleryCardProps {
   filename: string
   url: string
+  /** The type as edited; `storedType` is what the picture still is to the server. */
   type: string
-  /** Room this image is assigned to ('' = the location itself). */
+  storedType: string
+  /** Room this image is assigned to ('' = the location itself), as edited. */
   room: string
   /** Rooms of this location, for the assignment picker. */
   roomOptions: Array<{ id: string; label: string }>
@@ -43,6 +51,7 @@ const GalleryCard = memo(function GalleryCard({
   filename,
   url,
   type,
+  storedType,
   room,
   roomOptions,
   onSetRoom,
@@ -127,7 +136,7 @@ const GalleryCard = memo(function GalleryCard({
               </option>
             ))}
           </select>
-          {!isBuildingType(type) ? (
+          {!isBuildingType(storedType) ? (
             <button
               className="ga-btn ga-btn-sm"
               disabled={isBusy}
@@ -140,7 +149,7 @@ const GalleryCard = memo(function GalleryCard({
           <button
             className="ga-btn ga-btn-sm"
             disabled={isBusy}
-            onClick={() => onRegen({ filename, type })}
+            onClick={() => onRegen({ filename, type: storedType })}
             title={t('Adjust this image via a reference-capable backend + prompt (saved as a new image)')}
           >
             ♻
@@ -211,25 +220,76 @@ export function LocationGallery({
   const [moveImage, setMoveImage] = useState<string | null>(null)
   const [moveTarget, setMoveTarget] = useState('')
 
+  // An answer for a place that is no longer open must not become this one's pictures.
+  const shownRef = useRef(locationId)
+  shownRef.current = locationId
   const reload = useCallback(async () => {
     try {
       const d = await apiGet<GalleryResponse>(
         `/world/locations/${encodeURIComponent(locationId)}/gallery`,
       )
+      if (shownRef.current !== locationId) return
       setData({
         images: d.images || [],
         image_rooms: d.image_rooms || {},
         image_types: d.image_types || {},
         image_metas: d.image_metas || {},
       })
-    } catch {
-      setData({ images: [] })
+    } catch (e) {
+      if (shownRef.current !== locationId) return
+      // What is on screen stays, and with it every tag that is not saved yet.
+      setData((shown) => shown || { images: [] })
+      toast(t('Failed to load') + ': ' + (e as Error).message, 'error')
     }
-  }, [locationId])
+  }, [locationId, t, toast])
 
+  // The pictures of another place are not stale data, they are the wrong ones.
+  useEffect(() => { setData(null) }, [locationId])
   useEffect(() => {
     reload()
   }, [reload])
+
+  const stored = useMemo(() => {
+    const tags: GalleryTags = {}
+    for (const image of data?.images || []) {
+      tags[`type:${image}`] = data?.image_types?.[image] || ''
+      tags[`room:${image}`] = data?.image_rooms?.[image] || ''
+    }
+    return tags
+  }, [data])
+  const { draft: tags, set: setTags, dirty, saving, save, discard } = useRecordDraft<GalleryTags>({
+    id: `${locationId}/${roomFilter || ''}/${mode}`, stored,
+    save: async (changed) => {
+      const failed: TagKey[] = []
+      let error: Error | null = null
+      const entries = Object.entries(changed) as [TagKey, string][]
+      // One after the other: the server rewrites the gallery's one record for every picture.
+      for (const [key, value] of entries) {
+        const field = key.slice(0, 4)
+        try {
+          await apiPost(
+            `/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(key.slice(5))}/${field}`,
+            { [field]: value },
+          )
+        } catch (e) {
+          failed.push(key)
+          error ??= e as Error
+        }
+      }
+      if (error && failed.length === entries.length) throw error
+      if (error) {
+        return { failed, message:
+          `${t('Not everything was saved — the rest is still marked as unsaved')}: ${error.message}` }
+      }
+      const moved = entries.some(([key, value]) => key.startsWith('room:')
+        || isBuildingType(value) !== isBuildingType(stored[key]))
+      return { message: moved ? t('Saved. A picture given to another room or view is shown there now.') : undefined }
+    },
+  })
+  useDropGoneFields(tags, stored, setTags)
+  const unsaved = (Object.keys(stored) as TagKey[]).filter((key) => tags[key] !== stored[key]).length
+  const setType = useCallback((image: string, type: string) => setTags({ [`type:${image}`]: type }), [setTags])
+  const setRoom = useCallback((image: string, roomId: string) => setTags({ [`room:${image}`]: roomId }), [setTags])
 
   // The 3D building model itself (status/viewer/placement and the mesh
   // generation) lives in BuildingModelPanel — this gallery only produces the
@@ -255,7 +315,6 @@ export function LocationGallery({
 
   const types = data?.image_types || {}
   const metas = data?.image_metas || {}
-  const rooms = data?.image_rooms || {}
 
   // The rooms an image can be assigned to. Every room of the place, labelled
   // by `roomLabel` — that helper is the one spot that knows the reserved
@@ -269,36 +328,12 @@ export function LocationGallery({
     [location.rooms, t],
   )
 
-  /** Assign an image to a room — '' clears the assignment (location level).
-   *  The assignment decides WHICH view the image shows up in, so the tile may
-   *  leave the current list right after this; the toast says where it went. */
-  const setRoom = useCallback(
-    async (image: string, roomId: string) => {
-      setBusy(image)
-      try {
-        await apiPost(
-          `/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(image)}/room`,
-          { room: roomId },
-        )
-        const label = roomId
-          ? (roomOptions.find((r) => r.id === roomId)?.label || roomId)
-          : t('the location')
-        toast(t('Image assigned to {name}').replace('{name}', label))
-        await reload()
-      } catch (e) {
-        toast(t('Error') + ': ' + (e as Error).message, 'error')
-      } finally {
-        setBusy(null)
-      }
-    },
-    [locationId, reload, roomOptions, t, toast],
-  )
-
   // Filter to the selected room (if provided): keep images explicitly
   // assigned to it; images without a room assignment fall back to the
   // location level and stay visible at the location detail. On top of that
   // the mode splits the 2D world (everything except building images) from
-  // the 3D world (only the building images that feed the model).
+  // the 3D world (only the building images that feed the model). It goes by
+  // what is STORED: a picture being tagged stays in view until Save.
   const images = useMemo(() => {
     const all = data?.images || []
     const rms = data?.image_rooms || {}
@@ -322,24 +357,6 @@ export function LocationGallery({
     return (data?.images || []).filter((f) => tps[f] === 'building-front'
       && (roomFilter ? rooms[f] === roomFilter : !rooms[f]))
   }, [data, roomFilter])
-
-  const setType = useCallback(
-    async (image: string, type: string) => {
-      setBusy(image)
-      try {
-        await apiPost(
-          `/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(image)}/type`,
-          { type },
-        )
-        await reload()
-      } catch (e) {
-        toast(t('Error') + ': ' + (e as Error).message, 'error')
-      } finally {
-        setBusy(null)
-      }
-    },
-    [locationId, reload, t, toast],
-  )
 
   // Truly fire-and-forget like `submitGenerate`: the request answers only when the render is done.
   const submitNight = useCallback(
@@ -778,16 +795,17 @@ export function LocationGallery({
       <div className="ga-gallery-list">
         {images.map((filename) => {
           const meta = metas[filename] || {}
-          const type = types[filename] || ''
+          const storedType = types[filename] || ''
           const url = `/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(filename)}`
-          const isBusy = busy === filename
+          const isBusy = busy === filename || saving
           return (
             <GalleryCard
               key={filename}
               filename={filename}
               url={url}
-              type={type}
-              room={rooms[filename] || ''}
+              type={tags[`type:${filename}`] ?? storedType}
+              storedType={storedType}
+              room={tags[`room:${filename}`] ?? ''}
               roomOptions={roomOptions}
               onSetRoom={setRoom}
               meta={meta}
@@ -803,6 +821,10 @@ export function LocationGallery({
             />
           )
         })}
+      </div>
+      <div className="ga-gallery-save">
+        <DetailToolbar inline count={unsaved} dirty={dirty} saving={saving} onDiscard={discard}
+          onSave={() => { void save().then(reload) }} />
       </div>
 
       {moveImage ? (

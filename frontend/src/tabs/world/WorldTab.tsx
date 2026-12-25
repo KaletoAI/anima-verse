@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { useDiscardGuard } from '../../lib/useDraft'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useUnsavedScope } from '../../lib/useDraft'
 import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { ImportButton } from '../../components/ImportExport'
@@ -21,10 +22,9 @@ export function WorldTab() {
   const { toast } = useToast()
   const [locations, setLocations] = useState<Location[] | null>(null)
   const [selection, setSelection] = useState<Selection>(null)
-  // The open editor (place or room) reports its dirty state; another row of
-  // the tree asks before it replaces the draft.
-  const [editorDirty, setEditorDirty] = useState(false)
-  const { guard, dialog: discardDialog } = useDiscardGuard(editorDirty)
+  // The open editor and the gallery beside it report their unsaved work to the
+  // scope; another row of the tree asks before it replaces them.
+  const { scope, guard, dialog: discardDialog } = useUnsavedScope()
   const guardedSelect = useCallback((s: Selection) => {
     if (JSON.stringify(selection) !== JSON.stringify(s)) guard(() => setSelection(s))
   }, [guard, selection])
@@ -191,6 +191,7 @@ export function WorldTab() {
           ))}
         </ul>
       </ListPane>
+      <UnsavedScopeProvider scope={scope}>
       {selection?.kind === 'location' && selectedLocation ? (
         /* Location view: the tabbed editor (General / 2D / 3D) owns the
            gallery inside its tabs, so it spans the form + gallery columns. */
@@ -200,7 +201,6 @@ export function WorldTab() {
             items={items}
             allLocations={locations}
             onChanged={reload}
-            onDirty={setEditorDirty}
             onDeleted={() => {
               setSelection(null)
               reload()
@@ -216,7 +216,6 @@ export function WorldTab() {
                 room={selectedRoom}
                 items={items}
                 onChanged={reload}
-                onDirty={setEditorDirty}
                 onDeleted={() => {
                   setSelection({ kind: 'location', locationId: selectedLocation.id })
                   reload()
@@ -242,6 +241,7 @@ export function WorldTab() {
           </aside>
         </>
       )}
+      </UnsavedScopeProvider>
 
       <PromptDialog
         open={askNewName}
