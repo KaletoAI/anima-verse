@@ -407,6 +407,7 @@ def meaning(root):
     from app.core import act_engine, chat_engine, expression_regen, figure_build, llm_queue, model3d, perception, thoughts, variant_gate
     from app.core.prompt_builder import PromptBuilder
     from app.imagegen.base import MediaGenerationDisabled
+    from app.imagegen.selection import BackendPool
     from app.imagegen.service import ImageService as Service
     from app.models import account, character, inventory, memory
     from app.core import users
@@ -475,7 +476,7 @@ def meaning(root):
         lambda: act_engine.perform_act("Gone", "waves", "room"), lambda: thoughts.ThoughtRunner().run_thought_turn("Gone"),
         lambda: perception.record_utterance(speaker="Gone", content="hello", location_id="P", room_id="x"))], ["refused"] * 4 + [None])
     service = object.__new__(Service)
-    service.__dict__.update(enabled=True, instance=None)
+    service.enabled, service.instance, service._pool = True, None, BackendPool([])  # enabled is asked of the pool as well
     stage = type("Stage", (), {"op": type("Op", (), {"inputs": {"character": "Gone"}})(), "prepare": lambda self: 1 / 0})()
     check("d) media entries", [refused(call) for call in (lambda: figure_build.start("Gone", reason="manual"), lambda: model3d.trigger_generation("Gone"),
           lambda: service.generate_from_input(json.dumps({"agent_name": "Gone", "prompt": "a hill"})),

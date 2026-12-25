@@ -60,6 +60,7 @@ def integration():
         paths.init(Path(tmp)); paths.init_instance(Path(tmp) / 'instance')
         from app.core import db, face_retexture as face, model3d, hub_ops
         from app.models.character import save_character_profile
+        from app.imagegen.selection import BackendPool
         from app.imagegen.service import ImageService
         from app.routes.characters import (check_character_face_retexture,
                                           preview_character_face_photo,
@@ -109,7 +110,7 @@ def integration():
             backend._tls.result_files = [{'name': 'corrected.glb', 'mime': 'model/gltf-binary'}]
             return [fixture(corrected=True)]
         service = ImageService.__new__(ImageService)
-        service._pool = SimpleNamespace(backends=[backend])
+        service._pool = BackendPool([backend])  # the real pool: nobody has probed the backend, so the open route may pick it
         def routed(_occasion, render, **kwargs):
             return render(backend), None
         with (patch('app.imagegen.service.get_image_service', return_value=service),

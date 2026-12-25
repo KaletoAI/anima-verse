@@ -229,8 +229,10 @@ def main() -> int:
 
     print("\n[2] the image path (generate_from_input)")
     from app.imagegen import service as svc_mod
+    from app.imagegen.selection import BackendPool
     svc = svc_mod.ImageService.__new__(svc_mod.ImageService)
     svc.enabled = True
+    svc._pool = BackendPool([])  # enabled is asked of the pool as well
     svc._wait_for_explicit_backend = lambda *a, **k: flux
     svc._wait_for_backend = lambda *a, **k: flux
     svc_mod.render_has_reference_image = lambda *a, **k: False
