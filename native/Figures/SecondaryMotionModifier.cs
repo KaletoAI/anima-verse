@@ -28,7 +28,11 @@ namespace AnimaNative.Figures;
 /// </summary>
 public partial class SecondaryMotionModifier : SkeletonModifier3D
 {
-    private sealed record SkinBinding(MeshInstance3D Mesh, int[] Nodes, Affine[] BindPoses);
+    private sealed record SkinBinding(MeshInstance3D Mesh, int[] Nodes, Affine[] BindPoses)
+    {
+        /// <summary>The last step's matrices, written anew by each step.</summary>
+        public readonly Affine[] Mats = new Affine[Nodes.Length];
+    }
 
     private sealed record Surface(MeshInstance3D Mesh, int Index, Material? Previous, ShaderMaterial Material, SkinBinding Skin);
 
@@ -60,6 +64,7 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
     private readonly List<SkinBinding> _skins = new();
     private readonly List<Surface> _surfaces = new();
     private readonly List<(Rid Skeleton, int Bind, Transform3D Xf)> _push = new();
+    private bool[]? _affected;
     private bool _pushQueued;
     private bool _resetRequested;
     private PairContact.Nodes? _pairNodes;
@@ -86,7 +91,8 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
     public int CorrectedSurfaces => _surfaces.Count;
     /// <summary>The surfaces whose material could not be carried (their normals stay stock), with the reason.</summary>
     public List<string> Skipped { get; } = new();
-    /// <summary>The skin matrices of the last step for every bind of every skin (skeleton space), the check's skinning.</summary>
+    /// <summary>The skin matrices of the last step for every bind of every skin (skeleton space), the check's skinning;
+    /// the next step writes into the same arrays.</summary>
     public IReadOnlyList<(MeshInstance3D Mesh, Affine[] Skin)> LastSkins => _lastSkins;
     private readonly List<(MeshInstance3D, Affine[])> _lastSkins = new();
     /// <summary>The binds pushed exactly to the RenderingServer in the last step.</summary>
@@ -329,7 +335,7 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
             skel.SetBonePoseScale(i, t.Basis.Scale);
         }
         // Every bind whose bone is owned or hangs below an owned one gets its exact matrix.
-        var affected = new bool[_rig.Count];
+        var affected = _affected ??= new bool[_rig.Count];
         foreach (int i in _rig.PreOrder)
             affected[i] = owned.Contains(i) || (_rig.Parent(i) is var p && p >= 0 && affected[p]);
         var baseInv = _rig.Base.Inverted();
@@ -337,7 +343,7 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
         _lastSkins.Clear();
         foreach (var skin in _skins)
         {
-            var mats = new Affine[skin.Nodes.Length];
+            var mats = skin.Mats;
             for (int j = 0; j < mats.Length; j++)
             {
                 mats[j] = baseInv.Times(_rig.World[skin.Nodes[j]]).Times(skin.BindPoses[j]);
@@ -350,11 +356,7 @@ public partial class SecondaryMotionModifier : SkeletonModifier3D
             _lastSkins.Add((skin.Mesh, mats));
         }
         PushedBinds = _push.Count;
-        foreach (var s in _surfaces)
-        {
-            var mats = _lastSkins.FirstOrDefault(e => e.Item1 == s.Mesh).Item2;
-            if (mats is not null) SkinNormalMaterial.SetSkin(s.Material, mats);
-        }
+        foreach (var s in _surfaces) SkinNormalMaterial.SetSkin(s.Material, s.Skin.Mats);
         if (_push.Count > 0 && !_pushQueued)
         {
             _pushQueued = true;

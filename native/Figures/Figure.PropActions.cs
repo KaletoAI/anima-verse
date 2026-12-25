@@ -46,7 +46,7 @@ public partial class Figure
             var name=PlayName(kind,false); player.Play(name); CurrentClip=kind; CurrentKind=kind;
         }
         _transition!.Time=time; _travelAction=_transition;
-        player.SpeedScale=0; player.Seek(time,true);
+        _unplayed=0; player.SpeedScale=0; player.Seek(time,true);
         double yaw=PropActionMotion.Number(spec["access"]?["yaw"])*Math.PI/180;
         if(_turn is null) Yaw=TargetYaw=yaw;
         _lift=PropEntryLift=lift.Value;
@@ -87,7 +87,7 @@ public partial class Figure
             if(Math.Abs(last-first)<1e-6) { if(Math.Abs(startLift)>1e-6) return false; fraction=1; }
             else fraction=Math.Clamp((PropHipsHeight(animation,hips,time)-first)/(last-first),0,1);
         } else if(Math.Abs(startLift)>1e-6) return false;
-        _transition!.Time=time; player.SpeedScale=0; player.Seek(time,true);
+        _transition!.Time=time; _unplayed=0; player.SpeedScale=0; player.Seek(time,true);
         _lift=startLift*(1-fraction);
         HorizontalCorrection=HeightOffsetsOf?.Invoke(kind).Shift ?? default; HorizontalScale=1;
         SecondaryFrozen=false; UpdateFigure(0); return true;

@@ -523,6 +523,7 @@ public partial class Figure : Node3D
         IsGlb = isGlb;
         Skeleton = skeleton;
         Player = player;
+        _unplayed = 0;
         // Bind the plan to the new body BEFORE UpdateClip can consult it.
         _invalidatedClips.Clear();
         _pairHipsTracks.Clear();
@@ -951,6 +952,7 @@ public partial class Figure : Node3D
         // A different action starts from its first frame (the browser's reset().fadeIn(0.25)); a bridge on screen fades.
         if (_currentRun is { } run) run.FadeOutAt ??= _animTime;
         _currentRun = null;
+        PlayOwed();   // a resting figure's owed time belongs to the clip that ran
         Player.Play(playName, ClipLibraryRules.CrossfadeS);
         if (restart) Player.Seek(0, false);
         CurrentClip = resolved;
@@ -1028,6 +1030,7 @@ public partial class Figure : Node3D
         _terrainClip = false;
         _sink = 0;
         var anim = p.GetAnimation(clipName);
+        PlayOwed();
         double duration = anim.Length > 0 ? anim.Length : 1;
         double clipT = Math.Max(t, 0);
         double want = loop ? clipT % duration : Math.Min(clipT, duration - 1e-3);
@@ -1080,9 +1083,12 @@ public partial class Figure : Node3D
         bool loop = anim.LoopMode != Animation.LoopModeEnum.None;
         double clipT = Math.Max(t, 0);
         double want = loop ? clipT % duration : Math.Min(clipT, duration - 1e-3);
-        double raw = Math.Abs(p.CurrentAnimationPosition - want);
+        // Where the clip stands once a resting figure's owed time is played.
+        double at = p.CurrentAnimationPosition + _unplayed * _unplayedSpeed;
+        double raw = Math.Abs((loop ? at % duration : Math.Min(at, duration)) - want);
         if ((loop ? Math.Min(raw, duration - raw) : raw) > PairClip.ResyncS)
         {
+            _unplayed = 0;
             if (!p.IsPlaying()) p.Play(name);
             p.Seek(want, false);
         }
@@ -1145,6 +1151,7 @@ public partial class Figure : Node3D
         _travelAction = _travelPath is not null ? run : null;
         StartTurn(_travelPath is not null ? run.Extras?.Turn : null, run);
         GD.Print($"[figures] {CharacterName}: bridge {CurrentKind} -> {via}");
+        PlayOwed();
         if (_currentRun is { } prev) prev.FadeOutAt ??= _animTime;
         // figures.ts: `bridge.setLoop(THREE.LoopOnce, 1)` — a bridge is a one-shot whatever the listing says.
         var name = PlayName(via, false);
@@ -1498,6 +1505,57 @@ public partial class Figure : Node3D
         _turnNow = _turnBase = _lift = _liftStart = _liftCarry = _liftCarryAt = 0;
     }
 
+    /// <summary>
+    /// Nobody can see the figure (<see cref="FigureManager.Sight"/>): its clip, its hair, its garments and its clothing are
+    /// posed at 8 Hz with the summed time (<see cref="FigureRest"/>). The frame it is seen again catches up at once.
+    /// </summary>
+    public bool Resting { get; set; }
+    /// <summary>A pair scene or a finale that began this very frame is posed already.</summary>
+    private bool AtRest => Resting && Pair is null && Finale is null;
+    private static int _made;
+    // The golden ratio spreads any number of figures evenly over the beat.
+    private readonly FigureRest _rest = new(_made++ * 0.6180339887 % 1);
+    /// <summary>Seconds the player has not advanced yet and the speed they ran at; more than 0 between two calls only
+    /// while the figure rests.</summary>
+    private double _unplayed;
+    private float _unplayedSpeed;
+    private (Skeleton3D? Of, bool Manual) _modifiersRest;
+
+    /// <summary>How often the figure was posed (the check).</summary>
+    public int PoseSteps { get; private set; }
+
+    /// <summary>One frame's time for the player: it runs at the speed set for this frame.</summary>
+    private void OweClip(double dt)
+    {
+        if (Player is not { } p) return;
+        if (_unplayedSpeed != p.SpeedScale) PlayOwed();
+        _unplayedSpeed = p.SpeedScale;
+        _unplayed += dt;
+    }
+
+    private void PlayOwed()
+    {
+        if (Player is not { } p || _unplayed <= 0) return;
+        float now = p.SpeedScale;
+        p.SpeedScale = _unplayedSpeed;
+        p.Advance(_unplayed);
+        p.SpeedScale = now;
+        _unplayed = 0;
+    }
+
+    /// <summary>
+    /// The engine runs the skeleton's modifiers (secondary motion, strand hair, cloth, garment push) once a frame; a
+    /// resting figure's run only with its pose (<see cref="UpdateFigure"/>).
+    /// </summary>
+    private void RestModifiers()
+    {
+        if (Skeleton is not { } skel) return;
+        bool rest = AtRest, was = _modifiersRest.Of == skel && _modifiersRest.Manual;
+        if (was != rest)
+            skel.ModifierCallbackModeProcess = rest ? Skeleton3D.ModifierCallbackModeProcessEnum.Manual : Skeleton3D.ModifierCallbackModeProcessEnum.Idle;
+        _modifiersRest = (skel, rest);
+    }
+
     private double WeightOf(BridgeRun run)
         => run.FadeOutAt is { } at ? Math.Max(0, 1 - (_animTime - at) / ClipLibraryRules.CrossfadeS) : 1;
 
@@ -1508,10 +1566,14 @@ public partial class Figure : Node3D
     /// a bridge that reached its end lets go; the turn ψ(t) goes onto the root and the instance is turned back about the
     /// pivot; the travel carries the instance; the lift follows the ramp, fading with the bridge's weight once it no
     /// longer owns the body.
+    /// Nobody can see it (<see cref="Resting"/>): the pose waits for its beat, everything about WHERE the figure is goes on.
     /// </summary>
     public void UpdateFigure(double dt)
     {
-        TickProcedural(dt);
+        bool posed = _rest.Step(AtRest, dt, out double due);
+        OweClip(dt);
+        RestModifiers();
+        if (posed) TickProcedural(due);
         if (_pendingYaw is { } py && !HoldsFacing)
         {
             TargetYaw = py;
@@ -1519,10 +1581,15 @@ public partial class Figure : Node3D
         }
         Yaw = NpcWalk.EaseYaw(Yaw, TargetYaw, dt);
         _animTime += dt;
-        if (Secondary is not null) Secondary.FreshRig = false;
-        Player?.Advance(dt);
-        // The open mouth of the last surface pass, over whatever the clip wrote for the jaw (FigureSurface).
-        _channels?.Surface.PoseMouth();
+        if (posed)
+        {
+            PoseSteps++;
+            if (Secondary is not null) Secondary.FreshRig = false;
+            if (_unplayed > 0) PlayOwed();
+            else Player?.Advance(0);
+            // The open mouth of the last surface pass, over whatever the clip wrote for the jaw (FigureSurface).
+            _channels?.Surface.PoseMouth();
+        }
         foreach (var run in _runs) run.Time = Math.Min(run.Length, run.Time + dt);
         if (_transition is { } tr && tr.Time >= tr.Length) ReleaseBridge();   // the mixer's "finished"
         bool turning = _turn is not null && _turnAction is not null;
@@ -1571,10 +1638,14 @@ public partial class Figure : Node3D
                              && WeightOf(r) <= 0);
         ApplyRotation();
         ApplyBody();
+        if (!posed) return;
         // after the clip pose, in phase A: the offset is in the bone poses before any skeleton updates (PairHeightPose)
-        TickPairHeight(dt);
+        TickPairHeight(due);
         // figureRuntime.ts poseStep: the pose is final, the draped garments take their pose shapes.
         PoseShapes?.Update();
         TickSecondary();
+        // The engine counts an awake figure's own frame; what a rest owes comes on top.
+        double owed = AtRest ? due : due - dt;
+        if (owed > 0) Skeleton?.Advance(owed);
     }
 }

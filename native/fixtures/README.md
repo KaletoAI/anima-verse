@@ -1830,6 +1830,8 @@ and `Root` → `mixamorig:Spine1 (0,0,0)` → `mixamorig:Spine2 (0,1,0)` → `B 
   (0, (2 − sin 20°)/2, (1 + cos 20°)/2) = (0, 0.828990, 0.969846).
 - **M9** with `SecondaryManual` off, three engine frames step the modifier at least twice (Skeleton3D runs it after
   the mixer in its deferred update).
+- **M10** a resting figure: 64 frames of 1/64 s = 1 s = 8 beats of 0.125 s → 8 poses and 8 steps of the modifier; awake again
+  both come every frame.
 - **M8** information only: a demo-world figure with an extension group (54 joints), one group over
   its non-Mixamo joints with the shipped declaration's parameters, a 1 s walk at 1.5 m/s and a 1 s stop at 60 fps: the
   particles built, the corrected surfaces and the largest stock-normal error its extension binds reach.

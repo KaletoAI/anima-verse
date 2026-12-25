@@ -33,6 +33,8 @@ namespace AnimaNative.Check;
 ///   M7 the anchor blend (scripts/smoke_extension_rig_anchor_blend.mjs): B at bind (0, 1, 1); Spine2 turned 20° about
 ///      X puts B's head at (0, (2 − sin 20°)/2, (1 + cos 20°)/2) = (0, 0.828990, 0.969846);
 ///   M9 the engine itself steps the modifier (not manual) once the figure is in the tree;
+///   M10 a resting figure (nobody sees it): 64 frames of 1/64 s are 1 s = 8 beats of 0.125 s, so 8 poses and 8 steps of
+///      the modifier; awake again both come every frame;
 ///   M8 (information) the demo figure, when the repository's demo world is next to the fixtures: its extension
 ///      joints, the chains built, and the stock normal error its scale reaches over a walk and a stop.
 /// </summary>
@@ -159,9 +161,33 @@ public static class SecondaryCheck
             Expect("M9 the engine stepped the modifier", liveSteps >= 2, $"{liveSteps} steps");
             fig.QueueFree();
 
+            // ---- M10 a resting figure: the modifier runs with the pose, 8 times a second ----
+            (fig, mod, skel) = Make(world, glb, "Rest", swing);
+            fig.SecondaryManual = false;
+            fig.UpdateFigure(0);
+            await host.ToSignal(host.GetTree(), SceneTree.SignalName.ProcessFrame);
+            await host.ToSignal(host.GetTree(), SceneTree.SignalName.ProcessFrame);
+            fig.Resting = true;
+            async Task<(int Poses, int Steps)> Frames(int n)
+            {
+                int poses = fig.PoseSteps, steps = mod.Steps;
+                for (int i = 0; i < n; i++)
+                {
+                    fig.UpdateFigure(1.0 / 64);
+                    await host.ToSignal(host.GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
+                return (fig.PoseSteps - poses, mod.Steps - steps);
+            }
+            var rest = await Frames(64);
+            Expect("M10 64 resting frames of 1/64 s: 8 poses, 8 steps", rest is (8, 8), $"{rest}");
+            fig.Resting = false;
+            var awake = await Frames(8);
+            Expect("M10 awake again: a pose and a step each frame", awake is (8, >= 8), $"{awake}");
+            fig.QueueFree();
+
             var hair = HairCheck.Run(world) + HairStrandCheck.Run(world) + GarmentPushCheck.Run(world);
             var demo = DemoFigure(world, fixtures);
-            var report = $"secondary M1..M9 ok (C3 extents 2/1.5, rings 0.2 @ 0.75/2.25, normal fix {before:0.00}°; step trail {trail:0.0000}°, "
+            var report = $"secondary M1..M10 ok (C3 extents 2/1.5, rings 0.2 @ 0.75/2.25, normal fix {before:0.00}°; step trail {trail:0.0000}°, "
                          + $"jump reset, frozen kept, far still; anchor blend ok; engine-stepped {liveSteps}×); {hair}{demo}";
             GD.Print($"[check-secondary] {report}");
             return report;

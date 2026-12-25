@@ -84,6 +84,11 @@ vectors of `shared/test-vectors/scene_*.json` (and `light_pool`, `ambience`, `mi
 - **places data and problems**: the place markers with their lift, lift stops, stair flights, vertical targets and
   corridor stands on every mounted location (for E5/E7, nothing drawn — the browser draws place rings only
   embodied), and the composer's problems of the avatar's location as a HUD toast (see "Places data and problems");
+- **frame budget** (review 2026-12-25): model mounts have 5 ms of a frame, nearest to the camera first (`Core/World/MountQueue.cs`;
+  before the arrival they run at once); a figure nobody can see — hidden, or it and its sun shadow outside the camera's view —
+  is posed 8 times a second with the summed time while its orders and its place go on every frame (`Core/Figures/FigureRest.cs`,
+  never the player's own figure, a pair scene, a finale or the photo mode, and nobody rests while a mirror draws); lamp
+  halos are drawn per 16 m cube (`World/HaloBatches.cs`);
 - **§ B5a verify** after every mount: `-- --verify` prints `[verify] <loc>: N numbers checked, no deviation > 0.01 m`
   per location (otherwise only a location with a deviation is logged).
 
@@ -487,6 +492,7 @@ Arguments after `--` (no .env; all optional):
 | `--check poseshapes` | only the pose shapes section (`Check/PoseShapeCheck.cs` on `fixtures/poseshapes`: import, weights against hand numbers, deformed vertices, nothing written on an unchanged pose, zero allocations, cloth motion on and off, model swap, underwater ghost); `ANIMA_POSE_FIGURE=<GLB>` adds a real figure's weights. Then exit 0/1 |
 | `--check clips` | only the lazy clip-fit section (`Check/ClipFitCheck.cs` on `fixtures/bridges` + `fixtures/pairs`: what the build fits, bridges and a pair half asked for the first time later — the figures hold, then play — and every lazily fitted clip against an eager fit: keys, extras and poses bit for bit; C9 the gait clips' own speed on the real rigs, plan E7 Task 3), then exit 0/1 |
 | `--check meshdata` | only the mesh data of the figures (`Check/MeshDataCheck.cs`: the arrays the parse worker reads equal the engine's bit for bit for every skinned fixture file; building templates and bodies, a tier swap, a new secondary motion and a pick fetch no mesh back from the engine), then exit 0/1 |
+| `--check rest` | only the resting figures (`Check/FigureRestCheck.cs` on `fixtures/bridges`, numbers in its header: the same figures posed every frame and out of view — same places, facings and clips in every frame, 8 poses a second, the first seen frame shows the same pose), then exit 0/1 |
 | `--check figures` | only the figure section (`Check/CheckRunner.cs` `CheckFigures` on the fixture world: whole library, set chain, actions and aliases, activity clips, one-shot hold, model revision, model queue, tiers 25/35, the importer cross-check `rest_reference.json`), then exit 0/1 |
 | `--check-bench` | offline bench smoke: fixture world + a 0.5 s warm-up / 2 s drive on the headless dummy renderer, then exit 0/1 (with `--scatter`: the fixture's scatter layers ride along) |
 

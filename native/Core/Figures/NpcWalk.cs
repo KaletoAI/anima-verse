@@ -90,12 +90,17 @@ public static class NpcWalk
     }
 
     /// <summary><c>neighbourFacing(pos, others)</c>: the centroid of the others inside the strict 4.5 m sphere, else null.</summary>
-    public static Vec3? NeighbourFacing(Vec3 pos, IEnumerable<Vec3> others)
+    public static Vec3? NeighbourFacing(Vec3 pos, IReadOnlyList<Vec3> others) => NeighbourFacing(pos, others, -1);
+
+    /// <summary>The same for figure <paramref name="self"/> of <paramref name="all"/> (−1 = everyone in it is another).</summary>
+    public static Vec3? NeighbourFacing(Vec3 pos, IReadOnlyList<Vec3> all, int self)
     {
         double cx = 0, cy = 0, cz = 0;
         int count = 0;
-        foreach (var p in others)
+        for (int i = 0; i < all.Count; i++)
         {
+            if (i == self) continue;
+            var p = all[i];
             double dx = p.X - pos.X, dy = p.Y - pos.Y, dz = p.Z - pos.Z;
             if (Math.Sqrt(dx * dx + dy * dy + dz * dz) < NeighbourRadiusM)
             {

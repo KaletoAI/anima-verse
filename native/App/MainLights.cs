@@ -1,7 +1,10 @@
+using System.Linq;
 using System.Text.Json;
+using AnimaNative.Figures;
 using AnimaNative.Scene;
 using AnimaNative.World;
 using Godot;
+using CoreVec3 = AnimaNative.Overview.Vec3;
 using ShareSet = System.Collections.Generic.IReadOnlyList<(string Id, double Share, AnimaNative.Sky.AtmosphereZone? Zone)>;
 
 namespace AnimaNative;
@@ -227,6 +230,18 @@ public partial class Main : Node3D
         if (_options?.ShotTime is { } pinned) return pinned;
         if (_figures is not null) _sceneryClock.Step(_figures.MotionNow, delta, _figures.WorldFrozen);
         return _sceneryClock.Shown;
+    }
+
+    /// <summary>
+    /// What this frame shows of the figures (<see cref="FigureManager.Sight"/>): the drawing camera's view and the sun's
+    /// shadows. Null while a mirror draws the world a second time from its own side, or no camera stands.
+    /// </summary>
+    private FigureSight? SightNow()
+    {
+        if (GetViewport().GetCamera3D() is not { } camera || _builder?.Mirrors is { LastGrants: > 0 }) return null;
+        static CoreVec3 V(Vector3 v) => new(v.X, v.Y, v.Z);
+        Vector3? sun = _stage is { Shadows: true } stage && IsInstanceValid(stage.Sun) ? -stage.Sun.GlobalBasis.Z.Normalized() : null;
+        return new FigureSight(V(camera.GlobalPosition), camera.GetFrustum().Select(p => (V(p.Normal), (double)p.D)).ToArray(), sun is { } s ? V(s) : null);
     }
 
     /// <summary>

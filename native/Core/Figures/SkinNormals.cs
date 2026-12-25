@@ -101,9 +101,9 @@ public static class SkinNormals
     /// The per-bind linear parts as the shader's <c>uniform mat3 skin_linear[N]</c> array: Godot's std140 fill reads 9
     /// floats per mat3 as three COLUMNS (material_storage.cpp, TYPE_MAT3 arrays), so column-major here.
     /// </summary>
-    public static float[] PackColumns(Affine[] skin, int capacity)
+    public static float[] PackColumns(Affine[] skin, int capacity, float[]? into = null)
     {
-        var data = new float[capacity * 9];
+        var data = into ?? new float[capacity * 9];
         for (int i = 0; i < capacity; i++)
         {
             var m = i < skin.Length ? skin[i] : Affine.Identity;

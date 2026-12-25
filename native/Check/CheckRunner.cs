@@ -268,6 +268,11 @@ public static class CheckRunner
                 GD.Print($"CHECK ok {alone}");
                 return 0;
             }
+            if (only == "rest")
+            {
+                GD.Print($"CHECK ok {await FigureRestCheck.RunAsync(host, dir)}");
+                return 0;
+            }
             if (only == "meshdata")
             {
                 GD.Print($"CHECK ok {await MeshDataCheck.RunAsync(host, dir)}");
@@ -461,6 +466,7 @@ public static class CheckRunner
             var pairs = await PairCheck.RunAsync(host, dir);
             var clipFit = await ClipFitCheck.RunAsync(host, dir);
             var meshData = await MeshDataCheck.RunAsync(host, dir);
+            meshData += "; " + await FigureRestCheck.RunAsync(host, dir);
             var secondary = await SecondaryCheck.RunAsync(host, dir);
             var cloth = await ClothCheck.RunAsync(host, dir);
             var poseShapes = await PoseShapeCheck.RunAsync(host, dir);

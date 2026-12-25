@@ -140,5 +140,8 @@ public static class SkinNormalMaterial
 
     /// <summary>Write the per-bind linear parts (column-major, <see cref="SkinNormals.PackColumns"/>).</summary>
     public static void SetSkin(ShaderMaterial material, Overview.Affine[] skin)
-        => material.SetShaderParameter(SkinParam, SkinNormals.PackColumns(skin, MaxBinds));
+        => material.SetShaderParameter(SkinParam, SkinNormals.PackColumns(skin, MaxBinds, Packed));
+
+    /// <summary>Filled anew per call: the engine takes a copy (main thread only).</summary>
+    private static readonly float[] Packed = new float[MaxBinds * 9];
 }

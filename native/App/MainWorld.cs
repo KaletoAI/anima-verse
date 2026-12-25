@@ -173,6 +173,7 @@ public partial class Main : Node3D
                 FootprintIdAt = (x, z) => builder.FootprintAt(x, z)?.Loc.Id ?? "",
                 PrepareAvatarPlacement = map => builder.PrepareAvatarArrival(map),
                 CamDist = () => _camera is { } c && IsInstanceValid(c) ? c.Distance : FigureManager.DefaultCamDist,
+                Sight = SightNow,
             };
             world.AddChild(_figures);
             // The section view exists only while the server offers it (client_features, every poll below).

@@ -554,13 +554,18 @@ public partial class FigureManager : Node3D
         BeforeTick?.Invoke(dt);
         double camDist = CamDist?.Invoke() ?? DefaultCamDist;
         // npcs.ts facingTargets(): every figure's neighbours, measured before anybody steps this frame.
-        var all = _figures.Values.ToList();
-        var positions = all.Select(f => V(f.Position)).ToList();
-        var faceTo = new Dictionary<Figure, Vec3>();
-        for (int i = 0; i < all.Count; i++)
-            if (NpcWalk.NeighbourFacing(positions[i], positions.Where((_, j) => j != i)) is { } c) faceTo[all[i]] = c;
-        foreach (var fig in all)
-            StepFigure(fig, dt, faceTo.TryGetValue(fig, out var n) ? n : null, camDist);
+        // The lists are the manager's own, filled anew each frame.
+        _stepped.Clear();
+        _stepped.AddRange(_figures.Values);
+        _steppedAt.Clear();
+        foreach (var fig in _stepped) _steppedAt.Add(V(fig.Position));
+        var sight = Sight?.Invoke();
+        for (int i = 0; i < _stepped.Count; i++)
+        {
+            var fig = _stepped[i];
+            fig.Resting = Sight is not null && Rests(fig, sight);
+            StepFigure(fig, dt, NpcWalk.NeighbourFacing(_steppedAt[i], _steppedAt, i), camDist);
+        }
         // Plan E3 Task 11: every agent reports where its figure stands and where it wants to go; the navigation server
         // answers the safe velocities at its next step, the walks take them in the next tick.
         long syncStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -572,6 +577,26 @@ public partial class FigureManager : Node3D
         MeasurePairHeights();
         if (!AutoTick && _finaleDroplets.Count > 0) TickFinaleDropletsManual(dt);
         AfterTick?.Invoke();
+    }
+
+    private readonly List<Figure> _stepped = new();
+    private readonly List<Vec3> _steppedAt = new();
+
+    /// <summary>
+    /// What the camera sees this frame; it answers null while that cannot be told from the camera alone (a mirror shows
+    /// the world from behind). Unset (the checks): every figure is posed every frame.
+    /// </summary>
+    public Func<FigureSight?>? Sight { get; set; }
+
+    /// <summary>
+    /// Nobody can see the figure: hidden with its place, or it and its shadow out of the view. Never the player's own, one
+    /// in a pair scene or a finale (its partner, the channels and the section view read its pose), nor in the photo mode.
+    /// </summary>
+    private bool Rests(Figure fig, FigureSight? sight)
+    {
+        if (PhotoMode || fig.CharacterName == AvatarName || IsPlayerDriven(fig.CharacterName) || fig.Pair is not null || fig.Finale is not null
+            || !fig.IsInsideTree()) return false;
+        return !fig.IsVisibleInTree() || (sight is not null && !sight.Sees(V(fig.GlobalPosition), Math.Max(fig.BodyHeight, fig.TagHeight ?? 0)));
     }
 
     private static Vec3 V(Vector3 v) => new(v.X, v.Y, v.Z);
