@@ -48,9 +48,9 @@ public static class AnimalCheck
         host.AddChild(world);
         try
         {
-            Expect("N0 IsFbx by format", FigureManager.IsFbx("fbx", "/m/file?v=1"), "format fbx");
-            Expect("N0 IsFbx by URL (.FBX?…)", FigureManager.IsFbx("glb", "/m/Model.FBX?v=1"), "url");
-            Expect("N0 a .glb under /fbx/ is glTF", !FigureManager.IsFbx("glb", "/fbx/model.glb"), "url");
+            Expect("N0 IsFbx by format", FigureTemplates.IsFbx("fbx", "/m/file?v=1"), "format fbx");
+            Expect("N0 IsFbx by URL (.FBX?…)", FigureTemplates.IsFbx("glb", "/m/Model.FBX?v=1"), "url");
+            Expect("N0 a .glb under /fbx/ is glTF", !FigureTemplates.IsFbx("glb", "/fbx/model.glb"), "url");
             using var hf = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(fixtures, "heightfield.json")));
             var height = new WorldHeight(HeightfieldOverview.Parse(hf.RootElement));
             var mgr = new FigureManager(source, height, line => GD.Print("[check-animals] " + line), strict: true) { ClipFit = ClipFitMode.OnDemandSync, AutoTick = false };

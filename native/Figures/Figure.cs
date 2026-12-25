@@ -53,7 +53,7 @@ public partial class Figure : Node3D
     /// <summary>Library kind → the set its file came from (the set chain's choice), for the check and the log.</summary>
     public IReadOnlyDictionary<string, string> ClipSets { get; set; } = new Dictionary<string, string>();
     /// <summary>Keys of the library clips this figure's template binds (the plan), and the estimated memory of the ones it
-    /// holds itself so far (fitted, not shared: keys × <see cref="FigureManager.KeyBytes"/>).</summary>
+    /// holds itself so far (fitted, not shared: keys × <see cref="FigureTemplates.KeyBytes"/>).</summary>
     public long ClipKeys { get; set; }
     public long ClipBytes => ClipBytesOf?.Invoke() ?? 0;
     public Func<long>? ClipBytesOf { get; set; }

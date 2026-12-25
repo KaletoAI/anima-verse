@@ -37,7 +37,7 @@ public sealed class MeshSurfaceData
 /// importer's CPU arrays (<see cref="ReadAll"/>), <see cref="KeepAll"/> hangs them on the finished meshes, and every reader of
 /// a figure — bind box, soles, clip fit, secondary motion, cloth, strand hair, channels, picking — asks <see cref="Of"/>.
 /// <c>Mesh.SurfaceGetArrays</c> would fetch the same numbers back from the graphics card on the main thread each time
-/// (120 to 590 ms per read measured on a laptop, review 2026-12-25). All bodies of a model share its meshes, and the data goes
+/// (a model cost about 0.45 s there, in steps of 120 to 590 ms; review 2026-12-25). All bodies of a model share its meshes, and the data goes
 /// with the mesh. A mesh made at run time (a clone that is written to) has none and is read from the engine as it is.
 ///
 /// The arrays hold what the ENGINE holds, not what the file says: Godot stores a weight as an unsigned 16-bit share, cut

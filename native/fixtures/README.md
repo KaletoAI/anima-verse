@@ -1854,7 +1854,7 @@ result does not depend on it).
 - UVs: the file has body (0.375, 0.1875), legs (0.875, 0.4375), tail (0.125, 0.8125). three's FBXLoader keeps them;
   Godot's import gives (0.375, 0.8125), (0.875, 0.5625), (0.125, 0.1875) — **v → 1 − v**. The browser draws the
   texture with `flipY = false`: v = 0 is the image's top row, the texel is (⌊u·4⌋, ⌊v·8⌋ from the top). So the
-  native client flips the image rows once (`FigureManager.FbxTexture`): Godot's v' = 1 − v then reads row ⌊v'·8⌋ of
+  native client flips the image rows once (`FigureTemplates.FbxTexture`): Godot's v' = 1 − v then reads row ⌊v'·8⌋ of
   the flipped image = row ⌊v·8⌋ of the original.
 - Takes: three sees walk, idle, sit, each 13 keys at 24 fps for every bone (33 tracks); Godot's import names them
   idle, sit, walk (alphabetical in the player), 0.5 s, keeps only the curves that differ from the node's imported
@@ -1862,7 +1862,7 @@ result does not depend on it).
   the linear values. A take whose curves are all constant arrives with NO track (probed with a variant whose idle
   holds the tail at 30°: idle empty, the tail's 30° became the bone's imported pose). Without the dropped curves
   Godot's mixer leaves the last walk value on a bone sit does not key (Hip_FL 16° measured) where three's sit puts it
-  back — hence `FigureManager.CompleteFbxTake`.
+  back — hence `FigureTemplates.CompleteFbxTake`.
 - Texture: the FBX names `animal_basecolor.png`; Godot's FBX import looks for it next to the temporary file, fails
   and logs two errors and a warning per model (harmless — the client dresses the mesh in `texture_url` itself).
 

@@ -129,7 +129,7 @@ public static class BenchCheck
             int figs = (int)result["figures"]!, animated = (int)result["figuresAnimated"]!;
             double clipMem = (double)result["clipMemMiB"]!;
             Expect("figure keys", figs == figures.Figures.Count && figs > 0 && animated == figures.FiguresAnimated && animated <= figs
-                                  && clipMem == Math.Round(figures.ClipMemMiB, 1) && clipMem >= 0,
+                                  && clipMem == Math.Round(figures.Templates.ClipMemMiB, 1) && clipMem >= 0,
                    $"figures {figs} animated {animated} clipMemMiB {clipMem}");
             Expect("backend", (string?)result["backend"] == "godot-forward+", $"{result["backend"]}");
             Expect("msaa = the viewport's samples", (int)result["msaa"]! == BenchRunner.MsaaSamples(host.GetViewport().Msaa3D),

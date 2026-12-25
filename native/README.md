@@ -1843,14 +1843,14 @@ Measured on the world copy (`--offline`, 14 model figures + 1 portrait, the dump
 - **What a template holds.** Every character model is fitted once per tier (the template key is URL + set chain +
   height) with the whole library: ~110 clips, 5 800 tracks, 312 000–320 000 keys. Godot keeps a key as
   `TKey<Quaternion>` (32 B); inserted one by one, a track's vector grows by 1.5× and keeps the spare slots. Measured
-  with `FigureManager.ProbeClipMemory` (one template re-fitted, the static memory its Animations give back): **41.4 B
+  with `FigureTemplates.ProbeClipMemory` (one template re-fitted, the static memory its Animations give back): **41.4 B
   per key = 12.6 MiB per template** before Task 35.
 - **One-call keys** (`KeyWriter` in `Figures/ClipLibrary.cs`): a retargeted track's keys are written with ONE
   `tracks/N/keys` set — exact vector size — whenever that stores exactly what the inserts would (every time a float,
   strictly ascending far above Godot's merge tolerance; else key by key). On the world copy every track qualified:
   **35.7 B per key = 10.9 MiB per template** (−14 %), the fit's interop calls drop from one per key to one per track.
   `--check pairs` Q9 retargets a whole template both ways and compares every key bit for bit.
-- **Identical clips shared** (`FigureManager.ShareIdentical`): a retargeted clip carries a SHA-256 of everything
+- **Identical clips shared** (`FigureTemplates.ShareIdentical`): a retargeted clip carries a SHA-256 of everything
   written into it; a later template whose clip comes out bit-identical binds the earlier Animation instead of a copy.
   That happens for the same model at another height or set chain and for the fallback pool, NOT across the two tiers
   of one model (the server's low bake moves the rests by ~1e-6 and the fitted clips then differ by up to 2.5° on a
@@ -1863,7 +1863,7 @@ Measured on the world copy (`--offline`, 14 model figures + 1 portrait, the dump
   bit-identical twin `loop/<clip>` (`Figure.PlayName`, `--check pairs` Q8).
 
 The offline log's `figures memory:` line (and the bench log's `bench figures memory:`) states figures, templates, build
-fit times min/median/max, keys planned / fitted / held, the estimate at `FigureManager.KeyBytes` = 36 B/key, the per-clip
+fit times min/median/max, keys planned / fitted / held, the estimate at `FigureTemplates.KeyBytes` = 36 B/key, the per-clip
 fit times at build and on first use (wall, main thread, worker) with the longest main-thread turn and body swap, the
 probe (debug engine only), Godot's static memory / objects / resources and the managed heap (with the probe: live after
 a full collection). Every bench result carries `figures`, `figuresAnimated` and `clipMemMiB`;
@@ -1886,7 +1886,7 @@ tiers) and main-thread frames of 30–60 ms whenever a figure's other tier was f
   (pace 0, the height too), a pair half holds it on its point.
 - **Off the main thread**: the retarget's key math (`ClipLibrary.Compute`, on keys read once at the clip import), the
   bridge relock and the ground measurement run on worker threads; the engine work (writing the Animation, sampling it,
-  adding it to the library) runs on the main thread in turns of ≤ `FigureManager.ClipBudgetMs` (4 ms) per frame. The
+  adding it to the library) runs on the main thread in turns of ≤ `FigureTemplates.ClipBudgetMs` (4 ms) per frame. The
   model's GLB is parsed on a worker too; the scene generation, bind box gathering, rest correction and plan each take
   their own frame. A template keeps only the ~1 000 vertices the ground measurement samples, not a copy of its mesh.
 - **Identity**: `--check clips` compares every lazily fitted clip (the bridges fitted on their first play, the rest

@@ -550,7 +550,7 @@ public partial class Main : Node3D
     /// <summary>
     /// Task 35: the figures' memory — figures, templates, fit times, bound / unique clip keys and their estimate, then
     /// Godot's monitors (static memory, objects, resources) and the managed heap. With <paramref name="probe"/> and the
-    /// debug engine's static-memory monitor, also <see cref="FigureManager.ProbeClipMemory"/>: one template re-fitted, the
+    /// debug engine's static-memory monitor, also <see cref="FigureTemplates.ProbeClipMemory"/>: one template re-fitted, the
     /// bytes its Animations really hold.
     /// </summary>
     private bool _memoryProbed;
@@ -558,15 +558,15 @@ public partial class Main : Node3D
     private string FigureMemoryLine(bool probe)
     {
         var f = _figures!;
-        var fits = f.FitTimes.OrderBy(x => x).ToList();
+        var fits = f.Templates.FitTimes.OrderBy(x => x).ToList();
         string fit = fits.Count == 0 ? "none" : $"{fits[0]:0}/{fits[fits.Count / 2]:0}/{fits[^1]:0} ms min/median/max";
-        string line = $"figures memory: {f.Figures.Count} figures ({f.FiguresAnimated} animated), {f.TemplateCount} templates "
-                      + $"(build fit {fit}), {f.TemplateKeys} keys planned, {f.FittedClipKeys} fitted in {f.FittedClipCount} of {f.PlannedClipCount} clips ({f.ClipFit}), "
-                      + $"{f.UniqueClipKeys} held ({f.SharedClipCount} clips shared) "
-                      + $"≈{f.ClipMemMiB:0.0} MiB at {FigureManager.KeyBytes} B/key, library {f.Clips.SourceKeys} source keys, "
+        string line = $"figures memory: {f.Figures.Count} figures ({f.FiguresAnimated} animated), {f.Templates.TemplateCount} templates "
+                      + $"(build fit {fit}), {f.Templates.TemplateKeys} keys planned, {f.Templates.FittedClipKeys} fitted in {f.Templates.FittedClipCount} of {f.Templates.PlannedClipCount} clips ({f.ClipFit}), "
+                      + $"{f.Templates.UniqueClipKeys} held ({f.Templates.SharedClipCount} clips shared) "
+                      + $"≈{f.Templates.ClipMemMiB:0.0} MiB at {FigureTemplates.KeyBytes} B/key, library {f.Clips.SourceKeys} source keys, "
                       + $"tracks written in one call {KeyWriter.BulkTracks}, key by key {KeyWriter.InsertedTracks}; {ClipFitLine(f)}";
         double staticMiB = Performance.GetMonitor(Performance.Monitor.MemoryStatic) / 1048576.0;
-        if (probe && staticMiB > 0 && f.ProbeClipMemory() is { } p)
+        if (probe && staticMiB > 0 && f.Templates.ProbeClipMemory() is { } p)
             line += $"; probe: {p.Clips} clips {p.Keys} keys allocated {p.Allocated / 1048576.0:0.00} MiB, freed {p.Freed / 1048576.0:0.00} MiB "
                     + $"= {(p.Keys > 0 ? (double)p.Freed / p.Keys : 0):0.0} B/key";
         var gc = GC.GetGCMemoryInfo();
@@ -585,11 +585,11 @@ public partial class Main : Node3D
             var v = xs.OrderBy(x => x).ToList();
             return v.Count == 0 ? "none" : $"{v[0]:0.0}/{v[v.Count / 2]:0.0}/{v[^1]:0.0}";
         }
-        var build = f.ClipFits.Where(c => !c.OnDemand).ToList();
-        var demand = f.ClipFits.Where(c => c.OnDemand).ToList();
+        var build = f.Templates.ClipFits.Where(c => !c.OnDemand).ToList();
+        var demand = f.Templates.ClipFits.Where(c => c.OnDemand).ToList();
         return $"clip fits: {build.Count} at build (wall {Stats(build.Select(c => c.WallMs))} ms min/median/max, main {Stats(build.Select(c => c.MainMs))} ms), "
                + $"{demand.Count} on first use (wall {Stats(demand.Select(c => c.WallMs))} ms, main {Stats(demand.Select(c => c.MainMs))} ms, "
-               + $"worker {Stats(demand.Select(c => c.WorkerMs))} ms), longest main-thread turn {f.LongestClipTurnMs:0.0} ms ({f.LongestClipTurn}); longest body swap {f.LongestInstantiateMs:0.0} ms";
+               + $"worker {Stats(demand.Select(c => c.WorkerMs))} ms), longest main-thread turn {f.Templates.LongestClipTurnMs:0.0} ms ({f.Templates.LongestClipTurn}); longest body swap {f.LongestInstantiateMs:0.0} ms";
     }
 
     private string FigureLine()

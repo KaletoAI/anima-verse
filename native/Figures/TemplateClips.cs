@@ -17,7 +17,7 @@ public enum ClipFitMode
     /// other clip when a figure on the template first needs it (play / crossfade / bridge / pair). The key math, the
     /// bridge relock and the clip's ground measurement run on worker threads; the engine work (writing the Animation,
     /// sampling it, adding it to the library) runs on the main thread in turns of at most
-    /// <see cref="FigureManager.ClipBudgetMs"/> per frame. Until the clip is in, the figure keeps what it plays.
+    /// <see cref="FigureTemplates.ClipBudgetMs"/> per frame. Until the clip is in, the figure keeps what it plays.
     /// </summary>
     Lazy,
     /// <summary>
@@ -41,7 +41,7 @@ public sealed record ClipFitTime(string Url, string Kind, bool OnDemand, double 
 /// plan's and therefore unchanged; what is HELD is only what has been fitted.
 ///
 /// A clip is fitted exactly as the eager fit did it, one clip at a time (the relock and the ground measurement were
-/// already per clip): retarget, share an identical clip of an earlier template (<see cref="FigureManager"/>'s digest
+/// already per clip): retarget, share an identical clip of an earlier template (<see cref="FigureTemplates"/>'s digest
 /// table), re-lock / pin / lift / turn a root-motion clip and write the rewritten tracks back, measure its ground offset
 /// on this rig's skinning, then add the Animation to the template's library under each of its action names — the
 /// figures of the template see it from their next play on. The lazy path computes on worker threads what the eager path
@@ -52,9 +52,9 @@ public sealed record ClipFitTime(string Url, string Kind, bool OnDemand, double 
 /// </summary>
 public sealed class TemplateClips
 {
-    private readonly FigureManager _mgr;
+    private readonly FigureTemplates _owner;
     private readonly string? _cacheKey;
-    private FigureCache? Cache => _mgr.Clips.Cache;
+    private FigureCache? Cache => _owner.Clips.Cache;
     public Dictionary<Animation, string> Digests { get; } = new();
     public sealed record PlannedCount(bool Binds, int Tracks, long Keys);
     public sealed record ActionBinding(string Action, int Candidate);
@@ -122,11 +122,11 @@ public sealed class TemplateClips
     /// <summary>The template's rig read from the engine (main thread); <see cref="PlanAsync"/> makes the plan.</summary>
     /// <param name="skins">the rig's skinned surfaces (<see cref="BridgeFit.SkinsOf"/>), as the root stands now.</param>
     /// <param name="library">the template's library, holding the own takes already.</param>
-    public TemplateClips(FigureManager mgr, Action<string> log, string url, Node3D root, Skeleton3D skel, List<ProbeSkin> skins,
+    public TemplateClips(FigureTemplates owner, Action<string> log, string url, Node3D root, Skeleton3D skel, List<ProbeSkin> skins,
                          IReadOnlyDictionary<string, RestFix>? fixes, double standRef, bool rigKnown, double scale,
                          AnimationLibrary library, string? cacheKey = null)
     {
-        _mgr = mgr;
+        _owner = owner;
         _cacheKey = cacheKey;
         _log = log;
         Url = url;
@@ -150,7 +150,7 @@ public sealed class TemplateClips
         var (rig, fixes, standRef, rigKnown, probe, skins) = (_rig, _fixes, _standRef, _rigKnown, _probe, _skins!);
         string? planKey = _cacheKey is not null && candidates.All(c => c.CacheIdentity is not null)
             ? "derived:plan:" + AnimaNative.Cache.DerivedKeys.Of(_cacheKey, candidates.Select(SourceDependency).ToArray(),
-                _mgr.Clips.PolicyDigest, ownKinds.ToArray(), _standRef, _rigKnown, _scale) : null;
+                _owner.Clips.PolicyDigest, ownKinds.ToArray(), _standRef, _rigKnown, _scale) : null;
         var saved = planKey is not null ? await Cache!.ReadJson<PlanData>(planKey) : null;
         PlannedCount[] counts;
         if (saved is not null && saved.FitVersion == AnimaNative.Cache.DerivedKeys.FitCodeVersion && saved.Counts is { } cachedCounts && cachedCounts.Length == candidates.Count
@@ -162,7 +162,7 @@ public sealed class TemplateClips
             counts = cachedCounts;
             _bindMinY = saved.BindMinY;
             if (!reloading) _sampled = await Task.Run(() => ClipGround.SampledSkins(skins));
-            if (_mgr.ClipFit == ClipFitMode.Lazy) _skins = null;
+            if (_owner.ClipFit == ClipFitMode.Lazy) _skins = null;
             PlannedClips = saved.Clips; PlannedTracks = saved.Tracks; PlannedKeys = saved.Keys;
             ClipSets = saved.Sets;
             foreach (var binding in bindings)
@@ -181,7 +181,7 @@ public sealed class TemplateClips
             var planWatch = Stopwatch.StartNew();
             var plan = await Task.Run(() =>
             {
-                using var fitting = _mgr.Measurements?.Time("character GLB", "fitting");
+                using var fitting = _owner.Measurements?.Time("character GLB", "fitting");
                 return new PlanData(candidates.Select(c =>
                 {
                     var count = ClipLibrary.Compute(c, rig, fixes, standRef, rigKnown, countOnly: true);
@@ -193,7 +193,7 @@ public sealed class TemplateClips
             if (!reloading) _sampled = await Task.Run(() => ClipGround.SampledSkins(skins));
             if (Cache is not null) { Cache.Plans++; Cache.FitMs += planWatch.Elapsed.TotalMilliseconds; }
         }
-        if (_mgr.ClipFit == ClipFitMode.Lazy) _skins = null;
+        if (_owner.ClipFit == ClipFitMode.Lazy) _skins = null;
         var bound = new List<ClipSource>();
         var sets = new Dictionary<string, string>();
         int tracks = 0;
@@ -246,7 +246,7 @@ public sealed class TemplateClips
     /// Old animations remain owned until template disposal, including ones still used by a player.</summary>
     public async Task<IReadOnlyList<string>> ReloadAsync(IReadOnlyList<ClipSource> candidates, IReadOnlyCollection<string> ownKinds)
     {
-        while (Busy && !_dead) await _mgr.NextFrame();
+        while (Busy && !_dead) await _owner.NextFrame();
         if (_dead) return Array.Empty<string>();
         var previous = new Dictionary<string, ClipSource>(_clipOf, StringComparer.Ordinal);
         _clipOf.Clear();
@@ -300,7 +300,7 @@ public sealed class TemplateClips
         if (_fits.TryGetValue(src, out var running)) return running;
         // The manager's mode NOW (the offline walk probe drives its frames synchronously and switches to OnDemandSync).
         var task = FitKey(src) is { } key ? FitCachedAsync(src, key)
-            : _mgr.ClipFit == ClipFitMode.Lazy ? FitAsync(src) : Task.FromResult(FitInline(src));
+            : _owner.ClipFit == ClipFitMode.Lazy ? FitAsync(src) : Task.FromResult(FitInline(src));
         _fits[src] = task;
         return task;
     }
@@ -311,7 +311,7 @@ public sealed class TemplateClips
     private async Task<Animation?> FitCachedAsync(ClipSource src, string key)
     {
         var watch = Stopwatch.StartNew();
-        bool synchronous = _mgr.ClipFit != ClipFitMode.Lazy;
+        bool synchronous = _owner.ClipFit != ClipFitMode.Lazy;
         var saved = await Cache!.ReadAnimation<FigureCache.FitData>(key, synchronous);
         if (_dead) { saved?.Animation.Dispose(); return null; }
         if (saved is { } hit && hit.Data.BoundDigest is { Length: 64 } && hit.Data.Keys >= 0 && hit.Data.FitVersion == AnimaNative.Cache.DerivedKeys.FitCodeVersion)
@@ -319,7 +319,7 @@ public sealed class TemplateClips
             var anim = hit.Animation;
             bool shared = false;
             if (!src.RootMotion)
-                anim = _mgr.ShareIdentical(new BoundClip(src.Kind, anim, anim.GetTrackCount(), hit.Data.Keys, null, hit.Data.BoundDigest), ref shared).Anim!;
+                anim = _owner.ShareIdentical(new BoundClip(src.Kind, anim, anim.GetTrackCount(), hit.Data.Keys, null, hit.Data.BoundDigest), ref shared).Anim!;
             if (shared) SharedClips++;
             else OwnKeys += hit.Data.Keys;
             AnimKeys[anim] = hit.Data.Keys;
@@ -328,12 +328,12 @@ public sealed class TemplateClips
             AddActions(src, anim);
             FittedClips++;
             Cache.FitHits++;
-            _mgr.Measurements?.Add("character GLB", "cached", watch.Elapsed.TotalMilliseconds);
+            _owner.Measurements?.Add("character GLB", "cached", watch.Elapsed.TotalMilliseconds);
             _log(Cache.Describe());
             return anim;
         }
         saved?.Animation.Dispose();
-        var fitted = _mgr.ClipFit == ClipFitMode.Lazy ? await FitAsync(src) : FitInline(src);
+        var fitted = _owner.ClipFit == ClipFitMode.Lazy ? await FitAsync(src) : FitInline(src);
         if (fitted is not null && Digests.TryGetValue(fitted, out var digest))
             await Cache.WriteAnimation(key, fitted, new FigureCache.FitData(digest, AnimKeys[fitted], Extras.GetValueOrDefault(fitted), AnimaNative.Cache.DerivedKeys.FitCodeVersion), synchronous);
         return fitted;
@@ -384,14 +384,14 @@ public sealed class TemplateClips
             double ms = s.Elapsed.TotalMilliseconds;
             main += ms;
             mainMax = Math.Max(mainMax, ms);
-            _mgr.ChargeMain(ms, what);
+            _owner.ChargeMain(ms, what);
         }
         try
         {
             var rig = _rig;
             var (keys, wk) = await Worker(() => ClipLibrary.Compute(src, rig, _fixes, _standRef, _rigKnown));
             worker += wk;
-            if (!await _mgr.MainTurn() || _dead) return null;
+            if (!await _owner.MainTurn() || _dead) return null;
             var step = Stopwatch.StartNew();
             var anim = Bind(keys);
             Charge(step, "write");
@@ -399,7 +399,7 @@ public sealed class TemplateClips
             string extraLog = "";
             if (keys.RootPath is { } path && _scale > 0)
             {
-                if (!await _mgr.MainTurn() || _dead) return null;
+                if (!await _owner.MainTurn() || _dead) return null;
                 step.Restart();
                 var clip = BridgeFit.RelockClipOf(src.Kind, anim, path);
                 Charge(step, "relock sampling");
@@ -408,14 +408,14 @@ public sealed class TemplateClips
                 double unitsPerCm = 1 / (100 * _scale);
                 var (reports, rk) = await Worker(() => FootLockMeasure.Relock(new[] { clip }, probe, unitsPerCm, line => lines.Add(line), turn: !src.KeepFacing));
                 worker += rk;
-                if (!await _mgr.MainTurn() || _dead) return null;
+                if (!await _owner.MainTurn() || _dead) return null;
                 step.Restart();
                 extraLog += Relocked(src.Kind, anim, clip, reports, lines);
                 Charge(step, "relock write-back");
             }
             if (_hasSkins && _scale > 0)
             {
-                if (!await _mgr.MainTurn() || _dead) return null;
+                if (!await _owner.MainTurn() || _dead) return null;
                 step.Restart();
                 var g = BridgeFit.GroundClipOf(src.Kind, anim);
                 Charge(step, "ground sampling");
@@ -431,7 +431,7 @@ public sealed class TemplateClips
             if (MeasuresGait(src))
             {
                 // The gait measurement like the relock: the sampling on the main thread, the posing on a worker.
-                if (!await _mgr.MainTurn() || _dead) return null;
+                if (!await _owner.MainTurn() || _dead) return null;
                 step.Restart();
                 var sampled = BridgeFit.SampledClipOf(src.Kind, anim);
                 Charge(step, "gait sampling");
@@ -440,14 +440,14 @@ public sealed class TemplateClips
                 worker += sk;
                 extraLog += Gaited(src.Kind, anim, gait);
             }
-            if (!await _mgr.MainTurn() || _dead) return null;
+            if (!await _owner.MainTurn() || _dead) return null;
             step.Restart();
             AddActions(src, anim);
             Charge(step, "add to library");
             Done(src, new ClipFitTime(Url, src.Kind, Built, wall.Elapsed.TotalMilliseconds, main, mainMax, worker), extraLog);
             return anim;
         }
-        catch (Exception e) when (!_mgr.Strict)
+        catch (Exception e) when (!_owner.Strict)
         {
             FailedClips++;
             _log($"model {Url}: clip {src.Kind} could not be fitted: {e.Message}");
@@ -466,13 +466,13 @@ public sealed class TemplateClips
 
     // ---- the steps both paths share (main thread) -------------------------------------------------------------------
 
-    /// <summary>Write the Animation and share an identical one of an earlier template (<see cref="FigureManager.ShareIdentical"/>).</summary>
+    /// <summary>Write the Animation and share an identical one of an earlier template (<see cref="FigureTemplates.ShareIdentical"/>).</summary>
     private Animation? Bind(RetargetKeys keys)
     {
         var b = ClipLibrary.Write(keys, _rig);
         if (b.Anim is null) return null;
         bool shared = false;
-        b = _mgr.ShareIdentical(b, ref shared);
+        b = _owner.ShareIdentical(b, ref shared);
         if (shared) SharedClips++;
         else OwnKeys += b.Keys;
         AnimKeys[b.Anim!] = b.Keys;
@@ -506,7 +506,7 @@ public sealed class TemplateClips
         if (!src.Loop || !(_scale > 0)) return false;
         if (_gaitKinds is null)
         {
-            var poses = _mgr.Clips.Poses;
+            var poses = _owner.Clips.Poses;
             _gaitKinds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var m in new[] { FigureClips.WalkRun, FigureClips.Walk, FigureClips.Swim, FigureClips.Crawl })
                 foreach (bool running in new[] { false, true })
@@ -566,7 +566,7 @@ public sealed class TemplateClips
     {
         FittedClips++;
         if (Cache is not null) { Cache.Fits++; Cache.FitMs += time.MainMs + time.WorkerMs; }
-        _mgr.RecordFit(time);
+        _owner.RecordFit(time);
         if (time.OnDemand || extraLog.Length > 0)
             _log($"model {Url}: clip {src.Kind} fitted{(time.OnDemand ? " on first use" : "")} in {time.WallMs:0.0} ms "
                  + $"(main {time.MainMs:0.0} ms, longest turn {time.MainMaxMs:0.0} ms; worker {time.WorkerMs:0.0} ms){extraLog}");

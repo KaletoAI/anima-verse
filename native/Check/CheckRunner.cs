@@ -778,7 +778,7 @@ public static class CheckRunner
     /// </summary>
     private static async Task<string> CheckRetire(FigureManager mgr, Figure ada, FixtureSource source)
     {
-        int before = mgr.TemplateCount;
+        int before = mgr.Templates.TemplateCount;
         Eq("nothing stale while both tiers are current", mgr.RetireStaleTemplates(), 0);
         source.ModelAnswers[Ada] = "{\"model\": {\"format\": \"glb\", \"rig\": \"mixamo\", \"url\": \"" + AdaLowUrl
                                    + "\", \"model_rev\": \"r3\"}, \"animation_sets\": []}";
@@ -790,7 +790,7 @@ public static class CheckRunner
         Expect("Ada on her new model", ada.LoadedRev == "r3" && ada.LoadedUrl == AdaLowUrl && ada.Player is not null,
                $"rev {ada.LoadedRev} url {ada.LoadedUrl}");
         Eq("the replaced full edition is freed", mgr.RetireStaleTemplates(), 1);
-        Eq("templates after the retirement", mgr.TemplateCount, before - 1);
+        Eq("templates after the retirement", mgr.Templates.TemplateCount, before - 1);
         Eq("a second pass frees nothing", mgr.RetireStaleTemplates(), 0);
         Expect("Ada still animates on the template she uses", ada.Animates && ada.Player!.HasAnimation(ada.CurrentClip),
                ada.CurrentClip);

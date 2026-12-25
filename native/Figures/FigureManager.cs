@@ -73,12 +73,6 @@ public partial class FigureManager : Node3D
     public double RetryDelayS { get; set; } = 30;
     /// <summary>false in <c>--check</c>: time only moves through <see cref="Tick"/>, tiers only through <see cref="TickTiers"/>.</summary>
     public bool AutoTick { get; set; } = true;
-    /// <summary>
-    /// How the library clips are fitted (Task 35b, ruling P3-R15): <see cref="ClipFitMode.Lazy"/> in the client, the checks
-    /// <see cref="ClipFitMode.OnDemandSync"/> (the same lazy plan, a needed clip fitted inside the call that asks for it).
-    /// Set before the first template is built.
-    /// </summary>
-    public ClipFitMode ClipFit { get; set; } = ClipFitMode.Lazy;
     /// <summary>Strict (the checks): a failure is thrown, not logged.</summary>
     public bool Strict => _strict;
 
@@ -92,7 +86,6 @@ public partial class FigureManager : Node3D
     private readonly Action<string> _log;
     private readonly bool _strict;
     private readonly Dictionary<string, Figure> _figures = new();
-    private readonly Dictionary<string, Task<ModelTemplate>> _templates = new();
     private readonly Dictionary<string, ModelInfo> _infos = new();
     private readonly FocusQueue _models = new(ModelQueueWidth);
     private double _tierClock;
@@ -126,11 +119,7 @@ public partial class FigureManager : Node3D
     {
         var diff = await Clips.ReloadAsync();
         if (_clipsStopped || !diff.RevisionChanged) return;
-        var templates = _templates.Values.ToArray();
-        foreach (var task in templates) { try { await task; } catch { } }
-        var all = templates.Where(t => t.IsCompletedSuccessfully).Select(t => t.Result)
-            .Concat(_pool.Select(p => p.Template)).Distinct().ToArray();
-        foreach (var t in all)
+        foreach (var t in await Templates.SettledAsync())
         {
             if (t.Lazy is not { } lazy) continue;
             var own = t.Kinds.Except(lazy.Actions).ToArray();
@@ -150,6 +139,10 @@ public partial class FigureManager : Node3D
     }
 
     public ClipLibrary Clips { get; }
+    /// <summary>The models of the figures: built, shared by every body, freed (<see cref="FigureTemplates"/>).</summary>
+    public FigureTemplates Templates { get; }
+    /// <summary>How the library clips are fitted (<see cref="FigureTemplates.ClipFit"/>); set with the manager's other options.</summary>
+    public ClipFitMode ClipFit { get => Templates.ClipFit; set => Templates.ClipFit = value; }
     public FigureStats Stats { get; } = new();
     public IReadOnlyDictionary<string, Figure> Figures => _figures;
 
@@ -171,68 +164,6 @@ public partial class FigureManager : Node3D
     /// <summary>The order the model jobs STARTED in (character names, a tier load included) — the queue's observable.</summary>
     public List<string> ModelLoadOrder { get; } = new();
 
-    private sealed class ModelTemplate
-    {
-        public required Node3D Root { get; init; }
-        public required double RawHeight { get; init; }
-        public required string Url { get; init; }
-        /// <summary>The bind box (three's <c>Box3.setFromObject</c>, skinned rest pose, the Z-up fix included); null = no mesh.</summary>
-        public (V3 Min, V3 Max)? BindBox { get; init; }
-        public AnimationLibrary? Library { get; init; }
-        /// <summary>The action kinds of the library (planned: own takes, then the library actions), in action order (the figure's fallback is the first).</summary>
-        public IReadOnlyList<string> Kinds { get; set; } = Array.Empty<string>();
-        /// <summary>Library kind → the set its file came from (the set chain's decision).</summary>
-        public IReadOnlyDictionary<string, string> ClipSets { get; init; } = new Dictionary<string, string>();
-        /// <summary>Tracks and keys of every library clip that binds on this rig (the plan — what an eager fit holds).</summary>
-        public int BoundTracks { get; init; }
-        public int Unbound { get; init; }
-        /// <summary>Bones with a rest correction; −1 = no rig (verbatim copy).</summary>
-        public int Corrected { get; init; }
-        public long Keys { get; init; }
-        /// <summary>The library clips, fitted lazily (Task 35b); null for a template without the library (own takes only).</summary>
-        public TemplateClips? Lazy { get; init; }
-        /// <summary>Keys of the FITTED clips this template created itself (the ones it shares are another template's).</summary>
-        public long OwnKeys => Lazy?.OwnKeys ?? 0;
-        /// <summary>Fitted clips taken over from an earlier template because their content is identical (<see cref="ShareIdentical"/>).</summary>
-        public int SharedClips => Lazy?.SharedClips ?? 0;
-        /// <summary>The estimated memory of this template's OWN fitted clip keys (<see cref="OwnKeys"/> × <see cref="KeyBytes"/>).</summary>
-        public long ClipBytes => OwnKeys * KeyBytes;
-        /// <summary>Every FITTED library clip of this template and its key count (shared ones included).</summary>
-        public IReadOnlyDictionary<Animation, long> AnimKeys => Lazy?.AnimKeys ?? (IReadOnlyDictionary<Animation, long>)EmptyKeys;
-        /// <summary>The set chain the library was fitted along (for <see cref="ProbeClipMemory"/>).</summary>
-        public IReadOnlyList<string> Sets { get; init; } = Array.Empty<string>();
-        /// <summary>The hidden body under the clothing (<see cref="GlbLoader.BodyUnder"/>); null without one.</summary>
-        public ArrayMesh? BodyUnder { get; set; }
-        /// <summary>The primitives of the GLB that carry strand attributes (<see cref="StrandGlb.Read"/>; empty for FBX).</summary>
-        public IReadOnlyList<StrandGlbPrimitive> Strands { get; set; } = Array.Empty<StrandGlbPrimitive>();
-        /// <summary>The primitives of the GLB that carry the garment push weight <c>_COLLIDE</c> (read only with <c>--garment-push</c>).</summary>
-        public IReadOnlyList<StrandGlbPrimitive> Collide { get; set; } = Array.Empty<StrandGlbPrimitive>();
-        /// <summary>Wall time of the build's own fit (plan + the clips fitted at build).</summary>
-        public double FitMs { get; init; }
-        /// <summary><c>fit.fits</c>: at least one library clip adapted to this rig (the random pool takes only those).</summary>
-        public bool LibraryFits { get; init; }
-        /// <summary>Per fitted Animation: its bridge travel / turn / lift and ground offset (empty without a fit).</summary>
-        public IReadOnlyDictionary<Animation, ClipExtras> Extras => Lazy?.Extras ?? (IReadOnlyDictionary<Animation, ClipExtras>)EmptyExtras;
-
-        private static readonly Dictionary<Animation, long> EmptyKeys = new();
-        private static readonly Dictionary<Animation, ClipExtras> EmptyExtras = new();
-    }
-
-    private sealed record ModelInfo(string Url, string? LowUrl, string Format, string Rig, bool Normalized, string? ModelRev)
-    {
-        /// <summary><c>model.texture_url</c>: the separate base-colour texture of an FBX model (null = none).</summary>
-        public string? TextureUrl { get; init; }
-        /// <summary><c>model.clips</c>: the loop flag per EXACT embedded take name (missing = loop).</summary>
-        public IReadOnlyDictionary<string, bool> ClipLoops { get; init; } = new Dictionary<string, bool>();
-        /// <summary>The answer's top-level <c>motion</c> (<c>extension_rig.motion_payload</c>); null = none.</summary>
-        public MotionPayload? Motion { get; init; }
-        /// <summary><c>model.hair_strands</c> (api.ts: both <c>url</c> and <c>sha256</c>, else null): the strand record of
-        /// the full tier's hair.</summary>
-        public (string Url, string Sha256)? HairStrands { get; init; }
-        /// <summary><c>model.collision</c> (api.ts: <c>collision: m.collision ?? null</c>); null = none.</summary>
-        public CollisionPayload? Collision { get; init; }
-    }
-
     /// <summary>
     /// figures.ts <c>motionState</c>: the motion payload per character — the worldmap row's <c>motion</c> whenever it
     /// carries one, else the model3d answer's (only while none is known). The figure reads it every frame.
@@ -253,6 +184,7 @@ public partial class FigureManager : Node3D
         PairChannels.Completed += () => LogPairContact();
         _strict = strict;
         Clips = new ClipLibrary(source, log, cache) { NextFrame = NextFrame };
+        Templates = new FigureTemplates(this, source, Clips, log, strict, NextFrame);
     }
 
     /// <summary>One frame later (inside the tree), else at once.</summary>
@@ -887,7 +819,6 @@ public partial class FigureManager : Node3D
         return true;
     }
 
-
     /// <summary>
     /// npcs.ts <c>pairFixOf</c> / <c>applyPairFix</c> (owner decision 2026-11-23): the half's stored role turn
     /// (<c>orientation.role_turn_deg[role]</c> of the file it plays, <see cref="ClipLibrary.RoleTurnFor"/>) about the half's
@@ -1006,25 +937,25 @@ public partial class FigureManager : Node3D
             fig.LoadedTier = want;
             return Task.CompletedTask;
         }
-        if (_templates.TryGetValue(TemplateKey(url, fig.Sets, fig.HeightM), out var cached) && cached.IsCompletedSuccessfully)
+        if (Templates.Built(url, fig.Sets, fig.HeightM) is { } cached)
         {
             // A cached tier swaps at once — once the clips the figure plays are fitted on it (Task 35b); until then the
             // body on screen stays.
-            var prepared = PrepareAsync(fig, cached.Result);
+            var prepared = PrepareAsync(fig, cached);
             if (prepared.IsCompletedSuccessfully)
             {
-                Instantiate(fig, cached.Result, info, want);
+                Instantiate(fig, cached, info, want);
                 return Task.CompletedTask;
             }
             fig.Loading = true;
-            return SwapWhenFitted(fig, cached.Result, info, want, prepared);
+            return SwapWhenFitted(fig, cached, info, want, prepared);
         }
         fig.Loading = true;
         return _models.Push(Job(fig, async () =>
         {
             try
             {
-                var template = await GetTemplate(url, info, fig.Sets, fig.HeightM);
+                var template = await Templates.GetAsync(url, info, fig.Sets, fig.HeightM);
                 if (Alive(fig)) await PrepareAsync(fig, template);
                 if (Alive(fig) && fig.LoadedSig == fig.WantedSig) Instantiate(fig, template, info, want);
             }
@@ -1097,10 +1028,7 @@ public partial class FigureManager : Node3D
     public int RetireStaleTemplates()
     {
         // Never while a template is being built: it may already bind a clip of a template this pass would free.
-        if (_figures.Values.Any(f => f.Loading) || _templates.Values.Any(t => !t.IsCompleted) || PoolState == "loading") return 0;
-        // Nor while a clip is being fitted (Task 35b): it may be about to share a clip of a template this pass would free.
-        if (_templates.Values.Any(t => t.IsCompletedSuccessfully && t.Result.Lazy is { Busy: true })
-            || _pool.Any(p => p.Template.Lazy is { Busy: true })) return 0;
+        if (_figures.Values.Any(f => f.Loading) || PoolState == "loading") return 0;
         var live = new HashSet<string>(StringComparer.Ordinal);
         foreach (var info in _infos.Values)
         {
@@ -1109,52 +1037,13 @@ public partial class FigureManager : Node3D
         }
         foreach (var fig in _figures.Values)
             if (fig.LoadedUrl is { } u) live.Add(u);
-        var stale = _templates.Where(kv => kv.Value.IsCompleted && !(kv.Value.IsCompletedSuccessfully && live.Contains(kv.Value.Result.Url)))
-                              .Select(kv => kv.Key).ToList();
-        if (stale.Count == 0) return 0;
-        var freed = new List<ModelTemplate>();
-        foreach (var key in stale)
+        return Templates.Retire(live, meshId =>
         {
-            var task = _templates[key];
-            _templates.Remove(key);
-            if (task.IsCompletedSuccessfully) freed.Add(task.Result);
-        }
-        // The clips another template still binds stay (they are shared, ShareIdentical); the rest go with the template.
-        var liveTemplates = _templates.Values.Where(t => t.IsCompletedSuccessfully).Select(t => t.Result)
-                                             .Concat(_pool.Select(p => p.Template)).ToList();
-        var kept = new HashSet<Animation>(liveTemplates.Where(t => t.Library is not null).SelectMany(t => LibraryAnims(t.Library!)));
-        var keptMeshes = new HashSet<ulong>(liveTemplates.Where(t => IsInstanceValid(t.Root))
-                                                         .SelectMany(t => Walk(t.Root).OfType<MeshInstance3D>())
-                                                         .Where(mi => mi.Mesh is not null)
-                                                         .Select(mi => mi.Mesh!.GetInstanceId()));
-        foreach (var t in freed)
-        {
-            var anims = t.Library is { } lib ? LibraryAnims(lib).Where(a => !kept.Contains(a)).Distinct().ToList() : new List<Animation>();
-            foreach (var digest in _sharedClips.Where(kv => anims.Contains(kv.Value)).Select(kv => kv.Key).ToList())
-                _sharedClips.Remove(digest);
-            t.Lazy?.Kill();
-            if (IsInstanceValid(t.Root))
-            {
-                foreach (var mi in Walk(t.Root).OfType<MeshInstance3D>())
-                {
-                    if (mi.Mesh is not { } mesh) continue;
-                    ulong meshId = mesh.GetInstanceId();
-                    if (keptMeshes.Contains(meshId)) continue;
-                    _skinData.Remove(meshId);
-                    foreach (var key in _skinBoneGroups.Keys.Where(k => k.MeshId == meshId).ToList())
-                        _skinBoneGroups.Remove(key);
-                }
-                t.Root.Free();
-            }
-            t.Library?.Dispose();
-            foreach (var a in anims) a.Dispose();
-        }
-        _log($"figures: {freed.Count} template(s) of replaced models freed ({string.Join(", ", freed.Select(t => t.Url))})");
-        return freed.Count;
+            _skinData.Remove(meshId);
+            foreach (var key in _skinBoneGroups.Keys.Where(k => k.MeshId == meshId).ToList())
+                _skinBoneGroups.Remove(key);
+        });
     }
-
-    private static IEnumerable<Animation> LibraryAnims(AnimationLibrary lib)
-        => lib.GetAnimationList().Select(n => lib.GetAnimation(n));
 
     /// <summary>Templates live outside the tree (their meshes/skeletons are only duplicated): free them here.</summary>
     public override void _ExitTree()
@@ -1162,15 +1051,7 @@ public partial class FigureManager : Node3D
         _clipsStopped = true;
         ReleaseAllFinaleDroplets();
         ReleaseAvoidance();
-        foreach (var task in _templates.Values)
-        {
-            if (!task.IsCompletedSuccessfully) continue;
-            var t = task.Result;
-            t.Lazy?.Kill();
-            if (IsInstanceValid(t.Root)) t.Root.Free();
-            t.Library?.Dispose();
-        }
-        _templates.Clear();
+        Templates.FreeAll();
         _skinData.Clear();
         _skinBoneGroups.Clear();
         Clips.Release();
@@ -1209,7 +1090,7 @@ public partial class FigureManager : Node3D
                 else
                 {
                     var tier = fig.WantedTier;
-                    var template = await GetTemplate(UrlFor(info, tier), info, fig.Sets, fig.HeightM);
+                    var template = await Templates.GetAsync(UrlFor(info, tier), info, fig.Sets, fig.HeightM);
                     if (!Alive(fig)) return;
                     // Its first frame plays what it should: the clips it needs are fitted before the body is shown.
                     await PrepareAsync(fig, template);
@@ -1304,255 +1185,14 @@ public partial class FigureManager : Node3D
     }
 
     /// <summary>
-    /// A template is one model URL fitted along one set chain at one height (the browser fits per character, the URL is
-    /// per character; the height is the scale the bridges are re-locked at).
-    /// </summary>
-    private static string TemplateKey(string url, IReadOnlyList<string> sets, double heightM)
-        => url + "|" + string.Join(",", sets) + "|" + heightM.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
-
-    private Task<ModelTemplate> GetTemplate(string url, ModelInfo info, IReadOnlyList<string> sets, double heightM)
-    {
-        var key = TemplateKey(url, sets, heightM);
-        if (!_templates.TryGetValue(key, out var task) || task.IsFaulted)
-            _templates[key] = task = BuildTemplate(url, info, sets, heightM);
-        return task;
-    }
-
-    /// <summary>
-    /// <c>loadFile(url, forceFbx)</c>: the FBX loader when the answer says <c>format: fbx</c> or the URL names a
-    /// <c>.fbx</c> file, glTF otherwise.
-    /// </summary>
-    public static bool IsFbx(string format, string url)
-        => format == "fbx" || System.Text.RegularExpressions.Regex.IsMatch(url, @"\.fbx(\?|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-
-    /// <summary>
-    /// <c>buildModel</c>: download, import (FBX through Godot's FBXDocument; a GLB Meshopt-decoded off-thread), an FBX's
-    /// separate texture (<see cref="DressInTexture"/>), metalness 0, Z-up fix, raw height; the file's own
-    /// takes (every rig but <c>none</c>) with the server's loop flags; on a mixamo rig the library along
-    /// <paramref name="sets"/> fitted (<c>fitLibraryAsync</c>) — an embedded take wins its kind, the library fills the
-    /// rest. Since Task 35b only PLANNED here (<see cref="TemplateClips"/>: which clips bind, under which actions) and
-    /// the movement poses fitted; every other clip is fitted — retargeted, its bridge re-locked, pinned, lifted and turned
-    /// (<see cref="FootLockMeasure"/>, baked into the bound Animation), its ground offset measured (<see cref="ClipGround"/>)
-    /// — when a figure on the template first needs it. <paramref name="heightM"/> is the figure's height: the scale the
-    /// bridges are re-locked at is <c>normalized ? 1 : height / raw</c> (the figure's <c>baseScale</c>).
-    /// </summary>
-    private async Task<ModelTemplate> BuildTemplate(string url, ModelInfo info, IReadOnlyList<string> sets, double heightM)
-    {
-        var bytes = await _source.GetBytesAsync(url);
-        // The main-thread parts of the build, timed for the log (Task 35b): the import, the bind box, the rest correction, the plan.
-        var importWatch = System.Diagnostics.Stopwatch.StartNew();
-        Node3D root;
-        IReadOnlyList<StrandGlbPrimitive> strands = Array.Empty<StrandGlbPrimitive>();
-        IReadOnlyList<StrandGlbPrimitive> collide = Array.Empty<StrandGlbPrimitive>();
-        ArrayMesh? bodyUnder = null;
-        if (IsFbx(info.Format, url))
-        {
-            using ((_source as AnimaApi)?.Measurements.Time("character GLB", "parse"))
-                root = ClipLibrary.ImportFbxScene(bytes, keepMeshData: true) as Node3D ?? throw new InvalidOperationException($"FBX {url}: the scene root is not a Node3D");
-            if (info.TextureUrl is { } textureUrl) DressInTexture(root, await LoadTexture(textureUrl));
-            else BrowserLook(root);
-        }
-        else
-        {
-            // Decoded and PARSED off the main thread (Task 35b: the parse — buffers, meshes, images — was most of a model's
-            // 35–40 ms main-thread import); only the scene (nodes) is generated here.
-            bool pushOn = GarmentPushModifier.Enabled;
-            var (doc, state, meshData, strandPrims, collidePrims) = await Task.Run(() =>
-            {
-                using var parse = (_source as AnimaApi)?.Measurements.Time("character GLB", "parse");
-                var plain = GlbLoader.Prepare(bytes);
-                // The strand attributes Godot's import drops, read from the same plain bytes (a broken one: no strands).
-                IReadOnlyList<StrandGlbPrimitive> found;
-                try { found = StrandGlb.Read(plain); }
-                catch (Exception e)
-                {
-                    _log($"model {url}: strand attributes unreadable ({e.Message}) — no per-strand hair");
-                    found = Array.Empty<StrandGlbPrimitive>();
-                }
-                // The garment push weight (--garment-push only; the switch off reads nothing more).
-                IReadOnlyList<StrandGlbPrimitive> weights = Array.Empty<StrandGlbPrimitive>();
-                if (pushOn)
-                {
-                    try { weights = StrandGlb.Read(plain, GarmentPushModifier.WeightAttribute); }
-                    catch (Exception e) { _log($"model {url}: {GarmentPushModifier.WeightAttribute} unreadable ({e.Message}) — weight 1"); }
-                }
-                var (d, s, _) = GlbLoader.Parse(plain, url);
-                return (d, s, MeshData.ReadAll(s), found, weights);
-            });
-            strands = strandPrims;
-            collide = collidePrims;
-            importWatch.Restart();
-            using ((_source as AnimaApi)?.Measurements.Time("character GLB", "generate"))
-            using (Ui.HitchLog.Time("figure generate"))
-                root = GlbLoader.Generate(doc, state, url);
-            MeshData.KeepAll(state, meshData);
-            bodyUnder = GlbLoader.BodyUnder(state);
-        }
-        double importMs = importWatch.Elapsed.TotalMilliseconds;
-        await NextFrame();   // the build's main-thread parts each in a frame of their own (Task 35b)
-        importWatch.Restart();
-        root.Name = "Model";
-        int metals = Dielectric(root);
-        // three's Box3.setFromObject: a skinned mesh counts in its SKINNED rest pose (BridgeFit.BindBox), not by its
-        // mesh-space AABB — a rig whose bind poses carry the armature's scale or turn (Xbot, Test3_mia) is 100× off
-        // and lying down by the plain AABB. The engine data is read here, the skinning runs on a worker.
-        var gathered = BridgeFit.GatherBindBox(root);
-        double boxMs = importWatch.Elapsed.TotalMilliseconds;
-        var box = await Task.Run(() =>
-            {
-                using var fitting = Measurements?.Time("character GLB", "fitting");
-                return BridgeFit.ComputeBindBox(gathered);
-            });
-        if (box.Size.Z > box.Size.Y * 1.5f)   // stand a Z-up export upright (buildModel)
-        {
-            importWatch.Restart();
-            root.Rotation = new Vector3(-Mathf.Pi / 2f, 0, 0);
-            gathered = BridgeFit.GatherBindBox(root);
-            boxMs += importWatch.Elapsed.TotalMilliseconds;
-            box = await Task.Run(() =>
-            {
-                using var fitting = Measurements?.Time("character GLB", "fitting");
-                return BridgeFit.ComputeBindBox(gathered);
-            });
-        }
-        importWatch.Restart();
-        var size = box.Size;
-        double raw = Math.Max(size.Y, 0.01);
-        var skel = ClipLibrary.Find<Skeleton3D>(root);
-        // The skinned surfaces of the rig as it stands now, once for the secondary motion and the clip fit.
-        var skins = skel is not null ? BridgeFit.SkinsOf(root, skel) : new List<ProbeSkin>();
-        // The Figure constructor's anchoring box (`!box.isEmpty()`: a model without a mesh is not anchored).
-        (V3 Min, V3 Max)? bind = Walk(root).OfType<MeshInstance3D>().Any(m => m.Mesh is not null)
-            ? (new V3(box.Position.X, box.Position.Y, box.Position.Z), new V3(box.End.X, box.End.Y, box.End.Z)) : null;
-        // The file's own takes (`clips: rig === 'none' ? [] : gltf.animations`): taken out of the import's player, kept
-        // per kind with the server's loop flag of the exact take name — for server models and the pool alike.
-        var own = TakeOwnClips(root, info.ClipLoops, IsFbx(info.Format, url));
-        if (info.Rig == "none") own.Clear();
-        boxMs += importWatch.Elapsed.TotalMilliseconds;
-        Measurements?.Add("character GLB", "fitting", boxMs);
-        await SecondaryMotionModifier.PrepareAsync(skins);
-        if (info.Rig != "mixamo" || skel is null || skel.GetBoneCount() == 0)
-        {
-            // Generic rigs keep their own takes (animals: idle, walk, run, sit …); a rig left without any action walks
-            // procedurally (the Figure's leg chains).
-            if (own.Count == 0)
-            {
-                _log($"model {url}: {info.Format}/{info.Rig}, no takes, raw height {raw:0.###} m — procedural gait");
-                return new ModelTemplate { Root = root, RawHeight = raw, Url = url, Corrected = -1, BindBox = bind, Strands = strands, Collide = collide, BodyUnder = bodyUnder };
-            }
-            var ownLib = new AnimationLibrary();
-            var actionKinds = new List<string>();
-            var byKind = own.ToDictionary(o => o.Kind, o => o.Anim);
-            // The Figure constructor's action table: every take by its lower-cased name, then the synonym aliases.
-            foreach (var (kind, clip) in ClipLibraryRules.BindActions(own.Select(o => o.Kind).ToList()))
-                if (ownLib.AddAnimation(kind, byKind[clip]) == Error.Ok) actionKinds.Add(kind);
-            _log($"model {url}: {info.Format}/{info.Rig}, raw height {raw:0.###} m, {own.Count} takes → {actionKinds.Count} actions "
-                 + $"[{string.Join(", ", actionKinds.Select(k => ownLib.GetAnimation(k).LoopMode == Animation.LoopModeEnum.None ? k + " (once)" : k))}]");
-            return new ModelTemplate { Root = root, RawHeight = raw, Url = url, Corrected = -1, Library = ownLib, Kinds = actionKinds, BindBox = bind, Strands = strands, Collide = collide, BodyUnder = bodyUnder };
-        }
-
-        await Clips.WaitClipsAsync();
-        await NextFrame();
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        var candidates = Clips.ClipsFor(sets);
-        var (standRef, standSource) = Clips.StandingReference(candidates);
-        // The browser's rest-pose correction against the reference rig (restCorrections, once per model): the rig is read
-        // here, the soles are measured on a worker.
-        Dictionary<string, RestFix>? fixes = null;
-        double restMs = 0;
-        if (Clips.DonorRest is { } donor)
-        {
-            var self = RestAdapter.Of(root, skel);
-            var soles = RestAdapter.GatherSoleMeshes(root, skel);
-            restMs = sw.Elapsed.TotalMilliseconds;
-            fixes = await Task.Run(() =>
-            {
-                using var fitting = Measurements?.Time("character GLB", "fitting");
-                self.Soles = RestAdapter.MeasureSoles(self, soles);
-                return RestCorrections.Build(donor, self);
-            });
-        }
-        Measurements?.Add("character GLB", "fitting", restMs);
-        bool rigKnown = standSource == "rig";
-        var lib = new AnimationLibrary();
-        var kinds = new List<string>();
-        // A file's own take wins its kind (embedded first in the action order: [...model.clips, ...fit.extra]).
-        foreach (var (kind, anim) in own)
-            if (lib.AddAnimation(kind, anim) == Error.Ok) kinds.Add(kind);
-        var ownKinds = own.Select(o => o.Kind).ToHashSet();
-        double scale = info.Normalized ? 1 : heightM / raw;
-        await NextFrame();
-        // The PLAN (Task 35b): which library clips bind on this rig and under which actions — no key is written yet.
-        string? modelIdentity = Clips.Cache is { } cache ? await cache.IdentityAsync(url, bytes) : null;
-        string? cacheKey = modelIdentity is not null && Clips.RigIdentity is { } rigIdentity
-            ? AnimaNative.Cache.DerivedKeys.Of(
-                AnimaNative.Cache.DerivedKeys.Template(url, sets, heightM, rigIdentity, modelIdentity),
-                Clips.Cache!.Engine, info.Format, info.Rig, info.Normalized, info.ClipLoops) : null;
-        var planWatch = System.Diagnostics.Stopwatch.StartNew();
-        var lazy = new TemplateClips(this, _log, url, root, skel, skins, fixes, standRef ?? 0, rigKnown, scale, lib, cacheKey);
-        double planMs = planWatch.Elapsed.TotalMilliseconds;
-        Measurements?.Add("character GLB", "fitting", planMs);
-        await lazy.PlanAsync(candidates, ownKinds);
-        kinds.AddRange(lazy.Actions);
-        var missing = FigureClips.MissingClipKinds(candidates.Select(c => c.Kind), kinds);
-        // The fit at build: the movement poses (the figure that asked adds its own clips before it is shown, PrepareAsync);
-        // everything in the eager reference mode.
-        var movement = MovementActions(kinds);
-        if (ClipFit == ClipFitMode.Eager) await lazy.EnsureAllAsync();
-        else await lazy.EnsureAsync(movement);
-        lazy.Built = true;
-        if (Clips.Cache is { } figureCache) _log(figureCache.Describe());
-        double fitMs = sw.Elapsed.TotalMilliseconds;
-        if (missing.Count > 0)
-            _log($"model {url}: {missing.Count} of {candidates.Count} library clip kinds NOT bound — {string.Join(", ", missing)}");
-        _log($"model {url}: {skel.GetBoneCount()} bones, raw height {raw:0.###} m, {metals} materials metallic→0, "
-             + $"{lazy.PlannedClips} clips → {kinds.Count} actions (sets [{string.Join(",", sets)}]), {lazy.PlannedTracks} tracks, {lazy.PlannedKeys} keys planned; "
-             + $"fitted at build {lazy.FittedClips} of {lazy.FittableClips} clips ({ClipFit}; movement [{string.Join(",", movement)}]), {lazy.SharedClips} shared with an earlier template, "
-             + $"own clip memory ≈{lazy.OwnKeys * KeyBytes / 1048576.0:0.00} MiB, fit {fitMs:0} ms (main thread: import {importMs:0} ms, "
-             + $"bind box + takes {boxMs:0} ms, rest + soles {restMs:0} ms, rig + skins {planMs:0} ms), "
-             + (fixes is not null ? $"{fixes.Count} bones rest-corrected" : "no rig: verbatim copy") + $", stand ref {standSource}");
-        return new ModelTemplate
-        {
-            Root = root, RawHeight = raw, Url = url, BindBox = bind, Library = lib, Kinds = kinds, ClipSets = lazy.ClipSets,
-            BoundTracks = lazy.PlannedTracks, Unbound = missing.Count, Corrected = fixes?.Count ?? -1, Keys = lazy.PlannedKeys,
-            FitMs = fitMs, Sets = sets.ToArray(), LibraryFits = lazy.PlannedClips > 0, Lazy = lazy, Strands = strands, Collide = collide, BodyUnder = bodyUnder,
-        };
-    }
-
-    /// <summary>
-    /// <c>Figure.play</c>'s resolution of a raw kind on a template's actions: lower-cased (empty = the standing pose),
-    /// <see cref="FigureClips.ResolveClipKind"/>, else the first action ("" = none).
-    /// </summary>
-    private string ResolveAction(string raw, IReadOnlyList<string> kinds)
-    {
-        var kind = (raw.Length > 0 ? raw : FigureClips.PoseKind(FigureClips.Standing, Clips.Poses)).ToLowerInvariant();
-        var chosen = FigureClips.ResolveClipKind(kind, kinds, Clips.Poses);
-        return chosen.Length > 0 ? chosen : kinds.FirstOrDefault() ?? "";
-    }
-
-    /// <summary>
-    /// The movement poses on a template — what every figure plays standing, walking, running, swimming, treading water,
-    /// crawling and resting from a crawl — fitted at build so that no figure waits for them (ruling P3-R15).
-    /// </summary>
-    private List<string> MovementActions(IReadOnlyList<string> kinds)
-    {
-        var poses = Clips.Poses;
-        var actions = new List<string> { ResolveAction("", kinds) };   // "" = the standing pose
-        foreach (var m in new[] { FigureClips.WalkRun, FigureClips.Walk, FigureClips.Swim, FigureClips.Crawl })
-            foreach (var raw in new[] { FigureClips.MoveClip(m, false, poses), FigureClips.MoveClip(m, true, poses), FigureClips.IdleClip(m, poses) })
-                if (raw.Length > 0) actions.Add(ResolveAction(raw, kinds));
-        return actions.Where(a => a.Length > 0).Distinct().ToList();
-    }
-
-    /// <summary>
     /// The actions <paramref name="fig"/> needs on its first frame on a template: the standing pose, its activity, what
     /// it asked for last and what plays on its current body (a tier swap), its pair half.
     /// </summary>
     private List<string> NeededActions(Figure fig, IReadOnlyList<string> kinds)
     {
-        var list = new List<string> { ResolveAction("", kinds) };
+        var list = new List<string> { Templates.ResolveAction("", kinds) };
         foreach (var raw in new[] { fig.Activity, fig.WantedClip.Kind, fig.CurrentKind })
-            if (raw.Length > 0) list.Add(ResolveAction(raw, kinds));
+            if (raw.Length > 0) list.Add(Templates.ResolveAction(raw, kinds));
         if (fig.CurrentClip.Length > 0 && kinds.Contains(fig.CurrentClip)) list.Add(fig.CurrentClip);
         if (fig.Pair is { } pair && pair.ResolveClip(kinds.Contains) is { } half) list.Add(half);
         if (fig.Finale is { } finale)
@@ -1569,218 +1209,27 @@ public partial class FigureManager : Node3D
     private Task PrepareAsync(Figure fig, ModelTemplate t)
         => t.Lazy is { } lazy ? lazy.EnsureAsync(NeededActions(fig, t.Kinds)) : Task.CompletedTask;
 
-    // ---- the main-thread budget of the lazy clip fit (Task 35b) ------------------------------------------------------
-
-    /// <summary>Main-thread milliseconds the lazy clip fits may take per frame together; a turn that would start beyond it waits a frame.</summary>
-    public const double ClipBudgetMs = 4;
-    private ulong _budgetFrame = ulong.MaxValue;
-    private double _budgetUsedMs;
-
-    /// <summary>
-    /// Wait for a main-thread turn of the lazy clip fit: at once while this frame's budget (<see cref="ClipBudgetMs"/>) is
-    /// not used up, else from the next frame on. False when the manager is gone (the fit stops).
-    /// </summary>
-    internal async Task<bool> MainTurn()
-    {
-        while (true)
-        {
-            if (!IsInstanceValid(this)) return false;
-            if (!IsInsideTree()) return true;   // no frames to wait for (a manager outside the tree fits at once)
-            ulong frame = Engine.GetProcessFrames();
-            if (frame != _budgetFrame)
-            {
-                _budgetFrame = frame;
-                _budgetUsedMs = 0;
-            }
-            if (_budgetUsedMs < ClipBudgetMs) return true;
-            await NextFrame();
-        }
-    }
-
-    /// <summary>A main-thread turn of the lazy clip fit took <paramref name="ms"/>.</summary>
-    internal void ChargeMain(double ms, string what)
-    {
-        _budgetUsedMs += ms;
-        if (ms <= LongestClipTurnMs) return;
-        LongestClipTurnMs = ms;
-        LongestClipTurn = what;
-    }
-
     /// <summary>The longest body swap (template duplicated, player and body set up) so far, ms — main thread.</summary>
     public double LongestInstantiateMs { get; private set; }
 
-    /// <summary>Which step the longest main-thread turn was (write, relock sampling / write-back, ground sampling, add to library).</summary>
-    public string LongestClipTurn { get; private set; } = "";
-
-    /// <summary>Every clip fit so far (build and on demand), and the longest main-thread turn of a lazy fit (ms).</summary>
-    public List<ClipFitTime> ClipFits { get; } = new();
-    public double LongestClipTurnMs { get; private set; }
-
-    internal AnimaNative.Sync.BootMeasurements? Measurements => (_source as AnimaApi)?.Measurements;
-    internal void RecordFit(ClipFitTime t)
-    {
-        ClipFits.Add(t);
-        Measurements?.Add("character GLB", "fitting", t.MainMs + t.WorkerMs);
-    }
-
-    /// <summary>
-    /// A model file's own non-empty takes, lower-cased, taken out of the import's AnimationPlayer (which is freed: the
-    /// figure's one player carries them). The loop flag is the server's for the EXACT take name
-    /// (<c>applyEmbeddedClipLoops</c>); a take nobody flagged loops.
-    ///
-    /// <b>FBX takes are completed</b> (<paramref name="fbx"/>): Godot's FBX import drops every curve that equals the
-    /// node's imported default (measured on fixtures/animals: walk keeps 4 of the 30 baked bone curves, a take whose
-    /// curves are all constant arrives EMPTY) and keeps that default as the bone's pose. three's FBXLoader keeps every
-    /// baked curve, so a take there poses EVERY bone — and switching from walk to sit puts the front hips back, where
-    /// Godot's mixer would leave the last walk value standing (16° measured). So each FBX take gets a one-key constant
-    /// track of the imported default for every bone position / rotation / scale it lacks (as <see cref="ClipLibrary"/>
-    /// does for the library clips), and an FBX take is kept even when the import left it without a track.
-    /// </summary>
-    private static List<(string Kind, Animation Anim)> TakeOwnClips(Node root, IReadOnlyDictionary<string, bool>? loops = null,
-                                                                   bool fbx = false)
-    {
-        var list = new List<(string, Animation)>();
-        foreach (var player in Walk(root).OfType<AnimationPlayer>().ToList())
-        {
-            var origin = player.GetNodeOrNull(player.RootNode);
-            var skel = ClipLibrary.Find<Skeleton3D>(root);
-            string? skelPath = fbx && origin is not null && skel is not null ? origin.GetPathTo(skel).ToString() : null;
-            foreach (var libName in player.GetAnimationLibraryList())
-            {
-                var lib = player.GetAnimationLibrary(libName);
-                foreach (var name in lib.GetAnimationList())
-                {
-                    var anim = lib.GetAnimation(name);
-                    if (anim.GetTrackCount() == 0 && skelPath is null) continue;
-                    var kind = name.ToString().ToLowerInvariant();
-                    if (list.Any(e => e.Item1 == kind)) continue;
-                    var copy = (Animation)anim.Duplicate();
-                    if (skelPath is not null) CompleteFbxTake(copy, skel!, skelPath);
-                    bool loop = loops is null || !loops.TryGetValue(name.ToString(), out var l) || l;
-                    copy.LoopMode = loop ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None;
-                    list.Add((kind, copy));
-                }
-            }
-            player.GetParent()?.RemoveChild(player);
-            player.Free();
-        }
-        return list;
-    }
-
-    /// <summary>
-    /// The constant tracks Godot dropped from an FBX take: for every bone of <paramref name="skel"/> and each of
-    /// position / rotation / scale the take does not key, one key at 0 s holding the bone's imported pose. Returns how
-    /// many tracks were added.
-    /// </summary>
-    public static int CompleteFbxTake(Animation anim, Skeleton3D skel, string skelPath)
-    {
-        var have = new HashSet<(string, Animation.TrackType)>();
-        for (int t = 0; t < anim.GetTrackCount(); t++) have.Add((anim.TrackGetPath(t).ToString(), anim.TrackGetType(t)));
-        int added = 0;
-        for (int b = 0; b < skel.GetBoneCount(); b++)
-        {
-            var path = $"{skelPath}:{skel.GetBoneName(b)}";
-            if (!have.Contains((path, Animation.TrackType.Position3D)))
-            {
-                int t = anim.AddTrack(Animation.TrackType.Position3D);
-                anim.TrackSetPath(t, path);
-                anim.PositionTrackInsertKey(t, 0, skel.GetBonePosePosition(b));
-                added++;
-            }
-            if (!have.Contains((path, Animation.TrackType.Rotation3D)))
-            {
-                int t = anim.AddTrack(Animation.TrackType.Rotation3D);
-                anim.TrackSetPath(t, path);
-                anim.RotationTrackInsertKey(t, 0, skel.GetBonePoseRotation(b));
-                added++;
-            }
-            if (!have.Contains((path, Animation.TrackType.Scale3D)))
-            {
-                int t = anim.AddTrack(Animation.TrackType.Scale3D);
-                anim.TrackSetPath(t, path);
-                anim.ScaleTrackInsertKey(t, 0, skel.GetBonePoseScale(b));
-                added++;
-            }
-        }
-        return added;
-    }
-
-    /// <summary>Built templates and the keys of their retargeted clips (both tiers of every character).</summary>
-    public int TemplateCount => _templates.Values.Count(t => t.IsCompletedSuccessfully);
-    public long TemplateKeys => _templates.Values.Where(t => t.IsCompletedSuccessfully).Sum(t => t.Result.Keys);
-    /// <summary>Keys actually held by the templates and the fallback pool: every distinct bound Animation once (a clip shared by
-    /// <see cref="ShareIdentical"/> counts once).</summary>
-    public long UniqueClipKeys => _templates.Values.Where(t => t.IsCompletedSuccessfully).Select(t => t.Result)
-                                            .Concat(_pool.Select(p => p.Template))
-                                            .SelectMany(t => t.AnimKeys).DistinctBy(kv => kv.Key).Sum(kv => kv.Value);
-    /// <summary>Planned library clips (behind an action) of all templates, the ones fitted so far and their keys (Task 35b).</summary>
-    public int PlannedClipCount => LiveLazies().Sum(l => l.FittableClips);
-    public int FittedClipCount => LiveLazies().Sum(l => l.FittedClips);
-    public long FittedClipKeys => LiveLazies().Sum(l => l.AnimKeys.Values.Sum());
-    private IEnumerable<TemplateClips> LiveLazies()
-        => _templates.Values.Where(t => t.IsCompletedSuccessfully && t.Result.Lazy is not null).Select(t => t.Result.Lazy!);
-    /// <summary>Bound clips that templates took over from earlier ones instead of keeping a copy.</summary>
-    public int SharedClipCount => _templates.Values.Where(t => t.IsCompletedSuccessfully).Sum(t => t.Result.SharedClips);
-    /// <summary>The estimated clip memory of all templates in MiB (<see cref="UniqueClipKeys"/> × <see cref="KeyBytes"/>).</summary>
-    public double ClipMemMiB => UniqueClipKeys * KeyBytes / 1048576.0;
-    /// <summary>Fit times (ms) of the templates that fitted the library, in build order.</summary>
-    public List<double> FitTimes => _templates.Values.Where(t => t.IsCompletedSuccessfully && t.Result.Keys > 0)
-                                              .Select(t => t.Result.FitMs).ToList();
     /// <summary>
     /// The bench result's figure keys (Task 35), after the stream keys: <c>figures</c> (on the map), <c>figuresAnimated</c>
-    /// (moving every frame, <see cref="FiguresAnimated"/>) and <c>clipMemMiB</c> (<see cref="ClipMemMiB"/>, one decimal).
+    /// (moving every frame, <see cref="FiguresAnimated"/>) and <c>clipMemMiB</c> (<see cref="FigureTemplates.ClipMemMiB"/>, one decimal).
     /// </summary>
     public void AddBenchKeys(System.Text.Json.Nodes.JsonObject result)
     {
         result["figures"] = _figures.Count;
         result["figuresAnimated"] = FiguresAnimated;
-        result["clipMemMiB"] = Math.Round(ClipMemMiB, 1);
+        result["clipMemMiB"] = Math.Round(Templates.ClipMemMiB, 1);
     }
 
     /// <summary>Figures whose body moves every frame: a clip player, or a clip-less rig walking procedurally.</summary>
     public int FiguresAnimated => _figures.Values.Count(f => IsInstanceValid(f) && f.Animates);
 
-    /// <summary>
-    /// Bytes one retargeted key costs in Godot's static memory, MEASURED (Task 35, <see cref="ProbeClipMemory"/> on the
-    /// world copy: one male template, 109 clips, 320 063 keys, 10.90 MiB freed = 35.7 B/key; 41.4 B/key before the
-    /// one-call key writer, <see cref="KeyWriter"/>): the 32 B of a <c>TKey&lt;Quaternion&gt;</c> plus each track's own
-    /// header. The release export has no static-memory monitor, so the bench's <c>clipMemMiB</c> is keys × this.
-    /// </summary>
-    public const long KeyBytes = 36;
-
-    /// <summary>
-    /// Bound clips by <see cref="BoundClip.Digest"/>: the first template that produced a clip keeps it here, and every later
-    /// template whose retarget comes out bit-identical (same rig rests, corrections, hips frame and standing reference — the
-    /// same model at another height or set chain, the fallback pool's models) plays that same <see cref="Animation"/>
-    /// instead of a copy. The two tiers of ONE model do not match: the server's low bake moves the rests by ~1e-6 and the
-    /// fitted clips then differ by up to 2.5° on a bone (measured on the world copy) — a near-match would change what
-    /// plays. Root-motion clips never enter: the bridge fit rewrites them per template (<see cref="BridgeFit.WriteBack"/>).
-    /// </summary>
-    private readonly Dictionary<string, Animation> _sharedClips = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// The clip-memory reduction of ruling P3-R11 (Task 35): a freshly retargeted clip whose digest an earlier template
-    /// already holds is dropped and that template's <see cref="Animation"/> is bound instead — the same keys bit for bit,
-    /// so nothing that plays changes. Returns the clip to bind; <paramref name="shared"/> says whether it was taken over.
-    /// </summary>
-    internal BoundClip ShareIdentical(BoundClip b, ref bool shared)
-    {
-        shared = false;
-        if (b.RootPath is not null || b.Digest is not { } digest || b.Anim is null) return b;
-        if (_sharedClips.TryGetValue(digest, out var held) && IsInstanceValid(held))
-        {
-            b.Anim.Dispose();
-            shared = true;
-            return b with { Anim = held };
-        }
-        _sharedClips[digest] = b.Anim;
-        return b;
-    }
-
     /// <summary>Check helper (Task 35b, <c>--check clips</c>): the lazy clip fitter of the template <paramref name="name"/>'s body shows.</summary>
     public TemplateClips? ClipsOf(string name)
         => _figures.TryGetValue(name, out var f) && f.LoadedUrl is { } url
-           && _templates.TryGetValue(TemplateKey(url, f.Sets, f.HeightM), out var t) && t.IsCompletedSuccessfully ? t.Result.Lazy : null;
+            ? Templates.Built(url, f.Sets, f.HeightM)?.Lazy : null;
 
     /// <summary>
     /// Check helper (Task 35, <c>--check pairs</c> Q9): <paramref name="name"/>'s model fitted once more at
@@ -1792,8 +1241,8 @@ public partial class FigureManager : Node3D
     {
         var fig = _figures[name];
         var info = _infos[name];
-        var a = await GetTemplate(info.Url, info, fig.Sets, fig.HeightM);
-        var b = await GetTemplate(info.Url, info, fig.Sets, heightM);
+        var a = await Templates.GetAsync(info.Url, info, fig.Sets, fig.HeightM);
+        var b = await Templates.GetAsync(info.Url, info, fig.Sets, heightM);
         // Both libraries whole (Task 35b: a template holds only what was played): the first before the second, as the
         // eager fit built them.
         await (a.Lazy?.EnsureAllAsync() ?? Task.CompletedTask);
@@ -1819,7 +1268,7 @@ public partial class FigureManager : Node3D
     {
         var fig = _figures[name];
         var info = _infos[name];
-        var t = _templates[TemplateKey(fig.LoadedUrl ?? info.Url, fig.Sets, fig.HeightM)].Result;
+        var t = Templates.Built(fig.LoadedUrl ?? info.Url, fig.Sets, fig.HeightM)!;
         var skel = ClipLibrary.Find<Skeleton3D>(t.Root)!;
         var candidates = Clips.ClipsFor(t.Sets);
         var fixes = Clips.DonorRest is { } donor ? RestAdapter.Build(donor, t.Root, skel) : null;
@@ -1892,125 +1341,6 @@ public partial class FigureManager : Node3D
 
     private static (int, int, int, int) Bits(Vector3 v)
         => (BitConverter.SingleToInt32Bits(v.X), BitConverter.SingleToInt32Bits(v.Y), BitConverter.SingleToInt32Bits(v.Z), 0);
-
-    /// <summary>
-    /// Task 35's memory probe (offline only, needs the debug engine's static-memory monitor): re-runs the retarget of the
-    /// first fitted template synchronously and reads Godot's static memory around it — what the new Animations hold
-    /// (allocated) and what disposing them gives back (freed). Null when no fitted template exists.
-    /// </summary>
-    public (long Allocated, long Freed, long Keys, int Clips)? ProbeClipMemory()
-    {
-        var t = _templates.Values.Where(x => x.IsCompletedSuccessfully && x.Result.Keys > 0).Select(x => x.Result).FirstOrDefault();
-        if (t is null || ClipLibrary.Find<Skeleton3D>(t.Root) is not { } skel) return null;
-        var candidates = Clips.ClipsFor(t.Sets);
-        var fixes = Clips.DonorRest is { } donor ? RestAdapter.Build(donor, t.Root, skel) : null;
-        var (standRef, standSource) = Clips.StandingReference(candidates);
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        ulong before = OS.GetStaticMemoryUsage();
-        var made = new List<Animation>();
-        long keys = 0;
-        foreach (var clip in candidates)
-        {
-            var b = ClipLibrary.Retarget(clip, t.Root, skel, fixes, standRef ?? 0, standSource == "rig");
-            if (b.Anim is null) continue;
-            made.Add(b.Anim);
-            keys += b.Keys;
-        }
-        ulong after = OS.GetStaticMemoryUsage();
-        foreach (var a in made) a.Dispose();
-        ulong freed = OS.GetStaticMemoryUsage();
-        return ((long)after - (long)before, (long)after - (long)freed, keys, made.Count);
-    }
-
-
-    /// <summary>
-    /// Characters are DIELECTRICS (figures.ts <c>buildModel</c>, AV3D-14): metalness 0 on every material of the model —
-    /// Godot multiplies the metallic texture by <c>metallic</c>, so 0 zeroes an embedded MR map like three's
-    /// <c>metalness = 0</c>; roughness is not touched. Returns how many materials had a non-zero metallic.
-    /// </summary>
-    private static int Dielectric(Node root)
-    {
-        int changed = 0;
-        var seen = new HashSet<ulong>();
-        void Fix(Material? m)
-        {
-            if (m is not BaseMaterial3D bm || !seen.Add(bm.GetInstanceId())) return;
-            if (bm.Metallic != 0) changed++;
-            bm.Metallic = 0;
-        }
-        foreach (var mi in Walk(root).OfType<MeshInstance3D>())
-        {
-            Fix(mi.MaterialOverride);
-            for (int s = 0; s < mi.GetSurfaceOverrideMaterialCount(); s++) Fix(mi.GetSurfaceOverrideMaterial(s));
-            if (mi.Mesh is { } mesh)
-                for (int s = 0; s < mesh.GetSurfaceCount(); s++) Fix(mesh.SurfaceGetMaterial(s));
-        }
-        return changed;
-    }
-
-    /// <summary>
-    /// A model's separate texture (<c>textureLoader.loadAsync(info.textureUrl)</c>): decoded, its rows flipped once
-    /// (see <see cref="DressInTexture"/>), mipmapped like three's. A download or decode failure throws — the model load
-    /// fails and retries like any transient error.
-    /// </summary>
-    private async Task<ImageTexture> LoadTexture(string url)
-    {
-        var bytes = await _source.GetBytesAsync(url);
-        using var parse = (_source as AnimaApi)?.Measurements.Time("texture", "parse");
-        var img = Portrait.Decode(bytes) ?? throw new InvalidOperationException($"texture {url}: not a PNG/JPEG/WebP");
-        return FbxTexture(img);
-    }
-
-    /// <summary>
-    /// The texture image as an FBX body samples it. Godot's FBX import turns the file's UV v into 1 − v (measured on
-    /// fixtures/animals: (0.375, 0.1875) arrives as (0.375, 0.8125)); three's FBXLoader keeps v, and the browser draws the
-    /// texture with <c>flipY = false</c>, so v = 0 is the image's TOP row. Flipping the rows once makes Godot's
-    /// v' = 1 − v land on the texel three samples: y' = (1 − v)·H in the flipped image is y = v·H in the original.
-    /// </summary>
-    public static ImageTexture FbxTexture(Image img)
-    {
-        if (img.IsCompressed()) img.Decompress();
-        img.FlipY();
-        img.GenerateMipmaps();
-        return ImageTexture.CreateFromImage(img);
-    }
-
-    /// <summary>
-    /// figures.ts <c>buildModel</c> with a <c>texture_url</c>: every mesh gets <c>MeshStandardMaterial({map, roughness:
-    /// 0.85, metalness: 0})</c> — here a StandardMaterial3D per mesh with the shared texture as albedo (sRGB, like three's
-    /// <c>SRGBColorSpace</c>), clamped at the edges (three's default wrap), plus the browser look every figure mesh has
-    /// (Lambert diffuse, no received shadows; <see cref="GlbLoader.BrowserLook"/>). Returns the meshes dressed.
-    /// </summary>
-    public static int DressInTexture(Node root, Texture2D texture)
-    {
-        int n = 0;
-        foreach (var mi in Walk(root).OfType<MeshInstance3D>())
-        {
-            if (mi.Mesh is null) continue;
-            var mat = new StandardMaterial3D
-            {
-                AlbedoTexture = texture, Roughness = 0.85f, Metallic = 0, TextureRepeat = false,
-                DiffuseMode = BaseMaterial3D.DiffuseModeEnum.Lambert, DisableReceiveShadows = true,
-            };
-            mi.MaterialOverride = null;
-            for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++) mi.SetSurfaceOverrideMaterial(s, mat);
-            n++;
-        }
-        return n;
-    }
-
-    /// <summary>An FBX without a texture keeps its own materials in the browser look (Lambert, no received shadows).</summary>
-    private static void BrowserLook(Node root)
-    {
-        foreach (var mi in Walk(root).OfType<MeshInstance3D>())
-            for (int s = 0; s < (mi.Mesh?.GetSurfaceCount() ?? 0); s++)
-                if (mi.GetActiveMaterial(s) is BaseMaterial3D b)
-                {
-                    b.DiffuseMode = BaseMaterial3D.DiffuseModeEnum.Lambert;
-                    b.DisableReceiveShadows = true;
-                }
-    }
 
     /// <summary>Every BaseMaterial3D under a body with a non-zero metallic (the check's probe).</summary>
     public static int MetallicMaterials(Node root)
@@ -2210,7 +1540,7 @@ public partial class FigureManager : Node3D
                 try
                 {
                     double poolHeight = Json.Num(m, "height", defaultHeight);
-                    var template = await BuildTemplate(url, info, Array.Empty<string>(), poolHeight);
+                    var template = await Templates.BuildPoolAsync(url, info, poolHeight);
                     _pool.Add(new PoolModel(name, template, info, poolHeight, assignOnly));
                     _log($"pool model {name}: {template.Kinds.Count} actions, library {(template.LibraryFits ? "fits" : "does not fit")}");
                 }

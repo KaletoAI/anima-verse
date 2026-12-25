@@ -343,14 +343,14 @@ public static class ClipFitCheck
                    $"facing {mia.HoldsFacing} height {mia.HoldsHeight} pace {mia.PaceLimit}");
             NearD("C2 Bea's root on the floor", bea.Position.Y, 0, 1e-6);
             NearD("C2 Bea's lift = the whole bed (0.40 m), as on the eager fit's F1", bea.Lift, BedM, 1e-6);
-            double longest = lazy.LongestClipTurnMs;
+            double longest = lazy.Templates.LongestClipTurnMs;
 
             // ---- C3 identity against the eager fit ----
             var eager = Manager(source, builder, ClipFitMode.Eager, "eager");
             world.AddChild(eager);
             await eager.InitAsync();
             await Apply(eager, dir, "worldmap.json");
-            long heldLazy = lazy.UniqueClipKeys, heldEager = eager.UniqueClipKeys;
+            long heldLazy = lazy.Templates.UniqueClipKeys, heldEager = eager.Templates.UniqueClipKeys;
             int actions = 0, tracks = 0, extras = 0;
             long keys = 0;
             var names = lazy.Figures.Keys.OrderBy(n => n, StringComparer.Ordinal).ToList();
@@ -400,7 +400,7 @@ public static class ClipFitCheck
             // ---- C9 the gait speed on the real rigs ----
             string gaits = Gaits(lazy, new[] { (mia, miaClips, true), (bea, beaClips, false) });
             gaits += "; " + await MeasuredWalkAsync(host, lazy, mia, miaClips);
-            var fits = lazy.ClipFits.Where(f => f.OnDemand).ToList();
+            var fits = lazy.Templates.ClipFits.Where(f => f.OnDemand).ToList();
             lazy.QueueFree();
             eager.QueueFree();
             return $"Mia {miaBuilt} of {miaPlanned} clips fitted before her body was shown, bridges fitted on first play in {waited} frames, "
