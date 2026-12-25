@@ -176,8 +176,8 @@ def main() -> int:
             return bsig
 
         def files_of(name):
-            root = gs._root(name)
-            return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+            store = gs._root(name)
+            return {str(p.relative_to(store)): p.read_bytes() for p in sorted(store.rglob("*")) if p.is_file()}
 
         def refused(*args):
             try:

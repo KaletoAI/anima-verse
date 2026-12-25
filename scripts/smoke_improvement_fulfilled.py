@@ -56,7 +56,7 @@ sort_keys=True)``:
     image_rerender character_images: portrait "p1.png" by "hy" →
       ``character:Mia:tok("p1.png")``.
     fill_missing: character model ``character:Mia:tok("sigW")`` (worn
-      signature); building ``location:loc1:tok("front.png")``; prop image
+      signature) off the base-body pipeline, none on it (the Build makes it); building ``location:loc1:tok("front.png")``; prop image
       ``prop:chair#0:tok("a red chair", "Chair")``; expressions
       ``character:Mia:tok("Mia_stem")``; clothing ``item:shirt:tok("", "blue
       shirt", "Shirt")``; ``_ident`` of old and new shapes → the ident.
@@ -315,8 +315,12 @@ def part4():
     with patch.object(subjects, "characters", lambda: ["Mia"]), \
          patch.object(subjects, "character_model", lambda name: None), \
          patch("app.core.model_refs.current_outfit_state", lambda name: ({}, [], "sigW")):
-        check("fill_missing character model: the worn signature",
-              [c.key for c in fm.find_candidates({"subject": "character_model"})], [f"character:Mia:{tok('sigW')}"])
+        with patch("app.core.base_body.is_base_pipeline", lambda name, **kw: False):
+            check("fill_missing character model: the worn signature",
+                  [c.key for c in fm.find_candidates({"subject": "character_model"})], [f"character:Mia:{tok('sigW')}"])
+        with patch("app.core.base_body.is_base_pipeline", lambda name, **kw: True):
+            check("fill_missing character model: a figure on the pipeline is its Build's",
+                  [c.key for c in fm.find_candidates({"subject": "character_model"})], [])
     with patch.object(subjects, "locations", lambda: [{"id": "loc1", "name": "Inn"}]), \
          patch.object(subjects, "building_model", lambda loc: None), \
          patch.object(subjects, "building_source_image", lambda loc: "front.png"):

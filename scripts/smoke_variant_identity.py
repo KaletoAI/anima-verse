@@ -57,7 +57,7 @@ NOT_BUILD = {
             "migrated_height_cm", "migrated_dead_appearance_tokens", "migrated_legacy_workflow_specs_v2",
             "migration.stale_templates_v1", "migration.prune_stale_stats_v1", "migration.room_stand_v1",
             "dropped_removed_fit_globs", "dropped_model_pipeline_key", "rekeyed_figure_bodies", "stamped_outfit_model_figures",
-            "stamped_base_heads", "remade_model_fit_views", "migration:fit_acceptance_voids_recovered"), _PROFILES),
+            "stamped_base_heads", "stamped_base_pictures", "remade_model_fit_views", "migration:fit_acceptance_voids_recovered"), _PROFILES),
         "migration.storyteller_speaker_v1": "renames the speaker of stored utterances, which are play",
         **dict.fromkeys(("game_time.anchor_game", "game_time.anchor_real"), _CLOCK),
         **dict.fromkeys(("world.temperature", "world.weather"), "read, moved into the config and deleted; no marker"),

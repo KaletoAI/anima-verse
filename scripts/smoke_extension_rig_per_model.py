@@ -7,7 +7,7 @@ A matching attempted sidecar requires zero Blender calls, in both tiers.
 The info reader uses the served signature even when the current outfit differs;
 the rebuild checker accepts distinct matching A/B hashes and rejects a stale B.
 Replacement preserves B; an empty map removes only A. Missing, unsafe, unknown,
-low-only and state-fork signatures and non-bool flags are invalid (route: 400).
+low-only and state-fork ("-s" + 8 hex, ``model_refs.is_state_fork``) signatures and non-bool flags are invalid (route: 400).
 Migration copies the identical flat map to A.glb and B.fbx only, excluding low,
 prerig and state forks, plus the current outfit signature L when a legacy
 model/ store is still waiting for its import (which runs after it at boot). Identical hash inputs preserve both fingerprints.
@@ -54,7 +54,7 @@ def main():
         with keyed_lock("character_profile", "demo"):
             assert save_character_profile("demo", {"name": "demo"})
         directory = model3d.get_model3d_dir("demo")
-        for relative in ("A.glb", "B.glb", "B.fbx", "A-sold.glb", "low/A.glb", "low/C.glb", "prerig/D.glb"):
+        for relative in ("A.glb", "B.glb", "B.fbx", "A-s01234567.glb", "low/A.glb", "low/C.glb", "prerig/D.glb"):
             path = directory / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"fixture")
@@ -103,7 +103,7 @@ def main():
                 blender.assert_not_called()
             for updates in ({"extension_rig": disabled}, {"signature": "unknown", "extension_rig": disabled},
                             {"signature": "../A", "extension_rig": disabled}, {"signature": 1, "extension_rig": disabled},
-                            {"signature": "C", "extension_rig": disabled}, {"signature": "A-sold", "extension_rig": disabled},
+                            {"signature": "C", "extension_rig": disabled}, {"signature": "A-s01234567", "extension_rig": disabled},
                             {"signature": "A", "extension_rig": {"G": {"enabled": 0}}}):
                 rejects(lambda: model3d.set_model3d_options("demo", updates))
             from app.routes.characters import _set_character_model3d_options_sync

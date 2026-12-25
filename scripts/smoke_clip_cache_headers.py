@@ -67,6 +67,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run_async(body(r)) == b"xyz"
     assert listing()["walk"]["url"].endswith("?v=3608bca1e44ea6c4")
     (licensed / "walk.fbx").write_bytes(b"xyz")
+    # A file written past the library's writers is seen after at most _FINGERPRINT_TTL_S; a writer drops the memo itself.
+    # Without this the listing is the old one whenever the lines above took longer than the memo's one-second settling.
+    from app.core.animation_clips import reload_clip_caches
+    reload_clip_caches()
     assert listing()["walk"]["url"] == "/assets/animation-clips/licensed/walk.fbx?v=3608bca1e44ea6c4"
     print("OK: free/licensed URLs, clip headers and replacement")
 

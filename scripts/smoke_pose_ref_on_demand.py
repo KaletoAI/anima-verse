@@ -11,6 +11,8 @@ EXPECTED, by hand
   Demo (human, on the base-body pipeline) owns a blouse (slot top) and a skirt (slot bottom). Its profile carries
   ``model_ref_auto {tpose: true, pose: true}``: every earlier click on an "Auto" box stored BOTH keys, so the stored
   ``pose: true`` is no wish of anybody and must order nothing.
+  Every outfit change here is made by hand (source "wardrobe_ui"), so its Build waits the debounce; one nobody made by
+  hand waits ``model_refs.AUTOMATIC_BUILD_WAIT_S`` (scripts/smoke_everyday_changes.py).
   [1] Blouse on, skirt on: the armed timers are exactly {figure_build}; after the debounce the Build was asked once for
       the two changes and the image service 0 times (before the change: 1 picture).
   [2] The field: no picture yet, ``auto`` names the T-pose alone, storing ``pose: true`` again changes nothing.
@@ -43,6 +45,7 @@ sys.path.insert(0, str(ROOT))
 FAILS = []
 CHAR = "Demo"
 DEBOUNCE = 0.3
+BY_HAND = "wardrobe_ui"     # one of inventory.MANUAL_OUTFIT_SOURCES
 
 
 def check(label, got, want):
@@ -59,19 +62,19 @@ def wait_for(cond, timeout=5.0):
     return bool(cond())
 
 
-def setup(root: Path) -> None:
-    os.environ.update(STORAGE_DIR=str(root / "world"), INSTANCE_DIR=str(root / "instance"),
-                      ANIMATION_CLIPS_DIR=str(root / "clips"), ANIMATION_RIG_FILE=str(root / "reference.fbx"))
+def setup(tmp: Path) -> None:
+    os.environ.update(STORAGE_DIR=str(tmp / "world"), INSTANCE_DIR=str(tmp / "instance"),
+                      ANIMATION_CLIPS_DIR=str(tmp / "clips"), ANIMATION_RIG_FILE=str(tmp / "reference.fbx"))
     from app.core import paths
-    paths.init(root / "world")
-    paths.init_instance(root / "instance")
+    paths.init(tmp / "world")
+    paths.init_instance(tmp / "instance")
     paths.get_config_path().write_text(json.dumps({"packages": {"enabled": "human"}}))
     from app.core import config, db
-    config.load(paths.get_config_path(), instance_path=root / "instance/config.json")
+    config.load(paths.get_config_path(), instance_path=tmp / "instance/config.json")
     db.init_schema()
-    shutil.copytree(ROOT / "plugins/human", root / "plugins/human")
+    shutil.copytree(ROOT / "plugins/human", tmp / "plugins/human")
     from app.plugins.loader import discover_packages
-    discover_packages(root / "plugins", force=True)
+    discover_packages(tmp / "plugins", force=True)
 
 
 class FakeImageService:
@@ -143,7 +146,7 @@ def main() -> int:
 
     print("[1] an outfit change orders no picture")
     for item in (blouse, skirt):
-        inventory.equip_piece(CHAR, item, source="smoke")
+        inventory.equip_piece(CHAR, item, source=BY_HAND)
     check("[1] armed timers", armed(), {"figure_build"})
     settle()
     check("[1] the Build asked once", builds, [(CHAR, "outfit_change")])
@@ -176,10 +179,10 @@ def main() -> int:
     check("[4] pictures ordered", len(service.payloads), 1)
 
     print("[5] another outfit and back")
-    inventory.unequip_piece(CHAR, item_id=blouse, source="smoke")
+    inventory.unequip_piece(CHAR, item_id=blouse, source=BY_HAND)
     settle()
     check("[5] nothing for the skirt alone", shown(), None)
-    inventory.equip_piece(CHAR, blouse, source="smoke")
+    inventory.equip_piece(CHAR, blouse, source=BY_HAND)
     settle()
     check("[5] the stored picture again", shown(), picture)
     check("[5] pictures ordered", len(service.payloads), 1)
