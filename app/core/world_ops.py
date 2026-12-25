@@ -165,6 +165,14 @@ def _without_hidden_placements(loc: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def location_names() -> Dict[str, Any]:
+    """Every place with its rooms, id and name alone."""
+    return {"locations": [
+        {"id": loc.get("id", ""), "name": loc.get("name", ""),
+         "rooms": [{"id": room.get("id", ""), "name": room.get("name", "")} for room in loc.get("rooms") or []]}
+        for loc in list_locations()]}
+
+
 def build_locations_payload(character_name: str, *, is_admin: bool = False) -> Dict[str, Any]:
     """List locations from a character's point of view.
 

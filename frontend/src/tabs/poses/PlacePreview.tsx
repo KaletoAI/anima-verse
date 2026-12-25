@@ -58,7 +58,6 @@ import {
 import { useI18n } from '../../i18n/I18nProvider'
 import { targetWordOf } from './contactWords'
 import { apiGet, apiPatch, apiPost } from '../../lib/api'
-import { loadCharacters } from '../../lib/refs'
 import { loadTestFigure, standHipsRef } from '../characters/Model3DViewer'
 import { rootAt, rootPath, ROLE_COLOR, type RootPath } from './ClipPreview'
 import { ModelTurnHint } from '../../components/ModelTurnHint'
@@ -267,20 +266,14 @@ function BodyPick({ a, outfitBuilt, base, onChange }: {
 
 const LAMP_COLOR: Record<AlignmentLamp, string> = { green: '#3fb950', yellow: '#d29922', red: '#f85149' }
 
-/** Characters and whether each has a built model (D1); probed once per mount. */
+/** Characters and whether each has a built model (D1); one request per mount. */
 function useBuiltCharacters() {
   const [rows, setRows] = useState<{ name: string; built: boolean }[] | null>(null)
   useEffect(() => {
     let off = false
-    void (async () => {
-      const chars = await loadCharacters().catch(() => [])
-      const out = await Promise.all(chars.map(async (c) => {
-        const res = await fetch(`/characters/${encodeURIComponent(c.name)}/model3d`).catch(() => null)
-        const data = res?.ok ? await res.json().catch(() => null) as ModelAnswer | null : null
-        return { name: c.name, built: !!data?.model?.url }
-      }))
-      if (!off) setRows(out)
-    })()
+    apiGet<{ characters?: { name: string; built: boolean }[] }>('/characters/built-models')
+      .then((d) => { if (!off) setRows(d.characters || []) })
+      .catch(() => { if (!off) setRows([]) })
     return () => { off = true }
   }, [])
   return rows
@@ -578,24 +571,25 @@ export function PlacePreview({ kind, set = '', roles, clips, draftRef, draftSeq,
   const wantType = (pose?.group || '').trim()
   const isGround = propId === GROUND_PROP
 
-  // ── the props with places ──
+  // ── the props with places: read once, chosen anew for each clip ──
   useEffect(() => {
     let off = false
     apiGet<PropRow[]>('/assets/props').then((list) => {
       if (off) return
-      const usable = (Array.isArray(list) ? list : []).filter((p) => (p.marker_count ?? 0) > 0 && p.has_model !== false)
-      setProps(usable)
-      let memo: { prop?: string; variant?: number } = {}
-      try { memo = JSON.parse(localStorage.getItem(memoKey(kind)) || '{}') } catch { memo = {} }
-      // Only the props that fit the clip (Ruling A110c); the remembered one while it still fits, else the first.
-      const pick = preselectProp(groupProps(fittingProps(usable, wantType, roles), wantType), wantType, memo.prop || '',
-        groundFits(wantType, roles))
-      setPropId(pick)
-      setVariant(pick === memo.prop ? memo.variant ?? 0 : 0)
-    }).catch(() => { if (!off) { setProps([]); setPropId(groundFits(wantType, roles) ? GROUND_PROP : '') } })
+      setProps((Array.isArray(list) ? list : []).filter((p) => (p.marker_count ?? 0) > 0 && p.has_model !== false))
+    }).catch(() => { if (!off) setProps([]) })
     return () => { off = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, wantType, roles])
+  }, [])
+  useEffect(() => {
+    if (!props) return
+    let memo: { prop?: string; variant?: number } = {}
+    try { memo = JSON.parse(localStorage.getItem(memoKey(kind)) || '{}') } catch { memo = {} }
+    // Only the props that fit the clip (Ruling A110c); the remembered one while it still fits, else the first.
+    const pick = preselectProp(groupProps(fittingProps(props, wantType, roles), wantType), wantType, memo.prop || '',
+      groundFits(wantType, roles))
+    setPropId(pick)
+    setVariant(pick === memo.prop ? memo.variant ?? 0 : 0)
+  }, [props, kind, wantType, roles])
   const propGroups = useMemo(() => groupProps(fittingProps(props ?? [], wantType, roles), wantType),
     [props, wantType, roles])
   const groundOk = groundFits(wantType, roles)

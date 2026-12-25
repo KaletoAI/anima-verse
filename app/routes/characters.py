@@ -92,6 +92,17 @@ def list_characters() -> Dict[str, Any]:
     return {"characters": _roster_rows()}
 
 
+@router.get("/built-models")
+def built_models_route(_: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """Which characters have a 3D model to show now: ``{"characters": [{name, built}]}`` over the same roster as
+    ``/list``. One answer for the pose preview's picker, instead of one ``/model3d`` per character."""
+    from app.core import read_scope
+    from app.core.model3d import find_model3d_serving
+    with read_scope.scope():
+        return {"characters": [{"name": row["name"], "built": find_model3d_serving(row["name"])[0] is not None}
+                               for row in _roster_rows()]}
+
+
 def _roster_rows() -> List[Dict[str, Any]]:
     """``[{name, template, temporary, status}]`` for the whole roster from ONE query.
 
@@ -1179,8 +1190,11 @@ def _update_profile_route_sync(character_name: str,
 @router.get("/{character_name}/config")
 def get_config_route(character_name: str) -> Dict[str, Any]:
     """Return character configuration, including TTS and extraction."""
+    from app.core.animation_sets import derive_set
     config = get_character_config(character_name)
-    return {"character": character_name, "config": config}
+    # The animation set that follows from the character itself: what "Automatic" means in the sheet.
+    return {"character": character_name, "config": config,
+            "animation_set_derived": derive_set(character_name, config=config)}
 
 
 @router.post("/{character_name}/config")

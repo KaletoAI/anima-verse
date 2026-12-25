@@ -11,8 +11,6 @@ import { apiGet } from './api'
 export interface RoomRef {
   id: string
   name?: string
-  description?: string
-  outfit_type?: string
 }
 
 export interface LocationRef {
@@ -38,7 +36,7 @@ export interface CharacterRef {
 }
 
 export async function loadLocations(): Promise<LocationRef[]> {
-  const data = await apiGet<{ locations?: LocationRef[] }>('/world/locations')
+  const data = await apiGet<{ locations?: LocationRef[] }>('/world/locations?view=names')
   return data.locations || []
 }
 

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut, apiDelete } from '../../lib/api'
 import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { useUnsavedGuard, useUnsavedScope, useDiscardGuard } from '../../lib/useDraft'
+import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
 import {
@@ -16,32 +17,19 @@ import {
 } from '../../lib/refs'
 import { SoulEditor, SubTabs, Modal, ConfirmDialog } from '@anima/player-ui'
 import { ImagegenOverrideFields } from './ImagegenOverrideFields'
-import { GalleryTab } from './GalleryTab'
-import { ExpressionsTab } from './ExpressionsTab'
 import { type TmplSection } from '@anima/player-ui'
 import { TemplateTab, useExpressionSets } from '@anima/player-ui'
 import { BodyEditor } from '@anima/player-ui'
 import { StatsPanel } from './StatsPanel'
 import { TtsConfigPanel } from './TtsConfigPanel'
-import { FieldModel3D } from './FieldModel3D'
-import { Model3DDetails } from './Model3DSidePanels'
 import { FieldModelRefs } from './FieldModelRefs'
-import { FieldFigure } from './FieldFigure'
-import { FieldBaseBody } from './FieldBaseBody'
-import { FieldHairstyles } from './FieldHairstyles'
 import { TemplateSelector } from './TemplateSelector'
 import { tmplText, type DynamicData } from '@anima/player-ui'
-import { SecretsEditor } from './SecretsEditor'
-import { SkillsTab, type PanelTabInfo } from './SkillsTab'
-import { WardrobeTab } from './WardrobeTab'
-import { KnownLocationsEditor } from './KnownLocationsEditor'
-import { RelationshipAddresses } from './RelationshipAddresses'
-import { PackagePanel } from './PackagePanel'
+import type { PanelTabInfo } from './SkillsTab'
 import { NewCharacterDialog } from './NewCharacterDialog'
 import { NewNpcDialog } from './NewNpcDialog'
 import { FieldSet } from './FieldSet'
 import { PlacementEditor } from './PlacementEditor'
-import { ActivityHomeTab } from './ActivityHomeTab'
 import { CharacterListPanel } from './CharacterListPanel'
 import {
   CONFIG_TARGET,
@@ -64,6 +52,22 @@ import {
   type PendingFields,
 } from './pendingFields'
 import { useConfirm } from '../../lib/useConfirm'
+
+// The large sub-tabs are files of their own, loaded when they are first opened.
+const FieldModel3D = lazy(() => import('./FieldModel3D').then((m) => ({ default: m.FieldModel3D })))
+const Model3DDetails = lazy(() => import('./Model3DSidePanels').then((m) => ({ default: m.Model3DDetails })))
+const FieldFigure = lazy(() => import('./FieldFigure').then((m) => ({ default: m.FieldFigure })))
+const FieldBaseBody = lazy(() => import('./FieldBaseBody').then((m) => ({ default: m.FieldBaseBody })))
+const FieldHairstyles = lazy(() => import('./FieldHairstyles').then((m) => ({ default: m.FieldHairstyles })))
+const GalleryTab = lazy(() => import('./GalleryTab').then((m) => ({ default: m.GalleryTab })))
+const ExpressionsTab = lazy(() => import('./ExpressionsTab').then((m) => ({ default: m.ExpressionsTab })))
+const SecretsEditor = lazy(() => import('./SecretsEditor').then((m) => ({ default: m.SecretsEditor })))
+const SkillsTab = lazy(() => import('./SkillsTab').then((m) => ({ default: m.SkillsTab })))
+const WardrobeTab = lazy(() => import('./WardrobeTab').then((m) => ({ default: m.WardrobeTab })))
+const KnownLocationsEditor = lazy(() => import('./KnownLocationsEditor').then((m) => ({ default: m.KnownLocationsEditor })))
+const RelationshipAddresses = lazy(() => import('./RelationshipAddresses').then((m) => ({ default: m.RelationshipAddresses })))
+const PackagePanel = lazy(() => import('./PackagePanel').then((m) => ({ default: m.PackagePanel })))
+const ActivityHomeTab = lazy(() => import('./ActivityHomeTab').then((m) => ({ default: m.ActivityHomeTab })))
 
 /**
  * Game-Admin "Characters" tab — list-detail like Activities / Rules /
@@ -171,7 +175,9 @@ function GuardedSoulEditor({ character }: { character: string }) {
 export function CharactersTab() {
   const { t, lang } = useI18n()
   const { toast } = useToast()
-  const [characters, setCharacters] = useState<CharacterRef[]>([])
+  /** null until the first list has arrived. */
+  const [roster, setCharacters] = useState<CharacterRef[] | null>(null)
+  const characters = useMemo(() => roster ?? [], [roster])
   const [locations, setLocations] = useState<LocationRef[]>([])
   const [selected, setSelected] = useState<string>('')
   const selectedRef = useRef(selected)
@@ -210,6 +216,8 @@ export function CharactersTab() {
   const leaveToSubTab = useRef<string | null>(null)
   // Per-character config (chat_mode, behavior toggles, …).
   const [cfg, setCfg] = useState<Record<string, unknown>>({})
+  /** The animation set that follows from gender and the humanoid feature. */
+  const [derivedSet, setDerivedSet] = useState('')
   const [subTab, setSubTab] = useState<string>('general')
   // Resolved template of the selected character — the source of the generic
   // field sections (Identity/Appearance/Behavior/…).
@@ -385,7 +393,7 @@ export function CharactersTab() {
         const [loc, feel, cfgResp, profResp] = await Promise.all([
           apiGet<CurrentLocation>(`/characters/${encodeURIComponent(name)}/current-location`, { signal: ctrl.signal }),
           apiGet<{ current_feeling?: string }>(`/characters/${encodeURIComponent(name)}/current-feeling`, { signal: ctrl.signal }),
-          apiGet<{ config?: Record<string, unknown> }>(`/characters/${encodeURIComponent(name)}/config`, { signal: ctrl.signal }),
+          apiGet<{ config?: Record<string, unknown>; animation_set_derived?: string }>(`/characters/${encodeURIComponent(name)}/config`, { signal: ctrl.signal }),
           apiGet<{ profile?: Record<string, unknown> }>(`/characters/${encodeURIComponent(name)}/profile`, { signal: ctrl.signal }),
         ])
         if (seq !== reloadSeqRef.current || ctrl.signal.aborted) return
@@ -393,6 +401,7 @@ export function CharactersTab() {
         setCurrentFeeling(feel.current_feeling || '')
         const config = cfgResp.config || {}
         setCfg(config)
+        setDerivedSet(cfgResp.animation_set_derived || '')
         // Load the template (generic field sections)
         const tmplId = String(profResp.profile?.template || '')
         setTemplateId(tmplId)
@@ -928,7 +937,7 @@ export function CharactersTab() {
   // endpoint returns both merged, so the vocabulary stays open.
   const [animationSets, setAnimationSets] = useState<Array<{ value: string; label: string }>>([])
   useEffect(() => {
-    apiGet<{ sets?: string[] }>('/assets/animation-clips')
+    apiGet<{ sets?: string[] }>('/assets/animation-sets')
       .then((d) => setAnimationSets((d.sets || []).map((s) => ({ value: s, label: s }))))
       .catch(() => setAnimationSets([]))
   }, [])
@@ -936,20 +945,6 @@ export function CharactersTab() {
   // "Not set" is not "no set": the character still DERIVES one from its gender
   // and the humanoid feature. Show which — a blank field otherwise looks like
   // the figure animates neutrally when it does not.
-  const [derivedSet, setDerivedSet] = useState('')
-  useEffect(() => {
-    if (!selected) {
-      setDerivedSet('')
-      return
-    }
-    let cancelled = false
-    apiGet<{ animation_set_derived?: string }>(
-      `/characters/${encodeURIComponent(selected)}/model3d`)
-      .then((d) => { if (!cancelled) setDerivedSet(d.animation_set_derived || '') })
-      .catch(() => { if (!cancelled) setDerivedSet('') })
-    return () => { cancelled = true }
-  }, [selected])
-
   // The empty option carries the derivation, so it belongs to the options, not
   // to the generic select's built-in placeholder.
   const animationSetOptions = useMemo(
@@ -995,6 +990,7 @@ export function CharactersTab() {
     <div className="ga-twocol">
       <CharacterListPanel
         characters={sortedCharacters}
+        loaded={roster !== null}
         selected={selected}
         onSelect={onSelect}
         onNew={() => setCreating(true)}
@@ -1127,6 +1123,9 @@ export function CharactersTab() {
             </div>
 
             <UnsavedScopeProvider scope={panels}>
+            {/* Around the open sub-tab alone: a part that cannot be loaded must not take the sheet's draft with it. */}
+            <ErrorBoundary resetKey={`${selected}/${subTab}`}>
+            <Suspense fallback={<div className="ga-loading">{t('Loading…')}</div>}>
             {subTab.startsWith('tab:') ? (
               (() => {
                 const ft = fieldTabs.find((g) => g.id === subTab)
@@ -1311,6 +1310,8 @@ export function CharactersTab() {
                 </div>
               </div>
             )}
+            </Suspense>
+            </ErrorBoundary>
             </UnsavedScopeProvider>
           </>
         )}

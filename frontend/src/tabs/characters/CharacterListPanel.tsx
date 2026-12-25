@@ -80,6 +80,7 @@ interface LivingNpc {
  */
 export function CharacterListPanel({
   characters,
+  loaded,
   selected,
   onSelect,
   onNew,
@@ -87,6 +88,8 @@ export function CharacterListPanel({
   onImported,
 }: {
   characters: CharacterRef[]
+  /** The list has arrived; until then the reads that go with it wait. */
+  loaded: boolean
   selected: string
   onSelect: (name: string) => void
   onNew: () => void
@@ -110,7 +113,7 @@ export function CharacterListPanel({
     setBatchRunning(running)
     setBatchTick((n) => n + 1)
   }, [])
-  const openSteps = useOpenSteps(characters.length, batchRunning, batchTick)
+  const openSteps = useOpenSteps(loaded ? characters.length : null, batchRunning, batchTick)
 
   const loadPool = useCallback(() => {
     apiGet<{ npcs?: LivingNpc[]; pooled?: PooledNpc[]; limits?: NpcLimits }>('/npc/list')
@@ -123,7 +126,7 @@ export function CharacterListPanel({
   }, [])
   // Re-read whenever the roster changed: a spawn takes an NPC out of the pool
   // and the TTL sweep puts one in, and both show up as a roster change.
-  useEffect(() => { loadPool() }, [loadPool, characters.length])
+  useEffect(() => { if (loaded) loadPool() }, [loadPool, loaded, characters.length])
 
   const failed = (e: unknown) => toast(t('Error') + ': ' + (e as Error).message, 'error')
   const retire = async (name: string) => {
@@ -241,11 +244,11 @@ export function CharacterListPanel({
         </div>
       </div>
       <BuildAllOpenButton onRunning={onBatchRunning} />
-      <HairstyleCleanupButton rosterKey={characters.map((c) => c.name).join('\n')} />
+      <HairstyleCleanupButton />
       <HiddenHere kinds={['character']} />
       <ul className="ga-list">
         {regular.length === 0 ? (
-          <li className="ga-list-empty">{t('No characters')}</li>
+          <li className="ga-list-empty">{loaded ? t('No characters') : t('Loading…')}</li>
         ) : (
           regular.map((c) => row(c))
         )}

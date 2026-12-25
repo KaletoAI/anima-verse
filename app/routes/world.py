@@ -55,7 +55,8 @@ def get_locations_route(request: Request,
 
     Invisible locations are omitted; inaccessible ones get accessible=false.
     Without agent_name the full view is unfiltered. The conditional 3D view
-    contains only world data and does not accept agent_name.
+    contains only world data and does not accept agent_name. ``view=names`` is
+    the lean list for pickers: id and name of every place and its rooms.
     """
     if view == "3d":
         if character_name:
@@ -65,6 +66,8 @@ def get_locations_route(request: Request,
         if etag_matches(request.headers.get("if-none-match"), etag):
             return Response(status_code=304, headers=headers)
         return JSONResponse(world_ops.build_locations_payload_3d(), headers=headers)
+    if view == "names":
+        return world_ops.location_names()
     return world_ops.build_locations_payload(character_name, is_admin=user.get("role") == "admin")
 
 

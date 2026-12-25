@@ -1,14 +1,15 @@
 /**
- * "Clean up hairstyles (n)" under the character list's header. Hairstyles are items that no item list shows (they are
+ * "Clean up hairstyles" under the character list's header. Hairstyles are items that no item list shows (they are
  * managed in Characters → Figure → Hairstyles); deleting a character deletes its hairstyles with it
  * (`hairstyle_delete.delete_owned_items`), so what this button finds is what an older deletion or a failed delete
- * left, plus exact copies. It appears only when the world has unneeded hairstyles (GET /characters/hairstyle-cleanup,
+ * left, plus exact copies. A click looks for the world's unneeded hairstyles (GET /characters/hairstyle-cleanup,
  * `hairstyle_sweep.unneeded`: worn by nobody, in no outfit set, referenced nowhere, and either their owner no longer
- * exists or they are an exact copy — same text, mode and settings — of a kept hairstyle of the same owner). Its
+ * exists or they are an exact copy — same text, mode and settings — of a kept hairstyle of the same owner); the search
+ * reads every item, profile and place, so it does not run when the list opens. The
  * confirmation names each one, then POST /characters/hairstyle-cleanup removes them with their files. Nothing runs on
- * its own. `rosterKey` changes when the roster does (a character deleted), and the list is read again then.
+ * its own.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
@@ -20,23 +21,29 @@ type UnneededHairstyle = {
 }
 type CleanupReport = { removed: Array<{ deleted_files: number }>; skipped: Array<{ item_id: string; why: string }> }
 
-export function HairstyleCleanupButton({ rosterKey }: { rosterKey: string }) {
+export function HairstyleCleanupButton() {
   const { t } = useI18n()
   const { toast } = useToast()
   const [unneeded, setUnneeded] = useState<UnneededHairstyle[]>([])
   const [open, setOpen] = useState(false)
   const [posting, setPosting] = useState(false)
 
-  const load = useCallback(async () => {
+  const [looking, setLooking] = useState(false)
+
+  const look = async () => {
+    if (looking) return
+    setLooking(true)
     try {
       const d = await apiGet<{ unneeded?: UnneededHairstyle[] }>('/characters/hairstyle-cleanup')
       setUnneeded(d.unneeded || [])
-    } catch {
-      // The button only appears with something to clean up; an unreadable list offers nothing.
-      setUnneeded([])
+      if (d.unneeded?.length) setOpen(true)
+      else toast(t('No hairstyles to clean up.'), 'info')
+    } catch (e) {
+      toast(t('Error') + ': ' + (e as Error).message, 'error')
+    } finally {
+      setLooking(false)
     }
-  }, [])
-  useEffect(() => { void load() }, [load, rosterKey])
+  }
 
   const run = async () => {
     if (posting) return
@@ -51,7 +58,6 @@ export function HairstyleCleanupButton({ rosterKey }: { rosterKey: string }) {
           report.skipped.map((s) => `${s.item_id} (${s.why})`).join('; ')), 'info')
       }
       setOpen(false)
-      void load()
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     } finally {
@@ -59,13 +65,12 @@ export function HairstyleCleanupButton({ rosterKey }: { rosterKey: string }) {
     }
   }
 
-  if (!unneeded.length) return null
   return (
     <div style={{ marginBottom: 8 }}>
-      <button type="button" className="ga-btn ga-btn-sm"
+      <button type="button" className="ga-btn ga-btn-sm" disabled={looking}
         title={t('Removes hairstyles nobody needs: ones of deleted characters and exact copies — asks first')}
-        onClick={() => setOpen(true)}>
-        {t('Clean up hairstyles ({n})').replace('{n}', String(unneeded.length))}
+        onClick={() => { void look() }}>
+        {looking ? t('Checking…') : t('Clean up hairstyles')}
       </button>
       {open ? (
         <Modal title={t('Clean up hairstyles')} busy={posting} onClose={() => setOpen(false)}
