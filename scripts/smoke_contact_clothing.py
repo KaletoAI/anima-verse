@@ -379,10 +379,10 @@ def _entry_points():
             # The avatar initiates and plays a (no role gender): Kai's jeans block both poses with Mia; Mia as the
             # avatar plays a herself — no part declared for her, no channel for Kai: nothing listed.
             poses = [("p_channel", "fx_channel"), ("p_mouth", "fx_mouth")]
-            got = play_routes._pair_clothing("Kai", poses, "en")
+            got = play_routes._pair_clothing("Kai", play_routes._pair_partners("Kai"), poses, "en")
             check("options list the blocked free poses per partner",
                   got == {"Mia": {"p_channel": "Kai still wears Jeans", "p_mouth": "Kai still wears Jeans"}}, got)
-            got = play_routes._pair_clothing("Mia", poses, "en")
+            got = play_routes._pair_clothing("Mia", play_routes._pair_partners("Mia"), poses, "en")
             check("options: the reversed roles block nothing", got == {}, got)
 
     # The two starts that need a whole furniture run: the gate sits where it must (AST order).
