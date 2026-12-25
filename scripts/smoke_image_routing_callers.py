@@ -148,7 +148,8 @@ P12 (fix round 1) back view of a prop WITHOUT a front image, front_reference
    bool(front_reference) — the img2img preference would have picked Q-ref.)
 P13 POST generate-image with explicit backend "Cloud": the answer names the queue row (track_id). When the render
    ends, the row is completed without an error, or - Cloud dead - failed with one, and exactly one "generation" push
-   goes to the admins AFTER the row is closed: the newest finished row at the push is that one.
+   goes to the admins AFTER the row is closed: at the push that very row (by its track_id, never "the newest one" - the
+   stamps have whole seconds and P7's failed row may share its second) is among the finished ones.
 P14 dialog LoRAs, "soft.safetensors" being associated with "Cloud": an item render with strength 0 sends strength 0.0
    (it used to become 1.0); the time-variant route hands 0 on as 0.0. Both routes answer 400 for the strength "strong",
    for a null strength and for the name 5, and start nothing.
@@ -904,7 +905,7 @@ def part_p():
     _notify = sync_topics.notify
     sync_topics.notify = lambda topic, **kw: pushes.append(
         (topic, type(kw["to"]).__name__,
-         [(t["status"], t["error"] or "") for t in get_task_queue().get_tracked_recent(1)]))
+         {t["task_id"]: (t["status"], t["error"] or "") for t in get_task_queue().get_tracked_recent(1000)}))
     try:
         class _Pick(_Req):
             async def json(self):
@@ -920,8 +921,8 @@ def part_p():
             check(name + ": the queue row", (row.get("status"), bool(row.get("error"))),
                   ("failed", True) if dead else ("completed", False))
             check(name + ": one push, after the close",
-                  [p for p in pushes if p[0] == "generation"],
-                  [("generation", "Admins", [(row.get("status"), row.get("error") or "")])])
+                  [(topic, to, closed.get(answer.get("track_id"))) for topic, to, closed in pushes if topic == "generation"],
+                  [("generation", "Admins", (row.get("status"), row.get("error") or ""))])
     finally:
         sync_topics.notify = _notify
 
