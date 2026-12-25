@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace AnimaNative.Cache;
 
@@ -257,6 +258,15 @@ public sealed class DiskCache : IDisposable
             Volatile.Write(ref _limit, Math.Max(0, bytes));
             Evict(); PublishReadout(); MarkDirty();
         }
+    }
+
+    private readonly object _limitGate = new();
+    private Task _limitChange = Task.CompletedTask;
+
+    /// <summary><see cref="SetLimit"/> on a worker, one after another: the size chosen last is the one that stays.</summary>
+    public Task SetLimitAsync(long bytes)
+    {
+        lock (_limitGate) return _limitChange = _limitChange.ContinueWith(_ => SetLimit(bytes), TaskScheduler.Default);
     }
 
     /// <summary>The address without its content version; null for one that carries none (it is never replaced by another).</summary>

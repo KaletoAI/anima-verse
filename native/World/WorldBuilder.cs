@@ -334,7 +334,7 @@ public sealed partial class WorldBuilder
     /// <summary>
     /// The boot's view of the build: <see cref="Stage"/> hears <c>world</c> (the boot data is in), <c>scenes</c>
     /// (every scene recipe of the start ring is fetched) and <c>tiles</c> (the start ring and the world props
-    /// stand, or with <see cref="OwnPlaceFirst"/> the own place); <see cref="Bootstrap"/> wraps the boot data fetch (the
+    /// stand) — both only for the own place with <see cref="OwnPlaceFirst"/>; <see cref="Bootstrap"/> wraps the boot data fetch (the
     /// client's retry with its title notes);
     /// <see cref="Locations3d"/> replaces the plain details request (the client's conditional cache).
     /// </summary>
@@ -349,7 +349,8 @@ public sealed partial class WorldBuilder
         public Action<JsonElement>? MapReady { get; init; }
         /// <summary>
         /// The live start: <see cref="BuildAsync"/> comes back as soon as the own place stands (the avatar's, or the one the
-        /// start looks at), <c>tiles</c> then means that; the other places and the world props follow in <see cref="Filled"/>.
+        /// start looks at). <c>scenes</c> then means that its recipe is there, <c>tiles</c> that it stands; the recipes and models
+        /// of the other places and the world props follow in <see cref="Filled"/>.
         /// </summary>
         public bool OwnPlaceFirst { get; init; }
     }
@@ -416,9 +417,13 @@ public sealed partial class WorldBuilder
                                     IsPinned(loc.Id), LocationView.FogFarM) != Ring.Gone)
                          .OrderBy(loc => LocationView.PlaceDistance(loc, _points)).ToList();
         stats.LocationsGone = placed.Count - jobs.Count;
-        // The recipes and the surface library come while the ground is made. A failed recipe stays uncached for the driver's
-        // bounded retry.
-        var recipes = PrimeScenes(jobs, stats);
+        // The recipes and the surface library come while the ground is made, the own place's recipe first. A failed recipe
+        // stays uncached for the driver's bounded retry; one still under way is joined by the mount that needs it
+        // (SceneLibrary.Request).
+        var ownIds = OwnPlaces();
+        var gate = new SemaphoreSlim(SceneConcurrency);
+        var ownRecipes = PrimeScenes(jobs.Where(loc => ownIds.Contains(loc.Id)), gate, stats);
+        var otherRecipes = PrimeScenes(jobs.Where(loc => !ownIds.Contains(loc.Id)), gate, stats);
         var surfaces = SurfaceLibrary.LoadAsync(_source, _log);
 
         var keys = height.IndexedTilesNear(stats.Anchor.Position().X, stats.Anchor.Position().Z, TileRadiusM);
@@ -471,7 +476,8 @@ public sealed partial class WorldBuilder
         root.AddChild(PropLights);
         Mirrors = new MirrorPanes();
         root.AddChild(Mirrors);
-        await recipes;
+        await ownRecipes;
+        if (hooks?.OwnPlaceFirst != true) await otherRecipes;
         hooks?.Stage?.Invoke("scenes");
         TickStreamRings();
         if (hooks?.OwnPlaceFirst == true)
@@ -482,35 +488,46 @@ public sealed partial class WorldBuilder
             Filled = FillLive();
             return stats;
         }
-        await FillAsync(() => CreateWorldProps(root, mapRoot, height), stats, camera);
+        await FillAsync(() =>
+        {
+            CreateWorldProps(root, mapRoot, height);
+            return WorldProps!.TickAsync(camera);
+        }, stats);
         hooks?.Stage?.Invoke("tiles");
         return stats;
 
         async Task FillLive()
         {
-            try { await FillAsync(null, stats, camera); }
+            try
+            {
+                var props = WorldProps!.TickAsync(camera);
+                await otherRecipes;
+                await FillAsync(() => props, stats);
+            }
             catch (Exception e) { _log($"the rest of the start ring failed: {e}"); }
         }
     }
 
-    /// <summary>The current pass of every pinned place (the avatar's, the opened, the one the start looks at) has ended; a place
+    /// <summary>The avatar's place, the opened one and the one the start looks at; not where a journey leads.</summary>
+    private HashSet<string> OwnPlaces()
+        => _streamPins.Where(p => p.Key != "travel").Select(p => p.Value).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>The current pass of every own place (<see cref="OwnPlaces"/>) has ended; a place
     /// that failed is retried later and holds nobody up.</summary>
     private async Task OwnPlaceStands()
     {
-        foreach (var id in _streamPins.Where(p => p.Key != "travel").Select(p => p.Value).OfType<string>().Distinct().ToArray())
+        foreach (var id in OwnPlaces())
             while (Residency.HasJob(id)) await Residency.CurrentJob(id);
     }
 
     /// <summary>What the start waits for, or what follows it (<see cref="BuildHooks.OwnPlaceFirst"/>): the start ring, the world
     /// props, the final numbers.</summary>
-    /// <param name="createProps">Creates the world prop layers once the places stand; null = they are there and load meanwhile.</param>
-    private async Task FillAsync(Action? createProps, WorldStats stats, Vector3 camera)
+    /// <param name="props">Asked for once the places stand: the first pass of the world props (a live start has it under way).</param>
+    private async Task FillAsync(Func<Task> props, WorldStats stats)
     {
-        var props = createProps is null ? WorldProps!.TickAsync(camera) : null;
         await WhenResidencyIdle();
         await SnapshotLocationModels(stats);
-        createProps?.Invoke();
-        await (props ?? WorldProps!.TickAsync(camera));
+        await props();
         if (_residencyStopped) return;
         stats.WorldPropRows = WorldProps!.Records.Count;
         WorldProps.Stats.Culled = WorldProps.Records.Values.Count(r => r.Tier == 2);
@@ -608,12 +625,11 @@ public sealed partial class WorldBuilder
     }
 
     /// <summary>
-    /// The scene recipes of these locations, at most <see cref="SceneConcurrency"/> requests at a time: id → the
+    /// The scene recipes of these locations, as many at a time as the <paramref name="gate"/> lets through: id → the
     /// payload (null for a 404). A failed request is counted and logged here (online) and has no entry.
     /// </summary>
-    private async Task PrimeScenes(IEnumerable<LocationInfo> locs, WorldStats stats)
+    private async Task PrimeScenes(IEnumerable<LocationInfo> locs, SemaphoreSlim gate, WorldStats stats)
     {
-        using var gate = new SemaphoreSlim(SceneConcurrency);
         await Task.WhenAll(locs.Select(async loc =>
         {
             await gate.WaitAsync();

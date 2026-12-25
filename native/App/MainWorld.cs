@@ -21,8 +21,8 @@ public partial class Main : Node3D
     /// <summary>
     /// The start, reported in the browser's six boot stages (game/boot.ts) — native points:
     ///   world   — heightfield + worldmap + <c>/world/locations?view=3d</c> are in (retried with the title's note);
-    ///   scenes  — every scene recipe of the start ring is fetched;
-    ///   tiles   — the start ring's locations and the world props stand;
+    ///   scenes  — the recipe of the own place is there (a measuring run: of every place in the start ring);
+    ///   tiles   — the own place stands (a measuring run: the start ring and the world props);
     ///   visible — the first frame after the world is in the tree and the camera framed it (note "characters");
     ///   figures — the first map's figures and the model loads they started are through;
     ///   arrival — the boot is done (no embodied take-over in this client yet, so nothing more to wait for).
@@ -92,8 +92,8 @@ public partial class Main : Node3D
                     CamDist = () => _camera is { } c && IsInstanceValid(c) ? c.Distance : FigureManager.DefaultCamDist,
                     Sight = SightNow,
                 };
-                figures.SetProcess(false);
                 world.AddChild(figures);
+                figures.SetProcess(false);   // after AddChild: entering the tree switches it on
                 clips = figures.InitAsync();
                 figures.PreloadModels(map);
             }

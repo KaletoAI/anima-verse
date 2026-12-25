@@ -206,7 +206,7 @@ public partial class Main : Node3D
         if (_weather is not null) _weather.Level = Sky.RainLevel.Of(prefs.RainLevel);
         _figures?.SetClothPhysics(prefs.ClothPhysics);
         // A smaller cache deletes files: on a worker.
-        if (_api?.CacheStore is { } store && store.LimitBytes != prefs.CacheBytes) _ = System.Threading.Tasks.Task.Run(() => store.SetLimit(prefs.CacheBytes));
+        _ = _api?.CacheStore?.SetLimitAsync(prefs.CacheBytes);
         Log($"graphics ({from}): anti-aliasing {prefs.AntiAliasing}"
             + (_options.Msaa is { } cli ? $" (--msaa wins: {cli})" : $" → msaa {msaa}")
             + $", shadows {(prefs.Shadows ? "on" : "off")}, cloth {(prefs.ClothPhysics ? "on" : "off")}"

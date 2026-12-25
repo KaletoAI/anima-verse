@@ -117,4 +117,19 @@ public sealed class CacheReplaceTests : IDisposable
         Assert.Equal(2, new[] { "c", "d", "e" }.Count(k => cache.Read(k) is not null));
         Total(cache, 2);
     }
+
+    [Fact]
+    public async System.Threading.Tasks.Task TheSizeChosenLastStays()
+    {
+        // 8 → 4 → 8 → … asked for faster than a change is carried out: 50 rounds, each ends on its last wish.
+        using var cache = Cache();
+        for (int round = 0; round < 50; round++)
+        {
+            _ = cache.SetLimitAsync(4);
+            _ = cache.SetLimitAsync(12);
+            _ = cache.SetLimitAsync(4);
+            await cache.SetLimitAsync(8 + round);
+            Assert.Equal(8 + round, cache.LimitBytes);
+        }
+    }
 }

@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AnimaNative.Api;
 using AnimaNative.Figures;
+using AnimaNative.Scatter;
+using AnimaNative.Sync;
 using AnimaNative.World;
 using Godot;
 
@@ -18,24 +21,30 @@ namespace AnimaNative.Check;
 /// = 8 downloads run, the 8 the recipe names first; a freed one goes to the nearest piece left (the 10th stands at the camera,
 /// the 9th 40 m off). Every piece then stands, in the recipe's order.
 /// B2 the picture is released when the own place (the avatar's, loc-open) stands: BuildAsync comes back while the model of
-/// loc-closed is still on its way, with loc-open near and ready; the rest follows, and the numbers are then those of a start
-/// that waited for everything.
+/// loc-closed, or already its recipe, is still on its way, with loc-open near and ready; the rest follows, and the numbers are then those of a start
+/// that waited for everything, and the mount has joined the recipe's request instead of sending a second one.
 /// B3 without that wish BuildAsync waits for all of it (the bench, the offline run, the checks).
 /// B4 the clip listing and the avatar's model are asked for while no scene has answered yet; the figure of the first map takes
 /// that model over, so each character is asked for once.
 /// B5 a character whose row names another model by then is asked for again.
+/// B6 the client's own start (Main.LoadWorldAsync, no measuring run) with the model of loc-closed held to the end: up to
+/// "visible" no figure stands, the figures do not run and there is no scatter; at "figures" both are there.
 /// </summary>
 public static class BootStartCheck
 {
     public static async Task<string> RunAsync(Node3D host, string fixtures)
     {
         await Indoor(host, fixtures);
-        var late = await Release(host, fixtures, early: true);
-        var whole = await Release(host, fixtures, early: false);
-        Need($"B2 the numbers of both starts are the same: {late} / {whole}", late == whole);
+        foreach (bool recipe in new[] { false, true })
+        {
+            var late = await Release(host, fixtures, early: true, recipe);
+            var whole = await Release(host, fixtures, early: false, recipe);
+            Need($"B2 the numbers of both starts are the same: {late} / {whole}", late == whole);
+        }
         await FiguresEarly(host, fixtures, changed: false);
         await FiguresEarly(host, fixtures, changed: true);
-        return "boot start B1-B5 ok (indoor models side by side, own place first, figures with the world)";
+        await LiveMain(host, fixtures);
+        return "boot start B1-B6 ok (indoor models side by side, own place first, figures with the world)";
     }
 
     private const int Pieces = 11;
@@ -77,17 +86,20 @@ public static class BootStartCheck
         finally { await Close(source, builder, world); }
     }
 
-    private static async Task<string> Release(Node3D host, string fixtures, bool early)
+    private const string FarModel = "/play/locations/loc-closed/model?tier=full";
+
+    /// <param name="recipe">Held back is the recipe of loc-closed, else its model.</param>
+    private static async Task<string> Release(Node3D host, string fixtures, bool early, bool recipe)
     {
-        const string far = "/play/locations/loc-closed/model?tier=full";
-        var source = new HeldSource(new FixtureSource(Path.Combine(fixtures, "s3c"), fixtures)) { Hold = url => url == far };
+        var source = new HeldSource(new FixtureSource(Path.Combine(fixtures, "s3c"), fixtures))
+            { Hold = url => !recipe && url == FarModel, HoldScene = id => recipe && id == "loc-closed" };
         var world = new Node3D(); host.AddChild(world);
         var stages = new List<string>();
         var builder = new WorldBuilder(source, _ => { }, strict: true);
         try
         {
             var build = builder.BuildAsync(world, null, new WorldBuilder.BuildHooks { Stage = stages.Add, OwnPlaceFirst = early });
-            await Wait(host, () => source.Held.Count > 0);
+            await Wait(host, () => recipe ? source.ScenesAsked.Contains("loc-closed") : source.Held.Count > 0);
             await Frames(host, 60);
             if (early)
             {
@@ -97,11 +109,12 @@ public static class BootStartCheck
                 Need("B2 the opened place is known", build.Result.OpenLocation == "loc-open");
                 Need("B2 the scenery's layers are there", builder.WorldProps is not null && builder.Viaducts is not null && builder.Flights is not null);
             }
-            else Need("B3 the build waits for every place", !build.IsCompleted && !stages.Contains("tiles"));
+            else Need("B3 the build waits for every place", !build.IsCompleted && !stages.Contains(recipe ? "scenes" : "tiles"));
             source.FreeAll();
             await Wait(host, () => build.IsCompleted && builder.Filled.IsCompleted);
             await builder.Filled;
             Need("B2 the rest stands", builder.Slots["loc-closed"].Ready && builder.Residency.Ring("loc-far") == Ring.Far);
+            Need($"B2 each recipe is asked for once: {string.Join(" ", source.ScenesAsked)}", source.ScenesAsked.Distinct().Count() == source.ScenesAsked.Count);
             return build.Result.Summary();
         }
         finally { await Close(source, builder, world); }
@@ -110,7 +123,7 @@ public static class BootStartCheck
     private static async Task FiguresEarly(Node3D host, string fixtures, bool changed)
     {
         var fixture = new FixtureSource(fixtures);
-        var source = new HeldSource(fixture) { HoldScenes = true };
+        var source = new HeldSource(fixture) { HoldScene = _ => true };
         var world = new Node3D(); host.AddChild(world);
         var builder = new WorldBuilder(source, _ => { }, strict: true);
         FigureManager? figures = null;
@@ -149,6 +162,52 @@ public static class BootStartCheck
         finally { await Close(source, builder, world); }
     }
 
+    private static async Task LiveMain(Node3D host, string fixtures)
+    {
+        const BindingFlags own = BindingFlags.Instance | BindingFlags.NonPublic;
+        var source = new HeldSource(new FixtureSource(Path.Combine(fixtures, "s3c"), fixtures)) { Hold = url => url == FarModel };
+        var main = new StartMain { Name = "StartMain" };
+        T? Field<T>(string name) where T : class => (T?)typeof(Main).GetField(name, own)!.GetValue(main);
+        object? Call(string name) => typeof(Main).GetMethod(name, own)!.Invoke(main, null);
+        try
+        {
+            host.AddChild(main);
+            typeof(Main).GetField("_options", own)!.SetValue(main, new CliOptions(null, null, null, false) { Scatter = true, NoHud = true });
+            typeof(Main).GetField("_source", own)!.SetValue(main, source);
+            Call("BuildStage");
+            var load = (Task)Call("LoadWorldAsync")!;
+            var boot = Field<BootTracker>("_bootState")!;
+            var seen = new Dictionary<string, (bool Handed, int Figures, bool Running, bool Scatter)>();
+            void Look()
+            {
+                if (boot.Order.Count == 0 || seen.ContainsKey(boot.Order[^1])) return;
+                var figures = main.FindChildren("Figures", "", true, false).OfType<FigureManager>().SingleOrDefault();
+                seen[boot.Order[^1]] = (Field<FigureManager>("_figures") is not null, figures?.Figures.Count ?? 0,
+                    figures?.IsProcessing() ?? false, Field<ScatterLayer>("_scatter") is not null);
+            }
+            boot.Changed += Look;
+            await Wait(host, () => load.IsCompleted);
+            await load;
+            string story = string.Join("; ", seen.Select(s => $"{s.Key} {s.Value}"));
+            Need("B6 the start ends: " + story, string.Join(",", boot.Order) == "world,scenes,tiles,visible,figures,arrival" && boot.Note is null);
+            Need("B6 no figure and no scatter up to the picture: " + story,
+                new[] { "scenes", "tiles", "visible" }.All(s => seen[s] == (false, 0, false, false)));
+            Need("B6 both follow: " + story, seen["figures"] is { Handed: true, Figures: > 0, Running: true, Scatter: true });
+            var builder = Field<WorldBuilder>("_builder")!;
+            Need("B6 before the ring is whole", !builder.Filled.IsCompleted && !builder.Slots.ContainsKey("loc-closed")
+                && builder.Slots["loc-open"].Ready && builder.Models!.Mounts.Active);
+            source.FreeAll();
+            await Wait(host, () => builder.Filled.IsCompleted);
+            Need("B6 the rest stands", builder.Slots["loc-closed"].Ready);
+        }
+        finally
+        {
+            source.FreeAll();
+            main.Free();
+            await Frames(host, 2);
+        }
+    }
+
     private static async Task Close(HeldSource source, WorldBuilder builder, Node3D world)
     {
         source.FreeAll();
@@ -179,7 +238,8 @@ public static class BootStartCheck
         private readonly Dictionary<string, TaskCompletionSource> _held = new();
         private readonly TaskCompletionSource _scenes = new();
         public Func<string, bool> Hold = _ => false;
-        public bool HoldScenes;
+        public Func<string, bool> HoldScene = _ => false;
+        public List<string> ScenesAsked { get; } = new();
         public int ScenesAnswered, ClipListings;
         public List<string> Asked { get; } = new();
         /// <summary>The downloads under way, in the order they were asked for.</summary>
@@ -216,7 +276,8 @@ public static class BootStartCheck
                     ["levels"] = new JsonArray(new JsonObject { ["level"] = 0, ["floor_y"] = 0 }),
                     ["rooms"] = new JsonArray(new JsonObject { ["room_id"] = "inside", ["level"] = 0 }), ["models"] = models }.ToJsonString());
             }
-            if (HoldScenes) await _scenes.Task;
+            ScenesAsked.Add(id);
+            if (HoldScene(id)) await _scenes.Task;
             ScenesAnswered++;
             return await fixture.GetLocationSceneAsync(id);
         }
@@ -233,4 +294,10 @@ public static class BootStartCheck
     }
 
     private static void Need(string label, bool ok) { if (!ok) throw new InvalidOperationException(label); }
+}
+
+/// <summary>The client's entry scene without its own start (the command line, the login): the check calls the world build.</summary>
+internal sealed partial class StartMain : Main
+{
+    public override void _Ready() { }
 }
