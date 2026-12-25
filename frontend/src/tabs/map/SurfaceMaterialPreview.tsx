@@ -22,6 +22,7 @@
 import { useEffect, useRef } from 'react'
 import type { SurfacePbrMaps, SurfacePbrMode } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
+import { renderOnDemand } from '../../lib/renderOnDemand'
 import type { SurfaceMaterialSpec } from './surfaceTypes'
 
 /** How many texture tiles the patch shows per edge. */
@@ -55,7 +56,8 @@ export function SurfaceMaterialPreview({ material, textureUrl, maps, pbr, sizeM 
   const rebuildRef = useRef<(() => void) | null>(null)
 
   // Rebuild only the MATERIAL when a dial changes — cheap, and the ripples
-  // keep running while you drag a number.
+  // keep running while you drag a number. Only water moves; every other
+  // surface is drawn once per change.
   useEffect(() => { rebuildRef.current?.() }, [material, textureUrl, maps, pbr, sizeM])
 
   useEffect(() => {
@@ -152,7 +154,13 @@ export function SurfaceMaterialPreview({ material, textureUrl, maps, pbr, sizeM 
         })
         old.dispose()
       }
-      rebuildRef.current = rebuild
+      const loop = renderOnDemand(mount, (dt) => {
+        updateSurfaceMaterials(Math.min(dt, 0.1))
+        renderer.render(scene, camera)
+        return specRef.current?.class === 'water'
+      })
+      disposers.push(() => loop.dispose())
+      rebuildRef.current = () => { rebuild(); loop.request() }
       disposers.push(() => {
         rebuildRef.current = null
         plate.material.dispose()
@@ -211,18 +219,7 @@ export function SurfaceMaterialPreview({ material, textureUrl, maps, pbr, sizeM 
         }
       }
       rebuild()
-
-      let raf = 0
-      let last = performance.now()
-      const animate = () => {
-        raf = requestAnimationFrame(animate)
-        const now = performance.now()
-        updateSurfaceMaterials(Math.min((now - last) / 1000, 0.1))
-        last = now
-        renderer.render(scene, camera)
-      }
-      animate()
-      disposers.push(() => cancelAnimationFrame(raf))
+      loop.request()
     })()
 
     return () => {

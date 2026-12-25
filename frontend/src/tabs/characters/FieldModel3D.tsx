@@ -379,7 +379,10 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
       const token = ++previewRequestRef.current
       try {
         const data = await apiGet<Model3DStatus>(`/characters/${enc}/model3d${previewState ? `?preview_states=${encodeURIComponent(previewState)}` : ''}`)
-        if (!cancelled && context === previewContextRef.current && token === previewRequestRef.current) setSt(data)
+        if (!cancelled && context === previewContextRef.current && token === previewRequestRef.current) {
+          // The same answer leaves the state as it is: nothing renders again.
+          setSt((old) => (JSON.stringify(old) === JSON.stringify(data) ? old : data))
+        }
       } catch { /* Keep the last successful preview during temporary request failures. */ }
       finally { pending = false }
     }

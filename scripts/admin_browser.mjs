@@ -76,7 +76,7 @@ print("READY " + json.dumps(ready))
       await page.context().route(url => url.pathname === '/game-admin', route => route.fulfill(built('index.html')))
       await page.context().route(url => url.pathname.startsWith('/static/game_admin/'), route => route.fulfill(built(new URL(route.request().url()).pathname.slice('/static/game_admin/'.length))))
     }
-    const errors = []
+    const errors = [], expected = []
     page.on('pageerror', e => errors.push(String(e)))
     // "No model yet" and "no furnishing job" are answered 404.
     const none = m => /status of 404/.test(m.text()) && /\/(meta|furnish)(\?|$)/.test(m.location().url)
@@ -114,9 +114,11 @@ print("READY " + json.dumps(ready))
       tab: i => page.locator('.ga-setup-content > .ga-subtabs button').nth(i),
       unsaved: () => page.getByText('Unsaved changes').count(),
       shot: async file => { if (shots) await page.screenshot({ path: join(shots, file + '.png') }) },
+      /** A case that breaks something on purpose names the console errors it causes. */
+      expectErrors: re => { expected.push(re) },
       step: text => console.log('  ok  ', text),
     })
-    assert.deepEqual(errors, [])
+    assert.deepEqual(errors.filter(text => !expected.some(re => re.test(text))), [])
   } finally {
     await browser?.close()
     server?.kill()

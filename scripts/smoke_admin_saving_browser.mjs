@@ -36,6 +36,17 @@
  *             96 px thumbnail, lazily, and no full picture is loaded. Stool "is generated" (said by the answers here): in 7 s the
  *             status is asked at 3 and 6 s, the list not once. Stool gets a new picture and is done -> one new list, one
  *             address of the three is another one, one picture is loaded, and nothing is asked any more
+ *   rest      no save, but what the page draws: the Basin's viewer stands still -> no frame in 1.5 s; turned with the mouse -> frames,
+ *             then none again; a double-click turns it back over several frames, then none; the field "Rotation Y" -> at least one. The material preview of Road draws nothing more, that of Lake
+ *             (water) goes on. On d2ceaea6e both drew every animation frame (smoke_render_on_demand [R6])
+ *   requests  Characters opened: the roster's open-steps and npc/list each asked once, no hairstyle-cleanup, no clip listing and
+ *             no /model3d, the places by name alone; Nora opened: still no /model3d. A click on "Clean up hairstyles" asks once
+ *             and says there are none. The preview of a pair clip: the built characters once, the props once, no /model3d, also
+ *             after the next clip. Lean answers: Tavern with its Taproom and nothing but ids and names; the sets of the clip listing
+ *   stale     the Wardrobe's file is gone (404, as after a build). With a name typed in the sheet: the note with "Reload page",
+ *             the page stays and General still has the name. Without: the page reloads itself once, the second time the note stands.
+ *             The hashed files are immutable for a year, static/admin/settings.js is not
+ *   mapview   20 wheel events within one frame or two -> the map is drawn at most 3 times (old: 20) and has the zoom of all 20
  *   boundary  a corner of the 20 m plot dragged -> 0 writes, Save lights up; Save -> 1 write (the place), the corner stored
  *   map       Tavern set down (it gets the 10 m square) and turned by 90, Manor set down 40 m beside it -> 0 writes, "Save (2)"; Save ->
  *             1 write (/placements with both, a boundary with its base for Tavern alone), stored. A corner of Tavern dragged ->
@@ -183,7 +194,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const ASKING = /^\/events|^\/play\/scene-preview$|^\/world\/props\/[^/]+\/validate$/
 
 let failed = 0
-await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }, async ({ page, base, ready, shot, step }) => {
+await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }, async ({ page, base, ready, shot, step, expectErrors }) => {
   page.setDefaultTimeout(8000)
   let writes = []
   page.on('request', r => {
@@ -593,6 +604,154 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     } finally { page.off('request', watch); await page.unroute(list); await page.unroute(status) }
   })
 
+  const openNora = async tab => {
+    await open('Characters')
+    await page.locator('.ga-list-row').filter({ hasText: 'Nora' }).first().click()
+    await page.getByRole('tab', { name: tab, exact: true }).first().click()
+    await settle()
+    writes = []
+  }
+
+  await run('rest', async () => {
+    const drawn = async (n = 0) => Number(await page.locator('[data-frames]').nth(n).getAttribute('data-frames'))
+    const during = async (ms, n = 0) => { const before = await drawn(n); await page.waitForTimeout(ms); return await drawn(n) - before }
+    await open('Props')
+    await page.locator('.ga-list-row').filter({ hasText: 'Basin' }).first().click()
+    await page.locator('#prop-tab-assets').click()
+    const canvas = page.locator('.prop-workspace-preview canvas').first()
+    await canvas.waitFor()
+    await page.waitForTimeout(3000)
+    assert.deepEqual([await during(1500), await drawn() > 0], [0, true], 'a still model is drawn on and on')
+    await shot('rest-still')
+    const box = await canvas.boundingBox(), mid = [box.x + box.width / 2, box.y + box.height / 2]
+    let before = await drawn()
+    await page.mouse.move(...mid)
+    await page.mouse.down()
+    await page.mouse.move(mid[0] + 60, mid[1] + 10, { steps: 5 })
+    await page.mouse.up()
+    assert.ok(await drawn() > before, 'the drag drew nothing')
+    await page.waitForTimeout(2500)
+    await shot('rest-dragged')
+    assert.equal(await during(1500), 0, 'no rest after the drag')
+    before = await drawn()
+    await canvas.dblclick()
+    await page.waitForTimeout(2500)
+    assert.ok(await drawn() - before > 3, 'the turn back to upright stopped')
+    assert.equal(await during(1500), 0, 'no rest after the turn back')
+    before = await drawn()
+    await page.getByRole('button', { name: '↻ Y' }).click()
+    await page.waitForTimeout(1000)
+    assert.ok(await drawn() > before, 'the setting drew nothing')
+
+    await open('Surface textures')
+    await page.locator('.ga-list-row').filter({ hasText: 'Road' }).first().click()
+    await page.locator('[data-frames]').first().waitFor()
+    await page.waitForTimeout(1500)
+    assert.equal(await during(1000), 0, 'a still surface is drawn on and on')
+    await page.locator('.ga-list-row').filter({ hasText: 'Lake' }).first().click()
+    await page.waitForTimeout(1500)
+    assert.ok(await during(1000) > 3, 'the water stands still')
+    await shot('rest-lake')
+  })
+
+  await run('requests', async () => {
+    let asked = []
+    page.on('request', r => { if (r.method() === 'GET') asked.push(new URL(r.url())) })
+    const times = path => asked.filter(url => url.pathname === path).length
+    const models = () => asked.filter(url => /^\/characters\/[^/]+\/model3d$/.test(url.pathname)).length
+    // From another tab: the first connection of the push stream re-reads every badge once per page load.
+    await open('Items')
+    await page.waitForTimeout(1500)
+    asked = []
+    await page.locator('.ga-tabs').getByText('Characters', { exact: true }).click()
+    await page.waitForTimeout(2000)
+    const rows = ['/characters/open-steps', '/npc/list', '/characters/hairstyle-cleanup', '/assets/animation-clips', '/assets/animation-sets']
+    assert.deepEqual([rows.map(times), models()], [[1, 1, 0, 0, 1], 0])
+    assert.deepEqual(asked.filter(url => url.pathname === '/world/locations').map(url => url.search), ['?view=names'])
+    await page.getByRole('button', { name: 'Clean up hairstyles' }).click()
+    await page.getByText('No hairstyles to clean up.').waitFor()
+    assert.equal(times('/characters/hairstyle-cleanup'), 1)
+    await openNora('General')
+    await page.waitForTimeout(1000)
+    assert.equal(models(), 0)
+    assert.equal((await json('/characters/Nora/config')).animation_set_derived, 'female')
+
+    await open('Poses')
+    await page.getByRole('tab', { name: 'Library', exact: true }).first().click()
+    asked = []
+    await page.locator('[data-kind="greeting-hug"]').click()
+    await page.waitForTimeout(2500)
+    await shot('requests-poses')
+    const preview = () => [times('/characters/built-models'), times('/assets/props'), models()]
+    assert.deepEqual(preview(), [1, 1, 0])
+
+    const { locations } = await json('/world/locations?view=names'), tavern = locations.find(l => l.id === ready.place)
+    assert.deepEqual([tavern.name, Object.keys(tavern).sort(), tavern.rooms.find(r => r.id === 'taproom')],
+      ['Tavern', ['id', 'name', 'rooms'], { id: 'taproom', name: 'Taproom' }])
+    assert.deepEqual((await json('/assets/animation-sets')).sets, (await json('/assets/animation-clips')).sets)
+    const built = (await json('/characters/built-models')).characters
+    assert.deepEqual([built.map(c => c.name), built.some(c => c.built)], [['Kai', 'Mira', 'Nora'], false])
+  })
+
+  await run('stale', async () => {
+    let loads = 0
+    expectErrors(/WardrobeTab-/)
+    page.on('load', () => { loads += 1 })
+    await page.route(url => /\/assets\/WardrobeTab-[^/]+\.js$/.test(url.pathname), route => route.fulfill({ status: 404, body: '' }))
+    const note = page.getByText('This part of the page could not be loaded.'), tab = name => page.getByRole('tab', { name, exact: true })
+    await openNora('General')
+    const field = page.locator('.ga-twocol-right input[type=text]:enabled').first()
+    await field.fill('Edited')
+    await field.blur()
+    await settle()
+    loads = 0
+    await tab('Wardrobe').click()
+    await note.waitFor()
+    await shot('stale-note')
+    assert.deepEqual([loads, await page.getByRole('button', { name: 'Reload page' }).count()], [0, 1])
+    await tab('General').click()
+    await settle()
+    assert.deepEqual([await field.inputValue(), await note.count()], ['Edited', 0])
+    await openNora('General')
+    loads = 0
+    await tab('Wardrobe').click()
+    await page.waitForTimeout(2500)
+    assert.equal(loads, 1, 'nothing unsaved: the page reloads itself')
+    await page.locator('.ga-list-row').filter({ hasText: 'Nora' }).first().click()
+    await tab('Wardrobe').click()
+    await note.waitFor()
+    await page.waitForTimeout(1000)
+    assert.equal(loads, 1, 'and does it once')
+    await page.unrouteAll()
+    const cache = async path => (await page.request.get(base + path)).headers()['cache-control']
+    const file = /assets\/[^"]+\.js/.exec(readFileSync(new URL('../static/game_admin/index.html', import.meta.url), 'utf8'))[0]
+    assert.deepEqual([await cache('/static/game_admin/' + file), await cache('/static/admin/settings.js')], ['public, max-age=31536000, immutable', undefined])
+  })
+
+  await run('mapview', async () => {
+    await open('Map')
+    await page.locator('.ga-map-main svg').first().waitFor()
+    await page.waitForTimeout(1500)
+    const [draws, factor] = await page.evaluate(async () => {
+      const svg = document.querySelector('.ga-map-main svg'), r = svg.getBoundingClientRect()
+      const bar = () => [...svg.querySelectorAll('text')].map(e => e.textContent).join('|')
+      let draws = 0
+      const watch = new MutationObserver(() => { draws += 1 })
+      watch.observe(svg, { childList: true, subtree: true, attributes: true, characterData: true })
+      const before = bar()
+      for (let i = 0; i < 20; i++) {
+        svg.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, bubbles: true, cancelable: true }))
+        await new Promise(done => { const c = new MessageChannel(); c.port1.onmessage = done; c.port2.postMessage(0) })
+      }
+      await new Promise(done => setTimeout(done, 300))
+      watch.disconnect()
+      return [draws, before !== bar()]
+    })
+    assert.ok(draws >= 1 && draws <= 3, 'drawn ' + draws + ' times')
+    assert.equal(factor, true)
+    await shot('mapview')
+  })
+
   await run('boundary', async () => {
     await openManor('Floor plan')
     await page.getByRole('button', { name: /🟩/ }).first().click()
@@ -777,13 +936,6 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
   })
 
   /** Nora's tab of that name, from a fresh page. */
-  const openNora = async tab => {
-    await open('Characters')
-    await page.locator('.ga-list-row').filter({ hasText: 'Nora' }).first().click()
-    await page.getByRole('tab', { name: tab, exact: true }).first().click()
-    await settle()
-    writes = []
-  }
   /** The question comes, and the admin stays. */
   await run('face', async () => {
     await openNora('Base body')

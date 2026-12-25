@@ -42,6 +42,7 @@ import type { PreviewMotionKind } from './hairstylesModel'
 import { applyViewerTexture, zeroViewerMetalness } from './modelTexture'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
+import { renderOnDemand } from '../../lib/renderOnDemand'
 import { attachModelTurn, configureViewControls, isUpright, poseMatrix, wrapAngle } from '../../lib/modelTurn'
 import type { ModelTurnControl } from '../../lib/modelTurn'
 import { ModelTurnHint } from '../../components/ModelTurnHint'
@@ -62,6 +63,19 @@ import { FreshnessCorner } from './FreshnessBadge'
 import type { Freshness } from './FreshnessBadge'
 
 const _deg = (v?: number) => ((v || 0) * Math.PI) / 180
+
+/** How long a figure is still stepped after its last visible movement (seconds): hair, extension bones and cloth
+ *  swing out in this time. After it the preview rests (`lib/renderOnDemand.ts`). */
+const SETTLE_S = 3
+/** A bone or a hair tip that moves less than this per frame (metres, or the entries of a turned axis) stands still. */
+const STILL_EPS = 2e-5
+
+/** Whether a clip moves the figure at all — a pose is a clip whose keys all hold one value. */
+const clipMoves = (clip: AnimationClip): boolean => clip.tracks.some((track) => {
+  const n = track.getValueSize()
+  for (let i = n; i < track.values.length; i++) if (Math.abs(track.values[i] - track.values[i % n]) > 1e-4) return true
+  return false
+})
 
 /**
  * The sliver of GLTFLoader's parser this file uses: which glTF node/mesh/
@@ -722,6 +736,9 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
   const mouthOpenRef = useRef(mouthOpen)
   mouthOpenRef.current = mouthOpen
   const mountRef = useRef<HTMLDivElement>(null)
+  /** Draws one frame (`redraw`), or one frame and what follows from it (`stir`: hair and cloth swing out). Set by
+   *  the loader; the preview draws nothing on its own while it stands still. */
+  const loopRef = useRef<{ redraw: () => void; stir: () => void } | null>(null)
   const [error, setError] = useState('')
   // Triangle/vertex count of the loaded mesh — every preview shows it, so
   // oversized assets are visible at a glance (asset-sizing note).
@@ -987,6 +1004,14 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
   useEffect(() => {
     if (canvasRef.current) canvasRef.current.style.cursor = picking ? 'crosshair' : ''
   }, [picking])
+
+  // The frame loop rests while nothing moves. Everything it reads per frame comes in through a render of this
+  // component, so every render draws one frame; what the hair, the bones or the cloth react to steps them again.
+  useEffect(() => { loopRef.current?.redraw() })
+  useEffect(() => { loopRef.current?.stir() },
+    [motion?.rev, secondaryOn, clothOn, strandHair?.record, strandHair?.stiffness, strandMotion, collision,
+      garmentPushOn, extensionPushOn, probeShownOn, probeSettings, probeOther, rodShownOn, rodSettings, mouthOpen,
+      meshAdjust, deformKey, take, takePlaying, takeSpeed])
 
   // Live-apply an offset change (the placement fn reads the ref).
   useEffect(() => {
@@ -1326,6 +1351,8 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
         let embeddedAction: import('three').AnimationAction | null = null
         let activeTake = ''
         let embeddedFinished = false
+        /** The played clip has more than one pose. */
+        let clipPlays = false
         if (embeddedTakes) {
           setTakes(embedded.map(clip => clip.name))
           setTake(previous => embedded.some(clip => clip.name === previous)
@@ -1487,6 +1514,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
           secondary = createSecondaryMotion(THREE, object, secondaryEnabled ? motionRef.current : undefined, object)
           mixer = new THREE.AnimationMixer(object)
           mixer.clipAction(bound).play()
+          clipPlays = clipMoves(bound)
           mixer.update(0)  // apply frame 0 so the framing below fits the pose
           disposers.push(() => mixer?.stopAllAction())
         } else if (!embeddedTakes && (shod || clipGroup)) {
@@ -1522,7 +1550,6 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
         let alphaShown: number | undefined
         let extensionShown: CollisionPayload | null | undefined
         setGarmentPushable(collidingGarmentMeshes(object).length > 0)
-        const clock = new THREE.Clock()
         pivot.updateMatrixWorld(true)
         // Per-strand hair (strand-hair spec § 6.2.5): the handle of the record now given, created on the frame the
         // record (identity) changes; on only while no placement preview reshapes the hair mesh (`meshAdjust` map —
@@ -2364,7 +2391,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
             if (!values || !Object.keys(values).length) return
             slotClones = applySlotMaterials(THREE, object, values,
               (src, onError) => new THREE.TextureLoader()
-                .load(src, undefined, undefined, onError))
+                .load(src, () => loopRef.current?.redraw(), undefined, onError))
           }
           slotFnRef.current = applySlots
           applySlots()
@@ -2929,7 +2956,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
             lbl(`H ${dims.height_m.toFixed(2)} m`, '#3fb950',
               [ob.max.x + out, (ob.min.y + ob.max.y) / 2, ob.max.z + out])
           }
-          const rebuildUpright = () => upright(rebuildOverlay)
+          const rebuildUpright = () => { upright(rebuildOverlay); loopRef.current?.redraw() }
           overlayFnRef.current = rebuildUpright
           rebuildUpright()
           const showFigures = (show: boolean) => {
@@ -3071,6 +3098,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
               gltf.scene.visible = !!(companionsRef.current || []).find((x) => x.key === c.key)?.visible
               pivot.add(gltf.scene)
               deformCompanion(c.key, gltf.scene)
+              loopRef.current?.redraw()
               onCompanionStateRef.current?.(c.key, 'ready')
             })().catch(() => {
               if (!disposed && companionObjs.get(c.key) === fresh) onCompanionStateRef.current?.(c.key, 'error')
@@ -3249,11 +3277,13 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
             const turn = Math.round((wrapAngle(pose.yaw) * 180) / Math.PI)
             const tilt = Math.round((pose.pitch * 180) / Math.PI)
             setTurnPose(prev => (prev.turn === turn && prev.tilt === tilt ? prev : { turn, tilt }))
+            loopRef.current?.stir()
           },
         })
         modelTurn = turnControl
         // Ruling A48c: where the caller asks for it, the double-click frames the view again too (zoom, pan).
         const onDoubleView = (e: MouseEvent) => {
+          loopRef.current?.stir()   // the turn eases back to upright
           if (!resetViewOnDblRef.current || e.shiftKey) return
           // The damped pan / turn of the last drag would keep moving the camera after the reset: spend it first.
           const damping = controls.enableDamping
@@ -3264,7 +3294,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
         }
         mount.addEventListener('dblclick', onDoubleView)
         disposers.push(() => mount.removeEventListener('dblclick', onDoubleView))
-        const resetTurn = () => turnControl.reset()
+        const resetTurn = () => { turnControl.reset(); loopRef.current?.stir() }
         turnResetRef.current = resetTurn
         disposers.push(() => {
           turnControl.dispose()
@@ -3311,6 +3341,8 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
         let strandTips = new Float64Array(0)
         let strandSteps = 0
         let strandTravel = 0
+        /** How far a hair tip moved in the last step (metres). */
+        let strandMove = 0
         const tickStrands = (dt: number) => {
           const given = strandHairRef.current
           const record = given?.record ?? null
@@ -3331,6 +3363,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
             meshAdjustFnRef.current?.()   // the template's own positions back before the strands take over
             strandOn(true)
           }
+          strandMove = 0
           if (strand?.enabled) {
             strand.update(dt)
             // The steps and the tips' path (the largest per-frame tip move, summed) on the mount's data attributes:
@@ -3349,6 +3382,7 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
             }
             strandSteps += 1
             strandTravel += move
+            strandMove = move
             const host = mountRef.current
             if (host) {
               host.dataset.strandSteps = String(strandSteps)
@@ -3381,14 +3415,27 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
           }
         }
 
-        let raf: number | null = null
-        let renderVisible = false
+        // REST: a frame follows by itself only while something moves — a playing take or clip, a motion button, the
+        // sweeping probe — and, for a figure, until its bones and hair have stood still for SETTLE_S.
+        const bones: Object3D[] = []
+        object.traverse((o: Object3D) => { if ((o as { isBone?: boolean }).isBone) bones.push(o) })
+        const boneSeen = new Float32Array(bones.length * 16)
+        /** Whether a bone moved since the last frame. */
+        const bonesMoved = (): boolean => {
+          let moved = false
+          bones.forEach((bone, b) => {
+            const m = bone.matrixWorld.elements
+            for (let i = 0; i < 16; i++) {
+              if (Math.abs(m[i] - boneSeen[b * 16 + i]) > STILL_EPS) moved = true
+              boneSeen[b * 16 + i] = m[i]
+            }
+          })
+          return moved
+        }
+        let stillFor = 0
         let renderWidth = width
         let renderHeight = heightRef.current
-        const animate = () => {
-          raf = null
-          if (disposed || !renderVisible) return
-          const realDelta = clock.getDelta()
+        const loop = renderOnDemand(mount, (realDelta) => {
           if (embeddedTakes && mixer) {
             const control = takeRef.current
             if (activeTake !== control.take) {
@@ -3519,22 +3566,25 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
           }
           controls.update()
           renderer.render(scene, camera)
-          raf = requestAnimationFrame(animate)
-        }
-
+          stillFor = bonesMoved() || strandMove > STILL_EPS ? 0 : stillFor + realDelta
+          const control = takeRef.current
+          const playing = embeddedTakes ? !!embeddedAction && control.playing && !embeddedFinished : clipPlays
+          return playing || motionKind !== null || (probeRef.current.on && probeRef.current.settings.sweep)
+            || ((bones.length > 0 || !!strand || !!cloth) && stillFor < SETTLE_S)
+        })
+        const handle = { redraw: loop.request, stir: () => { stillFor = 0; loop.request() } }
+        loopRef.current = handle
+        controls.addEventListener('change', loop.request)
+        renderer.domElement.addEventListener('webglcontextrestored', loop.request)
         disposers.push(() => {
-          renderVisible = false
-          clock.stop()
-          if (raf !== null) cancelAnimationFrame(raf)
+          if (loopRef.current === handle) loopRef.current = null
+          controls.removeEventListener('change', loop.request)
+          renderer.domElement.removeEventListener('webglcontextrestored', loop.request)
+          loop.dispose()
         })
         const onResize = () => {
           const w = mount.clientWidth
-          if (disposed || document.hidden || !w || !mount.clientHeight) {
-            renderVisible = false
-            clock.stop()
-            if (raf !== null) { cancelAnimationFrame(raf); raf = null }
-            return
-          }
+          if (disposed || !w || !mount.clientHeight) return
           const h = heightRef.current
           if (w !== renderWidth || h !== renderHeight) {
             renderWidth = w
@@ -3543,20 +3593,13 @@ export function Model3DViewer({ url, format, motion, motionToolbar, statusPanel,
             camera.updateProjectionMatrix()
             renderer.setSize(w, h)
           }
-          if (!renderVisible) {
-            renderVisible = true
-            // Hidden time is not animation/physics time. Keep object and camera.
-            clock.start()
-            raf = requestAnimationFrame(animate)
-          }
+          loop.request()
         }
         // A hidden mobile editor keeps this viewer mounted, but no RAF or scene
         // updates run until its stage has a visible size again.
         const resizeObserver = new ResizeObserver(onResize)
         resizeObserver.observe(mount)
         disposers.push(() => resizeObserver.disconnect())
-        document.addEventListener('visibilitychange', onResize)
-        disposers.push(() => document.removeEventListener('visibilitychange', onResize))
         onResize()
       } catch (e) {
         cleanup?.()  // dispose the context if the renderer was already created
