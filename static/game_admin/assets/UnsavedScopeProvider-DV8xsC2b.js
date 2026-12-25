@@ -1,0 +1,2 @@
+import{N as e}from"./I18nProvider-DfTqaBty.js";import{t}from"./useDraft-DUyM65xE.js";var n=e();function r({scope:e,children:r}){return(0,n.jsx)(t.Provider,{value:e,children:r})}export{r as t};
+//# sourceMappingURL=UnsavedScopeProvider-DV8xsC2b.js.map
