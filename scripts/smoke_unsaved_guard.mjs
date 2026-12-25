@@ -378,7 +378,6 @@ try {
     'tabs/characters/BodyShapePreview.tsx': 'a redraw flag of the viewer',
     'components/MeshBackendDialog.tsx': 'the face counts of one request',
     'components/SliderInput.tsx': 'the typed number is handed over on blur',
-    'tabs/characters/WardrobeTab.tsx': 'counts mode changes that are already stored',
     'tabs/characters/collisionChannelsModel.ts': 'pure preview function',
     'tabs/characters/freshnessText.ts': 'pure text function',
     'tabs/characters/hairstylesModel.ts': 'pure text function',

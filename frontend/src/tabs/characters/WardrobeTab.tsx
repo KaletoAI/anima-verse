@@ -13,7 +13,7 @@
  * held — a piece WORN on the figure pipeline has its one entry in the Figure
  * tab (plan Task 10; the row links there instead). No hair row (Ruling P3 of
  * Task 14): the hairstyles live in their own Hairstyles tab; a saved outfit
- * names the hairstyle it wears (OutfitHairstyleSelect, D5 — POST
+ * names the hairstyle it wears (OutfitHairstyleSelect, D5 — a draft with its own Save, POST
  * /inventory/characters/{c}/outfit-sets/{id}/hairstyle, stored only).
  * Boot hem (BootHemControl): GET/POST /characters/{c}/outfit-options, shown
  * under the worn boot when own-mesh trousers are worn with it.
@@ -34,6 +34,8 @@ import { useWardrobeGarments } from './useGarment'
 import { ConfirmDialog, PromptPreview } from '@anima/player-ui'
 import { thumbUrl, thumbWidth } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
+import { useRecordDraft } from '../../lib/useDraft'
+import { DetailToolbar } from '../../components/DetailToolbar'
 
 // Anchor positions (x%, y%) in the image coordinate system (silhouette.svg).
 const SLOT_ANCHOR: Record<string, [number, number]> = {
@@ -98,21 +100,22 @@ interface OutfitPreview {
 
 /**
  * The saved outfit's hairstyle (plan 2026-11-12-unified-worn-pieces D5, Task 14): one select of the
- * character's hairstyles (GET /characters/{c}/hairstyles) plus "Hair stays as it is". A change is stored at
- * once (POST /inventory/characters/{c}/outfit-sets/{id}/hairstyle) and wears nothing — Apply wears it.
+ * character's hairstyles (GET /characters/{c}/hairstyles) plus "Hair stays as it is". The Save stores it and wears
+ * nothing — Apply wears it.
  */
-function OutfitHairstyleSelect({ character, outfitId, value, disabled, onSaved }: {
+function OutfitHairstyleSelect({ character, value, dirty, saving, disabled, onChange, onSave, onDiscard }: {
   character: string
-  outfitId: string
   value: string
+  dirty: boolean
+  saving: boolean
   disabled: boolean
-  onSaved: (hairstyle: string) => void
+  onChange: (hairstyle: string) => void
+  onSave: () => void
+  onDiscard: () => void
 }) {
   const { t } = useI18n()
-  const { toast } = useToast()
   const enc = encodeURIComponent(character)
   const [styles, setStyles] = useState<Array<{ id: string; name: string; mode: string }> | null>(null)
-  const [saving, setSaving] = useState(false)
   useEffect(() => {
     let active = true
     apiGet<{ hairstyles?: Array<{ id: string; name: string; mode: string }> }>(`/characters/${enc}/hairstyles`)
@@ -121,31 +124,22 @@ function OutfitHairstyleSelect({ character, outfitId, value, disabled, onSaved }
     return () => { active = false }
   }, [enc])
   if (!styles || (!styles.length && !value)) return null
-  const save = async (next: string) => {
-    setSaving(true)
-    try {
-      await apiPost(`/inventory/characters/${enc}/outfit-sets/${encodeURIComponent(outfitId)}/hairstyle`,
-        { hairstyle: next })
-      onSaved(next)
-    } catch (error) {
-      toast((error as Error).message, 'error')
-    } finally {
-      setSaving(false)
-    }
-  }
   const known = !value || styles.some((h) => h.id === value)
   return (
-    <label className="ga-form-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      {t('Hairstyle')}
-      <select className="ga-input" value={value} disabled={disabled || saving} style={{ width: '100%' }}
-        onChange={(e) => { void save(e.target.value) }}>
-        <option value="">{t('Hair stays as it is')}</option>
-        {styles.map((h) => (
-          <option key={h.id} value={h.id}>{hairstyleLabel(h, t)}</option>
-        ))}
-        {!known ? <option value={value}>{t('Missing hairstyle: {id}').replace('{id}', value)}</option> : null}
-      </select>
-    </label>
+    <>
+      <label className="ga-form-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {t('Hairstyle')}
+        <select className="ga-input" value={value} disabled={disabled || saving} style={{ width: '100%' }}
+          onChange={(e) => onChange(e.target.value)}>
+          <option value="">{t('Hair stays as it is')}</option>
+          {styles.map((h) => (
+            <option key={h.id} value={h.id}>{hairstyleLabel(h, t)}</option>
+          ))}
+          {!known ? <option value={value}>{t('Missing hairstyle: {id}').replace('{id}', value)}</option> : null}
+        </select>
+      </label>
+      <DetailToolbar inline dirty={dirty} saving={saving} saveDisabled={disabled} onSave={onSave} onDiscard={onDiscard} />
+    </>
   )
 }
 
@@ -286,6 +280,18 @@ export function WardrobeTab({ character, onOpenFigure }: {
   const [confirmOutfitDelete, setConfirmOutfitDelete] = useState(false)
   const { ask, dialog: confirmDialog } = useConfirm()
   const selectedOutfit = data.outfit_sets.find((o) => o.id === selectedOutfitId)
+  /** What the saved outfit wears on the head, as edited; the outfit select asks before it is left. */
+  const outfitHair = outfitPreview?.hairstyle || ''
+  const hair = useRecordDraft({
+    id: outfitPreview ? `${character}:${outfitPreview.id}` : '',
+    stored: useMemo(() => ({ hairstyle: outfitHair }), [outfitHair]),
+    save: async (changed) => {
+      const id = outfitPreview?.id || ''
+      await apiPost(`/inventory/characters/${enc}/outfit-sets/${encodeURIComponent(id)}/hairstyle`, changed)
+      setOutfitPreview((p) => (p && p.id === id ? { ...p, ...changed } : p))
+      return {}
+    },
+  })
 
   useEffect(() => {
     let active = true
@@ -602,7 +608,10 @@ export function WardrobeTab({ character, onOpenFigure }: {
             <label className="ga-form-hint" htmlFor="wardrobe-saved-outfit">{t('Saved outfits')}</label>
             <select id="wardrobe-saved-outfit" className="ga-input" value={selectedOutfitId}
               disabled={busy} style={{ width: '100%' }}
-              onChange={(e) => { setSelectedOutfitId(e.target.value); setConfirmOutfitDelete(false) }}>
+              onChange={(e) => {
+                const next = e.target.value
+                hair.guard(() => { setSelectedOutfitId(next); setConfirmOutfitDelete(false) })
+              }}>
               <option value="">{t('Select an outfit…')}</option>
               {data.outfit_sets.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
@@ -610,7 +619,8 @@ export function WardrobeTab({ character, onOpenFigure }: {
               <>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button className="ga-btn ga-btn-sm ga-btn-primary"
-                    disabled={busy || previewLoading || outfitPreview?.id !== selectedOutfit.id}
+                    disabled={busy || previewLoading || hair.dirty || outfitPreview?.id !== selectedOutfit.id}
+                    title={hair.dirty ? t('Save or discard your edits first') : undefined}
                     onClick={() => { void applyOutfit() }}>{t('Apply')}</button>
                   <button className="ga-btn ga-btn-sm ga-btn-danger" disabled={busy}
                     onClick={() => setConfirmOutfitDelete(true)}>{t('Delete')}</button>
@@ -631,10 +641,9 @@ export function WardrobeTab({ character, onOpenFigure }: {
                       </div>
                     ))}
                     {outfitPreview.outfit && <span className="ga-form-hint">{outfitPreview.outfit}</span>}
-                    <OutfitHairstyleSelect character={character} outfitId={outfitPreview.id}
-                      value={outfitPreview.hairstyle || ''} disabled={busy}
-                      onSaved={(hairstyle) => setOutfitPreview((p) => (p && p.id === outfitPreview.id
-                        ? { ...p, hairstyle } : p))} />
+                    <OutfitHairstyleSelect character={character} value={hair.draft.hairstyle} disabled={busy}
+                      dirty={hair.dirty} saving={hair.saving} onChange={(hairstyle) => hair.set({ hairstyle })}
+                      onSave={() => { void hair.save() }} onDiscard={hair.discard} />
                     {outfitPreview.boot_hem === 'tucked' && (
                       <span className="ga-form-hint">{t('Trousers tucked into the boots')}</span>
                     )}
@@ -717,6 +726,7 @@ export function WardrobeTab({ character, onOpenFigure }: {
         onClose={() => setConfirmOutfitDelete(false)}
       />
       {confirmDialog}
+      {hair.dialog}
     </div>
   )
 }

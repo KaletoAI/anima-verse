@@ -803,7 +803,7 @@ check('[19] single steps', [single.regenerate, single.refit],
 check('[19] Wardrobe: no hair row', [src('frontend/src/tabs/characters/WardrobeHairRow.tsx'),
   /WardrobeHairRow|\/hair[`/]/.test(wardrobe)], ['', false]);
 check('[19] Wardrobe: set editor hairstyle select posts the set route', [/<OutfitHairstyleSelect\b/.test(wardrobe),
-  /\/outfit-sets\/\$\{encodeURIComponent\(outfitId\)\}\/hairstyle`/.test(wardrobe)], [true, true]);
+  /\/outfit-sets\/\$\{encodeURIComponent\(id\)\}\/hairstyle`/.test(wardrobe)], [true, true]);
 const charactersTab = src('frontend/src/tabs/characters/CharactersTab.tsx');
 const afterAussehen = (charactersTab.split('const afterAussehen')[1] || '').split('].filter')[0];
 check('[19] tab sits directly after the Wardrobe',

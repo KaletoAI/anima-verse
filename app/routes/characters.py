@@ -1990,26 +1990,34 @@ def mirror_character_base_body_view(character_name: str, view: str,
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/{character_name}/base-body/postprocess/{op_id}")
-def set_character_base_body_postprocess(character_name: str, op_id: str, body: Dict[str, Any],
+@router.post("/{character_name}/base-body/postprocess")
+def set_character_base_body_postprocess(character_name: str, body: Dict[str, Any],
                                         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    """Check or uncheck a reference post-process option for the character (``{"enabled": true|false}``; Ruling A196:
-    no world default). A CPU operation runs on the full-body reference only (CPU, a derived copy — Ruling A149,
-    ``base_body.set_base_postprocess``); nothing renders, the front shows as outdated when its reference changed.
-    404 for an operation no package supplies, 409 while a base-body step, a 3D run or a Build of the character
-    goes."""
+    """Check or uncheck reference post-process options for the character, the sent ones together (``{"enabled": {op id:
+    true|false}}``; Ruling A196: no world default). A CPU operation runs on the full-body reference only (CPU, a derived
+    copy — Ruling A149, ``base_body.set_base_postprocess``); nothing renders, the front shows as outdated when its
+    reference changed. 404 for an operation no package supplies (nothing is stored), 409 while a base-body step, a 3D run
+    or a Build of the character goes. ``{enabled: [op ids], reference}``."""
     from app.core import base_body
     _require_character(character_name)
     _refuse_during_build(character_name)
-    enabled = body.get("enabled")
-    if not isinstance(enabled, bool):
-        raise HTTPException(status_code=400, detail="enabled must be true or false")
+    changes = body.get("enabled")
+    if not isinstance(changes, dict) or not changes or not all(isinstance(on, bool) for on in changes.values()):
+        raise HTTPException(status_code=400, detail="enabled must name operations with true or false")
     try:
-        return base_body.set_base_postprocess(character_name, op_id, enabled)
+        return base_body.set_base_postprocess(character_name, changes)
     except base_body.MirrorRefused as e:
         raise HTTPException(status_code=409, detail=str(e))
-    except KeyError:
-        raise HTTPException(status_code=404, detail=f"No operation {op_id}")
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=f"No operation {e.args[0]}")
+
+
+@router.post("/{character_name}/base-body/postprocess/{op_id}")
+def set_character_base_body_postprocess_one(character_name: str, op_id: str, body: Dict[str, Any],
+                                            _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """One option alone (``{"enabled": true|false}``), as the route above. ``{enabled, reference}``."""
+    done = set_character_base_body_postprocess(character_name, {"enabled": {op_id: body.get("enabled")}}, _)
+    return {**done, "enabled": op_id in done["enabled"]}
 
 
 @router.post("/{character_name}/base-body/postprocess-preview/{op_id}")

@@ -34,6 +34,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, announceWrite, apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { RigLabel } from './RigLabel'
 import { MeshBackendDialog } from '../../components/MeshBackendDialog'
 import { Model3DViewer } from './Model3DViewer'
 import { ModelStepLines, ModelSteps } from './ModelSteps'
@@ -525,19 +526,6 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
     [uploadFiles],
   )
 
-  const setRig = useCallback(
-    async (rig: string) => {
-      try {
-        await apiPost(`/characters/${enc}/model3d/rig`, { rig })
-        await load()
-        toast(t('Saved'))
-      } catch (e) {
-        toast(t('Error') + ': ' + (e as Error).message, 'error')
-      }
-    },
-    [enc, load, t, toast],
-  )
-
   // Both checks write the sidecar, so run sequentially and retain both results.
   const analyze = useCallback(async () => {
     const run = ++analysisRunRef.current
@@ -982,18 +970,8 @@ export function FieldModel3D({ character, onOpenBaseBody }: {
               (owned: the update writes the CURRENT combination's sidecar —
               a nearest stand-in has none.) */}
           {owned && model.source === 'upload' && !pipeline ? (
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <span className="ga-hint" style={{ whiteSpace: 'nowrap' }}>{t('Rig')}</span>
-              <select
-                className="ga-input"
-                value={model.rig || 'mixamo'}
-                disabled={pending}
-                onChange={(e) => setRig(e.target.value)}
-              >
-                <option value="mixamo">mixamo</option>
-                <option value="generic">generic</option>
-              </select>
-            </label>
+            <RigLabel character={character} signature={model.signature || ''} stored={model.rig || 'mixamo'} disabled={pending}
+              onSaved={() => { void load() }} />
           ) : null}
         </>
       ) : null}

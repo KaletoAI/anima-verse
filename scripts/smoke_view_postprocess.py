@@ -28,6 +28,8 @@ Expected values, derived by hand:
   record) is restored byte for byte and the kept dir removed; a record without a result (nothing was found) is
   only dropped from the sidecar, the bytes unchanged.
 * A contributor answering a LIST lists every descriptor (``words_only`` and ``words_two`` from one owner).
+* One Save (``set_base_postprocess``) of a stored character: {stand_in on, words_only on} -> one profile write, answer
+  enabled [both]; {stand_in off} -> [words_only] is left; {stand_in on, "nobody" on} -> KeyError, nothing written.
 * Choices (A196, no world default): character {"stand_in": False} -> on = []; {} -> []; {"stand_in": True} ->
   ["stand_in"]. A prompt-only descriptor (no ``apply``) is listed by ``operations`` but never processes the
   reference: base_source with it checked alone is the reference file; preview of it raises KeyError.
@@ -255,6 +257,25 @@ check(base_body._edit_fingerprint(CHAR, {"reference_postprocess": {"words_two": 
       "fingerprint: an option without text changes nothing")
 check(base_body._edit_fingerprint(CHAR, {"reference_postprocess": {"words_only": True}}) == words_fp,
       "fingerprint: a checked text option is part of it")
+
+# --- the checkboxes together ------------------------------------------------------------------------------
+from app.core import db  # noqa: E402
+from app.models import character as character_store  # noqa: E402
+db.init_schema()
+character_store.save_character_profile("Mira", {"name": "Mira"}, create_new=True)
+writes, write_profile = [], character_store.save_character_profile
+character_store.save_character_profile = lambda *a, **k: writes.append(1) or write_profile(*a, **k)
+base_body.postprocess_info = lambda *a, **k: {"reference": None}
+both = base_body.set_base_postprocess("Mira", {"stand_in": True, "words_only": True})["enabled"]
+check((sorted(both), len(writes)) == (["stand_in", "words_only"], 1), f"two boxes, one write: {both}, {len(writes)}")
+left = base_body.set_base_postprocess("Mira", {"stand_in": False})["enabled"]
+check(left == ["words_only"], f"the other box stays: {left}")
+try:
+    base_body.set_base_postprocess("Mira", {"stand_in": True, "nobody": True})
+    check(False, "an unknown operation is refused")
+except KeyError:
+    stored = vp.character_choices(character_store.get_character_profile("Mira"))
+    check((stored, len(writes)) == ({"words_only": True}, 2), f"an unknown operation: nothing stored: {stored}")
 
 print("FAILED: %d" % len(FAILS) if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

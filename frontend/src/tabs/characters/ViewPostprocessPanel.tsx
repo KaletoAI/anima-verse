@@ -10,12 +10,14 @@
  * due (the reference changes → the front is outdated → the next Run all / Build renders the views and the base
  * model again, counted in hub jobs by the server — `postprocess_followup`), and a before/after preview of the
  * reference that stores nothing (POST …/base-body/postprocess-preview/{op}).
- * The checkbox saves at once and renders nothing: POST …/base-body/postprocess/{op} {enabled: true|false}.
+ * The checkboxes are one draft with one Save, which renders nothing: POST …/base-body/postprocess {enabled: {op: bool}}.
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft } from '../../lib/useDraft'
 import { hubJobs } from './viewFacingModel'
 
 export interface PostprocessFollowup {
@@ -72,15 +74,17 @@ function postprocessDue(f: PostprocessFollowup | null | undefined, t: (s: string
   return [line, f.dressed ? t(POSTPROCESS_DRESSED) : ''].filter(Boolean).join(' ')
 }
 
-function OperationRow({ character, op, hasReference, stateLine, busy, onChanged, onPreview }: {
+function OperationRow({ character, op, checked, onCheck, hasReference, stateLine, busy, onPreview }: {
   character: string
   op: PostprocessOperation
+  /** The checkbox as edited; the panel holds the draft. */
+  checked: boolean
+  onCheck: (checked: boolean) => void
   /** A full-body reference is set (the preview needs it). */
   hasReference: boolean
   /** The reference's state sentence (on mouse-over). */
   stateLine: string
   busy: boolean
-  onChanged: () => void
   /** Shows a picture in the reference's place (null = the reference again). */
   onPreview: (url: string | null) => void
 }) {
@@ -91,23 +95,6 @@ function OperationRow({ character, op, hasReference, stateLine, busy, onChanged,
   const [previewing, setPreviewing] = useState(false)
 
   const stopPreview = () => { setPreviewing(false); onPreview(null) }
-
-  const set = async (enabled: boolean) => {
-    setPosting(true)
-    try {
-      const d = await apiPost<{ enabled: boolean; reference?: { error?: string } | null }>(
-        `/characters/${enc}/base-body/postprocess/${encodeURIComponent(op.id)}`, { enabled })
-      if (d?.reference?.error) toast(t(d.reference.error), 'error')
-      else if (op.image_op === false) toast(t('Saved — nothing renders now'))
-      else toast(t(d?.enabled ? 'Applied to the full-body reference — nothing renders now' : 'The original full-body reference is used again — nothing renders now'))
-      stopPreview()
-      onChanged()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setPosting(false)
-    }
-  }
 
   const togglePreview = async () => {
     if (previewing) { stopPreview(); return }
@@ -136,8 +123,8 @@ function OperationRow({ character, op, hasReference, stateLine, busy, onChanged,
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
         <label style={{ display: 'flex', gap: 4, alignItems: 'center', cursor: 'pointer' }} title={title}>
-          <input type="checkbox" checked={op.enabled} disabled={busy || posting}
-            onChange={(e) => { void set(e.target.checked) }} />
+          <input type="checkbox" checked={checked} disabled={busy || posting}
+            onChange={(e) => onCheck(e.target.checked)} />
           <span>{t(op.label)}</span>
         </label>
         {imageOp && hasReference ? (
@@ -149,7 +136,7 @@ function OperationRow({ character, op, hasReference, stateLine, busy, onChanged,
         ) : null}
       </div>
       <div className="ga-hint ga-one-line" title={title}>
-        {[t('Saved at once'), cost, dueLine].filter(Boolean).join(' · ')}
+        {[cost, dueLine].filter(Boolean).join(' · ')}
       </div>
     </div>
   )
@@ -163,7 +150,24 @@ export function ViewPostprocessPanel({ character, info, busy, onChanged, onPrevi
   onPreview: (url: string | null) => void
 }) {
   const { t } = useI18n()
-  if (!info?.operations?.length) return null
+  const { toast } = useToast()
+  const operations = info?.operations
+  const stored = useMemo(() => Object.fromEntries((operations || []).map((op) => [op.id, op.enabled])), [operations])
+  const { draft, set, dirty, saving, save, discard } = useRecordDraft({
+    id: operations ? character : '', stored,
+    save: async (changed) => {
+      const d = await apiPost<{ reference?: { error?: string } | null }>(
+        `/characters/${encodeURIComponent(character)}/base-body/postprocess`, { enabled: changed })
+      onPreview(null)
+      if (d?.reference?.error) {
+        toast(t(d.reference.error), 'error')
+        return { message: '' }
+      }
+      const due = (operations || []).filter((op) => op.id in changed).map((op) => postprocessDue(op.followup, t))
+      return { message: [t('Saved — nothing renders now'), ...new Set(due)].filter(Boolean).join(' · ') }
+    },
+  })
+  if (!info || !operations?.length) return null
   const ref = info.reference
   const found = (ref?.steps || []).reduce((n, s) => n + (s.found || 0), 0)
   const state = !ref?.set ? t('No full-body reference — nothing is processed.')
@@ -173,10 +177,12 @@ export function ViewPostprocessPanel({ character, info, busy, onChanged, onPrevi
     : t('The front is made from the original reference.')
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      {info.operations.map((op) => (
-        <OperationRow key={op.id} character={character} op={op} hasReference={!!ref?.set} stateLine={state}
-          busy={busy} onChanged={onChanged} onPreview={onPreview} />
+      {operations.map((op) => (
+        <OperationRow key={op.id} character={character} op={op} checked={draft[op.id] ?? op.enabled} onCheck={(checked) => set({ [op.id]: checked })}
+          hasReference={!!ref?.set} stateLine={state} busy={busy || saving} onPreview={onPreview} />
       ))}
+      <DetailToolbar inline dirty={dirty} saving={saving} saveDisabled={busy} onDiscard={discard}
+        onSave={() => { void save().then((ok) => { if (ok) onChanged() }) }} />
       {ref?.error ? <div className="ga-hint ga-one-line" style={{ color: 'var(--danger, #e66)' }} title={state}>{state}</div> : null}
     </div>
   )

@@ -141,17 +141,18 @@ def applies(desc: Dict[str, Any], profile: Optional[Dict[str, Any]]) -> bool:
         return False
 
 
-def set_character_choice(character_name: str, op_id: str, enabled: bool) -> bool:
-    """Store a character's checkbox for ``op_id`` (unchecked = the key is dropped)."""
+def set_character_choices(character_name: str, changes: Dict[str, bool]) -> bool:
+    """Store a character's changed checkboxes together (unchecked = the key is dropped); the others stay."""
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
     with keyed_lock("character_profile", character_name):
         profile = get_character_profile(character_name) or {}
         choices = character_choices(profile)
-        if enabled:
-            choices[op_id] = True
-        else:
-            choices.pop(op_id, None)
+        for op_id, enabled in changes.items():
+            if enabled:
+                choices[op_id] = True
+            else:
+                choices.pop(op_id, None)
         if choices:
             profile[PROFILE_KEY] = choices
         else:

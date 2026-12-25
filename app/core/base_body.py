@@ -1969,26 +1969,27 @@ def postprocess_info(character_name: str, bsig: str, profile: Dict[str, Any]) ->
         return None
 
 
-def set_base_postprocess(character_name: str, op_id: str, enabled: bool) -> Dict[str, Any]:
-    """Store the character's checkbox for ``op_id`` (Ruling A196) and make the processed copy
-    of the full-body reference at once (CPU, no image job). Nothing renders: the stored front shows as outdated
-    when the reference it is made from changed (``postprocess_followup``). Returns ``{enabled, reference}``
-    (``postprocess_info``'s ``reference``). Raises ``KeyError`` for an operation nobody supplies,
+def set_base_postprocess(character_name: str, changes: Dict[str, bool]) -> Dict[str, Any]:
+    """Store the character's changed checkboxes ``{op_id: checked}`` (Ruling A196) in one write and make the processed
+    copy of the full-body reference once (CPU, no image job). Nothing renders: the stored front shows as outdated
+    when the reference it is made from changed (``postprocess_followup``). Returns ``{enabled: [op ids], reference}``
+    (``postprocess_info``'s ``reference``). Raises ``KeyError`` for an operation nobody supplies (nothing is stored),
     ``MirrorRefused`` while a base-body step or a 3D run of the character goes."""
     from app.core import full_body_reference, model3d
     available = view_postprocess.operations()
-    if op_id not in available:
-        raise KeyError(op_id)
+    for op_id in changes:
+        if op_id not in available:
+            raise KeyError(op_id)
     if base_steps_running(character_name) or model3d.generation_running(character_name):
         raise MirrorRefused(POSTPROCESS_BUSY)
     lock = _char_lock(character_name)
     if not lock.acquire(blocking=False):
         raise MirrorRefused(POSTPROCESS_BUSY)
     try:
-        if not view_postprocess.set_character_choice(character_name, op_id, enabled):
+        if not view_postprocess.set_character_choices(character_name, changes):
             raise RuntimeError("The character could not be saved")
         profile = _profile_of(character_name, None)
-        on = op_id in view_postprocess.enabled_ids(profile, available)
+        on = view_postprocess.enabled_ids(profile, available)
         full_body_reference.base_source(character_name, profile=profile)   # the processed copy, made now
     finally:
         lock.release()
