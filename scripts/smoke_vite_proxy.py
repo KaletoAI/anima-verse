@@ -67,14 +67,16 @@ D) Every backend prefix an app's code and the shared player panels CALL is
    was kept by hand from. The hud dev server bundles `hud/src` +
    `packages/player-ui/src`. Expected sizes, counted by reading the call-site
    literals of each root:
-     hud/src                7  /account /assets /auth /characters /play /tts
-                               /world
+     hud/src                6  /account /auth /characters /play /tts /world
      packages/player-ui/src 17 /account /auth /characters /chat /diary /events
                                /i18n /instagram /inventory /notifications /play
                                /queue /respond /static /templates /thumbs /world
-     union hud app          19 = player-ui's 17 + /assets + /tts (hud); /chat
-                               and /static come from player-ui as well
-   Code that adds a call can only grow a set, so the check is a floor (>= 19).
+     union hud app          18 = player-ui's 17 + /tts (hud); the other five of
+                               hud/src are among the 17
+   `/assets` is no called prefix any more: the clip, audio and texture lists were
+   read by the deleted browser scene only. The verdict tables below keep it, it
+   is still a backend path.
+   Code that adds a call can only grow a set, so the check is a floor (>= 18).
 
 E) No explicit prefix list remains in any config. `server.proxy` must have
    exactly one key, the catch-all `'^/'`. Any second key would be a list
@@ -266,8 +268,9 @@ TABLE_HUD = [
     ("/account", None),
     ("/characters/sample", None),
     ("/tts/speak", None),
-    ("/assets/audio", None),
     ("/world/game-time", None),
+    # no call of the HUD, still the backend's
+    ("/assets/audio", None),
 ]
 
 
@@ -308,7 +311,7 @@ CALL_ROOTS = [
     (APP_HUD, ("hud/src", "packages/player-ui/src")),
 ]
 # Hand-derived floor per app — see D) in the docstring.
-CALL_MIN = {"hud": 19}
+CALL_MIN = {"hud": 18}
 
 
 def check_called_prefixes():
