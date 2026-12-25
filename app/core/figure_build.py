@@ -1067,6 +1067,11 @@ def set_auto_build(character_name: str, enabled: bool) -> bool:
         return bool(save_character_profile(character_name, profile))
 
 
+#: Triggers that only follow up on work done (a fit accepted, a new base model, a piece's detail changed): while an
+#: outfit change nobody made by hand still waits for its Build, they wait with it (``request``).
+FOLLOW_UP_TRIGGERS = ("piece_ready", "body_change", "detail_change")
+
+
 def request(character_name: str, trigger: str) -> bool:
     """A trigger's way to the Build (module docstring): on the pipeline with
     ``auto_build_on`` → an automatic ``start(reason=trigger)``; True when it
@@ -1077,7 +1082,10 @@ def request(character_name: str, trigger: str) -> bool:
     character's automatic generation is paused the request is held instead
     (Ruling A42, ``generation_pause.hold_build``) — False. While a World Dev
     turn defers the character (``world_dev_media``) — False, recorded for the
-    turn's end. Never raises."""
+    turn's end. While an automatic outfit change waits out its delay
+    (``model_refs.automatic_build_waits``) a ``FOLLOW_UP_TRIGGERS`` request
+    starts nothing — False: that change's own Build plans from the figure worn
+    then and does this work too. Never raises."""
     try:
         from app.core import world_dev_media
         if world_dev_media.suppress_if_deferred(character_name, "figure_build.request", (trigger,)):
@@ -1091,7 +1099,10 @@ def request(character_name: str, trigger: str) -> bool:
         if not on_pipeline(character_name, profile=profile) or not auto_build_on(character_name, profile=profile):
             logger.debug("Build %s not requested (%s): off the pipeline or not automatic", character_name, trigger)
             return False
-        from app.core import generation_pause
+        from app.core import generation_pause, model_refs
+        if trigger in FOLLOW_UP_TRIGGERS and model_refs.automatic_build_waits(character_name):
+            logger.debug("Build %s not requested (%s): an automatic outfit change waits", character_name, trigger)
+            return False
         if generation_pause.hold_build(character_name, trigger):
             # Ruling A42: paused — nothing starts; Resume asks again (the change stays marked meanwhile).
             return False

@@ -23,6 +23,10 @@ Expected orders, derived by hand from the step graph (I = image job, M = mesh jo
   [5] an automatic Build runs and the figure changes by itself under it (while its first image job runs): that Build
       stops after 1 I and keeps no follow-up — the 10 minutes of the change count: 0 jobs before, then the Build finds
       the figure worn again: the 2 views left, Ms + Rs.
+  [5b] the shoes come off by themselves; within the 10 minutes a piece becomes ready, the base model changes and a
+      piece's detail changes (``request`` with piece_ready, body_change, detail_change): each is answered False and
+      orders 0 jobs, 0 up to 599 s; at 600 s the one Build: 3 I + Ms + Rs. With nothing waiting, piece_ready starts a
+      Build again (True).
 ``Npc`` is a temporary NPC (outfit text, dressed) with a portrait.
   [6] dressed, from nothing: its shape alone, 3 I + Ms + Rs, never a plain-body job; its model is served as "exact";
       the plan is empty and no pending change names the plain body.
@@ -261,6 +265,18 @@ def main() -> int:
         on("compliance")
         check("[5] 599 s: nothing", advance(599), [])
         check("[5] then the rest of the shape", advance(1), ["I", "I", "Ms", "Rs"])
+
+        print("[5b] follow-ups wait with the automatic change")
+        off("compliance")
+        start = len(ORDERS)
+        check("[5b] nothing starts", [figure_build.request(name, t) for t in ("piece_ready", "body_change",
+                                                                             "detail_change")], [False] * 3)
+        settle()
+        check("[5b] no job", words(start), [])
+        check("[5b] 599 s: nothing", advance(599), [])
+        check("[5b] 600 s: the one Build", advance(1), SHAPE)
+        check("[5b] nothing waits: piece_ready asks again", figure_build.request(name, "piece_ready"), True)
+        settle()
 
         # --- the temporary NPC ---
         npc = "Npc"
