@@ -35,13 +35,13 @@ internal sealed class ModelTemplate
     /// <summary>The action kinds of the library (planned: own takes, then the library actions), in action order (the figure's fallback is the first).</summary>
     public IReadOnlyList<string> Kinds { get; set; } = Array.Empty<string>();
     /// <summary>Library kind → the set its file came from (the set chain's decision).</summary>
-    public IReadOnlyDictionary<string, string> ClipSets { get; init; } = new Dictionary<string, string>();
+    public IReadOnlyDictionary<string, string> ClipSets => Lazy?.ClipSets ?? (IReadOnlyDictionary<string, string>)EmptySets;
     /// <summary>Tracks and keys of every library clip that binds on this rig (the plan — what an eager fit holds).</summary>
-    public int BoundTracks { get; init; }
-    public int Unbound { get; init; }
+    public int BoundTracks => Lazy?.PlannedTracks ?? 0;
+    public int Unbound { get; set; }
     /// <summary>Bones with a rest correction; −1 = no rig (verbatim copy).</summary>
     public int Corrected { get; init; }
-    public long Keys { get; init; }
+    public long Keys => Lazy?.PlannedKeys ?? 0;
     /// <summary>The library clips, fitted lazily (Task 35b); null for a template without the library (own takes only).</summary>
     public TemplateClips? Lazy { get; init; }
     /// <summary>Keys of the FITTED clips this template created itself (the ones it shares are another template's).</summary>
@@ -67,6 +67,7 @@ internal sealed class ModelTemplate
     /// <summary>Per fitted Animation: its bridge travel / turn / lift and ground offset (empty without a fit).</summary>
     public IReadOnlyDictionary<Animation, ClipExtras> Extras => Lazy?.Extras ?? (IReadOnlyDictionary<Animation, ClipExtras>)EmptyExtras;
 
+    private static readonly Dictionary<string, string> EmptySets = new();
     private static readonly Dictionary<Animation, long> EmptyKeys = new();
     private static readonly Dictionary<Animation, ClipExtras> EmptyExtras = new();
 }

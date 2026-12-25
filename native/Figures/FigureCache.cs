@@ -46,6 +46,21 @@ public sealed class FigureCache(DiskCache disk)
         var entry = Disk.KnownEntry(url, bytes);
         return entry is not null ? DerivedKeys.Of(url, entry.Etag, entry.Digest) : null;
     });
+    /// <summary>The identity of a file whose address carries its content version (<see cref="ContentVersion"/>): known
+    /// before the file is read; null for any other address. Holds only for bytes that match (<see cref="ContentVersion.Matches"/>).</summary>
+    public static string? ContentIdentity(string url) => ContentVersion.Of(url) is { } version ? DerivedKeys.Of(url, "content", version) : null;
+
+    /// <summary>The identity of a downloaded clip: its content version when the bytes are the ones the address names,
+    /// else the one of the validated cache entry (an old address answers with the file of today).</summary>
+    public static async Task<string?> ClipIdentityAsync(FigureCache? cache, string url, byte[] bytes)
+    {
+        if (ContentVersion.Of(url) is { } version && await Task.Run(() => ContentVersion.Matches(version, bytes))) return ContentIdentity(url);
+        return cache is not null ? await cache.IdentityAsync(url, bytes) : null;
+    }
+
+    /// <summary>An import is stored under <paramref name="key"/> (its bodies are checked when they are read).</summary>
+    public bool HasAnimation(string key) => Disk.Contains(key + ":json") && Disk.Contains(key + ":res");
+
     public string ImportKey(string url, string identity)
         => "derived:import:" + DerivedKeys.Of(url, identity, DerivedKeys.ClipImportVersion, Engine);
 

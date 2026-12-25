@@ -48,7 +48,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from app.blender import runner as blender_runner
-from app.core import clip_catalog, fbx_import
+from app.core import clip_catalog, clip_pack, fbx_import
 from app.core.animation_clips import (CLIP_EXTS, CLIP_ROLES, ClipExists,
                                       ClipLibraryError, ClipNotFound,
                                       alt_entries, clip_alts, clip_entries, clip_meta,
@@ -115,6 +115,9 @@ def list_animation_clips() -> Dict[str, Any]:
     plus ``library`` (= ``source``) and ``rel``, the
     library-relative ``[<set>/]<file>`` the edit routes address it by.
 
+    ``pack`` is ``{url, size}`` of one file with every clip of ``clips`` and
+    ``alt_clips``, for a client that has none of them.
+
     A set clip's ``url`` carries its directory segment. Clients take the URL
     from this listing opaquely — they never build it from name + set.
 
@@ -157,6 +160,8 @@ def list_animation_clips() -> Dict[str, Any]:
         }
     alt_clips = [clip_view(e) | {"alt": e["alt"]} for e in alt_entries()]
     return {"clips": clips, "revision": library_revision(),
+            # Every clip above and below in one file (core/clip_pack.py), None without clips.
+            "pack": clip_pack.pack_view(),
             "alt_clips": alt_clips,
             "kinds": sorted({c["kind"] for c in clips}),
             "pair_kinds": sorted(pairs),
@@ -1004,6 +1009,22 @@ def get_animation_rig(request: Request):
         return Response(status_code=404, headers={"Cache-Control": "no-cache"})
     return etag_file_response(path, request, "application/octet-stream",
                               cache_control="public, max-age=86400")
+
+
+@router.get("/animation-pack")
+def get_animation_pack(request: Request):
+    """All clips of the listing in one file (layout: ``core/clip_pack.py``). Immutable under its own version only: an
+    old address answers with the pack of today, which must not be kept under it."""
+    try:
+        path, version = clip_pack.pack_file()
+    except OSError as e:
+        logger.warning("Clip pack not available: %s", e)
+        return Response(status_code=503, headers={"Cache-Control": "no-store"})
+    if path is None:
+        return Response(status_code=404, headers={"Cache-Control": "no-cache"})
+    same = request.query_params.get("v") == version
+    return etag_file_response(path, request, "application/octet-stream", etag=f'"{version}"',
+                              cache_control="public, max-age=31536000, immutable" if same else "no-cache")
 
 
 @router.get("/animation-clips/{rel:path}")

@@ -75,8 +75,12 @@ public sealed record BoundClip(string Kind, Animation? Anim, int Tracks, long Ke
 ///     <c>&lt;kind&gt;__&lt;role&gt;</c>, the kind as the server spells it), with its set, its loop flag (missing =
 ///     loop) and whether it carries root motion; <c>movement_poses</c> → <see cref="Poses"/>, <c>transition_clips</c>
 ///     → <see cref="Transitions"/> (the bridges between two clips, <see cref="Figure.Play"/>);
-///   • <b>downloads</b> through a <see cref="FocusQueue"/> of width 4 in listing order (distance = list index);
-///   • <b>import</b> ONE clip per frame (Godot's runtime <c>FBXDocument</c> builds nodes on the main thread);
+///   • <b>bytes</b> only for a clip that was not imported before: an address with a content version names its import in
+///     the <see cref="FigureCache"/>. When most of the library is missing, all of it comes in one download
+///     (<see cref="ClipPack"/>), else file by file through a <see cref="FocusQueue"/> of width 4;
+///   • <b>order</b> what a figure waits for first (<see cref="ClipSlot.WantAsync"/>), then the listing order; ONE FBX import
+///     per frame (Godot's runtime <c>FBXDocument</c> builds nodes on the main thread), restored imports in turns of
+///     <see cref="TurnMs"/>;
 ///   • <b>commit</b> in listing order (<see cref="ClipLibraryRules.CommitInListOrder"/>): the first file per
 ///     (kind, set) wins, a failed one leaves its slot to the next; result kind → (set → clip);
 ///   • per character, <see cref="ClipsFor"/> picks per kind the first file along its set chain
@@ -98,6 +102,10 @@ public sealed class ClipLibrary
     public const int MinTracks = 8;
     /// <summary>The browser's clip download queue width (<c>createFocusQueue({max: 4})</c>).</summary>
     public const int DownloadWidth = 4;
+    /// <summary>Stored imports read side by side (disk and JSON on workers, no request).</summary>
+    public const int RestoreWidth = 8;
+    /// <summary>Main-thread milliseconds of restored imports before the next frame gets its turn.</summary>
+    public const double TurnMs = 4;
 
     private readonly IWorldSource _source;
     private readonly Action<string> _log;
@@ -149,6 +157,16 @@ public sealed class ClipLibrary
 
     private JsonObject _lastListing = new();
     private bool _released;
+    private string _packUrl = "";
+    private Task _rig = Task.CompletedTask;
+
+    /// <summary>Per entry of <see cref="Entries"/> its load.</summary>
+    private List<ClipSlot> _slots = new();
+    /// <summary>Every listed clip is loaded or failed, and <see cref="Index"/> is committed.</summary>
+    public bool Complete { get; private set; }
+    /// <summary>The listing is there and its clips are on their way: a pair half is looked up in its slot; before and
+    /// after that in <see cref="Index"/>.</summary>
+    private bool _loading;
 
     public void Parse(JsonElement root)
     {
@@ -161,6 +179,7 @@ public sealed class ClipLibrary
         Poses = FigureClips.ResolveMovementPoses(root.TryGetProperty("movement_poses", out var mp) ? mp : null);
         Transitions = FigureClips.ResolveClipTransitions(root.TryGetProperty("transition_clips", out var tc) ? tc : null);
         PoseRules = AnimaNative.Orders.PoseTransitions.Parse(root);
+        _packUrl = root.TryGetProperty("pack", out var pack) && pack.ValueKind == JsonValueKind.Object ? Json.Str(pack, "url") : "";
     }
 
     private Task? _clips;
@@ -190,85 +209,228 @@ public sealed class ClipLibrary
 
     private async Task LoadClipsCore()
     {
-        var rig = LoadRigAsync();
+        _rig = LoadRigAsync();
         try
         {
-            using (var doc = await _source.GetAnimationClipsAsync()) Parse(doc.RootElement);
+            using var doc = await _source.GetAnimationClipsAsync();
+            Parse(doc.RootElement);
+            _slots = Entries.Select(e => new ClipSlot(e)).ToList();
+            _loading = true;
         }
         finally { _listing.TrySetResult(); }
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        var buffers = new byte[]?[Entries.Count];
-        var identities = new string?[Entries.Count];
-        var prepared = new FigureCache.PreparedResource<FigureCache.SourceData>?[Entries.Count];
-        var queue = new FocusQueue(DownloadWidth);
-        await Task.WhenAll(Entries.Select((e, i) => queue.Push(new FocusJob(() => i, async () =>
+        try { await LoadSlotsAsync(); }
+        finally
         {
-            try
-            {
-                buffers[i] = await _source.GetBytesAsync(e.Url);
-                if (Cache is { } cache)
-                {
-                    identities[i] = await cache.IdentityAsync(e.Url, buffers[i]!);
-                    if (identities[i] is { } identity)
-                        prepared[i] = await cache.PrepareAnimation<FigureCache.SourceData>(cache.ImportKey(e.Url, identity));
-                }
-            }
-            catch (Exception ex) { _log($"clip not loadable: {e.Url} ({ex.Message})"); }
-        }))));
-        DownloadMs = sw.Elapsed.TotalMilliseconds;
-        sw.Restart();
-        var results = new ClipSource?[Entries.Count];
-        for (int i = 0; i < Entries.Count; i++)
-        {
-            if (buffers[i] is { } bytes)
-            {
-                try
-                {
-                    var entry = Entries[i];
-                    string? identity = identities[i];
-                    string? key = identity is not null ? Cache!.ImportKey(entry.Url, identity) : null;
-                    var cacheWatch = System.Diagnostics.Stopwatch.StartNew();
-                    var saved = prepared[i] is { } resource ? Cache!.LoadPrepared(resource) : null;
-                    if (saved is not null) (_source as AnimaApi)?.Measurements.Add("clip", "cached", cacheWatch.Elapsed.TotalMilliseconds);
-                    if (saved is { } hit && hit.Data.Url == entry.Url && hit.Data.Validator == identity
-                        && hit.Data.ImportVersion == AnimaNative.Cache.DerivedKeys.ClipImportVersion)
-                    {
-                        try { results[i] = FigureCache.Restore(hit.Animation, hit.Data, entry); }
-                        catch (Exception e) when (e is NullReferenceException or ArgumentException or IndexOutOfRangeException)
-                        { hit.Animation.Dispose(); }
-                        if (results[i] is not null) Cache!.ImportedHits++;
-                    }
-                    else saved?.Animation.Dispose();
-                    if (results[i] is null)
-                    {
-                        var importWatch = System.Diagnostics.Stopwatch.StartNew();
-                        using ((_source as AnimaApi)?.Measurements.Time("clip", "clip import"))
-                            results[i] = Import(bytes, entry) with { CacheIdentity = identity };
-                        ImportMs += importWatch.Elapsed.TotalMilliseconds;
-                        if (Cache is not null) { Cache.Imports++; Cache.ImportMs += importWatch.Elapsed.TotalMilliseconds; }
-                        if (key is not null) await Cache!.WriteAnimation(key, results[i]!.Anim, FigureCache.DataOf(results[i]!, identity!));
-                        if (NextFrame is { } next) await next();
-                    }
-                    ClipsLoaded++;
-                }
-                catch (Exception ex) { _log($"clip not parsable: {Entries[i].Url} ({ex.Message})"); }
-                buffers[i] = null;
-            }
-            if (results[i] is null) ClipsFailed++;
+            _loading = false;
+            foreach (var slot in _slots) slot.Settle(null);   // nobody waits for a library that broke off
         }
+        if (_released) return;
 
+        var results = _slots.Select(s => s.Source).ToList();
         Index = ClipLibraryRules.CommitInListOrder(Entries, results, new CommitOps());
+        Complete = true;
         // A file that lost its (kind, set) slot to an earlier one is never played: give its keys back.
         var kept = new HashSet<Animation>(Index.BySet.Values.SelectMany(s => s.Values).Select(c => c.Anim));
         foreach (var r in results)
             if (r is not null && !kept.Contains(r.Anim)) r.Anim.Dispose();
-        await rig;
+        await _rig;
         var oneShots = Entries.Where(e => e.Loop == false).Select(e => e.Set.Length > 0 ? $"{e.Set}/{e.Kind}" : e.Kind)
                               .OrderBy(s => s, StringComparer.Ordinal).ToList();
         if (Cache is not null) _log(Cache.Describe());
         _log($"clips: {Entries.Count} listed, {ClipsLoaded} imported, {ClipsFailed} failed, {Index.Kinds.Count} kinds "
              + $"(download/cache-read {DownloadMs:0} ms, import {ImportMs:0} ms, cached {Cache?.CachedMs ?? 0:0} ms); one-shot: {(oneShots.Count > 0 ? string.Join(", ", oneShots) : "none")}");
     }
+
+    /// <summary>What a worker brought for one clip: its stored import, or its bytes; neither = not loadable.</summary>
+    private sealed record ClipInput(byte[]? Bytes, string? Identity, FigureCache.PreparedResource<FigureCache.SourceData>? Prepared);
+
+    /// <summary>Every slot loaded or failed: the inputs come from workers and the network, the engine work is done here.</summary>
+    private async Task LoadSlotsAsync()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        bool Stored(ClipSlot s) => Cache is { } cache && s.CacheIdentity is { } identity && cache.HasAnimation(cache.ImportKey(s.Url, identity));
+        var missing = _slots.Where(s => !Stored(s)).ToHashSet();
+        var pack = _packUrl.Length > 0 && ClipPack.Worth(missing.Count, _slots.Count) ? LoadPackAsync() : null;
+        var restores = new FocusQueue(RestoreWidth);
+        var downloads = new FocusQueue(DownloadWidth);
+        var ready = new List<(int At, ClipInput Input)>();
+        using var arrived = new System.Threading.SemaphoreSlim(0);
+        int open = _slots.Count;
+
+        async Task Obtain(int i)
+        {
+            var slot = _slots[i];
+            double Turn() => slot.Wanted ? -1 : i;
+            ClipInput? input = null;
+            try
+            {
+                if (!missing.Contains(slot))
+                    await restores.Push(new FocusJob(Turn, async () => input = await RestoreAsync(slot.Url, slot.CacheIdentity!)));
+                if (input is null && pack is not null)
+                {
+                    // A figure that waits for this clip does not wait for the whole library: it is fetched on its own.
+                    await Task.WhenAny(pack, slot.WantedSignal);
+                    if (pack.IsCompleted && await pack is { } all && await Task.Run(() => all.Clip(slot.Url)) is { } packed) input = await InputOf(slot.Url, packed);
+                }
+                if (input is null && !_released)
+                    await downloads.Push(new FocusJob(Turn, async () =>
+                    {
+                        try { input = await InputOf(slot.Url, await _source.GetBytesAsync(slot.Url)); }
+                        catch (Exception ex) { _log($"clip not loadable: {slot.Url} ({ex.Message})"); }
+                    }));
+            }
+            catch (Exception ex) { _log($"clip not loadable: {slot.Url} ({ex.Message})"); }
+            ready.Add((i, input ?? new ClipInput(null, null, null)));
+            if (--open == 0) DownloadMs = sw.Elapsed.TotalMilliseconds;
+            arrived.Release();
+        }
+        var obtained = Task.WhenAll(Enumerable.Range(0, _slots.Count).Select(Obtain));
+
+        var turn = System.Diagnostics.Stopwatch.StartNew();
+        for (int done = 0; done < _slots.Count; done++)
+        {
+            await arrived.WaitAsync();
+            var next = ready.MinBy(r => _slots[r.At].Wanted ? -1 : r.At);
+            ready.Remove(next);
+            if (_released) { next.Input.Prepared?.Dispose(); continue; }
+            var slot = _slots[next.At];
+            bool imported = false;
+            ClipSource? source = null;
+            try { (source, imported) = await SourceOf(slot, next.Input); }
+            catch (Exception ex) { _log($"clip not parsable: {slot.Url} ({ex.Message})"); }
+            if (_released) { source?.Anim.Dispose(); continue; }
+            if (source is null) ClipsFailed++;
+            else ClipsLoaded++;
+            slot.Settle(source);
+            if ((imported || turn.Elapsed.TotalMilliseconds >= TurnMs) && NextFrame is { } frame)
+            {
+                await frame();
+                turn.Restart();
+            }
+        }
+        await obtained;
+    }
+
+    private async Task<ClipPack?> LoadPackAsync()
+    {
+        try
+        {
+            var bytes = await _source.GetBytesAsync(_packUrl);
+            var pack = await Task.Run(() => ClipPack.Read(bytes));
+            _log($"clips: pack of {pack.Count} clips, {bytes.Length} bytes");
+            return pack;
+        }
+        catch (Exception ex)
+        {
+            _log($"clip pack not loadable: {_packUrl} ({ex.Message}) — the clips are fetched one by one");
+            return null;
+        }
+    }
+
+    /// <summary>The stored import of a clip, null when it is not (or no longer) readable.</summary>
+    private async Task<ClipInput?> RestoreAsync(string url, string identity)
+        => Cache is { } cache && await cache.PrepareAnimation<FigureCache.SourceData>(cache.ImportKey(url, identity)) is { } prepared
+            ? new ClipInput(null, identity, prepared) : null;
+
+    /// <summary>Downloaded bytes with their identity, and the import stored for them if there is one.</summary>
+    private async Task<ClipInput> InputOf(string url, byte[] bytes)
+    {
+        var identity = await FigureCache.ClipIdentityAsync(Cache, url, bytes);
+        var stored = identity is not null ? await RestoreAsync(url, identity) : null;
+        return new ClipInput(bytes, identity, stored?.Prepared);
+    }
+
+    /// <summary>The engine half (main thread): the stored import, else the FBX, whose import is stored.</summary>
+    private async Task<(ClipSource? Source, bool Imported)> SourceOf(ClipSlot slot, ClipInput input)
+    {
+        var entry = slot.Entry;
+        if (input.Prepared is { } prepared)
+        {
+            var cacheWatch = System.Diagnostics.Stopwatch.StartNew();
+            var saved = Cache!.LoadPrepared(prepared);
+            if (saved is not null) (_source as AnimaApi)?.Measurements.Add("clip", "cached", cacheWatch.Elapsed.TotalMilliseconds);
+            if (saved is { } hit && hit.Data.Url == entry.Url && hit.Data.Validator == input.Identity
+                && hit.Data.ImportVersion == AnimaNative.Cache.DerivedKeys.ClipImportVersion)
+            {
+                try
+                {
+                    var restored = FigureCache.Restore(hit.Animation, hit.Data, entry);
+                    Cache.ImportedHits++;
+                    return (restored, false);
+                }
+                catch (Exception e) when (e is NullReferenceException or ArgumentException or IndexOutOfRangeException)
+                { hit.Animation.Dispose(); }
+            }
+            else saved?.Animation.Dispose();
+            // The stored import is broken or of older code: the file itself, after all.
+            if (input.Bytes is null) input = await InputOf(entry.Url, await _source.GetBytesAsync(entry.Url));
+        }
+        if (input.Bytes is not { } bytes) return (null, false);
+        var importWatch = System.Diagnostics.Stopwatch.StartNew();
+        ClipSource source;
+        using ((_source as AnimaApi)?.Measurements.Time("clip", "clip import"))
+            source = Import(bytes, entry) with { CacheIdentity = input.Identity };
+        ImportMs += importWatch.Elapsed.TotalMilliseconds;
+        if (Cache is { } cache)
+        {
+            cache.Imports++;
+            cache.ImportMs += importWatch.Elapsed.TotalMilliseconds;
+            if (input.Identity is { } identity)
+                await cache.WriteAnimation(cache.ImportKey(entry.Url, identity), source.Anim, FigureCache.DataOf(source, identity));
+        }
+        return (source, true);
+    }
+
+    // ---- the library while it loads ----------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A figure can be planned before the library is through: the listing is there, every clip's identity is known from
+    /// its address, and the reference rig gives the standing height (without it, that is a median over all clips).
+    /// False = wait for the whole library (<see cref="WaitClipsAsync"/>), which is then also the case once it is through.
+    /// </summary>
+    public async Task<bool> PlansEarlyAsync()
+    {
+        if (_clips is null) return false;
+        await Task.WhenAny(_clips, _listing.Task);
+        await _rig;
+        return !Complete && !_clips.IsCompleted && StandingReference(Array.Empty<ClipSource>()).Source == "rig"
+               && _slots.All(s => s.CacheIdentity is not null);
+    }
+
+    /// <summary><see cref="ClipsFor"/> over the slots: per kind the file a figure with these sets plays. While the
+    /// library loads a file counts as there until its load fails.</summary>
+    public List<ClipSlot> SlotsFor(IReadOnlyList<string>? sets)
+        => ClipLibraryRules.ClipsFor(ClipLibraryRules.CommitInListOrder(Entries, _slots.Select(s => s.Failed ? null : s).ToList(), new SlotOps()), sets)
+                           .Select(x => x.Clip).ToList();
+
+    /// <summary>The slot of one kind along the set chain, null when no set of the chain has it.</summary>
+    private ClipSlot? SlotFor(string kind, IReadOnlyList<string>? sets)
+    {
+        foreach (var set in (sets ?? Array.Empty<string>()).Append(""))
+            if (_slots.FirstOrDefault(s => !s.Failed && s.Kind == kind && s.Set == set) is { } slot) return slot;
+        return null;
+    }
+
+    /// <summary>The file behind a pair half is still being loaded, so its root path is not known yet; asking puts it first.</summary>
+    public bool RootPending(string clipName, IReadOnlyList<string>? sets)
+    {
+        if (!_loading || SlotFor(clipName, sets) is not { Settled: false } slot) return false;
+        _ = slot.WantAsync();
+        return true;
+    }
+
+    /// <summary>The root paths of these pair halves are known (or will never be).</summary>
+    public Task RootsAsync(IEnumerable<string> clipNames, IReadOnlyList<string>? sets)
+        => !_loading ? Task.CompletedTask
+            : Task.WhenAll(clipNames.Where(ClipLibraryRules.IsPairName).Select(n => SlotFor(n, sets)).OfType<ClipSlot>().Select(s => s.WantAsync()).ToList());
+
+    private PairRoot? RootOf(string clipName, IReadOnlyList<string>? sets)
+    {
+        if (!_loading) return Index.PairRootFor(clipName, sets) as PairRoot;
+        return ClipLibraryRules.IsPairName(clipName) && SlotFor(clipName, sets) is { Source: { } source } slot ? slot.Root ??= RootOf(source) : null;
+    }
+
+    private static PairRoot RootOf(ClipSource clip) => new(PairRootOf(clip), clip.PairPivot) { Turn = clip.RoleTurn, Contact = clip.Contact };
 
     /// <summary>Fetch on a worker; import and publish on the captured engine context.</summary>
     public async Task<ClipListingDiff> ReloadAsync()
@@ -286,6 +448,7 @@ public sealed class ClipLibrary
         var staged = new ClipLibrary(_source, _log, Cache) { NextFrame = NextFrame };
         staged.Parse(listing);
         var results = new List<ClipSource?>();
+        var slots = new List<ClipSlot>();
         var created = new List<Animation>();
         bool applied = false;
         try
@@ -294,17 +457,23 @@ public sealed class ClipLibrary
             {
                 var previous = Entries.FirstOrDefault(e => e == entry);
                 var existing = previous is not null ? Clip(entry.Kind, entry.Set) : null;
-                if (existing is not null && existing.Url == entry.Url) { results.Add(existing); continue; }
+                if (existing is not null && existing.Url == entry.Url)
+                {
+                    results.Add(existing);
+                    slots.Add(_slots.First(s => s.Source is not null && s.Entry == entry));   // the same slot: its fits stay
+                    continue;
+                }
                 var input = await Task.Run(async () =>
                 {
                     var bytes = await _source.GetBytesAsync(entry.Url);
-                    var identity = Cache is not null ? await Cache.IdentityAsync(entry.Url, bytes) : null;
+                    var identity = await FigureCache.ClipIdentityAsync(Cache, entry.Url, bytes);
                     return (bytes, identity);
                 });
                 if (_released) throw new OperationCanceledException();
                 var imported = Import(input.bytes, entry) with { CacheIdentity = input.identity };
                 created.Add(imported.Anim);
                 results.Add(imported);
+                slots.Add(new ClipSlot(entry, imported));
                 if (NextFrame is { } next) await next();
             }
             if (_released) throw new OperationCanceledException();
@@ -317,6 +486,7 @@ public sealed class ClipLibrary
                                 .Where(a => !kept.Contains(a)).Distinct().ToList();
             Index = nextIndex;
             Parse(listing);
+            _slots = slots;
             applied = true;
             foreach (var anim in replaced)
                 if (GodotObject.IsInstanceValid(anim)) anim.Dispose();
@@ -338,7 +508,16 @@ public sealed class ClipLibrary
         public void SetFlags(ClipSource clip, ClipSourceEntry source) { /* set at import from the same entry */ }
         public bool IsPair(string kind) => ClipLibraryRules.IsPairName(kind);
         /// <summary>figures.ts <c>pairRootOf</c>: the half's root path (<c>extractRootPath</c>, <see cref="PairRootOf"/>) and its contact pivot.</summary>
-        public object? PairRoot(ClipSource clip) => new PairRoot(PairRootOf(clip), clip.PairPivot) { Turn = clip.RoleTurn, Contact = clip.Contact };
+        public object? PairRoot(ClipSource clip) => RootOf(clip);
+    }
+
+    /// <summary>The same commit over slots; the pair roots stay with the slots (<see cref="RootOf(string, IReadOnlyList{string})"/>).</summary>
+    private sealed class SlotOps : IClipCommitOps<ClipSlot>
+    {
+        public ClipSlot Rename(ClipSlot clip, string kind) => clip;
+        public void SetFlags(ClipSlot clip, ClipSourceEntry source) { }
+        public bool IsPair(string kind) => false;
+        public object? PairRoot(ClipSlot clip) => null;
     }
 
     /// <summary>
@@ -381,7 +560,7 @@ public sealed class ClipLibrary
     /// </summary>
     public (double X, double Z, PairXZ Pivot)? PairRootAt(string clipName, double t, IReadOnlyList<string>? sets = null)
     {
-        if (Index.PairRootFor(clipName, sets) is not PairRoot root) return null;
+        if (RootOf(clipName, sets) is not { } root) return null;
         var (x, z) = BridgeTravel.RootPathAt(root.Path, t);
         return (x, z, root.Pivot);
     }
@@ -391,12 +570,12 @@ public sealed class ClipLibrary
     /// <see cref="PairRootAt"/> resolves along the set chain; none when no set of the chain has that half.
     /// </summary>
     public RoleTurnDeg RoleTurnFor(string clipName, IReadOnlyList<string>? sets = null)
-        => Index.PairRootFor(clipName, sets) is PairRoot root ? root.Turn : RoleTurnDeg.None;
+        => RootOf(clipName, sets) is { } root ? root.Turn : RoleTurnDeg.None;
 
     /// <summary>The contact data (relations, bend limits, root angle) of a pair/group half, from the very file
     /// <see cref="PairRootAt"/> resolves along the set chain; null when no set of the chain has that half.</summary>
     public ClipContact? ContactFor(string clipName, IReadOnlyList<string>? sets = null)
-        => Index.PairRootFor(clipName, sets) is PairRoot root ? root.Contact : null;
+        => RootOf(clipName, sets) is { } root ? root.Contact : null;
 
     /// <summary><c>clipsFor(name)</c>: per kind the first file along <c>[...sets, '']</c>.</summary>
     public List<ClipSource> ClipsFor(IReadOnlyList<string>? sets)
@@ -743,7 +922,7 @@ public sealed class ClipLibrary
     public void Release()
     {
         _released = true;
-        foreach (var anim in Index.BySet.Values.SelectMany(s => s.Values).Select(c => c.Anim).Distinct())
+        foreach (var anim in Index.BySet.Values.SelectMany(s => s.Values).Concat(_slots.Select(s => s.Source).OfType<ClipSource>()).Select(c => c.Anim).Distinct())
             if (GodotObject.IsInstanceValid(anim)) anim.Dispose();
         Index = new ClipIndex<ClipSource>();
     }

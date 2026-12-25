@@ -2695,7 +2695,8 @@ GET /characters/{name}/model3d      → { model: {url, format, rig,
 GET /play/test-figure/meta|/model   → Referenz-Figur der Admin-Vorschau
 GET /assets/props                   → Bare Array (§ A2 Props)
 GET /assets/props/{id}/model        → GLB (ETag; 404 = kein Mesh)
-GET /assets/animation-clips         → {revision: str, clips: [{kind, set?, url, loop, height_offsets_cm, …}], …}
+GET /assets/animation-clips         → {revision: str, pack: {url, size} | null, clips: [{kind, set?, url, loop, height_offsets_cm, …}], …}
+GET /assets/animation-pack?v=…      → alle Clips der Liste in einer Datei (siehe "Clip-Paket")
 GET /characters/{name}/model/meta   → {url, low_url?, texture_url?, …}
 GET /assets/animation-clips/{rel}   → FBX/GLB (content ETag)
 GET /assets/surface-textures        → Flächen + Blends (§ A9)
@@ -2718,6 +2719,15 @@ Versionen liefern aktuelle Bytes mit `no-cache`. Passendes `If-None-Match` ergib
 bereitgestellte Dateien per `atomic_replace`, niemals durch In-place-Schreiben.
 Der Prozess-LRU umfasst 4096 Einträge und nutzt Gerät, Inode, Größe, mtime und
 ctime; gleiche Werte innerhalb eines groben Dateisystem-Ticks bleiben ein Restrisiko.
+
+**Clip-Paket.** `pack` der Clip-Liste nennt eine Datei mit den Bytes aller Clips aus `clips` und
+`alt_clips` (`null` ohne Clips), für einen Client, dem der größte Teil der Bibliothek fehlt; fehlen nur
+wenige, holt er diese einzeln über ihre `url`. Aufbau (little endian): 8 Byte `ANIMAPK1`, uint32 Länge des
+Index, Index als UTF-8-JSON `{"clips": [{"url", "offset", "length"}]}`, danach die Dateien; `offset` zählt ab
+dem Ende des Index, `url` ist wörtlich die der Liste. `v` ist der Hash des Index und wechselt, sobald ein Clip
+neu, geändert, umbenannt oder weg ist. Nur die passende `v` ist `immutable`, eine alte liefert das heutige
+Paket mit `no-cache`. Der Server schreibt die Datei beim ersten Abruf nach
+`<storage>/.cache/clip_pack/` (`app/core/clip_pack.py`) und hält nur die aktuelle.
 
 
 - **404 ist überall der Normalzustand**, solange kein Modell verfügbar ist.

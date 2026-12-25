@@ -17,7 +17,8 @@ public static class DerivedKeys
     /// 6 (2026-12-25): the skinned arrays of a fit come from the parse worker (MeshData) instead of the engine's read-back.
     public const int FitCodeVersion = 6;
     /// <summary>Task 64: bump when FBX import or source/rig extraction changes.</summary>
-    public const int ClipImportVersion = 1;
+    /// 2 (2026-12-25): a clip's identity is the content version of its address, no longer its cached download.
+    public const int ClipImportVersion = 2;
     public static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     public static string Of(params object?[] values) => Hash(JsonSerializer.SerializeToUtf8Bytes(values));
     public static string Template(string modelUrl, IReadOnlyList<string> sets, double height, string rig, string model)

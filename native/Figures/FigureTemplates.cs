@@ -217,11 +217,13 @@ public sealed class FigureTemplates
             return new ModelTemplate { Root = root, RawHeight = raw, Url = url, Corrected = -1, Library = ownLib, Kinds = actionKinds, BindBox = bind, Strands = strands, Collide = collide, BodyUnder = bodyUnder };
         }
 
-        await Clips.WaitClipsAsync();
+        // A figure waits for the clips it plays, not for the library (TemplateClips.SettleAsync follows when that is through).
+        bool early = ClipFit == ClipFitMode.Lazy && await Clips.PlansEarlyAsync();
+        if (!early) await Clips.WaitClipsAsync();
         await NextFrame();
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var candidates = Clips.ClipsFor(sets);
-        var (standRef, standSource) = Clips.StandingReference(candidates);
+        var candidates = Clips.SlotsFor(sets);
+        var (standRef, standSource) = Clips.StandingReference(candidates.Select(c => c.Source).OfType<ClipSource>().ToList());
         // The browser's rest-pose correction against the reference rig (restCorrections, once per model): the rig is read
         // here, the soles are measured on a worker.
         Dictionary<string, RestFix>? fixes = null;
@@ -256,31 +258,75 @@ public sealed class FigureTemplates
         var lazy = new TemplateClips(this, _log, url, root, skel, skins, fixes, standRef ?? 0, rigKnown, scale, lib, cacheKey);
         double planMs = planWatch.Elapsed.TotalMilliseconds;
         Measurements?.Add("character GLB", "fitting", planMs);
-        await lazy.PlanAsync(candidates, ownKinds);
+        await lazy.PlanAsync(candidates, ownKinds, early: early);
         kinds.AddRange(lazy.Actions);
-        var missing = FigureClips.MissingClipKinds(candidates.Select(c => c.Kind), kinds);
         // The fit at build: the movement poses (the figure that asked adds its own clips before it is shown, PrepareAsync);
         // everything in the eager reference mode.
         var movement = MovementActions(kinds);
         if (ClipFit == ClipFitMode.Eager) await lazy.EnsureAllAsync();
         else await lazy.EnsureAsync(movement);
+        if (lazy.Early && movement.Any(a => !lib.HasAnimation(a)))
+        {
+            // A movement clip did not come or does not bind here: what stands in for it only the whole library can tell.
+            await Clips.WaitClipsAsync();
+            candidates = Clips.SlotsFor(sets);
+            await lazy.SettleAsync(candidates, ownKinds);
+            kinds = own.Select(o => o.Kind).Concat(lazy.Actions).ToList();
+            movement = MovementActions(kinds);
+            await lazy.EnsureAsync(movement);
+        }
+        var missing = FigureClips.MissingClipKinds(candidates.Select(c => c.Kind), kinds);
         lazy.Built = true;
         if (Clips.Cache is { } figureCache) _log(figureCache.Describe());
         double fitMs = sw.Elapsed.TotalMilliseconds;
         if (missing.Count > 0)
             _log($"model {url}: {missing.Count} of {candidates.Count} library clip kinds NOT bound — {string.Join(", ", missing)}");
         _log($"model {url}: {skel.GetBoneCount()} bones, raw height {raw:0.###} m, {metals} materials metallic→0, "
-             + $"{lazy.PlannedClips} clips → {kinds.Count} actions (sets [{string.Join(",", sets)}]), {lazy.PlannedTracks} tracks, {lazy.PlannedKeys} keys planned; "
+             + $"{lazy.PlannedClips} clips → {kinds.Count} actions (sets [{string.Join(",", sets)}]), {(lazy.Provisional ? "counted when the library is through" : $"{lazy.PlannedTracks} tracks, {lazy.PlannedKeys} keys planned")}; "
              + $"fitted at build {lazy.FittedClips} of {lazy.FittableClips} clips ({ClipFit}; movement [{string.Join(",", movement)}]), {lazy.SharedClips} shared with an earlier template, "
              + $"own clip memory ≈{lazy.OwnKeys * KeyBytes / 1048576.0:0.00} MiB, fit {fitMs:0} ms (main thread: import {importMs:0} ms, "
              + $"bind box + takes {boxMs:0} ms, rest + soles {restMs:0} ms, rig + skins {planMs:0} ms), "
              + (fixes is not null ? $"{fixes.Count} bones rest-corrected" : "no rig: verbatim copy") + $", stand ref {standSource}");
-        return new ModelTemplate
+        var template = new ModelTemplate
         {
-            Root = root, RawHeight = raw, Url = url, BindBox = bind, Library = lib, Kinds = kinds, ClipSets = lazy.ClipSets,
-            BoundTracks = lazy.PlannedTracks, Unbound = missing.Count, Corrected = fixes?.Count ?? -1, Keys = lazy.PlannedKeys,
+            Root = root, RawHeight = raw, Url = url, BindBox = bind, Library = lib, Kinds = kinds,
+            Unbound = missing.Count, Corrected = fixes?.Count ?? -1,
             FitMs = fitMs, Sets = sets.ToArray(), LibraryFits = lazy.PlannedClips > 0, Lazy = lazy, Strands = strands, Collide = collide, BodyUnder = bodyUnder,
         };
+        if (lazy.Early) _ = SettleWhenLoadedAsync(template);
+        return template;
+    }
+
+    /// <summary>A template's plan changed or was counted: the template and the actions whose clip changed.</summary>
+    internal event Action<ModelTemplate, IReadOnlyList<string>>? Replanned;
+
+    private async Task SettleWhenLoadedAsync(ModelTemplate t)
+    {
+        try
+        {
+            await Clips.WaitClipsAsync();
+            if (Clips.Complete) await ReplanAsync(t, settle: true);
+        }
+        catch (Exception e) { _log($"model {t.Url}: the clip plan could not be settled: {e.Message}"); }
+    }
+
+    /// <summary>The template's clips planned over the library of now: after a library change, or (<paramref name="settle"/>)
+    /// the check of a plan made while the library was loading.</summary>
+    internal async Task ReplanAsync(ModelTemplate t, bool settle = false)
+    {
+        if (t.Lazy is not { } lazy) return;
+        await lazy.PlanGate.WaitAsync();
+        try
+        {
+            if (settle && !lazy.Early) return;
+            var own = t.Kinds.Except(lazy.Actions).ToArray();
+            var candidates = Clips.SlotsFor(t.Sets);
+            var invalidated = settle ? await lazy.SettleAsync(candidates, own) : await lazy.ReloadAsync(candidates, own);
+            t.Kinds = own.Concat(lazy.Actions).ToArray();
+            t.Unbound = FigureClips.MissingClipKinds(candidates.Select(c => c.Kind), t.Kinds).Count;
+            Replanned?.Invoke(t, invalidated);
+        }
+        finally { lazy.PlanGate.Release(); }
     }
 
     // ---- the actions -------------------------------------------------------------------------------------------------

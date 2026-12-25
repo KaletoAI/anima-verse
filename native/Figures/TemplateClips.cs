@@ -61,11 +61,11 @@ public sealed class TemplateClips
     public sealed record PlanData(PlannedCount[] Counts, double BindMinY, int FitVersion,
         ActionBinding[]? Bindings = null, Dictionary<string, string>? Sets = null,
         int Clips = 0, int Tracks = 0, long Keys = 0);
-    private static string SourceDependency(ClipSource source) => AnimaNative.Cache.DerivedKeys.Of(
+    private static string SourceDependency(ClipSlot source) => AnimaNative.Cache.DerivedKeys.Of(
         source.Kind, source.Set, source.Url, source.CacheIdentity, source.Loop, source.RootMotion, source.KeepFacing, source.HeightOffsets);
     // MeasuresGait is part of the key: whether a clip carries a gait speed depends on the pose table and the plan's
     // action names, neither of which the source dependency covers (a cached non-gait fit must not serve a gait clip).
-    private string? FitKey(ClipSource source) => _cacheKey is not null && source.CacheIdentity is not null
+    private string? FitKey(ClipSlot source) => _cacheKey is not null && source.CacheIdentity is not null
         ? "derived:fit:" + AnimaNative.Cache.DerivedKeys.Of(_cacheKey, SourceDependency(source), _standRef, _rigKnown, _scale, MeasuresGait(source)) : null;
     private readonly Action<string> _log;
     private readonly RetargetRig _rig;
@@ -99,8 +99,8 @@ public sealed class TemplateClips
     public int SharedClips { get; private set; }
 
     /// <summary>The plan: action → the source clip that plays it, the actions in order, and per source clip its actions.</summary>
-    private readonly Dictionary<string, ClipSource> _clipOf = new(StringComparer.Ordinal);
-    private readonly Dictionary<ClipSource, List<string>> _actionsOf = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string, ClipSlot> _clipOf = new(StringComparer.Ordinal);
+    private readonly Dictionary<ClipSlot, List<string>> _actionsOf = new(ReferenceEqualityComparer.Instance);
     public IReadOnlyList<string> Actions { get; private set; } = Array.Empty<string>();
     /// <summary>Planned: candidate clips that bind on this rig, their tracks and keys (the eager fit's bound totals), set per kind.</summary>
     public int PlannedClips { get; private set; }
@@ -110,7 +110,7 @@ public sealed class TemplateClips
     /// <summary>Planned library clips a figure can play (the ones behind an action) — what an eager fit would have measured.</summary>
     public int FittableClips => _actionsOf.Count;
 
-    private readonly Dictionary<ClipSource, Task<Animation?>> _fits = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ClipSlot, Task<Animation?>> _fits = new(ReferenceEqualityComparer.Instance);
     /// <summary>Clips fitted so far (on this template) and the ones whose fit failed.</summary>
     public int FittedClips { get; private set; }
     public int FailedClips { get; private set; }
@@ -144,13 +144,16 @@ public sealed class TemplateClips
 
     /// <param name="candidates">the set chain's clips (<see cref="ClipLibrary.ClipsFor"/>), in order.</param>
     /// <param name="ownKinds">the file's own takes (lower-cased): they win their kind, the library fills the rest.</param>
-    public async Task PlanAsync(IReadOnlyList<ClipSource> candidates, IReadOnlyCollection<string> ownKinds, bool reloading = false)
+    /// <param name="early">the library is still loading: a stored plan is taken as ever; without one every listed clip is
+    /// taken to bind (<see cref="Provisional"/>) and <see cref="SettleAsync"/> counts once the clips are there.</param>
+    public async Task PlanAsync(IReadOnlyList<ClipSlot> candidates, IReadOnlyCollection<string> ownKinds, bool reloading = false, bool early = false)
     {
+        Early = early;
+        Provisional = false;
+        _planned = candidates;
         // Which candidates bind (the fit's own loop, counting only — on a worker), in candidate order.
-        var (rig, fixes, standRef, rigKnown, probe, skins) = (_rig, _fixes, _standRef, _rigKnown, _probe, _skins!);
-        string? planKey = _cacheKey is not null && candidates.All(c => c.CacheIdentity is not null)
-            ? "derived:plan:" + AnimaNative.Cache.DerivedKeys.Of(_cacheKey, candidates.Select(SourceDependency).ToArray(),
-                _owner.Clips.PolicyDigest, ownKinds.ToArray(), _standRef, _rigKnown, _scale) : null;
+        var (probe, skins) = (_probe, _skins!);
+        string? planKey = _planKey = PlanKey(candidates, ownKinds);
         var saved = planKey is not null ? await Cache!.ReadJson<PlanData>(planKey) : null;
         PlannedCount[] counts;
         if (saved is not null && saved.FitVersion == AnimaNative.Cache.DerivedKeys.FitCodeVersion && saved.Counts is { } cachedCounts && cachedCounts.Length == candidates.Count
@@ -178,23 +181,18 @@ public sealed class TemplateClips
         }
         else
         {
-            var planWatch = Stopwatch.StartNew();
-            var plan = await Task.Run(() =>
-            {
-                using var fitting = _owner.Measurements?.Time("character GLB", "fitting");
-                return new PlanData(candidates.Select(c =>
+            if (!reloading)
+                _bindMinY = await Task.Run(() =>
                 {
-                    var count = ClipLibrary.Compute(c, rig, fixes, standRef, rigKnown, countOnly: true);
-                    return new PlannedCount(count.Binds, count.TrackCount, count.Keys);
-                }).ToArray(), reloading ? _bindMinY : ClipGround.BindMinY(probe, skins), AnimaNative.Cache.DerivedKeys.FitCodeVersion);
-            });
-            counts = plan.Counts;
-            _bindMinY = plan.BindMinY;
+                    using var fitting = _owner.Measurements?.Time("character GLB", "fitting");
+                    return ClipGround.BindMinY(probe, skins);
+                });
+            Provisional = early;
+            counts = early ? candidates.Select(_ => new PlannedCount(true, 0, 0)).ToArray() : await CountAsync(candidates);
             if (!reloading) _sampled = await Task.Run(() => ClipGround.SampledSkins(skins));
-            if (Cache is not null) { Cache.Plans++; Cache.FitMs += planWatch.Elapsed.TotalMilliseconds; }
         }
         if (_owner.ClipFit == ClipFitMode.Lazy) _skins = null;
-        var bound = new List<ClipSource>();
+        var bound = new List<ClipSlot>();
         var sets = new Dictionary<string, string>();
         int tracks = 0;
         long keys = 0;
@@ -212,7 +210,7 @@ public sealed class TemplateClips
         ClipSets = sets;
         // One action per clip name lower-cased (the LAST bound clip of that name plays it) + the synonym aliases
         // (Figure constructor); an own take wins its kind; a name Godot's library refuses stays unbound.
-        var byLower = new Dictionary<string, ClipSource>(StringComparer.Ordinal);
+        var byLower = new Dictionary<string, ClipSlot>(StringComparer.Ordinal);
         foreach (var c in bound) byLower[c.Kind.ToLowerInvariant()] = c;
         var actions = new List<string>();
         var taken = new HashSet<string>(ownKinds, StringComparer.Ordinal);
@@ -233,22 +231,90 @@ public sealed class TemplateClips
             actions.Add(action);
         }
         Actions = actions;
-        if (planKey is not null)
+        if (!Provisional) await StorePlanAsync(planKey, candidates, counts);
+    }
+
+    /// <summary>The clips a plan was made over, and the key it is stored under (null = not stored).</summary>
+    private IReadOnlyList<ClipSlot> _planned = Array.Empty<ClipSlot>();
+    private string? _planKey;
+    /// <summary>Planned while the library was still loading: <see cref="SettleAsync"/> is due when it is through.</summary>
+    public bool Early { get; private set; }
+    /// <summary>An early plan without counted clips: the totals are 0 and every listed clip counts as bound.</summary>
+    public bool Provisional { get; private set; }
+    /// <summary>One change of the plan at a time (<see cref="FigureTemplates.ReplanAsync"/>).</summary>
+    internal System.Threading.SemaphoreSlim PlanGate { get; } = new(1, 1);
+
+    private string? PlanKey(IReadOnlyList<ClipSlot> candidates, IReadOnlyCollection<string> ownKinds)
+        => _cacheKey is not null && candidates.All(c => c.CacheIdentity is not null)
+            ? "derived:plan:" + AnimaNative.Cache.DerivedKeys.Of(_cacheKey, candidates.Select(SourceDependency).ToArray(),
+                _owner.Clips.PolicyDigest, ownKinds.ToArray(), _standRef, _rigKnown, _scale) : null;
+
+    /// <summary>Per clip whether it binds on this rig, its tracks and keys (a worker; the clips are loaded).</summary>
+    private async Task<PlannedCount[]> CountAsync(IReadOnlyList<ClipSlot> candidates)
+    {
+        var watch = Stopwatch.StartNew();
+        var (rig, fixes, standRef, rigKnown) = (_rig, _fixes, _standRef, _rigKnown);
+        var sources = candidates.Select(c => c.Source ?? throw new InvalidOperationException($"clip {c.Url} is not loaded")).ToArray();
+        var counts = await Task.Run(() =>
         {
-            var sources = candidates.ToArray();
-            var actionBindings = actions.Select(a => new ActionBinding(a, Array.IndexOf(sources, _clipOf[a]))).ToArray();
-            await Cache!.WriteJson(planKey, new PlanData(counts, _bindMinY, AnimaNative.Cache.DerivedKeys.FitCodeVersion,
-                actionBindings, sets, PlannedClips, PlannedTracks, PlannedKeys));
+            using var fitting = _owner.Measurements?.Time("character GLB", "fitting");
+            return sources.Select(c =>
+            {
+                var count = ClipLibrary.Compute(c, rig, fixes, standRef, rigKnown, countOnly: true);
+                return new PlannedCount(count.Binds, count.TrackCount, count.Keys);
+            }).ToArray();
+        });
+        if (Cache is not null) { Cache.Plans++; Cache.FitMs += watch.Elapsed.TotalMilliseconds; }
+        return counts;
+    }
+
+    private async Task StorePlanAsync(string? key, IReadOnlyList<ClipSlot> candidates, PlannedCount[] counts)
+    {
+        if (key is null) return;
+        var sources = candidates.ToArray();
+        var bindings = Actions.Select(a => new ActionBinding(a, Array.IndexOf(sources, _clipOf[a]))).ToArray();
+        await Cache!.WriteJson(key, new PlanData(counts, _bindMinY, AnimaNative.Cache.DerivedKeys.FitCodeVersion,
+            bindings, new Dictionary<string, string>(ClipSets), PlannedClips, PlannedTracks, PlannedKeys));
+    }
+
+    /// <summary>
+    /// The library is through: an <see cref="Early"/> plan is checked against the clips that really came. All there and
+    /// all bound (the normal case) changes no action, only the totals; a clip that failed or does not bind on this rig
+    /// takes the plan anew (<see cref="ReloadAsync"/>). Returns the actions whose clip changed.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> SettleAsync(IReadOnlyList<ClipSlot> candidates, IReadOnlyCollection<string> ownKinds)
+    {
+        if (!Early || _dead) return Array.Empty<string>();
+        Early = false;
+        if (candidates.SequenceEqual(_planned))
+        {
+            string? key = PlanKey(candidates, ownKinds);
+            if (!Provisional && key == _planKey) return Array.Empty<string>();
+            if (Provisional)
+            {
+                var counts = await CountAsync(candidates);
+                if (_dead) return Array.Empty<string>();
+                if (counts.All(c => c.Binds))
+                {
+                    Provisional = false;
+                    PlannedTracks = counts.Sum(c => c.Tracks);
+                    PlannedKeys = counts.Sum(c => c.Keys);
+                    _planKey = key;
+                    await StorePlanAsync(key, candidates, counts);
+                    return Array.Empty<string>();
+                }
+            }
         }
+        return await ReloadAsync(candidates, ownKinds);
     }
 
     /// <summary>Rebuild bindings while retaining fits whose exact source object is unchanged.
     /// Old animations remain owned until template disposal, including ones still used by a player.</summary>
-    public async Task<IReadOnlyList<string>> ReloadAsync(IReadOnlyList<ClipSource> candidates, IReadOnlyCollection<string> ownKinds)
+    public async Task<IReadOnlyList<string>> ReloadAsync(IReadOnlyList<ClipSlot> candidates, IReadOnlyCollection<string> ownKinds)
     {
         while (Busy && !_dead) await _owner.NextFrame();
         if (_dead) return Array.Empty<string>();
-        var previous = new Dictionary<string, ClipSource>(_clipOf, StringComparer.Ordinal);
+        var previous = new Dictionary<string, ClipSlot>(_clipOf, StringComparer.Ordinal);
         _clipOf.Clear();
         _actionsOf.Clear();
         _skins ??= _sampled;
@@ -269,7 +335,7 @@ public sealed class TemplateClips
         => name.Length > 0 && name.IndexOfAny(new[] { '/', ':', ',', '[' }) < 0;
 
     /// <summary>The source clip behind a library action (null for an own take or an unknown name).</summary>
-    public ClipSource? ClipOf(string action) => _clipOf.TryGetValue(action, out var c) ? c : null;
+    public ClipSlot? ClipOf(string action) => _clipOf.TryGetValue(action, out var c) ? c : null;
 
     /// <summary>
     /// A figure asks for <paramref name="action"/> (<see cref="Figure.FitClip"/>): true when it is in the library now.
@@ -287,7 +353,7 @@ public sealed class TemplateClips
     /// <summary>Fit the clips behind <paramref name="actions"/> (unknown names and own takes are skipped); completes when they are in.</summary>
     public Task EnsureAsync(IEnumerable<string> actions)
         => Task.WhenAll(actions.Where(a => !Library.HasAnimation(a) && _clipOf.ContainsKey(a)).Select(a => _clipOf[a])
-                               .Distinct(ReferenceEqualityComparer.Instance).Cast<ClipSource>().Select(Fit).ToList());
+                               .Distinct(ReferenceEqualityComparer.Instance).Cast<ClipSlot>().Select(Fit).ToList());
 
     /// <summary>Every clip of the plan (the eager fit, and the checks that compare against it).</summary>
     public Task EnsureAllAsync() => EnsureAsync(Actions);
@@ -295,12 +361,15 @@ public sealed class TemplateClips
     /// <summary>The template is freed: running fits stop at their next main-thread turn, nothing is added any more.</summary>
     public void Kill() => _dead = true;
 
-    private Task<Animation?> Fit(ClipSource src)
+    /// <summary>Not in the call that asks: the live mode, or a clip that is still being loaded.</summary>
+    private bool FitsInTurns(ClipSlot src) => _owner.ClipFit == ClipFitMode.Lazy || src.Source is null;
+
+    private Task<Animation?> Fit(ClipSlot src)
     {
         if (_fits.TryGetValue(src, out var running)) return running;
         // The manager's mode NOW (the offline walk probe drives its frames synchronously and switches to OnDemandSync).
         var task = FitKey(src) is { } key ? FitCachedAsync(src, key)
-            : _owner.ClipFit == ClipFitMode.Lazy ? FitAsync(src) : Task.FromResult(FitInline(src));
+            : FitsInTurns(src) ? FitAsync(src) : Task.FromResult(FitInline(src));
         _fits[src] = task;
         return task;
     }
@@ -308,7 +377,7 @@ public sealed class TemplateClips
     /// <summary>Task 64: final rewritten animation + extras; never rerun key math, relock or ground on a hit.
     /// BoundClip.Digest remains the pre-relock digest, exactly as for a fresh fit; the resource has its own final
     /// engine-content digest. Missing/evicted/corrupt sidecars fall through to the existing fit path.</summary>
-    private async Task<Animation?> FitCachedAsync(ClipSource src, string key)
+    private async Task<Animation?> FitCachedAsync(ClipSlot src, string key)
     {
         var watch = Stopwatch.StartNew();
         bool synchronous = _owner.ClipFit != ClipFitMode.Lazy;
@@ -333,7 +402,8 @@ public sealed class TemplateClips
             return anim;
         }
         saved?.Animation.Dispose();
-        var fitted = _owner.ClipFit == ClipFitMode.Lazy ? await FitAsync(src) : FitInline(src);
+        var fitted = FitsInTurns(src) ? await FitAsync(src) : FitInline(src);
+        key = FitKey(src) ?? key;   // the load may have found other bytes than the address names
         if (fitted is not null && Digests.TryGetValue(fitted, out var digest))
             await Cache.WriteAnimation(key, fitted, new FigureCache.FitData(digest, AnimKeys[fitted], Extras.GetValueOrDefault(fitted), AnimaNative.Cache.DerivedKeys.FitCodeVersion), synchronous);
         return fitted;
@@ -341,10 +411,10 @@ public sealed class TemplateClips
 
     // ---- the inline fit: the eager fit's arithmetic on the calling (main) thread ----------------------------------
 
-    private Animation? FitInline(ClipSource src)
+    private Animation? FitInline(ClipSlot src)
     {
         var sw = Stopwatch.StartNew();
-        var keys = ClipLibrary.Compute(src, _rig, _fixes, _standRef, _rigKnown);
+        var keys = ClipLibrary.Compute(src.Source!, _rig, _fixes, _standRef, _rigKnown);
         var anim = Bind(keys);
         if (anim is null) return null;
         string extraLog = "";
@@ -375,7 +445,7 @@ public sealed class TemplateClips
 
     // ---- the lazy fit: key math and measurements on workers, engine work in main-thread turns ---------------------
 
-    private async Task<Animation?> FitAsync(ClipSource src)
+    private async Task<Animation?> FitAsync(ClipSlot src)
     {
         var wall = Stopwatch.StartNew();
         double main = 0, mainMax = 0, worker = 0;
@@ -389,7 +459,9 @@ public sealed class TemplateClips
         try
         {
             var rig = _rig;
-            var (keys, wk) = await Worker(() => ClipLibrary.Compute(src, rig, _fixes, _standRef, _rigKnown));
+            if ((src.Source ?? await src.WantAsync()) is not { } source || _dead) return null;   // the library logs a failed load
+            wall.Restart();
+            var (keys, wk) = await Worker(() => ClipLibrary.Compute(source, rig, _fixes, _standRef, _rigKnown));
             worker += wk;
             if (!await _owner.MainTurn() || _dead) return null;
             var step = Stopwatch.StartNew();
@@ -501,7 +573,7 @@ public sealed class TemplateClips
     /// A clip whose own walking speed is measured (plan E7 decision 1): a looping clip that plays a movement pose
     /// (<see cref="FigureClips.MoveClip"/> over the movement words, running or not) on a rig with a known scale.
     /// </summary>
-    private bool MeasuresGait(ClipSource src)
+    private bool MeasuresGait(ClipSlot src)
     {
         if (!src.Loop || !(_scale > 0)) return false;
         if (_gaitKinds is null)
@@ -556,13 +628,13 @@ public sealed class TemplateClips
     }
 
     /// <summary>The clip under each of its action names: the figures of this template can play it from now on.</summary>
-    private void AddActions(ClipSource src, Animation anim)
+    private void AddActions(ClipSlot src, Animation anim)
     {
         foreach (var action in _actionsOf.TryGetValue(src, out var list) ? list : new List<string>())
             if (!Library.HasAnimation(action)) Library.AddAnimation(action, anim);
     }
 
-    private void Done(ClipSource src, ClipFitTime time, string extraLog)
+    private void Done(ClipSlot src, ClipFitTime time, string extraLog)
     {
         FittedClips++;
         if (Cache is not null) { Cache.Fits++; Cache.FitMs += time.MainMs + time.WorkerMs; }

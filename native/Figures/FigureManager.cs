@@ -121,13 +121,8 @@ public partial class FigureManager : Node3D
         if (_clipsStopped || !diff.RevisionChanged) return;
         foreach (var t in await Templates.SettledAsync())
         {
-            if (t.Lazy is not { } lazy) continue;
-            var own = t.Kinds.Except(lazy.Actions).ToArray();
-            var invalidated = await lazy.ReloadAsync(Clips.ClipsFor(t.Sets), own);
+            await Templates.ReplanAsync(t);
             if (_clipsStopped) return;
-            t.Kinds = own.Concat(lazy.Actions).ToArray();
-            foreach (var figure in _figures.Values)
-                if (ReferenceEquals(figure.ClipKinds, t.Kinds)) figure.InvalidateClips(invalidated);
         }
         foreach (var fig in _figures.Values)
         {
@@ -136,6 +131,27 @@ public partial class FigureManager : Node3D
         }
         string revision = Clips.Revision;
         _log($"[clips] reload revision={revision[..Math.Min(8, revision.Length)]} added={diff.AddedKinds.Count} changed={diff.ChangedUrls.Count} transitions={diff.TransitionsChanged.ToString().ToLowerInvariant()}");
+    }
+
+    /// <summary>The figures of a template whose clip plan was made anew: their numbers, and the clips to take again.</summary>
+    private void OnReplanned(ModelTemplate t, IReadOnlyList<string> invalidated)
+    {
+        if (_clipsStopped) return;
+        foreach (var figure in _figures.Values)
+            if (ReferenceEquals(figure.ClipKinds, t.Kinds))
+            {
+                figure.InvalidateClips(invalidated);
+                ShowPlan(figure, t);
+            }
+        UpdateStats();
+    }
+
+    private static void ShowPlan(Figure fig, ModelTemplate t)
+    {
+        fig.BoundTracks = t.BoundTracks;
+        fig.UnboundClips = t.Unbound;
+        fig.ClipSets = t.ClipSets;
+        fig.ClipKeys = t.Keys;
     }
 
     public ClipLibrary Clips { get; }
@@ -185,6 +201,7 @@ public partial class FigureManager : Node3D
         _strict = strict;
         Clips = new ClipLibrary(source, log, cache) { NextFrame = NextFrame };
         Templates = new FigureTemplates(this, source, Clips, log, strict, NextFrame);
+        Templates.Replanned += OnReplanned;
     }
 
     /// <summary>One frame later (inside the tree), else at once.</summary>
@@ -195,7 +212,7 @@ public partial class FigureManager : Node3D
 
     /// <summary>
     /// Start the library (listing, rig, every clip) and wait for the LISTING only: the pose table is known, the
-    /// clips keep coming in the background — a model fit waits for them (<c>await this.settled</c>). A missing list
+    /// clips keep coming in the background — a figure waits for the ones it plays. A missing list
     /// leaves every figure in bind pose (online); <c>strict</c> rethrows.
     /// </summary>
     public async Task InitAsync()
@@ -476,7 +493,7 @@ public partial class FigureManager : Node3D
     {
         if (fig.Finale is not { } finale) return null;
         string? clip = finale.ResolveClip(name => fig.HasClip(name)
-            && (finale.Role is null || Clips.PairRootAt(name, 0, fig.Sets) is not null));
+            && (finale.Role is null || Clips.RootPending(name, fig.Sets) || Clips.PairRootAt(name, 0, fig.Sets) is not null));
         if (clip is null)
         {
             // Initial model work can still supply the figure's action table.
@@ -485,6 +502,7 @@ public partial class FigureManager : Node3D
             fig.Finale = null;
             return null;
         }
+        if (finale.Role is not null && Clips.RootPending(clip, fig.Sets)) return null;   // the file is on its way
         if (!fig.EnsureClip(clip)) return null;
         bool start = fig.FinaleStartedId != finale.Id;
         var step = FinaleClip.Step(finale, start ? 0 : dt, frozen);
@@ -789,7 +807,8 @@ public partial class FigureManager : Node3D
         var it = fig.Pair!;
         if (fig.Player is null || fig.Portrait is not null) return false;
         double phase = it.Phase(_clock);
-        string? clip = it.ResolveClip(name => fig.HasClip(name) && Clips.PairRootAt(name, phase, fig.Sets) is not null);
+        string? clip = it.ResolveClip(name => fig.HasClip(name)
+            && (Clips.RootPending(name, fig.Sets) || Clips.PairRootAt(name, phase, fig.Sets) is not null));
         bool loop = it.Loop, restart = false;
         double? finaleFrame = null;
         // the player's speed between seeks: the scene's tempo, a finale's own
@@ -799,18 +818,14 @@ public partial class FigureManager : Node3D
             clip = finale.Clip; phase = finale.T; loop = false; restart = finale.Start; speed = finale.Speed;
             finaleFrame = restart ? 0 : dt * speed;
         }
-        if (clip is null || Clips.PairRootAt(clip, phase, fig.Sets) is not { } unscaled) return false;
+        if (clip is null) return false;
+        if (Clips.RootPending(clip, fig.Sets)) return HoldForClip(fig, dt);
+        if (Clips.PairRootAt(clip, phase, fig.Sets) is not { } unscaled) return false;
         // Owner decision 2026-11-20 (scene-render pairScale.ts): the half's root path was measured for a 1.70 m figure; this
         // figure's own scale a = height / 1.70 about the clip's contact pivot keeps every contact where it was
         // (p' = C + a·(p − C)). a = 1 returns the root untouched. The height is the model's (npcs.ts `npc.figure.height`).
         var root = PairScale.ScaleRoot((unscaled.X, unscaled.Z), unscaled.Pivot, PairScale.FigureScale(fig.BodyHeight));
-        if (fig.ClipPending(clip))
-        {
-            // Lazy (Task 35b): the half is being fitted — the figure holds where it stands, playing what it played.
-            fig.SecondaryFrozen = WorldFrozen;
-            fig.UpdateFigure(dt);
-            return true;
-        }
+        if (fig.ClipPending(clip)) return HoldForClip(fig, dt);
         var surfaceGroup = "ground";
         if (it.Anchor.PlaceId is { Length: > 0 } placeId
             && _rowByName.TryGetValue(fig.CharacterName, out var placedRow)
@@ -841,6 +856,14 @@ public partial class FigureManager : Node3D
         // read its channels, its attached part is guided and bent by the contact data of the half it plays.
         fig.EnterPairFrame(PairChannels, it, Clips.ContactFor(clip, fig.Sets));
         fig.UpdateFigure(restart ? 0 : dt);
+        return true;
+    }
+
+    /// <summary>Lazy (Task 35b): the half is being loaded or fitted — the figure holds where it stands, playing what it played.</summary>
+    private bool HoldForClip(Figure fig, double dt)
+    {
+        fig.SecondaryFrozen = WorldFrozen;
+        fig.UpdateFigure(dt);
         return true;
     }
 
@@ -1232,7 +1255,11 @@ public partial class FigureManager : Node3D
     /// so its first frame plays what it should; completed at once when all of it is in (or in the synchronous modes).
     /// </summary>
     private Task PrepareAsync(Figure fig, ModelTemplate t)
-        => t.Lazy is { } lazy ? lazy.EnsureAsync(NeededActions(fig, t.Kinds)) : Task.CompletedTask;
+    {
+        if (t.Lazy is not { } lazy) return Task.CompletedTask;
+        var needed = NeededActions(fig, t.Kinds);
+        return Task.WhenAll(lazy.EnsureAsync(needed), Clips.RootsAsync(needed, fig.Sets));
+    }
 
     /// <summary>The longest body swap (template duplicated, player and body set up) so far, ms — main thread.</summary>
     public double LongestInstantiateMs { get; private set; }
@@ -1396,10 +1423,7 @@ public partial class FigureManager : Node3D
                 snapshot.AddAnimation(action, t.Library.GetAnimation(action));
             player.AddAnimationLibrary("", snapshot);
         }
-        fig.BoundTracks = t.BoundTracks;
-        fig.UnboundClips = t.Unbound;
-        fig.ClipSets = t.ClipSets;
-        fig.ClipKeys = t.Keys;
+        ShowPlan(fig, t);
         fig.ClipBytesOf = () => t.ClipBytes;
         // A clip of the plan that is not fitted yet is asked for here (Task 35b) — set before SetBody plays the first one.
         Func<string, bool>? fitClip = t.Lazy is { } lazy ? action =>

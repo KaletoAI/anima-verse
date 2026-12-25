@@ -1422,6 +1422,20 @@ def _height_meta(path: Path, kind: str, root: Path,
     return None
 
 
+def clip_url(entry: Dict[str, Any]) -> str:
+    """The address one ``clip_entries()`` entry is served under, its content version included.
+
+    Percent-encoded PER SEGMENT: clip file names are free text and do contain
+    spaces ("standing wash-self.fbx"), so the raw rel is not a usable URL.
+    Clients take this string as it is — they never encode it a second time and
+    never rebuild it from name + set.
+    """
+    return ("/assets/animation-clips/"
+            + ("licensed/" if entry["source"] == "licensed" else "")
+            + "/".join(quote(seg) for seg in entry["rel"].split("/"))
+            + f"?v={content_version(entry['path'])}")
+
+
 def clip_view(entry: Dict[str, Any]) -> Dict[str, Any]:
     """One ``clip_entries()`` entry as the API delivers it — the file facts
     plus what its sidecar knows.
@@ -1457,14 +1471,7 @@ def clip_view(entry: Dict[str, Any]) -> Dict[str, Any]:
         "rel": entry["rel"],
         "name": path.stem,
         "filename": path.name,
-        # Percent-encoded PER SEGMENT: clip file names are free text and do
-        # contain spaces ("standing wash-self.fbx"), so the raw rel is not a
-        # usable URL. Clients take this string as it is — they never encode
-        # it a second time and never rebuild it from name + set.
-        "url": "/assets/animation-clips/"
-               + ("licensed/" if entry["source"] == "licensed" else "")
-               + "/".join(quote(seg) for seg in entry["rel"].split("/"))
-               + f"?v={content_version(path)}",
+        "url": clip_url(entry),
         "size": path.stat().st_size,
         # When the file was last written (import or bake), epoch seconds — the Library's "Built <time>".
         "built_s": path.stat().st_mtime,

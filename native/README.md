@@ -51,8 +51,12 @@ What it draws after login:
   browser's leg chains swing (`Core/Figures/ProceduralGait.cs`, vectors `animal_legs` / `animal_gait`), standing it
   breathes; "no model" is the browser's fallback pool model, else the portrait sprite; a changed `model_sig` or `model_rev` reloads it; distance tiers
   `full`/`low` (`low_url`) at 25/35 m with hysteresis, re-evaluated every second. Clips (Task 28): the WHOLE
-  `/assets/animation-clips` library — downloaded through a width-4 queue in listing order, imported one per
-  frame (`FBXDocument`), committed in listing order (first file per kind and set) — and per character the first
+  `/assets/animation-clips` library — a clip imported before comes from the disk cache by the content version in its
+  address, without reading the file; when more than half is missing, all of it comes in one download
+  (`/assets/animation-pack`, `Core/Figures/ClipPack.cs`), else file by file through a width-4 queue; imported one per
+  frame (`FBXDocument`), clips a figure waits for first, committed in listing order (first file per kind and set). A
+  figure is planned over the listing and waits only for the clips it plays (`Figures/ClipSlot.cs`); its plan is
+  checked once the library is through (`TemplateClips.SettleAsync`; `--check=cache`, `Check/ClipPackCheck.cs`) — and per character the first
   file of each kind along its set chain (`animation_sets` + neutral), with that file's loop flag (a one-shot holds
   its last frame); one action per kind plus the browser's synonym aliases, played through `resolveClipKind` with
   the stand-in paces and a 0.25 s crossfade. Retarget by bone name with the browser's rest-pose correction against

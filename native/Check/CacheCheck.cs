@@ -142,6 +142,7 @@ public static class CacheCheck
             using var restartedTiny = new DiskCache(tinyRoot, origin, 4);
             Expect(restartedTiny.Bytes == 4, "startup eviction");
             await FigureCacheCheck.RunAsync(host, fixtures, Path.Combine(root, "figures"), Expect);
+            await ClipPackCheck.RunAsync(host, fixtures, Path.Combine(root, "pack"), Expect);
             string old = store.DirectoryPath;
             var bumped = new DiskCache(root, origin, formatVersion: DiskCache.FormatVersion + 1);
             Expect(!Directory.Exists(old) && bumped.Count == 0, "format bump discards old tree");

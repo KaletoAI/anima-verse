@@ -112,6 +112,9 @@ public sealed class DiskCache : IDisposable
         catch (Exception e) when (Io(e)) { _entries.Clear(); PublishReadout(); }
     }
 
+    /// <summary>The index knows the key; its body is checked only by <see cref="Read"/>.</summary>
+    public bool Contains(string key) { lock (_gate) return _entries.ContainsKey(key); }
+
     /// <summary>Task 67 #2: validate bodies outside the worker lock, then recheck publication before returning.
     /// LRU touches are memory-only on this path; one delayed worker flush batches a busy warm load.</summary>
     public (Entry Entry, byte[] Body)? Read(string key)

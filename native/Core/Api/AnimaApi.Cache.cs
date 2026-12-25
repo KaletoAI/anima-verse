@@ -33,7 +33,7 @@ public sealed partial class AnimaApi
             if (name is "password" or "authorization" or "cookie" or "av_session" or "token" or "access_token") return false;
         }
         string p = uri.AbsolutePath;
-        return p.StartsWith("/assets/animation-clips/", StringComparison.Ordinal) || p == "/assets/animation-rig"
+        return p.StartsWith("/assets/animation-clips/", StringComparison.Ordinal) || p is "/assets/animation-rig" or "/assets/animation-pack"
             || p.StartsWith("/assets/props/", StringComparison.Ordinal) || p.StartsWith("/assets/doors/", StringComparison.Ordinal)
             || p.StartsWith("/assets/surface-textures/", StringComparison.Ordinal) || p.StartsWith("/assets/audio/", StringComparison.Ordinal)
             || p.StartsWith("/static/fallback-models/", StringComparison.Ordinal)
