@@ -160,8 +160,6 @@ const FIT_STATUS_TEXT: Record<FootwearFitRow['status'], string> = {
   missing: 'Not fitted yet',
 }
 
-/** The width cap slider's range (`footwear_fit.WIDTH_CAP_MIN` .. `WIDTH_CAP`). */
-
 const INSOLE_CHIPS: ChipSpec[] = [
   { key: 'insole_cover', label: 'Insole cover', scale: 100, unit: '%', digits: 1 },
   // A closed shoe: its vamp and its opening. An open shoe (A189, footwear_insole.OPEN_GATES) carries the two below.
@@ -271,7 +269,7 @@ function StepAcceptAnyway({ character, itemId, step, label, s, busy, onRun, onCh
   )
 }
 
-export function FootwearSteps({ info, limits, busy, feedback, onRun, widthCap, onWidthCap, meshFetchUrl = null,
+export function FootwearSteps({ info, limits, busy, unsaved = false, feedback, onRun, widthCap, onWidthCap, meshFetchUrl = null,
   meshBackendsUrl = null, onMeshFetched, character = '', itemId = '', onChanged }: {
   /** The wearer and item (the "Accept anyway" routes); '' hides those buttons. */
   character?: string
@@ -281,6 +279,8 @@ export function FootwearSteps({ info, limits, busy, feedback, onRun, widthCap, o
   info: FootwearInfo
   limits: GarmentLimits
   busy: boolean
+  /** The fit settings are edited: every run ends in the fit, which reads the saved ones, so the run buttons rest. */
+  unsaved?: boolean
   feedback?: RunFeedback
   onRun: (body: GarmentRunBody, slot?: string) => void
   /** The width cap being edited; the caller holds the draft and its Save. */
@@ -296,6 +296,7 @@ export function FootwearSteps({ info, limits, busy, feedback, onRun, widthCap, o
   useClockSettings()
   const { t } = useI18n()
   const [pickMesh, setPickMesh] = useState(false)
+  const resting = unsaved ? t('Save or discard your edits first') : ''
   const { steps } = info
   const order = FOOTWEAR_STEPS as readonly string[]
   const label = (step: string) => t(FOOTWEAR_STEP_LABELS[step] || step)
@@ -401,8 +402,8 @@ export function FootwearSteps({ info, limits, busy, feedback, onRun, widthCap, o
         <RunButton
           feedback={feedback}
           slot={runSlot({ step: 'empty' })}
-          disabled={busy || !!emptyBlocked}
-          title={emptyBlocked || t('1 image job, shared by every wearer')}
+          disabled={busy || unsaved || !!emptyBlocked}
+          title={resting || emptyBlocked || t('1 image job, shared by every wearer')}
           ariaLabel={`${empty?.url ? t('Regenerate') : t('Generate')} · ${label('empty')}`}
           label={empty?.url ? t('Regenerate') : t('Generate')}
           onClick={() => onRun({ step: 'empty', force: true, chain: true })}
@@ -470,8 +471,8 @@ export function FootwearSteps({ info, limits, busy, feedback, onRun, widthCap, o
         <RunButton
           feedback={feedback}
           slot={runSlot({ step: 'mesh' })}
-          disabled={busy || !!meshBlocked}
-          title={meshBlocked || t('1 mesh job, shared by every wearer')}
+          disabled={busy || unsaved || !!meshBlocked}
+          title={resting || meshBlocked || t('1 mesh job, shared by every wearer')}
           ariaLabel={`${mesh?.url ? t('Regenerate') : t('Generate')} · ${label('mesh')}`}
           label={mesh?.url ? t('Regenerate') : t('Generate')}
           onClick={() => setPickMesh(true)}
@@ -672,8 +673,8 @@ export function FootwearSteps({ info, limits, busy, feedback, onRun, widthCap, o
             <RunButton
               feedback={feedback}
               slot={runSlot({ step: 'fit' })}
-              disabled={busy || !!blocked}
-              title={blocked || fitTitle}
+              disabled={busy || unsaved || !!blocked}
+              title={resting || blocked || fitTitle}
               ariaLabel={`${t('Re-fit')} · ${label}`}
               label={t('Re-fit')}
               onClick={() => onRun({ step: 'fit', force: true, chain: true })}

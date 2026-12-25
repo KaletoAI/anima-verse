@@ -372,11 +372,11 @@ export interface TemplateParams {
    *  piece-only views, or the "texture from cut" atlas. A switch only re-assembles (CPU, no drape). */
   texture?: string
   /** User test 2026-11-21: the sleeves of the texture from cut — "plain" (the front panel's fabric, default) or
-   *  "picture" (the model's answer). Set in the Texture tab (`…/cut/sleeves`), never a field of the Cut tab. */
+   *  "picture" (the model's answer). Chosen in the Texture tab, stored by the dialog's Save, never a field of the Cut tab. */
   sleeve_print?: string
   /** The back job of the texture from cut — "auto" (the kind's default: "render" for trousers, "front" for every other
    *  kind), "render" (always a back job; part of the atlas key) or "front" (a plain back view gets the front panel's
-   *  fabric). Set in the Texture tab (`…/cut/back-job`), never a field of the Cut tab. */
+   *  fabric). Chosen in the Texture tab, stored by the dialog's Save, never a field of the Cut tab. */
   back_job?: string
   /** Cape only: the share of a full circle the cloth is cut from (0.5 half … 1 full circle, `garment_template.PARAM_SPEC`);
    *  raised by the builder when too narrow to clear the hanging arms (`cape_spec`). */

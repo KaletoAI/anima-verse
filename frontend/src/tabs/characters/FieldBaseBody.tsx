@@ -70,9 +70,10 @@
  * that state's motion on the bare base (GET …/base-body/state-motion?state=…, a read — nothing is saved, nothing
  * runs), with the box's slider drafts on top. It moves the extension parts themselves, so it works with the
  * Extension bones grid off. Without groups (or without a state that moves them) a line says so instead. The
- * box's switches are saved for the base model (POST …/model3d/options {signature, extension_rig}) and make the
- * extension rebuild due — Run all or its Rebuild (POST …/model3d/extension-tip/apply, local) builds them; its
- * motion values are saved character-wide (POST …/model3d/extension-motion) and act at once.
+ * box's switches (for the base model) and motion values (character-wide) have one Save (POST
+ * …/model3d/extension-settings {signature, groups}); the switches make the
+ * extension rebuild due — Run all or its Rebuild (POST …/model3d/extension-tip/apply, local) builds them; the
+ * motion values act at once.
  *
  * A new base model (Run all, Regenerate, a face or rig action) starts the automatic Build when "Build
  * automatically" is on (`garments.after_base_model` → body change), so those say "then Build runs

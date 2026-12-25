@@ -275,19 +275,26 @@ export function TemplateParamsDialog({ character, itemId, onClose, onSaved }: {
   const stored = useMemo(() => (data ? data.params || defaults(data) : {} as TemplateParams), [data])
   /** Stores the parameters and says what that makes due; it starts no image job. */
   const store = async (params: TemplateParams) => {
-    const r = await apiPut<{ recompose?: boolean }>(path, { params, source })
+    const r = await apiPut<{ recompose?: boolean; recompose_blocked?: string }>(path, { params, source })
     // the texture source alone never re-drapes (TEXTURE_ONLY): only the figure is assembled again
     const recut = !!data?.params && neckCut(params) !== neckCut(data.params)
     const changed = (Object.keys(params) as (keyof TemplateParams)[]).filter((k) => params[k] !== data?.params?.[k])
     const motionOnly = !!data?.params && !recut && changed.length > 0 && changed.every((k) => MOTION_ONLY_FIELDS.includes(k))
     const textureOnly = !!data?.params && !recut
       && changed.every((k) => TEXTURE_ONLY_FIELDS.includes(k) || MOTION_ONLY_FIELDS.includes(k))
+    // a changed sleeve option reaches the figure through the made atlas, never beside it
+    const waits = !!data?.params && changed.includes('sleeve_print') && !r.recompose
     const said = [t(recut && params.texture === 'cut'
       ? 'Saved — the next Build cuts the pattern again and renders the texture from cut again (image jobs)'
       : motionOnly ? 'Saved — the figure is assembled again with this cloth motion (CPU, 0 hub jobs)'
+      : waits && changed.every((k) => k === 'sleeve_print' || k === 'back_job') ? 'Saved'
       : textureOnly ? 'Saved — the figure is assembled again with this texture (CPU, 0 hub jobs)'
         : 'Saved — the next Build drapes it')]
     if (r.recompose) said.push(t('The atlas is composed again (CPU, 0 image jobs).'))
+    else if (r.recompose_blocked) {
+      said.push(t('The atlas was not composed again: {reason} — Make texture from cut applies the change.')
+        .replace('{reason}', t(r.recompose_blocked)))
+    } else if (waits && params.texture === 'cut') said.push(t('No atlas is made yet — Make texture from cut applies the change.'))
     if (data?.params && params.texture === 'cut' && changed.includes('back_job')) {
       said.push(t('The back changes with the next Make texture from cut — its button shows the count of image jobs.'))
     }

@@ -74,7 +74,7 @@ function postprocessDue(f: PostprocessFollowup | null | undefined, t: (s: string
   return [line, f.dressed ? t(POSTPROCESS_DRESSED) : ''].filter(Boolean).join(' ')
 }
 
-function OperationRow({ character, op, checked, onCheck, hasReference, stateLine, busy, onPreview }: {
+function OperationRow({ character, op, checked, onCheck, hasReference, stateLine, busy, previewing, onPreview }: {
   character: string
   op: PostprocessOperation
   /** The checkbox as edited; the panel holds the draft. */
@@ -85,6 +85,8 @@ function OperationRow({ character, op, checked, onCheck, hasReference, stateLine
   /** The reference's state sentence (on mouse-over). */
   stateLine: string
   busy: boolean
+  /** This operation's picture stands in the reference's place now; the panel holds which one. */
+  previewing: boolean
   /** Shows a picture in the reference's place (null = the reference again). */
   onPreview: (url: string | null) => void
 }) {
@@ -92,17 +94,14 @@ function OperationRow({ character, op, checked, onCheck, hasReference, stateLine
   const { toast } = useToast()
   const enc = encodeURIComponent(character)
   const [posting, setPosting] = useState(false)
-  const [previewing, setPreviewing] = useState(false)
-
-  const stopPreview = () => { setPreviewing(false); onPreview(null) }
 
   const togglePreview = async () => {
-    if (previewing) { stopPreview(); return }
+    if (previewing) { onPreview(null); return }
     setPosting(true)
     try {
       const d = await apiPost<{ before: string | null; after: string | null; found: number; seconds: number }>(
         `/characters/${enc}/base-body/postprocess-preview/${encodeURIComponent(op.id)}`, {})
-      if (d?.after) { setPreviewing(true); onPreview(d.after) }
+      if (d?.after) onPreview(d.after)
       toast(d?.after
         ? t('{n} found, {s} s').replace('{n}', String(d.found)).replace('{s}', d.seconds.toFixed(2))
         : t('Nothing found in the reference — it stays as it is.'))
@@ -152,13 +151,15 @@ export function ViewPostprocessPanel({ character, info, busy, onChanged, onPrevi
   const { t } = useI18n()
   const { toast } = useToast()
   const operations = info?.operations
+  const [previewed, setPreviewed] = useState('')
+  const preview = (op: string, url: string | null) => { setPreviewed(url ? op : ''); onPreview(url) }
   const stored = useMemo(() => Object.fromEntries((operations || []).map((op) => [op.id, op.enabled])), [operations])
   const { draft, set, dirty, saving, save, discard } = useRecordDraft({
     id: operations ? character : '', stored,
     save: async (changed) => {
       const d = await apiPost<{ reference?: { error?: string } | null }>(
         `/characters/${encodeURIComponent(character)}/base-body/postprocess`, { enabled: changed })
-      onPreview(null)
+      preview('', null)
       if (d?.reference?.error) {
         toast(t(d.reference.error), 'error')
         return { message: '' }
@@ -179,7 +180,8 @@ export function ViewPostprocessPanel({ character, info, busy, onChanged, onPrevi
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       {operations.map((op) => (
         <OperationRow key={op.id} character={character} op={op} checked={draft[op.id] ?? op.enabled} onCheck={(checked) => set({ [op.id]: checked })}
-          hasReference={!!ref?.set} stateLine={state} busy={busy || saving} onPreview={onPreview} />
+          hasReference={!!ref?.set} stateLine={state} busy={busy || saving}
+          previewing={previewed === op.id} onPreview={(url) => preview(op.id, url)} />
       ))}
       <DetailToolbar inline dirty={dirty} saving={saving} saveDisabled={busy} onDiscard={discard}
         onSave={() => { void save().then((ok) => { if (ok) onChanged() }) }} />

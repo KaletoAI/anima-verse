@@ -751,6 +751,8 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
   const runState = footwear ?? garment
   const stepLabels = footwear ? FOOTWEAR_STEP_LABELS : STEP_LABELS
   // What a default run of the shoe would run and what it costs (server step list).
+  // A run fits with the saved settings: it rests until the edited ones are saved.
+  const shoeRests = shoe.dirty ? t('Save or discard your edits first') : ''
   const footwearPlan = footwear ? footwearRunPlan(footwear, t) : ''
   // Rule R1 (Task UI1): the label carries what Run all runs now; nothing due → "Everything is current".
   const runAll = chainRunAll(info?.run, t)
@@ -984,7 +986,7 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
     onRun(refitBody && run.step === 'fit' ? { ...run, body: refitBody } : run, slot)
   const bodySwitch = switchOn ? (
     <FitBodySwitch character={character} itemId={itemId} bodies={bodies} selected={shownBody?.key || 'plain'}
-      onSelect={setBodyKey} onChanged={() => startPoll(0)} feedback={feedback} refitDisabled={busy}
+      onSelect={setBodyKey} onChanged={() => startPoll(0)} feedback={feedback} refitDisabled={busy || shoe.dirty}
       onRefit={noRunAll ? undefined : (b) => onRun({ step: 'fit', force: true, body: b }, refitSlot(b))} />
   ) : null
   /** The model the viewer shows: the selected body's (the plain body's accepted fit = the piece's own preview).
@@ -1046,13 +1048,13 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
               <span style={WARN_STYLE} title={t('The shown shoe stays in use until the new one is made.')}>
                 {footwear.stale_reasons.map((r) => t(STALE_LABELS[r] || r)).join(' · ')}
               </span>
-              <RunButton feedback={feedback} slot="stale" disabled={busy} onClick={() => onRun({}, 'stale')}
-                title={[footwearPlan, t('The shown shoe stays in use until the new one is made.')].filter(Boolean).join('\n')}
+              <RunButton feedback={feedback} slot="stale" disabled={busy || shoe.dirty} onClick={() => onRun({}, 'stale')}
+                title={[shoeRests, footwearPlan, t('The shown shoe stays in use until the new one is made.')].filter(Boolean).join('\n')}
                 label={t('Regenerate')} />
               {footwearPlan ? <span className="ga-hint" style={{ flexBasis: '100%' }}>{footwearPlan}</span> : null}
             </div>
           ) : null}
-          <FootwearSteps info={footwear} limits={info.limits || {}} busy={busy} feedback={feedback} onRun={onRun}
+          <FootwearSteps info={footwear} limits={info.limits || {}} busy={busy} unsaved={shoe.dirty} feedback={feedback} onRun={onRun}
             character={character} itemId={itemId} onChanged={() => startPoll(0)}
             widthCap={shoe.draft.widthCap} onWidthCap={(widthCap) => shoe.set({ widthCap })} meshFetchUrl={meshFetchUrl} meshBackendsUrl={meshBackendsUrl}
             onMeshFetched={onMeshFetched} />
@@ -1310,8 +1312,8 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
               feedback={feedback}
               slot="all"
               primary
-              disabled={busy || !garment || runAll.disabled}
-              title={[t('Runs every step that is missing or out of date'), info.run?.note || '', footwearPlan,
+              disabled={busy || shoe.dirty || !garment || runAll.disabled}
+              title={[shoeRests, t('Runs every step that is missing or out of date'), info.run?.note || '', footwearPlan,
                 meshJob ? t('queues behind the running job') : ''].filter(Boolean).join('\n')}
               onClick={() => onRun({}, 'all')}
               label={runAll.label}

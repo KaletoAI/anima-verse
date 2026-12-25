@@ -68,7 +68,7 @@ export function cutEqual(a: HairCut | null | undefined, b: HairCut | null | unde
   return x.max_cm === y.max_cm && x.at === y.at && x.ends_cm === y.ends_cm
 }
 
-/** The body of `POST …/hair/cut` (with `item_id` added by the caller): the setting and nothing else — null =
+/** The `cut` of `POST …/hair/settings`: the setting and nothing else — null =
  *  automatic for each key. Saving runs nothing; the fit reads due. */
 export function cutPostBody(cut: HairCut | null | undefined): { max_cm: number | null; at: string | null
   ends_cm: number | null } {

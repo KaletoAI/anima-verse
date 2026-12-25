@@ -122,7 +122,7 @@ export interface TemplateCutState {
   /** Which pieces the sleeve option decides: a top's sleeves, or a close-fitting piece's small pieces (waistband,
    *  cuffs, bands, straps, gusset, thumbs). */
   trim?: 'sleeves' | 'pieces'
-  /** The ready atlas was composed with the other sleeve option (it is composed again on the CPU). */
+  /** The ready atlas was composed with the other sleeve option: a Save or Make texture from cut composes it again. */
   option_stale?: boolean
   /** Live E2E 2026-11-21: the back view's detail and whether it is PLAIN (at or below `plain_back_limit`) — a plain
    *  back gets no back job, it is the front panel's fabric like the sleeves; null without a back view. */
@@ -640,7 +640,7 @@ export function TemplateCutTextureBox({ path, refreshKey, options, unsaved, onOp
               </button>
             ))}
             <span className="ga-form-hint">
-              {state.option_stale ? t('Changed — the atlas is composed again (CPU, 0 image jobs)') : t('A saved change composes the atlas again (CPU, 0 image jobs)')}
+              {state.option_stale && !running ? t('The atlas still has the other option — Make texture from cut composes it again') : t('A saved change composes the atlas again (CPU, 0 image jobs)')}
             </span>
           </div>
         ) : null}
