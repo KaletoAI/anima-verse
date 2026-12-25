@@ -152,7 +152,7 @@ public static class PropsCheck
             Expect("P3 fire colour between #ffb35c and #ff6a20", fire.G <= new Color("ffb35c").G + 1e-5 && fire.G >= new Color("ff6a20").G - 1e-5, $"{fire}");
             var halo4 = pool.HaloOf(Rec("lamp-4").LightId!)!;
             var halo2 = pool.HaloOf(Rec("lamp-2").LightId!)!;
-            Expect("P3 halos", halo4.Visible && halo2.Visible && ((QuadMesh)halo4.Mesh).Size.IsEqualApprox(new Vector2(0.24f, 0.24f))
+            Expect("P3 halos", halo4.Visible && halo2.Visible && Mathf.IsEqualApprox(halo4.SizeM, 0.24f)
                    && pool.HaloOf(Rec("lamp-1").LightId!) is null, "");
             // Lamp 4 has two light points at offsets (∓0.25, 0), height 2 (scene v23): ONE source and lamp, two halos 0.5 m
             // apart whose midpoint is the lamp; a lamp without points (2) keeps its single halo on the lamp.
@@ -163,7 +163,29 @@ public static class PropsCheck
                    && ((flames[0].Position + flames[1].Position) / 2).DistanceTo(new Vector3((float)lamp4.X, (float)lamp4.Y, (float)lamp4.Z)) < 1e-5
                    && flames.All(f => f.Visible),
                    $"{flames.Count} {string.Join(" ", flames.Select(f => f.Position))}");
+            // The two lamps stand in one 16 m cube (x 59.75 … 62 → 3, y → 0, z 120 → 7): their three glows are one draw. Sizes
+            // 2 · 0.1 and 2 · 0.12; the opacity is the lamp's flicker, so the colours come from the halos: linear.
+            void Drawn(string what, Halo[] want)
+            {
+                Eq($"P3 {what}: one batch", pool.HaloBatches.Batches.Count, 1);
+                var batch = pool.HaloBatches.Batches[new Vector3I(3, 0, 7)];
+                Expect($"P3 {what}: {want.Length} glows in it", batch.Count == want.Length && batch.Node.Visible == want.Length > 0
+                       && batch.Node.Multimesh.VisibleInstanceCount == want.Length, $"{batch.Count} {batch.Node.Visible}");
+                for (int i = 0; i < want.Length; i++)
+                {
+                    var f = batch.Buffer.AsSpan(i * HaloBatches.Stride, HaloBatches.Stride).ToArray();
+                    var at = new Vector3(f[3], f[7], f[11]);
+                    var halo = want.SingleOrDefault(h => h.Position == at);
+                    Expect($"P3 {what}: glow {i} is a lamp's", halo is not null && f[0] == halo.SizeM && f[5] == halo.SizeM && f[10] == halo.SizeM
+                           && batch.Node.CustomAabb.HasPoint(at + new Vector3(0.7f, 0, 0) * halo.SizeM), $"{at} {f[0]}");
+                    var lin = halo!.Colour.SrgbToLinear();
+                    Expect($"P3 {what}: glow {i} colour", f[12] == lin.R && f[13] == lin.G && f[14] == lin.B && f[15] == halo.Colour.A && f[15] > 0,
+                           $"{f[12]} {f[13]} {f[14]} {f[15]} vs {lin}");
+                }
+            }
+            Drawn("night", new[] { halo2, flames[0], flames[1] });
             builder.TickProps(0.2, null, focus, 0);
+            Drawn("day", new[] { flames[0], flames[1] });
             Expect("P3 day: lamp 8 takes night-lamp 2's slot", pool.State.Selected.SequenceEqual(new[] { "1", "8", "4", "5", "6", "7" }),
                    string.Join(",", pool.State.Selected));
             Expect("P3 day: the night lamp's halo goes", !halo2.Visible && halo4.Visible, "");
@@ -172,6 +194,17 @@ public static class PropsCheck
             builder.TickProps(0.2, null, focus, 1);
             Expect("P3 cellar storey: only lamp 3", pool.State.Selected.SequenceEqual(new[] { "3" }), string.Join(",", pool.State.Selected));
             Expect("P3 the parlour's halos hide", !halo4.Visible && !halo2.Visible, "");
+            Drawn("cellar", Array.Empty<Halo>());
+            // A glow that moves 16 m on changes its cube; the one that has none left goes.
+            pool.Move(Rec("lamp-4").LightId!, new Vector3(76, 5.75f, 120));
+            builder.SetLevel("loc-room", 0);
+            builder.TickView(0.01, camera.GlobalPosition);
+            builder.TickProps(0.2, null, focus, 0);
+            Expect("P3 a moved lamp's glows are in the next cube", pool.HaloBatches.Batches[new Vector3I(4, 0, 7)].Count == 2
+                   && pool.HaloBatches.Batches[new Vector3I(3, 0, 7)].Count == 0, "");
+            pool.Move(Rec("lamp-4").LightId!, new Vector3((float)lamp4.X, (float)lamp4.Y, (float)lamp4.Z));
+            builder.TickProps(0.2, null, focus, 0);
+            Drawn("moved back", new[] { flames[0], flames[1] });
             builder.SetLevel("loc-room", 0);
             builder.TickView(0.01, camera.GlobalPosition);
 

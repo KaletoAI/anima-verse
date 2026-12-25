@@ -1163,6 +1163,9 @@ extent 1), `mirror.glb` (wood quad + the pane of smoke_mirror_plane [1], extent 
   candle within ±8 %; fire colour between #ffb35c and #ff6a20. Day (night 0): lamp 2 drops, survivors keep their
   slots, lamp 8 fills slot 1 → **1, 8, 4, 5, 6, 7**; lamp 2's halo hides. Cellar storey (night 1): only the cellar room
   is shown → **3**; the parlour's halos hide.
+  What draws them: one MultiMesh per 16 m cube. Lamp 2's halo (x 62) and lamp 4's two (x 59.75, 60.25; y ≈ 5.8, z 120)
+  are all in cube (3, 0, 7) → one batch of **3** instances at night, **2** by day, **0** in the cellar view; an instance is
+  the halo's edge (2 · glow_m) as scale, its place, its linear colour and opacity. Lamp 4 moved to x 76 → cube (4, 0, 7).
 - **P4** `door:0` (fit, opening 0 → doorway at (0, −5), level 0, rooms [r-parlour], swing +1): pivot at
   LeafPivot((0.05,0,0)…(0.85,2,0), fix 0) = (min x, min y, centre z) = **(0.05, 0, 0)**, axis +y; the leaf's own position
   (−0.05, 0, 0) so leaf + pivot = its original (0, 0, 0). Overview: angle **0**. An avatar 1 m away for one 60-fps

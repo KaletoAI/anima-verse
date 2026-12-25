@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using AnimaNative.Scene;
 using Godot;
 using CoreVec3 = AnimaNative.Overview.Vec3;
@@ -32,7 +33,10 @@ public sealed partial class PropLightPool : Node3D
     private readonly SpotLight3D[] _spots = new SpotLight3D[PropLights.MaxSlots];
     /// <summary>Each omni slot's near-field twin (<see cref="PropLights.NearRangeM"/>): negative, so it takes light back.</summary>
     private readonly OmniLight3D[] _near = new OmniLight3D[PropLights.MaxSlots];
-    private readonly Dictionary<string, MeshInstance3D[]> _halos = new();
+    private readonly Dictionary<string, Halo[]> _halos = new();
+    private readonly HaloBatches _batches;
+    /// <summary>What draws the halos (the check).</summary>
+    internal HaloBatches HaloBatches => _batches;
     /// <summary>Paket 3 D3: a registration handle → its lamps (state ids) and each lamp's offset from the handle position.</summary>
     private readonly Dictionary<string, (string Id, Vector3 Delta)[]> _handles = new();
     /// <summary>Paket 3 D7: the light pool decal of a state source, made on its first use.</summary>
@@ -49,6 +53,7 @@ public sealed partial class PropLightPool : Node3D
     public PropLightPool()
     {
         Name = "PropLights";
+        _batches = new HaloBatches(this);
         for (int i = 0; i < _lamps.Length; i++)
         {
             _lamps[i] = new OmniLight3D
@@ -134,17 +139,17 @@ public sealed partial class PropLightPool : Node3D
     public IReadOnlyList<OmniLight3D> NearTwins => _near;
 
     /// <summary>The source's first halo (a one-flame lamp's only one).</summary>
-    public MeshInstance3D? HaloOf(string handle)
+    public Halo? HaloOf(string handle)
     {
         var all = HalosOf(handle);
         return all.Count > 0 ? all[0] : null;
     }
 
     /// <summary>Every halo of the registration, one per light point (of every lamp of a split light).</summary>
-    public IReadOnlyList<MeshInstance3D> HalosOf(string handle)
+    public IReadOnlyList<Halo> HalosOf(string handle)
     {
-        if (!_handles.TryGetValue(handle, out var lamps)) return Array.Empty<MeshInstance3D>();
-        var list = new List<MeshInstance3D>();
+        if (!_handles.TryGetValue(handle, out var lamps)) return Array.Empty<Halo>();
+        var list = new List<Halo>();
         foreach (var (id, _) in lamps)
             if (_halos.TryGetValue(id, out var h)) list.AddRange(h);
         return list;
@@ -195,19 +200,9 @@ public sealed partial class PropLightPool : Node3D
         var id = State.Register(light, new CoreVec3(pos.X, pos.Y, pos.Z), roomKey, _rng.NextDouble() * Math.PI * 2, dir);
         if (light.GlowM > 0)
         {
-            var halos = new MeshInstance3D[PropLights.FlameCount(light)];
+            var halos = new Halo[PropLights.FlameCount(light)];
             for (int k = 0; k < halos.Length; k++)
-            {
-                halos[k] = new MeshInstance3D
-                {
-                    Name = k == 0 ? "Halo" + id : $"Halo{id}_{k}",
-                    Mesh = new QuadMesh { Size = new Vector2((float)(2 * light.GlowM), (float)(2 * light.GlowM)) },
-                    MaterialOverride = HaloMaterial(light.Color),
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                    Position = FlamePosition(light, pos, k),
-                };
-                AddChild(halos[k]);
-            }
+                halos[k] = new Halo { SizeM = (float)(2 * light.GlowM), Colour = ParseColour(light.Color), Position = FlamePosition(light, pos, k) };
             _halos[id] = halos;
         }
         return id;
@@ -254,10 +249,10 @@ public sealed partial class PropLightPool : Node3D
         State.Move(id, new CoreVec3(pos.X, pos.Y, pos.Z));
         if (_halos.TryGetValue(id, out var halos) && State.LightOf(id) is { } light)
             for (int k = 0; k < halos.Length; k++)
-                if (IsInstanceValid(halos[k])) halos[k].Position = FlamePosition(light, pos, k);
+                halos[k].Position = FlamePosition(light, pos, k);
     }
 
-    /// <summary><c>remove()</c>: once; the halos and light pools (this source's own materials) go with it.</summary>
+    /// <summary><c>remove()</c>: once; the halos and light pools go with it.</summary>
     public void Remove(string handle)
     {
         if (!_handles.Remove(handle, out var lamps)) return;
@@ -268,9 +263,7 @@ public sealed partial class PropLightPool : Node3D
     {
         if (!State.Remove(id)) return;
         if (_pools.Remove(id, out var pool) && IsInstanceValid(pool)) pool.QueueFree();
-        if (_halos.Remove(id, out var halos))
-            foreach (var halo in halos)
-                if (IsInstanceValid(halo)) halo.QueueFree();
+        _halos.Remove(id);
     }
 
     /// <summary>
@@ -344,14 +337,11 @@ public sealed partial class PropLightPool : Node3D
         {
             if (!_halos.TryGetValue(h.SourceId, out var list) || h.Index >= list.Length) continue;
             var halo = list[h.Index];
-            if (!IsInstanceValid(halo)) continue;
             halo.Visible = h.Visible;
-            if (halo.MaterialOverride is StandardMaterial3D m)
-            {
-                var c = State.ColourOf(h.SourceId) is { } hex ? ParseColour(hex) : m.AlbedoColor;
-                m.AlbedoColor = new Color(c.R, c.G, c.B, (float)h.Opacity);
-            }
+            var c = State.ColourOf(h.SourceId) is { } hex ? ParseColour(hex) : halo.Colour;
+            halo.Colour = new Color(c.R, c.G, c.B, (float)h.Opacity);
         }
+        _batches.Draw(_halos.Values.SelectMany(list => list));
     }
 
     /// <summary>
@@ -422,19 +412,6 @@ public sealed partial class PropLightPool : Node3D
     }
 
     private static Color ParseColour(string hex) => Color.HtmlIsValid(hex) ? Color.FromHtml(hex) : Colors.White;
-
-    /// <summary>The halo look: the shared radial map, additive, unshaded, a billboard, no depth write (SpriteMaterial).</summary>
-    private static StandardMaterial3D HaloMaterial(string hex) => new()
-    {
-        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-        BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled,
-        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-        BlendMode = BaseMaterial3D.BlendModeEnum.Add,
-        DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled,
-        AlbedoTexture = HaloTexture(),
-        AlbedoColor = ParseColour(hex),
-        CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-    };
 
     /// <summary>The 64 px radial gradient, white → transparent over the radius (lightPool.ts <c>texture()</c>), shared.</summary>
     public static GradientTexture2D HaloTexture()
