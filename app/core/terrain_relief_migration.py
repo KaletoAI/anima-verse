@@ -173,7 +173,7 @@ def migrate_area_relief_once() -> Optional[Dict[str, int]]:
     if get_world_setting(_GUARD_KEY):
         return None
     stats = move_relief_to_areas()
-    set_world_setting(_GUARD_KEY, "1")
+    set_world_setting(_GUARD_KEY, "1", strict=True)
     if stats["areas"] or stats["kept"]:
         logger.info(
             "Micro-relief is a property of the painted AREA now, not of "

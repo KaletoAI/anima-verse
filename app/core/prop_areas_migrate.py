@@ -51,6 +51,7 @@ prop — the boot log gets a warning and the next prop is repaired.
 
 from typing import Any, Dict, List, Optional
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("prop_areas_migrate")
@@ -188,8 +189,7 @@ def migrate_prop_areas_to_files() -> Dict[str, int]:
             if move_prop_areas(pid):
                 moved += 1
         except Exception as e:                              # noqa: BLE001
-            logger.warning("Prop %s: area fields could not be moved onto its "
-                           "files: %s", pid, e)
+            step_failed(f"prop area migration, prop {pid}", e)
     if moved:
         logger.info("Picture areas, leaf box and orientation belong to the "
                     "MODEL FILE now, not to the prop: %s of %s prop(s) handed "

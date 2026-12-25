@@ -3,11 +3,12 @@
 A step that throws never blocks the start, so its failure has to be seen some other way: one ERROR line that names the
 step, with the traceback, and an entry in :func:`failed_steps`, which the dashboard shows until the next start.
 
-A migration that runs under :func:`boot_step` lets its exceptions through. One that catches them itself, because the
-next part must still run, reports the part with :func:`step_failed`.
+A migration that runs under :func:`boot_step` lets its exceptions through, and raises when a writer answers False: only
+what is stored may be marked as done, and the marker itself is written with ``strict=True``. One that catches a failure
+itself, because the next part must still run, reports the part with :func:`step_failed`.
 """
 from contextlib import contextmanager
-from typing import Dict, Iterator, List
+from typing import Dict, Iterator, List, Union
 
 from app.core.log import get_logger
 from app.core.timeutils import utc_now
@@ -18,10 +19,12 @@ logger = get_logger("boot")
 _failed: Dict[str, Dict[str, str]] = {}
 
 
-def step_failed(name: str, exc: BaseException) -> None:
-    """Log the failure of the step ``name`` and keep it for the dashboard."""
-    logger.error("Boot step failed: %s: %s", name, exc, exc_info=exc)
-    _failed[name] = {"name": name, "error": f"{type(exc).__name__}: {exc}",
+def step_failed(name: str, reason: Union[BaseException, str]) -> None:
+    """Log the failure of the step ``name`` and keep it for the dashboard. ``reason``: the exception, or a sentence
+    where a writer only answered that it stored nothing. A part names its step first: "Hairstyle migration, Kira"."""
+    exc = reason if isinstance(reason, BaseException) else None
+    logger.error("Boot step failed: %s: %s", name, reason, exc_info=exc)
+    _failed[name] = {"name": name, "error": f"{type(exc).__name__}: {exc}" if exc else str(reason),
                      "at": utc_now().isoformat(timespec="seconds")}
 
 

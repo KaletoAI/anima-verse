@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from app.core.movement import MOVEMENT_ONLY_POSES
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("pose_catalog")
@@ -366,7 +367,7 @@ def migrate_catalog_overlay_once() -> Dict[str, int]:
         try:
             doc = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
-            logger.warning("catalog overlay %s unreadable, left in place: %s", path, e)
+            step_failed(f"catalog overlay migration, {path.name}", e)
             continue
         if not isinstance(doc, dict):
             doc = {}

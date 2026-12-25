@@ -990,7 +990,8 @@ def resolve_template_name(name: str) -> Optional[str]:
 
 def normalize_character_template(name: str) -> bool:
     """Remap a character whose template is not installed here to an installed
-    one (DB column + profile blob). Returns True if the template changed.
+    one (DB column + profile blob). Returns True if the template changed;
+    raises when the change could not be saved.
 
     Used at character import (marketplace / content packs) so a character
     referencing a template absent from this world — e.g. the private
@@ -1013,7 +1014,8 @@ def normalize_character_template(name: str) -> bool:
     if not resolved or resolved == cur:
         return False
     profile["template"] = resolved
-    save_character_profile(name, profile)
+    if not save_character_profile(name, profile):
+        raise RuntimeError(f"profile not saved: {name}")
     clear_template_cache()
     logger.info("template normalize: %s '%s' -> '%s'", name, cur, resolved)
     return True
@@ -1035,10 +1037,17 @@ def migrate_stale_templates_once() -> None:
     if get_world_setting("migration.stale_templates_v1", "") == "done":
         return
     changed = []
+    failed = []
     for name in list_available_characters():
-        if normalize_character_template(name):
-            changed.append(name)
-    set_world_setting("migration.stale_templates_v1", "done")
+        try:
+            if normalize_character_template(name):
+                changed.append(name)
+        except Exception as e:  # noqa: BLE001 — the next character still goes
+            logger.warning("stale-template migration: %s", e)
+            failed.append(name)
+    if failed:
+        raise RuntimeError("profiles not saved: " + ", ".join(failed))
+    set_world_setting("migration.stale_templates_v1", "done", strict=True)
     if changed:
         logger.info("stale-template migration: %d character(s) remapped: %s",
                     len(changed), ", ".join(changed))
@@ -1061,6 +1070,7 @@ def migrate_prune_stale_stats_once() -> None:
     if get_world_setting("migration.prune_stale_stats_v1", "") == "done":
         return
     changed = []
+    failed = []
     tmpl_keys: dict = {}
     for name in list_available_characters():
         profile = get_character_profile(name) or {}
@@ -1076,8 +1086,12 @@ def migrate_prune_stale_stats_once() -> None:
             for k in stale:
                 stats.pop(k, None)
             profile["status_effects"] = stats
-            save_character_profile(name, profile)
-            changed.append(f"{name}({','.join(stale)})")
-    set_world_setting("migration.prune_stale_stats_v1", "done")
+            if save_character_profile(name, profile):
+                changed.append(f"{name}({','.join(stale)})")
+            else:
+                failed.append(name)
+    if failed:
+        raise RuntimeError("profiles not saved: " + ", ".join(failed))
+    set_world_setting("migration.prune_stale_stats_v1", "done", strict=True)
     if changed:
         logger.info("stale-stats prune: %s", ", ".join(changed))

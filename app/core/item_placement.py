@@ -627,6 +627,7 @@ def migrate_legacy_anchors() -> int:
     from app.models.world import _load_world_data, upsert_location, world_write_lock
 
     migrated = 0
+    failed = []
     with world_write_lock:
         for loc in (_load_world_data().get("locations") or []):
             if not isinstance(loc, dict):
@@ -643,8 +644,10 @@ def migrate_legacy_anchors() -> int:
                         entry.pop("anchors", None)
                     migrated += 1
                     loc_changed = True
-            if loc_changed:
-                upsert_location(loc, sync_world=False)
+            if loc_changed and not upsert_location(loc, sync_world=False):
+                failed.append(str(loc.get("id")))
+    if failed:
+        raise RuntimeError("locations not saved: " + ", ".join(failed))
     return migrated
 
 

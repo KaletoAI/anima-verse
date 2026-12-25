@@ -66,8 +66,8 @@ def migrate_places_once() -> Dict[str, int]:
     """Room markers, placements and prop-variant markers: kind → group, ids.
     Idempotent via world_kv. Returns counts for the boot log."""
     from app.core import props as prop_store
-    from app.models.world import (_load_world_data, _save_world_data,
-                                  get_world_setting, set_world_setting)
+    from app.models.world import (_load_world_data, get_world_setting,
+                                  set_world_setting, store_migrated)
     if get_world_setting(_FLAG):
         return {}
     stats = {"room_markers": 0, "placements": 0, "prop_markers": 0}
@@ -82,7 +82,8 @@ def migrate_places_once() -> Dict[str, int]:
                 if isinstance(p, dict) and not p.get("id"):
                     p["id"] = new_place_id()
                     stats["placements"] += 1
-    _save_world_data(data)
+    if data.get("locations"):
+        store_migrated(data["locations"])
     for pid in prop_store._all_prop_ids():
         meta = prop_store.read_sidecar(pid)
         if not isinstance(meta, dict):
@@ -94,6 +95,6 @@ def migrate_places_once() -> Dict[str, int]:
         if n:
             prop_store._write_sidecar(pid, meta)
             stats["prop_markers"] += n
-    set_world_setting(_FLAG, "1")
+    set_world_setting(_FLAG, "1", strict=True)
     logger.info("places migration: %s", stats)
     return stats

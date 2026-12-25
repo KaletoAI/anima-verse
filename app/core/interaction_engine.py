@@ -54,6 +54,7 @@ from contextlib import contextmanager
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from app.core.game_time import GameDuration, GameTime
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 from app.core.timeutils import game_time
 
@@ -272,7 +273,7 @@ def migrate_members_once() -> int:
                 if save_character_profile(name, profile):
                     changed += 1
                 else:
-                    logger.warning("interaction members migration: %s not saved", name)
+                    step_failed(f"interaction members migration, {name}", "profile not saved")
     return changed
 
 

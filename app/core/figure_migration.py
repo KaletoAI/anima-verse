@@ -141,6 +141,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("figure_migration")
@@ -250,7 +251,7 @@ def _drop_profile_key(name: str) -> bool:
         profile.pop(PROFILE_KEY)
         if save_character_profile(name, profile):
             return True
-    logger.warning("Worn-piece mode migration %s: profile not saved — %s stays", name, PROFILE_KEY)
+    step_failed(f"Worn-piece mode migration, {name}", f"profile not saved, {PROFILE_KEY} stays")
     return False
 
 
@@ -287,7 +288,7 @@ def migrate_modes_once() -> Optional[Dict[str, Any]]:
     unsaved: List[str] = []
     for item in changed:
         if not inventory._save_items([item]):
-            logger.warning("Worn-piece mode migration: world item %s not saved", item.get("id"))
+            step_failed(f"Worn-piece mode migration, world item {item.get('id')}", "not saved")
             unsaved.append(str(item.get("id") or ""))
             judged.pop(str(item.get("id") or ""), None)
     # The wearers of an item that was not saved keep the key its judgement needs: the next start judges it again.
@@ -303,8 +304,7 @@ def migrate_modes_once() -> Optional[Dict[str, Any]]:
             inventory._save_shared_items(shared_items, meta={SHARED_MODES_KEY: utc_now_iso()})
             judged.update(shared_judged)
         except Exception as e:  # noqa: BLE001 — the marker stays unset: the next boot retries
-            logger.warning("Worn-piece mode migration: shared items not saved (%s): %s",
-                           ", ".join(str(i.get("id")) for i in shared_changed) or "-", e)
+            step_failed("Worn-piece mode migration, shared items", e)
             keep.update(w for i in shared_changed for w in worn.get(str(i.get("id") or ""), []))
 
     profiles: List[str] = []
@@ -317,7 +317,7 @@ def migrate_modes_once() -> Optional[Dict[str, Any]]:
             if _drop_profile_key(name):
                 profiles.append(name)
         except Exception as e:  # noqa: BLE001
-            logger.warning("Worn-piece mode migration %s: profile step failed: %s", name, e)
+            step_failed(f"Worn-piece mode migration, {name}", e)
 
     if not world_done:
         if unsaved or keep:
@@ -325,7 +325,7 @@ def migrate_modes_once() -> Optional[Dict[str, Any]]:
                            "retried at the next start", ", ".join(unsaved) or "-", PROFILE_KEY,
                            ", ".join(sorted(keep)) or "-")
         else:
-            set_world_setting(FLAG, "1")
+            set_world_setting(FLAG, "1", strict=True)
     logger.info("Worn-piece mode migration done: %d item(s) judged, %d profile(s) without %s",
                 len(judged), len(profiles), PROFILE_KEY)
     return {"items": judged, "profiles": profiles}
@@ -430,8 +430,8 @@ def redefault_modes_once() -> Optional[Dict[str, Any]]:
             if inventory._save_items([item]):
                 cleared[item_id] = world_cleared[item_id]
             else:
-                logger.warning("Mode re-default: world item %s not saved — keeps %s", item_id, world_cleared[item_id])
-        set_world_setting(REDEFAULT_FLAG, "1")
+                step_failed(f"Mode re-default, world item {item_id}", f"not saved, keeps {world_cleared[item_id]}")
+        set_world_setting(REDEFAULT_FLAG, "1", strict=True)
     if not shared_done and not testers:
         out["shared"] = "waits"
         logger.info("Mode re-default: the shared library waits for a world with test characters "
@@ -444,8 +444,7 @@ def redefault_modes_once() -> Optional[Dict[str, Any]]:
             cleared.update(shared_cleared)
         except Exception as e:  # noqa: BLE001 — the marker is in the same write: the next boot retries
             out["shared"] = "failed"
-            logger.warning("Mode re-default: shared items not saved, they keep their modes (%s): %s",
-                           ", ".join(sorted(shared_cleared)) or "-", e)
+            step_failed("Mode re-default, shared items", e)
     logger.info("Mode re-default done (world %s, shared %s): %d item(s) back to the default, %d kept "
                 "(test characters: %s)", out["world"], out["shared"], len(cleared), len(kept),
                 ", ".join(testers) or "none")
@@ -751,8 +750,7 @@ def _rekey_character(character_name: str, busy: Set[Tuple[str, str]]) -> Dict[st
             rekey_body(character_name, old, new, record=update)
         except Exception as e:  # noqa: BLE001 — rolled back: the body stays under its old id
             out[old] = STALE
-            logger.warning("Re-key %s: outfit body %s not renamed to %s, stays stale — %s",
-                           character_name, old, new, e)
+            step_failed(f"Outfit body re-key, {character_name}, body {old}", e)
             continue
         claimed.add(new)
         out[old] = new  # rekey_body logged it (one line per decision)
@@ -780,11 +778,11 @@ def rekey_bodies_once() -> Optional[Dict[str, Dict[str, str]]]:
         try:
             decisions = _rekey_character(name, busy)
         except Exception as e:  # noqa: BLE001 — its bodies are left as they are (stale)
-            logger.warning("Re-key %s failed, its outfit bodies are left as they are: %s", name, e)
+            step_failed(f"Outfit body re-key, {name}", e)
             continue
         if decisions:
             result[name] = decisions
-    set_world_setting(REKEY_FLAG, "1")
+    set_world_setting(REKEY_FLAG, "1", strict=True)
     logger.info("Outfit body re-key done: %d re-keyed, %d stale",
                 sum(1 for d in result.values() for v in d.values() if v != STALE),
                 sum(1 for d in result.values() for v in d.values() if v == STALE))
@@ -886,12 +884,12 @@ def stamp_figures_once() -> Optional[Dict[str, Dict[str, str]]]:
         try:
             decisions = stamp_character(name)
         except Exception as e:  # noqa: BLE001 — its models keep no figure (stale)
-            logger.warning("Figure stamp %s failed, its outfit models stay unstamped: %s", name, e)
+            step_failed(f"Outfit model figure stamp, {name}", e)
             continue
         if decisions:
             result[name] = decisions
             logger.info("Figure stamp %s: %s", name, decisions)
-    set_world_setting(STAMP_FLAG, "1")
+    set_world_setting(STAMP_FLAG, "1", strict=True)
     logger.info("Outfit model figure stamp done: %d stamped, %d stale",
                 sum(1 for d in result.values() for v in d.values() if v != STALE),
                 sum(1 for d in result.values() for v in d.values() if v == STALE))
@@ -920,8 +918,8 @@ REMOVED_FIT_GLOBS: Tuple[str, ...] = ("outfit_back_workflow", "outfit_side_workf
 
 def _drop_fit_globs(name: str) -> List[str]:
     """Pop ``REMOVED_FIT_GLOBS`` from the character's ``outfit_imagegen``
-    under the profile lock; the keys dropped (empty when none was there or
-    the profile did not save)."""
+    under the profile lock; the keys dropped (empty when none was there).
+    Raises when the profile did not save."""
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
     with keyed_lock("character_profile", name):
@@ -935,8 +933,7 @@ def _drop_fit_globs(name: str) -> List[str]:
         profile["outfit_imagegen"] = {k: v for k, v in imagegen.items() if k not in REMOVED_FIT_GLOBS}
         if save_character_profile(name, profile):
             return dropped
-    logger.warning("Removed fit globs %s: profile not saved — %s stay", name, ", ".join(dropped))
-    return []
+    raise RuntimeError(f"profile not saved, {', '.join(dropped)} stay")
 
 
 def drop_fit_globs_once() -> Optional[Dict[str, List[str]]]:
@@ -948,15 +945,18 @@ def drop_fit_globs_once() -> Optional[Dict[str, List[str]]]:
         return None
     names = list_available_characters(include_pooled=True, include_dormant=True, strict=True)
     result: Dict[str, List[str]] = {}
+    failed = False
     for name in names:
         try:
             dropped = _drop_fit_globs(name)
         except Exception as e:  # noqa: BLE001 — the next character still goes
-            logger.warning("Removed fit globs %s: failed: %s", name, e)
+            step_failed(f"Removed fit globs clean-up, {name}", e)
+            failed = True
             continue
         if dropped:
             result[name] = dropped
-    set_world_setting(FIT_GLOBS_FLAG, "1")
+    if not failed:
+        set_world_setting(FIT_GLOBS_FLAG, "1", strict=True)
     logger.info("Removed fit occasions: outfit_imagegen.%s dropped from %d character(s)%s",
                 " / ".join(REMOVED_FIT_GLOBS), len(result),
                 f": {', '.join(f'{n} ({len(k)})' for n, k in sorted(result.items()))}" if result else "")
@@ -1011,7 +1011,7 @@ def _pipeline_key_waits(names: Sequence[str]) -> str:
 
 def _drop_pipeline_key(name: str) -> Optional[str]:
     """Pop ``model_pipeline`` under the profile lock; the value dropped (None
-    when the key was not there or the profile did not save)."""
+    when the key was not there). Raises when the profile did not save."""
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
     with keyed_lock("character_profile", name):
@@ -1021,8 +1021,7 @@ def _drop_pipeline_key(name: str) -> Optional[str]:
         value = profile.pop(PIPELINE_KEY)
         if save_character_profile(name, profile):
             return str(value)
-    logger.warning("Pipeline switch removal %s: profile not saved — %s stays", name, PIPELINE_KEY)
-    return None
+    raise RuntimeError(f"profile not saved, {PIPELINE_KEY} stays")
 
 
 def drop_pipeline_key_once() -> Optional[Dict[str, str]]:
@@ -1039,15 +1038,18 @@ def drop_pipeline_key_once() -> Optional[Dict[str, str]]:
         return None
     holders = [n for n in names if PIPELINE_KEY in (get_character_profile(n, strict=True) or {})]
     result: Dict[str, str] = {}
+    failed = False
     for name in holders:
         try:
             value = _drop_pipeline_key(name)
         except Exception as e:  # noqa: BLE001 — the next character still goes
-            logger.warning("Pipeline switch removal %s: failed: %s", name, e)
+            step_failed(f"Pipeline switch removal, {name}", e)
+            failed = True
             continue
         if value is not None:
             result[name] = value
-    set_world_setting(PIPELINE_KEY_FLAG, "1")
+    if not failed:
+        set_world_setting(PIPELINE_KEY_FLAG, "1", strict=True)
     logger.info("Pipeline switch removed: profile key %s dropped from %d character(s)%s — every humanoid is "
                 "on the base-body pipeline, nothing rebuilt", PIPELINE_KEY, len(result),
                 f": {', '.join(f'{n} ({v})' for n, v in sorted(result.items()))}" if result else "")
@@ -1224,7 +1226,7 @@ def migrate_hairstyles_once() -> Optional[Dict[str, str]]:
         try:
             item_id, dropped = _migrate_hairstyle(name)
         except Exception as e:  # noqa: BLE001 — the next character still goes
-            logger.warning("Hairstyle migration %s: failed: %s", name, e)
+            step_failed(f"Hairstyle migration, {name}", e)
             failed.append(name)
             continue
         keys += len(dropped)
@@ -1234,7 +1236,7 @@ def migrate_hairstyles_once() -> Optional[Dict[str, str]]:
         logger.warning("Hairstyle migration not done — %d character(s) failed (%s); retried at the next start",
                        len(failed), ", ".join(failed))
     else:
-        set_world_setting(HAIRSTYLE_FLAG, "1")
+        set_world_setting(HAIRSTYLE_FLAG, "1", strict=True)
     logger.info("Hairstyles: %d character(s) got their hairstyle worn, %d legacy hair key(s) dropped%s — "
                 "nothing rebuilt", len(result), keys,
                 f": {', '.join(f'{n} ({i})' for n, i in sorted(result.items()))}" if result else "")
@@ -1473,7 +1475,7 @@ def stamp_base_heads_once() -> Optional[Dict[str, str]]:
             signature = _stamp_base_head(name)
             _drop_legacy_base_hairstyle(name)
         except Exception as e:  # noqa: BLE001 — the next character still goes
-            logger.warning("Base head stamp %s: failed: %s", name, e)
+            step_failed(f"Base head stamp, {name}", e)
             failed.append(name)
             continue
         if signature:
@@ -1482,7 +1484,7 @@ def stamp_base_heads_once() -> Optional[Dict[str, str]]:
         logger.warning("Base head stamp not done — %d character(s) failed (%s); retried at the next start",
                        len(failed), ", ".join(failed))
     else:
-        set_world_setting(HEAD_STAMP_FLAG, "1")
+        set_world_setting(HEAD_STAMP_FLAG, "1", strict=True)
     logger.info("Base head stamp: %d stored base set(s) stamped%s — nothing rendered",
                 len(result),
                 f": {', '.join(f'{n} ({s})' for n, s in sorted(result.items()))}" if result else "")
@@ -1676,7 +1678,7 @@ def stamp_hair_jobs() -> int:
         try:
             done += garment_store.stamp_hair_jobs(name)
         except Exception as e:  # noqa: BLE001 — the next character still goes
-            logger.warning("Hair job stamp %s: failed: %s", name, e)
+            step_failed(f"Hair job stamp, {name}", e)
     if done:
         logger.info("Hair job stamp: %d stored hair job(s) — nothing rendered", done)
     return done
@@ -1698,7 +1700,7 @@ def stamp_base_pictures_once() -> Optional[Dict[str, List[str]]]:
         try:
             stamped = stamp_base_pictures(name)
         except Exception as e:  # noqa: BLE001 — the next character still goes
-            logger.warning("Base picture stamp %s: failed: %s", name, e)
+            step_failed(f"Base picture stamp, {name}", e)
             failed.append(name)
             continue
         if stamped:
@@ -1707,7 +1709,7 @@ def stamp_base_pictures_once() -> Optional[Dict[str, List[str]]]:
         logger.warning("Base picture stamp not done — %d character(s) failed (%s); retried at the next start",
                        len(failed), ", ".join(failed))
     else:
-        set_world_setting(PICTURE_STAMP_FLAG, "1")
+        set_world_setting(PICTURE_STAMP_FLAG, "1", strict=True)
     logger.info("Base picture stamp: %d stored base set(s) of %d character(s) carried over — nothing rendered",
                 sum(map(len, result.values())), len(result))
     return result

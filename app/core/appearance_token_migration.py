@@ -105,6 +105,7 @@ def migrate_dead_appearance_tokens_once() -> Dict[str, int]:
                                       save_character_profile)
     if get_world_setting(_GUARD_KEY):
         return result
+    failed = []
     for name in list_available_characters():
         profile = get_character_profile(name) or {}
         touched = False
@@ -119,7 +120,11 @@ def migrate_dead_appearance_tokens_once() -> Dict[str, int]:
             logger.info("Dead tokens removed from %s.%s: %s | now: %r",
                         name, field, "; ".join(dropped), new)
         if touched:
-            save_character_profile(name, profile)
-            result["characters"] += 1
-    set_world_setting(_GUARD_KEY, "1")
+            if save_character_profile(name, profile):
+                result["characters"] += 1
+            else:
+                failed.append(name)
+    if failed:
+        raise RuntimeError("profiles not saved: " + ", ".join(failed))
+    set_world_setting(_GUARD_KEY, "1", strict=True)
     return result

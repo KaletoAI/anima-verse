@@ -334,7 +334,7 @@ def migrate_scale_frame_once() -> Dict[str, int]:
     Idempotent via a world_kv flag; touches map3d in world.db and the model
     sidecars. Returns a small stats dict for the boot log.
     """
-    from app.models.world import (_load_world_data, upsert_locations,
+    from app.models.world import (_load_world_data, store_migrated,
                                   get_world_setting, set_world_setting,
                                   world_write_lock)
     if get_world_setting(_SCALE_FRAME_FLAG):
@@ -410,8 +410,8 @@ def migrate_scale_frame_once() -> Dict[str, int]:
         if changed:
             # Only an upsert: a boot migration must not delete a place that
             # is simply not in its snapshot.
-            upsert_locations(wdata.get("locations") or [], sync_world=True)
-    set_world_setting(_SCALE_FRAME_FLAG, "done")
+            store_migrated(wdata.get("locations") or [])
+    set_world_setting(_SCALE_FRAME_FLAG, "done", strict=True)
     return stats
 
 

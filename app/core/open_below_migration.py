@@ -22,6 +22,7 @@ failed world write is a WARNING and leaves the flag unset (the next start retrie
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("open_below_migration")
@@ -126,10 +127,9 @@ def prefill_once() -> Optional[Dict[str, List[str]]]:
         failed = [str(i.get("id")) for i in changed if not inventory._save_items([i])]
         result["world"] = [str(i.get("id")) for i in changed if str(i.get("id")) not in failed]
         if failed:
-            logger.warning("Open-below prefill: world items not saved (%s) — retried at the next start",
-                           ", ".join(failed))
+            step_failed("Open-below prefill, world items", f"not saved: {', '.join(failed)}")
         else:
-            set_world_setting(FLAG, "1")
+            set_world_setting(FLAG, "1", strict=True)
     if not shared_done:
         from app.core.timeutils import utc_now_iso
         shared = inventory._load_shared_items(strict=True)
@@ -139,7 +139,7 @@ def prefill_once() -> Optional[Dict[str, List[str]]]:
             inventory._save_shared_items(shared, meta={SHARED_KEY: utc_now_iso()})
             result["shared"] = [str(i.get("id")) for i in changed]
         except Exception as e:  # noqa: BLE001 — the marker stays unset: the next boot retries
-            logger.warning("Open-below prefill: shared items not saved: %s", e)
+            step_failed("Open-below prefill, shared items", e)
     logger.info("Open-below prefill done: %d world item(s), %d shared item(s) open below",
                 len(result["world"]), len(result["shared"]))
     return result

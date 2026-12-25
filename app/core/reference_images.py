@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("reference_images")
@@ -135,5 +136,5 @@ def move_all_gallery_references() -> int:
         try:
             total += len(move_gallery_references(name))
         except Exception as e:  # noqa: BLE001 — one character never stops the boot
-            logger.warning("Reference pictures of %s not moved: %s", name, e)
+            step_failed(f"Moving reference pictures out of the gallery, {name}", e)
     return total

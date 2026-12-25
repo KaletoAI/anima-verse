@@ -22,6 +22,7 @@ was not saved leaves the world flag unset, so the next start retries.
 """
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("trouser_params_migration")
@@ -93,7 +94,7 @@ def _migrate_world() -> Tuple[List[Dict[str, Any]], bool]:
                 logger.info("Trouser params migration (world): %s", change)
             else:
                 saved_all = False
-                logger.warning("Trouser params migration: world item %s not saved", item_id)
+                step_failed(f"Trouser params migration, world item {item_id}", "not saved")
     return changes, saved_all
 
 
@@ -130,8 +131,8 @@ def migrate_trouser_params_once() -> Optional[Dict[str, Any]]:
         try:
             changes.extend(_migrate_shared())
         except Exception as e:  # noqa: BLE001 — the marker stays unset: the next boot retries
-            logger.warning("Trouser params migration: shared items not saved: %s", e)
+            step_failed("Trouser params migration, shared items", e)
     if not world_done and saved_all:
-        set_world_setting(FLAG, "1")
+        set_world_setting(FLAG, "1", strict=True)
     logger.info("Trouser params migration done: %d piece(s) given trouser fields", len(changes))
     return {"items": changes}

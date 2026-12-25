@@ -9,6 +9,7 @@ from app.core import hull_styles, surface_textures, write_gate
 from app.core.hull_facts import hull_facts, with_storeys
 from app.core.hull_geometry import build_hull, fit_budget
 from app.core.hull_mesh import rng
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 from app.core.hull_util import timeout_s, tone_to_linear
 from app.core.scene_recipe import scene_mesh_placement
@@ -415,6 +416,7 @@ def cleanup_wall_write_back() -> int:
     if get_world_setting(flag) == "done":
         return 0
     changed = 0
+    failed = False
     for location in list_locations():
         location_id = location.get("id", "")
         try:
@@ -439,7 +441,9 @@ def cleanup_wall_write_back() -> int:
             if not upsert_location(updated, sync_world=True):
                 raise RuntimeError("location write failed")
             changed += 1
-        except Exception:
-            logger.exception("Hull wall write-back cleanup failed for %s", location_id)
-    set_world_setting(flag, "done")
+        except Exception as e:  # noqa: BLE001 — the next location still goes
+            step_failed(f"hull wall write-back cleanup, {location_id}", e)
+            failed = True
+    if not failed:
+        set_world_setting(flag, "done", strict=True)
     return changed

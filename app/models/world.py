@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Set, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 from app.core.db import get_connection, transaction
 from app.core.play_origin import ORIGIN_KEY, UNITS_KEY, carry_marks
@@ -748,8 +749,8 @@ def get_world_setting(key: str, default: str = "", *, strict: bool = False) -> s
         return default
 
 
-def set_world_setting(key: str, value: str) -> None:
-    """Write a world setting value into world_kv."""
+def set_world_setting(key: str, value: str, *, strict: bool = False) -> None:
+    """Write a world setting value into world_kv. ``strict``: a failed write raises (the done-marker of a migration)."""
     try:
         with transaction() as conn:
             conn.execute(
@@ -758,7 +759,9 @@ def set_world_setting(key: str, value: str) -> None:
                 (key, value or ""),
             )
     except Exception as e:
-        logger.warning("set_world_setting(%s) Fehler: %s", key, e)
+        if strict:
+            raise
+        logger.warning("set_world_setting(%s) failed: %s", key, e)
 
 
 # --- World Freeze ---------------------------------------------------------
@@ -1775,6 +1778,12 @@ def evict_rooms_to_ground(location_id: str, room_ids: List[str]) -> Dict[str, in
     return counts
 
 
+def store_migrated(locations: List[Dict[str, Any]]) -> None:
+    """The write of a boot migration: raises when nothing was stored, so that no marker calls it done."""
+    if not upsert_locations(locations, sync_world=True):
+        raise RuntimeError("the locations could not be saved")
+
+
 def migrate_ground_rooms_once() -> Dict[str, int]:
     """One-time, idempotent: give every location its ground room and move
     everything that stood in no room onto it.
@@ -1825,7 +1834,7 @@ def migrate_ground_rooms_once() -> Dict[str, int]:
                     "room with the reserved id %r — skipped, nothing moved "
                     "there", lid, loc.get("name", ""), GROUND_ROOM_ID)
         if changed:
-            upsert_locations(data.get("locations", []), sync_world=True)
+            store_migrated(data.get("locations", []))
 
     # Which locations have a usable ground now — collisions excluded.
     rooms_by_loc: Dict[str, List[str]] = {}
@@ -1859,7 +1868,7 @@ def migrate_ground_rooms_once() -> Dict[str, int]:
                 (GROUND_ROOM_ID, lid))
             counts["utterances"] += cur.rowcount or 0
 
-    set_world_setting("migration.ground_room_v1", "done")
+    set_world_setting("migration.ground_room_v1", "done", strict=True)
     logger.info(
         "ground-room migration: %d location(s) got the ground room, "
         "%d character(s) and %d utterance(s) moved onto it, "
@@ -1995,7 +2004,7 @@ def migrate_floor_rooms_once() -> Dict[str, int]:
                 counts["doors"] += doors
             changed = changed or bool(added)
         if changed:
-            upsert_locations(data.get("locations", []), sync_world=True)
+            store_migrated(data.get("locations", []))
     # AFTER THE SAVE, like every write path: the room is gone from the
     # blob first, then the characters standing in it are moved. The other
     # way round a crash in between would leave a character pointing at a
@@ -2003,7 +2012,7 @@ def migrate_floor_rooms_once() -> Dict[str, int]:
     # again to find it.
     for lid, removed in evicted:
         evict_rooms_to_ground(lid, removed)
-    set_world_setting("migration.floor_rooms_v1", "done")
+    set_world_setting("migration.floor_rooms_v1", "done", strict=True)
     logger.info(
         "floor-room migration: %d location(s) got %d corridor room(s), "
         "%d door(s) now lead into a corridor", counts["locations"],
@@ -2145,8 +2154,8 @@ def migrate_room_exits_once() -> Dict[str, int]:
                 layout.pop("exit", None)
                 changed = True
         if changed:
-            upsert_locations(data.get("locations", []), sync_world=True)
-    set_world_setting("migration.room_exit_doors_v1", "done")
+            store_migrated(data.get("locations", []))
+    set_world_setting("migration.room_exit_doors_v1", "done", strict=True)
     logger.info(
         "exit-door migration: %d room(s) with an exit point, %d door(s) "
         "created, %d skipped, %d without a hull",
@@ -2194,8 +2203,8 @@ def migrate_clear_entry_rooms_once() -> Dict[str, int]:
             counts["locations"] += 1
             changed = True
         if changed:
-            upsert_locations(data.get("locations", []), sync_world=True)
-    set_world_setting("migration.clear_entry_room_v1", "done")
+            store_migrated(data.get("locations", []))
+    set_world_setting("migration.clear_entry_room_v1", "done", strict=True)
     logger.info(
         "entry-room migration: %d location(s) cleared — arrivals land on "
         "the ground now", counts["locations"])
@@ -2866,9 +2875,9 @@ def cleanup_orphan_location_references() -> Dict[str, int]:
                     # to no location on purpose and must survive the sweep.
                     dangling.add(home)
             except Exception as e:
-                logger.debug("orphan scan failed for %s: %s", name, e)
+                step_failed(f"location-reference cleanup, {name}", e)
     except Exception as e:
-        logger.warning("orphan location scan unavailable: %s", e)
+        step_failed("location-reference cleanup", e)
         return {"known": 0, "schedule": 0, "home": 0, "standing": 0}
     if not dangling:
         return {"known": 0, "schedule": 0, "home": 0, "standing": 0}
@@ -3063,7 +3072,7 @@ def _migrate_transit_places_locked() -> Dict[str, int]:
         # logged by the helper and never aborts the boot.
         deleted_galleries = _remove_location_media(gone_ids)
         if fields_stripped:
-            upsert_locations(survivors, sync_world=True)
+            store_migrated(survivors)
         if victim_ids:
             # The migration deletes places like any other delete does, so it
             # owes the same reference sweep — otherwise it hands the world a
@@ -3490,8 +3499,7 @@ def migrate_building_image_type_once() -> Dict[str, int]:
             meta_file.write_text(json.dumps(meta, ensure_ascii=False, indent=2),
                                  encoding="utf-8")
         except Exception as exc:
-            logger.warning("building image-type migration skipped %s: %s",
-                           meta_file, exc)
+            step_failed(f"building image-type migration, {meta_file.parent.name}", exc)
             continue
         galleries += 1
         images += renamed
@@ -3575,7 +3583,7 @@ def migrate_map_images_once() -> Dict[str, int]:
             meta["image_types"] = types
             _save_gallery_meta(lid, meta)
         if changed:
-            upsert_locations(data.get("locations", []), sync_world=True)
+            store_migrated(data.get("locations", []))
     if images_deleted or fields_stripped:
         logger.info("map icons removed: %d images, %d fields",
                     images_deleted, fields_stripped)

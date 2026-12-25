@@ -17,6 +17,7 @@ The pure transform is shared with the pack import
 import json
 from typing import Any, Dict
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("prop_light_migration")
@@ -55,7 +56,7 @@ def migrate_prop_lights() -> Dict[str, int]:
                                 encoding="utf-8")
             moved += 1
         except (OSError, ValueError) as e:
-            logger.warning("Prop %s: light points could not be migrated: %s", pid, e)
+            step_failed(f"prop light migration, prop {pid}", e)
     if moved:
         logger.info("Prop lights name a list of points now: %s of %s prop(s) "
                     "had their single light point moved into it.", moved, seen)

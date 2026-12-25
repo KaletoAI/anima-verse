@@ -559,5 +559,5 @@ def migrate_storyteller_speaker_once() -> None:
             "UPDATE chat_messages SET metadata=json_set(metadata,'$.speaker',?) "
             "WHERE json_valid(metadata) AND json_extract(metadata,'$.speaker')=?",
             (new, legacy))
-    set_world_setting("migration.storyteller_speaker_v1", "done")
+    set_world_setting("migration.storyteller_speaker_v1", "done", strict=True)
     logger.info("storyteller-speaker migration applied (%s -> %s)", legacy, new)

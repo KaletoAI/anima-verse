@@ -71,6 +71,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core import thumbnails
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
 
@@ -1281,7 +1282,7 @@ def migrate_world_dirs_once() -> Dict[str, Any]:
             if rp != active and rp not in worlds:
                 worlds.append(rp)
     except OSError as e:
-        logger.warning("worlds root %s not readable: %s", active.parent, e)
+        step_failed("surface texture move to shared, worlds root", e)
 
     moved = kept = 0
     touched: List[str] = []
@@ -1323,11 +1324,7 @@ def migrate_kind_meta_once() -> Dict[str, int]:
         try:
             data = _read_kind_meta(strict=True)
         except SurfaceLibraryCorrupt as exc:
-            logger.error(
-                "Surface kind-meta migration skipped — corrupt library file %s (%s)",
-                exc.path,
-                exc.reason or exc,
-            )
+            step_failed(f"surface kind-meta migration, corrupt library file {exc.path}", exc)
             return {}
         # Kinds with files or blends but no meta entry at all also need seeding —
         # they used to live entirely off the curated map.

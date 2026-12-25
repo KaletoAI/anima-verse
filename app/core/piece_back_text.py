@@ -264,7 +264,7 @@ def migrate_once() -> Optional[Dict[str, Any]]:
                            "shared": "already" if shared_done else "done"}
     if not world_done:
         if _run_scope(world_items, "world", out):
-            set_world_setting(WORLD_FLAG, utc_now_iso())
+            set_world_setting(WORLD_FLAG, utc_now_iso(), strict=True)
         else:
             out["world"] = "incomplete"
     if not shared_done:
@@ -275,7 +275,7 @@ def migrate_once() -> Optional[Dict[str, Any]]:
                                                  meta={SHARED_KEY: utc_now_iso()})
             except Exception as e:  # noqa: BLE001 — the next start asks the same-answer pieces again
                 out["shared"] = "incomplete"
-                logger.warning("Back texts: the shared library marker was not saved: %s", e)
+                step_failed("Back text migration, shared library marker", e)
         else:
             out["shared"] = "incomplete"
     logger.info("Back texts derived (world %s, shared %s): %d written, %d need none, %d failed",

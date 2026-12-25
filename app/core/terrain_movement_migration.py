@@ -84,6 +84,6 @@ def migrate_terrain_movement_once() -> Dict[str, int]:
                 conn.execute("UPDATE terrain_types SET meta=? WHERE kind=?",
                              (json.dumps(row["meta"], ensure_ascii=False), row["kind"]))
         _bump_types_generation()
-    set_world_setting(_GUARD_KEY, "1")
+    set_world_setting(_GUARD_KEY, "1", strict=True)
     return {"rows": len(rows), "changed": len(changed), "overrides": len(overrides),
             "warnings": len(warnings)}

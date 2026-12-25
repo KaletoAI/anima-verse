@@ -18,6 +18,7 @@ boot.
 """
 from typing import Dict
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("room_stand_migration")
@@ -47,7 +48,7 @@ def migrate_room_stands_once() -> Dict[str, int]:
                 stats["moved"] += 1
         except Exception as e:
             stats["failed"] += 1
-            logger.warning("room stand migration: %s skipped (%s)", name, e)
-    set_world_setting(_FLAG, "1")
+            step_failed(f"room stand migration, {name}", e)
+    set_world_setting(_FLAG, "1", strict=True)
     logger.info("room stand migration: %s", stats)
     return stats

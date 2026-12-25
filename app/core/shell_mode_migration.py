@@ -19,6 +19,7 @@ set anyway. A list or profile that cannot be read raises before anything is writ
 """
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("shell_mode_migration")
@@ -99,7 +100,7 @@ def _drop_setting(name: str) -> bool:
             return False
         if save_character_profile(name, profile):
             return True
-    logger.warning("Shell mode migration %s: profile not saved — %s stays", name, SHAPE_KEY)
+    step_failed(f"Shell mode migration, {name}", f"profile not saved, {SHAPE_KEY} stays")
     return False
 
 
@@ -121,7 +122,7 @@ def migrate_shell_mode_once() -> Optional[Dict[str, Any]]:
     judged, changed = _judge_all(world_items, choices, "world")
     for item in changed:
         if not inventory._save_items([item]):
-            logger.warning("Shell mode migration: world item %s not saved", item.get("id"))
+            step_failed(f"Shell mode migration, world item {item.get('id')}", "not saved")
             judged.pop(str(item.get("id") or ""), None)
     if not shared_done:
         from app.core.timeutils import utc_now_iso
@@ -130,7 +131,7 @@ def migrate_shell_mode_once() -> Optional[Dict[str, Any]]:
             inventory._save_shared_items(shared_items, meta={SHARED_KEY: utc_now_iso()})
             judged.update(shared_judged)
         except Exception as e:  # noqa: BLE001 — the marker stays unset: the next boot retries
-            logger.warning("Shell mode migration: shared items not saved: %s", e)
+            step_failed("Shell mode migration, shared items", e)
 
     profiles: List[str] = []
     for name in ([] if world_done else names):
@@ -138,9 +139,9 @@ def migrate_shell_mode_once() -> Optional[Dict[str, Any]]:
             if _drop_setting(name):
                 profiles.append(name)
         except Exception as e:  # noqa: BLE001
-            logger.warning("Shell mode migration %s: profile step failed: %s", name, e)
+            step_failed(f"Shell mode migration, {name}", e)
     if not world_done:
-        set_world_setting(FLAG, "1")
+        set_world_setting(FLAG, "1", strict=True)
     logger.info("Shell mode migration done: %d item(s) now shell, %d profile(s) without %s",
                 len(judged), len(profiles), SHAPE_KEY)
     return {"items": judged, "profiles": profiles}

@@ -189,6 +189,7 @@ def migrate_height_to_profile_once() -> None:
     if get_world_setting("migrated_height_cm"):
         return
     moved = 0
+    failed = []
     unconverted = []
     for name in list_available_characters():
         profile = get_character_profile(name) or {}
@@ -196,9 +197,13 @@ def migrate_height_to_profile_once() -> None:
         if unconverted_word:
             unconverted.append(f"{name} ({unconverted_word!r})")
         if changed:
-            save_character_profile(name, profile)
-            moved += 1
-    set_world_setting("migrated_height_cm", "1")
+            if save_character_profile(name, profile):
+                moved += 1
+            else:
+                failed.append(name)
+    if failed:
+        raise RuntimeError("profiles not saved: " + ", ".join(failed))
+    set_world_setting("migrated_height_cm", "1", strict=True)
     if moved:
         logger.info("Height migration: %d character(s) migrated to cm", moved)
     if unconverted:

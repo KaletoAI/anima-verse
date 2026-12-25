@@ -26,6 +26,7 @@ import os
 import shutil
 from typing import Any, Dict, List, Optional
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("accessory_parts_migration")
@@ -130,7 +131,7 @@ def _migrate_world() -> Dict[str, Any]:
                 logger.info("Part migration (world): %s %s", kind, host_id)
             else:
                 out["saved_all"] = False
-                logger.warning("Part migration: world item %s not saved", host_id)
+                step_failed(f"Part item migration, world item {host_id}", "not saved")
     return out
 
 
@@ -180,13 +181,13 @@ def migrate_parts_once() -> Dict[str, int]:
         for k in total:
             total[k] += w[k]
         if w["saved_all"]:
-            set_world_setting(FLAG, "1")
+            set_world_setting(FLAG, "1", strict=True)
     if not shared_done:
         try:
             sh = _migrate_shared()
             for k in total:
                 total[k] += sh[k]
         except Exception as e:  # noqa: BLE001 — the marker stays unset: the next boot retries
-            logger.warning("Part migration: shared items not saved: %s", e)
+            step_failed("Part item migration, shared items", e)
     logger.info("accessory_parts migration done: %s", total)
     return total

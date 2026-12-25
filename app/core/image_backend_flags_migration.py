@@ -9,6 +9,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("image_backend_flags_migration")
@@ -31,7 +32,7 @@ def remove_character_backend_flags() -> int:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            logger.warning("Cannot clean backend flags in %s: %s", path, exc)
+            step_failed(f"character backend flags, {character_dir.name}", exc)
             continue
         if not isinstance(data, dict) or not isinstance(data.get("instances"), dict):
             continue

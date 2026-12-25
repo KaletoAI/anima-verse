@@ -275,11 +275,14 @@ def prepare_runtime() -> dict:
                 legacy_bindings[pid] = {v.get('stem'): copy.deepcopy(v['action_bindings'])
                     for v in variants if isinstance(v, dict) and isinstance(v.get('stem'), str)
                     and 'action_bindings' in v}
-    prerequisites = dict(places=migrate_places_once())
-    prerequisites["fields"] = None
+    # Each may fail and the start goes on: what the actions below cannot work with ends it.
+    prerequisites = dict(places=None, fields=None, groups=None)
+    with boot_step("places migration"):
+        prerequisites["places"] = migrate_places_once()
     with boot_step("prop field migration"):
         prerequisites["fields"] = migrate_prop_fields_once()
-    prerequisites["groups"] = migrate_place_groups_once()
+    with boot_step("place-group migration"):
+        prerequisites["groups"] = migrate_place_groups_once()
     logger.info("Prop action migration prerequisites: %s", prerequisites)
     inventory = migrate_actions(dry_run=True, legacy_bindings=legacy_bindings)
     logger.info("Prop action migration inventory: %d props, %d changed, %d issues",

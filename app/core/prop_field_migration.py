@@ -175,7 +175,8 @@ def _write_normalized(prop_id: str, meta: Dict[str, Any]) -> bool:
 
 def move_prop_fields() -> Dict[str, int]:
     """Walk every prop of THIS world and move the five fields. Returns
-    ``{"props": <seen>, "moved": <changed>}``.
+    ``{"props": <seen>, "moved": <changed>}``; raises after the last prop
+    when a sidecar could not be written.
 
     Only the field move, not the place-type rename: that one is its own boot
     migration with its own flag and its own log line, and counting its
@@ -183,6 +184,7 @@ def move_prop_fields() -> Dict[str, int]:
     """
     from app.core.props import _all_prop_ids, read_sidecar
     seen = moved = 0
+    failed = []
     for pid in _all_prop_ids():
         seen += 1
         meta = read_sidecar(pid)
@@ -190,6 +192,10 @@ def move_prop_fields() -> Dict[str, int]:
             continue
         if _write_normalized(pid, meta):
             moved += 1
+        else:
+            failed.append(pid)
+    if failed:
+        raise RuntimeError("props not written: " + ", ".join(failed))
     return {"props": seen, "moved": moved}
 
 
@@ -202,7 +208,7 @@ def migrate_prop_fields_once() -> Optional[Dict[str, int]]:
     if get_world_setting(_GUARD_KEY):
         return None
     stats = move_prop_fields()
-    set_world_setting(_GUARD_KEY, "1")
+    set_world_setting(_GUARD_KEY, "1", strict=True)
     if stats["moved"]:
         logger.info(
             "Size, description, ground offset and markers belong to the "

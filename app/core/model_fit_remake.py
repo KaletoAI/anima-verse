@@ -44,6 +44,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 from app.imagegen.routing import ROUTE_META_KEYS
 
@@ -188,12 +189,12 @@ def remake_once() -> Optional[Dict[str, Dict[str, Any]]]:
             done = remake_character(name)
         except Exception as e:  # noqa: BLE001 — the next character still goes; the flag waits
             failed = True
-            logger.warning("Model fit re-make of %s failed (retried at the next start): %s", name, e)
+            step_failed(f"Model fit re-make, {name}", e)
             continue
         if done["views"] or done["backs"]:
             result[name] = done
     if not failed:
-        set_world_setting(FLAG, "1")
+        set_world_setting(FLAG, "1", strict=True)
     remade = sum(1 for r in result.values() for o in {**r["views"], **r["backs"]}.values() if o == "remade")
     removed = sum(1 for r in result.values() for o in {**r["views"], **r["backs"]}.values() if o != "remade")
     logger.info("Model fits re-made by the composite: %d re-made, %d removed (drafted anew by the next Build), "
@@ -208,6 +209,6 @@ def start_once() -> None:
     def run() -> None:
         try:
             remake_once()
-        except Exception:  # noqa: BLE001 — retried at the next start
-            logger.exception("Model fit re-make failed (retried at the next start)")
+        except Exception as e:  # noqa: BLE001 — retried at the next start
+            step_failed("Model fit re-make", e)
     threading.Thread(target=run, daemon=True, name="model-fit-remake").start()

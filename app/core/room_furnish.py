@@ -59,6 +59,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core import furnish_needs, write_gate
 from app.core.db import get_connection, transaction
 from app.core.llm_json import llm_json
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
 
@@ -1112,7 +1113,7 @@ def drop_legacy_jobs() -> int:
         rows = get_connection().execute(
             "SELECT room_id, proposal FROM room_furnish").fetchall()
     except Exception as e:
-        logger.error("room_furnish legacy scan failed: %s", e)
+        step_failed("furnish legacy job cleanup", e)
         return 0
     stale = []
     for room_id, raw in rows:

@@ -23,5 +23,5 @@ def migrate_discovery_scale_once() -> int:
                         changed = True
             if changed and not upsert_location(location, sync_world=False):
                 raise RuntimeError("Could not migrate item discovery scale")
-        set_world_setting("discovery_scale", "stat")
+        set_world_setting("discovery_scale", "stat", strict=True)
         return count

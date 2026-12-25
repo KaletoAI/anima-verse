@@ -45,6 +45,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("hair_migration")
@@ -309,19 +310,18 @@ def _sweep(name: str, hair_ids: Set[str], deleted: Set[str]) -> Tuple[int, int, 
 
 def migrate_character(name: str, hair_items: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """Steps 1-4 for one character (module docstring). Never raises."""
-    from app.core import garment_store
     from app.models import inventory
     out: Dict[str, Any] = {"character": name, "method": "", "kept": "", "items": [], "dropped": [],
                            "files": 0, "bytes": 0, "failed": []}
     try:
         step = _profile_step(name, hair_items)
     except Exception as e:  # noqa: BLE001 — one character never stops the migration
-        logger.warning("Hair migration %s: profile step failed: %s", name, e)
+        step_failed(f"Hair migration, {name}", e)
         out["failed"].append(f"profile: {e}")
         return out
     out.update(method=step["method"], kept=step["kept"], dropped=step["dropped"])
     if not step["saved"]:
-        logger.warning("Hair migration %s: profile not saved — hair kept", name)
+        step_failed(f"Hair migration, {name}", "profile not saved, hair kept")
         out["failed"].append("profile not saved")
         return out
     deleted: Set[str] = set()
@@ -333,17 +333,17 @@ def migrate_character(name: str, hair_items: Dict[str, Dict[str, Any]]) -> Dict[
             if inventory.delete_item(item_id):
                 deleted.add(item_id)
             else:
-                logger.warning("Hair migration %s: item %s not deleted", name, item_id)
+                step_failed(f"Hair migration, {name}, item {item_id}", "not deleted")
                 out["failed"].append(f"item {item_id}")
         except Exception as e:  # noqa: BLE001
-            logger.warning("Hair migration %s: item %s not deleted: %s", name, item_id, e)
+            step_failed(f"Hair migration, {name}, item {item_id}", e)
             out["failed"].append(f"item {item_id}: {e}")
     out["items"] = sorted(deleted)
     report: Dict[str, Any] = {}
     try:
         report = _collect(name, deleted, step["kept"])
     except Exception as e:  # noqa: BLE001
-        logger.warning("Hair migration %s: collect under %s failed: %s", name, garment_store._root(name), e)
+        step_failed(f"Hair migration, {name}, collect", e)
         out["failed"].append(f"collect: {e}")
     for skip in report.get("skipped") or []:
         logger.warning("Hair migration %s: %s left (%s)", name, skip.get("key") if isinstance(skip, dict) else skip,
@@ -359,7 +359,7 @@ def migrate_character(name: str, hair_items: Dict[str, Dict[str, Any]]) -> Dict[
             from app.core import garment_assembly
             garment_assembly.schedule(name)
     except Exception as e:  # noqa: BLE001
-        logger.warning("Hair migration %s: sweep under %s failed: %s", name, garment_store._root(name), e)
+        step_failed(f"Hair migration, {name}, sweep", e)
         out["failed"].append(f"sweep: {e}")
     return out
 
@@ -404,10 +404,10 @@ def delete_all_hair_once() -> Optional[Dict[str, Any]]:
             if not inventory.is_shared_item(item_id) and inventory.delete_item(item_id):
                 orphans.append(item_id)
         except Exception as e:  # noqa: BLE001
-            logger.warning("Hair migration: orphan hair item %s not deleted: %s", item_id, e)
+            step_failed(f"Hair migration, orphan item {item_id}", e)
     if orphans:
         logger.info("Hair migration: hair items without an owning character deleted: %s", ", ".join(orphans))
-    set_world_setting(HAIR_FLAG, "1")
+    set_world_setting(HAIR_FLAG, "1", strict=True)
     logger.info("Hair migration done: %d character(s) touched, %d item(s) deleted, %.1f MB freed",
                 sum(1 for r in results if _touches(r)),
                 sum(len(r["items"]) for r in results) + len(orphans),

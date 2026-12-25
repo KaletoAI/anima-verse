@@ -20,6 +20,7 @@ periodic sub-job ``npc_hair_from_picture``; vision task ``PICTURE_TASK``).
 import re
 from typing import Any, Dict, List
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("npc_hair")
@@ -330,7 +331,7 @@ def migrate_npc_hair() -> Dict[str, int]:
                     with quiet_profile_edits():
                         saved = save_character_profile(name, profile)
                 if changed and not saved:
-                    logger.warning("NPC '%s': the hair migration could not be saved", name)
-        except Exception:  # noqa: BLE001 — one NPC never stops the others
-            logger.exception("NPC hair migration of %s failed", name)
+                    step_failed(f"NPC hair migration, {name}", "profile not saved")
+        except Exception as e:  # noqa: BLE001 — one NPC never stops the others
+            step_failed(f"NPC hair migration, {name}", e)
     return {"filled": filled, "hairstyles_removed": removed}

@@ -13,6 +13,7 @@ carries the field is never asked again, so repeated boots change nothing.
 """
 from typing import Dict
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger(__name__)
@@ -46,8 +47,8 @@ def migrate_lead_role_once() -> int:
                 animation_clips.clip_meta(entry.get("animation") or ""))
             try:
                 answer = str(provider(pose_key=key, roles=roles, role_gender=gender) or "").strip().lower()
-            except Exception:
-                logger.exception("pose.lead_role_default provider failed for %s", key)
+            except Exception as e:  # noqa: BLE001 — the next pose is still asked
+                step_failed(f"Lead role migration, pose {key}", e)
                 continue
             if answer not in roles:
                 continue

@@ -7,6 +7,8 @@ mark on every new save, so a record is never converted twice. The record's parke
 import logging
 from typing import Any, Dict
 
+from app.core.boot_steps import step_failed
+
 logger = logging.getLogger(__name__)
 
 
@@ -50,6 +52,7 @@ def migrate_fit_scale_once() -> Dict[str, Any]:
                 saved = None
             if saved is None:
                 out["failed"].append(item_id)
+                step_failed(f"fit scale migration, item {item_id}", "not saved")
                 continue
             out["converted"].append(item_id)
     if out["converted"]:

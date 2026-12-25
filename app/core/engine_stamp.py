@@ -64,7 +64,7 @@ ENGINE_PARTS: Dict[str, Tuple[str, ...]] = {
         "migrate_location_ids", "_generate_location_id", "_migrate_filesystem_and_backgrounds", "_migrate_references_to_ids",
         "_migrate_character_refs", "migrate_building_image_type_once", "rewrite_building_types", "migrate_map_images_once",
         "_MAP_ICON_KEYS", "_MAP_ICON_TYPES", "migrate_transit_places_once", "_migrate_transit_places_locked", "_TRANSIT_KEYS",
-        "migrate_ground_rooms_once", "ground_room_action", "ground_room_target", "GROUND_ROOM_ID", "migrate_floor_rooms_once",
+        "store_migrated", "migrate_ground_rooms_once", "ground_room_action", "ground_room_target", "GROUND_ROOM_ID", "migrate_floor_rooms_once",
         "evict_rooms_to_ground", "_drop_gallery_prompt", "corridor_door_rooms",
         "count_corridor_doors", "ensure_floor_rooms", "floor_levels", "floor_room_id",
         "floor_room_level", "is_floor_room", "FLOOR_ROOM_PREFIX", "migrate_room_exits_once", "project_exit_to_opening",

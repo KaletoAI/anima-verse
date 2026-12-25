@@ -39,6 +39,7 @@ Idempotent through the ``world_kv`` flag, like every other one-time repair.
 """
 from typing import Any, Dict, Optional, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("place_group_migration")
@@ -76,7 +77,7 @@ def rename_place_groups(markers: Any) -> int:
 
 def _rename_world_markers() -> int:
     """Room and ground layouts in the ``locations.meta`` blob."""
-    from app.models.world import _load_world_data, _save_world_data
+    from app.models.world import _load_world_data, store_migrated
     data = _load_world_data()
     changed = 0
     for loc in data.get("locations", []) or []:
@@ -89,7 +90,7 @@ def _rename_world_markers() -> int:
             if isinstance(lay, dict):
                 changed += rename_place_groups(lay.get("markers"))
     if changed:
-        _save_world_data(data)
+        store_migrated(data["locations"])
     return changed
 
 
@@ -119,8 +120,7 @@ def _rename_prop_markers() -> Tuple[int, int]:
             try:
                 prop_store._write_sidecar(pid, meta)
             except (OSError, ValueError) as e:
-                logger.warning("Prop %s: place-group rename could not be "
-                               "written: %s", pid, e)
+                step_failed(f"place-group migration, prop {pid}", e)
                 failed += 1
                 continue
             changed += n
@@ -148,7 +148,7 @@ def migrate_place_groups_once() -> Optional[Dict[str, int]]:
                        "could not be written — retrying on the next boot",
                        failed)
     else:
-        set_world_setting(_FLAG, "1")
+        set_world_setting(_FLAG, "1", strict=True)
     if any(stats.values()):
         # The place inventory is cached per location; without this the old
         # groups would be served until the TTL expires.

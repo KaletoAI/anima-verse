@@ -34,6 +34,8 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.core.boot_steps import step_failed
+
 logger = logging.getLogger(__name__)
 
 #: Section ids whose files Retrospect writes and a reset clears. Their content
@@ -134,7 +136,7 @@ def migrate_soul_blobs_once(only: Optional[str] = None) -> Dict[str, Any]:
     for name, template_col, profile_json in rows:
         try:
             profile = json.loads(profile_json or "{}")
-        except Exception:
+        except (TypeError, ValueError):
             continue
         if not isinstance(profile, dict):
             continue
@@ -189,8 +191,11 @@ def migrate_soul_blobs_once(only: Optional[str] = None) -> Dict[str, Any]:
                 finally:
                     invalidate_source_file(md_path)
             except Exception as exc:
-                logger.warning("soul-blob migration [%s]: writing %s failed: "
-                               "%s — key kept in the profile", name, relpath, exc)
+                if only:            # an import or a reset, no boot step
+                    logger.warning("soul-blob migration [%s]: writing %s failed: "
+                                   "%s — key kept in the profile", name, relpath, exc)
+                else:
+                    step_failed(f"soul-blob migration, {name}, {relpath}", exc)
                 keep.add(key)
                 continue
             # Verify at the consumer, not at the writer: if the rescued text

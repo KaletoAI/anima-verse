@@ -79,6 +79,6 @@ def migrate_terrain_surfaces_once(
         from app.core.surface_textures import library_kinds
         known_kinds = library_kinds()
     stats = assign_surfaces(known_kinds)
-    set_world_setting(_GUARD_KEY, "1")
+    set_world_setting(_GUARD_KEY, "1", strict=True)
     # assign_surfaces invalidates the cached effective catalog.
     return stats

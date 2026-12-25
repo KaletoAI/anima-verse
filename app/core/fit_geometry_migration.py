@@ -25,6 +25,8 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.core.boot_steps import step_failed
+
 logger = logging.getLogger(__name__)
 
 MARKER = ".geometry_judged"
@@ -129,7 +131,7 @@ def judge_world() -> Dict[str, Dict[str, Any]]:
         try:
             results[directory.name] = judge_character(directory.name)
         except Exception as exc:  # noqa: BLE001 — one character never stops the others
-            logger.warning("Geometry judgement of %s failed: %s", directory.name, exc)
+            step_failed(f"Fit geometry judgement, {directory.name}", exc)
     stamped = sum(len(r.get("stamped") or []) for r in results.values())
     if stamped:
         logger.info("Fit geometry judgement (Ruling A107): %d records kept current across texture-only rewrites",

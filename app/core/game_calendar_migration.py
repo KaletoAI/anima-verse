@@ -134,8 +134,8 @@ def _migrate_anchor(stats: Dict[str, int]) -> None:
         gt = iso_to_game(now.isoformat(timespec="seconds"), stats)
         if gt is None:
             return
-        set_world_setting(timeutils._KEY_ANCHOR_GAME, gt.canonical())
-        set_world_setting(timeutils._KEY_ANCHOR_REAL, now.isoformat(timespec="seconds"))
+        set_world_setting(timeutils._KEY_ANCHOR_GAME, gt.canonical(), strict=True)
+        set_world_setting(timeutils._KEY_ANCHOR_REAL, now.isoformat(timespec="seconds"), strict=True)
         stats["anchor"] += 1
         timeutils.invalidate_game_clock_cache()
         return
@@ -143,10 +143,10 @@ def _migrate_anchor(stats: Dict[str, int]) -> None:
     canonical = _convert(raw_game, stats)
     if canonical is None:
         return
-    set_world_setting(timeutils._KEY_ANCHOR_GAME, canonical)
+    set_world_setting(timeutils._KEY_ANCHOR_GAME, canonical, strict=True)
     if not (raw_real or "").strip():
         set_world_setting(timeutils._KEY_ANCHOR_REAL,
-                          timeutils.utc_now().isoformat(timespec="seconds"))
+                          timeutils.utc_now().isoformat(timespec="seconds"), strict=True)
     stats["anchor"] += 1
     timeutils.invalidate_game_clock_cache()
 
@@ -166,7 +166,7 @@ def _migrate_sleep_start(stats: Dict[str, int]) -> None:
         canonical = _convert(value, stats)
         if canonical is None:
             continue
-        set_world_setting(key, canonical)
+        set_world_setting(key, canonical, strict=True)
         stats["sleep_start"] += 1
 
 
@@ -258,11 +258,12 @@ def _migrate_profiles(stats: Dict[str, int]) -> None:
                                       list_available_characters,
                                       save_character_profile)
 
+    failed = []
     for name in list_available_characters():
         try:
             profile = get_character_profile(name) or {}
         except Exception as e:  # noqa: BLE001 — one bad profile must not stop the rest
-            logger.warning("game calendar migration: profile %s unreadable: %s", name, e)
+            step_failed(f"game calendar migration, profile {name}", e)
             continue
         changed = False
 
@@ -291,8 +292,12 @@ def _migrate_profiles(stats: Dict[str, int]) -> None:
 
         if changed:
             # NOT create_new: these are existing characters by definition.
-            save_character_profile(name, profile)
-            stats["profiles"] += 1
+            if save_character_profile(name, profile):
+                stats["profiles"] += 1
+            else:
+                failed.append(name)
+    if failed:
+        raise RuntimeError("profiles not saved: " + ", ".join(failed))
 
 
 def _migrate_scheduler(stats: Dict[str, int]) -> None:

@@ -28,6 +28,7 @@ anything is written.
 """
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("painted_mode_migration")
@@ -98,7 +99,7 @@ def _migrate_world() -> Tuple[List[Dict[str, Any]], bool]:
                 _log(change, "world")
             else:
                 saved_all = False
-                logger.warning("Painted mode migration: world item %s not saved", item_id)
+                step_failed(f"Painted mode migration, world item {item_id}", "not saved")
     return changes, saved_all
 
 
@@ -133,7 +134,7 @@ def _drop_keys(name: str) -> bool:
             profile.pop(key)
         if save_character_profile(name, profile):
             return True
-    logger.warning("Painted mode migration %s: profile not saved — %s stay", name, ", ".join(present))
+    step_failed(f"Painted mode migration, {name}", f"profile not saved, {', '.join(present)} stay")
     return False
 
 
@@ -156,16 +157,16 @@ def migrate_painted_mode_once() -> Optional[Dict[str, Any]]:
         try:
             changes.extend(_migrate_shared())
         except Exception as e:  # noqa: BLE001 — the marker stays unset: the next boot retries
-            logger.warning("Painted mode migration: shared items not saved: %s", e)
+            step_failed("Painted mode migration, shared items", e)
     profiles: List[str] = []
     for name in names:
         try:
             if _drop_keys(name):
                 profiles.append(name)
         except Exception as e:  # noqa: BLE001
-            logger.warning("Painted mode migration %s: profile step failed: %s", name, e)
+            step_failed(f"Painted mode migration, {name}", e)
     if not world_done and saved_all:
-        set_world_setting(FLAG, "1")
+        set_world_setting(FLAG, "1", strict=True)
     logger.info("Painted mode migration done: %d item(s) moved, %d profile(s) without %s",
                 len(changes), len(profiles), " / ".join(PROFILE_KEYS))
     return {"items": changes, "profiles": profiles}

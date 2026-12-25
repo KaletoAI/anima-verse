@@ -30,6 +30,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 from app.core.paths import (
     get_model_capabilities_path,
@@ -254,7 +255,7 @@ def migrate_model_capabilities_once() -> Optional[Dict[str, int]]:
         try:
             path.rename(path.with_suffix(path.suffix + ".migrated"))
         except Exception as e:
-            logger.warning("Could not rename %s: %s", path, e)
+            step_failed(f"model capabilities migration, {path}", e)
 
     from app.core.model_capabilities import invalidate_cache
 

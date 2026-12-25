@@ -9,6 +9,9 @@ EXPECTED VALUES, by hand from docs/superpowers/plans/2026-12-23-world-variants-s
   a  source   every world_kv key and schema_meta key a boot migration (engine_stamp.ENGINE_PARTS, *migrat*.py) uses, and every key
               named like a done-marker anywhere, is in world_partition.BUILD_MARKERS or in NOT_BUILD below with its reason. Both
               lists name only keys the code still has. A new marker in a made-up module is reported by name.
+              A marker only a package uses is explained by that package's manifest (world_kv, any side), never by a list here. Of
+              three made-up markers, own_v1 (package, declared), bare_v1 (package, not declared) and core_v1 (core, declared by a
+              package), only own_v1 is explained.
   b  export   BOOTED runs the migrations named there on an empty world. Of their markers these write build data -> in the manifest:
                 world_kv     places (rooms, props), ground room, floor rooms, exit doors, entry room, discovery scale, state prompt
                              drops, and the two hair migrations (they delete and make items)                                = 9
@@ -136,15 +139,25 @@ def used_keys(scan, parts):
     return keys, unknown
 
 
+def by_manifest(scan, declared):
+    """The world_kv keys only packages use and a package's manifest declares: ``declared`` is {key prefix: side}."""
+    core, package = set(), set()
+    for (label, _function), names in scan.kv_keys():
+        (package if label.startswith("plugins/") else core).update(text for text, _exact in names or ())
+    return {key for key in package - core if any(key.startswith(prefix) for prefix in declared)}
+
+
 def check_source():
+    from app.plugins.loader import package_world_kv
     from app.core import world_partition as partition
     from app.core.engine_stamp import ENGINE_PARTS
     listed = getattr(partition, "BUILD_MARKERS", {"world_kv": (), "schema_meta": ()})
-    keys, unknown = used_keys(Scan(python_sources([(ROOT / "app", "app", "app"), (ROOT / "plugins", "plugins", "plugins")])),
-                              ENGINE_PARTS)
+    scan = Scan(python_sources([(ROOT / "app", "app", "app"), (ROOT / "plugins", "plugins", "plugins")]))
+    keys, unknown = used_keys(scan, ENGINE_PARTS)
+    packages = {"world_kv": by_manifest(scan, package_world_kv()), "schema_meta": set()}
     check("every key written to schema_meta can be read off the code", unknown, [])
     for table in ("world_kv", "schema_meta"):
-        explained = set(listed[table]) | set(NOT_BUILD[table])
+        explained = set(listed[table]) | set(NOT_BUILD[table]) | packages[table]
         check(f"{table}: every marker travels or has a reason ({len(keys[table])})", sorted(keys[table] - explained), [])
         check(f"{table}: no marker travels and has a reason not to", sorted(set(listed[table]) & set(NOT_BUILD[table])), [])
         check(f"{table}: no reason for a key nobody uses", sorted(set(NOT_BUILD[table]) - keys[table]), [])
@@ -154,6 +167,12 @@ def check_source():
     probe, unknown = used_keys(Scan([("app/core/probe_migration.py", "app.core.probe_migration", PROBE)]), {})
     check("a new marker is reported by name", (probe, unknown),
           ({"world_kv": {"zz_probe_v1"}, "schema_meta": {"zz_schema_v1"}}, ["app/core/probe_migration.py"]))
+    write = 'def run(conn):\n    conn.execute("INSERT INTO world_kv (key, value) VALUES (?, ?)", ("migration.{}", "1"))\n'
+    made_up = Scan([("plugins/demo/own.py", "plugins.demo.own", write.format("own_v1")),
+                    ("plugins/demo/bare.py", "plugins.demo.bare", write.format("bare_v1")),
+                    ("app/core/core.py", "app.core.core", write.format("core_v1"))])
+    check("a package's marker is explained by its manifest only",
+          by_manifest(made_up, {"migration.own_v1": "play", "migration.core_v1": "play"}), {"migration.own_v1"})
 
 
 # --- the world ---------------------------------------------------------------------------------------------------------
