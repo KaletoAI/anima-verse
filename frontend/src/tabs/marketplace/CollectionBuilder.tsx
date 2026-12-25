@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { downloadBlob } from '../../lib/download'
 import { useToast } from '../../lib/Toast'
+import { useDiscardGuard } from '../../lib/useDraft'
 import {
   loadCharacters,
   loadItems,
@@ -121,6 +122,8 @@ export function CollectionBuilder({ onClose }: { onClose: () => void }) {
     return out
   }, [picked, withStates])
 
+  const { guard, dialog: discardDialog } = useDiscardGuard(!!name.trim() || entries.length > 0)
+
   const countIn = (section: Section) =>
     section.choices.filter((c) => picked[entryKey(section.type, c.id)]).length
 
@@ -168,206 +171,192 @@ export function CollectionBuilder({ onClose }: { onClose: () => void }) {
     }
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onClick={onClose}>
-      <div
-        className="ga-modal"
-        role="dialog"
-        aria-label={t('Build collection')}
-        style={{ maxWidth: 520, width: 'min(520px, 92vw)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="ga-modal-header">
-          <span>{t('Build collection')}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>
-            ×
-          </button>
+  return (
+    <>
+      <Modal title={t('Build collection')} busy={busy} onClose={() => guard(onClose)}
+        style={{ maxWidth: 520, width: 'min(520px, 92vw)' }} bodyStyle={{ maxHeight: '62vh', overflowY: 'auto' }}
+        footer={
+          <>
+            <span style={{ marginRight: 'auto', fontSize: 12, opacity: 0.7 }}>
+              {t('{n} selected').replace('{n}', String(entries.length))}
+            </span>
+            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)} disabled={busy}>
+              {t('Cancel')}
+            </button>
+            <button
+              type="button"
+              className="ga-btn ga-btn-sm ga-btn-primary"
+              onClick={submit}
+              disabled={busy || entries.length === 0}
+            >
+              {busy ? t('Building…') : t('Download ZIP')}
+            </button>
+          </>
+        }>
+        <div className="ga-hint" style={{ marginBottom: 8 }}>
+          {t('Pack several entities of this world into one ZIP. Import it later through the normal import dialog — it installs every entry.')}
         </div>
-        <div className="ga-modal-body" style={{ maxHeight: '62vh', overflowY: 'auto' }}>
-          <div className="ga-hint" style={{ marginBottom: 8 }}>
-            {t('Pack several entities of this world into one ZIP. Import it later through the normal import dialog — it installs every entry.')}
-          </div>
-          <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 2 }}>
-            {t('Collection name')}
-            <input
-              className="ga-input"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={busy}
-              placeholder={t('e.g. Village bundle')}
-            />
-          </label>
+        <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {t('Collection name')}
+          <input
+            className="ga-input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            disabled={busy}
+            placeholder={t('e.g. Village bundle')}
+          />
+        </label>
 
-          {sections === null ? (
-            <div className="ga-loading" style={{ marginTop: 10 }}>
-              {t('Loading…')}
-            </div>
-          ) : (
-            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {sections.map((section) => {
-                const isOpen = !!open[section.type]
-                const n = countIn(section)
-                return (
-                  <div
-                    key={section.type}
+        {sections === null ? (
+          <div className="ga-loading" style={{ marginTop: 10 }}>
+            {t('Loading…')}
+          </div>
+        ) : (
+          <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {sections.map((section) => {
+              const isOpen = !!open[section.type]
+              const n = countIn(section)
+              return (
+                <div
+                  key={section.type}
+                  style={{
+                    border: '1px solid var(--border, #30363d)',
+                    borderRadius: 6,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setOpen((o) => ({ ...o, [section.type]: !isOpen }))}
                     style={{
-                      border: '1px solid var(--border, #30363d)',
-                      borderRadius: 6,
-                      overflow: 'hidden',
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '6px 8px',
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      textAlign: 'left',
                     }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setOpen((o) => ({ ...o, [section.type]: !isOpen }))}
-                      style={{
-                        width: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: '6px 8px',
-                        background: 'transparent',
-                        border: 'none',
-                        color: 'inherit',
-                        cursor: 'pointer',
-                        fontSize: 13,
-                        textAlign: 'left',
-                      }}
-                    >
-                      <span style={{ opacity: 0.6 }}>{isOpen ? '▾' : '▸'}</span>
-                      <strong style={{ flex: 1 }}>{section.title}</strong>
-                      <span style={{ opacity: 0.6, fontSize: 12 }}>
-                        {n > 0 ? `${n} / ${section.choices.length}` : section.choices.length}
-                      </span>
-                    </button>
-                    {isOpen ? (
-                      <div style={{ padding: '0 8px 8px' }}>
-                        <input className="ga-input" placeholder={t('Filter by name or tag')}
-                          aria-label={t('Filter by name or tag')} value={filters[section.type] || ''}
-                          onChange={(e) => setFilters((prev) => ({ ...prev, [section.type]: e.target.value }))} />
-                        {section.choices.length === 0 ? (
-                          <div className="ga-hint">{t('Nothing exportable here.')}</div>
-                        ) : (
-                          <>
-                            <div style={{ display: 'flex', gap: 6, margin: '2px 0 6px' }}>
-                              <button
-                                type="button"
-                                className="ga-btn ga-btn-sm"
-                                onClick={() => toggleAll(section, true)}
-                                disabled={busy}
-                              >
-                                {t('Select all')}
-                              </button>
-                              <button
-                                type="button"
-                                className="ga-btn ga-btn-sm"
-                                onClick={() => toggleAll(section, false)}
-                                disabled={busy}
-                              >
-                                {t('Select none')}
-                              </button>
-                            </div>
-                            <div
-                              style={{
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 2,
-                                maxHeight: 190,
-                                overflowY: 'auto',
-                              }}
+                    <span style={{ opacity: 0.6 }}>{isOpen ? '▾' : '▸'}</span>
+                    <strong style={{ flex: 1 }}>{section.title}</strong>
+                    <span style={{ opacity: 0.6, fontSize: 12 }}>
+                      {n > 0 ? `${n} / ${section.choices.length}` : section.choices.length}
+                    </span>
+                  </button>
+                  {isOpen ? (
+                    <div style={{ padding: '0 8px 8px' }}>
+                      <input className="ga-input" placeholder={t('Filter by name or tag')}
+                        aria-label={t('Filter by name or tag')} value={filters[section.type] || ''}
+                        onChange={(e) => setFilters((prev) => ({ ...prev, [section.type]: e.target.value }))} />
+                      {section.choices.length === 0 ? (
+                        <div className="ga-hint">{t('Nothing exportable here.')}</div>
+                      ) : (
+                        <>
+                          <div style={{ display: 'flex', gap: 6, margin: '2px 0 6px' }}>
+                            <button
+                              type="button"
+                              className="ga-btn ga-btn-sm"
+                              onClick={() => toggleAll(section, true)}
+                              disabled={busy}
                             >
-                              {visible(section).map((c) => {
-                                const key = entryKey(section.type, c.id)
-                                return (
-                                  <label
-                                    key={key}
+                              {t('Select all')}
+                            </button>
+                            <button
+                              type="button"
+                              className="ga-btn ga-btn-sm"
+                              onClick={() => toggleAll(section, false)}
+                              disabled={busy}
+                            >
+                              {t('Select none')}
+                            </button>
+                          </div>
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 2,
+                              maxHeight: 190,
+                              overflowY: 'auto',
+                            }}
+                          >
+                            {visible(section).map((c) => {
+                              const key = entryKey(section.type, c.id)
+                              return (
+                                <label
+                                  key={key}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    fontSize: 12,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={!!picked[key]}
+                                    disabled={busy}
+                                    onChange={(e) =>
+                                      setPicked((p) => ({ ...p, [key]: e.target.checked }))
+                                    }
+                                  />
+                                  <span
                                     style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: 8,
-                                      fontSize: 12,
-                                      cursor: 'pointer',
+                                      flex: 1,
+                                      minWidth: 0,
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
                                     }}
                                   >
-                                    <input
-                                      type="checkbox"
-                                      checked={!!picked[key]}
-                                      disabled={busy}
-                                      onChange={(e) =>
-                                        setPicked((p) => ({ ...p, [key]: e.target.checked }))
-                                      }
-                                    />
-                                    <span
-                                      style={{
-                                        flex: 1,
-                                        minWidth: 0,
-                                        overflow: 'hidden',
-                                        textOverflow: 'ellipsis',
-                                        whiteSpace: 'nowrap',
-                                      }}
-                                    >
-                                      {c.label}
-                                    </span>
-                                  </label>
-                                )
-                              })}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-                )
-              })}
+                                    {c.label}
+                                  </span>
+                                </label>
+                              )
+                            })}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })}
 
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  fontSize: 13,
-                  padding: '6px 8px',
-                  border: '1px solid var(--border, #30363d)',
-                  borderRadius: 6,
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={withStates}
-                  disabled={busy}
-                  onChange={(e) => setWithStates(e.target.checked)}
-                />
-                <span style={{ flex: 1 }}>
-                  <strong>{t('World states')}</strong>{' '}
-                  <span style={{ opacity: 0.6, fontSize: 12 }}>
-                    — {t('the whole prompt-filter block of this world')}
-                  </span>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: 13,
+                padding: '6px 8px',
+                border: '1px solid var(--border, #30363d)',
+                borderRadius: 6,
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={withStates}
+                disabled={busy}
+                onChange={(e) => setWithStates(e.target.checked)}
+              />
+              <span style={{ flex: 1 }}>
+                <strong>{t('World states')}</strong>{' '}
+                <span style={{ opacity: 0.6, fontSize: 12 }}>
+                  — {t('the whole prompt-filter block of this world')}
                 </span>
-              </label>
-            </div>
-          )}
-        </div>
-        <div
-          className="ga-modal-footer"
-          style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'flex-end' }}
-        >
-          <span style={{ marginRight: 'auto', fontSize: 12, opacity: 0.7 }}>
-            {t('{n} selected').replace('{n}', String(entries.length))}
-          </span>
-          <button type="button" className="ga-btn ga-btn-sm" onClick={onClose} disabled={busy}>
-            {t('Cancel')}
-          </button>
-          <button
-            type="button"
-            className="ga-btn ga-btn-sm ga-btn-primary"
-            onClick={submit}
-            disabled={busy || entries.length === 0}
-          >
-            {busy ? t('Building…') : t('Download ZIP')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+              </span>
+            </label>
+          </div>
+        )}
+      </Modal>
+      {discardDialog}
+    </>
   )
 }

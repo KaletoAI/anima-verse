@@ -19,7 +19,7 @@
  * minutes, the meshes arrive after Accept while the room is already usable.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -740,20 +740,13 @@ export function FurnishDialog({ locationId, roomId, roomName, job, propInfo, pla
     body = <div className="ga-loading">{t('Loading…')}</div>
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
-      <div className="ga-modal" role="dialog"
-        aria-label={t('Furnish room')}
-        style={{ maxWidth: 1080, width: 'min(1080px, 94vw)' }}>
-        <div className="ga-modal-header">
-          <span>✨ {t('Furnish')} — {roomName || roomId}</span>
-          <button className="ga-modal-close" onClick={close} aria-label={t('Close')}>×</button>
-        </div>
-        <div className="ga-modal-body ga-furnish-body"><UnsavedScopeProvider scope={scope}>{body}</UnsavedScopeProvider></div>
-      </div>
+  return (
+    <>
+      <Modal title={`✨ ${t('Furnish')} — ${roomName || roomId}`} label={t('Furnish room')} onClose={close}
+        style={{ maxWidth: 1080, width: 'min(1080px, 94vw)' }} bodyClassName="ga-furnish-body">
+        <UnsavedScopeProvider scope={scope}>{body}</UnsavedScopeProvider>
+      </Modal>
       {leaveDialog}
-    </div>,
-    document.body,
+    </>
   )
 }

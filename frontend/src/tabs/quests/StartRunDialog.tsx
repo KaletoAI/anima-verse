@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Field } from '@anima/player-ui'
+import { Field, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { loadCharacters, loadItems, loadLocations } from '../../lib/refs'
 import type { CharacterRef, ItemRef, LocationRef } from '../../lib/refs'
 import { GROUND_ROOM_ID, isFloorRoom, roomLabel } from '../world/worldTypes'
@@ -62,17 +62,18 @@ export function StartRunDialog({
     loadItems().then(setItems).catch(() => setItems([]))
   }, [open, roles, initialBindings])
 
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
-
   const inWorld = useMemo(
     () => characters.filter((c) => !c.temporary && !c.status),
     [characters],
   )
+
+  const seed = useMemo(() => Object.fromEntries(roles.map((role) =>
+    [role.key, initialBindings ? pickFromBinding(role.kind, initialBindings[role.key]) : undefined])), [roles, initialBindings])
+  const dirty = open && roles.some((role) => {
+    const picked = bindingFor(role.kind, picks[role.key] || {})
+    return picked !== null && JSON.stringify(picked) !== JSON.stringify(bindingFor(role.kind, seed[role.key] || {}))
+  })
+  const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
 
   if (!open) return null
 
@@ -169,37 +170,33 @@ export function StartRunDialog({
     return <p className="ga-quest-error">{t('Unknown role kind')}: {role.kind}</p>
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onClick={onClose}>
-      <div className="ga-modal ga-quest-start" role="dialog" aria-label={t('Start run')}
-        onClick={(e) => e.stopPropagation()}>
-        <div className="ga-modal-header">
-          <span>{t('Start run')}: {title}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>×</button>
-        </div>
-        <div className="ga-modal-body ga-form">
-          {roles.length === 0 ? <p className="ga-form-hint">{t('This quest has no roles to bind.')}</p> : null}
-          {roles.map((role) => (
-            <Field key={role.key} label={role.key} hint={role.description || undefined}>
-              {picker(role)}
-            </Field>
-          ))}
-          {error ? (
-            <div className="ga-quest-error" role="alert">
-              <p>{error}</p>
-              {issues.length ? <IssueList issues={issues} /> : null}
-            </div>
-          ) : null}
-        </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-          <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>{t('Cancel')}</button>
-          <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!complete || busy}
-            onClick={() => { void start() }}>
-            {busy ? t('Starting…') : (submitLabel || t('Start'))}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <>
+      <Modal title={`${t('Start run')}: ${title}`} busy={busy} onClose={() => guard(onClose)}
+        className="ga-quest-start" bodyClassName="ga-form"
+        footer={
+          <>
+            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)}>{t('Cancel')}</button>
+            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!complete || busy}
+              onClick={() => { void start() }}>
+              {busy ? t('Starting…') : (submitLabel || t('Start'))}
+            </button>
+          </>
+        }>
+        {roles.length === 0 ? <p className="ga-form-hint">{t('This quest has no roles to bind.')}</p> : null}
+        {roles.map((role) => (
+          <Field key={role.key} label={role.key} hint={role.description || undefined}>
+            {picker(role)}
+          </Field>
+        ))}
+        {error ? (
+          <div className="ga-quest-error" role="alert">
+            <p>{error}</p>
+            {issues.length ? <IssueList issues={issues} /> : null}
+          </div>
+        ) : null}
+      </Modal>
+      {discardDialog}
+    </>
   )
 }

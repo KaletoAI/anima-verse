@@ -209,7 +209,6 @@ const STATES = {
   'tabs/world/RoomLayoutEditor.tsx#armedProp': 'the prop the next click on the plan sets down',
   'tabs/world/RoomLayoutEditor.tsx#armedVariant': 'the variant of that prop',
   'tabs/world-dev/FreeModePanel.tsx#confirmDiscard': 'opens a dialog that lists what is undone',
-  'tabs/world-dev/FreeModePanel.tsx#confirmEmptyAccept': 'opens a dialog of its own, deletes nothing',
 };
 const nowStates = states(join(ROOT, 'frontend/src'));
 eq('question states without a dialog', nowStates.filter((s) => !(s in STATES)), []);

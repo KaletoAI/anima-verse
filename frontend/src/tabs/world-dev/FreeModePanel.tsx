@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { syncHub } from '@anima/player-ui'
+import { syncHub, ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { debounced } from '../../lib/guardedPoll'
@@ -1175,97 +1174,35 @@ export function FreeModePanel({ model, provider, maxTokens, effort }: {
         />
       ) : null}
 
-      {confirmEmptyAccept && run ? (
-        <ConfirmEmptyAccept
-          onCancel={() => setConfirmEmptyAccept(false)}
-          onConfirm={() => { setConfirmEmptyAccept(false); void action('accept') }}
-        />
-      ) : null}
+      {/* Accept on a run with no remaining write: it keeps nothing, which is easy to miss after a rollback. */}
+      <ConfirmDialog open={confirmEmptyAccept && !!run} title={t('Accept this run?')}
+        message={t('Nothing of this run remains in the world — accept anyway?')} confirmLabel={t('Accept')}
+        onConfirm={() => { setConfirmEmptyAccept(false); void action('accept') }}
+        onClose={() => setConfirmEmptyAccept(false)} />
     </div>
   )
 }
 
-/** Accept on a run with no remaining write — an in-app dialog (no native
- *  box): accepting keeps nothing, which is easy to miss after a rollback. */
-function ConfirmEmptyAccept({ onCancel, onConfirm }: {
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  const { t } = useI18n()
-  const title = t('Accept this run?')
-  return createPortal(
-    <div className="ga-modal-backdrop" onClick={onCancel}>
-      <div
-        className="ga-modal"
-        role="dialog"
-        aria-label={title}
-        style={{ maxWidth: 480, width: 'min(480px, 92vw)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="ga-modal-header">
-          <span>{title}</span>
-          <button type="button" className="ga-modal-close" onClick={onCancel}>×</button>
-        </div>
-        <div className="ga-modal-body">
-          {t('Nothing of this run remains in the world — accept anyway?')}
-        </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-          <button type="button" className="ga-btn ga-btn-sm" onClick={onCancel}>{t('Cancel')}</button>
-          <button type="button" className="ga-btn ga-btn-primary ga-btn-sm" onClick={onConfirm}>
-            {t('Accept')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  )
-}
-
-/** The Discard confirmation — an in-app dialog (no native box), listing what
- *  the undo will remove: every element the run created that still exists. */
+/** The question before a discard, listing what the undo will remove: every element the run created that still exists. */
 function ConfirmDiscard({ preview, onCancel, onConfirm }: {
   preview: string[]
   onCancel: () => void
   onConfirm: () => void
 }) {
   const { t } = useI18n()
-  const title = t('Discard this run?')
-  return createPortal(
-    <div className="ga-modal-backdrop" onClick={onCancel}>
-      <div
-        className="ga-modal"
-        role="dialog"
-        aria-label={title}
-        style={{ maxWidth: 560, width: 'min(560px, 92vw)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="ga-modal-header">
-          <span>{title}</span>
-          <button type="button" className="ga-modal-close" onClick={onCancel}>×</button>
-        </div>
-        <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div>
-            {t('Every change of the run is undone, newest first. A value someone else changed since is skipped and listed afterwards.')}
-          </div>
-          {preview.length ? (
-            <>
-              <div className="ga-form-section-label">{t('Removed with it')}</div>
-              <ul className="ga-wd-free-preview">
-                {preview.map((p, i) => <li key={i}>{p}</li>)}
-              </ul>
-            </>
-          ) : (
-            <div className="ga-form-hint">{t('The run created nothing that still exists.')}</div>
-          )}
-        </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-          <button type="button" className="ga-btn ga-btn-sm" onClick={onCancel}>{t('Cancel')}</button>
-          <button type="button" className="ga-btn ga-btn-primary ga-btn-sm" onClick={onConfirm}>
-            {t('Discard')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <ConfirmDialog open danger title={t('Discard this run?')} confirmLabel={t('Discard')} onConfirm={onConfirm} onClose={onCancel}
+      message={t('Every change of the run is undone, newest first. A value someone else changed since is skipped and listed afterwards.')}>
+      {preview.length ? (
+        <>
+          <div className="ga-form-section-label">{t('Removed with it')}</div>
+          <ul className="ga-wd-free-preview">
+            {preview.map((p, i) => <li key={i}>{p}</li>)}
+          </ul>
+        </>
+      ) : (
+        <div className="ga-form-hint">{t('The run created nothing that still exists.')}</div>
+      )}
+    </ConfirmDialog>
   )
 }

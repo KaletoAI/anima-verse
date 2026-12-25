@@ -1,6 +1,6 @@
 import { isGeneratorBackend } from '../../lib/imageBackends'
 import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { SettingsLink } from '../../components/SettingsLink'
 import { ROUTING_SECTION } from '../../lib/serverPages'
@@ -107,64 +107,58 @@ export function ImageSetDialog({ location, onClose }: {
     </label>
   )
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !submitting) onClose() }}>
-      <div className="ga-modal" role="dialog" aria-label={t('Generate image set')} style={{ maxWidth: 520 }}>
-        <div className="ga-modal-header">
-          <span>🖼 {t('Generate image set')} — {location.name}</span>
-          <button className="ga-modal-close" onClick={onClose} disabled={submitting} aria-label={t('Close')}>×</button>
-        </div>
-        <div className="ga-modal-body">
-          {!options ? (
-            <div className="ga-loading">{t('Loading…')}</div>
-          ) : !options.length ? (
-            <div className="ga-form-hint">{t('No image backends available.')}</div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <label className="ga-imagegen-label">{t('Backend')}</label>
-              <select className="ga-input" value={backend} disabled={submitting}
-                onChange={(e) => setBackend(e.target.value)}>
-                <option value="">
-                  {routedName ? `${t('Auto (routing)')} → ${routedName}`
-                    : t('Auto (routing) — no backend available')}
-                </option>
-                {options.map((o) => (
-                  <option key={o.name} value={o.name}>{o.label}</option>
-                ))}
-              </select>
-              <label className="ga-imagegen-label">{t('Targets')}</label>
-              <div>
-                {check(t('Location'), incLocation, setIncLocation)}
-                {check(t('All rooms ({n})').replace('{n}', String(rooms.length)), incRooms, setIncRooms, rooms.length === 0)}
-              </div>
-              <div>
-                {check(t('Day'), incDay, setIncDay)}
-                {check(t('Night'), incNight, setIncNight)}
-              </div>
-              <div className="ga-form-hint">
-                {t('{n} images will be generated one after another.')
-                  .replace('{n}', String(jobs.length))}
-              </div>
-              {autoBlocked ? (
-                <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
-                  {t('The routing resolves no backend for location images right now — pick a backend or fill the chain.')}{' '}
-                  <SettingsLink section={ROUTING_SECTION}>{t('Open the routing')}</SettingsLink>
-                </div>
-              ) : null}
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                <button className="ga-btn ga-btn-sm" onClick={onClose} disabled={submitting}>
-                  {t('Cancel')}
-                </button>
-                <button className="ga-btn ga-btn-sm ga-btn-primary" onClick={() => { void start() }}
-                  disabled={submitting || !jobs.length || autoBlocked}>
-                  {submitting ? t('Starting…') : t('Generate {n} images').replace('{n}', String(jobs.length))}
-                </button>
-              </div>
+  return (
+    <Modal title={`🖼 ${t('Generate image set')} — ${location.name}`} label={t('Generate image set')}
+      busy={submitting} onClose={onClose} style={{ maxWidth: 520 }}
+      footer={
+        <>
+          <button className="ga-btn ga-btn-sm" onClick={onClose} disabled={submitting}>
+            {t('Cancel')}
+          </button>
+          <button className="ga-btn ga-btn-sm ga-btn-primary" onClick={() => { void start() }}
+            disabled={submitting || !options?.length || !jobs.length || autoBlocked}>
+            {submitting ? t('Starting…') : t('Generate {n} images').replace('{n}', String(jobs.length))}
+          </button>
+        </>
+      }>
+      {!options ? (
+        <div className="ga-loading">{t('Loading…')}</div>
+      ) : !options.length ? (
+        <div className="ga-form-hint">{t('No image backends available.')}</div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <label className="ga-imagegen-label">{t('Backend')}</label>
+          <select className="ga-input" value={backend} disabled={submitting}
+            onChange={(e) => setBackend(e.target.value)}>
+            <option value="">
+              {routedName ? `${t('Auto (routing)')} → ${routedName}`
+                : t('Auto (routing) — no backend available')}
+            </option>
+            {options.map((o) => (
+              <option key={o.name} value={o.name}>{o.label}</option>
+            ))}
+          </select>
+          <label className="ga-imagegen-label">{t('Targets')}</label>
+          <div>
+            {check(t('Location'), incLocation, setIncLocation)}
+            {check(t('All rooms ({n})').replace('{n}', String(rooms.length)), incRooms, setIncRooms, rooms.length === 0)}
+          </div>
+          <div>
+            {check(t('Day'), incDay, setIncDay)}
+            {check(t('Night'), incNight, setIncNight)}
+          </div>
+          <div className="ga-form-hint">
+            {t('{n} images will be generated one after another.')
+              .replace('{n}', String(jobs.length))}
+          </div>
+          {autoBlocked ? (
+            <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
+              {t('The routing resolves no backend for location images right now — pick a backend or fill the chain.')}{' '}
+              <SettingsLink section={ROUTING_SECTION}>{t('Open the routing')}</SettingsLink>
             </div>
-          )}
+          ) : null}
         </div>
-      </div>
-    </div>,
-    document.body,
+      )}
+    </Modal>
   )
 }

@@ -8,7 +8,7 @@ import { IMAGE_TYPES, isBuildingType, roomLabel, type GalleryResponse, type Loca
 import { ImageSetDialog } from './ImageSetDialog'
 import { openLightbox } from '../../components/Lightbox'
 import { useEnlarge } from '../../components/ZoomButton'
-import { thumbUrl, thumbWidth } from '@anima/player-ui'
+import { thumbUrl, thumbWidth, Modal } from '@anima/player-ui'
 import { useConfirm } from '../../lib/useConfirm'
 import { useDropGoneFields, useRecordDraft } from '../../lib/useDraft'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -828,43 +828,38 @@ export function LocationGallery({
       </div>
 
       {moveImage ? (
-        <div className="ga-modal-backdrop" onMouseDown={() => setMoveImage(null)}>
-          <div className="ga-modal" style={{ maxWidth: 460 }} onMouseDown={(e) => e.stopPropagation()}>
-            <div className="ga-modal-header">
-              <span>{t('Move image to…')}</span>
-              <button className="ga-modal-close" onClick={() => setMoveImage(null)}>×</button>
-            </div>
-            <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <img
-                src={`/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(moveImage)}`}
-                alt=""
-                {...enlarge(
-                  { src: `/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(moveImage)}`, alt: moveImage },
-                  { display: 'block', width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 6, background: 'var(--bg, #0d1117)' })}
-              />
-              <label style={{ fontSize: '0.85em' }}>
-                {t('Target location')}
-                <select
-                  className="ga-input"
-                  value={moveTarget}
-                  onChange={(e) => setMoveTarget(e.target.value)}
-                  style={{ width: '100%', marginTop: 4 }}
-                >
-                  <option value="">— {t('select')} —</option>
-                  {allLocations.filter((l) => l.id !== locationId).map((l) => (
-                    <option key={l.id} value={l.id}>{l.name}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="ga-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <Modal title={t('Move image to…')} onClose={() => setMoveImage(null)} style={{ maxWidth: 460 }}
+          bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+          footer={
+            <>
               <button className="ga-btn" onClick={() => setMoveImage(null)}>{t('Cancel')}</button>
               <button className="ga-btn ga-btn-primary" disabled={!moveTarget} onClick={submitMove}>
                 {t('Move')}
               </button>
-            </div>
-          </div>
-        </div>
+            </>
+          }>
+          <img
+            src={`/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(moveImage)}`}
+            alt=""
+            {...enlarge(
+              { src: `/world/locations/${encodeURIComponent(locationId)}/gallery/${encodeURIComponent(moveImage)}`, alt: moveImage },
+              { display: 'block', width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 6, background: 'var(--bg, #0d1117)' })}
+          />
+          <label style={{ fontSize: '0.85em' }}>
+            {t('Target location')}
+            <select
+              className="ga-input"
+              value={moveTarget}
+              onChange={(e) => setMoveTarget(e.target.value)}
+              style={{ width: '100%', marginTop: 4 }}
+            >
+              <option value="">— {t('select')} —</option>
+              {allLocations.filter((l) => l.id !== locationId).map((l) => (
+                <option key={l.id} value={l.id}>{l.name}</option>
+              ))}
+            </select>
+          </label>
+        </Modal>
       ) : null}
     </>
   )

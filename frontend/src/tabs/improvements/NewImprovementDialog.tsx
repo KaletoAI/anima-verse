@@ -17,11 +17,11 @@ import { isGeneratorBackend } from '../../lib/imageBackends'
  * anything starts.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { apiGet } from '../../lib/api'
-import { Field } from '@anima/player-ui'
+import { Field, Modal } from '@anima/player-ui'
 import { createImprovement, previewImprovement } from './api'
 import { hubJobsText } from './types'
 import type { ImprovementType, ParamField, PreviewResult } from './types'
@@ -67,30 +67,8 @@ export function NewImprovementDialog({
   const [busy, setBusy] = useState(false)
   const [imageOptions, setImageOptions] = useState<ImagegenOption[] | null>(null)
   const [meshBackends, setMeshBackends] = useState<MeshBackendOption[] | null>(null)
+  // The focus goes to the type, not to a footer button: it is the first thing to answer, and "Create" rests until then.
   const typeRef = useRef<HTMLSelectElement | null>(null)
-
-  // ESC closes (never mid-request, which would leave the user guessing what
-  // the server did); lock body scroll while open.
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prev
-    }
-  }, [open, busy, onClose])
-
-  // Focus goes to the TYPE select, not to a footer button: "Create" is
-  // disabled until a type is picked, so focusing it would leave the dialog
-  // with no focus at all — and the type is the first thing to answer anyway.
-  useEffect(() => {
-    if (open) typeRef.current?.focus()
-  }, [open])
 
   // Fresh state on every open — a dialog that reopens with the previous
   // entry's parameters half-filled is how a wrong entry gets created.
@@ -204,6 +182,8 @@ export function NewImprovementDialog({
     }
   }, [label, mode, onCreated, activeParams, t, toast, type])
 
+  const { guard, dialog: discardDialog } = useDiscardGuard(open && !!typeId)
+
   if (!open) return null
 
   /** A select over the options the SERVER put on the field. */
@@ -261,119 +241,112 @@ export function NewImprovementDialog({
     }
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onClick={onClose}>
-      <div className="ga-modal" role="dialog" aria-label={t('New improvement')}
-        style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
-        <div className="ga-modal-header">
-          <span>{t('New improvement')}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>
-            ×
-          </button>
-        </div>
-        <div className="ga-modal-body">
-          <div className="ga-form">
-            <Field label={t('Type')}>
-              <select className="ga-input" value={typeId} ref={typeRef}
-                onChange={(e) => pickType(e.target.value)}>
-                <option value="">{t('— select —')}</option>
-                {types.map((x) => (
-                  <option key={x.id} value={x.id}>{t(x.label)}</option>
-                ))}
-              </select>
-            </Field>
-            {type?.description ? (
-              <div className="ga-form-hint">{t(type.description)}</div>
-            ) : null}
+  return (
+    <>
+      <Modal title={t('New improvement')} busy={busy} initialFocus={typeRef} onClose={() => guard(onClose)}
+        style={{ maxWidth: 520 }}
+        footer={
+          <>
+            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)}>
+              {t('Cancel')}
+            </button>
+            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
+              disabled={!type || busy || missing} onClick={create}>
+              {t('Create')}
+            </button>
+          </>
+        }>
+        <div className="ga-form">
+          <Field label={t('Type')}>
+            <select className="ga-input" value={typeId} ref={typeRef}
+              onChange={(e) => pickType(e.target.value)}>
+              <option value="">{t('— select —')}</option>
+              {types.map((x) => (
+                <option key={x.id} value={x.id}>{t(x.label)}</option>
+              ))}
+            </select>
+          </Field>
+          {type?.description ? (
+            <div className="ga-form-hint">{t(type.description)}</div>
+          ) : null}
 
-            {type ? (
-              <>
-                {type.params_schema.filter((field) => fieldVisible(field, activeParams)).map((field) => (
-                  <Field key={field.key} label={t(field.label)}>
-                    {renderField(field)}
-                  </Field>
-                ))}
-
-                <Field label={t('Label')}
-                  hint={t('The name this entry carries in the queue.')}>
-                  <input className="ga-input" value={label}
-                    onChange={(e) => {
-                      setLabelTouched(true)
-                      setLabelDraft(e.target.value)
-                    }} />
+          {type ? (
+            <>
+              {type.params_schema.filter((field) => fieldVisible(field, activeParams)).map((field) => (
+                <Field key={field.key} label={t(field.label)}>
+                  {renderField(field)}
                 </Field>
+              ))}
 
-                <Field label={t('Mode')}
-                  hint={t('A one-shot entry closes when its candidates are done; a standing one keeps scanning for new ones.')}>
-                  <div style={{ display: 'flex', gap: 12 }}>
-                    <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                      <input type="radio" name="imp-mode"
-                        checked={mode === 'one_shot'}
-                        onChange={() => setMode('one_shot')} />
-                      <span>{t('One-shot')}</span>
-                    </label>
-                    <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                      <input type="radio" name="imp-mode"
-                        checked={mode === 'standing'}
-                        onChange={() => setMode('standing')} />
-                      <span>{t('Standing')}</span>
-                    </label>
-                  </div>
-                </Field>
+              <Field label={t('Label')}
+                hint={t('The name this entry carries in the queue.')}>
+                <input className="ga-input" value={label}
+                  onChange={(e) => {
+                    setLabelTouched(true)
+                    setLabelDraft(e.target.value)
+                  }} />
+              </Field>
 
-                <div className="ga-imp-preview">
-                  <button type="button" className="ga-btn ga-btn-sm"
-                    disabled={busy || missing} onClick={runPreview}>
-                    {t('Preview candidates')}
-                  </button>
-                  {preview ? (
-                    <>
-                      <div className="ga-form-hint">
-                        {t('{n} candidates').replace('{n}',
-                          String(preview.count))}
-                      </div>
-                      {preview.count ? (
-                        <div className="ga-form-hint">
-                          {t('≈ {n} hub jobs').replace('{n}',
-                            String(preview.hub_jobs))}
-                          {preview.unknown
-                            ? ` ${t('+ {m} unknown').replace('{m}',
-                              String(preview.unknown))}`
-                            : ''}
-                        </div>
-                      ) : null}
-                      {preview.sample.length ? (
-                        <ul className="ga-imp-preview-list">
-                          {/* Candidate labels are not unique (two characters
-                              may share a name) — the position is. */}
-                          {preview.sample.map((s, i) => (
-                            <li key={`${i}:${s.label}`}>
-                              {s.label}
-                              {' · '}{hubJobsText(s.hub_jobs, t)}
-                              {s.note ? ` · ${s.note}` : ''}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-                    </>
-                  ) : null}
+              <Field label={t('Mode')}
+                hint={t('A one-shot entry closes when its candidates are done; a standing one keeps scanning for new ones.')}>
+                <div style={{ display: 'flex', gap: 12 }}>
+                  <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                    <input type="radio" name="imp-mode"
+                      checked={mode === 'one_shot'}
+                      onChange={() => setMode('one_shot')} />
+                    <span>{t('One-shot')}</span>
+                  </label>
+                  <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                    <input type="radio" name="imp-mode"
+                      checked={mode === 'standing'}
+                      onChange={() => setMode('standing')} />
+                    <span>{t('Standing')}</span>
+                  </label>
                 </div>
-              </>
-            ) : null}
-          </div>
+              </Field>
+
+              <div className="ga-imp-preview">
+                <button type="button" className="ga-btn ga-btn-sm"
+                  disabled={busy || missing} onClick={runPreview}>
+                  {t('Preview candidates')}
+                </button>
+                {preview ? (
+                  <>
+                    <div className="ga-form-hint">
+                      {t('{n} candidates').replace('{n}',
+                        String(preview.count))}
+                    </div>
+                    {preview.count ? (
+                      <div className="ga-form-hint">
+                        {t('≈ {n} hub jobs').replace('{n}',
+                          String(preview.hub_jobs))}
+                        {preview.unknown
+                          ? ` ${t('+ {m} unknown').replace('{m}',
+                            String(preview.unknown))}`
+                          : ''}
+                      </div>
+                    ) : null}
+                    {preview.sample.length ? (
+                      <ul className="ga-imp-preview-list">
+                        {/* Candidate labels are not unique (two characters
+                            may share a name) — the position is. */}
+                        {preview.sample.map((s, i) => (
+                          <li key={`${i}:${s.label}`}>
+                            {s.label}
+                            {' · '}{hubJobsText(s.hub_jobs, t)}
+                            {s.note ? ` · ${s.note}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            </>
+          ) : null}
         </div>
-        <div className="ga-modal-footer"
-          style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-          <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>
-            {t('Cancel')}
-          </button>
-          <button type="button" className="ga-btn ga-btn-sm ga-btn-primary"
-            disabled={!type || busy || missing} onClick={create}>
-            {t('Create')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+      </Modal>
+      {discardDialog}
+    </>
   )
 }

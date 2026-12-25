@@ -4,8 +4,7 @@
  * server builds the model from it. Moving and turning stay the map's gestures.
  */
 import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Field } from '@anima/player-ui'
+import { Field, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -85,7 +84,6 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
   const [base, setBase] = useState(shown)
   const dirty = shown !== base
   const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
-  const leave = () => { if (!busy) guard(onClose) }
 
   useEffect(() => {
     if (!id) return
@@ -130,11 +128,18 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
   const party = hull?.overrides.party_edges || []
   const edgeNames = [t('Back'), t('Right'), t('Front'), t('Left')]
 
-  return createPortal(<><div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) leave() }}>
-    <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Backdrop building')} style={{ maxWidth: 760, width: '92vw' }}>
-      <div className="ga-modal-header"><strong>{id ? t('Backdrop building') : t('New backdrop building')}</strong>
-        <button type="button" className="ga-modal-close" onClick={leave}>×</button></div>
-      <div className="ga-modal-body ga-form" style={{ maxHeight: '70vh', overflowY: 'auto', gap: 8 }}>
+  return (
+    <>
+      <Modal title={id ? t('Backdrop building') : t('New backdrop building')} busy={busy}
+        onClose={() => guard(onClose)} style={{ maxWidth: 760, width: '92vw' }} bodyClassName="ga-form"
+        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto', gap: 8 }}
+        footer={
+          <>
+            {/* A new building may be put up as the dialog opens, so only a stored one rests while it is unchanged. */}
+            <DetailToolbar inline saveKind={!id ? 'create' : needsBlender ? 'blender' : undefined} dirty={id ? dirty : dirty || undefined}
+              saving={busy} saveDisabled={!ready} onSave={() => { void save() }} onDiscard={id ? discard : undefined} onCancel={onClose} />
+          </>
+        }>
         <p className="ga-hint">{t('A building nobody can enter: only its outside. It stands at once as a plain box; Blender builds the full hull in the background.')}</p>
         {!id ? <div className="ga-form-row">
           <Field label={t('Kind')}><select className="ga-input" value={spec.kind} onChange={(e) => setSpec(e.target.value === 'stack'
@@ -190,12 +195,8 @@ export function BuildingDialog({ id, at, options, onClose, onSaved }: {
             : <p className="ga-hint">{t('Neon signs can be hung once the building stands.')}</p>}
         </> : null}
         {error ? <p className="ga-field-warn" role="alert">{error}</p> : null}
-      </div>
-      <div className="ga-modal-footer">
-        {/* A new building may be put up as the dialog opens, so only a stored one rests while it is unchanged. */}
-        <DetailToolbar inline saveKind={!id ? 'create' : needsBlender ? 'blender' : undefined} dirty={id ? dirty : dirty || undefined}
-          saving={busy} saveDisabled={!ready} onSave={() => { void save() }} onDiscard={id ? discard : undefined} onCancel={onClose} />
-      </div>
-    </div>
-  </div>{discardDialog}</>, document.body)
+      </Modal>
+      {discardDialog}
+    </>
+  )
 }

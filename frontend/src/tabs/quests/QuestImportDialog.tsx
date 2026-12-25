@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { importPack, importPreview, importSuggest, questError } from './api'
 import type { ImportPreview, ImportRole, PackSource } from './api'
 import { IssueList } from './IssueList'
@@ -66,6 +67,8 @@ export function QuestImportDialog({ source, onClose, onImported }: {
     [preview],
   )
   const initial = useMemo(() => (Object.keys(picks).length ? picks : undefined), [picks])
+
+  const { guard, dialog: discardDialog } = useDiscardGuard(!!source && Object.keys(picks).length > 0)
 
   if (!source) return null
   const complete = (preview?.roles || []).every(
@@ -133,65 +136,63 @@ export function QuestImportDialog({ source, onClose, onImported }: {
     return b ? <span>{Object.values(b).join(' / ')}</span> : <span style={{ color: '#e0a356' }}>{t('Not bound yet')}</span>
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop">
-      <div className="ga-modal" role="dialog" aria-label={t('Import quest')} style={{ maxWidth: 760 }}>
-        <div className="ga-modal-header">
-          <span>{preview?.type === 'story' ? t('Import story') : t('Import quest')}{preview ? `: ${preview.name}` : ''}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>×</button>
-        </div>
-        <div className="ga-modal-body ga-form">
-          {busy && !preview ? <p className="ga-form-hint">{t('Reading the pack…')}</p> : null}
-          {preview?.summary ? <p className="ga-form-hint">{preview.summary}</p> : null}
-          {preview ? preview.roles.map((r) => (
-            <div key={r.key} className="ga-form-row" style={{ gap: 8, alignItems: 'baseline' }}>
-              <code style={{ minWidth: 90 }}>{r.key}</code>
-              <span style={{ minWidth: 70 }}>{kindLabel[r.kind] || r.kind}</span>
-              <span style={{ flex: 1 }}>{r.description}</span>
-              <span style={{ flex: 1 }}>{status(r)}</span>
-            </div>
-          )) : null}
-          {preview && preview.roles.length === 0 ? <p className="ga-form-hint">{t('This quest has no roles to bind.')}</p> : null}
-          {preview?.props.length ? (
-            <p className="ga-form-hint">
-              {t('Props in the pack: {list}').replace('{list}', preview.props.map(
-                (p) => p.prop_id + (p.present ? ` (${t('already here')})` : '')).join(', '))}
-            </p>
-          ) : null}
-          {preview?.validation.length ? (
-            <p className="ga-form-hint">{t('The quest has authoring issues; it is imported as a draft.')}</p>
-          ) : null}
-          {activePreviewIssues.length ? (
-            <div className="ga-quest-error" role="alert">
-              <p>{t('This pack cannot be imported here:')}</p>
-              <IssueList issues={activePreviewIssues} />
-            </div>
-          ) : null}
-          {error ? (
-            <div className="ga-quest-error" role="alert">
-              <p>{error}</p>
-              {issues.length ? <IssueList issues={issues} /> : null}
-            </div>
-          ) : null}
-        </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-          {openRoles.length && !unfixable ? (
-            <button className="ga-btn ga-btn-sm" type="button" disabled={busy} onClick={() => { void suggest() }}>{t('Suggest')}</button>
-          ) : null}
-          {pickerRoles.length && !unfixable ? (
-            <button className="ga-btn ga-btn-sm" type="button" disabled={busy} onClick={() => setBinding(true)}>{t('Bind roles…')}</button>
-          ) : null}
-          <button className="ga-btn ga-btn-sm" type="button" onClick={onClose}>{t('Cancel')}</button>
-          <button className="ga-btn ga-btn-sm ga-btn-primary" type="button"
-            disabled={busy || !preview || activePreviewIssues.length > 0 || !complete}
-            onClick={() => { void doImport() }}>{busy && preview ? t('Importing…') : t('Import')}</button>
-        </div>
-      </div>
+  return (
+    <>
+      <Modal
+        title={`${preview?.type === 'story' ? t('Import story') : t('Import quest')}${preview ? `: ${preview.name}` : ''}`}
+        busy={busy && !!preview} onClose={() => guard(onClose)} style={{ maxWidth: 760 }} bodyClassName="ga-form"
+        footer={
+          <>
+            {openRoles.length && !unfixable ? (
+              <button className="ga-btn ga-btn-sm" type="button" disabled={busy} onClick={() => { void suggest() }}>{t('Suggest')}</button>
+            ) : null}
+            {pickerRoles.length && !unfixable ? (
+              <button className="ga-btn ga-btn-sm" type="button" disabled={busy} onClick={() => setBinding(true)}>{t('Bind roles…')}</button>
+            ) : null}
+            <button className="ga-btn ga-btn-sm" type="button" onClick={() => guard(onClose)}>{t('Cancel')}</button>
+            <button className="ga-btn ga-btn-sm ga-btn-primary" type="button"
+              disabled={busy || !preview || activePreviewIssues.length > 0 || !complete}
+              onClick={() => { void doImport() }}>{busy && preview ? t('Importing…') : t('Import')}</button>
+          </>
+        }>
+        {busy && !preview ? <p className="ga-form-hint">{t('Reading the pack…')}</p> : null}
+        {preview?.summary ? <p className="ga-form-hint">{preview.summary}</p> : null}
+        {preview ? preview.roles.map((r) => (
+          <div key={r.key} className="ga-form-row" style={{ gap: 8, alignItems: 'baseline' }}>
+            <code style={{ minWidth: 90 }}>{r.key}</code>
+            <span style={{ minWidth: 70 }}>{kindLabel[r.kind] || r.kind}</span>
+            <span style={{ flex: 1 }}>{r.description}</span>
+            <span style={{ flex: 1 }}>{status(r)}</span>
+          </div>
+        )) : null}
+        {preview && preview.roles.length === 0 ? <p className="ga-form-hint">{t('This quest has no roles to bind.')}</p> : null}
+        {preview?.props.length ? (
+          <p className="ga-form-hint">
+            {t('Props in the pack: {list}').replace('{list}', preview.props.map(
+              (p) => p.prop_id + (p.present ? ` (${t('already here')})` : '')).join(', '))}
+          </p>
+        ) : null}
+        {preview?.validation.length ? (
+          <p className="ga-form-hint">{t('The quest has authoring issues; it is imported as a draft.')}</p>
+        ) : null}
+        {activePreviewIssues.length ? (
+          <div className="ga-quest-error" role="alert">
+            <p>{t('This pack cannot be imported here:')}</p>
+            <IssueList issues={activePreviewIssues} />
+          </div>
+        ) : null}
+        {error ? (
+          <div className="ga-quest-error" role="alert">
+            <p>{error}</p>
+            {issues.length ? <IssueList issues={issues} /> : null}
+          </div>
+        ) : null}
+      </Modal>
       <StartRunDialog open={binding} templateId="" title={preview?.name || ''} roles={pickerRoles}
         initialBindings={initial} submitLabel={t('Use')}
         onClose={() => setBinding(false)} onStarted={() => setBinding(false)}
         onSubmitBindings={(b) => { setPicks((prev) => ({ ...prev, ...b })); setBinding(false) }} />
-    </div>,
-    document.body,
+      {discardDialog}
+    </>
   )
 }

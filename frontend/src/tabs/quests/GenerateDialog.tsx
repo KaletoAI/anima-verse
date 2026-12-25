@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Field } from '@anima/player-ui'
+import { Field, Modal } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { loadCharacters } from '../../lib/refs'
 import type { CharacterRef } from '../../lib/refs'
 import { generateQuest, questError } from './api'
@@ -36,17 +36,12 @@ export function GenerateDialog({
     loadCharacters().then(setCharacters).catch(() => setCharacters([]))
   }, [open])
 
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
-
   const inWorld = useMemo(
     () => characters.filter((c) => !c.temporary && !c.status),
     [characters],
   )
+
+  const { guard, dialog: discardDialog } = useDiscardGuard(open && (!!brief.trim() || !!giver))
 
   if (!open) return null
 
@@ -67,41 +62,37 @@ export function GenerateDialog({
     }
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onClick={onClose}>
-      <div className="ga-modal ga-quest-start" role="dialog" aria-label={t('Generate with LLM')}
-        onClick={(e) => e.stopPropagation()}>
-        <div className="ga-modal-header">
-          <span>{t('Generate with LLM')}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>×</button>
-        </div>
-        <div className="ga-modal-body ga-form">
-          <Field label={t('Brief')}>
-            <textarea className="ga-textarea" rows={4} maxLength={MAX_BRIEF_CHARS} value={brief}
-              placeholder={t('A short idea, e.g. the innkeeper needs someone to fetch herbs from the forest')}
-              onChange={(e) => setBrief(e.target.value)} />
-          </Field>
-          <Field label={t('Quest giver')}>
-            <select className="ga-input" value={giver} onChange={(e) => setGiver(e.target.value)}>
-              <option value="">{t('— no giver —')}</option>
-              {inWorld.map((c) => <option key={c.name} value={c.name}>{c.display_name || c.name}</option>)}
-            </select>
-          </Field>
-          {error ? (
-            <div className="ga-quest-error" role="alert">
-              <p>{error}</p>
-            </div>
-          ) : null}
-        </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-          <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>{t('Cancel')}</button>
-          <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!trimmed || busy}
-            onClick={() => { void submit() }}>
-            {busy ? t('Generating…') : t('Generate')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <>
+      <Modal title={t('Generate with LLM')} busy={busy} onClose={() => guard(onClose)} className="ga-quest-start"
+        bodyClassName="ga-form"
+        footer={
+          <>
+            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(onClose)}>{t('Cancel')}</button>
+            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!trimmed || busy}
+              onClick={() => { void submit() }}>
+              {busy ? t('Generating…') : t('Generate')}
+            </button>
+          </>
+        }>
+        <Field label={t('Brief')}>
+          <textarea className="ga-textarea" rows={4} maxLength={MAX_BRIEF_CHARS} value={brief}
+            placeholder={t('A short idea, e.g. the innkeeper needs someone to fetch herbs from the forest')}
+            onChange={(e) => setBrief(e.target.value)} />
+        </Field>
+        <Field label={t('Quest giver')}>
+          <select className="ga-input" value={giver} onChange={(e) => setGiver(e.target.value)}>
+            <option value="">{t('— no giver —')}</option>
+            {inWorld.map((c) => <option key={c.name} value={c.name}>{c.display_name || c.name}</option>)}
+          </select>
+        </Field>
+        {error ? (
+          <div className="ga-quest-error" role="alert">
+            <p>{error}</p>
+          </div>
+        ) : null}
+      </Modal>
+      {discardDialog}
+    </>
   )
 }
