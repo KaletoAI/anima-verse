@@ -14,6 +14,7 @@ const require = createRequire(import.meta.url);
 const cache = new Map();
 const nodes = [];
 let others;
+let pairOptions;   // the options poll of the mounted card: { data } once its one fetch answered
 let refreshes = 0;
 const refresh = async () => { refreshes++; };
 function load(path) {
@@ -26,9 +27,16 @@ function load(path) {
   }}).outputText;
   new Function('require', 'module', 'exports', code)(specifier => {
     // Polling is the scene-data boundary; HTTP actions and components stay real.
-    if (specifier === './usePolling') return { usePoll: key => ({
-      data: key === 'play-others' ? others : null, error: null, refresh,
-    }) };
+    if (specifier === './usePolling') return { usePoll: (key, fetcher) => {
+      if (key.startsWith('play-interact-options:')) {
+        if (!pairOptions) {
+          const poll = pairOptions = { data: null };
+          fetcher().then(data => { poll.data = data; });
+        }
+        return { data: pairOptions.data, error: null, refresh };
+      }
+      return { data: key === 'play-others' ? others : null, error: null, refresh };
+    } };
     if (specifier.endsWith('.css')) return {};
     if (specifier === 'react/jsx-runtime') {
       const runtime = require(specifier);
@@ -72,15 +80,17 @@ globalThis.window = Object.assign(new EventTarget(), {
 
 // Like photoDialog.test.mjs, run root effects/state without a browser DOM, then
 // use React SSR for all real descendants. No production-only test entry point.
-async function mount({ pairPoses = poses, offers = [offer], interaction = null, rejectInvite = false } = {}) {
-  others = { avatar: 'Player', characters: [{ ...character, interaction }] };
+async function mount({ pairPoses = poses, offers = [offer], interaction = null, rejectInvite = false,
+  names = ['Kira'], notOffered = undefined } = {}) {
+  others = { avatar: 'Player', characters: names.map(name => ({ ...character, name, interaction })) };
+  pairOptions = undefined;
   propApi.setPropActionHost(true);
   propApi.publishHostedPropActions({ offers, state: emptyState });
   const requests = [];
   const savedFetch = globalThis.fetch;
   globalThis.fetch = async (url, options = {}) => {
     requests.push({ url, body: options.body && JSON.parse(options.body) });
-    const payload = url === '/play/interact/options' ? { poses: pairPoses }
+    const payload = url === '/play/interact/options' ? { poses: pairPoses, not_offered: notOffered }
       : rejectInvite && url === '/play/interact' ? { detail: 'Kira is in another room' } : { ok: true };
     return new Response(JSON.stringify(payload), { status: rejectInvite && url === '/play/interact' ? 409 : 200 });
   };
@@ -214,4 +224,18 @@ test('pair refusal is shown on the card and a new proposal clears the old note',
     assert.doesNotMatch(card.draw(), /Kira is in another room/);
     await nextProposal;
   } finally { card.dispose(); }
+});
+
+test('a pose the server does not offer with one partner is missing on that card only', async () => {
+  // not_offered = {Mira: [pair_bow]}: Kira keeps both poses, Mira has the hug alone; with every pose ruled out
+  // and no furniture there is no section at all.
+  const card = await mount({ names: ['Kira', 'Mira'], offers: [], notOffered: { Mira: ['pair_bow'] } });
+  try {
+    card.draw();
+    const rows = nodes.filter(node => node.type === 'div' && node.props.style?.flexWrap === 'wrap'
+      && node.props.style?.height === undefined && buttons(node).some(button => text(button) === 'Hug'));
+    assert.deepEqual(rows.map(row => buttons(row).map(text)), [['Hug', 'pair_bow'], ['Hug']]);
+  } finally { card.dispose(); }
+  const none = await mount({ offers: [], notOffered: { Kira: ['hug', 'pair_bow'] } });
+  try { assert.doesNotMatch(none.draw(), /<section/); } finally { none.dispose(); }
 });

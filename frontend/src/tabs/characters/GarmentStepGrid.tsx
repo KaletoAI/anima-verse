@@ -38,7 +38,6 @@
  * with Prepared / Raw, the base body as a ghost and the faces inside it in red, the share inside as a number),
  * each refused attempt of the last run as a tile of its own beside it (GarmentMeshView). Its Regenerate names
  * its hub job.
- * The hair row keeps its own layout (GarmentSteps).
  */
 import { Fragment, useEffect, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'

@@ -31,7 +31,7 @@
  * shoe source belongs to the ITEM: a Regenerate posts `{step, force: true}`
  * to the existing run route and is shared by every wearer. The cell parts
  * (step label, gate icon, attempt thumbnails, run button and marks) are the
- * clothing grid's own (GarmentStepGrid / GarmentSteps).
+ * clothing grid's own (GarmentStepGrid).
  *
  * A step that is not accepted says why, distinctly: "Refused (gate)" — its
  * gates refused the result; "Failed (backend)" — the backend failed, with

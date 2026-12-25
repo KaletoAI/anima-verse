@@ -1,13 +1,12 @@
 /**
- * GarmentSteps — the generic steps of a garment's edit chain, shared by the
- * Hairstyles tab (FieldHairstyles, HairstyleParts) and own-mesh panel (WardrobeGarment):
- * the image steps (front + back tile each, gate chips, attempts,
- * Regenerate per view), the mesh and the fit (chips, Re-fit), plus the
- * failure block. Every chip's LIMIT comes from the server (the gate
- * constants, `limits` of GET /characters/{n}/hair or
- * /characters/{n}/garments/{item}); this module only knows which number of
- * a record a chip shows and how it reads. Images and previews carry the
- * server's `freshness` (RefImage / Model3DViewer render the badge).
+ * GarmentSteps — the building blocks the step views of a garment share
+ * (GarmentStepGrid, FootwearSteps, WardrobeGarment, FieldHairstyles, the fit
+ * switches): the run button, the state badge, the sticky status line, the
+ * gate chips, the numbers of an attempt, the failure block and the refit
+ * notice. Every chip's LIMIT comes from the server (the gate constants,
+ * `limits` of GET /characters/{n}/hair or /characters/{n}/garments/{item});
+ * this module only knows which number of a record a chip shows and how it
+ * reads.
  *
  * Runs go through the caller (`onRun` → POST
  * /characters/{n}/garments/{item}/run {step?, view?, force?}, useGarmentRun).
@@ -17,19 +16,15 @@
  * sticky status line (RunStatusLine) says what the item waits for.
  */
 import { cpuProgressText, type CpuProgress } from '../../lib/cpuProgress'
-import { Fragment } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { clockSettings, formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import {
-  EMPTY_TILE, ERROR_STYLE, MESH_CHIPS, ROW, TILE_HEIGHT, WARN_STYLE, chipResults, flatFit, num, queueText, shownRecord, upscaleText,
+  ERROR_STYLE, ROW, chipResults, flatFit, num, queueText,
 } from './garmentStyle'
-import type { ChipSpec, GarmentLimits, GarmentRunBody } from './garmentStyle'
-import { MeshJobFetch } from './MeshJobFetch'
-import { RefImage } from './RefImage'
-import { GARMENT_VIEWS, runMark, runSlot } from './useGarment'
+import type { ChipSpec, GarmentRunBody } from './garmentStyle'
 import type {
-  GarmentImageInfo, GarmentImageStep, GarmentInfo, GarmentRunState, GarmentView, GateLimit, GateRecord, RunFeedback, RunMark,
+  GarmentImageStep, GarmentInfo, GarmentRunState, GateLimit, GateRecord, RunFeedback, RunMark,
 } from './useGarment'
 
 const MARK_LABELS: Record<Exclude<RunMark, null>, string> = {
@@ -161,14 +156,6 @@ export function RunStatusLine({ garment, feedback, stepLabels, bare = false, onC
   )
 }
 
-const FIT_STATUS: Record<string, string> = {
-  accepted: 'Accepted',
-  stale: 'Fitted on an older base model',
-  outdated: 'Fitted from a replaced mesh',
-  missing: 'Not fitted yet',
-}
-
-
 export function GateChips({ specs, record, limits, view }: {
   specs: ChipSpec[]
   record: Record<string, unknown> | null | undefined
@@ -240,144 +227,6 @@ function failureRecords(gates: Record<string, unknown> | null, t: (s: string) =>
   return [[t('Gate'), gates]]
 }
 
-function ImageTile({ img, label, small, chips, limits, view, busy, blockedTitle, onRegenerate, extra, feedback,
-  slot, mark }: {
-  img: GarmentImageInfo | undefined
-  label: string
-  small?: boolean
-  chips?: ChipSpec[]
-  limits?: Record<string, GateLimit>
-  view: GarmentView
-  busy: boolean
-  blockedTitle?: string
-  onRegenerate: () => void
-  extra?: ReactNode
-  feedback?: RunFeedback
-  slot: string
-  mark: RunMark
-}) {
-  const { t } = useI18n()
-  const url = img?.url || null
-  const height = small ? 120 : TILE_HEIGHT
-  const attempts = img?.attempts ?? []
-  const starting = feedback?.pending === slot
-  const ring = mark ? MARK_COLORS[mark] : starting ? 'var(--accent, #6aa9ff)' : null
-  return (
-    <div style={{
-      flex: 1, minWidth: 0, borderRadius: 6, padding: 3, margin: -3,
-      outline: ring ? `2px solid ${ring}` : undefined, outlineOffset: -1,
-    }}>
-      <div className="ga-hint" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span>{label}</span>
-        <RunBadge mark={mark} />
-      </div>
-      {url ? (
-        <RefImage key={url} src={url} height={height} label={label} meta={img} compact={small} />
-      ) : (
-        <div className="ga-hint" style={{ ...EMPTY_TILE, height }}>
-          {img?.skipped ? t('Not made: nothing of the piece shows from behind') : t('No render yet')}
-        </div>
-      )}
-      {img?.empty ? <div className="ga-hint">{t('Nothing of the piece shows from behind — the base back unchanged')}</div> : null}
-      {url && img && !img.accepted ? <div className="ga-hint" style={WARN_STYLE}>{t('Not accepted')}</div> : null}
-      {chips ? <GateChips specs={chips} record={shownRecord(img)} limits={limits} view={view} /> : null}
-      {extra}
-      {attempts.length ? (
-        <details style={{ marginTop: 4 }}>
-          <summary className="ga-hint" style={{ cursor: 'pointer' }}>
-            {t('Attempts')} ({attempts.length})
-          </summary>
-          {attempts.map((a) => (
-            <div key={a.attempt} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 4 }}>
-              <RefImage src={a.url} width={96} height={96} label={`${label} · ${t('Attempt')} ${a.attempt}`}
-                meta={a} compact />
-              <div style={{ minWidth: 0 }}>
-                {chips ? <GateChips specs={chips} record={a.gate} limits={limits} view={view} /> : null}
-                <RecordNumbers label={`${t('Attempt')} ${a.attempt}`} record={a.gate} />
-              </div>
-            </div>
-          ))}
-        </details>
-      ) : null}
-      <RunButton
-        feedback={feedback}
-        slot={slot}
-        style={{ marginTop: 4 }}
-        disabled={busy || !!blockedTitle}
-        title={blockedTitle}
-        onClick={onRegenerate}
-        ariaLabel={`${t('Regenerate')} · ${label}`}
-        label={url ? t('Regenerate') : t('Generate')}
-      />
-    </div>
-  )
-}
-
-export function StepState({ garment, step }: { garment: GarmentInfo; step: string }) {
-  const { t } = useI18n()
-  if (garment.running_step === step) return <div className="ga-hint">{t('Generating…')}</div>
-  if (garment.failed?.step === step) {
-    return <div className="ga-hint" style={ERROR_STYLE}>{t('Failed')}: {garment.failed.error}</div>
-  }
-  return null
-}
-
-/** The fit: status, Re-fit, the chips of the fit record (or of a refused
- *  fit's numbers), the distance tier and the step state. */
-export function FitBlock({ garment, chips, limits, ready, busy, onRun, lowFailedText, feedback, order, runLabel }: {
-  garment: GarmentInfo | null
-  chips: ChipSpec[]
-  limits: Record<string, GateLimit> | undefined
-  /** The step before the fit is accepted. */
-  ready: boolean
-  busy: boolean
-  onRun: (body: GarmentRunBody) => void
-  /** Shown with the error when the distance tier failed (the full mesh is used). */
-  lowFailedText: string
-  feedback?: RunFeedback
-  /** The method's step order (the run marks). */
-  order: readonly string[]
-  /** The Re-fit button's label (with its cost); default "Re-fit". */
-  runLabel?: string
-}) {
-  useClockSettings()
-  const { t } = useI18n()
-  const fit = garment?.steps.fit
-  const fitRecord = fit && fit.status !== 'missing'
-    ? fit.metrics
-    : garment?.failed?.step === 'fit' && garment.failed.gates?.metrics
-      ? (garment.failed.gates.metrics as Record<string, unknown>)
-      : null
-  return (
-    <>
-      <div className="ga-fieldset-title">{t('Fit')}</div>
-      <div style={ROW}>
-        <RunBadge mark={runMark(feedback, garment, order, 'fit')} />
-        <span className="ga-hint">
-          {t(FIT_STATUS[fit?.status || 'missing'])}
-          {fit?.tris ? ` · ${t('Triangles')} ${fit.tris.toLocaleString()}` : ''}
-          {fit?.created_at ? ` · ${formatDateTime(fit.created_at, clockSettings())}` : ''}
-        </span>
-        <RunButton
-          feedback={feedback}
-          slot={runSlot({ step: 'fit' })}
-          disabled={busy || !garment || !ready}
-          title={garment && !ready ? t('Run the previous step first') : undefined}
-          onClick={() => { onRun({ step: 'fit', force: true }) }}
-          label={runLabel || t('Re-fit')}
-        />
-      </div>
-      <GateChips specs={chips} record={fitRecord} limits={limits} />
-      {fit?.low && fit.low.ok === false ? (
-        <div className="ga-hint" style={WARN_STYLE}>
-          {t(lowFailedText)}: {fit.low.error}
-        </div>
-      ) : null}
-      {garment ? <StepState garment={garment} step="fit" /> : null}
-    </>
-  )
-}
-
 /** The failed step with its error and the numbers of the refused attempts. */
 export function GarmentFailure({ garment, stepLabels }: {
   garment: GarmentRunState | null
@@ -444,123 +293,4 @@ export function RefitNotice({ garment, feedback, busy, onRun }: {
 export interface ImageStepSpec {
   step: GarmentImageStep
   chips?: ChipSpec[]
-}
-
-/** The edit chain: the image steps (each needs the previous one accepted
- *  per view), the mesh (needs both cut-outs) and the fit (needs the mesh). */
-export function GarmentSteps({ garment, imageSteps, stepLabels, limits, fitChips, busy, onRun, lowFailedText,
-  compact = false, feedback, meshFetchUrl = null, onMeshFetched }: {
-  garment: GarmentInfo | null
-  imageSteps: ImageStepSpec[]
-  stepLabels: Record<string, string>
-  limits: GarmentLimits
-  fitChips: ChipSpec[]
-  busy: boolean
-  onRun: (body: GarmentRunBody) => void
-  lowFailedText: string
-  /** Small image tiles everywhere (a narrow panel). */
-  compact?: boolean
-  /** The panel's own run clicks (useGarmentRun). */
-  feedback?: RunFeedback
-  /** "Fetch finished job…" on the mesh row (MeshJobFetch): its POST url, null hides it. */
-  meshFetchUrl?: string | null
-  /** The mesh record changed through a fetched job: reload the panel. */
-  onMeshFetched?: () => void
-}) {
-  useClockSettings()
-  const { t } = useI18n()
-  const viewLabel = (view: GarmentView) => (view === 'front' ? t('Front view') : t('Back view'))
-  const steps = garment?.steps ?? {}
-  // A view left out after an empty drafted back counts as done.
-  const accepted = (step: GarmentImageStep, view: GarmentView) =>
-    !!steps[step]?.[view]?.accepted || !!steps[step]?.[view]?.skipped
-  const lastImage = imageSteps[imageSteps.length - 1]?.step
-  const mesh = steps.mesh
-  const order = [...imageSteps.map((s) => s.step), 'mesh', 'fit']
-
-  const imageRow = ({ step, chips }: ImageStepSpec, index: number) => {
-    const prev = index > 0 ? imageSteps[index - 1].step : undefined
-    return (
-      <Fragment key={step}>
-        <div className="ga-fieldset-title">{t(stepLabels[step] || step)}</div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {GARMENT_VIEWS.map((view) => {
-            const img = steps[step]?.[view]
-            const blocked = img?.skipped ? t('Not made: nothing of the piece shows from behind')
-              : prev && !accepted(prev, view) ? t('Run the previous step first') : undefined
-            return (
-              <ImageTile
-                key={view}
-                img={img}
-                label={viewLabel(view)}
-                small={compact || step === 'cutout'}
-                chips={chips}
-                limits={chips ? limits[step] : undefined}
-                view={view}
-                busy={busy || !garment}
-                blockedTitle={blocked}
-                onRegenerate={() => { onRun({ step, view, force: true }) }}
-                feedback={feedback}
-                slot={runSlot({ step, view })}
-                mark={runMark(feedback, garment, order, step, view)}
-                extra={step === 'cutout' && img?.url ? (
-                  <div className="ga-hint" title={img.upscale?.reason ? String(img.upscale.reason) : undefined}>
-                    {[
-                      img.side ? `${t('Square side')} ${img.side} px` : '',
-                      upscaleText(img.upscale, t),
-                    ].filter(Boolean).join(' · ')}
-                  </div>
-                ) : null}
-              />
-            )
-          })}
-        </div>
-        {garment ? <StepState garment={garment} step={step} /> : null}
-      </Fragment>
-    )
-  }
-
-  const cutoutsReady = !!lastImage && GARMENT_VIEWS.every((v) => accepted(lastImage, v))
-  return (
-    <>
-      {imageSteps.map(imageRow)}
-
-      <div className="ga-fieldset-title">{t('Mesh')}</div>
-      <div style={ROW}>
-        <RunBadge mark={runMark(feedback, garment, order, 'mesh')} />
-        <span className="ga-hint">
-          {!mesh || mesh.status === 'missing' ? t('Not built yet')
-            : mesh.status === 'refused' ? t('Refused')
-            : t('Accepted')}
-          {mesh?.metrics.tris_raw != null && mesh.metrics.tris_prepared != null
-            ? ` · ${t('Triangles')} ${mesh.metrics.tris_raw.toLocaleString()} → ${mesh.metrics.tris_prepared.toLocaleString()}`
-            : ''}
-          {mesh?.metrics.backend ? ` · ${mesh.metrics.backend}` : ''}
-          {mesh?.created_at ? ` · ${formatDateTime(mesh.created_at, clockSettings())}` : ''}
-        </span>
-        <RunButton
-          feedback={feedback}
-          slot={runSlot({ step: 'mesh' })}
-          disabled={busy || !garment || !cutoutsReady}
-          title={garment && !cutoutsReady ? t('Run the previous step first') : undefined}
-          onClick={() => { onRun({ step: 'mesh', force: true }) }}
-          label={mesh && mesh.status !== 'missing' ? t('Regenerate') : t('Generate')}
-        />
-        <MeshJobFetch url={garment ? meshFetchUrl : null} disabled={busy} onDone={() => onMeshFetched?.()} />
-      </div>
-      <GateChips specs={MESH_CHIPS} record={mesh?.metrics} limits={limits.mesh} />
-      {mesh?.status === 'refused' && mesh.gates.length ? (
-        <details>
-          <summary className="ga-hint" style={{ cursor: 'pointer' }}>{t('Attempts')} ({mesh.gates.length})</summary>
-          {mesh.gates.map((g, i) => (
-            <RecordNumbers key={i} label={`${t('Attempt')} ${num(g.attempt) ?? i + 1}`} record={g} />
-          ))}
-        </details>
-      ) : null}
-      {garment ? <StepState garment={garment} step="mesh" /> : null}
-
-      <FitBlock garment={garment} chips={fitChips} limits={limits.fit} ready={mesh?.status === 'accepted'}
-        busy={busy} onRun={onRun} lowFailedText={lowFailedText} feedback={feedback} order={order} />
-    </>
-  )
 }

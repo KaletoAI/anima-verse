@@ -210,6 +210,9 @@ SERVER_FIELDS = {
     "frontend/src/tabs/states/StatesTab.tsx": [
         *"""PromptFilter.source""".split(),
     ],
+    "frontend/src/tabs/storyteller/StorytellerTab.tsx": [
+        *"""SkillRow.hint SkillRow.label""".split(),
+    ],
     "frontend/src/tabs/variant/types.ts": [
         *"""BaseCharacter.blocked BaseCharacter.refusal VariantState.blocked.reason VariantState.retired.reason""".split(),
     ],
@@ -243,9 +246,6 @@ REACT_OPEN = {
         "frontend/src/tabs/quests/TemplateForm.tsx  draft.translations"],
     "raw English from the native client (native/, SendUi toast)": [
         "hud/src/hud/Hud.tsx  msg"],
-    "a prop of GarmentSteps, which no page mounts": [
-        "frontend/src/tabs/characters/GarmentSteps.tsx  GarmentSteps.stepLabels",
-        "frontend/src/tabs/characters/GarmentSteps.tsx  GarmentSteps.lowFailedText"],
 }
 PYTHON_OPEN = {
     "the sentence of a refusal: the class or the raise writes it, the route translates it": [
