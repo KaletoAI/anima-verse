@@ -158,7 +158,9 @@ def main() -> int:
     actions = (ROOT / "frontend/src/tabs/characters/ModelFaceActions.tsx").read_text(encoding="utf-8")
     model_ts = (ROOT / "frontend/src/tabs/characters/baseBodyModel.ts").read_text(encoding="utf-8")
     routes = (ROOT / "app/routes/characters.py").read_text(encoding="utf-8")
-    check("FaceSettings saves face_source", "setOption('face_source'" in settings and "Face texture source" in settings, True)
+    draft = (ROOT / "frontend/src/tabs/characters/faceDraft.ts").read_text(encoding="utf-8")
+    check("FaceSettings saves face_source", "face_source: source" in draft and "saveFaceDraft(" in settings
+          and "Face texture source" in settings, True)
     check("dialog has no reference select", "setFaceReference" in actions or "reference: faceReference" in actions, False)
     check("routes take no reference query", bool(re.search(r'reference: str = Query\(', routes)), False)
     check("run-all label", "case 'face view':" in model_ts, True)

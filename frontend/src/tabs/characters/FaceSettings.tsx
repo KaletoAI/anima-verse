@@ -1,42 +1,39 @@
 /**
- * FaceSettings — the face settings of the model the face steps act on, saved ON THEIR OWN (Task UI1, rule R3:
- * "a setting is editable and saved without running anything"). The Base body tab's Settings section on the
- * pipeline; ModelFaceActions renders it inline elsewhere (the 3D tab of a temporary NPC).
+ * FaceSettings — the face settings of the model the face steps act on: one draft, one Save, nothing runs (Task UI1,
+ * rule R3: "a setting is editable and saved without running anything"). The Base body tab's Settings section on the
+ * pipeline; ModelFaceActions renders it inline elsewhere (the 3D tab of a temporary NPC). What is sent: faceDraft.ts.
  *
- * - "Face cleanup before the face retexture" and "Improve face before rigging" — the two switches, each saved at
- *   once (POST /characters/{n}/model3d/options {face_cleanup | face_before_rig}). Switching the cleanup on while
- *   the stored mesh is not cleaned, or "Improve face" on while the stored model has no face retexture, makes that
- *   step due: the Base body tab's "Run all" picks it up (`figure_build.base_run_all`).
- * - "Rigger" — which backend rigs this character's mesh first; saved at once (PUT …/outfit-imagegen {rig_workflow},
- *   position 0 of the humanoid rig chain, the chain follows when it does not fit). Auto = the chain alone. Another
- *   rigger than the stored model's makes the rig due (`rigger.due`).
+ * - "Rigger" — which backend rigs this character's mesh first (position 0 of the humanoid rig chain, the chain follows
+ *   when it does not fit). Auto = the chain alone. Another rigger than the stored model's makes the rig due
+ *   (`rigger.due`).
  * - "Face texture source" (A163) — Face view (default: the bald close-up rendered from the profile picture) or
- *   Front (the T-pose front view); saved at once (POST …/model3d/options {face_source}); base and outfit bodies
- *   follow it. Under it the face view's state: current, or why the next run renders it first (+1 image job), and
- *   the face view itself with its own Regenerate (FaceViewTile — the image dialog, 1 image job).
+ *   Front (the T-pose front view); base and outfit bodies follow it. Under it the face view's state: current, or why
+ *   the next run renders it first (+1 image job), and the face view itself with its own Regenerate (FaceViewTile — the
+ *   image dialog, 1 image job). The state is about the STORED source, so it waits while another one is only chosen.
+ * - "Face cleanup before the face retexture" and "Improve face before rigging". The cleanup switched on while the
+ *   stored mesh is not cleaned, or "Improve face" on while the stored model has no face retexture, makes that step
+ *   due: the Base body tab's "Run all" picks it up (`figure_build.base_run_all`).
  * - The face retexture values: the skin colour correction, and under "Advanced" (closed; it counts the values that are not
  *   the default) light balance, skin tone match, face brightness (`face_photo`) and strength, feather, render resolution,
- *   yaw (`face_controls`) — with Save
- *   (POST …/model3d/options {face_photo, face_controls}); only deviations from the defaults are stored. Until
- *   now they could only be set inside the "Face retexture…" dialog, i.e. while running it. A run without the
- *   dialog's values (the face step of a new model, Run all, the Improvements queue) uses the saved ones; the
- *   dialog starts from them and a dialog run remembers its values. Saved values that differ from the ones the
- *   stored face retexture ran with make the face step due (Task UI2): `dueLine` says so, Run all redoes it.
+ *   yaw (`face_controls`); only deviations from the defaults are stored. A run without the "Face retexture…" dialog's
+ *   values (the face step of a new model, Run all, the Improvements queue) uses the saved ones; the dialog starts from
+ *   them and a dialog run remembers its values. Saved values that differ from the ones the stored face retexture ran
+ *   with make the face step due (Task UI2): `dueLine` says so, Run all redoes it.
  */
-import { useCallback, useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { apiPost, apiPut } from '../../lib/api'
-import { useToast } from '../../lib/Toast'
 import { useRecordDraft } from '../../lib/useDraft'
 import type { Model3DStatus } from './FieldModel3D'
 import { faceReferenceNotice } from './ModelFaceActions'
 import { FaceViewTile } from './FaceViewTile'
 import {
-  FACE_CONTROL_DEFAULTS, FACE_PHOTO_DEFAULTS, FACE_SETTINGS_NOTE, faceAdvancedChanged, faceControlsOf, facePhotoOf,
-  faceSettingsInvalid,
+  FACE_CONTROL_DEFAULTS, FACE_PHOTO_DEFAULTS, FACE_SETTINGS_NOTE, faceAdvancedChanged, faceSettingsInvalid,
 } from './baseBodyModel'
 import type { FaceControls, FacePhoto } from './baseBodyModel'
+import { decidesRun, faceDraftOf, saveFaceDraft } from './faceDraft'
 
 export function FaceSettings({ character, st, pending, onReload, dueLine }: {
   character: string
@@ -45,48 +42,32 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
   dueLine?: string | null
   /** GET …/model3d — its `options` hold the saved values. */
   st: Model3DStatus
-  /** A model run goes: the switches wait (they decide the next run). */
+  /** A model run goes: the rigger, the source and the switches wait (they decide the next run). */
   pending: boolean
   /** Re-read the status after a save. */
   onReload: () => Promise<unknown> | void
 }) {
   const { t } = useI18n()
-  const { toast } = useToast()
   const enc = encodeURIComponent(character)
   const humanoid = !st.rig || st.rig === 'mixamo'
   const pipeline = !!st.pipeline
-  const saved = useMemo(() => ({
-    photo: facePhotoOf(st.options?.face_photo as Partial<FacePhoto> | undefined),
-    controls: faceControlsOf(st.options?.face_controls as Partial<FaceControls> | undefined),
-  }), [st.options?.face_photo, st.options?.face_controls])
-  const { draft, set, dirty: changed, saving, save, discard } = useRecordDraft({
-    id: character, stored: saved,
-    save: async (_, next) => {
-      await apiPost(`/characters/${enc}/model3d/options`, { face_photo: next.photo, face_controls: next.controls })
-      return {}
+  const stored = useMemo(() => faceDraftOf({ options: st.options, rigger: st.rigger }), [st.options, st.rigger])
+  /** Whether the last save stored anything: one that did not has nothing to read again. */
+  const wrote = useRef(false)
+  const { draft, set, dirty, saving, save, discard } = useRecordDraft({
+    id: character, stored,
+    save: async (changed) => {
+      wrote.current = false
+      const { failed, error } = await saveFaceDraft(changed, {
+        options: (body) => apiPost(`/characters/${enc}/model3d/options`, body),
+        rigger: (name) => apiPut(`/characters/${enc}/outfit-imagegen`, { rig_workflow: name }),
+      })
+      wrote.current = true
+      return { failed, message: error ? `${t('The rigger was not saved')}: ${error.message}`
+        : t('Saved — nothing runs, the next run uses it') }
     },
   })
-  const { photo, controls } = draft
-
-  const setOption = useCallback(async (key: 'face_before_rig' | 'face_cleanup' | 'face_source', value: boolean | string) => {
-    try {
-      await apiPost(`/characters/${enc}/model3d/options`, { [key]: value })
-      toast(t('Saved'))
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-    await onReload()
-  }, [enc, onReload, t, toast])
-
-  const setRigger = useCallback(async (name: string) => {
-    try {
-      await apiPut(`/characters/${enc}/outfit-imagegen`, { rig_workflow: name })
-      toast(t('Saved'))
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-    await onReload()
-  }, [enc, onReload, t, toast])
+  const { photo, controls, source } = draft
   const rigger = st.rigger
   const riggers = rigger?.options || []
   const riggerKnown = !rigger?.pick || riggers.some((b) => b.name === rigger.pick)
@@ -112,9 +93,8 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
     </Field>
   )
 
-  const source = st.options?.face_source === 'front' ? 'front' : 'face'
   const faceRef = st.model?.face_reference
-  const faceState = source === 'front' ? ''
+  const faceState = source !== stored.source || source === 'front' ? ''
     : faceReferenceNotice(faceRef, t) || (faceRef?.face_available ? t('Face view current') : '')
   return (
     <div className="ga-face-settings" role="group" aria-label={t('Face settings')}
@@ -123,8 +103,8 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
         <div className="ga-face-actions-row" style={{ alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <Field label={t('Rigger')} compact
             tip={t('Which rigger gets this character\'s mesh first. When it does not fit the body, the routing chain continues with the next one. Auto uses the chain alone.')}>
-            <select className="ga-input" style={{ width: 260 }} value={rigger.pick} disabled={pending}
-              onChange={(e) => { void setRigger(e.target.value) }}>
+            <select className="ga-input" style={{ width: 260 }} value={draft.rigger} disabled={saving || pending}
+              onChange={(e) => set({ rigger: e.target.value })}>
               <option value="">{t('Auto (routing)')}{rigger.chain.length ? `: ${rigger.chain.join(' → ')}` : ''}</option>
               {riggers.map((b) => <option key={b.name} value={b.name}>{b.name}{b.model ? ` · ${b.model}` : ''}</option>)}
               {riggerKnown ? null : <option value={rigger.pick}>{rigger.pick} {t('(missing)')}</option>}
@@ -139,8 +119,8 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
       <div className="ga-face-actions-row" style={{ alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
         <Field label={t('Face texture source')} compact
           tip={t('What the face retexture projects onto the model — for the base body and every outfit body. Face view: a bald close-up rendered from the profile picture; a run renders it first when it is missing or the profile picture changed (+1 image job). Front: the pose render of the body.')}>
-          <select className="ga-input" style={{ width: 200 }} value={source} disabled={!humanoid || pending}
-            onChange={(e) => { void setOption('face_source', e.target.value) }}>
+          <select className="ga-input" style={{ width: 200 }} value={source} disabled={!humanoid || saving || pending}
+            onChange={(e) => set({ source: e.target.value === 'front' ? 'front' : 'face' })}>
             <option value="face">{t('Face view (default)')}</option>
             <option value="front">{t('Front view (pose render)')}</option>
           </select>
@@ -157,16 +137,16 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
       <label className="ga-check-row"
         title={!humanoid ? t('Humanoid models only.')
           : t('Before the face retexture, lash flaps the mesher built from painted lashes are folded back onto their root (the eyeball, lids and sockets stay) and over-saturated lips in the raw texture are neutralised. Recorded in the model overview as "Face cleanup". Humanoid models only.')}>
-        <input type="checkbox" checked={!!st.options?.face_cleanup} disabled={!humanoid || pending}
-          onChange={(e) => { void setOption('face_cleanup', e.target.checked) }} />
+        <input type="checkbox" checked={draft.cleanup} disabled={!humanoid || saving || pending}
+          onChange={(e) => set({ cleanup: e.target.checked })} />
         <span>{t('Face cleanup before the face retexture (lashes, lips)')}</span>
       </label>
       <label className="ga-check-row"
         title={!humanoid ? t('Humanoid models only.')
           : pipeline ? t('The base body model gets the face correction (upscaler + face retexture) before its first rig; outfit models take the face from it.')
           : t('New meshes get the face correction (upscaler + face retexture) before the first rig, so the rigger runs once. Independent of auto-generate. Humanoid models only.')}>
-        <input type="checkbox" checked={!!st.options?.face_before_rig} disabled={!humanoid || pending}
-          onChange={(e) => { void setOption('face_before_rig', e.target.checked) }} />
+        <input type="checkbox" checked={draft.beforeRig} disabled={!humanoid || saving || pending}
+          onChange={(e) => set({ beforeRig: e.target.checked })} />
         <span>{t('Improve face before rigging')}</span>
       </label>
       {dueLine ? <div className="ga-hint" role="status">{dueLine} — {t('Run all applies them')}</div> : null}
@@ -187,19 +167,16 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
           </div>
         </div>
       </details>
-      <div className="ga-face-actions-row" style={{ alignItems: 'center', gap: 6 }}>
-        <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={saving || !changed || !!invalid || !humanoid}
-          onClick={() => { void save().then(onReload) }}>{saving ? t('Saving…') : t('Save face values')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={saving || !humanoid}
-          title={t('Puts the defaults into the fields — Save stores them')}
-          onClick={() => set({ photo: { ...FACE_PHOTO_DEFAULTS }, controls: { ...FACE_CONTROL_DEFAULTS } })}>
-          {t('Defaults')}
-        </button>
-        {changed ? (
-          <button type="button" className="ga-btn ga-btn-sm" disabled={saving}
-            onClick={discard}>{t('Discard')}</button>
-        ) : null}
-      </div>
+      <DetailToolbar inline dirty={dirty} saving={saving} onDiscard={discard}
+        saveDisabled={!!invalid || !humanoid || (pending && decidesRun(draft, stored))}
+        onSave={() => { void save().then(() => { if (wrote.current) void onReload() }) }}
+        extra={
+          <button type="button" className="ga-btn ga-btn-sm" disabled={saving || !humanoid}
+            title={t('Puts the defaults into the fields — Save stores them')}
+            onClick={() => set({ photo: { ...FACE_PHOTO_DEFAULTS }, controls: { ...FACE_CONTROL_DEFAULTS } })}>
+            {t('Reset face values to default')}
+          </button>
+        } />
       {invalid ? <div className="ga-hint" style={{ color: 'var(--danger, #f85149)' }}>{t(invalid)}</div> : null}
       <div className="ga-hint">{t(FACE_SETTINGS_NOTE)}</div>
     </div>

@@ -407,8 +407,9 @@ check('[6] 3D tab links the Base body tab', [/t\('Open Base body tab'\)/.test(mo
 // [7]
 const faceSettings = src('frontend/src/tabs/characters/FaceSettings.tsx');
 check('[7] FaceSettings saves both value sets without running',
-  /apiPost\(`\/characters\/\$\{enc\}\/model3d\/options`,\s*\{\s*face_photo:\s*next\.photo,\s*face_controls:\s*next\.controls\s*\}/
-    .test(faceSettings), true);
+  [/options: \(body\) => apiPost\(`\/characters\/\$\{enc\}\/model3d\/options`, body\)/.test(faceSettings),
+    /face_photo: photo \}/.test(src('frontend/src/tabs/characters/faceDraft.ts')), /face_controls: controls \}/.test(src('frontend/src/tabs/characters/faceDraft.ts'))],
+  [true, true, true]);
 const faceActions = src('frontend/src/tabs/characters/ModelFaceActions.tsx');
 check('[7] switches moved out of ModelFaceActions', /\bsetOption\b/.test(faceActions), false);
 check('[7] dialog starts from the saved values', [/facePhotoOf\(/.test(faceActions), /faceControlsOf\(/.test(faceActions)],

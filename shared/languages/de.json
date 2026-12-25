@@ -202,7 +202,6 @@
     "Repaired": "Repariert",
     "Repairing…": "Repariere…",
     "Repairs the base mesh again with the saved settings, then rebuilds its extension bones — on this computer, no hub job. Fitted outfit pieces refit afterwards.": "Repariert das Basis-Mesh erneut mit den gespeicherten Einstellungen und baut danach seine Zusatz-Bones neu — auf diesem Rechner, kein Hub-Job. Angepasste Kleidungsstücke werden danach neu angepasst.",
-    "Save or revert the settings first": "Erst die Einstellungen speichern oder zurücksetzen",
     "Saved — Repair again applies it": "Gespeichert — „Erneut reparieren“ wendet es an",
     "Saves the settings without running anything": "Speichert die Einstellungen, ohne etwas auszuführen",
     "settings changed — Repair again applies them": "Einstellungen geändert — „Erneut reparieren“ wendet sie an",
@@ -5081,7 +5080,6 @@
     "Face settings": "Gesichtseinstellungen",
     "{n} not at the default": "{n} weicht vom Standard ab",
     "not saved": "nicht gespeichert",
-    "Save face values": "Gesichtswerte speichern",
     "Defaults": "Standardwerte",
     "Puts the defaults into the fields — Save stores them": "Setzt die Standardwerte in die Felder — Speichern übernimmt sie",
     "Light balance, tone match and skin colour correction go from 0 to 100 %": "Lichtausgleich, Hautton-Angleich und Hautfarbkorrektur gehen von 0 bis 100 %",
@@ -9227,6 +9225,9 @@
     "Delete clip": "Clip löschen",
     "Delete stale": "Veraltete löschen",
     "Delete inbox file(s)": "Eingangsdateien löschen",
-    "Delete prop": "Prop löschen"
+    "Delete prop": "Prop löschen",
+    "Saved — nothing runs, the next run uses it": "Gespeichert — nichts läuft an, der nächste Lauf nutzt es",
+    "The rigger was not saved": "Der Rigger wurde nicht gespeichert",
+    "Reset face values to default": "Gesichtswerte auf Standard zurücksetzen"
   }
 }
