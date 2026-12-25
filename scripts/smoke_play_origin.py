@@ -164,10 +164,12 @@ def payloads():
         "places, player": world_ops.build_locations_payload("demo"),
         "places, 3d": world_ops.build_locations_payload_3d(),
         "room entries": inventory_routes.list_room_items_route("L1", "hall", user=admin),
-        "prop library": props.list_props(full=True),
+        # "source_version" came later, here and in the single record: the version in the address of the picture, read by the
+        # library, the prop editor and the map's palette (smoke_prop_pictures.py)
+        "prop library": [{k: v for k, v in p.items() if k != "source_version"} for p in props.list_props(full=True)],
         # "document_revision" came later, here and not in the library: what the scene compares a placement's stored
         # "definition_revision" with, since "revision" covers the model files too (smoke_prop_save_once.py)
-        "prop": [{k: v for k, v in props.get_prop(p["id"]).items() if k != "document_revision"} for p in props.list_props()],
+        "prop": [{k: v for k, v in props.get_prop(p["id"]).items() if k not in ("document_revision", "source_version")} for p in props.list_props()],
         "world props": world_routes.get_world_props_route(),
         # "revision" came later: the base of an item save (smoke_item_patch_revision.py)
         "items": [{k: v for k, v in one.items() if k != "revision"}

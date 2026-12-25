@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { loadPropModules } from './propModules.mjs';
 
 const require = createRequire(new URL('../frontend/package.json', import.meta.url));
 const ts = require('typescript');
@@ -22,13 +23,15 @@ const compile = async (name, imports) => {
     require: id => Object.hasOwn(imports, id) ? imports[id] : require(id) });
   return module.exports;
 };
-const operations = await compile('propOperations.ts', {});
+// The pure modules it imports are the real ones.
+const { propOperations, propStatus } = await loadPropModules('propOperations', 'propStatus');
 // Child components are not executed: inspect the real parent's React elements.
 const child = () => null;
 const builders = ['Fence', 'House', 'Motion', 'Plant', 'Rock', 'Sign', 'Tree'].map(kind => `${kind}BuildPanel`);
 const { PropAssets } = await compile('PropAssets.tsx', {
   ...Object.fromEntries(builders.map(name => [`./${name}`, { [name]: child }])),
-  './propOperations': operations,
+  './propOperations': propOperations,
+  './propStatus': propStatus,
   './PropModelPanel': { PropModelPanel: child },
   './PropVariantStrip': { PropVariantStrip: child },
   '@anima/player-ui': { Modal: child },
