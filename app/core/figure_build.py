@@ -576,7 +576,7 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     shows): a manual Build; False: an automatic one. A chain that failed for
     its fsig is listed with ``failed`` and 0 jobs; it makes the fits and the
     assembly follow only when ``explicit`` (a manual Build retries it). A
-    missing plain body is built in both modes (``manual=""``); an outdated
+    missing plain body, or one without a working rig, is built in both modes (``manual=""``); an outdated
     stored plain body is listed with ``manual`` (``figure.BASE_OUTDATED``) in
     both and only an explicit plan builds on its refresh (ruling 8a, decision
     E1). ``resolved``: the ``figure._delivered``
@@ -592,7 +592,8 @@ def plan(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
     refresh = base_body.base_refresh_plan(character_name, profile=profile, missing=True)
     stale = bool(refresh.get("views") or refresh.get("model"))
     rig_only = bool(refresh.get("rig"))            # the base mesh is there, its rig failed: the views stay
-    no_base = rig_only or refresh.get("reason") == "missing"   # no stored front or no usable base model
+    # No stored front, no base model, or one without a rig — outdated besides or not.
+    no_base = bool(refresh.get("unrigged")) or refresh.get("reason") == "missing"
     plain_failed = _plain_body_held(character_name, profile) if stale else None
     if stale:
         rebuild = base_body.base_rebuild_steps(character_name, refresh)
@@ -1734,7 +1735,12 @@ def _note_plain_body_outcome(character_name: str, identity: str, error: Any) -> 
             or not media_generation_enabled()
             or text.startswith(view_facing.HOLD_PREFIX)):
         return
-    if base_body.base_refresh_plan(character_name, missing=True).get("rig"):
+    try:
+        rig_only = bool(base_body.base_refresh_plan(character_name, missing=True).get("rig"))
+    except Exception:  # noqa: BLE001 — the step's own error is what counts, never this look
+        logger.warning("Build %s: plain body plan not readable after its failure", character_name, exc_info=True)
+        rig_only = False
+    if rig_only:
         base_body.clear_plain_body_failure(character_name, identity)
         return
     base_body.record_plain_body_failure(character_name, identity, text)

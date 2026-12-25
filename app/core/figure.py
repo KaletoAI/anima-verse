@@ -433,7 +433,7 @@ BODY_KEY, HAIR_KEY = "body", "hair"
 BASE_OUTDATED = "Base body outdated — Build to refresh"
 BASE_MISSING = "No base body yet — the Build creates it"
 #: The ``body`` change's ``note`` of a base model without a rig (``base_body.unrigged_model``): nothing stands on it.
-BASE_UNRIGGED = "The rig of the base body failed — the Build repeats it"
+BASE_UNRIGGED = "The base body has no working rig — Build to repair it"
 #: The wanted / delivered words of a piece in ``pending_changes``.
 LEFT_OUT = "left_out"
 #: ``delivered`` of a template piece worn with an earlier drape (``garment_template.worn_meanwhile``): due, not left off.

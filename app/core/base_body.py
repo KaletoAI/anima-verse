@@ -2500,36 +2500,33 @@ def outfit_refusal(character_name: str, signature: str) -> str:
     return str(record.get("error") or "") if record.get("stage") == "model" and record.get("refused") else ""
 
 
+def _in_chain(e: Optional[BaseException], kinds: Tuple[type, ...]) -> bool:
+    """Whether ``e`` or an exception in its ``__cause__`` / ``__context__`` chain is one of ``kinds``."""
+    seen = set()
+    while e is not None and id(e) not in seen:
+        if isinstance(e, kinds):
+            return True
+        seen.add(id(e))
+        e = e.__cause__ or e.__context__
+    return False
+
+
 def _is_load(e: BaseException) -> bool:
     """Whether ``e`` (or an exception in its ``__cause__`` / ``__context__``
     chain) is load or the media switch: ``BackendBusyError`` /
     ``MediaGenerationDisabled`` — what a ``raise_load`` caller gets back
     instead of a failure."""
     from app.imagegen.base import BackendBusyError, MediaGenerationDisabled
-    seen = set()
-    while e is not None and id(e) not in seen:
-        if isinstance(e, (BackendBusyError, MediaGenerationDisabled)):
-            return True
-        seen.add(id(e))
-        e = e.__cause__ or e.__context__
-    return False
+    return _in_chain(e, (BackendBusyError, MediaGenerationDisabled))
 
 
-def is_transient(e: Optional[BaseException]) -> bool:
+def is_transient(e: BaseException) -> bool:
     """Whether ``e`` (or an exception in its cause/context chain) is no verdict on what was built and must not be
     remembered as a failure: load / the media switch (``_is_load``), a target in flight (``HubOpBusy``) or a
     cancelled job."""
     from app.core.hub_ops import HubOpBusy
     from app.imagegen.base import GenerationCancelled, GpuTaskCancelled
-    if e is not None and _is_load(e):
-        return True
-    seen = set()
-    while e is not None and id(e) not in seen:
-        if isinstance(e, (HubOpBusy, GenerationCancelled, GpuTaskCancelled)):
-            return True
-        seen.add(id(e))
-        e = e.__cause__ or e.__context__
-    return False
+    return _is_load(e) or _in_chain(e, (HubOpBusy, GenerationCancelled, GpuTaskCancelled))
 
 
 def _ref_sidecar(path: Optional[Path]) -> Dict[str, Any]:
@@ -3368,8 +3365,8 @@ def _record_rig_refusal(character_name: str, signature: str, error: str) -> None
 
 def rig_again(character_name: str, signature: str) -> Dict[str, Any]:
     """The one rig job of a body whose rig failed (``rig_due``): ``model3d.rerig_model`` on its retained mesh. A
-    failure is recorded against that mesh, except when no rigger judged it: load, a cancel, no usable rigger
-    (``reason``), or a model that changed meanwhile (``status`` stale)."""
+    failure is recorded against that mesh — a rigger that cannot process it included — except when no rigger judged
+    it: load, a cancel, no route, or a model that changed meanwhile (``status`` stale)."""
     from app.core import model3d
     from app.imagegen.routing import NoRouteError
     try:
@@ -3378,7 +3375,7 @@ def rig_again(character_name: str, signature: str) -> Dict[str, Any]:
         if not is_transient(e) and not isinstance(e, NoRouteError):
             _record_rig_refusal(character_name, signature, str(e) or type(e).__name__)
         raise
-    if not result.get("ok") and not result.get("reason") and result.get("status") != "stale":
+    if not result.get("ok") and result.get("status") != "stale":
         _record_rig_refusal(character_name, signature, str(result.get("error") or "Rig generation failed"))
     return result
 
@@ -6147,6 +6144,10 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
       ``rig`` True beside ``model`` — the one rig job, no new mesh. Once a
       repeated rig failed on that mesh too, it is ``missing`` (the model
       alone, meshed again).
+    With ``missing=True`` the plan carries ``unrigged`` True, whatever its
+    reason, while the stored base model has no working rig
+    (``unrigged_model``): nothing can stand on that base.
+
     * ``template`` (only with ``missing=True``) — a body from sliders built
       with an older body template: the model alone (its views come out of
       that step); apart from this it is only ever ``missing``.
@@ -6162,6 +6163,8 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
             "missing" if path is None or not body_shape.views_stored(character_name, bsig) else \
             "template" if body_shape.model_outdated(model3d._read_sidecar(path)) else ""
         return {**plan, "model": bool(reason), "reason": reason}
+    if missing and unrigged_model(character_name, bsig):
+        plan["unrigged"] = True
     prompts = base_prompts_freshness(character_name, profile=profile)
     if prompts["state"] == model_overview.MISSING:
         return {**plan, "views": list(BASE_VIEWS), "model": True, "reason": "missing"} if missing else plan
@@ -6182,7 +6185,7 @@ def base_refresh_plan(character_name: str, *, profile: Optional[Dict[str, Any]] 
             model3d._read_sidecar(path),
             model_overview._base_view_shas(character_name, bsig))["state"] == model_overview.STALE:
         return {**plan, "model": True, "reason": "model"}
-    if missing and unrigged_model(character_name, bsig):
+    if plan.get("unrigged"):
         return ({**plan, "model": True, "rig": True, "reason": "rig"} if rig_due(character_name, bsig)
                 else {**plan, "model": True, "reason": "missing"})
     return plan

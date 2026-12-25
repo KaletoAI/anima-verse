@@ -32,6 +32,13 @@ Expected orders, derived by hand (I = image job, M = mesh job, R = rig job; p = 
       Ms + Rs (fails); the next automatic Build, rig works: Rs alone, and the shape is stored with its parent record.
   [9] a shape view changed after a failed rig: not the rig alone — the mesh is not of the current views: Ms + Rs.
   [10] a cancelled dressed picture (from nothing): 1 I, nothing remembered.
+  [15] a base whose rig failed AND which is outdated is no base either, whatever the plan's reason; an automatic Build
+      finishes it and never orders a shape on it. Rig failed, then the back view changes: reason "model", Mp + Rp (the
+      mesh is not of the current views; fails again), no shape. Then the front's prompts are older: reason
+      "older_prompts", 4 I + Mp + Rp (fails), no shape. World Dev calls the base absent each time, and the pending
+      change says BASE_UNRIGGED. The rigger then calls the mesh not applicable: Rp, remembered, next automatic: nothing. A plan
+      that cannot be read after a failure leaves the rigger's own error as the step's error (a manual Build: a new mesh, refused once). So the last
+      Build, rig works, owes that mesh its rig alone: Rp, then the shape 3 I + Ms + Rs.
   [12] the coat comes off while the dressed picture renders (from nothing): 1 I. Worn again and taken off while the front
       renders: 1 I, no back view, no mesh; the front names its shape. Worn again: the back, Ms + Rs. Nothing is remembered as
       failed on the way.
@@ -50,6 +57,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -331,6 +339,64 @@ def main() -> int:
         check("[10] one image job", build(), ["I"])
         check("[10] not remembered", base_body.shape_failure(name, shape, bsig), None)
         FAIL["image"] = None
+
+        print("[15] a failed rig on an outdated base")
+        from app.core import world_dev_media
+        from app.imagegen.base import BackendNotApplicableError
+
+        def no_base(label, reason):
+            plan = base_body.base_refresh_plan(name, missing=True)
+            check(f"[15] {label}: reason, no usable base", (plan["reason"], plan.get("unrigged")), (reason, True))
+            check(f"[15] {label}: World Dev sees no base",
+                  world_dev_media._base_body_present(name, get_character_profile(name)), False)
+            check(f"[15] {label}: the pending change",
+                  [c.get("note") for c in figure.pending_changes(name) if c["key"] == figure.BODY_KEY],
+                  [figure.BASE_UNRIGGED])
+
+        drop_model(bsig)
+        FAIL["rig"] = "rigger refused"
+        check("[15] mesh and rig", build(), ["Mp", "Rp"])
+        base_back = model_refs.find_ref_image(name, "tpose_back", bsig)
+        with Image.open(base_back) as opened:
+            changed = opened.convert("RGBA")
+        changed.putpixel((3, 3), (5, 5, 5, 255))
+        changed.save(base_back)
+        figure.invalidate()
+        no_base("another back view", "model")
+        check("[15] another back view: no shape", build(), ["Mp", "Rp"])
+        base_front = model_refs.find_ref_image(name, "tpose", bsig).with_suffix(".json")
+        base_front.write_text(json.dumps({**json.loads(base_front.read_text()), "prompt_fingerprint": "older"}))
+        figure.invalidate()
+        no_base("older prompts", "older_prompts")
+        check("[15] older prompts: no shape", build(), PLAIN)
+        FAIL["rig"] = BackendNotApplicableError(SimpleNamespace(name="fake-rig"), "mesh not applicable")
+        check("[15] not applicable: one rig", build(), ["Rp"])
+        check("[15] not applicable: remembered", build(), [])
+        FAIL["rig"] = "rigger refused"
+        real_plan, real_step = base_body.base_refresh_plan, figure_build._RUNNERS["plain_body"]
+
+        def unreadable(*a, **k):
+            raise OSError("plan unreadable")
+
+        def step_then_unreadable(*a, **k):
+            try:
+                return real_step(*a, **k)
+            finally:
+                base_body.base_refresh_plan = unreadable
+
+        figure_build._RUNNERS["plain_body"] = step_then_unreadable
+        try:
+            build(automatic=False)
+        except OSError as e:
+            check("[15] the Build survives an unreadable plan", str(e), "")
+        finally:
+            base_body.base_refresh_plan, figure_build._RUNNERS["plain_body"] = real_plan, real_step
+        check("[15] the rigger's error is the step's error",
+              ((figure_build._last.get(name) or {}).get("failed") or {}).get("plain_body", {}).get("error"),
+              "rigger refused")
+        FAIL["rig"] = None
+        check("[15] the rig, then the shape", build(automatic=False), ["Rp"] + SHAPE)
+        check("[15] usable", real_plan(name, missing=True).get("unrigged"), None)
 
         def wear(on):
             worn = get_character_profile(name)
