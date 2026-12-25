@@ -283,7 +283,7 @@ mouth; an authored relation on the clip is exact and wins. No contributor = no d
 gated. Core: `app.core.contact_clothing.refusal(pose_key, names, *, kind, roles, profiles)` (the one gate, `{}` or
 `{reason: "clothing", message, blockers}`), `app.core.contact_clothing.default_applies(pose_key, kind)`,
 `app.core.contact_clothing.default_needs(name, profile)`. `intimacy`: every intimate pair/group
-pose (`intimate_pair_poses`); solo poses never (no channel engages outside a pair interaction).
+pose (its poses in the catalog, `requires_package`); solo poses never (no channel engages outside a pair interaction).
 
 ## Clip bend limits — capability `clip_bend_limit_defaults` ✅
 
@@ -1139,7 +1139,8 @@ Antwort in den Speicher, aus dem der Eintrag kam (Welt oder shared). Ohne Provid
 
 A catalog entry may name its package: `requires_package` (a package id, "" = none; Game-Admin → Poses, "Belongs to
 package"). While that package is not active in the world, no menu names the pose (pair and solo, player, NPC and
-prompts), and `check_can_pair` refuses it. A package recognises its own poses by this field in
+prompts), and `check_can_pair` refuses it. Free text is never matched onto such a pose, and nobody can strike it alone (`set_pose_intent` writes
+nothing). A package recognises its own poses by this field in
 the pose catalog (`get_catalog`); the id of a package that is not installed is kept. Check: `scripts/smoke_pose_package.py`.
 
 | Function | Semantics |
@@ -1157,6 +1158,8 @@ and a done-marker of its own.
 | `app.core.pose_catalog_edit.store_of(axis, key) -> str` | `shared` or `world` — where the entry lives |
 | `app.core.pose_catalog_edit.read_store(axis, store="shared") -> dict` | The whole document of one store, for a change only inside the transaction |
 | `app.core.pose_catalog_edit.write_store(axis, data, store="shared")` | Writes it back as a whole, only inside the transaction |
+| `app.core.config_admin.world_values(paths) -> dict` | The world layer's OWN value of each dotted settings path; `app.core.config_admin.UNSET` where the world has none |
+| `app.core.config_admin.set_world_values(values)` | Writes those paths into the world's settings, the rest untouched; the value `UNSET` drops a path. `ValueError` for a setting of the instance |
 | `app.models.world.set_world_setting(key, value)` | A `world_kv` key; the package names its prefix in `world_kv` or uses a `migration.` marker |
 
 ## Pose — `app.models.character` ✅ (set_pose-Paket)

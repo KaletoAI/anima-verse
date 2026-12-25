@@ -4568,7 +4568,9 @@ def play_order_arrived(body: OrderArrivedBody, user=Depends(get_current_user)):
         from app.core import pair_orders
         result = pair_orders.arrived(avatar, body.order_id, body.x, body.z, body.yaw, body.room_id)
     if not result.get("ok"):
-        raise HTTPException(status_code=409, detail=result)
+        from app.core.prop_actions import worded
+        from app.models.character import get_character_language
+        raise HTTPException(status_code=409, detail=worded(result, get_character_language(avatar)))
     return result
 
 

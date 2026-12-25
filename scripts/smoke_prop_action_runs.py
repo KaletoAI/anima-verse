@@ -703,6 +703,59 @@ class Runs(unittest.TestCase):
         finally:
             unregister_owned_providers("smoke-policy")
 
+    def test_a_run_that_fails_later_carries_the_packages_sentence(self):
+        # The provider refuses only after the request: at the invitee's "yes" (the run fails, HTTP 200) and at the
+        # player's arrival (409). Both answers carry the package's own texts, and the routes word them in the
+        # player's language ("de" at the answer, "en" at the arrival), never the raw ``texts``.
+        from app.core.hooks import register_provider, unregister_owned_providers
+        from app.routes import play, prop_actions as routes
+        from fastapi import HTTPException
+        texts = {"text": "Not with others here", "text_de": "Nicht vor anderen"}
+        closed = []
+        register_provider("participation.check", lambda *a, **k: dict(reason="privacy", message="x", **texts)
+                          if closed else None, owner="smoke-late", multiple=True)
+        try:
+            name, partner, target, pid = authored_pair()
+            doc = F.props.read_sidecar(pid)
+            doc["actions"][0]["presence"] = "policy"
+            F.props._write_sidecar(pid, doc)
+            target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
+            asked = request(name, target, members=[partner])
+            self.assertEqual(asked["status"], "awaiting_consent", asked)
+            closed.append(1)
+            answer = A.respond(partner, asked["execution_id"], True)
+            self.assertEqual((answer["status"], answer["reason"], answer["texts"]), ("failed", "privacy", texts), answer)
+            self.assertEqual(R.get(asked["execution_id"])["status"], "failed")
+            self.assertFalse(R.claims())
+            with patch("app.models.character.get_character_language", return_value="de"):
+                worded = routes._answer(answer, partner)
+            self.assertEqual((worded["reason_text"], "texts" in worded), ("Nicht vor anderen", False))
+
+            closed.clear()
+            name, target, pid = setup_run()
+            doc = F.props.read_sidecar(pid)
+            doc["actions"][0]["presence"] = "policy"
+            F.props._write_sidecar(pid, doc)
+            target["definition_revision"] = F.props.get_prop(pid)["action_revision"]
+            with patch("app.models.account.is_player_controlled", lambda who: True):
+                started = request(name, target)
+            self.assertEqual(started["status"], "approaching", started)
+            data = R.get(started["execution_id"])["data"]
+            access = data["plans"][name]["access"]
+            closed.append(1)
+            body = play.OrderArrivedBody(order_id=data["order"]["order_id"], x=access["x"], z=access["z"],
+                                         room_id=target["room_id"])
+            with patch("app.models.account.get_active_character_for_user", return_value=name), \
+                    patch("app.models.character.get_character_language", return_value="en"), \
+                    self.assertRaises(HTTPException) as refused:
+                play.play_order_arrived(body, user={"id": "u"})
+            self.assertEqual(refused.exception.status_code, 409)
+            self.assertEqual((refused.exception.detail["reason"], refused.exception.detail["reason_text"],
+                              "texts" in refused.exception.detail), ("privacy", "Not with others here", False))
+            self.assertEqual(R.get(started["execution_id"])["status"], "failed")
+        finally:
+            unregister_owned_providers("smoke-late")
+
     def test_effective_requirement_is_rechecked_during_approach(self):
         name, target, pid = setup_run()
         from app.core import prompt_filters

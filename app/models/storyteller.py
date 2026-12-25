@@ -27,11 +27,15 @@ logger = get_logger("storyteller")
 
 
 def _loaded_skills() -> list:
-    """The currently loaded skills, by id — the storyteller whitelist offers exactly the world's skills (packages
-    included) instead of a hardcoded list."""
+    """The currently loaded skills, by id, each id once — the storyteller whitelist offers exactly the world's
+    skills (packages included) instead of a hardcoded list."""
     try:
         from app.core.dependencies import get_skill_manager
-        return sorted((s for s in get_skill_manager().skills if getattr(s, "SKILL_ID", "")), key=lambda s: s.SKILL_ID)
+        by_id: Dict[str, Any] = {}
+        for skill in get_skill_manager().skills:
+            if getattr(skill, "SKILL_ID", ""):
+                by_id.setdefault(skill.SKILL_ID, skill)
+        return [by_id[key] for key in sorted(by_id)]
     except Exception as e:
         logger.debug("storyteller: skill enumeration failed: %s", e)
         return []

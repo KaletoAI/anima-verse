@@ -78,11 +78,11 @@ def _answer(result, actor=""):
         reason = result["reason"]
         status = 403 if reason in ("not_invitee", "not_participant") else 409
         raise HTTPException(status, detail=_worded(result, actor))
-    return result
+    return _worded(result, actor)
 
 
 def _worded(result, actor):
-    """A refusal with its own words (``prop_actions.worded``) as ``reason_text`` in the avatar's language — what the
+    """A refusal, or a run that failed at the answer, with its own words (``prop_actions.worded``) as ``reason_text`` in the avatar's language — what the
     player panels show instead of the code's generic sentence."""
     if not actor or not (result.get("blockers") or result.get("texts")):
         return result
@@ -190,7 +190,7 @@ def check(body: CheckRequest, user=Depends(get_current_user)):
 @router.post("/play/prop-actions/respond")
 def respond(body: ResponseRequest, user=Depends(get_current_user)):
     actor = _avatar(user)
-    return _with_order(actor, _answer(engine.respond(actor, body.execution_id, body.accept)))
+    return _with_order(actor, _answer(engine.respond(actor, body.execution_id, body.accept), actor))
 
 
 @router.post("/play/prop-actions/cancel")

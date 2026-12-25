@@ -6,7 +6,7 @@ import { useI18n } from './I18nProvider'
 import { propActionErrorText, propActionReason } from './propActionReasons'
 import { usePropActions } from './usePropActions'
 import { cancelPropAction, checkPropAction, holdPropActionMeter, notifyLocalPropActionChange, requestPropAction, respondPropAction, setPropActionAlt,
-  type PropActionChoice, type PropActionConsent, type PropActionAlt, type PropActionExecution, type PropActionMeter, type PropActionOffer } from './propActions'
+  type PropActionChoice, type PropActionConsent, type PropActionAlt, type PropActionExecution, type PropActionMeter, type PropActionOffer, type PropActionResult } from './propActions'
 
 export interface OfferChoice { offer: PropActionOffer; partner?: string; enabled: boolean; reason: string; reason_text?: string }
 export interface OfferGroup { key: string; label: string; partner?: string; entries: OfferChoice[]; usable: boolean }
@@ -383,8 +383,11 @@ export function PropActionsPanel({ partner, showOffers = true, showState = true,
     if (busy) return
     setBusy(true)
     setNote('')
-    try { await operation() }
-    catch (e) { setNote(propActionErrorText(e, t)) }
+    try {
+      // An answer that came too late for the run (it failed) is no HTTP error: the result says why.
+      const result = await operation() as Partial<PropActionResult> | undefined
+      if (result?.status === 'failed') setNote(propActionReason(result.reason || '', t, result.reason_text))
+    } catch (e) { setNote(propActionErrorText(e, t)) }
     finally { await refresh(); setBusy(false) }
   }
   const ownRuns = (runs: PropActionExecution[]) => partner

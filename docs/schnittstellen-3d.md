@@ -4848,7 +4848,8 @@ its access. Accepted (`{"ok": true}`) when the point is within 0.5 m of the
 member's `access`, the avatar stands in the target room and the run is still
 valid; the position is then written exactly onto the access. Otherwise 409 with
 the refusal object (`reason` `order_unknown` · `arrive_too_far` ·
-`room_mismatch` · the run's own reason, which fails the run). The client plays
+`room_mismatch` · the run's own reason, which fails the run; a package's or the
+clothing check's sentence comes with it as `reason_text`). The client plays
 the entry without waiting for the answer and aborts on a refusal. The native
 client's `/play/pos` reports around a furniture order (plan E4): one report
 with `reason` `action` at the click, sent BEFORE the local order starts (no
@@ -10453,7 +10454,8 @@ Player routes require the authenticated user's current authorized avatar:
   comes from the actual SQLite insert/transactional duplicate check, not status
   inference. Paying for an invitation never supplies consent; respond/cancel
   endpoints do not charge.
-- `POST /play/prop-actions/respond`: `{execution_id,accept:bool}`, exact invitee only.
+- `POST /play/prop-actions/respond`: `{execution_id,accept:bool}`, exact invitee only. A run that can no longer start
+  answers 200 with `status: "failed"`, its `reason` and, where the server has the words, `reason_text`.
 - `POST /play/prop-actions/cancel`: `{execution_id}`, either real participant only.
 - `GET /play/prop-actions/state`: `{incoming,outgoing,current,recent_results}`.
   Rows carry no motion. A participant released from a place stands up through

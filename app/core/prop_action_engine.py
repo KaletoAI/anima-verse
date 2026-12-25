@@ -134,6 +134,11 @@ def _refused(reason, run=None):
     return out
 
 
+def _failed(run):
+    """The result of a run that has just failed, with the same details as a refusal for that reason."""
+    return dict(_result(run), **_clothing_details(run, run["reason"]), **_package_texts(run, run["reason"]))
+
+
 def _package_texts(run, reason, *, offer=False) -> dict:
     """``{texts: {text, text_<lang>…}}`` of a run a package refused (``participation.check``): its own sentence for the
     player, since no client knows a package's code. {} for every other refusal, and for one without a sentence."""
@@ -1083,14 +1088,15 @@ def _respond(actor: str, execution_id: str, accept: bool, direct: bool = False) 
                     data.update(clip_roles=agreed_roles, access_roles=agreed_access)
                 if reason:
                     run.update(status="failed", reason=reason)
-                    store.save(conn, run)
-                    return _result(run)
-                run["data"].update(plans=plans, consented=True, last_game=game_time().canonical(),
-                                   last_motion=_motion_now(), process=_PROCESS)
-                run["data"]["consents"][actor] = "yes"
-                run["status"] = "approaching"
-                store.acquire(conn, run, [p["entry_anchor"] for p in plans.values()])
+                else:
+                    run["data"].update(plans=plans, consented=True, last_game=game_time().canonical(),
+                                       last_motion=_motion_now(), process=_PROCESS)
+                    run["data"]["consents"][actor] = "yes"
+                    run["status"] = "approaching"
+                    store.acquire(conn, run, [p["entry_anchor"] for p in plans.values()])
                 store.save(conn, run)
+        if reason:
+            return _failed(run)
         _launch(run, direct)
         return _result(store.get(execution_id))
 
@@ -2502,7 +2508,7 @@ def arrived(actor: str, order_id: str, x: float, z: float, yaw: float, room_id: 
         reason = _validate(run, require_claims=True)
         if reason:
             _finish(run, "failed", reason)
-            return _refused(reason)
+            return _refused(reason, run)
         _arrive(run, actor, _motion_now())
         if len(run["data"]["arrived"]) == len(_members(run)):
             _enter_or_wait(run)

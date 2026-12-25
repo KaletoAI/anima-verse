@@ -19,6 +19,7 @@ By hand, from the manifest reference (docs/plugins.md):
       Without the package: entry and synonym are gone, and a world's own version of the set that names the member still
       loads, one member shorter; the stored document keeps it.
   [3] default_for: only a list of names counts.
+      The storyteller's skill list: of the loaded b, a, b (one id twice) and one without an id it names a, b once each.
   [4] state flags at a start: a character carries is_wet (its package active), is_intimate (nobody active owns it),
       decency_exempt (the admin's switch) and is_sleeping. Exactly one is cleared: is_intimate, stamp included. A second
       run clears nothing.
@@ -188,6 +189,11 @@ def skills():
     active(package(text))
     check("a list of names", (registry.default_skill_ids_for("one"), registry.default_skill_ids_for("two"),
                               registry.default_skill_ids_for("three")), (["demo_a"], ["demo_a"], []))
+    from types import SimpleNamespace
+    from app.models import storyteller
+    loaded = SimpleNamespace(skills=[SimpleNamespace(SKILL_ID=i) for i in ("b", "a", "b", "")])
+    with patch("app.core.dependencies.get_skill_manager", return_value=loaded):
+        check("storyteller names each skill once", [s.SKILL_ID for s in storyteller._loaded_skills()], ["a", "b"])
 
 
 def flags():

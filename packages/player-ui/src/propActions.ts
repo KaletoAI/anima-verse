@@ -99,6 +99,8 @@ export interface PropActionResult {
   execution_id: string
   status: string
   reason: string
+  /** See `PropActionChoice.reason_text` (a run that failed at the answer). */
+  reason_text?: string
   motion?: PropActionMotion | PropActionDeparture | null
   effects?: Record<string, unknown>
 }
