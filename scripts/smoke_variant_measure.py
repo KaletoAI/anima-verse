@@ -11,7 +11,10 @@ d) THE PROCESS OF THE BASE DIES right after the place was changed: 1, it is put 
    names of what is left are said: the row of the place, twice (name and meta); this world has no prop on the map.
 e) A SERVER OF ANOTHER WORLD that opens and closes files all the time (its command says app.server:app) is no user of this one, however often
    we look: a descriptor that is gone when it is read is a closed file, not a server that does not let us look. While it holds a file of this
-   world it is the one user.
+   world it is the one user. A server that does not let us look (PR_SET_DUMPABLE 0, as one of another group or namespace) counts as a user: 1.
+
+A server that was running before this check cannot have a world made here, yet by the rule of e) it would refuse b) and d) when it does not let us look (a server of start.sh
+in the group render, one a check left behind). So the measured script is told which processes were there before, and leaves only those out; e) asks users_of() as it is.
 """
 import json
 import os
@@ -29,6 +32,8 @@ import smoke_variant_gate as gate  # noqa: E402
 import smoke_variant_sync as worlds  # noqa: E402
 
 check = worlds.check
+#: The processes that were there before this check made its world.
+BEFORE = {int(one.name) for one in Path("/proc").glob("[0-9]*")}
 
 
 def people(root):
@@ -40,14 +45,16 @@ ROLES = {"people": people}
 
 def measured(world, work, *more, fault=""):
     """-> (exit code, what it says). fault: "dies" | "dies for good", see d)."""
-    done = subprocess.run([sys.executable, __file__, "--measure", fault, "--world", str(world), "--work", str(work), *more], cwd=ROOT, capture_output=True, text=True, timeout=600,
+    done = subprocess.run([sys.executable, __file__, "--measure", fault, ",".join(map(str, BEFORE)), "--world", str(world), "--work", str(work), *more], cwd=ROOT, capture_output=True, text=True, timeout=600,
                           env={**{k: v for k, v in os.environ.items() if k not in ("STORAGE_DIR", "INSTANCE_DIR")}, "PYTHONPATH": str(ROOT)})
     return done.returncode, done.stdout + done.stderr
 
 
-def with_fault(fault):
-    """The script as it is, but the process of the base is killed when it is asked for the export after the change."""
+def with_fault(fault, before):
+    """The script as it is, but the processes of ``before`` are no users, and with a fault the process of the base is killed when it is asked for the export after the change."""
     import measure_variant_sync as script
+    look = script.users_of
+    script.users_of = lambda world: [one for one in look(world) if int(one.split()[0]) not in before]
     ask, start, state = script.World.ask, script.World.__init__, {"changed": False, "dead": False}
 
     def dying(self, role, *args):
@@ -144,7 +151,8 @@ def main():
         from measure_variant_sync import users_of
         busy = "import itertools, sys\nprint('up', flush=True)\nfor _ in itertools.count():\n    held = [open('/dev/null') for _ in range(50)]\n    del held"
         holds = "import sys, time\nheld = open(sys.argv[2])\nprint('up', flush=True)\ntime.sleep(600)"
-        for label, code, want in (("closing files", busy, 0), ("holding world.db", holds, 1)):
+        closed = "import ctypes, time\nassert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0\nprint('up', flush=True)\ntime.sleep(600)"
+        for label, code, want in (("closing files", busy, 0), ("holding world.db", holds, 1), ("does not let us look", closed, 1)):
             server = subprocess.Popen([sys.executable, "-c", code, "app.server:app", str(base / "world.db")], stdout=subprocess.PIPE, text=True,
                                       env={k: v for k, v in os.environ.items() if k not in ("STORAGE_DIR", "INSTANCE_DIR")})
             try:
@@ -168,8 +176,8 @@ if __name__ == "__main__":
     elif sys.argv[1:2] == ["--framed"]:
         framed(Path(sys.argv[2]))
     elif sys.argv[1:2] == ["--measure"]:
-        fault = sys.argv[2]
-        del sys.argv[1:3]
-        sys.exit(with_fault(fault))
+        fault, before = sys.argv[2], {int(one) for one in sys.argv[3].split(",")}
+        del sys.argv[1:4]
+        sys.exit(with_fault(fault, before))
     else:
         sys.exit(main())
