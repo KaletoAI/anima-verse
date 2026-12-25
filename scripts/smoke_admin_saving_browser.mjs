@@ -27,8 +27,8 @@
  *             (/model3d/options with both), stored
  *   hairstyle text and mode edited -> 0 writes; Save -> 1 write (/hair/settings with both), stored
  *   outfit    hairstyle of the saved outfit chosen -> 0 writes, Apply rests; another outfit asks; Save -> 1 write, stored
- * The bundle and pages before the rule (d2ceaea6e) fail every case at its first line;
- * those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
+ * Run on 2026-12-25 against the bundle and pages before the rule (d2ceaea6e): every case fails, all but late and frame
+ * at their first count of writes. Those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
  */
 import assert from 'node:assert/strict'
 import { withAdminBrowser } from './admin_browser.mjs'
