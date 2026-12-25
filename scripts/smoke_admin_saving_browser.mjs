@@ -988,6 +988,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
   await run('lora', async () => {
     await page.goto(base + '/admin/settings')
     await page.locator('.sidebar a').first().waitFor()
+    await page.waitForFunction(() => Boolean(SCHEMA.image_generation)) // eslint-disable-line no-undef
     await settle()
     await page.evaluate(() => {
       const target = resolvePages(SCHEMA.image_generation).find(p => p.sub_arrays.includes('lora_triggers')) // eslint-disable-line no-undef
