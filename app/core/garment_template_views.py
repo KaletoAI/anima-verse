@@ -22,10 +22,17 @@ chain's cut-outs (Ruling A141), else the item picture — except for a SHEER pie
 fallback: it is due (``missing_views`` hub jobs) until both views exist. The bake key already folds the sha256 of
 both source images in (``key_for``), so a new, used or uploaded view re-drapes the piece at the next Build (CPU).
 
+One picture per ITEM (2026-12-25): the view shows the piece alone and is made from the item picture, so it is the same for
+every wearer. A rendered view that a character uses is also stored under ``piece_views/{item}/{view}_{key}.png``
+(``key`` = the item picture, the prompt and the negative; one per view). A character without the view takes that one, 0
+jobs (``shared_view``, ``generate``): the check's verdict belongs to the picture and travels with it. Regenerate renders,
+and Remove throws the stored one away with the character's. An upload stays with its character.
+
 Files: ``templates/views/{item}_{view}.png`` (+ ``.json``: ``accepted``, ``source`` render / upload,
 ``check``, ``accepted_by_user``) and the attempts ``{item}_{view}.try{n}.png`` (+ ``.json`` the check record)."""
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import shutil
@@ -207,6 +214,53 @@ def prompt_for(item: Dict[str, Any], view: str) -> Tuple[str, str]:
         negative += [n for n in SHEER_NEGATIVE if n not in negative]
     parts.append(GREEN_LINE)
     return " ".join(parts), ", ".join(negative)
+
+
+# --- the item's own copy ------------------------------------------------------------------
+
+#: Storage folder of the views per item (``world_partition``: derived, rendered again when it is lost).
+STORE = "piece_views"
+
+
+def _key(item: Dict[str, Any], view: str) -> str:
+    """What a render of ``view`` is made from: the item picture, the prompt and the negative; "" without a picture."""
+    from app.core.garment_cut_texture import item_sha
+    sha = item_sha(str(item.get("id") or "")) if item.get("id") else None
+    if not sha:
+        return ""
+    return hashlib.sha256("\0".join((sha, *prompt_for(item, view))).encode("utf-8")).hexdigest()[:16]
+
+
+def _store_path(item_id: str, view: str, key: str) -> Path:
+    from app.core.paths import get_storage_dir
+    from app.models.inventory import require_item_id
+    return get_storage_dir() / STORE / require_item_id(item_id) / f"{view}_{key}.png"
+
+
+def shared_view(item: Optional[Dict[str, Any]], view: str) -> Optional[Path]:
+    """The item's stored render of ``view`` as it would be rendered now, else None. Read-only."""
+    key = _key(item or {}, view)
+    path = _store_path(str(item["id"]), view, key) if key and item else None
+    return path if path is not None and path.is_file() and _read(path.with_suffix(".json")) else None
+
+
+def takes_shared(character_name: str, item_id: str, view: str) -> bool:
+    """Whether Generate takes the item's stored render for this character (it has no view of its own)."""
+    from app.models.inventory import get_item
+    return accepted(character_name, item_id, view) is None and shared_view(get_item(item_id), view) is not None
+
+
+def _store(item_id: str, view: str, cut: Path, record: Dict[str, Any], key: str) -> None:
+    """Keep the render ``cut`` for the other wearers of the item; the views of another picture or text go."""
+    path = _store_path(item_id, view, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{threading.get_ident()}.tmp")
+    shutil.copyfile(cut, tmp)
+    _write(path.with_suffix(".json"), record)
+    tmp.replace(path)
+    for other in path.parent.glob(f"{view}_*"):
+        if other.stem != path.stem:
+            other.unlink(missing_ok=True)
 
 
 # --- CPU: cut-out and the skin check ------------------------------------------------------
@@ -436,12 +490,26 @@ def _publish(character_name: str, item_id: str, view: str, cut: Path, record: Di
     return final
 
 
+def _publish_render(character_name: str, item_id: str, view: str, cut: Path, record: Dict[str, Any]) -> Path:
+    """``_publish`` of a rendered attempt, kept for the item's other wearers too (its ``key``; an attempt from before
+    2026-12-25 names none)."""
+    final = _publish(character_name, item_id, view, cut, record)
+    key = str((record.get("check") or {}).get("key") or "")
+    if key:
+        try:
+            _store(item_id, view, cut, record, key)
+        except OSError as e:  # the character has its view; the next wearer renders its own
+            logger.warning("Template view %s %s: not kept for other wearers: %s", item_id, view, e)
+    return final
+
+
 def _cut_of(attempt: Path) -> Path:
     return attempt.with_name(attempt.stem + ".cut.png")
 
 
 def generate(character_name: str, item_id: str, view: str) -> Path:
-    """Up to ``JOBS_PER_VIEW`` image jobs for ``view``: each attempt cut out and checked; the first that passes is
+    """The item's stored render when the character has no view yet (``shared_view``, 0 jobs). Else up to
+    ``JOBS_PER_VIEW`` image jobs for ``view``: each attempt cut out and checked; the first that passes is
     the view. ``ViewRefused`` when every attempt is refused (they stay offered). Attempt slots are reused oldest
     first."""
     from app.core import base_body
@@ -451,8 +519,12 @@ def generate(character_name: str, item_id: str, view: str) -> Path:
     picture = get_item_image_path(item_id)
     if not picture:
         raise base_body.MissingInput("The item has no picture to make the piece-only view from")
-    prompt, negative = prompt_for(item, view)
     views_dir(character_name).mkdir(parents=True, exist_ok=True)
+    shared = shared_view(item, view) if accepted(character_name, item_id, view) is None else None
+    if shared is not None:
+        return _publish(character_name, item_id, view, shared, {**_read(shared.with_suffix(".json")), "shared": True})
+    prompt, negative = prompt_for(item, view)
+    key = _key(item, view)
     records: List[Dict[str, Any]] = []
     for attempt in _image_routing.gate_attempts(JOBS_PER_VIEW):
         target = attempt_path(character_name, item_id, view, attempt)
@@ -462,12 +534,12 @@ def generate(character_name: str, item_id: str, view: str) -> Path:
             record: Dict[str, Any] = {"ok": False, "reasons": ["render failed"]}
         else:
             record = check_file(character_name, item, target, _cut_of(target))
-        record.update({"attempt": attempt, "prompt": prompt, "item_picture": Path(picture).name})
+        record.update({"attempt": attempt, "prompt": prompt, "item_picture": Path(picture).name, "key": key})
         _write(target.with_suffix(".json"), record)
         records.append(record)
         if record["ok"]:
-            return _publish(character_name, item_id, view, _cut_of(target),
-                            {"source": "render", "attempt": attempt, "check": record})
+            return _publish_render(character_name, item_id, view, _cut_of(target),
+                                   {"source": "render", "attempt": attempt, "check": record})
     raise ViewRefused(view, records)
 
 
@@ -478,9 +550,9 @@ def use_attempt(character_name: str, item_id: str, view: str, attempt: int) -> P
     if not cut.is_file():
         raise ValueError(f"No attempt {attempt} of the {view} view")
     record = _read(target.with_suffix(".json"))
-    return _publish(character_name, item_id, view, cut,
-                    {"source": "render", "attempt": int(attempt), "check": record,
-                     "accepted_by_user": not record.get("ok", False)})
+    return _publish_render(character_name, item_id, view, cut,
+                           {"source": "render", "attempt": int(attempt), "check": record,
+                            "accepted_by_user": not record.get("ok", False)})
 
 
 def upload(character_name: str, item_id: str, view: str, data: bytes) -> Dict[str, Any]:
@@ -505,9 +577,15 @@ def upload(character_name: str, item_id: str, view: str, data: bytes) -> Dict[st
 
 
 def remove(character_name: str, item_id: str, view: str) -> Dict[str, Any]:
-    """Drop the accepted view (the bake falls back; a sheer piece reads due again)."""
+    """Drop the accepted view (the bake falls back; a sheer piece reads due again) and the item's stored copy of the
+    same picture: the next Generate makes a new one."""
+    from app.models.inventory import get_item
     path = view_path(character_name, item_id, view)
     _keep_drape(character_name, item_id)
+    shared = shared_view(get_item(item_id), view)
+    if shared is not None and path.is_file() and shared.read_bytes() == path.read_bytes():
+        for p in (shared, shared.with_suffix(".json")):
+            p.unlink(missing_ok=True)
     for p in (path, path.with_suffix(".json")):
         p.unlink(missing_ok=True)
     return status(character_name, item_id)
@@ -558,7 +636,7 @@ def start(character_name: str, item_id: str, view: str, *,
 def status(character_name: str, item_id: str) -> Dict[str, Any]:
     """The dialog's view grid: per view ``{view, accepted (url key / None), record, attempts [{n, ok, reasons}],
     running, error, max_jobs}``, plus ``sheer``, ``required``, ``missing`` and ``hub_jobs`` (the first attempts of
-    the missing views)."""
+    the missing views the item has no stored render of: ``shared``, taken with 0 jobs)."""
     from app.models.inventory import get_item
     item = get_item(item_id) or {}
     out: List[Dict[str, Any]] = []
@@ -580,6 +658,7 @@ def status(character_name: str, item_id: str) -> Dict[str, Any]:
                     "skin": (record.get("check") or {}).get("skin"), "attempts": attempts,
                     "running": state == "running",
                     "error": state if state not in ("", "running", "done") else "",
+                    "shared": final is None and shared_view(item, view) is not None,
                     "max_jobs": JOBS_PER_VIEW})
     missing = [v["view"] for v in out if not v["accepted"]]
     sheer = is_sheer(item)
@@ -588,7 +667,7 @@ def status(character_name: str, item_id: str) -> Dict[str, Any]:
     # cut's back job (``garment_cut_texture``): the cut flow makes it when it is missing and counts it on its own
     # button, so it is not due here either (``cut_uses``).
     optional = projection_optional(item)
-    due = [] if optional else missing
+    due = [] if optional else [v["view"] for v in out if not v["accepted"] and not v["shared"]]
     from app.core import piece_jobs
     holder = piece_jobs.holder(character_name, item_id)
     if holder == "cut":

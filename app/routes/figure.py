@@ -1280,12 +1280,12 @@ def get_template_views(character_name: str, item_id: str,
 def generate_template_view(character_name: str, item_id: str, view: str,
                            _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """A205, Generate / Regenerate: up to 2 image jobs (occasion ``garment_view``) for ONE view, in the
-    background. 409 while that view already renders."""
+    background; a view the item already has from another wearer is taken with 0 jobs. 409 while that view already renders."""
     from app.core import garment_template_views as tv
     from app.imagegen.base import media_generation_enabled
     _template_item(character_name, item_id)
     _template_view_name(view)
-    if not media_generation_enabled():
+    if not media_generation_enabled() and not tv.takes_shared(character_name, item_id, view):
         raise HTTPException(status_code=409, detail="Media generation is switched off")
     try:
         started = tv.start(character_name, item_id, view)

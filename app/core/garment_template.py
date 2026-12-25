@@ -3620,7 +3620,7 @@ def piece_progress(character_name: str, item_id: str, *, profile: Optional[Dict[
          "detail": (f"Front: {SOURCE_WORDS.get(str(sources.get('front_from')), '')} · "
                     f"Back: {SOURCE_WORDS.get(str(sources.get('back_from')), '')}") if sources
          else (tv.SHEER_NEEDS_VIEWS if sheer_missing else "No picture of the piece yet"),
-         "numbers": {"hub_jobs": len(sheer_missing)} if sheer_missing else {}},
+         "numbers": {"hub_jobs": sum(tv.shared_view(item, v) is None for v in sheer_missing)} if sheer_missing else {}},
         {"id": "drape", "label": "Drape (CPU)",
          "status": {"ready": "done", "failed": "failed", "blocked": "skipped"}.get(state, "due"),
          "detail": (live["label"] if live else WAITING_FOR_STEP) if state == "running" else drape["reason"] or "",

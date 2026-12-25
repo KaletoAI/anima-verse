@@ -90,6 +90,8 @@ interface TemplateViewCell {
   running: boolean
   error: string
   max_jobs: number
+  /** The item has this view from another wearer: Generate takes it, 0 hub jobs. */
+  shared?: boolean
 }
 interface TemplateViews {
   views: TemplateViewCell[]
@@ -861,9 +863,10 @@ function TemplateViewsBox({ path, views, onChange }: {
                 ) : null}
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                   <button type="button" className="ga-btn ga-btn-sm" disabled={off}
-                    title={held || t('At most {n} hub jobs for this piece-only view per click — after that it is offered: Use this, Upload or Regenerate.').replace('{n}', String(c.max_jobs))}
+                    title={held || (c.shared ? t('This piece already has this view from another wearer — it is taken as it is.') : '')
+                      || t('At most {n} hub jobs for this piece-only view per click — after that it is offered: Use this, Upload or Regenerate.').replace('{n}', String(c.max_jobs))}
                     onClick={() => { void act(`gen-${c.view}`, () => apiPost<TemplateViews>(`${enc}/generate`, {}), '') }}>
-                    {c.running ? t('Rendering…') : t(c.accepted || c.attempts.length ? 'Regenerate (1–2 hub jobs)' : 'Generate (1–2 hub jobs)')}
+                    {c.running ? t('Rendering…') : c.shared ? t('Take the existing view (0 hub jobs)') : t(c.accepted || c.attempts.length ? 'Regenerate (1–2 hub jobs)' : 'Generate (1–2 hub jobs)')}
                   </button>
                   <label className="ga-btn ga-btn-sm" aria-disabled={off}
                     style={{ cursor: off ? 'default' : 'pointer', opacity: off ? 0.5 : 1 }} title={held || t('No hub job')}>

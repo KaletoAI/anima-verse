@@ -1216,6 +1216,13 @@ def back_view(character_name: str, item_id: str) -> Path | None:
     return tv.accepted(character_name, item_id, "back")
 
 
+def shared_back_view(character_name: str, item_id: str) -> Path | None:
+    """The item's stored back view a character without one takes with 0 jobs (``garment_template_views.shared_view``)."""
+    from app.core import garment_template_views as tv
+    from app.models.inventory import get_item
+    return tv.shared_view(get_item(item_id), "back") if back_view(character_name, item_id) is None else None
+
+
 def back_sha(character_name: str, item_id: str) -> str:
     """sha256 of the accepted back view, "" without one."""
     path = back_view(character_name, item_id)
@@ -1260,12 +1267,17 @@ def back_detail(character_name: str, item_id: str) -> float | None:
 
 def back_plain(character_name: str, item_id: str) -> bool | None:
     """Whether the piece's back is filled plain (``back_fill`` of its params and ``back_detail``): None while there is no back view to measure (the flow makes it first, the counts
-    then assume the back job)."""
-    if back_view(character_name, item_id) is None:
-        return None
+    then assume the back job). A stored view of the item that the flow will take counts as there."""
+    if back_view(character_name, item_id) is not None:
+        detail = back_detail(character_name, item_id)
+    else:
+        shared = shared_back_view(character_name, item_id)
+        if shared is None:
+            return None
+        detail = detail_of_view(shared)
     from app.core import garment_template as gt
     from app.models.inventory import get_item
-    return back_fill(gt.params_of(get_item(item_id)), back_detail(character_name, item_id)) == "plain"
+    return back_fill(gt.params_of(get_item(item_id)), detail) == "plain"
 
 
 def has_back(islands: dict) -> bool:
@@ -1697,12 +1709,13 @@ def _ensure_back_view(character_name: str, item_id: str) -> dict:
     from app.core import garment_template_views as tv
     if back_view(character_name, item_id) is not None:
         return {"made": False, "jobs": 0}
+    shared = shared_back_view(character_name, item_id) is not None
     try:
         tv.generate(character_name, item_id, "back")
     except tv.ViewRefused as e:
         raise RuntimeError(f"The back view was refused ({e}) — choose an attempt or upload one in Views, then "
                            "make the texture again") from e
-    return {"made": True, "jobs": None}
+    return {"made": False, "jobs": 0} if shared else {"made": True, "jobs": None}
 
 
 #: ``front_outlier``: this many back answers of one round refused by the weave gates alone.
@@ -1942,11 +1955,12 @@ def _plan_one(character_name: str, item_id: str, islands: dict, islands_sha: str
     the plain-back rule of the forced back job ("Render back job…" asks for it before the setting is stored)."""
     from app.core import garment_template_views as tv
     parts = [j for j in JOBS if j == "front" or has_back(islands)]
-    view = 1 if "back" in parts and back_view(character_name, item_id) is None else 0
+    missing = "back" in parts and back_view(character_name, item_id) is None
+    view = 1 if missing and shared_back_view(character_name, item_id) is None else 0
     plain = bool("back" in parts and not view and not force_back and back_plain(character_name, item_id))
     reuse = {}
     sig = None
-    if not view and islands_sha:
+    if not missing and islands_sha:
         sig = csig_for(character_name, item_id, islands_sha, islands, has_back_panel="back" in parts,
                        back_forced=True if force_back else None)
         if sig:
@@ -3201,7 +3215,7 @@ def _estimate_jobs(character_name: str, item_id: str) -> int:
     upscale = 1 if 0 < side < MIN_ITEM_SIDE else 0
     if not kind_has_back(gt.params_of(get_item(item_id))):
         return upscale + 1
-    view = 1 if back_view(character_name, item_id) is None else 0
+    view = 1 if (back_view(character_name, item_id) or shared_back_view(character_name, item_id)) is None else 0
     back = 0 if not view and back_plain(character_name, item_id) else 1
     return view + upscale + 1 + back
 

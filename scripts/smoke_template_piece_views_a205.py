@@ -21,6 +21,17 @@ Hand-derived expectations:
       A medium piece without views -> "item_image"; with a front only -> piece_only, back = front. The tsig changes
       when a view's bytes change (the sha256 is in the key). ``run_drape``'s ``prepare_view`` keeps the alpha of a
       piece_only source (garment_only False).
+  [F] the view of an ITEM is rendered once, not once per wearer (2026-12-25). Per character folders. The wool skirt,
+      item picture 64 px (< 1024 -> 1 upscale), stubbed clean renders:
+      - Ada, nothing stored: ``status`` 2 hub jobs; the cut's estimate = back view 1 + upscale 1 + front 1 + back 1 = 4.
+        She makes both views: 2 renders.
+      - Bea, the same piece: ``status`` 0 hub jobs, both cells ``shared``; the estimate = 0 + 1 + 1 + 0 = 2 (the plain
+        lavender back is measured before it is copied: filled from the front). The cut's step 1 and Generate: 0 renders,
+        the same bytes as Ada's, the record says ``shared``. Regenerate of a view she has: 1 render.
+      - Remove, then Generate: 1 render (the picture she threw away does not come back).
+      - Cem after an edit of the piece (straps line: its parameters give another prompt) or of its picture: not shared.
+      - Another picture back: a view rendered by "Use this" of a refused attempt is stored too (accepted_by_user stays).
+      - An upload stays with its character. Deleting the item deletes its stored views.
   [E] pre-fix proof against 2e15dbd4e: that module's ``texture_sources`` has no piece-only views — a sheer piece
       bakes from the item picture ("item_image").
 """
@@ -180,6 +191,71 @@ else:
     spec.loader.exec_module(old)  # type: ignore[union-attr]
     got = old.texture_sources("Gelina", "sheer")
     check("pre-fix: a sheer piece bakes from the item picture", got.get("source") == "item_image", got)
+
+print("[F] one view per item, not per wearer")
+from app.core import garment_cut_texture as gct  # noqa: E402
+garment_store.garments_dir = lambda c: GARMENTS / c  # type: ignore[assignment]
+tv.shutil.rmtree(TMP / "piece_views", ignore_errors=True)
+renders = []
+
+
+def count(legs=False):
+    def render(character_name, item_id, view, *, prompt, negative, source, target, attempt):
+        renders.append((character_name, view))
+        return image(target, legs=legs, bg=True)
+    return render
+
+
+def made(fn, *args):
+    renders.clear()
+    out = fn(*args)
+    return len(renders), out
+
+
+tv._render = count()  # type: ignore[assignment]
+check("Ada: 2 views due, the cut costs 4", (tv.status("Ada", "plain")["hub_jobs"], gct._estimate_jobs("Ada", "plain")) == (2, 4),
+      (tv.status("Ada", "plain")["hub_jobs"], gct._estimate_jobs("Ada", "plain")))
+n = made(tv.generate, "Ada", "plain", "front")[0] + made(tv.generate, "Ada", "plain", "back")[0]
+check("Ada makes both: 2 renders", n == 2, n)
+st = tv.status("Bea", "plain")
+check("Bea: 0 hub jobs, both shared, the cut costs 2",
+      (st["hub_jobs"], [c.get("shared") for c in st["views"]], st["missing"], gct._estimate_jobs("Bea", "plain"))
+      == (0, [True, True], ["front", "back"], 2), (st["hub_jobs"], st["missing"], gct._estimate_jobs("Bea", "plain")))
+n, rec = made(gct._ensure_back_view, "Bea", "plain")
+check("Bea's cut takes the back view: 0 renders", (n, rec) == (0, {"made": False, "jobs": 0}), (n, rec))
+n, _ = made(tv.generate, "Bea", "plain", "front")
+check("Bea's Generate: 0 renders", n == 0, n)
+check("the same pictures, marked shared", all(
+    tv.view_path("Bea", "plain", v).read_bytes() == tv.view_path("Ada", "plain", v).read_bytes()
+    and tv._read(tv.view_path("Bea", "plain", v).with_suffix(".json")).get("shared") is True for v in tv.VIEWS))
+n, _ = made(tv.generate, "Bea", "plain", "front")
+check("Regenerate of a view she has: 1 render", n == 1, n)
+tv.remove("Bea", "plain", "front")
+n, _ = made(tv.generate, "Bea", "plain", "front")
+check("Remove, then Generate: 1 render", n == 1, n)
+params = ITEMS["plain"]["outfit_piece"]["template"]["params"]
+params["slit"] = "left"
+check("another prompt: not shared", tv.status("Cem", "plain")["hub_jobs"] == 2)
+params.pop("slit")
+check("the prompt back: shared", tv.status("Cem", "plain")["hub_jobs"] == 0)
+Image.new("RGB", (64, 64), (10, 190, 230)).save(PICTURE)
+check("another item picture: not shared", tv.status("Cem", "plain")["hub_jobs"] == 2)
+tv._render = count(legs=True)  # type: ignore[assignment]
+try:
+    tv.generate("Ada", "sheer", "front")
+except tv.ViewRefused:
+    pass
+check("a refused view is not shared", tv.status("Bea", "sheer")["hub_jobs"] == 2)
+tv.use_attempt("Ada", "sheer", "front", 1)
+n, out = made(tv.generate, "Bea", "sheer", "front")
+check("a refused view the user took is", (n, tv._read(out.with_suffix(".json")).get("accepted_by_user")) == (0, True), n)
+tv.upload("Ada", "plain", "back", (TMP / "u.png").read_bytes())
+check("an upload stays with its character", tv.status("Bea", "plain")["hub_jobs"] == 1 or
+      not [c for c in tv.status("Cem", "plain")["views"] if c.get("shared")])
+(TMP / "items" / "plain").mkdir(parents=True, exist_ok=True)
+inventory._remove_item_media(TMP / "items", "plain")
+check("deleting the item deletes its views", not (TMP / "piece_views" / "plain").exists()
+      and (TMP / "piece_views" / "sheer").is_dir())
 
 import shutil  # noqa: E402
 shutil.rmtree(TMP, ignore_errors=True)

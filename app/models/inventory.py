@@ -1381,8 +1381,8 @@ def delete_item(item_id: str) -> bool:
 
 
 def _remove_item_media(root: Path, item_id: str) -> None:
-    """Remove ``root/<item_id>`` (with the cached thumbnails of its files) —
-    only after the item's record is gone."""
+    """Remove ``root/<item_id>`` (with the cached thumbnails of its files) and
+    the item's stored piece-only views — only after the item's record is gone."""
     from app.core import media_cleanup, thumbnails
     d = root / item_id
     if d.is_dir() and not d.is_symlink() and media_cleanup.contained(root, d):
@@ -1391,6 +1391,8 @@ def _remove_item_media(root: Path, item_id: str) -> None:
         except OSError as e:
             logger.debug("item media: thumb sweep %s: %s", d, e)
     media_cleanup.remove_owned_dir(root, item_id)
+    from app.core.garment_template_views import STORE
+    media_cleanup.remove_owned_dir(get_storage_dir() / STORE, item_id)
 
 
 def move_item_to_shared(item_id: str) -> Dict[str, Any]:
