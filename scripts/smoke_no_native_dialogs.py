@@ -52,8 +52,8 @@ exists; run part 2 against those revisions of the files and it reports 16.
 addArrayItem / removeItem / duplicateItem / runActionButton — four bare
 `confirm(` and two bare `prompt(`, which the detector catches because the
 `window.` prefix is optional in the pattern above.  All six were replaced (an
-inline confirmation strip in the row, and `askConfirm` / `askText` in
-`settings.js`), so the expected count for that tree is zero as well.
+inline confirmation strip in the row, and `askConfirm` / `askText`, now in
+`admin-core.js`), so the expected count for that tree is zero as well.
 """
 from __future__ import annotations
 

@@ -34,7 +34,7 @@ WHAT IS CHECKED (hand-derived from the architecture contracts)
 4. Server-Admin Shared Core (`static/admin/admin-core.js` & HTML Headers):
    - `static/admin/admin-core.js` provides canonical `escapeHtml` + `AdminCore`
      (`escapeJsAttr`, `safeUrl`, `handleUnauthorized`, `debounce`, `askDialog`).
-   - `settings.js` `_askOverlay` sets `role="dialog"` and `aria-modal="true"`.
+   - `askDialog` sets `role="dialog"` and `aria-modal="true"`, for every page.
    - `templates.js` debounces live LCS diffing and checks 401 responses.
    - Admin HTML endpoints include `/static/admin/admin-core.js` and send
      `Cache-Control: no-store`.
@@ -194,9 +194,9 @@ try:
     print("4) Server-Admin Shared Core (admin-core.js & Headers)")
     admin_core_path = ROOT / "static/admin/admin-core.js"
     check("static/admin/admin-core.js exists", admin_core_path.is_file(), True)
-    settings_js = (ROOT / "static/admin/settings.js").read_text(encoding="utf-8")
-    check("settings.js _askOverlay sets role='dialog' and aria-modal='true'",
-          "role" in settings_js and "aria-modal" in settings_js, True)
+    core_js = admin_core_path.read_text(encoding="utf-8")
+    check("askDialog sets role='dialog' and aria-modal='true'",
+          "'role', 'dialog'" in core_js and "'aria-modal', 'true'" in core_js, True)
     templates_js = (ROOT / "static/admin/templates.js").read_text(encoding="utf-8")
     check("templates.js debounces live diff & handles 401",
           ("debounce" in templates_js or "_diffTimer" in templates_js) and "401" in templates_js, True)

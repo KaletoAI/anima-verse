@@ -13,6 +13,9 @@
  *            controls is 100 %.
  *   subtabs  `ga-subtabs` is written by the one component SubTabs and by nobody else; at d2ceaea6e 14 files
  *            write it: 13 of the Game-Admin and the avatar's own panel of the HUD.
+ *   dialog   every question of a server page is AdminCore's: Enter meets Cancel (it holds the focus), Escape and the
+ *            backdrop answer no, and the page's focus comes back. A line of text holds the focus itself, Enter takes it.
+ *            settings.js builds no dialog; at 47d5e9c19 it had an overlay of its own that focused the red button.
  * What it looks like: case "controls" of scripts/smoke_admin_saving_browser.mjs.
  */
 import assert from 'node:assert/strict'
@@ -75,6 +78,38 @@ assert.deepEqual(shown(), ['1 more', 'E2', 'E3', 'E4', 'E5'])
 body.children[0].children[0].children[1].on.click() // Close all
 assert.deepEqual(shown(), [])
 console.log('  ok message')
+
+// The questions, on a document that knows its focus.
+async function asked(name, args, act) {
+  const held = { focus: () => { page.activeElement = held } }, keys = {}
+  const element = tag => ({ ...node(), tag, className: '', focus() { page.activeElement = this }, select() {}, remove() { page.body.children = [] } })
+  const page = { body: element('body'), activeElement: held, createElement: element,
+    addEventListener(k, run) { keys[k] = run }, removeEventListener(k) { delete keys[k] } }
+  const own = {}
+  new Function('window', 'document', 'setTimeout', read('static/admin/admin-core.js'))(own, page, run => run())
+  const answer = own.AdminCore[name](...args)
+  const backdrop = page.body.children[0], first = page.activeElement
+  act({ backdrop, first, escape: () => keys.keydown({ key: 'Escape', preventDefault() {} }) })
+  return { first: first.textContent || first.tag, answer: await answer, back: page.activeElement === held, open: page.body.children.length }
+}
+const row = backdrop => backdrop.children[0].children.at(-1).children
+for (const [name, args, yes] of [['askConfirm', ['Remove this item?', 'Remove'], 'Remove'], ['askDiscard', [], 'Discard']]) {
+  const no = { first: 'Cancel', answer: false, back: true, open: 0 }
+  assert.deepEqual(await asked(name, args, ({ first }) => first.on.click()), no, name)
+  assert.deepEqual(await asked(name, args, ({ escape }) => escape()), no, name)
+  assert.deepEqual(await asked(name, args, ({ backdrop }) => backdrop.on.mousedown({ target: backdrop })), no, name)
+  assert.deepEqual(await asked(name, args, ({ backdrop }) => {
+    assert.deepEqual([...row(backdrop)].map(b => [b.textContent, b.className]), [['Cancel', 'btn'], [yes, 'btn btn-danger']])
+    row(backdrop)[1].on.click()
+  }), { ...no, answer: true }, name)
+}
+assert.deepEqual(await asked('askText', ['New entry key:', 'abc'], ({ first }) => first.on.keydown({ key: 'Enter', preventDefault() {} })),
+  { first: 'input', answer: 'abc', back: true, open: 0 })
+assert.equal((await asked('askText', ['New entry key:', 'abc'], ({ escape }) => escape())).answer, null)
+const ownDialog = text => /aria-modal|position:fixed;inset:0/.test(text)
+assert.deepEqual(readdirSync(join(root, 'static/admin')).filter(name => name.endsWith('.js') && ownDialog(read('static/admin/' + name))), ['admin-core.js'])
+assert.ok(ownDialog(execFileSync('git', ['show', '47d5e9c19:static/admin/settings.js'], { cwd: root, encoding: 'utf8' })))
+console.log('  ok dialog')
 
 const rule = (css, selector) => rules(css).find(([s]) => s.split(',').some(part => part.trim() === selector))?.[1] ?? ''
 const form = read('packages/player-ui/src/character/character.css'), sheet = read(SHEET)

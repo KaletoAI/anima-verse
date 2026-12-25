@@ -127,39 +127,70 @@ function askDialog(build, cancelValue = null) {
     });
 }
 
+function dialogText(box, tag, message) {
+    const text = document.createElement(tag);
+    text.style.cssText = 'display:block;margin:0;font-size:14px;line-height:1.5;';
+    text.textContent = message;
+    box.appendChild(text);
+    return text;
+}
+
+/** The buttons at the end of a dialog, [label, class, action] each; returns them. */
+function dialogButtons(box, ...wanted) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:16px;';
+    const buttons = wanted.map(([label, className, run]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = className;
+        button.textContent = label;
+        button.addEventListener('click', run);
+        row.appendChild(button);
+        return button;
+    });
+    box.appendChild(row);
+    return buttons;
+}
+
 /** Says something the page has no place for any more; stays until it is read. */
 function tell(message) {
     return askDialog((box, close) => {
-        const text = document.createElement('p');
-        text.textContent = message;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = 'Close';
-        button.addEventListener('click', () => close(null));
-        box.appendChild(text);
-        box.appendChild(button);
+        dialogText(box, 'p', message);
+        const [button] = dialogButtons(box, ['Close', 'btn', () => close(null)]);
         setTimeout(() => button.focus(), 0);
     });
 }
 
+/** Yes or no; true only when the user confirms. Cancel holds the focus: Enter must not destroy anything. */
+function askConfirm(message, okLabel = 'OK') {
+    return askDialog((box, close) => {
+        dialogText(box, 'p', message);
+        const [cancel] = dialogButtons(box, ['Cancel', 'btn', () => close(false)], [okLabel, 'btn btn-danger', () => close(true)]);
+        setTimeout(() => cancel.focus(), 0);
+    }, false);
+}
+
 /** The question before unsaved work goes; true = it may. */
 function askDiscard(message = 'The open entry has changes that were never saved. Continuing discards them.') {
+    return askConfirm(message, 'Discard');
+}
+
+/** One line of text; null when the user cancels. */
+function askText(message, value = '') {
     return askDialog((box, close) => {
-        const text = document.createElement('p');
-        text.textContent = message;
-        const row = document.createElement('div');
-        row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
-        for (const [label, value] of [['Cancel', false], ['Discard', true]]) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.textContent = label;
-            button.addEventListener('click', () => close(value));
-            row.appendChild(button);
-        }
-        box.appendChild(text);
-        box.appendChild(row);
-        setTimeout(() => row.firstChild.focus(), 0);
-    }, false);
+        const label = dialogText(box, 'label', message);
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = value;
+        input.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-top:8px;background:#0d1117;color:#c9d1d9;'
+            + 'border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:13px;';
+        input.addEventListener('keydown', ev => {
+            if (ev.key === 'Enter') { ev.preventDefault(); close(input.value); }
+        });
+        label.appendChild(input);
+        dialogButtons(box, ['Cancel', 'btn', () => close(null)], ['OK', 'btn btn-primary', () => close(input.value)]);
+        setTimeout(() => { input.focus(); input.select(); }, 0);
+    });
 }
 
 /** Equal as a value: a missing key equals undefined, null ("use the default") equals only null. */
@@ -330,7 +361,9 @@ if (typeof window !== 'undefined') {
         handleUnauthorized,
         debounce,
         askDialog,
+        askConfirm,
         askDiscard,
+        askText,
         tell,
         toast,
         recordDraft,

@@ -500,7 +500,7 @@ async function loraAction(suffix, method, body) {
 }
 
 async function addLoraTrigger() {
-    const name = await askText('LoRA name (as the backend lists it):', '');
+    const name = await window.AdminCore.askText('LoRA name (as the backend lists it):', '');
     if (name === null || !name.trim()) return;
     await loraAction('/entry', 'POST', {lora: name.trim()});
 }
@@ -517,12 +517,12 @@ function ltRemoveBackend(index, name) {
 // Deleting acts at once, so it asks first.
 async function ltDelete(index) {
     const name = LORA_ENTRIES[index].lora;
-    if (!await askConfirm('Delete the LoRA entry "' + name + '"?', 'Delete')) return;
+    if (!await window.AdminCore.askConfirm('Delete the LoRA entry "' + name + '"?', 'Delete')) return;
     return loraAction('/entry/delete', 'POST', {lora: name});
 }
 
 async function clearDiscoveredLoras() {
-    if (!await askConfirm('Delete every discovered LoRA entry? Manual entries stay.', 'Delete')) return;
+    if (!await window.AdminCore.askConfirm('Delete every discovered LoRA entry? Manual entries stay.', 'Delete')) return;
     const data = await loraAction('/clear-discovered', 'POST');
     if (data) toast('Removed ' + data.removed + ' discovered entries', 'success');
 }
@@ -2010,99 +2010,11 @@ function _ensureContainer(path, leafType) {
     return obj;
 }
 
-// ── In-page dialogs ──
-// A native confirm()/prompt() is a modal of the BROWSER: it cannot be styled,
-// it cannot be translated and it blocks the main thread while it is up
-// (CLAUDE.md, "Frontend"; scripts/smoke_no_native_dialogs.py). These two build
-// the same question as an overlay of this page and resolve a Promise, so the
-// call sites keep reading top to bottom.
-function _askOverlay(build, cancelVal = null) {
-    return new Promise(resolve => {
-        const bg = document.createElement('div');
-        bg.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);'
-            + 'display:flex;align-items:center;justify-content:center;z-index:1000;';
-        const box = document.createElement('div');
-        box.setAttribute('role', 'dialog');
-        box.setAttribute('aria-modal', 'true');
-        box.style.cssText = 'background:#161b22;border:1px solid #30363d;'
-            + 'border-radius:8px;padding:20px;width:420px;max-width:92vw;color:#e6edf3;';
-        bg.appendChild(box);
-        let done = false;
-        const close = value => {
-            if (done) return;
-            done = true;
-            document.removeEventListener('keydown', onKey);
-            bg.remove();
-            resolve(value);
-        };
-        const onKey = ev => {
-            if (ev.key === 'Escape') { ev.preventDefault(); close(cancelVal); }
-        };
-        document.addEventListener('keydown', onKey);
-        // A click on the backdrop itself (not inside the box) cancels.
-        bg.addEventListener('mousedown', ev => { if (ev.target === bg) close(cancelVal); });
-        build(box, close);
-        document.body.appendChild(bg);
-    });
-}
-
-function _askButtonRow(box, okLabel, okClass, onOk, onCancel) {
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:16px;';
-    const cancel = document.createElement('button');
-    cancel.className = 'btn';
-    cancel.textContent = 'Cancel';
-    cancel.onclick = onCancel;
-    const ok = document.createElement('button');
-    ok.className = 'btn ' + okClass;
-    ok.textContent = okLabel;
-    ok.onclick = onOk;
-    row.appendChild(cancel);
-    row.appendChild(ok);
-    box.appendChild(row);
-    return ok;
-}
-
-// Yes/no question. Resolves true only when the user confirms.
-function askConfirm(message, okLabel) {
-    return _askOverlay((box, close) => {
-        const p = document.createElement('p');
-        p.style.cssText = 'margin:0;font-size:14px;line-height:1.5;';
-        p.textContent = message;
-        box.appendChild(p);
-        const ok = _askButtonRow(box, okLabel || 'OK', 'btn-danger',
-            () => close(true), () => close(false));
-        setTimeout(() => ok.focus(), 0);
-    }, false);
-}
-
-// One line of text. Resolves the string, or null when the user cancels.
-function askText(message, defaultValue) {
-    return _askOverlay((box, close) => {
-        const label = document.createElement('label');
-        label.style.cssText = 'display:block;font-size:13px;margin-bottom:8px;';
-        label.textContent = message;
-        box.appendChild(label);
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.value = defaultValue || '';
-        input.style.cssText = 'width:100%;background:#0d1117;color:#c9d1d9;'
-            + 'border:1px solid #30363d;border-radius:6px;padding:6px 10px;font-size:13px;';
-        input.onkeydown = ev => {
-            if (ev.key === 'Enter') { ev.preventDefault(); close(input.value); }
-        };
-        box.appendChild(input);
-        _askButtonRow(box, 'OK', 'btn-primary',
-            () => close(input.value), () => close(null));
-        setTimeout(() => { input.focus(); input.select(); }, 0);
-    });
-}
-
 // ── Actions ──
 async function addArrayItem(path, type) {
     let obj;
     if (type === 'dict') {
-        const id = await askText('New entry key:', '');
+        const id = await window.AdminCore.askText('New entry key:', '');
         if (!id) return;
         // Keep the key dot-free: the editor addresses fields via dot notation
         // and split('.') breaks on a dot INSIDE the key. The display name
@@ -2132,7 +2044,7 @@ async function addArrayItem(path, type) {
 }
 
 async function removeItem(path) {
-    if (!await askConfirm('Remove this item?', 'Remove')) return;
+    if (!await window.AdminCore.askConfirm('Remove this item?', 'Remove')) return;
     touchPath(path);
     const parts = parsePath(path);
     let obj = CONFIG;
@@ -2182,7 +2094,7 @@ async function duplicateItem(path) {
     } else {
         // Dict: ask the user for a new key — keep it dot-free (the editor's
         // dot notation breaks otherwise, see addArrayItem).
-        const rawKey = await askText('New key for the clone:', String(last) + '_copy');
+        const rawKey = await window.AdminCore.askText('New key for the clone:', String(last) + '_copy');
         if (!rawKey) return;
         const newKey = rawKey.replace(/[.\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
         if (!newKey) { toast('Invalid key', 'error'); return; }
@@ -2264,7 +2176,7 @@ async function validateConfig() {
 // Generic action-button handler — sends POST/DELETE/etc. to an endpoint with a
 // body built from the named sibling fields. Used by schema type "button".
 async function runActionButton(endpoint, method, path, bodyFrom, confirmMsg, btn, previewUrl) {
-    if (confirmMsg && !await askConfirm(confirmMsg)) return;
+    if (confirmMsg && !await window.AdminCore.askConfirm(confirmMsg)) return;
     const body = {};
     // Read values from the DOM (freshest source — also when the user typed but
     // has not saved yet). Fallback to CONFIG, then to the f-input element's
@@ -2339,7 +2251,7 @@ async function saveConfig() {
         let result = await resp.json();
         if (!resp.ok && result.detail && result.detail.code === 'would_drop') {
             const paths = result.detail.paths;
-            const ok = await askConfirm('This save would remove: ' + paths.join(', ')
+            const ok = await window.AdminCore.askConfirm('This save would remove: ' + paths.join(', ')
                 + '. If this page is older than your last change, cancel and reload instead.', 'Remove');
             if (!ok) {
                 toast('Save cancelled — nothing was changed.');
@@ -2359,7 +2271,7 @@ async function saveConfig() {
                 : 'Settings changed elsewhere since this page was loaded'
                     + (paths.length ? ': ' + paths.join(', ') : '')
                     + '. Reload to see them; your unsaved edits on this page are lost.';
-            if (await askConfirm(message, 'Reload')) {
+            if (await window.AdminCore.askConfirm(message, 'Reload')) {
                 DIRTY = false;
                 location.reload();
             } else toast('Not saved — the page is out of date.', 'error');
