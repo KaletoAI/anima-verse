@@ -427,7 +427,7 @@ Polling, push stream, boot stages (Task 10) — the browser's, ported to `Core/S
   ring, the world props and the scatter before `visible`; there `scenes` and `tiles` mean all of the ring.
 - **What starts when**: with `world` the clip listing, the clips and the models of the first map's characters
   (`FigureManager.PreloadModels`, the avatar first), the scene recipes (8 at a time) and the surface library, all
-  beside the ground. A place asks for all its models at once, the nearest first (`WorldBuilder.RequestModels`).
+  beside the ground. Places are mounted two at a time, the own ones first. A place asks for all its models at once, the nearest first (`WorldBuilder.RequestModels`).
   Downloads side by side: 8 models of places and scenery (`ModelCache.DownloadWidth`), 12 files in all
   (`AnimaApi.DownloadWidth`). `--check start` holds the answers back one by one and checks this.
 

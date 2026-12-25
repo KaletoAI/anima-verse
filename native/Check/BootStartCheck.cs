@@ -29,6 +29,8 @@ namespace AnimaNative.Check;
 /// B5 a character whose row names another model by then is asked for again.
 /// B6 the client's own start (Main.LoadWorldAsync, no measuring run) with the model of loc-closed held to the end: up to
 /// "visible" no figure stands, the figures do not run and there is no scatter; at "figures" both are there.
+/// B7 two foreign areas lie over the avatar's point (all three at 0 m), stand before loc-open in the map and their recipes
+/// never come: the two places of the mount queue go to loc-open first, so it stands all the same.
 /// </summary>
 public static class BootStartCheck
 {
@@ -44,7 +46,8 @@ public static class BootStartCheck
         await FiguresEarly(host, fixtures, changed: false);
         await FiguresEarly(host, fixtures, changed: true);
         await LiveMain(host, fixtures);
-        return "boot start B1-B6 ok (indoor models side by side, own place first, figures with the world)";
+        await OwnFirst(host, fixtures);
+        return "boot start B1-B7 ok (indoor models side by side, own place first, figures with the world)";
     }
 
     private const int Pieces = 11;
@@ -116,6 +119,34 @@ public static class BootStartCheck
             Need("B2 the rest stands", builder.Slots["loc-closed"].Ready && builder.Residency.Ring("loc-far") == Ring.Far);
             Need($"B2 each recipe is asked for once: {string.Join(" ", source.ScenesAsked)}", source.ScenesAsked.Distinct().Count() == source.ScenesAsked.Count);
             return build.Result.Summary();
+        }
+        finally { await Close(source, builder, world); }
+    }
+
+    private static async Task OwnFirst(Node3D host, string fixtures)
+    {
+        var fixture = new FixtureSource(Path.Combine(fixtures, "s3c"), fixtures);
+        using var plain = await fixture.GetWorldMapAsync();
+        var map = JsonNode.Parse(plain.RootElement.GetRawText())!;
+        for (int i = 0; i < 2; i++)
+            ((JsonArray)map["locations"]!).Insert(0, new JsonObject
+            {
+                ["id"] = "over-" + i, ["name"] = "over-" + i, ["pos_x"] = 64, ["pos_z"] = 120, ["plan_width_m"] = 40,
+                ["boundary"] = new JsonArray(new JsonArray(-20, -20), new JsonArray(20, -20), new JsonArray(20, 20), new JsonArray(-20, 20)),
+            });
+        var source = new HeldSource(fixture) { HoldScene = id => id.StartsWith("over-", StringComparison.Ordinal), Map = map.ToJsonString() };
+        var world = new Node3D(); host.AddChild(world);
+        var builder = new WorldBuilder(source, _ => { }, strict: true);
+        try
+        {
+            var build = builder.BuildAsync(world, null, new WorldBuilder.BuildHooks { OwnPlaceFirst = true });
+            await Wait(host, () => source.ScenesAsked.Count(id => id.StartsWith("over-", StringComparison.Ordinal)) == 2);
+            await Frames(host, 60);
+            Need("B7 the own place stands before two slow foreign ones", build.IsCompletedSuccessfully
+                && builder.Slots["loc-open"] is { Ready: true, Ring: Ring.Near } && !builder.Slots.ContainsKey("over-0") && !builder.Slots.ContainsKey("over-1"));
+            source.FreeAll();
+            await Wait(host, () => builder.Filled.IsCompleted);
+            Need("B7 the others follow", builder.Slots.ContainsKey("over-0") && builder.Slots.ContainsKey("over-1"));
         }
         finally { await Close(source, builder, world); }
     }
@@ -284,7 +315,9 @@ public static class BootStartCheck
 
         public Task<JsonDocument> GetAnimationClipsAsync() { ClipListings++; return fixture.GetAnimationClipsAsync(); }
         public Task<JsonDocument?> GetCharacterModelAsync(string name) => fixture.GetCharacterModelAsync(name);
-        public Task<JsonDocument> GetWorldMapAsync() => fixture.GetWorldMapAsync();
+        /// <summary>Another world map than the fixture's.</summary>
+        public string? Map;
+        public Task<JsonDocument> GetWorldMapAsync() => Map is { } map ? Task.FromResult(JsonDocument.Parse(map)) : fixture.GetWorldMapAsync();
         public Task<JsonDocument> GetHeightfieldAsync() => fixture.GetHeightfieldAsync();
         public Task<JsonDocument> GetHeightTilesAsync(IReadOnlyList<(int Tx, int Tz)> keys) => fixture.GetHeightTilesAsync(keys);
         public Task<JsonDocument> GetLocations3dAsync() => fixture.GetLocations3dAsync();

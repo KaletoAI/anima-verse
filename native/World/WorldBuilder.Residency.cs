@@ -91,6 +91,9 @@ public sealed partial class WorldBuilder
         _streamPins["open"] = _openPin; _streamPins["boot"] = _residencyBootDone ? null : _bootPin;
     }
     private bool IsPinned(string id) => _streamPins.Values.Any(p => !string.IsNullOrEmpty(p) && p == id);
+    /// <summary>The order of the mounts: an own place (<see cref="OwnPlaces"/>) before every other, also where areas overlap and
+    /// all of them are 0 m away; read when a slot frees.</summary>
+    private double QueueDistance(string id) => OwnPlaces().Contains(id) ? double.NegativeInfinity : DistanceOf(id);
     private double DistanceOf(string id) => _residentPlaces.TryGetValue(id, out var loc)
         ? LocationView.PlaceDistance(loc, _points) : double.PositiveInfinity;
 
@@ -107,7 +110,7 @@ public sealed partial class WorldBuilder
         foreach (var (id, loc) in _residentPlaces)
         {
             var ring = SceneView.RingFor(DistanceOf(id), Residency.Target(id), IsPinned(id), 520);
-            if (ring != Residency.Target(id)) Residency.Want(id, loc, ring, () => DistanceOf(id));
+            if (ring != Residency.Target(id)) Residency.Want(id, loc, ring, () => QueueDistance(id));
         }
     }
 
