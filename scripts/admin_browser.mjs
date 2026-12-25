@@ -37,6 +37,8 @@ export async function withAdminBrowser({ name, shots, prepare = '' }, check) {
   const env = { ...process.env, PYTHONPATH: root, STORAGE_DIR: world, INSTANCE_DIR: instance, ANIMATION_CLIPS_DIR: join(tmp, 'clips') }
   mkdirSync(env.ANIMATION_CLIPS_DIR)
   let server, browser
+  // Stopped from outside (a time limit, Ctrl+C) `finally` does not run, and the server would stay behind.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { server?.kill('SIGKILL'); rmSync(tmp, { recursive: true, force: true }); process.exit(1) })
 
   try {
     const prep = spawnSync(python, ['-c', `
