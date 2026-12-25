@@ -235,7 +235,11 @@ def shape_inputs(character_name: str, sets: WornSets, *, bsig: str, variant: str
     ones left out (the in-body pieces only; held items never enter the body). A
     free-text shape (Ruling A13b) also carries ``"free_text": True`` — only
     then, and on a body from sliders the portrait and the hair too; its dress text is the outfit text (``base_body.dress_text`` falls
-    back to it when nothing structured is worn)."""
+    back to it when nothing structured is worn).
+
+    The base variant reaches neither the pictures nor the mesh nor the rig: it only chooses extension bones, which the
+    assembly makes per outfit from the shape's prerig (``base_body._build_on_shape``). So ``base_variant`` here is the
+    one the shape is STORED under (``_stored_variant``), ``variant`` only while nothing is."""
     from app.core import base_body
     profile = _dressed_profile(_profile_of(character_name, profile), sets, [])
     # User 2026-12-08 / 2026-12-09: every shape's views are made from a dressed picture (``base_body.PICTURE_VIEWS``) —
@@ -246,16 +250,57 @@ def shape_inputs(character_name: str, sets: WornSets, *, bsig: str, variant: str
         # The base signature of a body from sliders says nothing about the head, and this shape's head is the portrait's.
         extra.update(head=base_body.base_head(character_name, profile=profile),
                      profile_image=base_body.profile_image_id(character_name, profile))
-    return {**extra, "views": base_body.PICTURE_VIEWS,
-            "version": SHAPE_VERSION,
-            "base_signature": bsig,
-            "base_variant": variant,
-            "hair_in_body": sets.hair_in_body,
-            "side_views": base_body.side_views_dressed(),
-            "dress_text": _dress_texts(character_name, sets,
-                                       left_out=(*sets.off_pipeline, *sets.own, *sets.accessory, *sets.unformed),
-                                       items=[],
-                                       profile=profile)}
+    inputs = {**extra, "views": base_body.PICTURE_VIEWS,
+              "version": SHAPE_VERSION,
+              "base_signature": bsig,
+              "base_variant": variant,
+              "hair_in_body": sets.hair_in_body,
+              "side_views": base_body.side_views_dressed(),
+              "dress_text": _dress_texts(character_name, sets,
+                                         left_out=(*sets.off_pipeline, *sets.own, *sets.accessory, *sets.unformed),
+                                         items=[],
+                                         profile=profile)}
+    return {**inputs, "base_variant": _stored_variant(character_name, inputs)}
+
+
+#: The base variants a shape can be stored under (``base_body.outfit_variant``).
+BASE_VARIANTS = ("rigged", "covered")
+
+
+def _stored_variant(character_name: str, inputs: Dict[str, Any]) -> str:
+    """The base variant whose shape key holds the most of the shape ``inputs``: a rigged model, a model, dressed
+    pictures or a remembered failure, nothing (``_stored_stage``). The variant of ``inputs`` when no other holds more —
+    two finished shapes each keep their own. Read-only."""
+    own = str(inputs["base_variant"])
+    best, stage = own, _stored_stage(character_name, shape_key_of(inputs))
+    for variant in BASE_VARIANTS:
+        if variant == own or stage == _RIGGED:
+            continue
+        other = _stored_stage(character_name, shape_key_of({**inputs, "base_variant": variant}))
+        if other > stage:
+            best, stage = variant, other
+    return best
+
+
+#: ``_stored_stage`` of a finished shape.
+_RIGGED = 3
+
+
+def _stored_stage(character_name: str, key: str) -> int:
+    """How far the shape ``key`` is stored: ``_RIGGED`` its rigged model, 2 a model, 1 dressed pictures or a remembered
+    failure, 0 nothing. Read-only: no directory is created."""
+    from app.core import base_body
+    from app.models.character import get_character_dir
+    model = base_body.outfit_body_path(character_name, key)
+    if model.is_file():
+        meta = base_body._ref_sidecar(model)
+        return _RIGGED if meta.get("rig") == "mixamo" and not meta.get("rig_error") else 2
+    refs = get_character_dir(character_name) / "model_refs"
+    if base_body._image_at(refs / f"tpose_{key}") \
+            or base_body._image_at(refs / base_body.DRAFT_DIR / f"{base_body.DRESSED_REFERENCE_PREFIX}{key}") \
+            or (base_body._refusal_dir(character_name, base_body.SHAPE_FAILED_DIR) / f"{key}.json").is_file():
+        return 1
+    return 0
 
 
 def shape_key_of(inputs: Dict[str, Any]) -> str:
