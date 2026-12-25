@@ -656,7 +656,7 @@ public sealed partial class WorldBuilder
             Aabb? buildingBox = null;
             foreach (var spec in buildings)
             {
-                var node = await SceneModels.PlaceAsync(_models, spec, buildingTier, "building", group, 0, models, _materials, alive);
+                var node = await SceneModels.PlaceAsync(_models, spec, buildingTier, "building", group, 0, models, _materials, alive, DistanceOf(group, spec));
                 var rec = new PlacedModel
                 {
                     Spec = spec, Parent = group, Node = node, Url = ModelVariants.PickModelVariant(spec, buildingTier),
@@ -700,7 +700,7 @@ public sealed partial class WorldBuilder
             async Task PlaceAndRecord(PlacedModel rec)
             {
                 var node = await SceneModels.PlaceAsync(_models, rec.Spec, interiorTier, SceneModels.KindOf(rec.Spec), rec.Parent,
-                                                        rec.Lift, models, _materials, alive);
+                                                        rec.Lift, models, _materials, alive, DistanceOf(group, rec.Spec));
                 rec.Node = node;
                 rec.Placeholder = node is not null && SceneModels.IsPlaceholder(node);
                 if (node is not null && !rec.Placeholder)
@@ -1035,6 +1035,7 @@ public sealed partial class WorldBuilder
         }
         _residencyTimers?.Pump();
         StepModelClock(dt, camera);
+        using (AnimaNative.Ui.HitchLog.Time("model mounts")) _models?.Mounts.Pump();
     }
 
     /// <summary>

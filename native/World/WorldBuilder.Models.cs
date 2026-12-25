@@ -109,7 +109,9 @@ public sealed partial class WorldBuilder
             if (url == rec.Url) { rec.WantUrl = url; return; }
             if (rec.WantUrl == url) return;
             rec.WantUrl = url;
-            var template = await _models.GetAsync(url, faces: Nav.NavSource.IsObstacleSpec(rec.Spec));
+            var distance = DistanceOf(slot.Group, rec.Spec);
+            var template = await _models.GetAsync(url, faces: Nav.NavSource.IsObstacleSpec(rec.Spec), distance: distance);
+            if (template is not null) await _models.Mounts.Turn(distance);
             if (rec.WantUrl != url || slot.Generation != generation || !IsMounted(slot)) return;
             rec.WantUrl = null;
             if (template is null) return;   // keep what stands
@@ -140,6 +142,13 @@ public sealed partial class WorldBuilder
             _log($"location {slot.Loc.Id} ({slot.Loc.Name}): {(building ? "building" : "interior")} models → {tier} ({swapped} swapped)");
         }
         return swapped;
+    }
+
+    /// <summary>The way from the camera to a placement, as the frames go on (<see cref="MountQueue"/>).</summary>
+    private Func<double> DistanceOf(Node3D group, SceneModelSpec spec)
+    {
+        var at = group.Transform * new Vector3((float)spec.AnchorX, (float)spec.BottomY, (float)spec.AnchorZ);
+        return () => _viewCamera.DistanceTo(at);
     }
 
     private bool IsMounted(LocationSlot slot)

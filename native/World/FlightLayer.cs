@@ -156,7 +156,9 @@ public sealed partial class FlightLayer : Node3D
     {
         var spec = WorldPropMath.SceneSpec(row, 0);
         string url = ModelVariants.PickModelVariant(spec, "full");
-        if (url.Length == 0 || await _models!.GetAsync(url, false) is not { } template) return;
+        double Distance() => b.Crafts.Min(c => SceneModels.ToCamera(c.Node));
+        if (url.Length == 0 || await _models!.GetAsync(url, distance: Distance) is not { } template) return;
+        await _models.Mounts.Turn(Distance);
         if (!IsInstanceValid(this) || _built.GetValueOrDefault(b.Spec.Id) != b) return;
         float scale = (float)Json.Num(row, "scale", 1), high = (float)Json.Num(row, "height_m", 1) * scale, wide = (float)Json.Num(row, "width_m", 1) * scale;
         var dark = new StandardMaterial3D { AlbedoColor = new Color(.05f, .05f, .06f), Roughness = .6f };

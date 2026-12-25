@@ -309,7 +309,9 @@ public partial class ItemsLayer : Node3D
 
     private async Task LoadGlbVisualAsync(Entry entry, string modelUrl, ModelCache cache, int token, int gen)
     {
-        var template = await cache.GetAsync(modelUrl);
+        double Distance() => SceneModels.ToCamera(entry.Root);
+        var template = await cache.GetAsync(modelUrl, distance: Distance);
+        if (template is not null) await cache.Mounts.Turn(Distance);
         if (!_mounted || gen != _mountGeneration || entry.Disposed || entry.LoadToken != token) return;
 
         if (template is null)

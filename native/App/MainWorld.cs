@@ -223,6 +223,8 @@ public partial class Main : Node3D
             boot.Report("figures");
             boot.SetNote(null);
             boot.Report("arrival");
+            // The loading screen goes: from here on a model mount has its share of the frame (review 2026-12-25).
+            if (builder.Models is { } models) models.Mounts.Active = true;
             Log("boot stages: " + boot.Describe());
             Log(diagnostics.Read());
 

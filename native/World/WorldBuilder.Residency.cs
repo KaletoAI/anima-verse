@@ -237,7 +237,8 @@ public sealed partial class WorldBuilder
             var rec = new PlacedModel { Spec = spec, Parent = parent, Url = ModelVariants.PickModelVariant(spec, tier),
                 Lift = GroundLift(slot.Group, spec, Height!, slot.Group.Position.Y) };
             slot.Placements.Add(rec); // Ownership precedes every await and every registration.
-            rec.Node = await SceneModels.PlaceAsync(_models, spec, tier, SceneModels.KindOf(spec), parent, rec.Lift, models, _materials, alive);
+            rec.Node = await SceneModels.PlaceAsync(_models, spec, tier, SceneModels.KindOf(spec), parent, rec.Lift, models, _materials, alive,
+                                                      DistanceOf(slot.Group, spec));
             rec.Placeholder = rec.Node is not null && SceneModels.IsPlaceholder(rec.Node);
             if (rec.Node is { } node)
             {

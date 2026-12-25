@@ -48,6 +48,8 @@ namespace AnimaNative.Check;
 ///   N11 a bake in flight while the detail unmounts → no navigation, no subscription, active maps back to the start;
 ///   N17 three equal pieces of furniture with a real GLB → one outline, computed on a worker from the triangles the parse
 ///       worker read; the old map stands until it is there; each outline covers what the engine's own triangles give;
+///   N18 a model another layer loaded first without its triangles still gets them from a worker, whether it is loaded
+///       already or on its way; triangles that cannot be read leave the model visible;
 ///   N12 a lock on r-b keeps NavFor in its frame, closes T0, survives a rebake (T0 of the new map off), unlock opens it;
 ///   N13 no MapChanged subscription before the first bake or once nothing is pending, the first map swapped on its
 ///       first MapChanged, StopResidency during a bake unsubscribes and leaves no map.
@@ -497,6 +499,7 @@ public static class NavCheck
             Expect("N17 the stand-in box again → the original fingerprint", navModels.Fingerprint == src.Fingerprint, "");
             await PhysicsFrames(host, 2);
             Eq("N17 active maps unchanged", ActiveMaps(), mapsMid);
+            await LateFacesAsync(source);
 
             // ---- N11 a bake in flight while the detail unmounts (the residency way down) ----
             // The way down is queued first (the driver steps in a continuation), then the armchair moves and a bake starts
@@ -618,6 +621,43 @@ public static class NavCheck
         chair.Node = box;
         builder.DeriveStands(slot);
         return await AwaitNav(host, builder, slot, nav2.Map, "N17 restore");
+    }
+
+    /// <summary>
+    /// N18: the location asks for a model a world prop or an item loaded first. The template (and its mesh) stays the same,
+    /// its triangles are as many as the file's indices / 3. A reader that throws: the model is loaded, no failure is counted.
+    /// </summary>
+    private static async Task LateFacesAsync(Api.IWorldSource source)
+    {
+        const string url = "/assets/props/broadleaf/model.glb?tier=low";
+        static int Triangles(ModelCache cache, Node node) => (node is MeshInstance3D { Mesh: { } mesh } ? cache.FacesOf(mesh)?.Triangles ?? 0 : 0)
+                                                             + node.GetChildren().Sum(c => Triangles(cache, c));
+        var done = new ModelCache(source, _ => { });
+        var first = (await done.GetAsync(url))!;
+        Eq("N18 no triangles unless someone asks", Triangles(done, first.Root), 0);
+        var late = await done.GetAsync(url, faces: true);
+        Expect("N18 the same template", ReferenceEquals(first, late) && done.Loaded == 1, "");
+        Eq("N18 the triangles of a loaded model", Triangles(done, first.Root), first.Counts.Indices / 3);
+        done.FreeAll();
+
+        var running = new ModelCache(source, _ => { });
+        var visible = running.GetAsync(url);
+        var both = await Task.WhenAll(visible, running.GetAsync(url, faces: true));
+        Expect("N18 on its way: one load", ReferenceEquals(both[0], both[1]) && running.Loaded == 1, "");
+        Eq("N18 the triangles of a model on its way", Triangles(running, both[0]!.Root), both[0]!.Counts.Indices / 3);
+        running.FreeAll();
+
+        foreach (bool lateAsk in new[] { false, true })
+        {
+            var lines = new List<string>();
+            var broken = new ModelCache(source, lines.Add) { ReadFaces = _ => throw new InvalidOperationException("no arrays") };
+            if (lateAsk) await broken.GetAsync(url);
+            var shown = await broken.GetAsync(url, faces: true);
+            Expect("N18 unreadable triangles leave the model", shown is not null && broken.Failed == 0 && broken.Loaded == 1, "");
+            Eq("N18 and no triangles", Triangles(broken, shown!.Root), 0);
+            Expect("N18 one line says so", lines.Count == 1 && lines[0].Contains("no arrays"), string.Join(" | ", lines));
+            broken.FreeAll();
+        }
     }
 
     /// <summary>The mesh triangles under a node as the engine holds them, in the frame <paramref name="xf"/> maps into.</summary>

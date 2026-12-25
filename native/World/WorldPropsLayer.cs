@@ -207,7 +207,8 @@ public partial class WorldPropsLayer : Node3D
     {
         try
         {
-            var template = await _cache.GetAsync(url, r.Building);
+            var template = await _cache.GetAsync(url, r.Building, distance: () => r.Distance);
+            if (template is not null) await _cache.Mounts.Turn(() => r.Distance);
             if (_disposed || r.Disposed || r.WantedUrl != url) return;
             if (template is null) { r.WantedUrl = r.ShownUrl; return; }
             RedrapeOne(r);

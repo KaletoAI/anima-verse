@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using AnimaNative.Api;
 using AnimaNative.Gltf;
@@ -41,16 +42,81 @@ public sealed class ModelCache
     /// <param name="share">Paket 5: a backdrop building — its materials (textures included) are shared by content with
     /// every other building's, see <see cref="GlbShare"/>.</param>
     /// <param name="faces">A piece of furniture the navigation goes round: its triangles are kept (<see cref="FacesOf"/>),
-    /// read by the worker that parses the GLB.</param>
-    public Task<Template?> GetAsync(string url, bool share = false, bool faces = false)
+    /// read by a worker — the one that parses the GLB, or one of its own when another layer asked for the model first.</param>
+    /// <param name="distance">Metres from the camera to where the model is wanted (<see cref="Mounts"/>); the nearest of
+    /// everyone who waits for it counts.</param>
+    public Task<Template?> GetAsync(string url, bool share = false, bool faces = false, Func<double>? distance = null)
     {
         if (faces) _wantFaces.Add(url);
         if (!_loads.TryGetValue(url, out var task)) _loads[url] = task = Load(url, share);
-        return task;
+        if (distance is not null && !task.IsCompleted)
+        {
+            if (!_wanted.TryGetValue(url, out var wanted)) _wanted[url] = wanted = new();
+            wanted.Add(distance);
+        }
+        if (!faces) return task;
+        if (!_withFaces.TryGetValue(url, out var full)) _withFaces[url] = full = WithFaces(url, task);
+        return full;
     }
 
+    /// <summary>The main thread's budget for generating and placing models, pumped by the frame (<see cref="WorldBuilder.TickView"/>).</summary>
+    public MountQueue Mounts { get; } = new();
+
+    /// <summary>Reads a parsed model's triangles; the check puts a failing one in.</summary>
+    internal Func<GltfState, MeshFaces?[]> ReadFaces { get; init; } = GlbLoader.Faces;
+
+    private readonly Dictionary<string, List<Func<double>>> _wanted = new();
     private readonly HashSet<string> _wantFaces = new();
+    /// <summary>The loads that end only once the triangles were read (or could not be).</summary>
+    private readonly Dictionary<string, Task<Template?>> _withFaces = new();
+    /// <summary>Per URL whose triangles did not come with the parse: its meshes in the file's order.</summary>
+    private readonly Dictionary<string, ulong[]> _faceless = new();
     private readonly Dictionary<ulong, MeshFaces> _faces = new();
+
+    private double Nearest(string url)
+    {
+        double min = double.PositiveInfinity;
+        if (_wanted.TryGetValue(url, out var wanted))
+            foreach (var at in wanted) min = Math.Min(min, at());
+        return min;
+    }
+
+    /// <summary>
+    /// The template with its triangles. A model another layer loaded without them (a prop out in the world, an item) is
+    /// parsed once more on a worker, its textures left out: reading the finished meshes would fetch them back from the
+    /// graphics card on the main thread.
+    /// </summary>
+    private async Task<Template?> WithFaces(string url, Task<Template?> load)
+    {
+        int generation = _generation;
+        var template = await load;
+        if (template is null || generation != _generation) return null;
+        if (!_faceless.Remove(url, out var meshes)) return template;
+        try
+        {
+            var bytes = await _source.GetBytesAsync(url);
+            var faces = await Task.Run(() =>
+            {
+                var (doc, state, _) = GlbLoader.Parse(GlbShare.Strip(GlbLoader.Prepare(bytes), _ => true).Glb, url);
+                using (doc)
+                using (state)
+                    return ReadFaces(state);
+            });
+            if (generation != _generation) return null;
+            KeepFaces(meshes, faces);
+        }
+        catch (Exception e)
+        {
+            _log($"model {url}: triangles not readable: {e.Message}");
+        }
+        return generation == _generation ? template : null;
+    }
+
+    private void KeepFaces(ulong[] meshes, MeshFaces?[] faces)
+    {
+        for (int i = 0; i < faces.Length && i < meshes.Length; i++)
+            if (faces[i] is { } f && meshes[i] != 0) _faces[meshes[i]] = f;
+    }
 
     /// <summary>The triangles of a template's mesh, shared by every placement of it; null when they were not read with it.</summary>
     public MeshFaces? FacesOf(Mesh mesh) => _faces.GetValueOrDefault(mesh.GetInstanceId());
@@ -83,6 +149,7 @@ public sealed class ModelCache
             bool compressed = GlbMeshoptDecoder.IsCompressed(bytes);
             string[]? keys = null;
             MeshFaces?[]? faces = null;
+            Exception? facesError = null;
             bool wantFaces = _wantFaces.Contains(url);
             var (doc, state, counts) = await Task.Run(() =>
             {
@@ -90,9 +157,17 @@ public sealed class ModelCache
                 var plain = GlbLoader.Prepare(bytes);
                 if (share) (plain, keys) = GlbShare.Strip(plain, _shared.ContainsKey);
                 var parsed = GlbLoader.Parse(plain, url);
-                if (wantFaces) faces = GlbLoader.Faces(parsed.State);
+                if (wantFaces)
+                {
+                    // The model is shown all the same; whoever needs the triangles reads them from the mesh.
+                    try { faces = ReadFaces(parsed.State); }
+                    catch (Exception e) { facesError = e; }
+                }
                 return parsed;
             });
+            if (facesError is not null) _log($"model {url}: triangles not readable: {facesError.Message}");
+            // Only now the nearest wish is known; a world freed meanwhile is caught below.
+            if (generation == _generation) await Mounts.Turn(() => Nearest(url));
             // Task 44: world disposal invalidates late imports before a detached template node is generated.
             if (generation != _generation) { doc.Dispose(); state.Dispose(); return null; }
             Node3D root;
@@ -101,12 +176,9 @@ public sealed class ModelCache
                 root = GlbLoader.Generate(doc, state, url);
             Neutralized += NeutralizeMaterials(root);
             if (keys is not null) ShareMaterials(root, state, keys);
-            if (faces is not null)
-            {
-                var meshes = state.GetMeshes();
-                for (int i = 0; i < faces.Length && i < meshes.Count; i++)
-                    if (faces[i] is { } f && meshes[i].Mesh?.GetMesh() is { } mesh) _faces[mesh.GetInstanceId()] = f;
-            }
+            var meshes = state.GetMeshes().Select(m => m.Mesh?.GetMesh()?.GetInstanceId() ?? 0).ToArray();
+            if (faces is not null) KeepFaces(meshes, faces);
+            else if (facesError is null) _faceless[url] = meshes;
             Loaded++;
             Bytes += bytes.Length;
             return new Template(root, counts, compressed, bytes.Length, url);
@@ -117,6 +189,7 @@ public sealed class ModelCache
             _log($"model {url} not loadable: {e.Message}");
             return null;
         }
+        finally { if (generation == _generation) _wanted.Remove(url); }
     }
 
     /// <summary>
@@ -169,11 +242,15 @@ public sealed class ModelCache
     public void FreeAll()
     {
         _generation++;
+        Mounts.Close();   // whoever waited finds its world gone, while the templates still stand
         foreach (var task in _loads.Values)
             if (task.IsCompletedSuccessfully && task.Result is { } t && GodotObject.IsInstanceValid(t.Root))
                 t.Root.Free();
         _loads.Clear();
+        _wanted.Clear();
         _wantFaces.Clear();
+        _withFaces.Clear();
+        _faceless.Clear();
         _faces.Clear();
         _shared.Clear();
     }

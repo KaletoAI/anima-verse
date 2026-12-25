@@ -67,13 +67,16 @@ public static class SceneModels
 
     /// <summary>
     /// One placement in the location frame of <paramref name="parent"/> (null when nothing stands).
-    /// <paramref name="lift"/> is the § A16.9 terrain lift already computed for it.
+    /// <paramref name="lift"/> is the § A16.9 terrain lift already computed for it, <paramref name="distance"/> its way to
+    /// the camera (the order of the mounts, <see cref="MountQueue"/>).
     /// </summary>
     public static async Task<Node3D?> PlaceAsync(ModelCache cache, SceneModelSpec spec, string tier, string kind,
-                                                 Node3D parent, double lift, ModelStats stats, RecipeMaterials? phMaterials, Func<bool>? alive = null)
+                                                 Node3D parent, double lift, ModelStats stats, RecipeMaterials? phMaterials, Func<bool>? alive = null,
+                                                 Func<double>? distance = null)
     {
         var url = ModelVariants.PickModelVariant(spec, tier);
-        ModelCache.Template? template = url.Length > 0 ? await cache.GetAsync(url, faces: Nav.NavSource.IsObstacleSpec(spec)) : null;
+        ModelCache.Template? template = url.Length > 0 ? await cache.GetAsync(url, faces: Nav.NavSource.IsObstacleSpec(spec), distance: distance) : null;
+        if (template is not null) await cache.Mounts.Turn(distance ?? (() => 0));
         // Task 44: fetch may finish after a residency step was invalidated or its world was freed.
         if (alive is not null && !alive()) throw new OperationCanceledException("Residency placement invalidated");
         if (template is null)
@@ -116,6 +119,11 @@ public static class SceneModels
         if (root is GeometryInstance3D g) g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         foreach (var c in root.GetChildren()) CastNone(c);
     }
+
+    /// <summary>Metres from the camera that draws to a node; far away while the node is not in a drawn tree.</summary>
+    public static double ToCamera(Node3D node)
+        => GodotObject.IsInstanceValid(node) && node.IsInsideTree() && node.GetViewport()?.GetCamera3D() is { } camera
+            ? camera.GlobalPosition.DistanceTo(node.GlobalPosition) : double.PositiveInfinity;
 
     /// <summary>A placement that is the grey stand-in box, not a mesh (<see cref="Placeholder"/>).</summary>
     public static bool IsPlaceholder(Node3D node) => node.Name.ToString().StartsWith("Placeholder", StringComparison.Ordinal);

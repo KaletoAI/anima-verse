@@ -22,7 +22,10 @@ namespace AnimaNative.Check;
 /// R8 expires a completed reveal's predicate; R9 removes storey 1; R10 closes during a shell await; R11 frees
 /// the world during a detail await; R12 invalidates a sweep before its fetch replies. R13 advances two 0.5 s
 /// frames (one stream tick), pins current/open at the same 600 m footprint distance, and puts a probe on each
-/// of two distant locations. R14 removes the placement fixture's stool/cot and therefore their sit/lie spots.
+/// of two distant locations. R15 switches the frame budget of the mounts on (<see cref="MountQueue"/>, as MainWorld does
+/// after the boot): held-detail needs two turns, one to generate its lamp's GLB and one to place it (its template was freed
+/// with the other world, so it is a new load); without a pumped frame neither happens, with TickView the location gets ready.
+/// R16 frees the templates while such a mount waits for its turn: it drains without leaving a node. R14 removes the placement fixture's stool/cot and therefore their sit/lie spots.
 /// Expected order is checked per id, because the two independent queue slots may interleave their commits.
 /// </summary>
 public static class ResidencyCheck
@@ -155,7 +158,9 @@ public static class ResidencyCheck
             Need("R13 both probes participate", builder.Residency.Ring("loc-far") == Ring.Near && builder.Residency.Ring("loc-gone") == Ring.Near);
             await Furniture(host, fixtures);
             await Shutdown(host, fixtures);
-            return "residency R1-R14 ok (order, pins, hysteresis, rollback, ownership, reveal epoch, storey/close rebuild, shutdown)";
+            await Budget(host, fixtures, shutdown: false);
+            await Budget(host, fixtures, shutdown: true);
+            return "residency R1-R16 ok (order, pins, hysteresis, rollback, ownership, reveal epoch, storey/close rebuild, shutdown, mount budget)";
         }
         finally { builder.StopResidency(); await builder.WhenResidencyIdle(); builder.Models?.FreeAll(); world.Free(); }
     }
@@ -178,6 +183,41 @@ public static class ResidencyCheck
             Need("R14 removed furniture leaves no spots", inn.Ring == Ring.Far && inn.Stands.SitSpots.Count == 0 && inn.Stands.LieSpots.Count == 0);
         }
         finally { builder.StopResidency(); await builder.WhenResidencyIdle(); builder.Models?.FreeAll(); world.Free(); }
+    }
+
+    private static async Task Budget(Node3D host, string fixtures, bool shutdown)
+    {
+        var source = new ControlledSource(new FixtureSource(Path.Combine(fixtures, "s3c"), fixtures));
+        var world = new Node3D(); host.AddChild(world);
+        var builder = new WorldBuilder(source, _ => { }, strict: true);
+        try
+        {
+            source.Release();
+            await builder.BuildAsync(world, "Glass"); builder.SetOpen("loc-open", false);
+            var mounts = builder.Models!.Mounts;
+            Need("R15 the boot waits for no frame", !mounts.Active && mounts.Waiting == 0);
+            mounts.Active = true;
+            using var doc = JsonDocument.Parse(new JsonObject { ["locations"] = new JsonArray(Location("held-detail")) }.ToJsonString());
+            builder.SetStreamView(doc.RootElement, new[] { (0.0, 0.0) });
+            int loaded = builder.Models.Loaded;
+            var reveal = builder.RevealAsync(doc.RootElement, () => true);
+            await Wait(host, () => mounts.Waiting == 1);
+            for (int i = 0; i < 10; i++) await host.ToSignal(host.GetTree(), SceneTree.SignalName.ProcessFrame);
+            Need("R15 the parsed model waits for its frame", mounts.Waiting == 1 && builder.Models.Loaded == loaded
+                && builder.Slots["held-detail"].Placements.Single().Node is null);
+            if (shutdown)
+            {
+                builder.StopResidency(); world.Free(); builder.Models.FreeAll();
+                await reveal.WaitAsync(TimeSpan.FromSeconds(5)); await builder.WhenResidencyIdle().WaitAsync(TimeSpan.FromSeconds(5));
+                Need("R16 a waiting mount drains with the world", mounts.Waiting == 0 && builder.Models.Loaded == loaded
+                    && !builder.Slots.ContainsKey("held-detail"));
+                return;
+            }
+            await Wait(host, () => { builder.TickView(0, new Vector3(0, 10, 10)); return reveal.IsCompleted; });
+            Need("R15 the frames mount it", builder.Slots["held-detail"].Ready && builder.Models.Loaded == loaded + 1
+                && builder.Slots["held-detail"].Placements.Single().Node is not null && mounts.Waiting == 0);
+        }
+        finally { builder.StopResidency(); builder.Models?.FreeAll(); if (GodotObject.IsInstanceValid(world)) world.Free(); }
     }
 
     private static async Task Shutdown(Node3D host, string fixtures)

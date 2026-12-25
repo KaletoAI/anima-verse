@@ -2096,6 +2096,10 @@ The source fingerprint is the cache key (16 entries, memory only); every bake lo
   new map comes. Each placed outline covers what `PropFootprint.Of` gives for the engine's own world triangles
   (`Mesh.GetFaces`), both ways to one raster cell (0.05), heights to 2 mm (the shared band's tolerance is 1 mm). The box
   put back → the first fingerprint again (cache hit), `ActiveMaps` as before.
+- **N18** (`NavCheck.LateFacesAsync`) `broadleaf_low.glb` loaded without its triangles first, as a world prop or an item does,
+  then asked for with them — once after the load, once while it runs: the same template, one load, and as many triangles
+  as the file's indices / 3, read by a worker. With a reader that throws the model stays loaded (no failure counted) with
+  one log line and no triangles.
 - **N11** the way down is queued first (`SetOpen(false)`, a stream view without the avatar at (400, 0): 300 m from the
   location, beyond the 180 m near hysteresis and within 560 m → far; no pin holds it), then — still near in that frame —
   the armchair moves +0.25 m and `DeriveStands` starts a bake (cache miss). The driver's down step unmounts the detail

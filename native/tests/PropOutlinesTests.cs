@@ -201,4 +201,43 @@ public class PropOutlinesTests
         Assert.True(first.Ready);
         Assert.Equal(1.44, first.Value!.Area, 5);
     }
+
+    [Fact]
+    public void TheOldestOfSixtyFourOutlinesGoesAndItsHolderKeepsIt()
+    {
+        // Bands 0.01 apart (ten times the tolerance) are outlines of their own. 64 fit; the 65th sends the first away, so asking
+        // for the first again computes a 66th, which sends the second away — the third is still known.
+        var outlines = new PropOutlines();
+        var chair = Part(Prism(Rect(0.4, 0.225), 0.375), 2);
+        PropOutlines.Outline At(int i) => outlines.Of(chair, 0.01 * i, 1.8);
+        var first = At(0);
+        for (int i = 1; i < 64; i++) At(i);
+        Assert.Same(first, At(0));
+        Assert.Equal(64, outlines.Computations);
+        At(64);
+        Assert.Equal(65, outlines.Computations);
+        Assert.Equal(1.44, first.Value!.Area, 5);
+        Assert.NotSame(first, At(0));
+        Assert.Equal(66, outlines.Computations);
+        At(2);
+        Assert.Equal(66, outlines.Computations);
+        At(1);
+        Assert.Equal(67, outlines.Computations);
+    }
+
+    [Fact]
+    public async Task AFailedWorkerLeavesNoOutlineAndIsNotAskedAgain()
+    {
+        // Ready ends the wait of the navigation (it bakes without this piece); trying again would fail the same way each time.
+        var outlines = new PropOutlines(_ => Task.FromException<PropFootprint.Result?>(new InvalidOperationException("raster")));
+        var chair = Part(Prism(Rect(0.4, 0.225), 0.375, split: 40), 2);
+        var outline = outlines.Of(chair, 0.25, 1.8);
+        Assert.True(outline.Ready);
+        Assert.Null(outline.Value);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => outline.Done);
+        Assert.Same(outline, outlines.Of(chair, 0.25, 1.8));
+        Assert.Equal(1, outlines.Computations);
+        // Another model is not touched by it: a small one is computed at once.
+        Assert.Equal(1.44, outlines.Of(Part(Prism(Rect(0.4, 0.225), 0.375), 2), 0.25, 1.8).Value!.Area, 5);
+    }
 }
