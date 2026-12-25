@@ -2168,7 +2168,8 @@ def _extension_rig_once(character_name: str, path: Path,
     import tempfile
     from app.blender import refine
     from app.core.extension_rig import (rig_groups_for, resolved_extension_groups,
-                                       extension_rig_fingerprint, effective_extension_overrides)
+                                       extension_rig_fingerprint, effective_extension_overrides,
+                                       part_shape, with_part_shape, PART_SHAPE_MISSING, SHAPED_OPS)
     from app.core.model_validate import parse_glb, validate_glb
     from app.core.rig_contract import BASE_JOINT_KEYS, norm_bone_name
     from app.models.character import get_character_profile
@@ -2222,6 +2223,16 @@ def _extension_rig_once(character_name: str, path: Path,
     resolved = _extension_groups_for(meta, resolved_extension_groups(
         character_name, profile=profile, signature=path.stem, mesh_variant=mesh_variant, overrides=overrides))
     groups = [g for g in resolved if g["enabled"]]
+    # A part whose package declares no shape cannot be built. A model that carries it stays as it is, bytes and
+    # record; on any other the part fails with that reason below and the rest of the step runs.
+    shapeless = [g["id"] for g in groups if g["op"] in SHAPED_OPS and part_shape(g["id"]) is None]
+    if any(((previous.get("metrics") or {}).get(gid) or {}).get("status") == "applied" for gid in shapeless):
+        logger.warning("Model3D %s: extension rebuild refused (%s): %s", character_name, ", ".join(shapeless),
+                       PART_SHAPE_MISSING)
+        return {"ok": False, "applied": False, "noop": True, "extension_rig": previous, "error": PART_SHAPE_MISSING}
+    if shapeless:
+        # Not the current fingerprint: the model is due again as soon as the package brings the shape.
+        fingerprint += ":no-shape"
     # A base body's switched-off tip parts that leave a neutral surface (Ruling A44, ``when_off: neutralise``).
     from app.core.extension_tip import smoothing_ids
     neutral_ids = smoothing_ids(resolved)[1] if _mesh_repair_target(meta, path) else []
@@ -2319,7 +2330,7 @@ def _extension_rig_once(character_name: str, path: Path,
             before_part = staged.read_bytes()
             try:
                 part_result = refine.apply_script(
-                    staged, operation, {"groups": batch},
+                    staged, operation, {"groups": [with_part_shape(group) for group in batch]},
                     validator=validator, require_smaller=False,
                     keep_original=False, base_joints_only=True, timeout_s=600)
             except Exception as exc:

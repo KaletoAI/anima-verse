@@ -10,12 +10,13 @@ filled with defaults on first read.
 The offerable skill list is DYNAMIC — every loaded skill can be toggled
 for the storyteller (no hardcoded skill ids here, R1). Defaults keep the
 whitelist deliberately small: the storyteller is a GM tool, not a full
-chat partner — only the "world action" seeds below start enabled, and
+chat partner — only a "world action" verb that declares it starts enabled, and
 communication/movement verbs stay off (the avatar moves via UI, dialogue
 runs through regular chat sessions)."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict
 
@@ -25,32 +26,20 @@ from app.core.paths import get_storage_dir
 logger = get_logger("storyteller")
 
 
-def _known_skill_ids() -> list:
-    """SKILL_IDs of all currently loaded skills — the storyteller
-    whitelist offers exactly the world's skills (packages included)
-    instead of a hardcoded list. Ids missing from a stored config
-    default to the seed value (False unless listed in _DEFAULTS)."""
+def _loaded_skills() -> list:
+    """The currently loaded skills, by id — the storyteller whitelist offers exactly the world's skills (packages
+    included) instead of a hardcoded list."""
     try:
         from app.core.dependencies import get_skill_manager
-        ids = sorted({s.SKILL_ID for s in get_skill_manager().skills
-                      if getattr(s, "SKILL_ID", "")})
-        if ids:
-            return ids
+        return sorted((s for s in get_skill_manager().skills if getattr(s, "SKILL_ID", "")), key=lambda s: s.SKILL_ID)
     except Exception as e:
         logger.debug("storyteller: skill enumeration failed: %s", e)
-    return sorted(_DEFAULTS["enabled_skills"].keys())
+        return []
 
 
 _DEFAULTS: Dict[str, Any] = {
     "chat_mode": "rp_first",
     "llm_task": "storyteller",
-    # Seed values: only the "world action" skills start enabled; every
-    # other loaded skill defaults to False.
-    "enabled_skills": {
-        "outfit_change": True,
-        "image_generation": True,
-        "consume_item": True,
-    },
 }
 
 _VALID_MODES = {"rp_first", "single", "no_tools"}
@@ -63,12 +52,12 @@ def _path() -> Path:
 
 
 def _normalize(cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """Merge mit Defaults + Validierung."""
+    """Merge with the defaults and validate."""
     out: Dict[str, Any] = {
         "chat_mode": _DEFAULTS["chat_mode"],
         "llm_task": _DEFAULTS["llm_task"],
-        "enabled_skills": {k: bool(_DEFAULTS["enabled_skills"].get(k, False))
-                           for k in _known_skill_ids()},
+        # Only a verb that says so itself (``BaseSkill.STORYTELLER``) starts enabled.
+        "enabled_skills": {s.SKILL_ID: bool(s.STORYTELLER.get("enabled")) for s in _loaded_skills()},
     }
     if not isinstance(cfg, dict):
         return out
@@ -90,9 +79,8 @@ def _normalize(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def get_storyteller_config() -> Dict[str, Any]:
-    """Liest die Storyteller-Config der aktuellen Welt. Fehlende Felder
-    werden mit Defaults gefüllt, damit Aufrufer nicht null-checken
-    müssen."""
+    """The storyteller config of the current world. Missing fields are
+    filled with the defaults, so callers need no null checks."""
     p = _path()
     if not p.exists():
         return _normalize({})
@@ -105,8 +93,8 @@ def get_storyteller_config() -> Dict[str, Any]:
 
 
 def save_storyteller_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """Persistiert die Storyteller-Config der aktuellen Welt. Werte werden
-    auf bekannte Felder beschränkt und auf gültige Modi/Skills normiert."""
+    """Store the storyteller config of the current world, reduced to known
+    fields and normalised to valid modes and skills."""
     cleaned = _normalize(cfg or {})
     p = _path()
     p.write_text(json.dumps(cleaned, ensure_ascii=False, indent=2),
@@ -114,6 +102,8 @@ def save_storyteller_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     return cleaned
 
 
-def list_skill_keys() -> list:
-    """Stable order of all offerable skill keys — for the UI."""
-    return _known_skill_ids()
+def list_skills() -> list:
+    """Every offerable skill in stable order, with its own words for the UI: ``[{id, label, hint}]``."""
+    return [{"id": s.SKILL_ID,
+             "label": s.LABEL or re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", s.name),
+             "hint": str(s.STORYTELLER.get("hint") or "")} for s in _loaded_skills()]

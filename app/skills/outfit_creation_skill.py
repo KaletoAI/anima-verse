@@ -113,6 +113,8 @@ class OutfitCreationSkill(BaseSkill):
 
     SKILL_ID = "outfit_creation"
     ALWAYS_LOAD = True
+    LABEL = "Create New Outfit"
+    STORYTELLER = {"hint": "Lets the storyteller create a brand new outfit when nothing fitting exists."}
 
     def __init__(self, config: Dict[str, Any]):
         super().__init__(config)

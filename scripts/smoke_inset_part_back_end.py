@@ -41,11 +41,12 @@ No expected value is recorded from a run. Fails on f2f96c1ef1c3adfbee3692ad6e0e5
 import math
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = Path('/home/dev/tools/blender-5.2.2-linux-x64/blender')
+BLENDER = shutil.which('blender') or 'blender'
 
 
 def probe():

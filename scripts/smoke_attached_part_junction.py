@@ -86,6 +86,9 @@ def blender_side(scripts, directory):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import _common
     import attached_part
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _part_shapes
+    _part_shapes.apply(attached_part)
     from smoke_attached_part_placement import make_fixture
     out = Path(directory)
     settings = attached_part.parameters({})
@@ -205,6 +208,8 @@ def failures(data, reference=None, turn_max=TURN_MAX):
 
 
 def main():
+    import _part_shapes
+    _part_shapes.export_or_skip('attached_part')
     with tempfile.TemporaryDirectory(prefix='attached-part-junction-') as directory:
         old = _ap.old_scripts(Path(directory) / 'old-scripts', OLD_COMMIT)
         before = run_blender(str(old), str(Path(directory) / 'old'))

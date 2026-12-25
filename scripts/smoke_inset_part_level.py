@@ -40,12 +40,13 @@ import json
 import math
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = Path('/home/dev/tools/blender-5.2.2-linux-x64/blender')
+BLENDER = shutil.which('blender') or 'blender'
 PLATEAU_M, RAMP_M, RADIUS_M = .006, .0005, .007
 CENTRE = (0., -.04502, .87691)
 
@@ -133,6 +134,9 @@ def probe(directory):
     import _common
     import extension_bones
     import inset_part
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _part_shapes
+    _part_shapes.apply(inset_part)
     path = fixture(directory)
     _common.reset_scene()
     _common.import_model(path)
@@ -197,6 +201,8 @@ if __name__ == '__main__':
             os._exit(1)
         sys.stdout.flush(); sys.stderr.flush()
         os._exit(0)
+    import _part_shapes
+    _part_shapes.export_or_skip('inset_part')
     with tempfile.TemporaryDirectory(prefix='inset-level-') as directory:
         subprocess.run([str(BLENDER), '-b', '-noaudio', '--factory-startup', '--python-exit-code', '1', '-t', '2',
                         '-P', __file__, '--', '--fixture', directory], check=True)

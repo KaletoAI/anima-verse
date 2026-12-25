@@ -3,8 +3,8 @@
 
 Usage:  ./.venv/bin/python scripts/smoke_world_partition.py
 
-No server and no real world is touched; the world is a temp folder. The private packs repo is read when it lies beside
-this one, also from a git worktree, which lacks the symlinks to it.
+No server and no real world is touched; the world is a temp folder. An installed package (plugins/) says in its manifest
+which side its tables (world_tables) and world_kv keys (world_kv) are on.
 
 EXPECTED VALUES, by hand from docs/superpowers/plans/2026-12-23-world-variants-stage1.md Task 1 and the rulings on it
 (what an admin authors for the world is build: stat_overrides, news.*, ui; image_metadata has no writer, so it is play)
@@ -49,9 +49,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
-PACKS = REPO.parent / "anima-verse-packs" / "packs"
 sys.path.insert(0, str(REPO))
 
 UNRESOLVED = {
@@ -603,11 +603,10 @@ def main() -> int:
         paths.init(Path(tmp) / "world")
         from app.core import world_partition as wp
         from app.core.db import get_connection, init_schema
-        from app.plugins.loader import package_world_tables
+        from app.plugins.loader import package_world_kv, package_world_tables
 
+        # An installed package (plugins/) declares what is its own; one that is not installed is nobody's business here.
         roots = [(REPO / "app", "app", "app"), (REPO / "plugins", "plugins", "plugins")]
-        roots += [(pack, f"packs/{pack.name}", f"plugins.{pack.name}") for pack in sorted(PACKS.glob("*"))
-                  if pack.is_dir() and not (REPO / "plugins" / pack.name).exists()]
         scan = Scan(python_sources(roots))
 
         print("The partition says what the plan says")
@@ -660,7 +659,7 @@ def main() -> int:
         keys, entries = scan.kv_keys(), scan.storage_entries()
         check("the readers and writers the plan names are followed",
               sorted({"get_world_setting", "set_world_setting", "_kv_get", "_kv_set"} - set(scan.accessors)), [])
-        missing, open_keys = without_side("kv", keys, wp.side_of_kv, wp.KV_PREFIXES)
+        missing, open_keys = without_side("kv", keys, wp.side_of_kv, {**package_world_kv(), **wp.KV_PREFIXES})
         check(f"every key has a side ({len(keys)} places)", missing, [])
         missing, open_entries = without_side("entry", entries, wp.side_of_entry)
         check(f"every folder has a side ({len(entries)} places)", missing, [])
@@ -738,6 +737,17 @@ def main() -> int:
               (without_class(probe.document_keys(("get_character_profile",), ("profile",)), wp.side_of_profile_key),
                without_class(probe.document_keys(("get_character_config",)), wp.side_of_config_key), sorted(probe.character_entries())),
               (["zz_key (probe.py)", "zz_named (probe.py)"], ["zz_conf (probe.py)"], [("probe.py", "zz_folder")]))
+
+        print("Manifest key world_kv")
+        base = Path(tmp) / "plugins-kv"
+        (base / "one").mkdir(parents=True)
+        (base / "one" / "plugin.yaml").write_text('name: x\nworld_kv: {"own.key:": play, "own.": derived}\n', encoding="utf-8")
+        check("a package names its key prefixes", package_world_kv(base), {"own.key:": "play", "own.": "derived"})
+        from app.plugins import loader
+        with mock.patch.object(loader, "package_world_kv", lambda: package_world_kv(base)):
+            check("the longest prefix decides, a core prefix stays the core's",
+                  [wp.side_of_kv(k) for k in ("own.key:Demo", "own.else", "migration.x", "foreign.key")],
+                  ["play", "derived", "play", None])
 
         print("Manifest key world_tables")
         base = Path(tmp) / "plugins"

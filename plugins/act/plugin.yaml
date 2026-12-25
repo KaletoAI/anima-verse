@@ -5,6 +5,8 @@ enabled_default: true        # core verb: loads even without a config entry
 
 skills:
   - skill_id: act
+    label: "Act (recursive)"
+    storyteller: {hint: "Recursive Act invocation — keep OFF to avoid loops."}
     module: skill.py
     class: ActSkill
 

@@ -161,10 +161,13 @@ propApi.setPropActionHost(false);
 console.log('PASS hosted prop panel snapshot through actual usePropActions hook');
 
 // Reasons a package answers through ``participation.check`` (presence "policy").
-for (const code of ['privacy', 'sated', 'no_capability']) {
+for (const code of ['no_capability']) {
   assert.notEqual(propActionReason(code, text => text), 'Not possible right now', `missing player reason: ${code}`);
   assert.notEqual(propActionReason(code, translate), propActionReason(code, text => text), `missing German reason: ${code}`);
 }
+// Any other code of a package is unknown here: its own words (`reason_text`) are shown, else the general sentence.
+assert.equal(propActionReason('package_code', translate, 'Nicht vor anderen'), 'Nicht vor anderen');
+assert.equal(propActionReason('package_code', text => text), 'Not possible right now');
 
 // Collect literal runtime reasons, excluding author-validation issue codes.
 const ORDER_STATUSES = new Set(['active', 'entering', 'approaching'])

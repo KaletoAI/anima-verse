@@ -49,13 +49,14 @@ centre (0, .870627, .013706) within 2 mm (the profile's .5 degree sampling), axi
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import struct
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = Path('/home/dev/tools/blender-5.2.2-linux-x64/blender')
+BLENDER = shutil.which('blender') or 'blender'
 
 
 def probe(directory):
@@ -67,6 +68,9 @@ def probe(directory):
     sys.path.insert(0, str(ROOT / 'app/blender/scripts'))
     import _common
     import inset_part
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _part_shapes
+    _part_shapes.apply(inset_part)
     _common.reset_scene()
     bake_size = 257 if '--fill-odd' in sys.argv else 256
     arm = bpy.data.objects.new('Rig', bpy.data.armatures.new('Rig'))
@@ -340,6 +344,8 @@ if __name__ == '__main__':
         sys.stdout.flush(); sys.stderr.flush()
         os._exit(0)
     else:
+        import _part_shapes
+        _part_shapes.export_or_skip('inset_part')
         with tempfile.TemporaryDirectory(prefix='inset-smoke-') as directory:
             subprocess.run([str(BLENDER), '-b', '-noaudio', '--python-exit-code', '1', '-t', '2', '-P', __file__, '--', '--fixture', directory], check=True)
             for variant in ('--short', '--fallback', '--tall', '--fill', '--fill-odd'):

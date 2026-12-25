@@ -14,11 +14,12 @@ Only the standard library is used, so the module imports inside Blender's Python
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = Path.home() / 'tools/blender-5.2.2-linux-x64/blender'
+BLENDER = shutil.which('blender') or 'blender'
 
 
 def run_blender(smoke_file, scripts, directory, result_name):

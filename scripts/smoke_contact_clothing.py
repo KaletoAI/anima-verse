@@ -58,7 +58,7 @@ Expected (clip fx_channel, Kai plays a = part, Mia plays b = channel):
      next check, no_finale), interaction_engine.set_alt (blocked → clothing; free → unknown_alt; an unknown alt →
      unknown_alt even when blocked), the furniture
      run's refusal details (prop_action_engine._refused with a pair run → message + blockers), the offer wording
-     (prop_actions._worded → reason_text), the play routes' wording (_pair_refusal_text / _pair_clothing),
+     (prop_actions.worded → reason_text), the play routes' wording (_pair_refusal_text / _pair_clothing),
      start_interaction_at and _validate call the gate (AST: refusal before the anchors / before _requirements)
 [10] prefill: judge() on fixture words — "Pleated skirt" / "Sommerkleid" / "Tartan kilt" / "Evening gown" open;
      "Jeans" / "Hosenrock" / "Skirt with shorts" / "Lace panties" / "Dress pants" closed; a piece on top only not
@@ -361,7 +361,7 @@ def _entry_points():
               and got.get("blockers"), got)
         check("another refusal code carries nothing more", set(engine._refused("no_free_slot", run)) ==
               {"execution_id", "status", "reason"})
-        worded = prop_actions._worded(dict(enabled=False, reason="clothing", blockers=got["blockers"]), "de")
+        worded = prop_actions.worded(dict(enabled=False, reason="clothing", blockers=got["blockers"]), "de")
         check("offer wording in the player's language", worded.get("reason_text") == "Kai trägt noch Jeans", worded)
 
     from app.routes import play as play_routes, prop_actions as prop_routes

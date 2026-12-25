@@ -75,9 +75,6 @@ TABLES: Dict[str, str] = assign({
         "llm_call_stats", "decision_stats", "model_capabilities",
         # legacy tables nothing writes any more (image data lies in files: world_gallery/<id>/*.json, image sidecars)
         "status_modifiers", "assignments", "character_pose_variants", "image_metadata",
-        # Tables of packages kept in the private packs repo, which carry no world_tables of their own.
-        "intimate_requests", "intimate_sessions", "intimate_session_participants", "intimate_pair_starts",
-        "secret_diary_entries", "secret_diary_digest", "secret_diary_images", "secret_diary_image_jobs",
     ),
     DERIVED: ("world_heightfield", "world_height_tile_stats", "memory_embeddings", "prompt_compose_cache"),
 })
@@ -134,14 +131,13 @@ KV_KEYS: Dict[str, str] = assign({
     DERIVED: ("garment_transfer_sources",),     # index of finished drapes; without an entry a piece is draped again
 })
 
-#: A key that is not in KV_KEYS takes the side of the longest prefix it starts with.
+#: A key that is not in KV_KEYS takes the side of the longest prefix it starts with; a package names its own prefixes in
+#: its manifest (``world_kv``).
 KV_PREFIXES: Dict[str, str] = assign({
     PLAY: (
         "birthday_done:", "day_cursor:", "sleep_start:", "woke_main_sleep:", "retrospect.last_at:", "phone_read:",
         # done-markers of one-time migrations
         "migration.", "migration:", "migrated_", "world.migration.",
-        # private packs repo
-        "secret_diary.reset_generation:",
     ),
 })
 
@@ -317,8 +313,10 @@ def side_of_kv(key: str) -> Optional[str]:
     """The side of a ``world_kv`` key, None when nobody assigned it."""
     if key in KV_KEYS:
         return KV_KEYS[key]
-    prefix = max((p for p in KV_PREFIXES if key.startswith(p)), key=len, default=None)
-    return KV_PREFIXES[prefix] if prefix else None
+    from app.plugins.loader import package_world_kv
+    prefixes = {**package_world_kv(), **KV_PREFIXES}
+    prefix = max((p for p in prefixes if key.startswith(p)), key=len, default=None)
+    return prefixes[prefix] if prefix else None
 
 
 def side_of_entry(name: str) -> Optional[str]:

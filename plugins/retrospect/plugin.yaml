@@ -4,6 +4,8 @@ description: Reflect verb — the character consolidates recent experience into 
 
 skills:
   - skill_id: retrospect
+    label: "Reflect"
+    storyteller: {hint: "Usually OFF — reflection is its own flow."}
     always_load: true
 
 templates:

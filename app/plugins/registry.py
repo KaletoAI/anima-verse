@@ -37,6 +37,8 @@ class SkillEntry:
     params: Dict[str, Any] = field(default_factory=dict)  # constructor kwargs
     always_load: bool = False     # load always, activation per character
     default_enabled: bool = False  # enabled by default for new characters
+    # Character templates whose own closed skill list (``default_skills``) this verb joins, by template name.
+    default_for: List[str] = field(default_factory=list)
     # Tool metadata flags (F7) — stamped onto the instance by the loader:
     singleton: bool = False           # only the last call per stream sticks
     suppress_in_person: bool = False  # hidden while partners share a room
@@ -50,6 +52,9 @@ class SkillEntry:
     user_notification: bool = False   # result becomes a user notification
     remote_comm: bool = False         # verb reaches characters not present
     progress_type: str = ""           # count-based intent/assignment progress type
+    label: str = ""                   # what an admin page calls the verb ("" = its tool name in words)
+    # The verb in the storyteller's skill list (Game-Admin → Storyteller): {hint, enabled} — enabled = on in a new world.
+    storyteller: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -503,6 +508,26 @@ class MeshPartSpec:
                    reference or "", negative or "")
 
 
+@dataclass
+class PartShape:
+    """What a procedural part looks like (``part_shapes`` of a body slot, one entry per ``mesh_part`` rig): the
+    settings of its Blender op that are the package's own, merged below the rig's ``params`` when the part is built.
+    ``build`` is the package's version of the shape: raised, every model that carries the part is rebuilt."""
+    build: int
+    params: Dict[str, Any]
+
+    @classmethod
+    def parse(cls, raw):
+        if not isinstance(raw, dict) or set(raw) != {"build", "params"}:
+            raise ValueError("a part shape requires exactly build and params")
+        build = raw["build"]
+        if isinstance(build, bool) or not isinstance(build, int) or build < 1:
+            raise ValueError("a part shape's build must be a positive integer")
+        if not isinstance(raw["params"], dict):
+            raise ValueError("a part shape's params must be a mapping")
+        return cls(build, dict(raw["params"]))
+
+
 #: Region kinds the core knows. A channel is an inside capsule of the
 #: receiving body that only chains of an accepted op may enter (spec
 #: 2026-11-13-cross-person-collision-design.md, Part 4).
@@ -676,6 +701,9 @@ class BodySlotSpec:
     # Regions of the slot (``RegionSpec``), applicable by the rig rules.
     regions: List[RegionSpec] = field(default_factory=list)
     mesh_part: Optional[MeshPartSpec] = None
+    # rig id of ``mesh_part`` -> its shape; beside ``params``, not in it: what a model's fingerprint and the clients see
+    # of a group stays the group's own.
+    part_shapes: Dict[str, PartShape] = field(default_factory=dict)
     # Mesh-input (T-pose) text chosen by one attribute's value:
     # {"attribute": <name>, "values": {<option>: <fragment>},
     #  "back_values": {...} (optional, back views)}; empty = none.
@@ -716,6 +744,9 @@ class Package:
     # What an undressed free-text wardrobe says in prompts in place of the
     # core's "no clothes" (scoped by `apply_to` like the other species content).
     undressed_prompt: str = ""
+    # Mood / face expressions the package adds to the catalog while it is active: {"entries": {key: {set, label,
+    # prompt, synonyms}}, "synonyms": {key of a shipped entry: [alias]}}; {} = none (app/core/expression_sets.py).
+    expressions: Dict[str, Any] = field(default_factory=dict)
     # Package dependencies (F9): ids of other packages.
     # requires — must be PRESENT for this package to load at all, and ACTIVE
     #            on a character before this package's skills can be enabled.
@@ -815,6 +846,11 @@ def default_enabled_skill_ids() -> List[str]:
             if s.default_enabled:
                 ids.append(s.skill_id)
     return ids
+
+
+def default_skill_ids_for(template_name: str) -> List[str]:
+    """The verbs whose package adds them to the skill list of the character template ``template_name``."""
+    return [s.skill_id for p in packages() for s in p.skills if template_name in s.default_for]
 
 
 def package_of_skill(skill_id: str) -> Optional[Package]:

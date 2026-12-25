@@ -126,11 +126,24 @@ def _result(run):
 
 def _refused(reason, run=None):
     """A refusal; one for the clothes in the way of a contact clip (``contact_clothing.REASON``) also names who
-    still wears what (``message`` for an LLM, ``blockers`` for a route to word for its player)."""
+    still wears what (``message`` for an LLM, ``blockers`` for a route to word for its player), one of a package
+    carries that package's sentence (``texts``)."""
     out = dict(execution_id="", status="refused", reason=reason)
     if run is not None:
-        out.update(_clothing_details(run, reason))
+        out.update(_clothing_details(run, reason), **_package_texts(run, reason))
     return out
+
+
+def _package_texts(run, reason, *, offer=False) -> dict:
+    """``{texts: {text, text_<lang>…}}`` of a run a package refused (``participation.check``): its own sentence for the
+    player, since no client knows a package's code. {} for every other refusal, and for one without a sentence."""
+    if not reason or run["definition"].get("presence") != "policy":
+        return {}
+    from app.core import participation
+    refused = participation.check("prop_action", str(run["definition"].get("pose_key") or ""), store.people(run),
+                                  run["target"]["location_id"], run["target"]["room_id"], offer=offer)
+    texts = {key: value for key, value in refused.items() if key not in ("reason", "message")}
+    return {"texts": texts} if texts and refused["reason"] == reason else {}
 
 
 def _clothing_details(run, reason) -> dict:
@@ -2977,7 +2990,8 @@ def check(actor: str, target: dict, action_id: str, revision: str, members=(), *
                                                                  offer=offer)
     if not reason:
         plans, reason = _plan(run, conn=store.db.get_connection(), _query=query, replaces=replaces)
-    result = dict(enabled=not reason, reason=reason, **_clothing_details(run, reason))
+    result = dict(enabled=not reason, reason=reason, **_clothing_details(run, reason),
+                  **_package_texts(run, reason, offer=offer))
     if include_plans:
         result["plans"] = plans if not reason else {}
     return result

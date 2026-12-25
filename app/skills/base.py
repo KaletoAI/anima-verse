@@ -74,6 +74,8 @@ class BaseSkill(ABC):
     REMOTE_COMM = False         # verb reaches characters NOT present (world-setup checklist)
     PROGRESS_TYPE = ""          # generic progress type ('image', 'search', ...) for
                                 # count-based intents/assignments — replaces TOOL_NAME_MAP
+    LABEL = ""                  # what an admin page calls the verb ("" = its tool name in words)
+    STORYTELLER: dict = {}      # its row in the storyteller's skill list: {hint, enabled (on in a new world)}
     # Declarative intents (F6): [INTENT: <type>] markers the skill executes.
     # The intent engine collects these from loaded skills — no intent type
     # is hardcoded in the core. INTENT_PAYLOAD_KEYS lists the INTENT params

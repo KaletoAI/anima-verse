@@ -312,7 +312,7 @@ export function PropActionChecks({ workspace, onIssue }: {
     {placementResult && <div role="status">
       {(placementResult.key !== requestKey || !savedReady) && <p className="ga-hint">{t('Previous check: the selection or saved configuration has changed. Check again for a current result.')}</p>}
       <p>{t(placementResult.result.enabled ? 'Currently available: availability, path and entry checked. No execution started.' : 'Currently blocked')}</p>
-      {placementResult.result.reason && <p>{t(propCheckReason(placementResult.result.reason))}</p>}
+      {placementResult.result.reason && <p>{placementResult.result.reason_text || t(propCheckReason(placementResult.result.reason))}</p>}
       <p className="ga-hint">{t('Snapshot only, no reservation. Normal rules are checked again at actual start and arrival; no pair consent has been given.')}</p>
       <CorePlans plans={placementResult.result.plans} t={t} />
     </div>}

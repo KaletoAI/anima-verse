@@ -2,11 +2,12 @@
 import time
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr
 from app.core.auth_dependency import get_current_user, require_admin
 from app.core import prop_actions, prop_action_engine as engine, places, pose_scene, props
 
+from app.core.i18n import language_of
 from app.core.log import get_logger
 
 logger = get_logger("prop_actions_route")
@@ -81,13 +82,12 @@ def _answer(result, actor=""):
 
 
 def _worded(result, actor):
-    """A refusal naming the clothes in the way of a contact clip (``blockers``) also as ``reason_text`` in the
-    avatar's language — what the player panels show instead of the code's generic sentence."""
-    if not actor or not result.get("blockers"):
+    """A refusal with its own words (``prop_actions.worded``) as ``reason_text`` in the avatar's language — what the
+    player panels show instead of the code's generic sentence."""
+    if not actor or not (result.get("blockers") or result.get("texts")):
         return result
-    from app.core.contact_clothing import player_text
     from app.models.character import get_character_language
-    return dict(result, reason_text=player_text(result["blockers"], get_character_language(actor)))
+    return prop_actions.worded(result, get_character_language(actor))
 
 
 def _request(actor, body):
@@ -279,7 +279,8 @@ def validate(prop_id: str, body: Document, user=Depends(require_admin)):
 
 
 @router.post("/world/props/{prop_id}/check-placement")
-def check_placement(prop_id: str, body: AdminCheck, user=Depends(require_admin)):
+def check_placement(prop_id: str, body: AdminCheck, request: Request, user=Depends(require_admin)):
     _admin_target(prop_id, body)
-    return engine.check(body.actor, body.target.model_dump(), body.action_id, body.revision, body.members,
-                        include_plans=True)
+    return prop_actions.worded(
+        engine.check(body.actor, body.target.model_dump(), body.action_id, body.revision, body.members,
+                     include_plans=True), language_of(request.headers))

@@ -6,7 +6,7 @@
 
 **Architecture:** A new core module `app/core/pose_scene.py` owns everything that today lives only in `prop_action_engine` (finale store, `begin_finale`, `finale_for`, meters, hold, the per-beat hook) keyed by a SCENE id (a furniture run's `execution_id`, a free pair's interaction id) and adds tempo, readouts and "end after the finale". Both engines call it; the package answers through providers and hooks. Clients get `tempo` + a server clip clock in the existing interaction payload.
 
-**Tech Stack:** Python/FastAPI (core), TypeScript (client3d, `@anima/scene-render`, Game-Admin React), C#/Godot (`native/`), the private packs repo (`plugins/intimacy`, `plugins/nsfw_anatomy` — symlinks, own git repo `../anima-verse-packs`, branch `master`).
+**Tech Stack:** Python/FastAPI (core), TypeScript (client3d, `@anima/scene-render`, Game-Admin React), C#/Godot (`native/`), the private packs repo (symlinks below `plugins/`, own git repo `../anima-verse-packs`, branch `master`).
 
 **Spec:** `docs/superpowers/specs/2026-11-22-pair-scene-design.md` and `../anima-verse-packs/docs/specs/2026-11-22-intimacy-pair-scene-design.md`.
 
@@ -36,7 +36,7 @@
 **Files:**
 - Modify: `app/core/extension_rig.py` (`motion_payload`: new `preview_poses` kwarg), `app/routes/figure.py` (new `GET /characters/{c}/base-body/pose-motion`; `extension.groups` in the plain payload carry `poses` + `preview_pose`)
 - Modify: `frontend/src/tabs/poses/PlacePreview.tsx` (`BodyPick`), `frontend/src/tabs/characters/baseBodyModel.ts` (helpers)
-- Packs: `plugins/nsfw_anatomy/plugin.yaml` (`preview_pose` on its group, value from the pack spec)
+- Packs: the manifest that declares the group (`preview_pose` on it, value from the pack spec)
 - Test: `scripts/smoke_place_preview_poses.py`, `scripts/smoke_place_picker.mjs` (extend)
 
 **Interfaces:**

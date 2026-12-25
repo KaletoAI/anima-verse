@@ -22,25 +22,28 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
 
+# A plain shallow recess. What a part looks like is the package's (manifest ``part_shapes``, docs/plugins.md): the
+# core merges that shape with the slot's params before the job. Only the technique — chart, levelling, edge lengths,
+# bake, weights — has its values here.
 DEFAULTS = {
     'anchor_bone': 'Hips',
     'center_drop': .08,          # chart centre below the anchor head
     'theta': [-70, 170],         # profile angles (0 front, 90 down, 180 back)
     'centre_height': .07,       # chart centre above the lowest outer midline point
     'under': [50, 105],          # outward normal angles bounding the underside
-    'under_ref': .138, 'scale_min': .75, 'centre_offset': -.013,
-    'region': {'s0': -.045, 's1': .13, 'u': .032, 'fall': .012},
+    'under_ref': .138, 'scale_min': .75, 'centre_offset': 0.0,
+    'region': {'s0': -.03, 's1': .08, 'u': .03, 'fall': .012},
     'eps': 0.0, 'sink': 0.0,
-    'mound': {'s': -.02, 'amp': .003, 'ss': .022, 'su': .03},
-    'ridges': {'s0': -.006, 's1': .108, 'ramp': .02, 'amp': .0055, 'w0': .007, 'w1': .013, 'sig': .007},
-    'cleft': {'s0': 0., 's1': .10, 'ramp': .008, 'depth': .009, 'hw0': .0014, 'hw1': .006, 'shape': .7, 'pow': 1.0},
-    'inner': {'s0': .018, 's1': .094, 'ramp': .014, 'w': .45, 'sig': .0013, 'rise': .55},
-    'inner_scale': 0.0,          # 0 = inner folds inside the cleft, 1 = wider and protruding past the outer ridges
-    'hood': {'s': .004, 'ss': .0045, 'su': .0035, 'fill': .75},
-    'nub': {'s': .013, 'ss': .0034, 'su': .003, 'fill': .95},
-    'nub_scale': .5,             # 0 = just below the rim, 1 = 1.5x larger and standing out past the ridges
-    'pocket': {'s0': .048, 's1': .094, 'hw': .0022, 'depth': .02, 'pow': .5},
-    'tone': {'ridge': [.97, .9, .88], 'inner': [.82, .56, .6], 'folds': [.9, .66, .7], 'nub': [.92, .62, .66], 'pocket': [.45, .22, .26], 'centre': [.96, .9, .9]},
+    'mound': {'s': 0., 'amp': 0., 'ss': .02, 'su': .02},
+    'ridges': {'s0': 0., 's1': .05, 'ramp': .01, 'amp': 0., 'w0': .01, 'w1': .01, 'sig': .005},
+    'cleft': {'s0': 0., 's1': .05, 'ramp': .01, 'depth': .004, 'hw0': .006, 'hw1': .006, 'shape': 1., 'pow': 1.0},
+    'inner': {'s0': 0., 's1': .05, 'ramp': .01, 'w': .5, 'sig': .002, 'rise': 0.},
+    'inner_scale': 0.0,          # 0..1: widens the inner folds and adds .95 to their rise
+    'hood': {'s': 0., 'ss': .005, 'su': .005, 'fill': 0.},
+    'nub': {'s': .01, 'ss': .005, 'su': .005, 'fill': 0.},
+    'nub_scale': 0.0,            # 0..1: up to 1.5x larger and .4 more fill
+    'pocket': {'s0': .01, 's1': .04, 'hw': .003, 'depth': .01, 'pow': 1.},
+    'tone': {'ridge': [1., 1., 1.], 'inner': [1., 1., 1.], 'folds': [1., 1., 1.], 'nub': [1., 1., 1.], 'pocket': [1., 1., 1.], 'centre': [1., 1., 1.]},
     'edge': [.0007, .0022, .005], 'bake': 512, 'fill_iterations': 1500,
     'level': {'enabled': 1, 'sigma': .015, 'tukey': .004, 'wall_rise': .015, 'depth': [.06, .03], 'relax': 500,
               'min_half_width': .006, 'under': .012},

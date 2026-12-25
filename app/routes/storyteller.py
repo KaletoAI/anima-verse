@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.auth_dependency import require_admin
 from app.models.storyteller import (
-    get_storyteller_config, list_skill_keys, save_storyteller_config,
+    get_storyteller_config, list_skills, save_storyteller_config,
 )
 
 router = APIRouter(prefix="/admin/storyteller", tags=["storyteller"],
@@ -17,11 +17,11 @@ router = APIRouter(prefix="/admin/storyteller", tags=["storyteller"],
 
 @router.get("/config")
 def get_config_route():
-    """Return the current storyteller config plus the full list of known
-    skill keys (so the UI can render unknown skills consistently)."""
+    """Return the current storyteller config plus every offerable skill
+    with its label and hint (``[{id, label, hint}]``, English)."""
     return {
         "config": get_storyteller_config(),
-        "skill_keys": list_skill_keys(),
+        "skills": list_skills(),
     }
 
 
@@ -41,4 +41,4 @@ def _save_config_route_sync(body):
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="body must be a JSON object")
     saved = save_storyteller_config(body)
-    return {"config": saved, "skill_keys": list_skill_keys()}
+    return {"config": saved, "skills": list_skills()}

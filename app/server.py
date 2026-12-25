@@ -1111,6 +1111,13 @@ async def lifespan(app: FastAPI):
     except Exception as _imr:
         logger.warning("Item mesh recovery failed: %s", _imr)
 
+    # A state flag whose package was switched off or removed since the last start has nothing left that would end it.
+    try:
+        from app.core.flag_lifecycle import clear_ownerless_flags
+        clear_ownerless_flags()
+    except Exception as _fe:
+        logger.warning("Clearing ownerless state flags failed: %s", _fe)
+
     # Startup event: packages hook one-time bootstrap here (e.g. the
     # attraction package's romantic-interests extraction). Core names only
     # the event; without the package nobody listens (R1).

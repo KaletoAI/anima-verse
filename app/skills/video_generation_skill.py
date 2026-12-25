@@ -52,6 +52,8 @@ class VideoGenerationSkill(BaseSkill):
 
     SKILL_ID = "video_generation"
     ALWAYS_LOAD = True  # enabled per character
+    LABEL = "Video Generator"
+    STORYTELLER = {"hint": "Lets the storyteller record a short video of the scene."}
     DEFERRED = True  # the video is generated after the chat reply
     FAILURE_LINE = "{actor} tries to record a video, but it does not work out."
 

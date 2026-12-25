@@ -387,7 +387,7 @@ def list_entries(axis: str = Query("pose"),
     selected_members = None
     expression_shared_keys = set()
     if axis == "expression":
-        from app.core.expression_sets import catalog_snapshot, sets_payload
+        from app.core.expression_sets import PACKAGE_STORE, catalog_snapshot, sets_payload
         snapshot = catalog_snapshot()
         expression_groups = sets_payload(snapshot)
         expression_shared_keys = set(read_store("expression", "shared")["entries"])
@@ -395,7 +395,15 @@ def list_entries(axis: str = Query("pose"),
             if set_id not in snapshot.sets:
                 raise HTTPException(400, "Unknown expression set")
             selected_members = snapshot.sets[set_id].members
-    for key, entry in pose_catalog.get_catalog(axis).items():
+    entries = pose_catalog.get_catalog(axis)
+    of_package = {}
+    if axis == "expression":
+        # What an active package adds lies in no store; an edit of it is saved as this world's own version.
+        of_package = {key: entry for key, entry in snapshot.entries.items() if entry["_store"] == PACKAGE_STORE}
+        entries = {**{key: {**entry, "synonyms": list(snapshot.entries[key]["synonyms"])} if key in snapshot.entries else entry
+                      for key, entry in entries.items()},
+                   **{key: {**entry, "_store": "world"} for key, entry in of_package.items()}}
+    for key, entry in entries.items():
         if selected_members is not None and key not in selected_members:
             continue
         row = {
@@ -413,10 +421,11 @@ def list_entries(axis: str = Query("pose"),
         if axis == "expression":
             row["label"] = entry.get("label") or key.replace("_", " ").title()
             row["is_default"] = any(g["default"] == key for g in expression_groups.values())
-            row["renamable"] = True
+            row["renamable"] = key not in of_package
             row["resettable"] = row["store"] == "world" and key in expression_shared_keys
         row["movement"] = axis == "pose" and key in MOVEMENT_POSES
-        row["deletable"] = not row["is_default"] and not (row["movement"] and row["store"] == "shared")
+        row["deletable"] = (not row["is_default"] and not (row["movement"] and row["store"] == "shared")
+                            and key not in of_package)
         if axis == "pose":
             row["label"] = entry.get("label", "")
             row["label_de"] = entry.get("label_de", "")

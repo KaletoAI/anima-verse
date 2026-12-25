@@ -4,6 +4,8 @@ description: SendNotification verb — a character proactively sends a system no
 
 skills:
   - skill_id: notify_user
+    label: "Notify User"
+    storyteller: {hint: "Usually OFF."}
     always_load: true
     default_enabled: true
     user_notification: true       # result becomes a user notification

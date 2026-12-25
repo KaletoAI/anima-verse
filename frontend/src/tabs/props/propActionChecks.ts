@@ -122,15 +122,15 @@ export interface PropPlacementCheckRequest {
   /** The invitees in invitation order; empty for a solo action. */
   members: string[]
 }
-export interface PropPlacementCheckResult { enabled: boolean; reason: string }
+export interface PropPlacementCheckResult { enabled: boolean; reason: string
+  /** The server's own words for `reason`, already in the page's language (a package's refusal, clothes in the way). */
+  reason_text?: string }
 
 const REASONS: Record<string, string> = {
   missing_entry_transition: "A matching measured entry transition from access to body anchor is missing. Configure the transition rule and matching animation in the animation system before execution.",
   entry_transition_mismatch: "The measured entry transition does not connect access and body anchor.",
   entry_transition_blocked: "Geometry blocks entry from access to body anchor.",
   presence_not_met: "The presence rule is not met in the actual room. Sleeping people also count as present.",
-  privacy: "A participant's privacy setting (a character field, possibly overridden by a state) does not allow the people in this room.",
-  sated: "A participant is still sated (their stat is at or below the package's threshold).",
   no_capability: "A participant does not have the package's capability switched on. Menus leave such an action out.",
   participant_asleep: "A participant is sleeping and unavailable for this action.",
   target_not_in_actor_room: "All participants must already be in this placement's room.",

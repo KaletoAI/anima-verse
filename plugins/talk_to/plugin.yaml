@@ -5,6 +5,8 @@ enabled_default: true        # core verb: loads even without a config/env entry
 
 skills:
   - skill_id: talk_to
+    label: "Talk To"
+    storyteller: {hint: "Usually OFF — Action is monologue/handling, not dialogue."}
     default_enabled: true    # replaces the entry in DEFAULT_NEW_CHARACTER_SKILLS
     cascade_brake: true      # replaces the class attribute (F7)
     delivers_speech: true    # spoken dialogue reaches the room through this verb

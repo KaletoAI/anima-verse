@@ -462,7 +462,7 @@ def offers(actor: str, *, lang: str = "en") -> list[dict]:
                     raw = engine.check(actor, target, action["id"], revision, [partner],
                                        _query=query, offer=True, include_plans=True)
                     partner_plans[partner] = raw.pop("plans", {})
-                    checked = _worded(raw, lang)
+                    checked = worded(raw, lang)
                     # A partner who cannot do this at all is no partner for it.
                     if checked["reason"] != participation.NOT_OFFERED:
                         targets.append(dict(partner=partner, **checked))
@@ -475,7 +475,7 @@ def offers(actor: str, *, lang: str = "en") -> list[dict]:
                 raw = engine.check(actor, target, action["id"], revision, _query=query, offer=True,
                                    include_plans=True)
                 plans = raw.pop("plans", {})
-                checked = _worded(raw, lang)
+                checked = worded(raw, lang)
                 if checked["reason"] == participation.NOT_OFFERED:
                     continue
             result.append(dict(action_id=action["id"], definition_revision=revision,
@@ -486,7 +486,7 @@ def offers(actor: str, *, lang: str = "en") -> list[dict]:
                                target=target, label=localized(action, "name", lang) or action["name"],
                                description=localized(action, "description", lang) or action.get("description", ""),
                                enabled=checked["enabled"], reason=checked["reason"],
-                               # The clothes in the way, worded for the player (contact_clothing).
+                               # The clothes in the way or a package's own words (``worded``).
                                **({"reason_text": checked["reason_text"]} if checked.get("reason_text") else {}),
                                required_partner=pair or group, available_targets=targets,
                                participants=action.get("participants") or 1,
@@ -546,13 +546,18 @@ def _entry_fields(action: dict, plan, query, location_id: str, room_id: str) -> 
     return fields
 
 
-def _worded(checked: dict, lang: str) -> dict:
-    """A preflight verdict with the clothes in the way (``blockers``, contact_clothing) also worded for the
-    player in ``lang`` (``reason_text``); any other verdict as it is."""
-    if not checked.get("blockers"):
-        return checked
-    from app.core.contact_clothing import player_text
-    return dict(checked, reason_text=player_text(checked["blockers"], lang))
+def worded(checked: dict, lang: str) -> dict:
+    """A verdict or refusal worded for the player in ``lang`` (``reason_text``): the clothes in the way (``blockers``,
+    contact_clothing) or the sentence of the package that refused (``texts``, participation.check). Any other as it is
+    — the client has the sentence for the code."""
+    if checked.get("blockers"):
+        from app.core.contact_clothing import player_text
+        return dict(checked, reason_text=player_text(checked["blockers"], lang))
+    if checked.get("texts"):
+        from app.core.i18n import localized
+        return dict({key: value for key, value in checked.items() if key != "texts"},
+                    reason_text=localized(checked["texts"], "text", lang))
+    return checked
 
 
 def _group_candidate(name: str, pose_key, location_id: str, room_id: str, query) -> bool:

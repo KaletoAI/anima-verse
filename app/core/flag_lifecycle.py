@@ -219,6 +219,30 @@ def decay_tick() -> None:
             logger.debug("decay tick failed for %s: %s", name, e)
 
 
+#: Flags the core itself sets and ends, whatever packages are active: falling asleep, the admin's dress code switch.
+CORE_FLAGS = frozenset({"is_sleeping", "decency_exempt"})
+
+
+def clear_ownerless_flags() -> int:
+    """Once per start, after package discovery: a set flag whose package is not active in this world (switched off or
+    removed) is cleared — nothing would ever end it, no verb, no TTL, no change of place. Looked at are the flags with
+    a column of their own and those any installed package declares; a flag a rule invented has no package and stays.
+    Returns how many were cleared."""
+    from app.models.character import (
+        STATE_FLAG_COLUMNS, get_character_profile, list_available_characters, set_state_flag)
+    from app.plugins.loader import manifest_state_flags
+    ownerless = (set(STATE_FLAG_COLUMNS) | manifest_state_flags()) - {spec.flag for spec in _specs()} - CORE_FLAGS
+    cleared = 0
+    for name in list_available_characters(include_pooled=True, include_dormant=True) if ownerless else ():
+        profile = get_character_profile(name) or {}
+        for flag in sorted(ownerless):
+            if profile.get(flag):
+                set_state_flag(name, flag, False)
+                logger.info("flag %s of %s cleared: no active package owns it", flag, name)
+                cleared += 1
+    return cleared
+
+
 def on_location_change(character_name: str) -> None:
     """End flags declared with ``reset_on_location_change`` — called
     centrally from save_character_current_location on a real move."""

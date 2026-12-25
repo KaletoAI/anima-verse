@@ -161,6 +161,8 @@ def _parse_skill_entries(meta: Dict[str, Any]) -> List[SkillEntry]:
             params=d.get("params") or {},
             always_load=bool(d.get("always_load", plugin_always)),
             default_enabled=bool(d.get("default_enabled", False)),
+            default_for=[str(x).strip() for x in (d.get("default_for") or []) if str(x).strip()]
+            if isinstance(d.get("default_for"), list) else [],
             singleton=bool(d.get("singleton", False)),
             suppress_in_person=bool(d.get("suppress_in_person", False)),
             cascade_brake=bool(d.get("cascade_brake", False)),
@@ -172,6 +174,8 @@ def _parse_skill_entries(meta: Dict[str, Any]) -> List[SkillEntry]:
             user_notification=bool(d.get("user_notification", False)),
             remote_comm=bool(d.get("remote_comm", False)),
             progress_type=str(d.get("progress_type", "") or "").strip(),
+            label=str(d.get("label", "") or "").strip(),
+            storyteller=dict(d["storyteller"]) if isinstance(d.get("storyteller"), dict) else {},
         )
 
     skills_list = meta.get("skills")
@@ -187,6 +191,30 @@ def _parse_skill_entries(meta: Dict[str, Any]) -> List[SkillEntry]:
     return entries
 
 
+def _parse_expressions(raw: Any, label: str) -> Dict[str, Any]:
+    """The manifest key ``expressions``, normalised (``Package.expressions``); a malformed row is dropped with a warning."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        logger.warning("%s: expressions must be a mapping", label)
+        return {}
+
+    def words(value):
+        return [str(v).strip().lower() for v in value if str(v).strip()] if isinstance(value, list) else []
+
+    entries = {}
+    for key, entry in (raw.get("entries") or {}).items():
+        key = str(key).strip().lower()
+        if not (isinstance(entry, dict) and str(entry.get("set") or "").strip() and str(entry.get("prompt") or "").strip()):
+            logger.warning("%s: expression %s needs a set and a prompt", label, key)
+            continue
+        entries[key] = {"set": str(entry["set"]).strip(), "prompt": str(entry["prompt"]).strip(),
+                        "label": str(entry.get("label") or key.replace("_", " ").title()).strip(),
+                        "synonyms": words(entry.get("synonyms"))}
+    synonyms = {str(key).strip().lower(): words(value) for key, value in (raw.get("synonyms") or {}).items()}
+    return {"entries": entries, "synonyms": synonyms}
+
+
 def _parse_package(entry_dir: Path, meta: Dict[str, Any], *,
                    register_tasks: bool = True) -> Optional[Package]:
     """Parse a manifest; inventory callers defer task registration until discovery."""
@@ -195,6 +223,7 @@ def _parse_package(entry_dir: Path, meta: Dict[str, Any], *,
     pkg.capability_description = str(meta.get("capability_description", "") or "").strip()
     pkg.being = str(meta.get("being", "") or "").strip().lower()
     pkg.undressed_prompt = str(meta.get("undressed_prompt", "") or "").strip()
+    pkg.expressions = _parse_expressions(meta.get("expressions"), f"Package {pkg.id}")
     pkg.skills = _parse_skill_entries(meta)
     if not meta.get("name"):
         logger.warning("Package %s: name missing in plugin.yaml", entry_dir.name)
@@ -302,6 +331,19 @@ def _parse_package(entry_dir: Path, meta: Dict[str, Any], *,
             except (ValueError, TypeError, OverflowError) as exc:
                 logger.error("Package %s slot %s: invalid mesh_part: %s", pkg.id, bdef["id"], exc)
                 return None
+        part_shapes = {}
+        raw_shapes = bdef.get("part_shapes") or {}
+        if not isinstance(raw_shapes, dict):
+            logger.error("Package %s slot %s: part_shapes must be a mapping", pkg.id, bdef["id"])
+            raw_shapes = {}
+        for rig_id, raw in raw_shapes.items():
+            from app.plugins.registry import PartShape
+            try:
+                if mesh_part is None or rig_id not in mesh_part.rigs:
+                    raise ValueError("names no rig of this slot's mesh_part")
+                part_shapes[rig_id] = PartShape.parse(raw)
+            except ValueError as exc:
+                logger.error("Package %s slot %s: part shape %s dropped: %s", pkg.id, bdef["id"], rig_id, exc)
         mesh_input_prompt = {}
         if "mesh_input_prompt" in bdef:
             raw = bdef["mesh_input_prompt"]
@@ -341,6 +383,7 @@ def _parse_package(entry_dir: Path, meta: Dict[str, Any], *,
             rigs=rigs,
             regions=regions,
             mesh_part=mesh_part,
+            part_shapes=part_shapes,
             mesh_input_prompt=mesh_input_prompt,
             mesh_item=mesh_item.strip(),
         ))
@@ -381,7 +424,7 @@ def _parse_package(entry_dir: Path, meta: Dict[str, Any], *,
     if not pkg.skills and not (pkg.llm_template_dir or pkg.character_fragments
                                or pkg.config_subsections or pkg.flags
                                or pkg.silhouette or pkg.body_slots
-                               or pkg.piece_slots or pkg.undressed_prompt
+                               or pkg.piece_slots or pkg.undressed_prompt or pkg.expressions
                                or meta.get("on_load") or task_specs):
         logger.warning("Package %s: neither skills nor contributions in plugin.yaml",
                        entry_dir.name)
@@ -571,23 +614,20 @@ def manifest_config_schemas() -> Dict[str, Dict[str, Any]]:
     return copy.deepcopy(_manifest_schemas)
 
 
-_world_tables: Optional[Dict[str, str]] = None
+_manifest_sides: Dict[str, Dict[str, str]] = {}
 
 
-def package_world_tables(plugin_dir: Optional[Path] = None) -> Dict[str, str]:
-    """``{table: side}`` of every package's manifest key ``world_tables``.
+def _declared_sides(manifest_key: str, plugin_dir: Optional[Path]) -> Dict[str, str]:
+    """``{name: side}`` of every package's manifest key ``manifest_key``.
 
-    Independent of world activation and of missing requirements: a table stays
-    in the world after its package was switched off. Reads manifests only —
-    no package code is imported, no registry is touched. Repo wins over
-    installed, as in ``discover_packages``; of two packages naming one table
-    the first id wins. Cached until runtime rediscovery refreshes the
-    installed inventory (an explicit ``plugin_dir`` is never cached)."""
-    global _world_tables
-    if plugin_dir is None and _world_tables is not None:
-        return dict(_world_tables)
+    Independent of world activation and of missing requirements: what a package stored stays in the world after it was
+    switched off. Reads manifests only — no package code is imported, no registry is touched. Repo wins over
+    installed, as in ``discover_packages``; of two packages naming one entry the first id wins. Cached until runtime
+    rediscovery refreshes the installed inventory (an explicit ``plugin_dir`` is never cached)."""
+    if plugin_dir is None and manifest_key in _manifest_sides:
+        return dict(_manifest_sides[manifest_key])
     base = plugin_dir or PLUGIN_DIR
-    tables: Dict[str, str] = {}
+    sides: Dict[str, str] = {}
     seen = set()
     for root in (base, base / INSTALLED_DIR_NAME):
         if not root.is_dir():
@@ -602,24 +642,39 @@ def package_world_tables(plugin_dir: Optional[Path] = None) -> Dict[str, str]:
             except Exception as e:
                 logger.error("Error reading %s: %s", manifest, e)
                 continue
-            declared = meta.get("world_tables") if isinstance(meta, dict) else None
+            declared = meta.get(manifest_key) if isinstance(meta, dict) else None
             if declared is None:
                 continue
             if not isinstance(declared, dict):
-                logger.warning("Package %s: world_tables must be a mapping", entry.name)
+                logger.warning("Package %s: %s must be a mapping", entry.name, manifest_key)
                 continue
-            for table, side in declared.items():
+            for name, side in declared.items():
                 if side not in SIDES:
-                    logger.warning("Package %s: world_tables.%s: %r is none of %s",
-                                   entry.name, table, side, ", ".join(SIDES))
-                elif str(table) in tables:
-                    logger.warning("Package %s: world_tables.%s is declared by another package already",
-                                   entry.name, table)
+                    logger.warning("Package %s: %s.%s: %r is none of %s",
+                                   entry.name, manifest_key, name, side, ", ".join(SIDES))
+                elif str(name) in sides:
+                    logger.warning("Package %s: %s.%s is declared by another package already",
+                                   entry.name, manifest_key, name)
                 else:
-                    tables[str(table)] = side
+                    sides[str(name)] = side
     if plugin_dir is None:
-        _world_tables = dict(tables)
-    return tables
+        _manifest_sides[manifest_key] = dict(sides)
+    return sides
+
+
+def manifest_state_flags() -> set:
+    """Every state flag an installed package declares, whether or not the package is active in this world."""
+    return {flag.flag for pkg in _collect_packages(PLUGIN_DIR, warn=False) for flag in pkg.flags}
+
+
+def package_world_tables(plugin_dir: Optional[Path] = None) -> Dict[str, str]:
+    """``{table: side}`` of the packages' own tables in ``world.db`` (manifest key ``world_tables``)."""
+    return _declared_sides("world_tables", plugin_dir)
+
+
+def package_world_kv(plugin_dir: Optional[Path] = None) -> Dict[str, str]:
+    """``{key prefix: side}`` of what the packages keep in ``world_kv`` (manifest key ``world_kv``)."""
+    return _declared_sides("world_kv", plugin_dir)
 
 
 PACKAGE_CATEGORIES = ("skill", "content", "adult")
@@ -683,7 +738,7 @@ def discover_packages(plugin_dir: Optional[Path] = None,
     prompt-template search path and template caches. Whole-package activation
     is fixed at the first runtime discovery and changes only after restart.
     """
-    global _discovered, _activation_enabled_ids, _manifest_schemas, _declared, _world_tables
+    global _discovered, _activation_enabled_ids, _manifest_schemas, _declared
     if _discovered and not force and plugin_dir is None:
         return registry.packages()
     _declared = None
@@ -691,7 +746,7 @@ def discover_packages(plugin_dir: Optional[Path] = None,
     # Installation/removal changes dormant settings metadata too. Invalidate
     # only on a real rebuild, never on ordinary reads or cached discovery.
     _manifest_schemas = None
-    _world_tables = None
+    _manifest_sides.clear()
     base = plugin_dir or PLUGIN_DIR
     if _activation_enabled_ids is None:
         from app.core import config
@@ -863,6 +918,10 @@ def load_plugin(pkg: Package) -> List[Tuple[str, PluginSkill]]:
                 skill.REMOTE_COMM = True
             if entry.progress_type:
                 skill.PROGRESS_TYPE = entry.progress_type
+            if entry.label:
+                skill.LABEL = entry.label
+            if entry.storyteller:
+                skill.STORYTELLER = entry.storyteller
             _apply_skill_meta(skill, entry)
             logger.info("Package skill loaded: %s/%s (skill_id=%s)",
                         pkg.id, entry.module, entry.skill_id)

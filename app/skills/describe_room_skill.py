@@ -64,6 +64,8 @@ class DescribeRoomSkill(BaseSkill):
     INTENT_TYPES = ("describe_room",)
     INTENT_PAYLOAD_KEYS = ("description",)
     ALWAYS_LOAD = True
+    LABEL = "Describe Room"
+    STORYTELLER = {"hint": "Lets the storyteller produce a separate room description — usually redundant."}
 
     def __init__(self, config: Dict[str, Any]):
         super().__init__(config)

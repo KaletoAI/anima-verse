@@ -1104,13 +1104,13 @@ Bisection runs `SQUEEZE_STEPS` = 16 steps on [0, 2·max r]. Resolution: 0.2/6553
 
 **Files:**
 - Modify: `/home/dev/projekte/anima-verse-packs/packs/<pack>/plugin.yaml`: the body slot that declares the inset rig
-  (rig id `genital_inset`, op `inset_part`, around lines 222–400) gets `regions:` next to its `rigs:`.
+  (op `inset_part`) gets `regions:` next to its `rigs:`.
 
 **Interfaces:**
 - Consumes: `RegionSpec` (Task 10), the `opening` metric (Task 11), resolution (Task 12) and the viewer's Channels
   panel and test rod (Task 15).
 - Produces: one region of `kind: channel` whose id is neutral (e.g. `inset_channel`), with:
-  - `from_rig: genital_inset`;
+  - `from_rig: <the id of that rig>`;
   - `bone: Hips`;
   - the fallback `offset`/`axis`: the declared placement for models built before the metric, with the axis pointing
     up into the body;

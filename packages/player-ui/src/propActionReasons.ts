@@ -54,10 +54,8 @@ const REASONS: Record<string, string> = {
   journey_already_active: "A participant is already travelling",
   interaction_active: "A participant is already in another interaction",
   presence_not_met: "The people in the room do not meet this action's requirements",
-  // A package's participation rule (``participation.check``): the
-  // characters' own privacy setting does not allow the people present.
-  privacy: "Not with others here — someone involved keeps this private",
-  sated: "Someone involved is still sated — not now",
+  // Other refusals of a package (``participation.check``) have codes of their own, unknown here: the package
+  // sends its words along (`reason_text`); without them the general sentence stands.
   // The clothes in the way of a contact clip (contact_clothing); the server
   // usually sends its own words (`reason_text`), this is the fallback.
   clothing: "Someone involved still wears clothes that are in the way",

@@ -4,6 +4,8 @@ description: Characters write markdown files (diary, notes, guides) into their o
 
 skills:
   - skill_id: markdown_writer
+    label: "Write Markdown"
+    storyteller: {hint: "Usually OFF — diary writing is separate."}
     always_load: true
 
 templates:

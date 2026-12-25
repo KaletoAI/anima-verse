@@ -135,12 +135,6 @@
         "passionate",
         "seductive",
         "longing",
-        "horny",
-        "provocative",
-        "geil",
-        "erregt",
-        "nass",
-        "schwitzen",
         "begehrend",
         "begehrt",
         "verführerisch",
@@ -925,20 +919,6 @@
         "worried-lip-bite",
         "worried lip bite"
       ]
-    },
-    "qwen21-woman_orgasm": {
-      "label": "Orgasm",
-      "prompt": "make the woman orgasm",
-      "synonyms": [
-        "orgasm"
-      ]
-    },
-    "qwen21-woman_ahegao": {
-      "label": "Ahegao",
-      "prompt": "make the woman make an Ahegao Face",
-      "synonyms": [
-        "ahegao"
-      ]
     }
   },
   "groups": {
@@ -1070,9 +1050,7 @@
         "qwen21-woman_tongue_wink",
         "qwen21-woman_whistle",
         "qwen21-woman_wince",
-        "qwen21-woman_worried_lip_bite",
-        "qwen21-woman_orgasm",
-        "qwen21-woman_ahegao"
+        "qwen21-woman_worried_lip_bite"
       ]
     }
   }

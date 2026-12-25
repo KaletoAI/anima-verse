@@ -4,6 +4,8 @@ description: SendMessage verb — remote text message to a character not present
 
 skills:
   - skill_id: send_message
+    label: "Send Message"
+    storyteller: {hint: "Usually OFF — Action is monologue/handling, not dialogue."}
     always_load: true
     default_enabled: true
     remote_comm: true             # reaches characters NOT present (world-setup checklist)

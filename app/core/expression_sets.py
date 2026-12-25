@@ -4,7 +4,7 @@ Expression groups are not pose place types. One immutable effective snapshot
 is shared by mood matching, rendering and maintenance.
 """
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import threading
@@ -16,6 +16,8 @@ from app.core import embedding, pose_catalog
 from app.core.embedding import SingleFlight
 
 SHIPPED_SETS = frozenset({"humanoid", "animal"})
+#: ``_store`` of an entry an active package brings (no store holds it; an edit of it makes the world's own version)
+PACKAGE_STORE = "package"
 
 class ExpressionSetError(CatalogEditError, ValueError):
     def __init__(self, message: str, status: int = 400):
@@ -60,7 +62,57 @@ def _strength(value) -> float:
         return 1.0
 
 
+def _package_documents():
+    """What the active packages add to the catalog, in id order: ``[{"entries": {key: {set, label, prompt, synonyms}},
+    "synonyms": {key: [alias]}}]`` (manifest key ``expressions``, checked by the loader)."""
+    from app.plugins.registry import packages
+    return [package.expressions for package in packages() if package.expressions]
+
+
+def _with_packages(entries, groups, documents):
+    """Lay the packages' expressions below both stores: nothing of them is ever written into one. An entry is offered
+    where no store has its key and its set exists; synonyms go to an entry of the shared catalog — a world that keeps
+    its own version of it decides alone."""
+    def taken(set_id):
+        """Every word the set answers to already: a package never makes one ambiguous."""
+        return {alias for member in groups[set_id].members if member in entries
+                for alias in (member, *entries[member]["synonyms"])}
+
+    for document in documents:
+        for key, entry in document["entries"].items():
+            set_id = entry["set"]
+            if set_id not in groups:
+                continue
+            if key not in entries:
+                words = taken(set_id)
+                if key in words:
+                    continue
+                entries[key] = MappingProxyType({
+                    "prompt": entry["prompt"], "label": entry["label"], "_store": PACKAGE_STORE,
+                    "synonyms": tuple(alias for alias in entry["synonyms"] if alias not in words)})
+            if not any(key in spec.members for spec in groups.values()):
+                groups[set_id] = replace(groups[set_id], members=(*groups[set_id].members, key))
+        for key, synonyms in document["synonyms"].items():
+            entry = entries.get(key)
+            set_id = next((sid for sid, spec in groups.items() if key in spec.members), "")
+            if entry is None or entry["_store"] != "shared" or not set_id:
+                continue
+            words = taken(set_id)
+            entries[key] = MappingProxyType({**entry, "synonyms": (
+                *entry["synonyms"], *(alias for alias in synonyms if alias not in words))})
+
+
+def _without_gone_members(spec, entries):
+    """A world's version of a set may name an expression that no longer exists anywhere (its package left): the set
+    works without it. The stored document stays as it is, so the member is back with its package."""
+    members = tuple(key for key in spec.members if key in entries)
+    if members == spec.members or not members:
+        return spec
+    return replace(spec, members=members, default=spec.default if spec.default in members else members[0])
+
+
 def _snapshot(shared, world) -> ExpressionCatalog:
+    packages = _package_documents()
     entries = {}
     groups = {}
     for store, doc in (("shared", shared), ("world", world)):
@@ -76,7 +128,10 @@ def _snapshot(shared, world) -> ExpressionCatalog:
                 key, str(group.get("label") or key), str(group.get("default") or ""),
                 str(group.get("lora") or "").strip(), _strength(group.get("lora_strength")),
                 tuple(group.get("members") or ()), store)
-    raw = json.dumps([shared, world], sort_keys=True, ensure_ascii=False)
+    _with_packages(entries, groups, packages)
+    groups = {key: _without_gone_members(spec, entries) if spec.store == "world" else spec
+              for key, spec in groups.items()}
+    raw = json.dumps([shared, world, *([packages] if packages else [])], sort_keys=True, ensure_ascii=False)
     return ExpressionCatalog(hashlib.sha256(raw.encode()).hexdigest(),
                              MappingProxyType(groups), MappingProxyType(entries))
 
@@ -230,9 +285,11 @@ def replace_set(set_id: str, document: Mapping, *, store: str) -> None:
                               "lora_strength": _strength(document.get("lora_strength")),
                               "members": members}
         if store == "shared":
-            for key in members:
+            for key in list(members):
                 if key not in shared["entries"] and key in world["entries"]:
                     shared["entries"][key] = world["entries"].pop(key)
+                elif key not in shared["entries"] and key in _snapshot(shared, world).entries:
+                    members.remove(key)   # a package's: it joins the set by itself
             world["groups"].pop(sid, None)
     _edit(change)
 
@@ -343,7 +400,10 @@ def edit_entry(action: str, key: str, body: Mapping, *, set_id: str):
             raise ExpressionSetError("Expression is not in the selected set", 404)
         if action == "create" and old is not None:
             raise ExpressionSetError("Expression already exists", 409)
-        store = _store(body.get("store") or (old["_store"] if old else "shared"))
+        of_package = bool(old) and old["_store"] == PACKAGE_STORE
+        if of_package and action in ("delete", "rename"):
+            raise ExpressionSetError("This expression comes from a package and goes with it", 409)
+        store = _store(body.get("store") or ("world" if of_package else old["_store"] if old else "shared"))
         layer = world if store == "world" else shared
         if action == "delete":
             actual_store = old["_store"]
@@ -380,6 +440,11 @@ def edit_entry(action: str, key: str, body: Mapping, *, set_id: str):
             if not entry.get("prompt"):
                 raise ExpressionSetError("Expression prompt is required")
             entry["synonyms"] = [str(s).strip().lower() for s in entry.get("synonyms", [])]
+            if store == "shared":
+                # The effective entry, and so the editor's list, carries what the packages add: never into the file.
+                own = shared["entries"].get(key, {}).get("synonyms", ())
+                added = {alias for doc in _package_documents() for alias in doc["synonyms"].get(key, ())} - set(own)
+                entry["synonyms"] = [alias for alias in entry["synonyms"] if alias not in added]
             groups = _membership_groups(shared, world, set_id, store, spec)
             layer["entries"][key] = entry
             for group in groups:
@@ -519,9 +584,11 @@ def approve_candidate(body):
         if target:
             if target not in spec.members:
                 raise ExpressionSetError("Target is not in the selected expression set")
-            store = cat.entries[target]["_store"]
+            known = cat.entries[target]
+            store = "world" if known["_store"] == PACKAGE_STORE else known["_store"]
             layer = world if store == "world" else shared
-            entry = layer["entries"][target]
+            entry = layer["entries"].setdefault(target, {
+                "label": known["label"], "prompt": known["prompt"], "synonyms": list(known["synonyms"])})
             entry["synonyms"] = list(dict.fromkeys([*entry.get("synonyms", []), raw]))
             key = target
         else:

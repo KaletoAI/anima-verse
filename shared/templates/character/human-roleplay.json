@@ -34,7 +34,6 @@
       "cancel_travel",
       "consume_item",
       "dry_off",
-      "end_intimate",
       "enter_water",
       "get_dressed",
       "go_to_character",
@@ -52,7 +51,6 @@
       "require_decency",
       "set_pose",
       "setlocation",
-      "start_intimate",
       "talk_to",
       "undress"
   ],

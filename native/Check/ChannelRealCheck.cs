@@ -59,8 +59,6 @@ public static class ChannelRealCheck
     private const string PlaceId = "real-place";
     private const double PlaceSurfaceM = 0.5;
     private const string Entering = "entering", Receiving = "receiving";
-    // the last link of the attached-part chain
-    private const string AttachedPartLastLink = "mixamorig:Genital5";
 
     private sealed class Row
     {
@@ -595,7 +593,7 @@ public static class ChannelRealCheck
                 await ShootSections(host, sectionShotDir, clip, sectionShots, StepTo);
             if (mode == "170")
             {
-                MeasureDroplets(clip, mgr, a, b, frame, ref clock);
+                MeasureDroplets(clip, mgr, a, b, frame, LastPartLink(cast[Entering]!["motion"]), ref clock);
                 if (hadOccupant)
                     Expect($"{clip}: section view verified on an occupied phase", sectionChecked, "no valid frame");
                 frame.Begin();
@@ -811,13 +809,20 @@ public static class ChannelRealCheck
     {
         if (who != Entering || PartSize() is not { } size || motion?["groups"] is not JsonObject groups) return motion;
         foreach (var (_, g) in groups)
-            if (g is JsonObject group && group["op"]?.GetValue<string>() is "appendage_chain" or "attached_part")
+            if (g is JsonObject group && IsPartChain(group))
             {
                 group["length"] = size.Length;
                 group["girth"] = size.Girth;
             }
         return motion;
     }
+
+    private static bool IsPartChain(JsonObject group) => group["op"]?.GetValue<string>() is "appendage_chain" or "attached_part";
+
+    /// <summary>The last link of the figure's part chain, as the fixture's motion payload names it; "" without one.</summary>
+    private static string LastPartLink(JsonNode? motion)
+        => (motion?["groups"] as JsonObject)?.Select(g => g.Value).OfType<JsonObject>().Where(IsPartChain)
+            .Select(g => (g["bones"] as JsonArray)?.LastOrDefault()?.GetValue<string>()).FirstOrDefault(x => x is not null) ?? "";
 
     private static (double Length, double Girth)? PartSize()
     {
@@ -907,7 +912,7 @@ public static class ChannelRealCheck
     /// figure, 200-ray Fibonacci-sphere comparison of the receiving figure's skinned surface vs. its collision
     /// capsules, and a 60 + 16 frame live droplet run verifying triangle anchoring, deformation tracking and frame cost.
     /// </summary>
-    private static void MeasureDroplets(string clip, FigureManager mgr, Figure a, Figure b, PairChannelFrame frame, ref double clock)
+    private static void MeasureDroplets(string clip, FigureManager mgr, Figure a, Figure b, PairChannelFrame frame, string emitterBone, ref double clock)
     {
         var ci = CultureInfo.InvariantCulture;
         var skelA = a.Skeleton!;
@@ -916,7 +921,7 @@ public static class ChannelRealCheck
         bool useSecA = FinaleDroplets.UsesSecondaryRig(a, skelWorldA);
 
         // 1. Axis of the emitter bone vs. the direction from its parent bone to it.
-        int lastLink = FinaleDroplets.ResolveBone(skelA, AttachedPartLastLink);
+        int lastLink = FinaleDroplets.ResolveBone(skelA, emitterBone);
         string axisInfo;
         if (lastLink < 0)
         {

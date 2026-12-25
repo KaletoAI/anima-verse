@@ -452,7 +452,8 @@ entry of the storage folder to a side:
 - a core table: `TABLES`. A build table comes after the tables its rows refer to. If only some of its rows are build
   state, add a condition to `ROW_FILTERS`; fields that change without the build changing go into `IGNORED_FIELDS`.
 - a table of a skill package: the manifest key `world_tables` ([`docs/plugins.md`](plugins.md)).
-- a `world_kv` key: `KV_KEYS`, or `KV_PREFIXES` for a family of keys.
+- a `world_kv` key: `KV_KEYS`, or `KV_PREFIXES` for a family of keys. A skill package names the prefixes of its own keys in
+  its manifest (`world_kv`).
 - a file or folder directly below the storage folder: `STORAGE_ENTRIES`.
 - the done-marker of a new one-time migration: `KV_KEYS` or a prefix, as above, and `BUILD_MARKERS` too when the migration
   writes build data. A database made from an export has no markers of its own, so without this one the migration would run

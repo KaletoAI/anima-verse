@@ -267,6 +267,9 @@ _STATE_TYPED_COLS = (
     ("decency_exempt",  "INTEGER", lambda v: bool(v),             lambda v: 1 if v else 0),
 )
 
+#: The state flags among them (true / false).
+STATE_FLAG_COLUMNS = ("is_sleeping", "is_wet", "is_intimate", "decency_exempt")
+
 # Further runtime keys — stored in character_state.meta (JSON blob) instead
 # of profile_json. Inject/extract analogous to _STATE_COLS.
 _STATE_META_KEYS = ("equipped_pieces", "equipped_items",

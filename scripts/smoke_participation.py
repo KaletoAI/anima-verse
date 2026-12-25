@@ -87,7 +87,8 @@ def main():
         def hug(kind, key, members, location_id, room_id, *, offer=False):
             calls.append((kind, key, list(members), location_id, room_id, offer))
             if kind == "pose" and key == "hug":
-                return {"reason": "privacy", "message": "not with others present"}
+                return {"reason": "privacy", "message": "not with others present",
+                        "text": "Not here", "text_de": "Nicht hier", "text_fr": 5, "extra": "x"}
             return ""
 
         print('[1] no provider')
@@ -98,7 +99,7 @@ def main():
         for owner, fn in (('t_quiet', quiet), ('t_boom', boom), ('t_hug', hug)):
             register_provider(participation.CAPABILITY, fn, owner=owner, multiple=True)
         check('hug', participation.check('pose', 'hug', ['A', 'B'], '', ''),
-              {'reason': 'privacy', 'message': 'not with others present'})
+              {'reason': 'privacy', 'message': 'not with others present', 'text': 'Not here', 'text_de': 'Nicht hier'})
         check('wave', participation.check('pose', 'wave', ['A', 'B'], '', ''), {})
 
         print('[3] check_can_pair asks only with a pose')

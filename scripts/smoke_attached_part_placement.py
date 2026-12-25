@@ -49,12 +49,13 @@ import json
 import math
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = Path.home() / 'tools/blender-5.2.2-linux-x64/blender'
+BLENDER = shutil.which('blender') or 'blender'
 OLD_COMMIT = 'e557f8a65e1a59b18ec93af5200699b1ac7abfcc'
 SIZES = (1.0, 1.6)
 
@@ -196,6 +197,9 @@ def blender_side(scripts, directory):
     import numpy as np
     sys.path.insert(0, scripts)
     import attached_part
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _part_shapes
+    _part_shapes.apply(attached_part)
     out = Path(directory)
     fixture, root, normal = make_fixture(scripts, out)
     results = {'root': list(root), 'normal': list(normal), 'sizes': {}}
@@ -284,6 +288,8 @@ def failures(data):
 
 
 def main():
+    import _part_shapes
+    _part_shapes.export_or_skip('attached_part')
     with tempfile.TemporaryDirectory(prefix='attached-part-placement-') as directory:
         data = run_blender(str(ROOT / 'app/blender/scripts'), str(Path(directory) / 'new'))
         root = data['root']

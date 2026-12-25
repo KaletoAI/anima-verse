@@ -347,8 +347,8 @@ def extension_bone_names(character_name, profile=None):
     return names
 
 
-# Bump an operation when its builder changes geometry for the same declaration;
-# defaults live in the Blender scripts, so only that part variant rebuilds.
+# Bump an operation when its builder changes geometry for the same declaration, so only that part variant rebuilds.
+# What a part looks like is the package's: it raises ``build`` of its ``part_shapes`` entry instead.
 # attached_part 7: the pods hang from the root instead of 3.5 cm below it (Ruling A65);
 # 8: the fillet and open borders land on the skin with the body's normals (Ruling A65b).
 # 9: open borders tuck under the skin on its weights; beyond the window the part stays closed (Ruling A65c).
@@ -403,9 +403,45 @@ PART_BUILDS = {"attached_part": 15, "inset_part": 9}
 OP_BUILDS = {**PART_BUILDS, "pair_protrusion": 7, "pair_tip": 2, "mouth_part": 9}
 
 
+#: The ops whose look a package declares (``part_shapes``, ``registry.PartShape``).
+SHAPED_OPS = ("attached_part", "inset_part")
+#: Why such a part is not built: the installed package says nothing about its shape (a package older than this core).
+PART_SHAPE_MISSING = "The package declares no shape for this part. Update the package, then rebuild the model."
+
+
+def part_shape(group_id):
+    """The ``PartShape`` an active package declares for the part of rig ``group_id``, None without one."""
+    from app.plugins.registry import packages
+    for package in packages():
+        for slot in package.body_slots:
+            if group_id in slot.part_shapes:
+                return slot.part_shapes[group_id]
+    return None
+
+
+def with_part_shape(group):
+    """``group`` for its Blender job: the package's shape with the group's own ``params`` over it. Any other op as it is."""
+    if group.get("op") not in SHAPED_OPS:
+        return group
+    shape = part_shape(group["id"])
+    if shape is None:
+        raise ValueError(PART_SHAPE_MISSING)
+
+    def over(base, own):
+        return {**base, **{key: over(base[key], value) if isinstance(value, dict) and isinstance(base.get(key), dict)
+                           else value for key, value in own.items()}}
+    return {**group, "params": over(shape.params, group.get("params") or {})}
+
+
+def _shape_build(group):
+    """``{"shape_build": n}`` for a part whose package raised the version of its shape, else {}."""
+    shape = part_shape(group["id"]) if group.get("op") in SHAPED_OPS else None
+    return {"shape_build": shape.build} if shape is not None and shape.build > 1 else {}
+
+
 def extension_rig_fingerprint(groups, overrides=None):
     """Versioned identity of applicable declarations and model overrides."""
-    geometry = [{**{key: group[key] for key in ("id", "op", "chains", "params", "enabled", "flip", "template_source") if key in group},
+    geometry = [{**_shape_build(group), **{key: group[key] for key in ("id", "op", "chains", "params", "enabled", "flip", "template_source") if key in group},
                  **({"build": OP_BUILDS[group["op"]]} if group.get("op") in OP_BUILDS else {})}
                 for group in groups]
     return _revision({"version": 19, "groups": sorted(geometry, key=lambda g: g["id"]),

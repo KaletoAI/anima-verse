@@ -5,6 +5,8 @@ enabled_default: true        # core verb: loads even without a config entry
 
 skills:
   - skill_id: image_generation   # per-character config key + F8 capability stay stable
+    label: "Image Generator"
+    storyteller: {hint: 'Lets the storyteller capture the scene as an image (e.g. "I take out my phone and snap a few photos").', enabled: true}
     module: skill.py
     class: TakePhotoSkill
     default_enabled: true        # replaces the 'imagegen' entry in the core default list

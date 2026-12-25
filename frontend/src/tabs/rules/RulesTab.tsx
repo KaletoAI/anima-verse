@@ -754,7 +754,7 @@ function RuleForm({ draft, locations, characters, skills, quantities, onUpdate }
         hint={draft.type === 'influence' ? t('Evaluated against the recipient. Empty means always; all role and pair conditions must match.') :
           <>
             <strong>{t('Always')}</strong> always (hard block) · {' '}
-            <strong>{t('Status')}</strong> stamina&gt;N, courage&lt;N, stress&gt;N, lust&gt;N · {' '}
+            <strong>{t('Status')}</strong> stamina&gt;N, courage&lt;N, stress&gt;N · {' '}
             <strong>{t('Time / presence')}</strong> alone, night, day · {' '}
             <strong>{t('Relationship')}</strong> relationship:Name&gt;N, romantic:Name&gt;N · {' '}
             <strong>{t('Mood')}</strong> mood:happy · {' '}

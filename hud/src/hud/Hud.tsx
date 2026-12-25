@@ -248,7 +248,6 @@ export function Hud({ avatar, username, role }: {
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
-  const unread = useOpenTopics(drops.includes('instagram'));
   /** `chatShown` for callbacks that must not re-subscribe on every toggle. */
   const chatOpen = useRef(chatShown);
   chatOpen.current = chatShown;
@@ -768,6 +767,7 @@ export function Hud({ avatar, username, role }: {
   // load) shows everything — no flash-hiding.
   const hasCapability = useCallback((skillId: string) =>
     !data?.capabilities || data.capabilities.includes(skillId), [data]);
+  const unread = useOpenTopics(drops.includes('instagram'), !!data?.capabilities?.includes('instagram'));
 
   const [moving, setMoving] = useState(false);
   const handleEnterRoom = useCallback(async (roomId: string) => {

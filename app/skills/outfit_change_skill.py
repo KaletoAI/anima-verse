@@ -34,6 +34,8 @@ class OutfitChangeSkill(BaseSkill):
 
     SKILL_ID = "outfit_change"
     ALWAYS_LOAD = True
+    LABEL = "Change Outfit"
+    STORYTELLER = {"hint": "Lets the storyteller change the subject's outfit when the action implies dressing/undressing.", "enabled": True}
     # [INTENT: change_outfit | hint=...] (F6) — dispatched here.
     INTENT_TYPES = ("change_outfit",)
     INTENT_PAYLOAD_KEYS = ("hint", "style")

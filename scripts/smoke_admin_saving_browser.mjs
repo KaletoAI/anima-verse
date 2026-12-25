@@ -82,6 +82,8 @@
  *             Cancel rests, Escape asks nothing; answered, the dialog closes, and opened again it is empty and nothing asks
  *   poseowner the pose Posing given to the package "party" -> 0 writes, the choice says that it is not active here; another pose
  *             asks; Save -> 1 write (the entry with requires_package), stored; "none" and Save takes the field away again
+ *   storyteller a skill's row shows the label and the sentence the skill itself declares (no list in the page), Change Outfit is on in a
+ *             fresh world; switched off -> 0 writes; Save -> 1 write, stored
  *   preset    choosing -> 0 writes; "Apply preset now" -> 1 write
  *   face      skin colour correction 40 %, then the source "Front view" -> 0 writes and the slider still says 40 (the source was
  *             stored at once before, and its reload put the slider back); another part of the tab asks; Save -> 1 write
@@ -1551,6 +1553,22 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await saveButton().first().click()
     await settle()
     assert.deepEqual([writes.length, await stored()], [2, ''])
+  })
+
+  await run('storyteller', async () => {
+    await open('Storyteller')
+    const row = page.locator('.ga-checkbox-row', { hasText: 'Change Outfit' })
+    await row.waitFor()
+    assert.match(await row.innerText(), /^Change Outfit\s+Lets the storyteller change the subject's outfit/)
+    assert.equal(await row.locator('input').isChecked(), true)
+    await row.locator('input').uncheck()
+    await settle()
+    await shot('storyteller')
+    assert.deepEqual(writes, [])
+    await saveButton().first().click()
+    await settle()
+    const stored = await json('/admin/storyteller/config')
+    assert.deepEqual([writes.length, stored.config.enabled_skills.outfit_change], [1, false])
   })
 
   await run('preset', async () => {

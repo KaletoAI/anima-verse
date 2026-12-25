@@ -21,13 +21,14 @@ textures and the patch material marker.
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import traceback
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = '/home/dev/tools/blender-5.2.2-linux-x64/blender'
+BLENDER = shutil.which('blender') or 'blender'
 
 
 def _load(name):

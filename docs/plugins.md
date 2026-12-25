@@ -131,7 +131,7 @@ world_tables:                   # the package's own tables in world.db and their
 | `name` | ja | Ohne `name` verwirft der Loader das Paket. Die **ID** ist dagegen immer der Ordnername (`pkg.id`) — auf sie zeigen `requires`/`conflicts` und `skills.<id>.enabled` |
 | `version` / `description` | nein | Reine Metadaten (Marketplace-Anzeige) |
 | `category` | nein | Gruppe auf Setup → Packages: `skill`, `content` oder `adult`. Fehlt sie (oder ist sie unbekannt), gilt `skill` für ein Paket mit Verben, sonst `content`. Reine Anzeige — Laden und Aktivierung hängen nicht davon ab. Pakete mit Adult-Inhalten (privates Packs-Repo) deklarieren `adult` |
-| `skills` / `skill_id` | nein* | Listenform oder Single-Skill-Kurzform. *Ein Paket ohne Verben („Content-Pack") ist erlaubt, solange es mindestens einen Beitrag liefert (LLM-Templates, Character-Fragmente, `config_schema`, `state_flags`, `silhouette`, `body_slots`, `piece_slots` oder `on_load`). Beiträge gelten, sobald das Paket im Dateisystem liegt — das enabled-Gate betrifft nur Verben |
+| `skills` / `skill_id` | nein* | Listenform oder Single-Skill-Kurzform. *Ein Paket ohne Verben („Content-Pack") ist erlaubt, solange es mindestens einen Beitrag liefert (LLM-Templates, Character-Fragmente, `config_schema`, `state_flags`, `silhouette`, `body_slots`, `piece_slots`, `expressions` oder `on_load`). Beiträge gelten, sobald das Paket im Dateisystem liegt — das enabled-Gate betrifft nur Verben |
 | `always_load` | nein | Default für `skills[].always_load` aller Verben des Pakets |
 | `enabled_default` | nein | Lade-Gate-Default für Verben OHNE `always_load`, wenn weder `skills.<id>.enabled` in der Config noch die Env-Bridge etwas sagen (z.B. `true` für Kern-Verben wie `talk_to`, `movement`, `act`, `interact`, `take_photo`) |
 | `env_prefix` | nein | Nur Altbestand: Präfix der Env-Bridge-Variable `<prefix>ENABLED` (Default `SKILL_<ID>_`). Neue Pakete nutzen `ctx.get_config` |
@@ -141,6 +141,8 @@ world_tables:                   # the package's own tables in world.db and their
 | `config_schema` | nein | Subsections für `/admin/settings → Skills` |
 | `state_flags` | nein | Flag-Deklarationen mit Lebenszyklus. Flags können WERTE tragen (`training_focus: sparring`, gesetzt per Rule-Action `set_flags`, leerer Wert löscht) und stehen als optionale `{platzhalter}` in Body-Slot-Prompts sowie als Rule-Condition (`training_focus`, `stamina>50 AND is_training`) zur Verfügung |
 | `world_tables` | if the package creates tables | Mapping of every table the package creates in `world.db` to its side: `build` (what someone built — part of a world's build export), `character` (who a character is), `play` (what happened in this world) or `derived` (recomputed). `app/core/world_partition.py` holds the core's table and asks this key for the rest; a table without a side is never exported and fails `scripts/smoke_world_partition.py`. Read from the manifest whether or not the package is active in the world. A core table cannot be reassigned; an unknown side is dropped with a warning |
+| `world_kv` | if the package writes `world_kv` keys | Mapping of a key PREFIX (e.g. `"training.last:"`) to its side, same sides and rules as `world_tables`; a core key or prefix cannot be reassigned |
+| `expressions` | no | Mood / face expressions the package adds to the catalog while it is active: `{entries: {<key>: {set, label, prompt, synonyms: []}}, synonyms: {<key of a shipped entry>: [word, …]}}`. They lie below both stores and are never written into one (`app/core/expression_sets.py`): a store's own entry of the same key wins, an entry whose set does not exist is not offered, a word the set already answers to is left out, and the synonyms go only to an entry the world has not replaced by its own version. Editing such an entry in Poses → Expressions saves this world's own version; deleting or renaming it is refused (409). Without the package they are gone, and a world's version of a set that names one works without it |
 | `requires` | nein | Paket-IDs, die vorhanden UND am Charakter aktiv sein müssen. Fehlt ein Paket im Dateisystem, bleibt dieses Paket komplett inert; ist es am Charakter inaktiv, lassen sich die Verben nicht aktivieren |
 | `conflicts` | nein | Paket-IDs: solange eines davon am Charakter aktiv ist, sind die Verben dieses Pakets nicht aktivierbar (wirkt in beide Richtungen) |
 | `capability_label` | nein | EIN UI-Toggle für ALLE Verben des Pakets (SkillsTab) — z.B. `"Party"` für invite/join/leave oder `"Sleep"` für sleep/wakeup |
@@ -171,6 +173,9 @@ Grundlinie, der Loader setzt nie auf `False` zurück.
 | `params` | Konstruktor-Kwargs — EINE Klasse kann mehrere Verben bedienen |
 | `always_load` | Immer laden, Aktivierung per Character (ignoriert das enabled-Gate) |
 | `default_enabled` | Neue Charaktere bekommen den Skill aktiviert (`registry.default_enabled_skill_ids`) |
+| `default_for` | List of character template names whose closed skill list (`default_skills` in `shared/templates/character/<name>.json`) this verb joins — for new characters and temporary NPCs of that template. A template never names a verb of a package that ships elsewhere |
+| `label` | What an admin page calls the verb (English, translated through `shared/languages`); without it the tool name in words |
+| `storyteller` | Its row in Game-Admin → Storyteller: `{hint: <one sentence>, enabled: true}`; `enabled` = on in a world that has not decided yet (default off) |
 | `singleton` | State-setzendes Tool: nur der LETZTE Call pro Stream zählt (Dedupe) |
 | `suppress_in_person` | Verb wird unterdrückt, solange die Gesprächspartner im selben Raum sind (Bewegungs-/Fernkommunikations-Verben) |
 | `cascade_brake` | reply_only_to-Gate für Messaging-Kaskaden greift auf dieses Verb |
@@ -2185,6 +2190,22 @@ clothing or over anatomy the generator drew itself. An `appendage_chain` becomes
 operations keep their op. Parameters combine the declared rig parameters and
 mapped attribute values. Build versions are tracked per part operation in the
 mesh fingerprint. `inset_part` permits empty chains and produces no motion group.
+
+**What the part looks like belongs to the package**: the slot key `part_shapes`, one entry per `mesh_part` rig whose
+operation is `attached_part` or `inset_part`:
+
+```yaml
+part_shapes:
+  <rig id>: {build: 1, params: {length: 0.12, pods: {down: 0.02}}}
+```
+
+`params` are settings of the Blender operation (the full list with neutral values is `DEFAULTS` / `ITEMS` in
+`app/blender/scripts/attached_part.py` and `inset_part.py`); they lie UNDER the rig's own `params` and attribute
+values, merged key by key (lists are replaced whole). Raise `build` (a whole number from 1) with every change of the
+numbers: from 2 on it is part of the mesh fingerprint, so every stored model that carries the part is built again. The
+core has no shape of its own. For a part without a declared shape (a package older than this key) a stored model that
+carries it is refused untouched, with the reason; any other model is published without the part and is due again once
+the package declares it. A malformed entry is logged and dropped, the slot stays.
 Attribute declarations may use `applies_to`, with profile fields or
 `attributes.<key>` mapped to non-empty scalar lists, using the same condition
 syntax as rig declarations; for this visibility check `null` also matches an empty

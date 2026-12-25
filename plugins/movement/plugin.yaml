@@ -5,6 +5,8 @@ enabled_default: true        # core verbs: load even without a config entry
 
 skills:
   - skill_id: setlocation
+    label: "Set Location"
+    storyteller: {hint: "Usually OFF — the player moves via D-pad/map, not via Action."}
     module: skill_set_location.py
     class: SetLocationSkill
     default_enabled: true    # replaces the entry in the core default-skill list

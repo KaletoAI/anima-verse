@@ -606,11 +606,17 @@ if pack_root:
     for package in ("secret_diary", "intimacy"):
         module = importlib.import_module(f"plugins.{package}")
         module.__path__ = [str(Path(pack_root) / "packs" / package)]
-from plugins.intimacy import register as intimacy_registration
-from plugins.secret_diary import register as diary_registration, store as diary_store
+# The stores of two packages from another repository: checked where they are installed.
+PACKS = bool(pack_root) or all((Path(__file__).resolve().parents[1] / "plugins" / package / "register.py").is_file()
+                               for package in ("secret_diary", "intimacy"))
+if PACKS:
+    from plugins.intimacy import register as intimacy_registration
+    from plugins.secret_diary import register as diary_registration, store as diary_store
+else:
+    print("  SKIP the stores of the two separate packages — not installed")
 
-for scope, expected in (("memory", {"secret_diary", "knowledge_extract_cache", "soul_files"}),
-                        ("reinit", {"secret_diary", "knowledge_extract_cache", "intimacy_participation"})):
+for scope, expected in (("memory", {"knowledge_extract_cache", "soul_files"} | ({"secret_diary"} if PACKS else set())),
+                        ("reinit", {"knowledge_extract_cache"} | ({"secret_diary", "intimacy_participation"} if PACKS else set()))):
     check(f"independent package {scope} inventory", expected - {
         row["store"] for row in character_reset.describe_scope(scope)["cleared"]}, set())
 
@@ -619,13 +625,15 @@ for scope in ("memory", "reinit"):
     cache = get_character_dir(NAME) / "skills" / "knowledge_extract_cache.json"
     cache.parent.mkdir(exist_ok=True)
     cache.write_text('{"fact.txt": 123}', encoding="utf-8")
-    eid = diary_store.add_entry(NAME, "inner", "Y0001-D001T12:00:00", "private")
-    other_eid = diary_store.add_entry(OTHER, "inner", "Y0001-D001T12:00:00", "other private")
-    diary_store.set_digest(NAME, "old digest", "Y0001-D001T12:00:00")
+    if PACKS:
+        eid = diary_store.add_entry(NAME, "inner", "Y0001-D001T12:00:00", "private")
+        other_eid = diary_store.add_entry(OTHER, "inner", "Y0001-D001T12:00:00", "other private")
+        diary_store.set_digest(NAME, "old digest", "Y0001-D001T12:00:00")
+        with db.transaction() as conn:
+            conn.execute("INSERT INTO secret_diary_images VALUES (?, ?)", (eid, b"image"))
+            conn.execute("INSERT INTO secrets(character_name, content, meta) VALUES (?, ?, ?)",
+                         (NAME, "derived record", json.dumps({"source_ref": f"secret_diary:{eid}"})))
     with db.transaction() as conn:
-        conn.execute("INSERT INTO secret_diary_images VALUES (?, ?)", (eid, b"image"))
-        conn.execute("INSERT INTO secrets(character_name, content, meta) VALUES (?, ?, ?)",
-                     (NAME, "derived record", json.dumps({"source_ref": f"secret_diary:{eid}"})))
         conn.execute("INSERT INTO secrets(character_name, content, meta, visibility) VALUES (?, ?, ?, ?)",
                      (OTHER, "shared secret", json.dumps({"known_by": [NAME, OTHER]}),
                       json.dumps({"discovered_by": [NAME, OTHER]})))
@@ -637,13 +645,14 @@ for scope in ("memory", "reinit"):
         conn.execute("INSERT OR REPLACE INTO world_kv VALUES (?,?)", (f"retrospect.last_at:{NAME}","old"))
     outcome = character_reset.reset_character(NAME, scope)
     check(f"{scope} reset errors", outcome["errors"], [])
-    check(f"{scope} diary own entries", diary_store.all_entries(NAME), [])
-    check(f"{scope} diary other entry stays", diary_store.entry_by_id(OTHER, other_eid) is not None, True)
-    check(f"{scope} diary digest", diary_store.get_digest(NAME), "")
-    check(f"{scope} diary image removed", db.get_connection().execute(
-        "SELECT count(*) FROM secret_diary_images WHERE entry_id=?",(eid,)).fetchone()[0], 0)
-    check(f"{scope} diary sourced secrets removed", db.get_connection().execute(
-        "SELECT count(*) FROM secrets WHERE character_name=? AND json_extract(meta,'$.source_ref') LIKE 'secret_diary:%'",(NAME,)).fetchone()[0], 0)
+    if PACKS:
+        check(f"{scope} diary own entries", diary_store.all_entries(NAME), [])
+        check(f"{scope} diary other entry stays", diary_store.entry_by_id(OTHER, other_eid) is not None, True)
+        check(f"{scope} diary digest", diary_store.get_digest(NAME), "")
+        check(f"{scope} diary image removed", db.get_connection().execute(
+            "SELECT count(*) FROM secret_diary_images WHERE entry_id=?",(eid,)).fetchone()[0], 0)
+        check(f"{scope} diary sourced secrets removed", db.get_connection().execute(
+            "SELECT count(*) FROM secrets WHERE character_name=? AND json_extract(meta,'$.source_ref') LIKE 'secret_diary:%'",(NAME,)).fetchone()[0], 0)
     check(f"{scope} manual secret survives", db.get_connection().execute(
         "SELECT count(*) FROM secrets WHERE character_name=? AND content='Was born somewhere else.'",(NAME,)).fetchone()[0] > 0, True)
     check(f"{scope} knowledge cache removed", cache.exists(), False)

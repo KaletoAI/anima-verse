@@ -4,6 +4,8 @@ description: Instagram — posting verb, reaction verbs (comment/reply), social 
 
 skills:
   - skill_id: instagram
+    label: "Instagram Post"
+    storyteller: {hint: "Usually OFF — Action does not auto-publish to social media."}
     module: skill_post.py
     intents: [instagram_post]
     intent_payload_keys: [caption]
@@ -11,10 +13,14 @@ skills:
     # gated by skills.instagram.enabled (package gate) — reaction verbs
     # below stay always loaded
   - skill_id: instagram_comment
+    label: "Instagram Comment"
+    storyteller: {hint: "Usually OFF."}
     module: skill_comment.py
     always_load: true
     default_enabled: true
   - skill_id: instagram_reply
+    label: "Instagram Reply"
+    storyteller: {hint: "Usually OFF."}
     module: skill_reply.py
     always_load: true
     default_enabled: true

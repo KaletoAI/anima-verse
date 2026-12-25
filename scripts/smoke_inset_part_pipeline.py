@@ -22,6 +22,7 @@ def main():
         root = Path(tmp)
         paths.init(root / 'world')
         from app.core import model3d, extension_rig
+        from app.plugins.registry import PartShape
         from app.blender import refine
         from app.core.rig_contract import BASE_JOINT_NAMES
         from scripts.smoke_extension_rig_p0 import glb
@@ -59,6 +60,7 @@ def main():
             with ExitStack() as stack:
                 stack.enter_context(patch('app.models.character.get_character_profile', return_value={}))
                 stack.enter_context(patch.object(extension_rig, 'rig_groups_for', return_value=groups))
+                stack.enter_context(patch.object(extension_rig, 'part_shape', return_value=PartShape(1, {})))
                 stack.enter_context(patch.object(extension_rig, 'resolved_extension_groups', return_value=groups))
                 stack.enter_context(patch.object(model3d, '_auto_normalize'))
                 stack.enter_context(patch.object(model3d, '_validator_for', return_value=lambda blob: {'ok': blob.startswith(clean), 'errors': []}))

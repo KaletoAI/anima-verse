@@ -666,7 +666,8 @@ class Runs(unittest.TestCase):
 
         def refuse(kind, key, members, location_id, room_id, *, offer=False):
             calls.append((kind, key, list(members), location_id, room_id, offer))
-            return {"reason": "privacy", "message": "not with others present"}
+            return {"reason": "privacy", "message": "not with others present",
+                    "text": "Not with others here", "text_de": "Nicht vor anderen"}
         register_provider("participation.check", refuse, owner="smoke-policy", multiple=True)
         try:
             checked = A.check(name, {k: target[k] for k in ("location_id", "room_id", "placement_id", "variant_uid")},
@@ -682,6 +683,14 @@ class Runs(unittest.TestCase):
             PA.invalidate_offers_cache()
             rows = [o for o in PA.offers(name) if o["action_id"] == target["action_id"]]
             self.assertTrue(rows and all(o["reason"] == "privacy" for o in rows), rows)
+            # ... in the package's own words, in the player's language: the core knows no sentence for the code.
+            self.assertEqual({o["reason_text"] for o in rows}, {"Not with others here"})
+            PA.invalidate_offers_cache()
+            self.assertEqual({o["reason_text"] for o in PA.offers(name, lang="de") if o["action_id"] == target["action_id"]},
+                             {"Nicht vor anderen"})
+            refused = request(name, target)
+            self.assertEqual(PA.worded(refused, "de")["reason_text"], "Nicht vor anderen")
+            self.assertEqual(PA.worded({"reason": "slot_occupied"}, "de"), {"reason": "slot_occupied"})
         finally:
             unregister_owned_providers("smoke-policy")
         # ... "no_capability" (participation.NOT_OFFERED) leaves it out entirely.

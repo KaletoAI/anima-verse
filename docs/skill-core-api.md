@@ -1042,10 +1042,12 @@ multiple=True)`, called as
   room (both `""` out in the open); `offer=True` when a menu asks, not a start.
 
 Answer `""` (not this package's business, or allowed) or
-`{"reason": <code>, "message": <English sentence>}`. The first refusal in
+`{"reason": <code>, "message": <English sentence for the LLM>, "text": <English
+sentence for the player>, "text_<lang>": <translated>}`. The first refusal in
 registration order wins; a raising provider is logged and skipped. The furniture
-path returns the code as the run's reason (a new code needs a player text in
-`packages/player-ui/src/propActionReasons.ts`), the pose path the message.
+path returns the code as the run's reason and shows the player `text` in their
+language (`reason_text`; no client knows a package's code — without `text` it says
+"Not possible right now"), the pose path the message.
 
 The code `no_capability` (`participation.NOT_OFFERED`) means a participant cannot
 do this at all: the furniture menu leaves such an action out (for the actor
@@ -1055,7 +1057,7 @@ Every other refusal stays listed, blocked, with its reason.
 
 | Function | Semantics |
 |---|---|
-| `app.core.participation.check(kind, key, members, location_id, room_id, *, offer=False) -> dict` | `{}` or the first refusal `{reason, message}` (a refusal without message carries its code as message) |
+| `app.core.participation.check(kind, key, members, location_id, room_id, *, offer=False) -> dict` | `{}` or the first refusal `{reason, message}` plus its `text` / `text_<lang>` (a refusal without message carries its code as message) |
 | `app.core.participation.offered(kind, key, members, location_id="", room_id="") -> bool` | Whether a menu lists the entry at all: False only for a `NOT_OFFERED` refusal (asked with `offer=True`) |
 | `app.core.participation.pose_offered(key, name) -> bool` | Whether a menu names a catalog pose to this character: its package is active (below) and, for more than one person, `offered` |
 | `app.core.participation.onlookers(members, location_id, room_id) -> list[str]` | The PEOPLE besides `members` who are there: the room inside a location, everyone within earshot of a member in the open (`perception.addressable_for`); not humanoid = nobody. Sorted |
@@ -1143,6 +1145,18 @@ the pose catalog (`get_catalog`); the id of a package that is not installed is k
 | Function | Semantics |
 |---|---|
 | `package_active(pose_key) -> bool` | False only for a pose whose `requires_package` is not active; True without the field and for an unknown key |
+
+A package that marks poses as its own once (its older setting → the field) writes the catalog like the editor does:
+`write_gate.writing()` outside, then `pose_catalog_edit.catalog_txn("pose")`, inside it read → change → write of the
+store the entry lives in, and a done-marker of its own.
+
+| Function | Semantics |
+|---|---|
+| `app.core.write_gate.writing()` | Context manager around a write of build data outside a request: waits while a variant sync holds. Not on the event loop |
+| `app.core.pose_catalog_edit.catalog_txn(axis)` | Context manager that serializes one catalog against every other writer |
+| `app.core.pose_catalog_edit.store_of(axis, key) -> str` | `shared` or `world` — where the entry lives |
+| `app.core.pose_catalog_edit.read_store(axis, store="shared") -> dict` / `write_store(axis, data, store="shared")` | The whole document of one store, only inside `catalog_txn` |
+| `app.models.world.set_world_setting(key, value)` | A `world_kv` key; the package names its prefix in `world_kv` or uses a `migration.` marker |
 
 ## Pose — `app.models.character` ✅ (set_pose-Paket)
 
@@ -1283,7 +1297,7 @@ autonomous thoughts or write character configuration.
 Storyteller-Pipeline (Szenen-Kontext, Storyteller-LLM, Event-Verdikt, Erzähler-Zeile
 in den Stream, Memories/Diary/Bumps). Konsumenten: das Act-VERB (`plugins/act`) und
 der Storyteller-Fallback in `routes/play.py`. Die Storyteller-Whitelist
-(`app.models.storyteller.list_skill_keys()`) ist dynamisch = alle geladenen Skills.
+(`app.models.storyteller.list_skills()`) ist dynamisch = alle geladenen Skills.
 
 | Funktion | Semantik |
 |---|---|

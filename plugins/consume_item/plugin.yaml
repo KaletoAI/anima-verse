@@ -4,6 +4,8 @@ description: Consume an item from the character's own inventory (effects, condit
 
 skills:
   - skill_id: consume_item
+    label: "Consume Item"
+    storyteller: {hint: "Lets the storyteller mark inventory items as consumed (food, potions).", enabled: true}
     always_load: true
     default_enabled: true
 

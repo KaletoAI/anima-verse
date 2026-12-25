@@ -22,6 +22,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='attached-pipeline-') as tmp:
         root=Path(tmp);paths.init(root/'world')
         from app.core import model3d,extension_rig
+        from app.plugins.registry import PartShape
         from scripts.smoke_extension_rig_p0 import glb
         from app.core.rig_contract import BASE_JOINT_NAMES
         from app.blender import refine
@@ -56,6 +57,7 @@ def main():
             with ExitStack() as stack:
                 stack.enter_context(patch('app.models.character.get_character_profile',return_value={}))
                 stack.enter_context(patch.object(extension_rig,'rig_groups_for',return_value=groups))
+                stack.enter_context(patch.object(extension_rig, 'part_shape', return_value=PartShape(1, {})))
                 stack.enter_context(patch.object(extension_rig,'resolved_extension_groups',return_value=groups))
                 stack.enter_context(patch.object(model3d,'_auto_normalize'))
                 stack.enter_context(patch.object(model3d,'_validator_for',return_value=lambda blob:{'ok':blob.startswith(clean), 'errors':['invalid fixture export']}))
@@ -96,6 +98,7 @@ def main():
             with ExitStack() as stack:
                 stack.enter_context(patch('app.models.character.get_character_profile',return_value={}))
                 stack.enter_context(patch.object(extension_rig,'rig_groups_for',return_value=[part,companion]))
+                stack.enter_context(patch.object(extension_rig, 'part_shape', return_value=PartShape(1, {})))
                 stack.enter_context(patch.object(extension_rig,'resolved_extension_groups',return_value=[part,companion]))
                 stack.enter_context(patch.object(model3d,'_auto_normalize'))
                 stack.enter_context(patch.object(model3d,'_validator_for',return_value=lambda blob:{'ok':blob.startswith(clean),'errors':[]}))
@@ -105,6 +108,37 @@ def main():
                 second=model3d._auto_extension_rig('fixture',path,meta,force=True)
             assert len(runs)==expect_runs,(failed,runs,second)
             assert bool(second.get('noop'))==(not failed),second
+        # No shape from the package (a package older than this core): a model that carries the part keeps its bytes and
+        # its record, any other one is published without the part, the rest built, and is due again (its fingerprint
+        # is not the current one).
+        runs=[]
+        def run_other(staged,script,params,**kwargs):
+            runs.append(script)
+            assert script=='extension_bones',script
+            staged.write_bytes(staged.read_bytes()+b'other')
+            return {'applied':True,'data':{'metrics':{'other':{'status':'applied'}}}}
+        for carried in (True,False):
+            source.write_bytes(clean);path.write_bytes(b'stored figure');runs.clear()
+            record={'fingerprint':'old','metrics':{'part':{'status':'applied'}}} if carried else {}
+            with ExitStack() as stack:
+                stack.enter_context(patch('app.models.character.get_character_profile',return_value={}))
+                stack.enter_context(patch.object(extension_rig,'rig_groups_for',return_value=[part,companion,other]))
+                stack.enter_context(patch.object(extension_rig,'part_shape',return_value=None))
+                stack.enter_context(patch.object(extension_rig,'resolved_extension_groups',return_value=[part,companion,other]))
+                stack.enter_context(patch.object(model3d,'_auto_normalize'))
+                stack.enter_context(patch.object(model3d,'_validator_for',return_value=lambda blob:{'ok':blob.startswith(clean),'errors':[]}))
+                stack.enter_context(patch.object(refine,'apply_script',side_effect=run_other))
+                meta={'rig':'mixamo','extension_rig':dict(record)}
+                result=model3d._auto_extension_rig('fixture',path,meta,force=True)
+                current=extension_rig.extension_rig_fingerprint([part,companion,other],{})
+            if carried:
+                assert result['ok'] is False and result['error']==extension_rig.PART_SHAPE_MISSING,result
+                assert path.read_bytes()==b'stored figure' and meta['extension_rig']==record and not runs,(meta,runs)
+            else:
+                assert path.read_bytes()==clean+b'other' and runs==['extension_bones'],runs
+                assert meta['extension_rig']['metrics']['part']=={**meta['extension_rig']['metrics']['part'],'status':'failed','reason':extension_rig.PART_SHAPE_MISSING}
+                assert meta['extension_rig']['fingerprint']!=current
+        print('PASS a part without a declared shape: stored figure untouched, a new one published without it and due again')
         print('PASS attached_part pipeline ordering, metrics, failure/exception fallback, clean-body publication and forced retry of a failed part')
 
 

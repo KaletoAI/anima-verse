@@ -19,48 +19,31 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
+# A plain straight peg. What a part looks like is the package's (manifest ``part_shapes``, docs/plugins.md): the core
+# merges that shape with the slot's params before the job. Only the technique — anchoring, field, seam, texture,
+# reduction — has its values here.
 DEFAULTS = {
-    'size_factor': 1.0, 'anchor_bone': 'Hips', 'anchor_drop': .09,
-    'root_sink': .006, 'length': .095, 'radius': .0165,
-    'bend': [[.85, .5, .38], [.25, .97, .7]], 'inner_extension': .015,
-    'base_fraction': .15, 'girth_max': 1.0, 'tip_start': 1 - .32 * .85,
-    'tip_rim': .012, 'tip_girth': 1.05, 'first_link_start': .1,
-    'relief': {'amplitude': .00035, 'terms': [[.6, 3.1, 2, 0], [.4, 7.3, -3, 1.3]],
-               'start': .1, 'rise': .06, 'end_offset': .02, 'fall': .05},
-    'ridges': [
-        {'t0': .12, 'tip_offset': .04, 'phase': .45, 'wobble': .25, 'freq': 1.4, 'offset': .5, 'r0': .0015, 'r1': .0008},
-        {'t0': .2, 'tip_offset': .08, 'phase': -.6, 'wobble': .2, 'freq': 1.1, 'offset': 2.1, 'r0': .0012, 'r1': .0007},
-        # The underside ridge (phase pi) faces the pouch. From .1 it ran into the
-        # junction with the pouch, which a lifted chain turns to the front: the
-        # union's crest there turned the normal by up to .85 rad across 8 mm of
-        # the midline and shaded as a dark vertical band (Ruling A88). From .5 on
-        # it stays on the free part of the sweep.
-        {'t0': .5, 'tip_offset': .02, 'phase': math.pi, 'wobble': .03, 'freq': 1., 'offset': 0., 'r0': .0007, 'r1': .0005}],
-    'ridge_blend': .0018, 'pod_scale': 1.2,
-    # The pods hang from the root: the union's top (the last ellipsoid, .008 up
-    # and .016 tall, both x pod scale) sits at the root's height, the pod centre
-    # .024 x pod scale below it and 10 mm behind, so the part leaves the body at
-    # the pods' upper front (Ruling A65; .046 / .018 along the skin normal left
-    # a gap of skin between them).
-    'pods': {'down': .024, 'back': .010, 'blend': .008, 'ellipsoids': [
-        {'lateral': .012, 'down': .006, 'back': 0., 'radii': [.014, .011, .024]},
-        {'lateral': -.012, 'down': .002, 'back': 0., 'radii': [.014, .011, .024]},
-        {'lateral': 0., 'down': .012, 'back': 0., 'radii': [.016, .0095, .013]},
-        {'lateral': 0., 'down': -.008, 'back': .006, 'radii': [.016, .012, .016]}],
-        # Rugae: wavy transverse folds pressed INTO the skin (a loose, slightly
-        # sunken sack, not a taut one), a crossing set for irregularity and the
-        # midline seam. Lengths scale with the pods; free of folds near the root.
-        'folds': {'depth': .0007, 'wavelength': .0075, 'width': .3, 'wobble': .003, 'wobble_wavelength': .021,
-                  # The raphe's flanks rise at most .86 raphe/raphe_width (4.9 degrees):
-                  # at 1.8 mm (13 degrees) it shaded as a thin dark line (Ruling A65d).
-                  'raphe': .0005, 'raphe_width': .005, 'root_clear': .016, 'root_fall': .012, 'shade': .3}},
-    # The shaft-pods union widens near the root into a web of skin; along the
-    # free shaft it stays tight so a lifted shaft does not drag the sack along.
-    # Until .4 the web ended where the hanging sweep lies on the pouch's front:
-    # the tight fillet there became a narrow crest on the midline once the
-    # chain lifted (Ruling A88); until .55 the junction stays a broad roll.
-    'pod_web': {'blend': .016, 'until': .55},
-    'pod_link': .7, 'pod_link_distance': .03, 'k_tip_pods': .004, 'k_body': .016,
+    'size_factor': 1.0, 'anchor_bone': 'Hips', 'anchor_drop': .1,
+    'root_sink': .005, 'length': .1, 'radius': .015,
+    # Two legs of the sweep, each [along the skin normal, down, share of the length].
+    'bend': [[1., 0., .5], [1., 0., .5]], 'inner_extension': .015,
+    'base_fraction': .15, 'girth_max': 1.0, 'tip_start': .8,
+    'tip_rim': .01, 'tip_girth': 1.0, 'first_link_start': .1,
+    'relief': {'amplitude': 0., 'terms': [[1., 1., 0, 0], [1., 1., 0, 0]],
+               'start': .1, 'rise': .05, 'end_offset': .02, 'fall': .05},
+    # Raised lines along the sweep (``ITEMS`` holds one entry's keys).
+    'ridges': [],
+    'ridge_blend': .002, 'pod_scale': 1.0,
+    # Ellipsoids beside the root, ``down`` / ``back`` from it (``ITEMS`` holds one entry's keys).
+    'pods': {'down': 0., 'back': 0., 'blend': .008, 'ellipsoids': [],
+             # Wavy transverse folds pressed INTO the skin, a crossing set and a midline line (``raphe``).
+             # Lengths scale with the pods; free of folds near the root.
+             'folds': {'depth': 0., 'wavelength': .01, 'width': .3, 'wobble': 0., 'wobble_wavelength': .02,
+                       'raphe': 0., 'raphe_width': .005, 'root_clear': .015, 'root_fall': .01, 'shade': 0.}},
+    # The sweep-pods union widens near the root into a web of skin; along the free sweep it stays tight, so a
+    # lifted sweep does not drag the pods along.
+    'pod_web': {'blend': .008, 'until': .5},
+    'pod_link': .5, 'pod_link_distance': .03, 'k_tip_pods': .004, 'k_body': .016,
     # Beyond radius + fall the body field recedes `recede` metres per metre into
     # the body: there the part only touches skin and keeps its own closed
     # surface, which a pose can pull off the skin without opening it (Ruling A65c).
@@ -75,7 +58,7 @@ DEFAULTS = {
     'flatten': {'lateral': .055, 'down': .035, 'below': .065, 'above': .01,
                 'front': .03, 'normal_front': .2, 'iterations': 150, 'wall_reach': .03, 'blend': 10},
     'reweight': {'from': .045, 'to': .095},
-    'tone': {'shaft': [.9, .83, .8], 'tip': [1.04, .84, .82]}, 'border_lift': .010,
+    'tone': {'shaft': [1., 1., 1.], 'tip': [1., 1., 1.]}, 'border_lift': .010,
     # The attachment seam: the fillet lands `tuck` under the skin, its height
     # falls off over `band` and its normals turn to the body's over
     # `normal_band`, so the part grows out of the body instead of sitting on it.
@@ -84,6 +67,12 @@ DEFAULTS = {
     'texture': {'bake': 1024, 'patch_max': 256, 'flood': .07, 'blur': 9, 'tone_tolerance': .15},
     'voxel': .0014, 'smooth': {'iterations': 2, 'factor': .5}, 'decimate': .3,
     'protrusion_warn_mm': 12.,
+}
+
+# The keys of one entry of the lists that may be empty, with the value a missing key takes.
+ITEMS = {
+    'params.ridges': {'t0': .1, 'tip_offset': .05, 'phase': 0., 'wobble': 0., 'freq': 1., 'offset': 0., 'r0': .001, 'r1': .001},
+    'params.pods.ellipsoids': {'lateral': 0., 'down': 0., 'back': 0., 'radii': [.01, .01, .01]},
 }
 
 
@@ -105,10 +94,10 @@ def parameters(raw):
             return {k: merge(v, value[k], name + '.' + k) if k in value else copy.deepcopy(v)
                     for k, v in default.items()}
         if isinstance(default, list):
-            if not isinstance(value, list) or (not value and name not in ('params.ridges', 'params.pods.ellipsoids')):
+            if not isinstance(value, list) or (not value and name not in ITEMS):
                 raise ValueError('Expected list: ' + name)
-            if isinstance(default[0], dict):
-                return [merge(default[0], v, name + '[]') for v in value]
+            if name in ITEMS:
+                return [merge(ITEMS[name], v, name + '[]') for v in value]
             if len(value) != len(default):
                 raise ValueError('Invalid vector length: ' + name)
             return [merge(d, v, name + '[]') for d, v in zip(default, value)]

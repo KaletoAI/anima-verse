@@ -42,11 +42,13 @@ def main():
     exec(compile(ast.Module(body=definitions, type_ignores=[]), str(source), 'exec'), scope)
     parameters = scope['parameters']
     p = parameters({'inner': {'w': .5}})
-    assert p['cleft']['s1'] - p['cleft']['s0'] == .10
-    assert p['cleft']['depth'] == .009 and p['inner']['ramp'] == .014
-    assert p['inner_scale'] == 0 and p['nub_scale'] == .5 and p['bake'] == 512
+    # the op's own values are a plain recess: nothing raised, nothing tinted (the shape is the package's)
+    assert p['inner'] == {'s0': 0., 's1': .05, 'ramp': .01, 'w': .5, 'sig': .002, 'rise': 0.}
+    assert p['mound']['amp'] == p['ridges']['amp'] == p['hood']['fill'] == p['nub']['fill'] == 0
+    assert all(tone == [1, 1, 1] for tone in p['tone'].values())
+    assert p['inner_scale'] == 0 and p['nub_scale'] == 0 and p['bake'] == 512
     assert p['centre_height'] == .07 and p['under'] == [50, 105]
-    assert p['under_ref'] == .138 and p['scale_min'] == .75 and p['centre_offset'] == -.013
+    assert p['under_ref'] == .138 and p['scale_min'] == .75 and p['centre_offset'] == 0
     assert p['fill_iterations'] == 1500
     assert parameters({'fill_iterations': 7})['fill_iterations'] == 7
     for value in ({'fill_iterations': 0}, {'fill_iterations': -1},

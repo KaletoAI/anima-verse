@@ -112,6 +112,9 @@ def blender_side(scripts, directory):
     sys.path.insert(0, scripts)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import attached_part
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _part_shapes
+    _part_shapes.apply(attached_part)
     from smoke_attached_part_placement import make_fixture
     out = Path(directory)
     chain = [{'bone': 'PartLink' + str(i + 1), 'parent': 'Hips' if i == 0 else 'PartLink' + str(i)} for i in range(5)]
@@ -200,6 +203,8 @@ def failures(data):
 
 
 def main():
+    import _part_shapes
+    _part_shapes.export_or_skip('attached_part')
     with tempfile.TemporaryDirectory(prefix='attached-part-closed-') as directory:
         data = run_blender(str(ROOT / 'app/blender/scripts'), str(Path(directory) / 'new'))
         problems = failures(data)

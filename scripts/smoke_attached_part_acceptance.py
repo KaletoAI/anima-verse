@@ -10,12 +10,13 @@ mistaken for the root fillet. Hidden shell must remain hidden in both walk poses
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = Path.home() / 'tools/blender-5.2.2-linux-x64/blender'
+BLENDER = shutil.which('blender') or 'blender'
 
 
 def check(job, output):

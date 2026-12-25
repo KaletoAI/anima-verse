@@ -16,17 +16,18 @@ export function unreadCounts(messages: Messages | null, feed: Feed | null, seenI
   };
 }
 
-async function fetchBadges() {
+async function fetchBadges(withFeed: boolean) {
   const messages = await apiGet<Messages>('/play/messages').catch(() => null);
-  const feed = await apiGet<Feed>('/instagram/feed?limit=50').catch(() => null);
+  const feed = withFeed ? await apiGet<Feed>('/instagram/feed?limit=50').catch(() => null) : null;
   return { messages, feed };
 }
 
-export function useOpenTopics(instagramOpen: boolean): { phone: number; instagram: number } {
+/** `hasFeed`: this world has the feed's package — without it the feed is not asked for. */
+export function useOpenTopics(instagramOpen: boolean, hasFeed: boolean): { phone: number; instagram: number } {
   const [seenId, setSeenId] = useState<string | null>(() => {
     try { return localStorage.getItem('play.ig.seen'); } catch { return null; }
   });
-  const { data } = usePoll('play-badges', fetchBadges, SYNC_ENDPOINTS.badges);
+  const { data } = usePoll(hasFeed ? 'play-badges-feed' : 'play-badges', () => fetchBadges(hasFeed), SYNC_ENDPOINTS.badges);
   const newest = data?.feed?.posts?.[0]?.id || null;
   useEffect(() => {
     if (!newest || (!instagramOpen && seenId !== null)) return;

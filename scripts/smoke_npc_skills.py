@@ -14,10 +14,10 @@ THE RULES, by hand — from the task brief:
      read from the same template the NPC is applied with, and it is exactly
      the set the user read off the hand-configured NPC:
 
-       allow_exposed, cancel_travel, consume_item, dry_off, end_intimate,
+       allow_exposed, cancel_travel, consume_item, dry_off,
        enter_water, get_dressed, image_generation, instagram_comment,
        instagram_reply, interact, invite_to_party, join_party, leave_party,
-       require_decency, set_pose, start_intimate, talk_to, undress
+       require_decency, set_pose, talk_to, undress
 
      (`get_dressed`/`undress` joined later — plan-temp-npc-undress.md, task 2:
      a temporary NPC dresses from a free text and needs a verb to take it off
@@ -47,7 +47,9 @@ THE RULES, by hand — from the task brief:
      the list is written for a full installation, and packages that ship in a
      separate repo must not break an NPC spawn. Hand-derived expectations:
 
-       [1] The template carries exactly those 26 ids, in that order.
+       [1] The template carries exactly those 24 ids, in that order (two verbs of a
+           package from another repo left the template 2026-12-25: a package
+           joins the list itself, manifest `default_for`, see [2c]).
        [2] After `apply_npc` every id of the list that the running skill
            manager knows has `{"enabled": true}` in the NPC's skill config.
            Which half of the list is installed depends on the installation,
@@ -271,13 +273,13 @@ def offered_ids(name):
 # The set the user read off the hand-configured NPC (task brief), plus the two
 # verbs of plugins/undress (plan-temp-npc-undress.md, task 2): a temporary NPC
 # dresses from a free text and needs a way to take it off and put it back on.
-# Since 36ebf80d5 the 26-skill set (module docstring, A).
+# 24 ids since the package verbs left it (module docstring, A).
 EXPECTED_SET = ["act", "allow_exposed", "cancel_travel", "consume_item", "dry_off",
-                "end_intimate", "enter_water", "get_dressed", "go_to_character",
+                "enter_water", "get_dressed", "go_to_character",
                 "image_generation", "instagram", "instagram_comment", "instagram_reply",
                 "interact", "invite_to_party", "join_party", "leave_party",
                 "outfit_change", "prop_action", "read_item",
-                "require_decency", "set_pose", "setlocation", "start_intimate", "talk_to",
+                "require_decency", "set_pose", "setlocation", "talk_to",
                 "undress"]
 
 # The subset THIS repo ships itself — always installed, so always on.
@@ -293,7 +295,7 @@ IN_REPO_SET = ["act", "allow_exposed", "cancel_travel", "consume_item", "dry_off
 # ── [1] the set is template data ────────────────────────────────────────────
 print("[1] the standard set lives in the template")
 _TMPL = character_template.get_template("npc-temporary") or {}
-check("npc-temporary carries the 26 ids of 36ebf80d5",
+check("npc-temporary carries its 24 ids",
       _TMPL.get("default_skills"), EXPECTED_SET)
 
 # ── [2] apply_npc switches on what is installed ─────────────────────────────
@@ -332,6 +334,21 @@ check("what the list DOES name is offered, minus what a skill hides itself "
       sorted(sid for sid in EXPECTED_SET
              if sid in KNOWN_SKILL_IDS and sid not in offered_ids(NPC)),
       ["get_dressed", "interact", "leave_party", "read_item"])
+
+# ── [2c] a package joins the list itself ────────────────────────────────────
+print("[2c] a verb whose package names the template (default_for) is on as well")
+from app.plugins import registry as _registry  # noqa: E402
+_entry = next(s for p in _registry.packages() for s in p.skills if s.skill_id == "share_secret")
+check("share_secret is unlisted and off for the first NPC",
+      ("share_secret" in EXPECTED_SET, get_character_skill_config(NPC, "share_secret")), (False, {}))
+_entry.default_for = ["npc-temporary"]
+try:
+    check("named for this template only", (_registry.default_skill_ids_for("npc-temporary"),
+                                           "share_secret" in _registry.default_skill_ids_for("human-roleplay")),
+          (["share_secret"], False))
+    check("and enabled for a new NPC", get_character_skill_config(make_npc("Halvor"), "share_secret"), {"enabled": True})
+finally:
+    _entry.default_for = []
 
 # ── [3] sleep is not planned for temporary NPCs ─────────────────────────────
 print("[3] the sleep verbs stay off — because they are ALWAYS_LOAD")

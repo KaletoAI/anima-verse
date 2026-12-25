@@ -272,9 +272,10 @@ def activate_default_skills(name: str, template: str = "",
                             tmpl: Optional[Dict[str, Any]] = None) -> List[str]:
     """Make the template's ``default_skills`` the NPC's WHOLE repertoire.
 
-    The set is TEMPLATE DATA, never a list in the core — which is what keeps
-    plugin rule R1 intact here: this function knows that a template may name
-    skills, not which ones.
+    The set is TEMPLATE DATA plus what a package declares for that template
+    (``default_for`` of its verb), never a list in the core — which is what
+    keeps plugin rule R1 intact here: this function knows that a template may
+    name skills, not which ones.
 
     It is a CLOSED list, not an addition, and that follows from how the skill
     manager resolves a character's verbs (``_get_agent_skills``,
@@ -305,11 +306,14 @@ def activate_default_skills(name: str, template: str = "",
     # ``tmpl`` given = an already resolved template (a full character's own,
     # see ``character_ops.create_character_core``); otherwise the NPC rule.
     if tmpl is None:
-        tmpl = get_template(npc_template_name(template)) or {}
+        template = npc_template_name(template)
+        tmpl = get_template(template) or {}
     wanted = [str(s).strip() for s in (tmpl.get("default_skills") or [])
               if str(s).strip()]
     if not wanted:
         return []
+    from app.plugins.registry import default_skill_ids_for
+    wanted += [sid for sid in default_skill_ids_for(template) if sid not in wanted]
     try:
         from app.core.dependencies import get_skill_manager
         installed: Dict[str, Any] = {}

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Hand-derived parameter checks, loading only stdlib parameter definitions.
 
-Tip start = 1-.32*.85 = .728; minimum size uses length .095 and radius .0165.
-Nested voxel/flatten controls must preserve the other defaults. Every unknown
+The op's own values are a plain straight peg (the shape is the package's, manifest ``part_shapes``): tip start .8, no
+ridge, no pod, no relief, no fold, every tone 1. Nested voxel/flatten controls must preserve the other defaults. Every unknown
 key (including list-item keys), bool, nonfinite value and degenerate interval
 must fail before Blender scene allocation. Empty ridges and pods are valid.
 """
@@ -16,14 +16,20 @@ def main():
     source=Path(__file__).resolve().parents[1]/'app/blender/scripts/attached_part.py'
     module=ast.parse(source.read_text())
     definitions=[node for node in module.body if
-        isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='DEFAULTS' for t in node.targets)
+        isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id in ('DEFAULTS','ITEMS') for t in node.targets)
         or isinstance(node,ast.FunctionDef) and node.name=='parameters']
     scope={'math':math,'copy':copy}
     exec(compile(ast.Module(body=definitions,type_ignores=[]),str(source),'exec'),scope)
     parameters=scope['parameters']
     defaults=parameters({})
-    assert abs(defaults['tip_start']-.728)<1e-12
-    assert defaults['length']==.095 and defaults['radius']==.0165 and defaults['girth_max']==1.0 and defaults['tip_girth']==1.05 and defaults['tip_rim']==.012
+    assert defaults['tip_start']==.8 and defaults['girth_max']==1.0 and defaults['tip_girth']==1.0
+    assert defaults['ridges']==[] and defaults['pods']['ellipsoids']==[] and defaults['relief']['amplitude']==0
+    assert all(defaults['pods']['folds'][k]==0 for k in ('depth','wobble','raphe','shade'))
+    assert defaults['tone']=={'shaft':[1,1,1],'tip':[1,1,1]}
+    # one entry of an empty list: its own keys, the rest from ITEMS
+    entry=parameters({'pods':{'ellipsoids':[{'radii':[.02,.01,.01]}]},'ridges':[{'t0':.3}]})
+    assert entry['pods']['ellipsoids']==[{'lateral':0.,'down':0.,'back':0.,'radii':[.02,.01,.01]}]
+    assert entry['ridges'][0]['t0']==.3 and entry['ridges'][0]['r0']==.001
     values=parameters({'flatten':{'iterations':0},'texture':{'bake':128}})
     assert values['flatten']['lateral']==.055 and values['texture']['blur']==9
     assert parameters({'pods':{'ellipsoids':[]},'ridges':[]})['ridges']==[]

@@ -13,12 +13,13 @@ All files, including the source fixture, are generated in temporary storage.
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BLENDER = Path.home() / 'tools/blender-5.2.2-linux-x64/blender'
+BLENDER = shutil.which('blender') or 'blender'
 
 
 def blender_smoke(directory):
@@ -31,6 +32,9 @@ def blender_smoke(directory):
     sys.path.insert(0, str(ROOT / 'app/blender/scripts'))
     import _common
     import attached_part
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _part_shapes
+    _part_shapes.apply(attached_part)
     from collections import Counter
     root = Path(directory)
     _common.reset_scene()
@@ -290,6 +294,8 @@ def blender_smoke(directory):
 
 
 def main():
+    import _part_shapes
+    _part_shapes.export_or_skip('attached_part')
     sys.path.insert(0,str(ROOT))
     from app.core import paths
     with tempfile.TemporaryDirectory(prefix='attached-part-') as directory:

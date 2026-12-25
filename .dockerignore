@@ -1,6 +1,6 @@
-# Build-Context ist das Repo-Root (docker-compose context: ..). Docker liest
-# NUR diese .dockerignore im Context-Root — docker/.dockerignore wird ignoriert.
-# Ziel: Context klein halten und Laufzeit-/Dev-Artefakte draussen lassen.
+# The build context is the repo root (docker-compose context: ..). Docker reads
+# ONLY this .dockerignore in the context root — docker/.dockerignore is ignored.
+# Goal: keep the context small and runtime/dev artefacts out of it.
 
 # VCS / Editor / Tooling
 .git
@@ -9,7 +9,7 @@
 .idea
 .claude
 
-# Python-Laufzeit
+# Python runtime
 .venv
 **/__pycache__
 *.pyc
@@ -29,25 +29,25 @@ packages
 node_modules
 **/node_modules
 
-# Arbeitsstaende, die nie in ein Image gehoeren.
+# Working state that never belongs into an image.
 development_instructions
 graphify-out
 .superpowers
 
-# Lokale Modell-Binaries (werden im Image via fetch_models.sh / Lazy-Download geholt)
+# Local model binaries (the image gets them through fetch_models.sh / a lazy download)
 models
 *.onnx
 *.pth
 
-# Logs / temporaere Dateien
+# Logs / temporary files
 logs
 *.log
 *.tmp
 *.bak
 
-# Per-Welt Laufzeit-Daten, die NICHT mitsollen.
-# worlds/demo/world.db wird bewusst mitgenommen (gebackene Demo-Welt),
-# aber die Queue-DB + WAL-Seitendateien sind reiner Laufzeit-State.
+# Runtime data of a world that must NOT come along.
+# worlds/demo/world.db is included on purpose (the baked demo world), but the
+# queue DB and the WAL side files are plain runtime state.
 worlds/*/task_queue.db
 worlds/*/*.db-shm
 worlds/*/*.db-wal
@@ -63,14 +63,15 @@ worlds/*-run/
 # volume (/app/instance), never the host's.
 instance
 
-# Private Skill-Pakete: Symlinks in das separate anima-verse-packs-Repo, das
-# AUSSERHALB des Build-Contexts liegt — Docker folgt solchen Links nicht und
-# legte sie als tote Links ins Image. Sie gehoeren ohnehin nicht in ein Image
-# dieses SFW-Repos. plugins/installed/ ist gitignorierter Marketplace-State.
+# Private skill packages: symlinks into the separate anima-verse-packs
+# repository, which lies OUTSIDE the build context — Docker does not follow such
+# links and would put them into the image as dead ones. They do not belong into an
+# image of this repository anyway. plugins/installed/ is gitignored marketplace state.
 plugins/attraction
 plugins/intimacy
 plugins/nsfw_anatomy
+plugins/secret_diary
 plugins/installed
 
-# Docker-eigene Hilfsdateien
+# Docker's own helper files
 docker/storage
