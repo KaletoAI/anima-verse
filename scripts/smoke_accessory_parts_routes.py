@@ -100,7 +100,7 @@ inv.add_item("Drop Earrings", item_id="item_ear", category="outfit_piece", promp
              outfit_piece=piece(["head"], {"kind": "earrings", "earring": {"style": "drop"}}))
 image("item_ear", b"earring-image")
 save_character_profile("demo", {"name": "demo"}, create_new=True)
-inv._save_inventory("demo", {"inventory": [{"item_id": "item_belt", "quantity": 1}]})
+inv._write_inventory_rows("demo", upsert=[{"item_id": "item_belt", "quantity": 1}])
 
 print("[6] part_image_prompt")
 TAIL = "front view, isolated product photo, plain white background"

@@ -28,7 +28,7 @@ Hand-derived expectations:
       listener sees this thread's lock depth 0. Its delta is +3 (5 + 3 = 8).
   [f] A failed write: with the DB transaction raising, add_to_inventory and
       remove_from_inventory return False and NO event is emitted; the quantity
-      stays 8. (This and [m] log three expected "_save_inventory DB error" lines.)
+      stays 8. (This and [m] log three expected "_write_inventory_rows DB error" lines.)
   [g] Wren (avatar) says a line in inn/hall at normal volume: the room members
       are Wren and Mira; Osric is in another room and an unaddressed normal line
       does not reach him. The speaker is not a listener of its own line, so

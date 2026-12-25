@@ -85,7 +85,7 @@ d.mkdir(parents=True)
 (d / "raw.glb").write_bytes(b"glb")
 (d / "record.json").write_text(json.dumps({"accepted": True, "psig": psig, "hub_jobs": 1}))
 save_character_profile("demo", {"name": "demo", "equipped_pieces": {"neck": "item_neck"}}, create_new=True)
-inv._save_inventory("demo", {"inventory": [{"item_id": "item_neck", "quantity": 1}]})
+inv._write_inventory_rows("demo", upsert=[{"item_id": "item_neck", "quantity": 1}])
 worn_before = dict(get_character_profile("demo").get("equipped_pieces") or {})
 
 first = mig.migrate_parts_once()

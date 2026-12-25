@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AST guard: no profile read-modify-write without ``keyed_lock``.
+"""AST guard: no profile, config or inventory read-modify-write without ``keyed_lock``.
 
 Usage:
     ./.venv/bin/python scripts/smoke_profile_rmw_lock.py
@@ -27,6 +27,15 @@ The rule this file enforces, derived by hand from that contract:
     call ``save_character_profile(X, …)`` with the SAME first-argument source
     text is a read-modify-write. BOTH calls must sit inside a ``with``
     statement whose context manager is ``keyed_lock("character_profile", …)``.
+
+The CONFIG of a character is the same shape: ``save_character_config`` replaces
+the whole ``config_json``, and the character sheet sends its stores in
+parallel. So the rule holds for ``get_character_config(X)`` →
+``save_character_config(X, …)`` too, under the SAME lock: a config writer on
+any other namespace does not exclude the rest and is reported.
+
+The INVENTORY is written row by row (``inventory._write_inventory_rows``), each
+row from the entry read before. Every call of it must stand inside the lock.
 
 Deliberate limits of the rule (so the result is honest rather than clever):
 
@@ -60,8 +69,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCAN_DIRS = ("app", "plugins")
 
-READ = "get_character_profile"
-WRITE = "save_character_profile"
+#: (what, reader, writer) of the stores that are written back whole.
+STORES = (("profile", "get_character_profile", "save_character_profile"),
+          ("config", "get_character_config", "save_character_config"))
+#: The one writer of inventory rows; every call needs the lock.
+ROW_WRITE = "_write_inventory_rows"
 LOCK_NS = "character_profile"
 #: Helpers that ARE ``keyed_lock(LOCK_NS, …)`` — see the docstring.
 LOCK_HELPERS = ("pair_profile_locks", "profile_locks")
@@ -105,6 +117,8 @@ ALLOWLIST = {
         "boot migration, same window",
 
 }
+#: The same for the config. Empty: every config writer takes the lock.
+CONFIG_ALLOWLIST: dict = {}
 
 
 def _is_call(node, name):
@@ -131,7 +145,7 @@ def _src(node):
         return "<?>"
 
 
-def _walk_with_blocks(body, locked, out):
+def _walk_with_blocks(body, locked, out, names):
     """Statement walk that keeps the lock state across compound statements."""
     for stmt in body:
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -139,19 +153,20 @@ def _walk_with_blocks(body, locked, out):
         if isinstance(stmt, (ast.With, ast.AsyncWith)):
             inner = locked or any(_is_profile_lock(it.context_expr)
                                   for it in stmt.items)
-            _walk_with_blocks(stmt.body, inner, out)
+            _walk_with_blocks(stmt.body, inner, out, names)
             continue
-        _collect_calls_shallow(stmt, locked, out)
+        _collect_calls_shallow(stmt, locked, out, names)
         for field in ("body", "orelse", "finalbody"):
             sub = getattr(stmt, field, None)
             if sub:
-                _walk_with_blocks(sub, locked, out)
+                _walk_with_blocks(sub, locked, out, names)
         for handler in getattr(stmt, "handlers", []) or []:
-            _walk_with_blocks(handler.body, locked, out)
+            _walk_with_blocks(handler.body, locked, out, names)
 
 
-def _collect_calls_shallow(stmt, locked, out):
-    """READ/WRITE calls in ``stmt`` itself, not in its nested statement lists."""
+def _collect_calls_shallow(stmt, locked, out, names):
+    """Calls of ``names`` (reader, writer) in ``stmt`` itself, not in its nested statement lists."""
+    read, write = names
     skip = set()
     for field in ("body", "orelse", "finalbody"):
         for sub in getattr(stmt, field, []) or []:
@@ -165,16 +180,16 @@ def _collect_calls_shallow(stmt, locked, out):
             continue
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        if _is_call(node, READ) and node.args:
+        if _is_call(node, read) and node.args:
             out.append(("read", _src(node.args[0]), locked, node.lineno))
-        elif _is_call(node, WRITE) and node.args:
+        elif _is_call(node, write) and node.args:
             out.append(("write", _src(node.args[0]), locked, node.lineno))
 
 
-def check_function(fn) -> list:
+def check_function(fn, names) -> list:
     """Unlocked read-modify-write pairs of one function body."""
     calls: list = []
-    _walk_with_blocks(fn.body, False, calls)
+    _walk_with_blocks(fn.body, False, calls, names)
     calls.sort(key=lambda c: c[3])
     bad = []
     for i, (kind_w, arg_w, locked_w, line_w) in enumerate(calls):
@@ -193,6 +208,13 @@ def check_function(fn) -> list:
         if not (read[2] and locked_w):
             bad.append((arg_w, read[3], line_w))
     return bad
+
+
+def unlocked_row_writes(fn) -> list:
+    """Lines of ``fn`` that write inventory rows outside the lock."""
+    calls: list = []
+    _walk_with_blocks(fn.body, False, calls, ("", ROW_WRITE))
+    return [line for _kind, _arg, locked, line in calls if not locked]
 
 
 def main() -> int:
@@ -214,31 +236,32 @@ def main() -> int:
             for node in ast.walk(tree):
                 if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     continue
-                bad = check_function(node)
-                if not bad:
-                    continue
                 key = f"{rel}::{node.name}"
-                if key in ALLOWLIST:
-                    seen_allow.add(key)
-                    continue
-                for arg, lr, lw in bad:
-                    findings.append(f"{rel}:{lr}->{lw}  {node.name}({arg})")
+                for (what, read, write), allow in zip(STORES, (ALLOWLIST, CONFIG_ALLOWLIST)):
+                    bad = check_function(node, (read, write))
+                    if bad and key in allow:
+                        seen_allow.add(key)
+                        continue
+                    for arg, lr, lw in bad:
+                        findings.append(f"{rel}:{lr}->{lw}  {node.name}({arg}) [{what}]")
+                findings.extend(f"{rel}:{line}  {node.name} [inventory rows]"
+                                for line in unlocked_row_writes(node))
 
     print("=" * 72)
-    print("profile read-modify-write without keyed_lock('character_profile')")
+    print("profile / config / inventory write without keyed_lock('character_profile')")
     print("=" * 72)
-    stale = sorted(set(ALLOWLIST) - seen_allow)
+    stale = sorted((set(ALLOWLIST) | set(CONFIG_ALLOWLIST)) - seen_allow)
     for key in stale:
         print(f"  note: allowlist entry no longer matches a finding: {key}")
     if findings:
-        print(f"\nFAIL — {len(findings)} unlocked read-modify-write pair(s):")
+        print(f"\nFAIL — {len(findings)} unlocked write(s):")
         for f in findings:
             print(f"  {f}")
         print("\nFix: wrap read AND write in "
               "`with keyed_lock(\"character_profile\", <name>):`, or add the "
               "site to ALLOWLIST in this file WITH the reason.")
         return 1
-    print(f"\nPASS — no unlocked pairs "
+    print(f"\nPASS — no unlocked writes "
           f"({len(seen_allow)} allowlisted site(s) skipped).")
     return 0
 

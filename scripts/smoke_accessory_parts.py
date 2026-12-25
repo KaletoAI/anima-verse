@@ -16,7 +16,7 @@ Expected, by hand from the plan's interfaces:
     error ``part_item``; the equip route answers 400 "A part item is worn through its chain or belt".
 [6] ``add_to_inventory("demo", P)`` → False and the inventory has no P; ``give_item`` with P → False, no entry;
     ``add_item_to_room(loc, room, P)`` → False; the admin routes answer 400 with the same words as [5].
-[7] P written straight into demo's inventory (``_save_inventory``, past the guard) next to A: ``get_character_inventory``
+[7] P written straight into demo's inventory (``_write_inventory_rows``, past the guard) next to A: ``get_character_inventory``
     lists A, not P. The same for ``get_room_items`` with a room entry written straight into the location.
 [8] ``resolve_item_id(<P's name>)`` is None, ``resolve_item_id(<A's name>) == A``.
 [9] a part's ``prompt_fragment`` change invalidates the renders of each host once (``_invalidate_renders_for_item``
@@ -109,7 +109,7 @@ raises("[4] add_item refuses a bad link", lambda: inv.add_item(
 from app.models.character import save_character_profile  # noqa: E402
 save_character_profile("demo", {"name": "demo"}, create_new=True)
 save_character_profile("someone", {"name": "someone"}, create_new=True)
-inv._save_inventory("demo", {"inventory": [{"item_id": "host_a", "quantity": 1}, {"item_id": "item_p", "quantity": 1}]})
+inv._write_inventory_rows("demo", upsert=[{"item_id": "host_a", "quantity": 1}, {"item_id": "item_p", "quantity": 1}])
 res = inv.apply_equipped_pieces("demo", pieces={"neck": "item_p"}, source="smoke")
 check("[5] apply_equipped skips the part", [(s["item_id"], s["reason"]) for s in res["skipped"]],
       [("item_p", "part_item")])
@@ -126,7 +126,7 @@ for label, fn in (("equip", lambda: inv_route._equip_route_sync("demo", {"item_i
         check(f"[5/6] {label} route", (e.status_code, e.detail), (400, parts.REFUSED_WEAR))
 
 # [6]
-inv._save_inventory("demo", {"inventory": [{"item_id": "host_a", "quantity": 1}]})
+inv._write_inventory_rows("demo", upsert=[{"item_id": "host_a", "quantity": 1}], delete=["item_p"])
 check("[6] add_to_inventory", inv.add_to_inventory("demo", "item_p"), False)
 check("[6] not stored", [e["item_id"] for e in inv._load_inventory("demo")["inventory"]], ["host_a"])
 check("[6] give_item", inv.give_item("someone", "demo", "item_p"), False)
@@ -137,7 +137,7 @@ check("[6] add_item_to_room", inv.add_item_to_room("loc1", "r1", "item_p"), Fals
 check("[6] add host to room", inv.add_item_to_room("loc1", "r1", "host_a"), True)
 
 # [7]
-inv._save_inventory("demo", {"inventory": [{"item_id": "host_a", "quantity": 1}, {"item_id": "item_p", "quantity": 1}]})
+inv._write_inventory_rows("demo", upsert=[{"item_id": "host_a", "quantity": 1}, {"item_id": "item_p", "quantity": 1}])
 check("[7] inventory hides the part", [e["item_id"] for e in inv.get_character_inventory("demo")["inventory"]],
       ["host_a"])
 check("[7] stored entry kept (no cleanup)", sorted(e["item_id"] for e in inv._load_inventory("demo")["inventory"]),

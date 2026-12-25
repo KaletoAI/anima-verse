@@ -294,35 +294,36 @@ def apply_character(char_data: Dict[str, Any],
                 continue
             soul_writer.write_text(char_name, rel, str(content))
 
-    config = get_character_config(char_name)
-    config_changed = False
-    for key in config_fields:
-        if key in char_data:
-            config[key] = str(char_data[key])
-            config_changed = True
-
     # Ignore the removed allowed_locations field if the LLM still emits it.
     char_data.pop("allowed_locations", None)
 
-    # New characters explicitly start with empty known_locations. Otherwise
-    # SetLocation's legacy missing-field bypass permits arbitrary travel
-    # before the character is placed or guided.
-    if _is_new and "known_locations" not in config:
-        config["known_locations"] = []
-        config_changed = True
-
-    # Without an explicit mode a character runs `single` (dependencies.
-    # get_chat_mode), which an RP model cannot drive: it announces a move and
-    # never calls the tool. A new World-Dev character starts in `rp_first`; a
-    # temporary NPC keeps the NPC pipeline's own setup.
     from app.models.character import is_temporary_npc
-    if (_is_new and not config.get("chat_mode")
-            and not is_temporary_npc(char_name)):
-        config["chat_mode"] = "rp_first"
-        config_changed = True
+    with keyed_lock("character_profile", char_name):
+        config = get_character_config(char_name)
+        config_changed = False
+        for key in config_fields:
+            if key in char_data:
+                config[key] = str(char_data[key])
+                config_changed = True
 
-    if config_changed and not save_character_config(char_name, config):
-        raise ValueError(f"The configuration of '{char_name}' was not stored")
+        # New characters explicitly start with empty known_locations. Otherwise
+        # SetLocation's legacy missing-field bypass permits arbitrary travel
+        # before the character is placed or guided.
+        if _is_new and "known_locations" not in config:
+            config["known_locations"] = []
+            config_changed = True
+
+        # Without an explicit mode a character runs `single` (dependencies.
+        # get_chat_mode), which an RP model cannot drive: it announces a move and
+        # never calls the tool. A new World-Dev character starts in `rp_first`; a
+        # temporary NPC keeps the NPC pipeline's own setup.
+        if (_is_new and not config.get("chat_mode")
+                and not is_temporary_npc(char_name)):
+            config["chat_mode"] = "rp_first"
+            config_changed = True
+
+        if config_changed and not save_character_config(char_name, config):
+            raise ValueError(f"The configuration of '{char_name}' was not stored")
 
     # Same starting repertoire as a character created in the Characters tab.
     # A temporary NPC gets its closed list from npc_ops.activate_default_skills.
@@ -462,6 +463,7 @@ def _apply_home_and_schedule(char_name: str, data: Dict[str, Any],
     everyone already in that room) and no compliance run per step, which
     would judge a half-placed character and leave a notification behind.
     With ``compliance`` the compliance runs once, after the placement."""
+    from app.core.keyed_lock import keyed_lock
     from app.models.character import (add_known_location, is_temporary_npc,
                                       save_character_current_location,
                                       save_character_current_room,
@@ -488,24 +490,26 @@ def _apply_home_and_schedule(char_name: str, data: Dict[str, Any],
                 if not home_room:
                     warnings.append(f"Room '{data['home_room']}' does not exist in "
                                     f"{home.get('name')} — home without a room.")
-            cfg = get_character_config(char_name)
-            # The same home again without a room (an edit draft that left the
-            # room out) keeps the room; a NEW home starts without the old one.
-            if not data.get("home_room") and cfg.get("home_location") == home["id"]:
-                home_room = str(cfg.get("home_room") or "")
-            cfg["home_location"] = home["id"]
-            cfg["home_room"] = home_room
-            if not save_character_config(char_name, cfg):
-                raise ValueError(f"The home of '{char_name}' was not stored")
+            with keyed_lock("character_profile", char_name):
+                cfg = get_character_config(char_name)
+                # The same home again without a room (an edit draft that left the
+                # room out) keeps the room; a NEW home starts without the old one.
+                if not data.get("home_room") and cfg.get("home_location") == home["id"]:
+                    home_room = str(cfg.get("home_room") or "")
+                cfg["home_location"] = home["id"]
+                cfg["home_room"] = home_room
+                if not save_character_config(char_name, cfg):
+                    raise ValueError(f"The home of '{char_name}' was not stored")
     elif data.get("home_room"):
         # A room alone (a patch) refers to the home the character already has.
-        cfg = get_character_config(char_name)
-        current = _resolve_world_location(cfg.get("home_location"))
+        current = _resolve_world_location(get_character_config(char_name).get("home_location"))
         home_room = _resolve_room_id(current, data["home_room"]) if current else ""
         if home_room:
-            cfg["home_room"] = home_room
-            if not save_character_config(char_name, cfg):
-                raise ValueError(f"The home room of '{char_name}' was not stored")
+            with keyed_lock("character_profile", char_name):
+                cfg = get_character_config(char_name)
+                cfg["home_room"] = home_room
+                if not save_character_config(char_name, cfg):
+                    raise ValueError(f"The home room of '{char_name}' was not stored")
         else:
             warnings.append(f"Room '{data['home_room']}' is not a room of the "
                             "character's home — skipped.")

@@ -487,7 +487,7 @@ def _save_home_location_route_sync(character_name: str,
                 "template disables activity_home_enabled"))
         from app.core.keyed_lock import keyed_lock
         from app.models.character import get_character_config, save_character_config
-        with keyed_lock("character_config", character_name):
+        with keyed_lock("character_profile", character_name):
             config = get_character_config(character_name)
             config["home_location"] = data.get("home_location", "")
             config["home_room"] = data.get("home_room", "")

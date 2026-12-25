@@ -447,7 +447,7 @@ _world_file_lock = threading.Lock()
 #: fresh locations — an NPC dropping an item in a room could purge a place the
 #: editor had just created, silently. Delete-by-absence is now opt-in
 #: (:func:`replace_all_locations`); everything else upserts what it touched.
-from app.core.keyed_lock import _DeferredRLock
+from app.core.keyed_lock import _DeferredRLock, keyed_lock
 
 world_write_lock = _DeferredRLock()
 
@@ -2900,24 +2900,27 @@ def purge_location_references(location_ids: Set[str]) -> Dict[str, int]:
         # sweep must write only what it purges (a world-dev undo that deletes
         # a place must leave every other character's row as it was). A failed
         # strict read falls back to the plain reader.
-        try:
-            cfg = get_character_config(name, strict=True) or {}
-        except Exception:
-            cfg = None
+        # Read and purge under the config's lock: a place discovered meanwhile
+        # must not be lost with the deleted one.
+        with keyed_lock("character_profile", name):
+            try:
+                cfg = get_character_config(name, strict=True) or {}
+            except Exception:
+                cfg = None
 
-        # --- the travel-target list -------------------------------------
-        try:
-            if cfg is None:
-                known = get_known_locations(name) or []
-            else:
-                raw = cfg.get("known_locations")
-                known = [str(v) for v in raw if v] if isinstance(raw, list) else []
-            keep = [i for i in known if i not in ids]
-            if len(keep) != len(known):
-                set_known_locations(name, keep)
-                touched["known"] += 1
-        except Exception as e:
-            logger.debug("known_locations purge failed for %s: %s", name, e)
+            # --- the travel-target list ---------------------------------
+            try:
+                if cfg is None:
+                    known = get_known_locations(name) or []
+                else:
+                    raw = cfg.get("known_locations")
+                    known = [str(v) for v in raw if v] if isinstance(raw, list) else []
+                keep = [i for i in known if i not in ids]
+                if len(keep) != len(known):
+                    set_known_locations(name, keep)
+                    touched["known"] += 1
+            except Exception as e:
+                logger.debug("known_locations purge failed for %s: %s", name, e)
 
         # --- the daily rhythm -------------------------------------------
         try:
@@ -2953,14 +2956,15 @@ def purge_location_references(location_ids: Set[str]) -> Dict[str, int]:
         # --- where auto-sleep walks to ----------------------------------
         try:
             # Re-read: the known-list purge above may have saved the config.
-            try:
-                cfg = get_character_config(name, strict=True) or {}
-            except Exception:
-                cfg = get_character_config(name) or {}
-            if (cfg.get("home_location") or "").strip() in ids:
-                save_character_config(name, dict(cfg, home_location="",
-                                                 home_room=""))
-                touched["home"] += 1
+            with keyed_lock("character_profile", name):
+                try:
+                    cfg = get_character_config(name, strict=True) or {}
+                except Exception:
+                    cfg = get_character_config(name) or {}
+                if (cfg.get("home_location") or "").strip() in ids:
+                    save_character_config(name, dict(cfg, home_location="",
+                                                     home_room=""))
+                    touched["home"] += 1
         except Exception as e:
             logger.debug("home_location purge failed for %s: %s", name, e)
 

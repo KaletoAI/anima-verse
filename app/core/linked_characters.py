@@ -1059,10 +1059,12 @@ def create_linked(leader: str, name: str) -> Dict[str, Any]:
         return _fail(f"{name} could not be saved.")
     invalidate()
     try:
-        cfg = get_character_config(name) or {}
-        if "known_locations" not in cfg:
-            cfg["known_locations"] = []
-            save_character_config(name, cfg)
+        from app.core.keyed_lock import keyed_lock
+        with keyed_lock("character_profile", name):
+            cfg = get_character_config(name) or {}
+            if "known_locations" not in cfg:
+                cfg["known_locations"] = []
+                save_character_config(name, cfg)
     except Exception as e:  # noqa: BLE001
         logger.warning("create_linked: known_locations init for %s failed: %s", name, e)
     from app.core.character_ops import seed_default_skills

@@ -1455,8 +1455,14 @@ def get_character_config(character_name: str, *, profile=None,
             except Exception:
                 pass
         if _exists and not _NO_CONFIG_AUTO_CREATE.get():
-            save_character_config(character_name, config)
-            logger.info("Auto-Config fuer %s erstellt", character_name)
+            # A mere read holds no lock, so the defaults go in only while the
+            # row is still empty; what a writer stored meanwhile is the config.
+            save_character_config(character_name, config, only_if_empty=True)
+            try:
+                config = {**config, **_stored_config_dict(get_connection(), character_name)}
+            except Exception as e:
+                logger.warning("get_character_config: re-reading %s failed: %s", character_name, e)
+            logger.info("Default config stored for %s", character_name)
         else:
             logger.debug("get_character_config: '%s' existiert nicht — "
                          "Defaults nur in-memory zurueck (kein DB-Write)",
@@ -1499,8 +1505,14 @@ def get_character_config(character_name: str, *, profile=None,
     return config
 
 
-def save_character_config(character_name: str, config: Dict[str, Any]) -> bool:
+def save_character_config(character_name: str, config: Dict[str, Any], *,
+                          only_if_empty: bool = False) -> bool:
     """Save per-character configuration to the DB.
+
+    This replaces the WHOLE stored config, so a caller that read it first holds
+    ``keyed_lock("character_profile", name)`` around the read AND this write
+    (``scripts/smoke_profile_rmw_lock.py`` guards it). ``only_if_empty`` stores
+    nothing over a config that already exists (the defaults of a first read).
 
     Only update characters already created by save_character_profile or with an
     existing directory. An accidental partial name from LLM output must not create
@@ -1539,11 +1551,13 @@ def save_character_config(character_name: str, config: Dict[str, Any]) -> bool:
                 ON CONFLICT(name) DO UPDATE SET
                     config_json=excluded.config_json,
                     updated_at=excluded.updated_at
+                WHERE NOT ? OR COALESCE(characters.config_json, '') IN ('', '{}')
             """, (
                 character_name,
                 json.dumps(config, ensure_ascii=False),
                 now,
                 now,
+                only_if_empty,
             ))
             from app.core import variant_gate
             _settled = variant_gate.settle_row(conn, character_name)
@@ -1664,7 +1678,6 @@ def set_known_locations(character_name: str, location_ids: List[str]) -> List[st
     """
     if not character_name:
         return []
-    cfg = get_character_config(character_name) or {}
     seen: set = set()
     known: List[str] = []
     for v in (location_ids or []):
@@ -1672,8 +1685,11 @@ def set_known_locations(character_name: str, location_ids: List[str]) -> List[st
         if s and s not in seen:
             seen.add(s)
             known.append(s)
-    cfg["known_locations"] = known
-    save_character_config(character_name, cfg)
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("character_profile", character_name):
+        cfg = get_character_config(character_name) or {}
+        cfg["known_locations"] = known
+        save_character_config(character_name, cfg)
     return known
 
 

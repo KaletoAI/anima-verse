@@ -1589,15 +1589,21 @@ def _drop_expressions_on_set_switch(character_name: str, profile: Dict[str, Any]
 
 def apply_config_update(character_name: str, data: Dict[str, Any]) -> Dict[str, Any]:
     """Updates character config fields (bulk update)."""
+    from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_config, save_character_config
     user_id = data.get("user_id", "")
     fields = data.get("fields", {})
     if not fields:
         raise HTTPException(status_code=400, detail="fields fehlt")
 
-    config = get_character_config(character_name)
-    config.update(fields)
-    save_character_config(character_name, config)
+    # The same lock as every other config writer: the character sheet sends
+    # its stores (this one, the home, the known places) at the same time.
+    with keyed_lock("character_profile", character_name):
+        config = get_character_config(character_name)
+        config.update(fields)
+        saved_ok = save_character_config(character_name, config)
+    if not saved_ok:
+        raise HTTPException(status_code=500, detail=f"Failed to save the config of '{character_name}'")
 
     # Immediate effect of the avatar_only_presence flag: on + uncontrolled ->
     # disappear; off -> reappear (idempotent).
@@ -2292,6 +2298,7 @@ def apply_template_switch(character_name: str, data: Dict[str, Any]) -> Dict[str
     from app.core.keyed_lock import keyed_lock
     with keyed_lock("character_profile", character_name):
         profile = get_character_profile(character_name)
+        config = get_character_config(character_name)
 
         # 1. Fill new fields with defaults
         status = profile.get("status_effects", {})
@@ -2328,7 +2335,7 @@ def apply_template_switch(character_name: str, data: Dict[str, Any]) -> Dict[str
         # 5. Save
         _require_accepted_age(character_name, profile)
         save_character_profile(character_name, profile)
-    save_character_config(character_name, config)
+        save_character_config(character_name, config)
 
     return {
         "ok": True,
@@ -2451,10 +2458,12 @@ async def create_character_core(request) -> Dict[str, Any]:
     # or led -- auto-discovery in save_character_current_location fills the
     # list afterwards automatically.
     try:
-        cfg = get_character_config(character_name) or {}
-        if "known_locations" not in cfg:
-            cfg["known_locations"] = []
-            save_character_config(character_name, cfg)
+        from app.core.keyed_lock import keyed_lock
+        with keyed_lock("character_profile", character_name):
+            cfg = get_character_config(character_name) or {}
+            if "known_locations" not in cfg:
+                cfg["known_locations"] = []
+                save_character_config(character_name, cfg)
     except Exception as _e:
         logger.warning("create_character: known_locations init failed: %s", _e)
 

@@ -1952,35 +1952,41 @@ def _load_inventory(character_name: str, *, strict: bool = False) -> Dict[str, A
         return {"inventory": [], "max_slots": 20, "last_updated": None}
 
 
-def _save_inventory(character_name: str, data: Dict[str, Any]) -> bool:
-    """Upsert the character inventory in the DB.
+def _load_inventory_for_write(character_name: str) -> Optional[Dict[str, Any]]:
+    """The inventory a writer decides on, or None when it could not be read:
+    an unreadable inventory must never pass for an empty one."""
+    try:
+        return _load_inventory(character_name, strict=True)
+    except Exception as e:
+        logger.error("Inventory of %s could not be read, nothing is changed: %s", character_name, e)
+        return None
+
+
+def _entry_of(data: Dict[str, Any], item_id: str) -> Optional[Dict[str, Any]]:
+    """The entry of one item in a loaded inventory, or None."""
+    return next((e for e in data["inventory"] if e.get("item_id") == item_id), None)
+
+
+def _write_inventory_rows(character_name: str, *, upsert: Iterable[Dict[str, Any]] = (),
+                          delete: Iterable[str] = ()) -> bool:
+    """Store the named entries and delete the named item ids in one transaction.
+
+    Every other row of the inventory stays as it is: an entry the caller did
+    not mention is never deleted. The caller read the entry it changes under
+    ``keyed_lock("character_profile", name)`` and still holds that lock.
 
     Returns True when the transaction committed, False when the write failed
-    (logged, never raised) — callers report and signal only a durable write.
+    (logged, never raised): callers report and signal only a durable write.
     """
     now = utc_now_iso()
-    inventory = data.get("inventory", [])
     try:
         with transaction() as conn:
-            # Load existing entries to compute the diff.
-            existing_ids = {r[0] for r in conn.execute(
-                "SELECT item_id FROM inventory_items WHERE character_name=?",
-                (character_name,),
-            ).fetchall()}
-            new_ids = {e.get("item_id") for e in inventory if e.get("item_id")}
-
-            # Remove deleted entries.
-            for iid in existing_ids - new_ids:
+            for iid in delete:
                 conn.execute(
                     "DELETE FROM inventory_items WHERE character_name=? AND item_id=?",
                     (character_name, iid),
                 )
-
-            # Upsert all current entries.
-            for entry in inventory:
-                iid = entry.get("item_id")
-                if not iid:
-                    continue
+            for entry in upsert:
                 # Metadata contains every field except the core columns.
                 meta = {k: v for k, v in entry.items()
                         if k not in ("item_id", "quantity", "obtained_at")}
@@ -1994,13 +2000,13 @@ def _save_inventory(character_name: str, data: Dict[str, Any]) -> bool:
                         meta=excluded.meta
                 """, (
                     character_name,
-                    iid,
+                    entry["item_id"],
                     entry.get("quantity", 1),
                     entry.get("obtained_at", now),
                     json.dumps(meta, ensure_ascii=False),
                 ))
     except Exception as e:
-        logger.error("_save_inventory DB error for %s: %s", character_name, e)
+        logger.error("_write_inventory_rows DB error for %s: %s", character_name, e)
         return False
     from app.core import sync_topics
     sync_topics.avatars([character_name], "self")
@@ -2010,7 +2016,7 @@ def _save_inventory(character_name: str, data: Dict[str, Any]) -> bool:
 def _emit_inventory_changed(character_name: str, item_id: str, delta: int) -> None:
     """Signal a durable quantity change once this thread holds no lock any more.
 
-    Called only after ``_save_inventory`` returned True; a zero delta (a stack
+    Called only after ``_write_inventory_rows`` returned True; a zero delta (a stack
     already at ``max_stack``) changed nothing and is not signalled.
     """
     if not delta:
@@ -2131,61 +2137,11 @@ def add_to_inventory(character_name: str,
     if locked is None:
         locked = False
 
-    data = _load_inventory(character_name)
-    inventory = data.get("inventory", [])
-
-    # Increase an existing stack unless locked:
-    # forced casts require a separate instance.
-    if item.get("stackable") and not locked:
-        for entry in inventory:
-            if entry.get("item_id") == item_id:
-                max_stack = item.get("max_stack", 99)
-                before = entry.get("quantity", 1)
-                entry["quantity"] = min(before + quantity, max_stack)
-                if not _save_inventory(character_name, data):
-                    return False
-                _emit_inventory_changed(character_name, item_id,
-                                        entry["quantity"] - before)
-                return True
-
-    # Check slot capacity; wardrobe pieces do not count toward the limit.
-    if item.get("category") != "outfit_piece":
-        max_slots = data.get("max_slots", 20)
-        non_piece_count = 0
-        for _e in inventory:
-            _it = get_item(_e.get("item_id", ""))
-            if _it and _it.get("category") != "outfit_piece":
-                non_piece_count += 1
-        if non_piece_count >= max_slots:
-            logger.warning("Inventar voll fuer %s (%d/%d)", character_name, non_piece_count, max_slots)
-            return False
-
-    # New entry.
-    new_entry: Dict[str, Any] = {
-        "item_id": item_id,
-        "quantity": max(1, quantity),
-        "obtained_at": utc_now_iso(),
-        "obtained_from": obtained_from,
-        "obtained_method": obtained_method,
-        "equipped": False,
-        "notes": "",
-    }
-    if locked:
-        new_entry["locked"] = True
-    # A second entry with the same item_id (non-stackable item already held,
-    # or a locked add onto a stack) is upserted OVER the stored row, so the
-    # stored quantity is replaced, not increased: the delta is measured
-    # against what was stored before.
-    before = next((e.get("quantity", 1) for e in inventory
-                   if e.get("item_id") == item_id), 0)
-    inventory.append(new_entry)
-    data["inventory"] = inventory
-    if not _save_inventory(character_name, data):
+    delta = _add_units(character_name, item, quantity, obtained_from=obtained_from,
+                       obtained_method=obtained_method, locked=locked)
+    if delta is None:
         return False
-    _emit_inventory_changed(character_name, item_id, new_entry["quantity"] - before)
-    logger.info("Item %s zum Inventar von %s hinzugefuegt%s",
-                item_id, character_name,
-                " (locked)" if locked else "")
+    _emit_inventory_changed(character_name, item_id, delta)
 
     # Adding an item does not apply effects or conditions; only
     # consume_item does. Forced give_item casts call it explicitly,
@@ -2198,6 +2154,114 @@ def add_to_inventory(character_name: str,
         _trigger_secret_reveal(item, character_name)
 
     return True
+
+
+def _add_units(character_name: str, item: Dict[str, Any], quantity: int, *,
+               obtained_from: str, obtained_method: str,
+               locked: bool = False) -> Optional[int]:
+    """Store ``quantity`` units of an item, read and write under the profile lock.
+
+    Returns the change of the stored quantity (0 for a stack already at
+    ``max_stack``), or None when nothing was stored: the inventory is full, or
+    it could not be read or written. The caller signals the change.
+    """
+    from app.core.keyed_lock import keyed_lock
+    item_id = item["id"]
+    with keyed_lock("character_profile", character_name):
+        data = _load_inventory_for_write(character_name)
+        if data is None:
+            return None
+        held = _entry_of(data, item_id)
+        before = held.get("quantity", 1) if held else 0
+
+        # Increase an existing stack unless locked:
+        # forced casts require a separate instance.
+        if held and item.get("stackable") and not locked:
+            held["quantity"] = min(before + quantity, item.get("max_stack", 99))
+            if not _write_inventory_rows(character_name, upsert=[held]):
+                return None
+            return held["quantity"] - before
+
+        # Check slot capacity; wardrobe pieces do not count toward the limit.
+        if item.get("category") != "outfit_piece":
+            max_slots = data.get("max_slots", 20)
+            non_piece_count = 0
+            for _e in data["inventory"]:
+                _it = get_item(_e.get("item_id", ""))
+                if _it and _it.get("category") != "outfit_piece":
+                    non_piece_count += 1
+            if non_piece_count >= max_slots:
+                logger.warning("Inventory of %s is full (%d/%d)", character_name, non_piece_count, max_slots)
+                return None
+
+        new_entry: Dict[str, Any] = {
+            "item_id": item_id,
+            "quantity": max(1, quantity),
+            "obtained_at": utc_now_iso(),
+            "obtained_from": obtained_from,
+            "obtained_method": obtained_method,
+            "equipped": False,
+            "notes": "",
+        }
+        if locked:
+            new_entry["locked"] = True
+        # A second entry with the same item_id (non-stackable item already held,
+        # or a locked add onto a stack) is upserted OVER the stored row, so the
+        # stored quantity is replaced, not increased: the delta is measured
+        # against what was stored before.
+        if not _write_inventory_rows(character_name, upsert=[new_entry]):
+            return None
+    logger.info("Item %s added to the inventory of %s%s", item_id, character_name,
+                " (locked)" if locked else "")
+    return new_entry["quantity"] - before
+
+
+def _take_units(character_name: str, item_id: str, quantity: int, *,
+                force: bool = False) -> Optional[tuple[Dict[str, Any], int]]:
+    """Take up to ``quantity`` units out, read and write under the profile lock.
+
+    Returns ``(the entry as it was before, units taken)``, or None when nothing
+    was taken: no such entry, a locked one without ``force``, or a failed read
+    or write. Whoever gets a result owns those units: of two parallel calls for
+    one unit exactly one does. The caller signals the change.
+    """
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("character_profile", character_name):
+        data = _load_inventory_for_write(character_name)
+        entry = _entry_of(data, item_id) if data else None
+        if entry is None:
+            return None
+        if entry.get("locked") and not force:
+            logger.info("Item %s is locked on %s, it is not removed", item_id, character_name)
+            return None
+        before = entry.get("quantity", 1)
+        left = before - quantity
+        if left > 0:
+            stored = _write_inventory_rows(character_name, upsert=[{**entry, "quantity": left}])
+        else:
+            stored = _write_inventory_rows(character_name, delete=[item_id])
+        if not stored:
+            return None
+    logger.info("Item %s removed from the inventory of %s", item_id, character_name)
+    return entry, max(0, min(before, quantity))
+
+
+def _put_back(character_name: str, entry: Dict[str, Any], units: int) -> None:
+    """Give units back that ``_take_units`` took and nobody could receive.
+
+    ``entry`` is the one ``_take_units`` returned: its fields (stamp, source,
+    notes) come back too. What arrived on the stack since then stays."""
+    from app.core.keyed_lock import keyed_lock
+    item_id = entry["item_id"]
+    with keyed_lock("character_profile", character_name):
+        data = _load_inventory_for_write(character_name)
+        stored = False
+        if data is not None:
+            now = _entry_of(data, item_id)
+            back = {**(now or entry), "quantity": (now.get("quantity", 1) if now else 0) + units}
+            stored = _write_inventory_rows(character_name, upsert=[back])
+    if not stored:
+        logger.error("Item %s (%d) could not be put back to %s", item_id, units, character_name)
 
 
 def give_item(from_character: str,
@@ -2255,29 +2319,11 @@ def remove_from_inventory(character_name: str,
     force=True also removes locked items, for TTL cleanup or story overrides.
     By default the owner cannot discard locked items.
     """
-    data = _load_inventory(character_name)
-    inventory = data.get("inventory", [])
-
-    for entry in inventory:
-        if entry.get("item_id") == item_id:
-            if entry.get("locked") and not force:
-                logger.info("Item %s ist locked auf %s — Entfernen abgelehnt",
-                            item_id, character_name)
-                return False
-            before = entry.get("quantity", 1)
-            entry["quantity"] = before - quantity
-            if entry["quantity"] <= 0:
-                inventory.remove(entry)
-            data["inventory"] = inventory
-            if not _save_inventory(character_name, data):
-                return False
-            _emit_inventory_changed(character_name, item_id,
-                                    -max(0, min(before, quantity)))
-            logger.info("Item %s aus Inventar von %s entfernt", item_id, character_name)
-            return True
-    return False
-
-
+    taken = _take_units(character_name, item_id, quantity, force=force)
+    if taken is None:
+        return False
+    _emit_inventory_changed(character_name, item_id, -taken[1])
+    return True
 
 
 def update_inventory_entry(character_name: str,
@@ -2288,26 +2334,25 @@ def update_inventory_entry(character_name: str,
     False when the entry is missing or the write failed. An applied
     ``quantity`` signals ``inventory.changed`` with the difference.
     """
-    data = _load_inventory(character_name)
-    inventory = data.get("inventory", [])
-
-    for entry in inventory:
-        if entry.get("item_id") == item_id:
-            before = entry.get("quantity", 1)
-            allowed = {"equipped", "notes", "quantity"}
-            for key, value in updates.items():
-                if key in allowed:
-                    entry[key] = value
-            if not _save_inventory(character_name, data):
-                return False
-            if "quantity" in updates:
-                try:
-                    delta = int(entry["quantity"]) - int(before)
-                except (TypeError, ValueError):
-                    delta = 0
-                _emit_inventory_changed(character_name, item_id, delta)
-            return True
-    return False
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("character_profile", character_name):
+        data = _load_inventory_for_write(character_name)
+        entry = _entry_of(data, item_id) if data else None
+        if entry is None:
+            return False
+        before = entry.get("quantity", 1)
+        for key in ("equipped", "notes", "quantity"):
+            if key in updates:
+                entry[key] = updates[key]
+        if not _write_inventory_rows(character_name, upsert=[entry]):
+            return False
+    if "quantity" in updates:
+        try:
+            delta = int(entry["quantity"]) - int(before)
+        except (TypeError, ValueError):
+            delta = 0
+        _emit_inventory_changed(character_name, item_id, delta)
+    return True
 
 
 def find_inventory_piece_by_name_slot(character_name: str,
@@ -2493,10 +2538,14 @@ def transfer_item(from_character: str,
     to_character: str,
     item_id: str,
     quantity: int = 1) -> bool:
-    """Move an item between character inventories."""
+    """Move an item between character inventories.
+
+    The units leave the sender first, and only what really left arrives. When
+    the receiver cannot take them (full, failed write) the sender's entry is
+    put back as it was. Both profile locks are held in sorted-name order, so a
+    caller must not hold the lock of the later name alone.
+    """
     if from_character == to_character:
-        return False
-    if not has_item(from_character, item_id):
         return False
     item = get_item(item_id)
     if not item:
@@ -2504,12 +2553,23 @@ def transfer_item(from_character: str,
     if not item.get("transferable", True):
         logger.info("Item %s ist nicht uebertragbar", item_id)
         return False
-    # Add to the target before removing from the sender; abort if the target is full.
-    added = add_to_inventory(to_character, item_id, quantity=quantity,
-        obtained_from=from_character, obtained_method="gift")
-    if not added:
+    if _is_part_item(item) or _is_hair_item(item):
+        logger.warning("item %s is worn through its host or a hairstyle, not handed over", item_id)
         return False
-    return remove_from_inventory(from_character, item_id, quantity=quantity)
+    from app.core.interaction_engine import pair_profile_locks
+    with pair_profile_locks(from_character, to_character):
+        taken = _take_units(from_character, item_id, quantity)
+        if taken is None:
+            return False
+        entry, units = taken
+        delta = _add_units(to_character, item, units, obtained_from=from_character, obtained_method="gift")
+        if delta is None:
+            _put_back(from_character, entry, units)
+            return False
+        _emit_inventory_changed(from_character, item_id, -units)
+        _emit_inventory_changed(to_character, item_id, delta)
+    _trigger_secret_reveal(item, to_character)
+    return True
 
 
 def gift_item(from_character: str,
@@ -2714,21 +2774,6 @@ def drop_item(character_name: str,
     if not item:
         return {"success": False, "error": "Item nicht gefunden"}
 
-    if not has_item(character_name, item_id):
-        return {"success": False, "error": "Item nicht im Inventar"}
-
-    # Take the piece off first if currently worn.
-    if item.get("category") == "outfit_piece":
-        equipped = get_equipped_pieces(character_name)
-        for slot, eid in (equipped or {}).items():
-            if eid == item_id:
-                unequip_piece(character_name, slot=slot, source="dropped")
-                break
-    else:
-        eqi = get_equipped_items(character_name) or []
-        if item_id in eqi:
-            unequip_item(character_name, item_id, source="dropped")
-
     # Read dropper position before taking world_write_lock (inside add_item_to_room).
     drop_anchor: Optional[Dict[str, Any]] = None
     if item.get("world_placeable"):
@@ -2763,12 +2808,48 @@ def drop_item(character_name: str,
                         "on": "",
                     }
 
-    # Place in the room.
-    if not add_item_to_room(location_id, room_id, item_id, quantity=quantity, anchor=drop_anchor):
-        return {"success": False, "error": "Konnte Item nicht im Raum ablegen"}
+    # The inventory side is the claim: what left it, and only that, is laid
+    # down. The profile lock ends before the room is written (LOCK ORDER:
+    # ``world_write_lock`` before ``character_profile``).
+    from app.core.keyed_lock import keyed_lock
+    with keyed_lock("character_profile", character_name):
+        data = _load_inventory_for_write(character_name)
+        held = _entry_of(data, item_id) if data else None
+        if held is None:
+            return {"success": False, "error": "Item nicht im Inventar"}
+        if held.get("locked"):
+            from app.core.i18n import t
+            from app.models.character import get_character_language
+            return {"success": False,
+                    "error": t("That cannot be put down", get_character_language(character_name))}
 
-    # Remove from inventory.
-    remove_from_inventory(character_name, item_id, quantity=quantity)
+        # Take the piece off first if currently worn.
+        if item.get("category") == "outfit_piece":
+            equipped = get_equipped_pieces(character_name)
+            for slot, eid in (equipped or {}).items():
+                if eid == item_id:
+                    unequip_piece(character_name, slot=slot, source="dropped")
+                    break
+        else:
+            eqi = get_equipped_items(character_name) or []
+            if item_id in eqi:
+                unequip_item(character_name, item_id, source="dropped")
+
+        taken = _take_units(character_name, item_id, quantity)
+    if taken is None:
+        return {"success": False, "error": "Konnte Item nicht im Raum ablegen"}
+    entry, units = taken
+
+    # Place in the room.
+    laid_down = False
+    try:
+        laid_down = add_item_to_room(location_id, room_id, item_id, quantity=units, anchor=drop_anchor)
+    finally:
+        if not laid_down:
+            _put_back(character_name, entry, units)
+    if not laid_down:
+        return {"success": False, "error": "Konnte Item nicht im Raum ablegen"}
+    _emit_inventory_changed(character_name, item_id, -units)
 
     item_name = item.get("name", item_id)
 
