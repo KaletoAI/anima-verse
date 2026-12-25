@@ -45,18 +45,21 @@ export function finaleKinds(poses: FinalePose[], kind: string, target: Pick<ApiC
 }
 
 /** What one Save will do, in order. */
-export type SaveStep = 'bake' | 'shift' | 'heights' | 'root' | 'pivot' | 'finales' | 'check' | 'clear-check'
+export type SaveStep = 'bake' | 'shift' | 'heights' | 'root' | 'pivot' | 'settings' | 'finales' | 'check' | 'clear-check'
 
 export function saveSteps(s: { bake: boolean; shift: boolean; heights: boolean; finales: number;
   greenCheck: boolean; savedCheck: boolean
   /** The clip's root angle and its contact pivot (PATCH, never carried to the finales). */
-  root?: boolean; pivot?: boolean }): SaveStep[] {
+  root?: boolean; pivot?: boolean
+  /** Contacts, bend limits, ranges, marks, and per file loop, repeats and roles (PATCH). */
+  settings?: boolean }): SaveStep[] {
   const out: SaveStep[] = []
   if (s.bake) out.push('bake')
   if (s.shift) out.push('shift')
   if (s.heights) out.push('heights')
   if (s.root) out.push('root')
   if (s.pivot) out.push('pivot')
+  if (s.settings) out.push('settings')
   if ((s.bake || s.shift || s.heights) && s.finales) out.push('finales')
   if (s.greenCheck) out.push('check')
   // The server clears the old check on every orient write that does not carry a new one (D3).
@@ -64,9 +67,59 @@ export function saveSteps(s: { bake: boolean; shift: boolean; heights: boolean; 
   return out
 }
 
-/** One request of a Save: the orient write (bake/shift/check), the heights / root-angle / contact-pivot PATCH, or a
- *  check alone. */
-export type SaveWrite = 'orient' | 'heights' | 'root' | 'pivot' | 'check' | 'status'
+/** What was edited in the Files view about one kind in one set and library: its files share the sidecar. */
+export interface FileDraft {
+  loop?: boolean
+  /** The repeat count as typed ('' = none of its own). */
+  loop_count?: string
+  /** One gender per role; every role '' = no assignment. */
+  role_gender?: Record<string, string>
+}
+
+type FileClip = Pick<ApiClipRow, 'loop' | 'loop_count' | 'finale_loop_count' | 'role_gender'>
+
+/** The stored repeat count a file row shows, as text: a looped clip's own, a finale clip's plays, '' otherwise. */
+export function storedCount(clip: FileClip, loop: boolean, finale: boolean): string {
+  const n = loop ? clip.loop_count : finale ? clip.finale_loop_count : null
+  return n == null ? '' : String(n)
+}
+
+/** Empty, or a whole number from 1 to 99. */
+export function validCount(text: string): boolean {
+  const n = Number(text)
+  return text.trim() === '' || (Number.isInteger(n) && n >= 1 && n <= 99)
+}
+
+/** Every role a gender and not all the same, or none at all. */
+export function validGenders(roles: string[], value: Record<string, string>): boolean {
+  const given = roles.map((r) => value[r] || '')
+  return given.every((g) => !g) || (given.every(Boolean) && new Set(given).size > 1)
+}
+
+/** The PATCH one file draft needs — only what differs from the stored clip, null when nothing does — and whether the
+ *  server would take it. */
+export function fileChange(draft: FileDraft, clip: FileClip, roles: string[], finale: boolean):
+  { body: Record<string, unknown> | null; valid: boolean } {
+  const body: Record<string, unknown> = {}
+  let valid = true
+  const loop = draft.loop ?? !!clip.loop
+  if (loop !== !!clip.loop) body.loop = loop
+  // The field is there only for a looped clip and a finale clip.
+  if (draft.loop_count !== undefined && (loop || finale)
+    && draft.loop_count.trim() !== storedCount(clip, loop, finale)) {
+    valid = validCount(draft.loop_count)
+    body.loop_count = draft.loop_count.trim() === '' ? null : Number(draft.loop_count)
+  }
+  if (draft.role_gender && roles.some((r) => (draft.role_gender?.[r] || '') !== (clip.role_gender?.[r] || ''))) {
+    valid = valid && validGenders(roles, draft.role_gender)
+    body.role_gender = roles.some((r) => draft.role_gender?.[r]) ? draft.role_gender : null
+  }
+  return { body: Object.keys(body).length ? body : null, valid }
+}
+
+/** One request of a Save: the orient write (bake/shift/check), the heights / root-angle / contact-pivot / settings
+ *  PATCH, one PATCH per set and library whose files were edited, the contact status, or a check alone. */
+export type SaveWrite = 'orient' | 'heights' | 'root' | 'pivot' | 'settings' | `files:${string}` | 'status' | 'check'
 
 /** Runs a Save's requests in order and stops at the first failure. `applied` names every request that went
  *  through — the caller clears exactly those drafts, whatever failed after them: the orient write is a DELTA

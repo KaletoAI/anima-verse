@@ -14,6 +14,11 @@
  *   save steps: the order bake, shift, heights, finales, check | clear-check;
  *     finales only when something is written; a stored check is cleared by a bake or shift that
  *     carries no green check (the server clears on every orient write), never by heights alone.
+ *     The clip's settings (contacts, bend limits, ranges, marks, files) follow the pivot and touch no finale.
+ *   file draft of a kind in one set (loop off, no count, genders A = man, B = woman stored):
+ *     loop on + "3" → {loop: true, loop_count: 3}; the same values as stored → nothing; "0", "2.5" → refused;
+ *     a count on a clip that is neither looped nor a finale has no field → not sent; a looped clip with 3 emptied → null
+ *     (endless); one gender of two, or both the same → refused; both cleared → null.
  *   save writes (review 12#3): the requests run in order and stop at the first failure; `applied`
  *     names those that went through, so the caller clears exactly their drafts. The orient write is a
  *     DELTA (server: the sidecar's angles add up), so after "orient ok, heights PATCH 502" applied must
@@ -93,6 +98,22 @@ try {
   check('shift over a stored check', S.saveSteps({ ...base, shift: true, savedCheck: true, finales: 1 }), ['shift', 'finales', 'clear-check'])
   check('heights only keep the check', S.saveSteps({ ...base, heights: true, savedCheck: true }), ['heights'])
   check('finales alone write nothing', S.saveSteps({ ...base, finales: 3 }), [])
+
+  check('settings after the pivot, before the check, no finale', S.saveSteps({ ...base, pivot: true, settings: true, finales: 2, greenCheck: true }),
+    ['pivot', 'settings', 'check'])
+
+  console.log('[5b] file drafts')
+  const pair = { loop: false, loop_count: null, role_gender: { a: 'male', b: 'female' } }
+  const change = (draft, clip = pair, finale = false) => S.fileChange(draft, clip, ['a', 'b'], finale)
+  check('loop and repeats', change({ loop: true, loop_count: '3' }), { body: { loop: true, loop_count: 3 }, valid: true })
+  check('as stored', change({ loop: false, loop_count: '', role_gender: { a: 'male', b: 'female' } }), { body: null, valid: true })
+  check('refused counts', ['0', '2.5'].map((n) => change({ loop: true, loop_count: n }).valid), [false, false])
+  check('no field, not sent', change({ loop_count: '3' }), { body: null, valid: true })
+  check('plays as a finale', change({ loop_count: '3' }, pair, true).body, { loop_count: 3 })
+  check('emptied', change({ loop_count: '' }, { loop: true, loop_count: 3 }).body, { loop_count: null })
+  check('genders', [{ a: 'male', b: '' }, { a: 'male', b: 'male' }, {}].map((g) => change({ role_gender: g })),
+    [{ body: { role_gender: { a: 'male', b: '' } }, valid: false }, { body: { role_gender: { a: 'male', b: 'male' } }, valid: false },
+      { body: { role_gender: null }, valid: true }])
 
   console.log('[6] save writes (which drafts were applied)')
   const calls = []

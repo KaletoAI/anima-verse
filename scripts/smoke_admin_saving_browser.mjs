@@ -2,7 +2,8 @@
 /** The saving rule in a real browser: a field is a draft until the one Save of its editor; a named button or an on/off
  * switch of something running acts at once. Real server, temp world, no LLM, no GPU.
  *
- * Usage:  node scripts/smoke_admin_saving_browser.mjs [screenshot dir]   (after npm run build; environment: admin_browser.mjs)
+ * Usage:  node scripts/smoke_admin_saving_browser.mjs [screenshot dir]   (after npm run build; environment: admin_browser.mjs;
+ *         CASES=sheet,clip runs only those)
  *
  * The surface library and the model capabilities lie in the program's shared/ folder, so their requests are answered
  * here and never reach the server. EXPECTED, by hand ("writes" = every request that is not a GET):
@@ -55,6 +56,12 @@
  *             exactly both), stored, the slots as before
  *   garment   left sleeve, trunk, depth in the coat's dialog -> 0 writes, Run all rests, closing asks; Save -> 1 write (/fit-settings
  *             with exactly the three), stored
+ *   sheet     home Tavern and its room Taproom -> 0 writes, "Save (1)"; a slot of the daily rhythm painted too; a setting of a skill -> "Save (2)".
+ *             Save with the skill refused -> 2 writes (/home-location with both keys, the skill with exactly the field), the home stored,
+ *             the setting still chosen, "Save (1)"; Save again -> 1 write; stored. The rhythm's own edit is still there after both
+ *   address   Nora's word for Kai typed and the field left -> 0 writes; another part of the tab asks; Save -> 1 write ({outgoing} alone), stored
+ *   clip      of a pair clip loop on, 3 repeats and "manual: done" -> 0 writes; another kind asks; Save -> 2 writes in the order done (the
+ *             A file), then {loop, loop_count}; stored; Discard changes rests
  *   item      name on Details, placeable and size on Mesh -> 0 writes, one Save -> 1 write (the item with all three), nothing made; changed
  *             elsewhere, the next Save is refused and Discard shows the item as it is stored now
  * Run on 2026-12-25 against the bundle and pages before the rule (d2ceaea6e): every case fails, all but late and frame
@@ -121,6 +128,13 @@ work, leisure = (add_character_outfit("Nora", {"name": name, "pieces": []}) for 
 mug = inventory.add_item("Mug")["id"]
 inventory.add_item_to_room(place, "taproom", mug)
 lora_library.add_manual_entry("old-name")
+from app.models.relationship import set_address
+set_address("Nora", "Kai", "Sir")
+import shutil
+from pathlib import Path
+shipped = Path(paths.__file__).resolve().parents[2] / "shared/models/clips"
+for name in ("greeting-hug__a.fbx", "greeting-hug__b.fbx", "greeting-hug.json", "idle.fbx", "idle.json"):
+    shutil.copy(shipped / name, paths.get_animation_clips_dir() / name)
 ready = {"place": place, "mug": mug, "manor": manor["id"], "models": models, "prop": prop, "bun": bun, "coat": coat, "work": work, "leisure": leisure}
 `
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNsaGj4DwAFhAKAjM1mJgAAAABJRU5ErkJggg==', 'base64')
@@ -147,6 +161,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
   const saveButton = () => page.getByRole('button', { name: /^Save( \(\d+\))?$/ })
   /** One case; the next one starts from a fresh page. */
   const run = async (name, check) => {
+    if (process.env.CASES && !process.env.CASES.split(',').includes(name)) return
     try { await check(); step(name) } catch (e) { failed += 1; console.log('  FAIL', name + ':', String(e.message).split('\n').slice(0, 12).join(' ')) }
   }
 
@@ -747,6 +762,88 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
   })
 
   await page.route(url => url.pathname === '/inventory/items/' + ready.coat + '/image', route => route.fulfill({ contentType: 'image/png', body: PNG }))
+  await run('sheet', async () => {
+    const { skills } = await json('/characters/Nora/skills/available')
+    const skill = skills.find(s => Object.values(s.config_fields || {}).some(f => ['int', 'bool'].includes(f.type)))
+    const [key, field] = Object.entries(skill.config_fields).find(([, f]) => ['int', 'bool'].includes(f.type))
+    await page.request.put(base + '/characters/Nora/skills/' + skill.skill_id + '/enabled', { data: { enabled: true } })
+    const want = field.type === 'bool' ? !field.value : Number(field.value || 0) + 7
+    await openNora('Skills')
+    await page.getByText(skill.capability_label || skill.name, { exact: true }).first().click()
+    const input = page.locator(field.type === 'bool' ? '.ga-form-check' : '.ga-field').filter({ hasText: field.label || key }).locator('input').first()
+    await (field.type === 'bool' ? input.setChecked(want) : input.fill(String(want)))
+    await input.blur()
+    await page.getByRole('button', { name: 'Activity & Home', exact: true }).click()
+    await settle()
+    const selects = page.locator('.ga-form select')
+    await selects.nth(0).selectOption(ready.place)
+    await selects.nth(1).selectOption('taproom')
+    await page.locator('.tagesablauf-table tr').filter({ hasText: 'Sleep' }).last().locator('td').nth(3).click()
+    await settle()
+    await shot('sheet')
+    const painted = () => page.locator('.tagesablauf-filled').count()
+    assert.deepEqual([writes, await painted()], [[], 1])
+    const path = '/characters/Nora/skills/' + skill.skill_id
+    await page.route(url => url.pathname === path, route => route.fulfill({ status: 400, json: { detail: 'no' } }), { times: 1 })
+    await page.getByRole('button', { name: 'Save (2)', exact: true }).click()
+    await page.getByRole('button', { name: 'Save (1)', exact: true }).waitFor()
+    await settle()
+    const home = ['/characters/Nora/home-location', { home_location: ready.place, home_room: 'taproom' }], sent = [path, { config: { [key]: want } }]
+    assert.deepEqual(writes, [home, sent])
+    assert.deepEqual([await json('/characters/Nora/home-location'), await selects.nth(1).inputValue(), await painted()],
+      [home[1], 'taproom', 1])
+    writes = []
+    await page.getByRole('button', { name: 'Save (1)', exact: true }).click()
+    await settle()
+    const now = (await json('/characters/Nora/skills/available')).skills.find(s => s.skill_id === skill.skill_id)
+    assert.deepEqual([writes, now.config_fields[key].value, now.enabled, await painted()], [[sent], want, true, 1])
+  })
+
+  await run('address', async () => {
+    await openNora('Relationships')
+    const word = page.locator('label').filter({ hasText: 'How Nora addresses Kai' }).locator('input')
+    await word.fill('Captain')
+    await word.press('Tab')
+    await settle()
+    assert.deepEqual(writes, [])
+    await shot('address')
+    await page.getByRole('button', { name: 'Skills', exact: true }).first().click()
+    await asksAndStay()
+    await page.locator('.ga-inline-toolbar').getByRole('button', { name: 'Save', exact: true }).click()
+    await settle()
+    assert.deepEqual(writes, [['/characters/Nora/relationships/Kai/address', { outgoing: 'Captain' }]])
+    assert.equal((await json('/characters/Nora/relationships/addresses')).items[0].outgoing, 'Captain')
+    assert.equal(await page.getByText('Unsaved changes').count(), 0)
+  })
+
+  await run('clip', async () => {
+    await open('Poses')
+    await page.getByRole('button', { name: 'Library', exact: true }).or(page.getByRole('tab', { name: 'Library', exact: true })).first().click()
+    await page.locator('[data-kind="greeting-hug"]').click()
+    await page.getByTestId('inner-tab-files').click()
+    const half = page.getByTestId('clip-viewer').locator('li').filter({ hasText: 'greeting-hug__a' })
+    const loop = half.locator('label').filter({ hasText: 'Loop' }).locator('input'), was = await loop.isChecked()
+    await settle()
+    writes = []
+    await loop.setChecked(!was)
+    if (was) await loop.setChecked(true)
+    await half.locator('label').filter({ hasText: 'Repeats' }).locator('input').fill('3')
+    await page.getByTestId('clip-align-done').check()
+    await settle()
+    await shot('clip')
+    assert.deepEqual(writes, [])
+    await page.locator('[data-kind="idle"]').click()
+    await asksAndStay()
+    const bar = page.getByTestId('align-consequence')
+    await bar.getByRole('button', { name: 'Save', exact: true }).click()
+    await settle()
+    const file = '/assets/animation-clips/free/greeting-hug__a.fbx'
+    assert.deepEqual(writes, [[file, { align_status: { done: true } }], [file, was ? { loop_count: 3 } : { loop: true, loop_count: 3 }]])
+    const row = (await json('/assets/animation-clips')).clips.find(c => c.filename === 'greeting-hug__b.fbx')
+    assert.deepEqual([row.loop, row.loop_count, row.align_status.done], [true, 3, true])
+    assert.deepEqual([await page.getByText('Unsaved changes').count(), await bar.getByRole('button', { name: 'Discard changes' }).isDisabled()], [0, true])
+  })
+
   await run('item', async () => {
     await open('Items')
     await page.locator('.ga-list-row').filter({ hasText: 'Coat' }).first().click()

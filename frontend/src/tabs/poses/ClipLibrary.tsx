@@ -36,9 +36,10 @@
  * ALIGNMENT column: turn, tilt, roll, the whole-clip shift, the surface height
  * and a pair's partner B / a group's role offsets. Every drag moves the
  * figures live. ONE Save writes what is dirty — angles and role offsets BAKED
- * into the file (a Blender run), shift and heights into the sidecar, the
- * green place check (D3) — and says so, finale clips included, before the
- * click. The lamp per clip: green = checked on a place, yellow = sidecar
+ * into the file (a Blender run), shift, heights, contacts, bend limits, ranges,
+ * marks and per file loop, repeats and roles into the sidecar, the green place
+ * check (D3) — and says so, finale clips included, before the click. Renaming,
+ * moving and deleting a file are buttons of their own. The lamp per clip: green = checked on a place, yellow = sidecar
  * without a check, grey = no sidecar; "Built <time>" is the file's mtime.
  * A draft is never dropped silently: opening another clip or set asks first,
  * and `onUnsaved` tells the host (PosesTab), whose tab and view guards ask too.
@@ -68,10 +69,12 @@ import { bridgeKinds, orderSets } from './clipSets'
 import type { ApiClipRow as BaseApiClipRow, BendLimitsWire, ClipListing, RootAngleWire } from './clipSets'
 import { rootMotionSummary } from './rootMotion'
 import { generatedBadge, isStudioClip } from './generatedClip'
-import { clipLamp, finaleKinds as finaleKindsOf, kindLamp, runSaveWrites, saveSteps, setLetter } from './clipStatus'
-import type { SaveWrite } from './clipStatus'
+import { clipLamp, fileChange, finaleKinds as finaleKindsOf, kindLamp, runSaveWrites, saveSteps, setLetter, storedCount,
+  validCount, validGenders } from './clipStatus'
+import type { FileDraft, SaveWrite } from './clipStatus'
 import { LampDot } from './StatusLamp'
 import { useConfirm } from '../../lib/useConfirm'
+import { DetailToolbar } from '../../components/DetailToolbar'
 
 interface ApiClipRow extends BaseApiClipRow {
   generator?: string
@@ -114,76 +117,68 @@ function variants(clips: ApiClipRow[]): number {
   return clips.filter((c) => (c.role || '') !== 'b').length
 }
 
+/** The files of a kind that share one sidecar. */
+function fileGroup(c: ApiClipRow): string {
+  return `${libraryOf(c)}/${c.set || ''}`
+}
+
+function rolesOf(clips: ApiClipRow[]): string[] {
+  return Array.from(new Set(clips.map((c) => c.role || '').filter(Boolean))).sort()
+}
+
 interface Cell {
   free: ApiClipRow[]
   licensed: ApiClipRow[]
   all: ApiClipRow[]
 }
 
-/** Which gender plays which role of a GROUP clip (three roles and more):
- *  one choice per role, sent as a whole with "Apply" — the server takes only a
- *  complete assignment (every role, not everybody the same). A pair keeps its
- *  one compact choice. */
-function GroupGenders({ roles, value, disabled, onApply, t }: {
+/** Which gender plays which role of a GROUP clip (three roles and more): one
+ *  choice per role — the server takes only a complete assignment (every role,
+ *  not everybody the same) or none. A pair keeps its one compact choice. */
+function GroupGenders({ roles, value, disabled, onChange, t }: {
   roles: string[]
   value: Record<string, string>
   disabled: boolean
-  onApply: (v: Record<string, string> | null) => void
+  onChange: (v: Record<string, string>) => void
   t: (s: string) => string
 }) {
-  const [draft, setDraft] = useState<Record<string, string>>(value)
-  const saved = JSON.stringify(value)
-  useEffect(() => { setDraft(JSON.parse(saved)) }, [saved])
-  const complete = roles.every((r) => draft[r]) && new Set(roles.map((r) => draft[r])).size > 1
-  const changed = JSON.stringify(roles.map((r) => draft[r] || '')) !== JSON.stringify(roles.map((r) => value[r] || ''))
   return (
     <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
       <span>{t('Roles')}</span>
       {roles.map((r) => (
         <label key={r} style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
           <span>{r.toUpperCase()}</span>
-          <select className="ga-input" value={draft[r] || ''} disabled={disabled}
-            onChange={(e) => setDraft((prev) => ({ ...prev, [r]: e.target.value }))}>
+          <select className="ga-input" value={value[r] || ''} disabled={disabled}
+            onChange={(e) => onChange({ ...value, [r]: e.target.value })}>
             <option value="">—</option>
             <option value="male">{t('man')}</option>
             <option value="female">{t('woman')}</option>
           </select>
         </label>
       ))}
-      <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || !complete || !changed}
-        title={complete ? '' : t('Every role needs a gender, and not all the same.')}
-        onClick={() => onApply(draft)}>{t('Apply')}</button>
-      {Object.keys(value).length ? (
-        <button type="button" className="ga-btn ga-btn-sm" disabled={disabled}
-          onClick={() => onApply(null)}>{t('Clear')}</button>
-      ) : null}
+      <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || !roles.some((r) => value[r])}
+        onClick={() => onChange({})}>{t('Clear')}</button>
+      {validGenders(roles, value) ? null : (
+        <span className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
+          {t('Every role needs a gender, and not all the same.')}
+        </span>
+      )}
     </div>
   )
 }
 
 /** The repeat count of a looped clip: how many cycles before it holds its
- *  last frame. Empty = endless; a whole number 1..99 otherwise. Saved on
- *  blur or Enter, never per keystroke; a value the server would refuse is
- *  not sent. */
-function LoopCountField({ value, disabled, onApply, t, finale = false }: {
-  value: number | null | undefined
+ *  last frame. Empty = endless; a whole number 1..99 otherwise. */
+function LoopCountField({ value, disabled, onChange, t, finale = false }: {
+  value: string
   disabled: boolean
-  onApply: (v: number | null) => void
+  onChange: (v: string) => void
   t: (s: string) => string
   /** the field of a finale clip without the Loop switch: the same stored
    *  count, read as how often a pose's finale plays the clip */
   finale?: boolean
 }) {
-  const saved = value == null ? '' : String(value)
-  const [draft, setDraft] = useState(saved)
-  useEffect(() => { setDraft(saved) }, [saved])
-  const text = draft.trim()
-  const parsed = text === '' ? null : Number(text)
-  const valid = parsed === null || (Number.isInteger(parsed) && parsed >= 1 && parsed <= 99)
-  const commit = () => {
-    if (!valid || text === saved) return
-    onApply(parsed)
-  }
+  const valid = validCount(value)
   return (
     <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, marginLeft: 22 }}
       title={finale
@@ -197,12 +192,10 @@ function LoopCountField({ value, disabled, onApply, t, finale = false }: {
         min={1}
         max={99}
         step={1}
-        value={draft}
+        value={value}
         placeholder={finale ? '1' : '∞'}
         disabled={disabled}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') commit() }}
+        onChange={(e) => onChange(e.target.value)}
       />
       <span className="ga-form-hint" style={valid ? undefined : { color: 'var(--danger, #f85149)' }}>
         {valid ? (finale ? t('empty = once') : t('empty = endless')) : t('a whole number from 1 to 99, or empty')}
@@ -352,6 +345,14 @@ export function ClipLibrary({
   // switch — while it is on, Auto-align and Save are off: both measure and store data of 1.70 m figures, which the
   // real-height preview no longer shows.
   const [realHeights, setRealHeights] = useState(false)
+  /** The "manual: done" tick, null = as stored. */
+  const [doneDraft, setDoneDraft] = useState<boolean | null>(null)
+  /** The contact statuses an Auto-align click measured without moving anything; Save stores them. */
+  const [measured, setMeasured] = useState<Record<string, AlignStatusEntry | null> | null>(null)
+  /** Loop, repeats and roles as edited in the Files view, per "library/set" of the selected kind. */
+  const [fileDrafts, setFileDrafts] = useState<Record<string, FileDraft>>({})
+  /** Puts every setting that is not a dial back to the stored value (set below, where those are known). */
+  const resetSettings = useRef(() => {})
   const [heightBusy, setHeightBusy] = useState(false)
   // Empty selects the ground height and draws only the grid.
   const [footprint, setFootprint] = useState('')
@@ -504,8 +505,8 @@ export function ClipLibrary({
     [row],
   )
 
-  /** Back to an untouched clip: the dials are a draft for ONE file. */
-  const resetDials = useCallback(() => {
+  /** Back to an untouched clip: everything edited is a draft for ONE kind. */
+  const discardDraft = useCallback(() => {
     setYawDeg(0)
     setTiltDeg(0)
     setRollDeg(0)
@@ -517,13 +518,14 @@ export function ClipLibrary({
     setOrientError('')
     setOrientSeconds(null)
     setFinalesTouched([])
+    resetSettings.current()
   }, [])
 
   const pick = useCallback(
     (kind: string, set?: string) => {
       if (orientBusy || heightBusy) return
       setSelected(kind)
-      resetDials()
+      discardDraft()
       // Clicking the row (no column) previews the set the kind actually has —
       // neutral when there is one, otherwise the first that exists.
       const own = clips.filter((c) => c.kind === kind).map((c) => c.set || '')
@@ -533,7 +535,7 @@ export function ClipLibrary({
       setError('')
       setConflict(null)
     },
-    [clips, heightBusy, orientBusy, resetDials],
+    [clips, heightBusy, orientBusy, discardDraft],
   )
 
   /** "Align all" (owner 2026-11-22): open one clip and wait for its Places scene with two or more figures (or for its
@@ -726,6 +728,11 @@ export function ClipLibrary({
     })
   }, [clips.length, focus, pick])
 
+  /** The kinds a pose closes with (its `finale_animation`, else what a
+   *  package derives): such a clip shows its play count without the Loop switch. */
+  const finaleClipKinds = useMemo(() => new Set(poses
+    .map((p) => (p.finale_animation || p.finale_auto || '').trim().toLowerCase()).filter(Boolean)), [poses])
+
   /** The file the dials act on: the previewed set's clip, and for a pair its
    *  A half — the server turns the B half with it, in one Blender run. */
   const orientTarget = useMemo(
@@ -747,8 +754,9 @@ export function ClipLibrary({
   // Ruling A145: the bend limits — a draft over the saved (or inherited) value, reset when the clip changes.
   const savedBend = orientTarget?.bend_limits ?? null
   const savedBendKey = JSON.stringify(savedBend?.limits ?? BEND_WIRE_DEFAULT)
-  const [bendDraft, setBendDraft] = useState<BendLimitsWire>(BEND_WIRE_DEFAULT)
-  useEffect(() => { setBendDraft(JSON.parse(savedBendKey) as BendLimitsWire) }, [savedBendKey, selected])
+  // null = no value of its own: what is inherited applies again.
+  const [bendDraft, setBendDraft] = useState<BendLimitsWire | null>(BEND_WIRE_DEFAULT)
+  useEffect(() => { setBendDraft(JSON.parse(savedBendKey) as BendLimitsWire) }, [savedBendKey, savedBend?.source, selected])
   // Ruling A158: the attached part's direct root angle — a draft over the saved value, the preview applies it live.
   const savedRoot = orientTarget?.root_angle ?? null
   const savedRootKey = JSON.stringify(savedRoot ?? { pitch_deg: 0, yaw_deg: 0 })
@@ -775,10 +783,8 @@ export function ClipLibrary({
   const roleShiftDirty = Object.keys(movedRoles).length > 0
   const clipShiftDirty = clipShift.some((v) => v !== 0)
   const orientDirty = !!(yawDeg || tiltDeg || rollDeg) || roleShiftDirty || clipShiftDirty || turnDirty
-  // The three drafts with a Save button of their own, dirty by the same rule their editor shows "unsaved" by
-  // (ContactRelations / BendLimitsEditor / RootAngleEditor).
   const contactsDirty = JSON.stringify(contactDraft) !== savedContactsKey
-  const bendDirty = !!savedBend && JSON.stringify(bendDraft) !== savedBendKey
+  const bendDirty = !!savedBend && (bendDraft ? JSON.stringify(bendDraft) !== savedBendKey : savedBend.source === 'clip')
   const rootDirty = rootDraft.pitch_deg !== (savedRoot?.pitch_deg ?? 0) || rootDraft.yaw_deg !== (savedRoot?.yaw_deg ?? 0)
   // Ruling A212: the clip's alignment range (cm) — a draft over the saved (or default) value, reset when the clip changes.
   // null = no own value: Auto-align widens the range step by step (pairAlign THE RANGE STAGES); a draft of 0 clears it.
@@ -803,8 +809,39 @@ export function ClipLibrary({
   }, [contactDraft, t])
   const alignPickShown = alignPick < alignChoices.length ? alignPick : 0
   const alignChoice = alignChoices[alignPickShown] ?? null
+  const savedDone = !!orientTarget?.align_status?.done
+  const doneDirty = doneDraft !== null && doneDraft !== savedDone
+  /** The edited files, one entry per library and set: the files of a kind there share one sidecar. */
+  const fileChanges = useMemo(() => Object.entries(fileDrafts).flatMap(([key, draft]) => {
+    const files = (row?.clips ?? []).filter((c) => fileGroup(c) === key)
+    if (!files.length) return []
+    const { body, valid } = fileChange(draft, files[0], rolesOf(files), finaleClipKinds.has(files[0].kind))
+    return body ? [{ key, clip: files[0], body, valid }] : []
+  }), [fileDrafts, finaleClipKinds, row])
+  /** The clip's own settings, one PATCH. No contact row is "inherit": the server takes no empty list. */
+  const settingsBody = useMemo(() => ({
+    ...(contactsDirty ? { contact_target: contactDraft.length ? contactDraft : null } : {}),
+    ...(bendDirty ? { bend_limits: bendDraft } : {}),
+    ...(alignRangeDirty ? { align_range_cm: alignRangeCm } : {}),
+    ...(alignTurnDirty ? { align_turn_deg: alignTurnDeg } : {}),
+    ...(doneDirty ? { align_status: { done: !!doneDraft } } : {}),
+  }), [alignRangeCm, alignRangeDirty, alignTurnDeg, alignTurnDirty, bendDirty, bendDraft, contactDraft, contactsDirty, doneDirty, doneDraft])
+  const settingsDirty = Object.keys(settingsBody).length > 0
+  /** Emptied rows over a package default: there is nothing of its own to drop, and an empty list is no contact. */
+  const contactsInvalid = contactsDirty && !contactDraft.length && savedContacts?.source !== 'clip'
   /** Everything a clip switch, a view switch or a tab switch would throw away. */
-  const unsaved = orientDirty || heightDirty || contactsDirty || bendDirty || rootDirty || alignRangeDirty || alignTurnDirty || pivotDirty
+  const unsaved = orientDirty || heightDirty || rootDirty || pivotDirty || settingsDirty || !!measured || fileChanges.length > 0
+  resetSettings.current = () => {
+    setContactDraft(JSON.parse(savedContactsKey) as ContactRelation[])
+    setBendDraft(JSON.parse(savedBendKey) as BendLimitsWire)
+    setRootDraft(JSON.parse(savedRootKey) as RootAngleWire)
+    setPivotDraft(null)
+    setAlignRangeDraft(null)
+    setAlignTurnDraft(null)
+    setDoneDraft(null)
+    setMeasured(null)
+    setFileDrafts({})
+  }
   unsavedRef.current = unsaved
   useEffect(() => { onUnsaved?.(unsaved) }, [onUnsaved, unsaved])
   useEffect(() => () => onUnsaved?.(false), [onUnsaved])
@@ -818,7 +855,7 @@ export function ClipLibrary({
     heightCm: heightDraft,
     roleTurnDeg: isPairTarget || isGroupTarget ? roleTurn : undefined,
     contactRelations: contactDraft,
-    bendLimits: bendLimitsOf(bendDraft),
+    bendLimits: bendLimitsOf(bendDraft ?? BEND_WIRE_DEFAULT),
     rootAngle: { pitchDeg: rootDraft.pitch_deg, yawDeg: rootDraft.yaw_deg },
   }), [bendDraft, rootDraft, contactDraft, clipShift, heightDraft, isGroupTarget, isPairTarget, roleTurn, roleShift, rollDeg, tiltDeg, yawDeg])
   useEffect(() => {
@@ -938,13 +975,16 @@ export function ClipLibrary({
   const checkStored = !!(placeCheck && savedCheck && savedCheck.prop === placeCheck.prop
     && savedCheck.place === placeCheck.place)
   const checkOnly = !orientDirty && !heightDirty && !!placeCheck && !checkStored
-  const canSave = !!orientTarget && (orientDirty || heightDirty || checkOnly || rootDirty || pivotDirty)
-    && !heightLocked && !(orientDirty && orientLocked) && !realHeights
+  const measureDirty = orientDirty || heightDirty || rootDirty || pivotDirty
+  const canSave = !!orientTarget && unsaved && !contactsInvalid && fileChanges.every((c) => c.valid)
+    && !heightLocked && !(orientDirty && orientLocked) && !(measureDirty && realHeights)
+    && !finaleRun?.running && !alignAll?.running
   /** The consequence of Save, shown BEFORE the click (checklist point 2). */
   const saveConsequence = useMemo(() => saveSteps({
     bake: bakeDirty, shift: clipShiftDirty || turnDirty, heights: heightDirty, root: rootDirty, pivot: pivotDirty,
+    settings: settingsDirty || !!measured || fileChanges.length > 0,
     finales: finaleKinds.length,
-    greenCheck: !!placeCheck && (orientDirty || heightDirty || !checkStored), savedCheck: !!savedCheck,
+    greenCheck: !!placeCheck && unsaved && (orientDirty || heightDirty || !checkStored), savedCheck: !!savedCheck,
   }).map((step) => ({
     bake: t('turn/tilt/roll and role offsets are baked into the clip file (one Blender run, no hub jobs)'),
     shift: t('the side/forward shift and the role turns (tilt/roll/yaw) go to the sidecar'),
@@ -954,10 +994,12 @@ export function ClipLibrary({
     'clear-check': t('the stored place check is cleared'),
     root: t('the root angle goes to the sidecar'),
     pivot: t('the contact pivot goes to the sidecar (figures of other heights are scaled about it in the game)'),
-  })[step]), [bakeDirty, checkStored, clipShiftDirty, finaleKinds, heightDirty, orientDirty, pivotDirty,
-    placeCheck, rootDirty, savedCheck, t, turnDirty])
-  /** THE one save path: bake/shift (orient), heights, root angle and contact pivot (PATCH) and the place check, in that
-   *  order — the pivot after the orient write, which turns or drops a stored one. */
+    settings: t('contacts, bend limits, ranges and marks go to the sidecar; loop, repeats and roles hold for the whole kind in its set'),
+  })[step]), [bakeDirty, checkStored, clipShiftDirty, fileChanges, finaleKinds, heightDirty, measured, orientDirty,
+    pivotDirty, placeCheck, rootDirty, savedCheck, settingsDirty, t, turnDirty, unsaved])
+  /** THE one save path: bake/shift (orient), heights, root angle, contact pivot, the clip's settings, the edited files
+   *  and the contact status (PATCH) and the place check, in that order — the pivot after the orient write, which turns or
+   *  drops a stored one. */
   const save = useCallback(async () => {
     if (!orientTarget || !canSave) return
     setOrientBusy(true)
@@ -986,9 +1028,12 @@ export function ClipLibrary({
     }
     if (rootDirty) writes.push(['root', () => apiPatch(clipPath(orientTarget), { root_angle: rootDraft })])
     if (pivotDirty) writes.push(['pivot', () => apiPatch(clipPath(orientTarget), { pair_pivot_cm: pivotDraft })])
+    if (settingsDirty) writes.push(['settings', () => apiPatch(clipPath(orientTarget), settingsBody)])
+    for (const { key, clip, body } of fileChanges) writes.push([`files:${key}`, () => apiPatch(clipPath(clip), body)])
     // A STATUS PER CLIP: what this save leaves on the clip's relations — the statuses of the Auto-align result it
     // stores when the dials are still the ones that result wrote, "manual: adjusted" when a hand moved the roles.
     const moves = (roleShiftDirty || turnDirty || rootDirty) && (isPairTarget || isGroupTarget)
+    const relations: Record<string, AlignStatusEntry | null> = { ...measured }
     if (moves) {
       const pend = pendingStatus.current
       const fromAuto = !!pend && pend.key === statusKey(orientTarget) && pend.dials === dialKey(roleTurn, roleShift)
@@ -996,12 +1041,12 @@ export function ClipLibrary({
         ...contactDraft.filter((x) => x.target !== 'none').map((x) => `${x.part}>${x.at}:${x.target}`),
         ...Object.keys(pend?.relations ?? {})])
       keys.delete(UNMEASURED_KEY)
-      const relations: Record<string, AlignStatusEntry | null> = fromAuto ? { ...pend!.relations }
+      const moved: Record<string, AlignStatusEntry | null> = fromAuto ? { ...pend!.relations }
         : Object.fromEntries([...keys].map((k) => [k, { state: 'manual_adjusted' as const }]))
-      if (Object.keys(relations).length) {
-        relations[UNMEASURED_KEY] = null
-        writes.push(['status', () => apiPatch(clipPath(orientTarget), { align_status: { relations } })])
-      }
+      if (Object.keys(moved).length) Object.assign(relations, moved, { [UNMEASURED_KEY]: null })
+    }
+    if (Object.keys(relations).length) {
+      writes.push(['status', () => apiPatch(clipPath(orientTarget), { align_status: { relations } })])
     }
     // Heights are not a bake, and a check with nothing dialled is stored on its own (D3).
     if (!orientDirty && placeCheck) {
@@ -1027,6 +1072,13 @@ export function ClipLibrary({
         }
         if (applied.includes('heights')) setHeightDraft({})
         if (applied.includes('pivot')) setPivotDraft(null)
+        if (applied.includes('settings')) {
+          setAlignRangeDraft(null)
+          setAlignTurnDraft(null)
+          setDoneDraft(null)
+        }
+        if (applied.includes('status')) setMeasured(null)
+        setFileDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !applied.includes(`files:${key}`))))
         // The file keeps its URL, so the preview has to be rebuilt AND the
         // clip re-fetched — `seq` does both (component key + cache buster).
         if (applied.includes('orient') || applied.includes('heights')) setSeq((n) => n + 1)
@@ -1039,9 +1091,25 @@ export function ClipLibrary({
       setOrientBusy(false)
       setHeightBusy(false)
     }
-  }, [canSave, clipShift, clipShiftDirty, contactDraft, heightDirty, heightDraft, isGroupTarget, isPairTarget, movedRoles, onReload,
+  }, [canSave, clipShift, clipShiftDirty, contactDraft, fileChanges, heightDirty, heightDraft, isGroupTarget, isPairTarget, measured,
+    movedRoles, onReload, settingsBody, settingsDirty,
     orientDirty, orientTarget, pivotDirty, pivotDraft, placeCheck, roleShift, roleShiftDirty, roleTurn, rollDeg, rootDirty, rootDraft,
     tiltDeg, turnDirty, turnedRoles, yawDeg])
+
+  /** Stores a place that reads green, when nothing else is edited (D3). */
+  const storeCheck = useCallback(async () => {
+    if (!orientTarget || !placeCheck) return
+    setOrientBusy(true)
+    setOrientError('')
+    try {
+      await apiPost(`${clipPath(orientTarget)}/orient`, { checked: placeCheck })
+      await onReload()
+    } catch (e) {
+      setOrientError((e as Error).message)
+    } finally {
+      setOrientBusy(false)
+    }
+  }, [onReload, orientTarget, placeCheck])
 
   /** Saved angles and calibration, including every earlier apply. */
   const savedNote = useMemo(() => {
@@ -1153,30 +1221,26 @@ export function ClipLibrary({
     }
     return lamp === 'grey'
       ? t('No sidecar: orientation, loop and heights cannot be stored — import the clip again.')
-      : t('Orientation not checked on a place yet — Save while every place reads green.')
+      : t('Orientation not checked on a place yet — store the check while every place reads green.')
   }
-
-  /** The kinds a pose closes with (its `finale_animation`, else what a
-   *  package derives): such a clip shows its play count without the Loop switch. */
-  const finaleClipKinds = new Set(poses
-    .map((p) => (p.finale_animation || p.finale_auto || '').trim().toLowerCase()).filter(Boolean))
 
   const clipNode = (clip: ApiClipRow) => {
     const lib = libraryOf(clip)
     const rel = `${lib}/${relOf(clip)}`
     const open = action?.rel === rel ? action.type : null
     const other = lib === 'licensed' ? 'free' : 'licensed'
-    // Which gender plays which half — one answer for every role of the kind.
-    const genderA = clip.role_gender?.a || ''
     const halfGender = clip.role ? clip.role_gender?.[clip.role] || '' : ''
-    // The roles of THIS kind in this set and library: a group (three and
-    // more) edits one gender per role, a pair keeps the compact choice.
-    const kindRoles = clip.role
-      ? Array.from(new Set(clips
-        .filter((c) => c.kind === clip.kind && (c.set || '') === (clip.set || '')
-          && libraryOf(c) === lib && c.role)
-        .map((c) => c.role as string))).sort()
-      : []
+    // The files of this kind in this set and library share one sidecar, so they share one draft. A group (three roles
+    // and more) edits one gender per role, a pair keeps the compact choice.
+    const group = fileGroup(clip)
+    const kindRoles = rolesOf(clips.filter((c) => c.kind === clip.kind && fileGroup(c) === group))
+    const draft = fileDrafts[group] ?? {}
+    const edit = (patch: FileDraft) => setFileDrafts((prev) => ({ ...prev, [group]: { ...prev[group], ...patch } }))
+    const locked = busy || heightLocked || clip.has_sidecar === false || !orientTarget
+    const loop = draft.loop ?? !!clip.loop
+    const finale = finaleClipKinds.has(clip.kind)
+    const count = draft.loop_count ?? storedCount(clip, loop, finale)
+    const genders = draft.role_gender ?? clip.role_gender ?? {}
     const facts = [
       clip.role
         ? `${t('half')} ${clip.role.toUpperCase()}${halfGender ? ` (${halfGender === 'male' ? t('man') : t('woman')})` : ''}`
@@ -1213,21 +1277,16 @@ export function ClipLibrary({
         >
           <input
             type="checkbox"
-            checked={!!clip.loop}
-            disabled={busy || clip.has_sidecar === false}
-            onChange={(e) => run(clip, { loop: e.target.checked })}
+            checked={loop}
+            disabled={locked}
+            onChange={(e) => edit({ loop: e.target.checked })}
           />
           <span>{t('Loop')}</span>
           <span className="ga-form-hint">{t('Repeat the clip; off = hold the last frame')}</span>
         </label>
-        {clip.loop ? (
-          <LoopCountField value={clip.loop_count} t={t}
-            disabled={busy || clip.has_sidecar === false}
-            onApply={(v) => run(clip, { loop_count: v })} />
-        ) : finaleClipKinds.has(clip.kind) ? (
-          <LoopCountField value={clip.finale_loop_count} t={t} finale
-            disabled={busy || clip.has_sidecar === false}
-            onApply={(v) => run(clip, { loop_count: v })} />
+        {loop || finale ? (
+          <LoopCountField value={count} t={t} finale={!loop} disabled={locked}
+            onChange={(v) => edit({ loop_count: v })} />
         ) : null}
         {clip.root_motion ? (
           <div className="ga-form-hint" style={{ marginTop: 2 }}>
@@ -1235,9 +1294,8 @@ export function ClipLibrary({
           </div>
         ) : null}
         {clip.role && kindRoles.length > 2 ? (
-          <GroupGenders roles={kindRoles} value={clip.role_gender || {}} t={t}
-            disabled={busy || clip.has_sidecar === false}
-            onApply={(v) => run(clip, { role_gender: v })} />
+          <GroupGenders roles={kindRoles} value={genders} t={t} disabled={locked}
+            onChange={(v) => edit({ role_gender: v })} />
         ) : clip.role ? (
           <label
             style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}
@@ -1249,11 +1307,11 @@ export function ClipLibrary({
             <select
               className="ga-input"
               style={{ maxWidth: 220 }}
-              value={genderA}
-              disabled={busy || clip.has_sidecar === false}
+              value={genders.a || ''}
+              disabled={locked}
               onChange={(e) => {
                 const a = e.target.value
-                run(clip, { role_gender: a ? { a, b: a === 'male' ? 'female' : 'male' } : null })
+                edit({ role_gender: a ? { a, b: a === 'male' ? 'female' : 'male' } : {} })
               }}
             >
               <option value="">{t('not set')}</option>
@@ -1301,9 +1359,9 @@ export function ClipLibrary({
               type="button"
               className="ga-btn ga-btn-sm ga-btn-primary"
               disabled={busy || !value.trim()}
-              onClick={() => run(clip, { kind: value.trim().toLowerCase() })}
+              onClick={() => guardSwitch(() => { discardDraft(); void run(clip, { kind: value.trim().toLowerCase() }) })}
             >
-              {t('Apply')}
+              {t('Rename')}
             </button>
             <button type="button" className="ga-btn ga-btn-sm" onClick={() => setAction(null)}>
               {t('Cancel')}
@@ -1352,9 +1410,9 @@ export function ClipLibrary({
               type="button"
               className="ga-btn ga-btn-sm ga-btn-primary"
               disabled={busy}
-              onClick={() => run(clip, { set: value.trim().toLowerCase() })}
+              onClick={() => guardSwitch(() => { discardDraft(); void run(clip, { set: value.trim().toLowerCase() }) })}
             >
-              {t('Apply')}
+              {t('Move')}
             </button>
             <button type="button" className="ga-btn ga-btn-sm" onClick={() => setAction(null)}>
               {t('Cancel')}
@@ -1374,7 +1432,7 @@ export function ClipLibrary({
               type="button"
               className="ga-btn ga-btn-sm ga-btn-primary"
               disabled={busy}
-              onClick={() => run(clip, { library: other })}
+              onClick={() => guardSwitch(() => { discardDraft(); void run(clip, { library: other }) })}
             >
               {t('Move')}
             </button>
@@ -1539,7 +1597,7 @@ export function ClipLibrary({
                   className={`ga-btn ga-btn-sm${previewSet === s ? ' ga-btn-primary' : ''}`}
                   disabled={orientBusy || heightBusy}
                   title={t('Set the viewer and the dials act on')}
-                  onClick={() => guardSwitch(() => { resetDials(); setPreviewSet(s) })}
+                  onClick={() => guardSwitch(() => { discardDraft(); setPreviewSet(s) })}
                 >
                   {s || t('neutral')}
                 </button>
@@ -1556,8 +1614,8 @@ export function ClipLibrary({
                   <StatusBadge clips={[orientTarget]} long />
                   <label style={{ display: 'inline-flex', gap: 3, alignItems: 'center' }}
                     title={t('Your own tick that this clip is aligned. Later Auto-align runs keep it, and Align all skips the clip unless told to include it.')}>
-                    <input type="checkbox" data-testid="clip-align-done" checked={orientTarget.align_status.done} disabled={busy}
-                      onChange={(e) => { void run(orientTarget, { align_status: { done: e.target.checked } }) }} />
+                    <input type="checkbox" data-testid="clip-align-done" checked={doneDraft ?? savedDone} disabled={busy || heightLocked}
+                      onChange={(e) => setDoneDraft(e.target.checked)} />
                     {t('manual: done')}
                   </label>
                 </span>
@@ -1669,7 +1727,7 @@ export function ClipLibrary({
                     <strong style={{ fontSize: 13 }}>{t('Alignment')}</strong>
                     <span className="ga-form-hint" style={{ margin: 0 }}
                       title={t('Apply orientation writes angles into the clip file and saves horizontal shifts separately. Surface heights are saved separately and also apply in game. Both halves of a pair stay together.')}>
-                      {orientDirty || heightDirty ? t('draft — the viewer shows it live') : t('saved state')}
+                      {unsaved ? t('draft — the viewer shows it live') : t('saved state')}
                     </span>
                   </div>
                   <nav className="ga-subtabs" data-testid="align-tabs" style={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
@@ -1728,14 +1786,12 @@ export function ClipLibrary({
                     <>
                       {shownAlignTab === 'contacts' ? (
                       <ContactRelations roles={(['a', 'b', 'c', 'd', 'e'] as const).slice(0, row?.roles ?? 2)}
-                        saved={savedContacts} draft={contactDraft} onDraft={setContactDraft} busy={busy}
-                        onSave={(next) => { void run(orientTarget, { contact_target: next }) }} />
+                        saved={savedContacts} draft={contactDraft} onDraft={setContactDraft} busy={busy || heightLocked} />
                       ) : null}
                       {shownAlignTab === 'bend' ? (<>
-                      <BendLimitsEditor saved={savedBend} draft={bendDraft} onDraft={setBendDraft} busy={busy}
-                        onSave={(next) => { void run(orientTarget, { bend_limits: next }) }} />
-                      <RootAngleEditor saved={savedRoot} draft={rootDraft} onDraft={setRootDraft} busy={busy}
-                        onSave={(next) => { void run(orientTarget, { root_angle: next }) }} />
+                      <BendLimitsEditor saved={savedBend} draft={bendDraft} onDraft={setBendDraft} busy={busy || heightLocked}
+                        fallback={BEND_WIRE_DEFAULT} />
+                      <RootAngleEditor draft={rootDraft} onDraft={setRootDraft} busy={busy || heightLocked} />
                       </>) : null}
                       {shownAlignTab === 'check' ? (<>
                       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1767,15 +1823,14 @@ export function ClipLibrary({
                             const res: AutoAlignResult = run ? run({ rangeCm: alignRangeCm, turnDeg: alignTurnDeg, base: alignBase,
                               only: alignChoice?.rel ?? 'detected', mover: alignMover }) : { ok: false, reason: t('The place preview is still loading.') }
                             setAutoAlign(res)
-                            // A STATUS PER CLIP: what the click measured. A discarded result changes no dial, so its status
-                            // (blocked, mismatch, not measurable) is stored at once; an applied one when Save stores it.
+                            // A STATUS PER CLIP: what the click measured. A discarded result changes no dial, but its status
+                            // (blocked, mismatch, not measurable) waits for Save like an applied one.
                             const statusNow: Record<string, AlignStatusEntry | null> = {}
                             if (!res.ok) { if (res.code) statusNow[UNMEASURED_KEY] = unmeasuredStatus(res.code) }
                             else for (const x of res.relations) if (!x.applied) statusNow[x.key] = relationStatus(x)
                             if (Object.keys(statusNow).length && orientTarget.role === 'a') {
                               if (Object.keys(statusNow).some((k) => k !== UNMEASURED_KEY)) statusNow[UNMEASURED_KEY] = null
-                              void apiPatch(clipPath(orientTarget), { align_status: { relations: statusNow } })
-                                .then(() => onReload()).catch((e) => setOrientError((e as Error).message))
+                              setMeasured((prev) => ({ ...prev, ...statusNow }))
                             }
                             // THE VERDICT: a discarded or unchanged result writes nothing — the dials stay as they were.
                             if (!res.ok || !res.applied) return
@@ -1808,8 +1863,6 @@ export function ClipLibrary({
                           onChange={(e) => setAlignRangeDraft(e.target.value === '' ? 0 : Math.max(1, Math.min(40, Number(e.target.value) || 8)))} /> cm
                         {alignRangeDirty ? <span style={{ color: 'var(--warning, #d29922)' }}>{t('unsaved')}</span>
                           : <span style={{ opacity: 0.7 }}>{savedAlignRange !== null ? t('saved') : t('step by step')}</span>}
-                        <button type="button" className="ga-btn ga-btn-sm" data-testid="align-range-save" disabled={!alignRangeDirty || busy}
-                          onClick={() => { void run(orientTarget, { align_range_cm: alignRangeCm }) }}>{t('Save')}</button>
                       </label>
                       <label style={{ display: 'flex', gap: 3, alignItems: 'center', fontSize: 11 }}
                         title={t('How far Auto-align may turn the moved role around your arrangement — tilt, roll and yaw each, about its hips (a standing role keeps its tilt and roll within 3°). 0 = shift only. Stored in this clip’s sidecar; default {d}°.').replace('{d}', String(ALIGN_TURN_DEG_DEFAULT))}>
@@ -1819,8 +1872,6 @@ export function ClipLibrary({
                           onChange={(e) => setAlignTurnDraft(Math.max(0, Math.min(180, Number(e.target.value) || 0)))} /> °
                         {alignTurnDirty ? <span style={{ color: 'var(--warning, #d29922)' }}>{t('unsaved')}</span>
                           : <span style={{ opacity: 0.7 }}>{orientTarget.align_turn?.source === 'clip' ? t('saved') : t('default')}</span>}
-                        <button type="button" className="ga-btn ga-btn-sm" data-testid="align-turn-save" disabled={!alignTurnDirty || busy}
-                          onClick={() => { void run(orientTarget, { align_turn_deg: alignTurnDeg }) }}>{t('Save')}</button>
                       </label>
                       </div>
                       <button type="button" className="ga-btn ga-btn-sm" data-testid="align-finales"
@@ -1951,26 +2002,33 @@ export function ClipLibrary({
                       </ul>
                     ) : (
                       <div className="ga-form-hint" style={{ margin: '0 0 4px' }}>
-                        {t('Nothing to save — drag a dial, or make every place read green to store the check.')}
+                        {checkOnly ? t('Every place reads green: the check can be stored.')
+                          : t('Nothing to save — drag a dial, or make every place read green to store the check.')}
                       </div>
                     )}
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button type="button" data-testid="align-save"
-                        className="ga-btn ga-btn-sm ga-btn-primary" disabled={!canSave}
-                        title={realHeights ? t('Switch “Real heights” off to save: the dials and the measured values belong to 1.70 m figures.') : undefined}
-                        onClick={() => void save()}>
-                        {orientBusy || heightBusy ? t('Saving…')
-                          : bakeDirty ? t('Save (Blender run)')
-                            : checkOnly ? t('Save check') : t('Save')}
-                      </button>
-                      <button type="button" className="ga-btn ga-btn-sm"
-                        disabled={(!orientDirty && !heightDirty) || heightLocked} onClick={resetDials}>
-                        {t('Reset dials')}
-                      </button>
-                      {orientSeconds !== null && !orientBusy ? (
-                        <span className="ga-form-hint" style={{ margin: 0 }}>{`${t('written in')} ${orientSeconds.toFixed(1)} s`}</span>
-                      ) : null}
-                    </div>
+                    {contactsInvalid ? (
+                      <div className="ga-form-hint" style={{ margin: '0 0 4px', color: 'var(--danger, #f85149)' }}>
+                        {t('Keep a contact row; the target “none” is no contact.')}
+                      </div>
+                    ) : null}
+                    {measureDirty && realHeights ? (
+                      <div className="ga-form-hint" style={{ margin: '0 0 4px', color: 'var(--warn, #d29922)' }}>
+                        {t('Switch “Real heights” off to save: the dials and the measured values belong to 1.70 m figures.')}
+                      </div>
+                    ) : null}
+                    <DetailToolbar inline dirty={unsaved} saving={heightLocked} saveDisabled={!canSave}
+                      saveKind={bakeDirty ? 'blender' : undefined}
+                      onSave={() => { void save() }} onDiscard={discardDraft}
+                      extra={<>
+                        {checkOnly && !unsaved ? (
+                          <button type="button" className="ga-btn ga-btn-sm" data-testid="align-check"
+                            disabled={heightLocked || realHeights || orientTarget.has_sidecar === false}
+                            onClick={() => { void storeCheck() }}>{t('Store the place check')}</button>
+                        ) : null}
+                        {orientSeconds !== null && !orientBusy ? (
+                          <span className="ga-form-hint" style={{ margin: 0 }}>{`${t('written in')} ${orientSeconds.toFixed(1)} s`}</span>
+                        ) : null}
+                      </>} />
                   </div>
                   {finalesTouched.length ? (
                     <div className="ga-form-hint" style={{ margin: 0 }}>
@@ -1993,7 +2051,7 @@ export function ClipLibrary({
       </section>
       {confirmDialog}
       <ConfirmDialog open={pendingSwitch !== null} title={t('Discard unsaved changes?')}
-        message={t('The open clip has edits that were never saved (dials, heights, contacts, bend limits or root angle). Opening another clip or set discards them.')}
+        message={t('The open entry has changes that were never saved. Continuing discards them.')}
         confirmLabel={t('Discard')} danger
         onConfirm={() => { const fn = pendingSwitch; setPendingSwitch(null); fn?.() }}
         onClose={() => setPendingSwitch(null)} />

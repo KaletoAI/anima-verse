@@ -1,9 +1,9 @@
 /**
  * Ruling A139: the CONTACT RELATIONS of a pair/group clip in the Alignment panel — which place's attached part aims at
  * which target (channel, a hand, the head front point) of which other place. The list is a draft the place preview
- * reads live (Auto-align, the bend, the role check); "Save contacts" stores it in the clip's `<kind>.json`
- * (PATCH `contact_target`), "Use inherited" drops the clip's own list so the package default (or the automatic
- * channel detection) applies again. Saving runs nothing.
+ * reads live (Auto-align, the bend, the role check) and part of the clip's one draft: its Save stores it in the
+ * clip's `<kind>.json` (PATCH `contact_target`). "Use inherited" empties the rows, and no row of its own means the
+ * package default (or the automatic channel detection) applies again. Saving runs nothing.
  */
 import { CONTACT_TARGETS, type ContactRelation, type ContactTarget } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -12,19 +12,15 @@ import type { BendLimitsWire, RootAngleWire } from './clipSets'
 
 export interface ContactSetting { relations: ContactRelation[]; source: 'clip' | 'package' | 'default' }
 
-export function ContactRelations({ roles, saved, draft, onDraft, onSave, busy }: {
+export function ContactRelations({ roles, saved, draft, onDraft, busy }: {
   /** the clip's place roles, e.g. ['a', 'b', 'c', 'd'] */
   roles: readonly string[]
   saved: ContactSetting | null | undefined
   draft: ContactRelation[]
   onDraft: (next: ContactRelation[]) => void
-  /** null = drop the clip's own list (inherit) */
-  onSave: (next: ContactRelation[] | null) => void
   busy: boolean
 }) {
   const { t } = useI18n()
-  const savedRels = saved?.relations ?? []
-  const dirty = JSON.stringify(draft) !== JSON.stringify(savedRels)
   const sourceText = saved?.source === 'clip' ? t('set for this clip')
     : saved?.source === 'package' ? t('package default') : t('automatic (the channel the part fits, B moves)')
   const set = (i: number, patch: Partial<ContactRelation>) => onDraft(draft.map((r, k) => (k === i ? { ...r, ...patch } : r)))
@@ -58,13 +54,9 @@ export function ContactRelations({ roles, saved, draft, onDraft, onSave, busy }:
         <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !free.length || roles.length < 2}
           onClick={() => { const part = free.includes('b') ? 'b' : free[0]; onDraft([...draft, { part, at: roles.find((x) => x !== part) ?? 'a', target: 'channel' }]) }}>
           {t('Add contact')}</button>
-        <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" data-testid="contact-save" disabled={busy || !dirty || !draft.length}
-          title={t('Stores the contacts with the clip (all its sets and halves). Runs nothing; Auto-align uses them at once.')}
-          onClick={() => onSave(draft)}>{t('Save contacts')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={busy || saved?.source !== 'clip'}
+        <button type="button" className="ga-btn ga-btn-sm" disabled={busy || saved?.source !== 'clip' || !draft.length}
           title={t('Drops this clip’s own contacts: the package default, or the automatic channel detection, applies again.')}
-          onClick={() => onSave(null)}>{t('Use inherited')}</button>
-        {dirty ? <span style={{ color: 'var(--warning, #d29922)' }}>{t('unsaved — the preview already uses it')}</span> : null}
+          onClick={() => onDraft([])}>{t('Use inherited')}</button>
       </div>
     </div>
   )
@@ -72,20 +64,21 @@ export function ContactRelations({ roles, saved, draft, onDraft, onSave, busy }:
 
 /** Ruling A145: the clip's BEND LIMITS in the Contacts panel — how far the attached part may bend in all toward its
  *  target once its tip is near the opening (`chainBend.ts`), ONE total per state: raised (stiff) bends only at the
- *  root, resting (loose) at every joint; blended by how far the part is raised. Auto-align never bends. The draft acts on the preview at once; "Save bend limits" stores them in the clip's
+ *  root, resting (loose) at every joint; blended by how far the part is raised. Auto-align never bends. The draft acts on the preview at once; the clip's Save stores them in its
  *  `<kind>.json` (PATCH `bend_limits`), "Use inherited" drops them (package default or the core default). Runs nothing. */
 export interface BendSetting { limits: BendLimitsWire; source: 'clip' | 'package' | 'default' }
 
-export function BendLimitsEditor({ saved, draft, onDraft, onSave, busy }: {
+export function BendLimitsEditor({ saved, draft: own, onDraft, fallback, busy }: {
   saved: BendSetting | null | undefined
-  draft: BendLimitsWire
-  onDraft: (next: BendLimitsWire) => void
-  onSave: (next: BendLimitsWire | null) => void
+  /** null = no limits of its own; the fields then show the fallback */
+  draft: BendLimitsWire | null
+  onDraft: (next: BendLimitsWire | null) => void
+  fallback: BendLimitsWire
   busy: boolean
 }) {
   const { t } = useI18n()
-  const dirty = !!saved && JSON.stringify(draft) !== JSON.stringify(saved.limits)
-  const sourceText = saved?.source === 'clip' ? t('set for this clip')
+  const draft = own ?? fallback
+  const sourceText = !own ? t('inherited after saving') : saved?.source === 'clip' ? t('set for this clip')
     : saved?.source === 'package' ? t('package default') : t('core default')
   const num = (state: 'raised' | 'resting', key: keyof BendLimitsWire['raised'], max: number, label: string) => (
     <label style={{ display: 'inline-flex', gap: 2, alignItems: 'center' }} title={label}>
@@ -111,13 +104,9 @@ export function BendLimitsEditor({ saved, draft, onDraft, onSave, busy }: {
       </div>
       <div className="ga-form-hint" style={{ margin: 0 }}>{t('In all')}</div>
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-        <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" data-testid="bend-save" disabled={busy || !dirty}
-          title={t('Stores the bend limits with the clip (all its sets and halves). Runs nothing; the preview uses them at once.')}
-          onClick={() => onSave(draft)}>{t('Save bend limits')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={busy || saved?.source !== 'clip'}
+        <button type="button" className="ga-btn ga-btn-sm" disabled={busy || saved?.source !== 'clip' || !own}
           title={t('Drops this clip’s own bend limits: the package default, or the core default, applies again.')}
-          onClick={() => onSave(null)}>{t('Use inherited')}</button>
-        {dirty ? <span style={{ color: 'var(--warning, #d29922)' }}>{t('unsaved — the preview already uses it')}</span> : null}
+          onClick={() => onDraft(null)}>{t('Use inherited')}</button>
       </div>
     </div>
   )
@@ -125,18 +114,14 @@ export function BendLimitsEditor({ saved, draft, onDraft, onSave, busy }: {
 
 /** Ruling A158: the attached part's DIRECT root angle — two sliders, the preview turns the part at once (no Auto-align,
  *  partner near or far). Pitch: down ← → up toward the belly, about the body's side axis; turn: the figure's left ← →
- *  right, about its up axis. "Save root angle" stores it in the clip's `<kind>.json` (PATCH `root_angle`); every
+ *  right, about its up axis. The clip's Save stores it in its `<kind>.json` (PATCH `root_angle`); every
  *  renderer applies it before the bend (which turns on top of it), and Auto-align starts from it without changing it. */
-export function RootAngleEditor({ saved, draft, onDraft, onSave, busy }: {
-  saved: RootAngleWire | null | undefined
+export function RootAngleEditor({ draft, onDraft, busy }: {
   draft: RootAngleWire
   onDraft: (next: RootAngleWire) => void
-  onSave: (next: RootAngleWire | null) => void
   busy: boolean
 }) {
   const { t } = useI18n()
-  const base = saved ?? { pitch_deg: 0, yaw_deg: 0 }
-  const dirty = draft.pitch_deg !== base.pitch_deg || draft.yaw_deg !== base.yaw_deg
   const row = (key: keyof RootAngleWire, max: number, label: string, low: string, high: string, title: string) => (
     <div style={{ display: 'grid', gap: 1 }} title={title}>
       <div>
@@ -164,12 +149,6 @@ export function RootAngleEditor({ saved, draft, onDraft, onSave, busy }: {
         t('Pitches the part at its root about the body’s side axis: up toward the belly, or down away from it.'))}
       {row('yaw_deg', 30, t('Root turn'), t('left'), t('right'),
         t('Turns the part at its root about the body’s up axis, to the figure’s own left or right.'))}
-      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-        <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" data-testid="root-angle-save" disabled={busy || !dirty}
-          title={t('Stores the root angle with the clip (all its sets and halves); the 3D client plays it too.')}
-          onClick={() => onSave(draft)}>{t('Save root angle')}</button>
-        {dirty ? <span style={{ color: 'var(--warning, #d29922)' }}>{t('unsaved — the preview already uses it')}</span> : null}
-      </div>
     </div>
   )
 }
