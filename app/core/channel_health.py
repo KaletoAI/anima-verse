@@ -127,13 +127,11 @@ class ChannelHealthMonitor:
         if not media_generation_enabled():
             return
 
-        # Delegate to the backend's own protocol check; this also refreshes
-        # backend.available for the selection logic.
-        try:
-            healthy = bool(backend.check_availability())
-        except Exception as e:
-            logger.debug("Health check %s failed: %s", channel_key, e)
-            healthy = False
+        # The backend's own protocol check, shared with a probe that already
+        # runs on it; it also refreshes backend.available for the selection.
+        from app.imagegen import probes
+        probes.probe([backend])
+        healthy = backend.reachable
 
         with self._lock:
             prev_entry = self._status.get(channel_key)

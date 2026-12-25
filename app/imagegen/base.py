@@ -617,6 +617,11 @@ class ImageBackend(ABC):
         """Whether anything is known about the reachability of this backend."""
         return self._available is not None
 
+    @property
+    def reachable(self) -> bool:
+        """What the last probe said, whether or not a cooldown is running."""
+        return self._available is not False
+
     @available.setter
     def available(self, value: bool) -> None:
         self._available = bool(value)
