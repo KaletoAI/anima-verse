@@ -36,7 +36,23 @@ mesh + rig (shape) = 6 + 5 = 11 orders (I = image, M = mesh, R = rig; p = plain,
        full_body). The plain body built with the old identity and fingerprint: 4 views + mesh + rig = 6 orders (the shape's
        dressed picture is made from the profile image, so it stops there and is remembered). Current before the update; after the
        stamp the same base and shape, prompts current, an empty refresh plan, 0 orders. Age 30 -> 62: 0 orders, the same
-       base. Another reference picture is another body.
+       base.
+[T] Nothing becomes due by the update, and nothing newly automatic, where the stored front and today's picture differ
+    (review stage 3). Before the update the identity held the words and the profile image, never the full-body reference:
+    a reference picked, changed or taken away left the body standing with the reason "reference", which the manual Build
+    refreshes and neither the automatic Build nor the idle improvement ``base_refresh`` does.
+    T1 ``Solo``, its reference changed: the same body, manual plan "reference", improvement none, 0 orders.
+    T2 its reference taken away: the same three answers. The same state from before the update (the words in the
+       fingerprint, no reference any more): the stamp makes the fingerprint today's, the three answers hold.
+    T3 ``Words``: no picture, naked. 4 views + mesh + rig = 6 orders, made from text. A reference picked: the same three
+       answers; taken away again: nothing due at all. The age changed: another body, as before the update. The stamp on
+       the same body with the reference picked before the update: the same answers, and another age is another body.
+    T4 a profile image added after the update: another body, missing for the Build — as before the update, whose
+       identity held the image's name — and no candidate of the improvement.
+    T5 a text front stored while there was a profile image (before Ruling A74b; identity by the words and
+       [image name, size], no ``front_reference``): after the stamp the same body, the three answers, prompts current —
+       also after age 30 -> 62. The words are no reason any more; a reworded text of the program is one as ever
+       (``BODY_TEXT`` with one more clause: "older_prompts").
 [O] Old code, pinned to d2ceaea6e: the shape key reads the caller's variant alone; the identity always hashes the words.
 """
 import hashlib
@@ -352,8 +368,81 @@ def main() -> int:
         change(age=62)
         check("[F7] another age: the same figure", ids(), before)
         check("[F7] another age: 0 orders", (build(), base_body.prompts_current(name, before[0])), ([], True))
+
+        print("[T] a stored front and another picture")
+        from app.core.improvements.types import base_refresh
+
+        def answers():
+            """What the manual Build, the idle improvement and the automatic Build make of the plain body."""
+            figure.invalidate()
+            profile = get_character_profile(name)
+            return (base_body.base_refresh_plan(name, missing=True)["reason"], base_refresh._judge(name, profile), build())
+
+        by_hand = ("reference", None, [])
+        change(age=30)
         pick("other.png")
-        check("[F7] another reference, another body", ids()[0] != before[0], True)
+        check("[T1] another reference: the same body", ids()[0], before[0])
+        check("[T1] a person's click only", answers(), by_hand)
+        change(full_body_reference={})
+        check("[T2] no reference: the same body", ids()[0], before[0])
+        check("[T2] a person's click only", answers(), by_hand)
+        for path in views_of(before[0]):
+            path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "view_fingerprint"}))
+        as_before(before[0], solo_identity(name), old_fingerprint(get_character_profile(name)))
+        set_world_setting(figure_migration.PICTURE_STAMP_FLAG, "")
+        check("[T2] stamped", figure_migration.stamp_base_pictures_once().get(name), [before[0]])
+        check("[T2] the same body after the update", ids()[0], before[0])
+        check("[T2] a person's click only, after the update", answers(), by_hand)
+
+        name = "Words"
+        check("create Words", save_character_profile(
+            name, {"template": "human-roleplay", "gender": "female", "age": 30, "height": 168}, create_new=True), True)
+        gallery = get_character_images_dir(name)
+        gallery.mkdir(parents=True, exist_ok=True)
+        for file, colour in (("full.png", (70, 80, 90)), ("face.png", (20, 30, 40))):
+            (gallery / file).write_bytes(png(colour))
+        refs = get_character_dir(name) / "model_refs"
+        check("[T3] a body from the words", build(), ["I"] * 4 + ["Mp", "Rp"])
+        words = ids()[0]
+        check("[T3] made from text", base_body.stored_front_reference(name, words), {"method": "text"})
+        check("[T3] nothing due", answers(), ("", None, []))
+        pick("full.png")
+        check("[T3] a reference picked: the same body", ids()[0], words)
+        check("[T3] a person's click only", answers(), by_hand)
+        for path in views_of(words):
+            path.write_text(json.dumps({key: v for key, v in json.loads(path.read_text()).items() if key != "view_fingerprint"}))
+        set_world_setting(figure_migration.PICTURE_STAMP_FLAG, "")
+        check("[T3] stamped", figure_migration.stamp_base_pictures_once().get(name), [words])
+        check("[T3] the same after the update", (ids()[0], answers()), (words, by_hand))
+        check("[T3] another age beside the reference, another body",
+              base_body.base_signature(name, profile={**get_character_profile(name), "age": 62}) != words, True)
+        change(full_body_reference={})
+        check("[T3] taken away again", (ids()[0], answers()), (words, ("", None, [])))
+        aged = {**get_character_profile(name), "age": 62}
+        check("[T3] another age, another body", base_body.base_signature(name, profile=aged) != words, True)
+        change(profile_image="face.png")
+        check("[T4] a profile image, another body", ids()[0] != words, True)
+        check("[T4] missing for the Build, nothing for the improvement",
+              (base_body.base_refresh_plan(name, missing=True)["reason"],
+               base_refresh._judge(name, get_character_profile(name))), ("missing", None))
+
+        payload = {"version": 4, "head": "", "profile_image": ["face.png", (gallery / "face.png").stat().st_size],
+                   "appearance": base_body.base_appearance(name, profile=get_character_profile(name), base_fragments=True)}
+        with_image = "base" + hashlib.md5(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:8]
+        for path in views_of(words):
+            path.write_text(json.dumps({**{k: v for k, v in json.loads(path.read_text()).items()
+                                           if k not in ("view_fingerprint", "front_reference")}, "base_identity": with_image}))
+        set_world_setting(figure_migration.PICTURE_STAMP_FLAG, "")
+        check("[T5] stamped", figure_migration.stamp_base_pictures_once().get(name), [words])
+        for age in (30, 62):
+            change(age=age)
+            check(f"[T5] age {age}: the same body, its prompts current",
+                  (ids()[0], base_body.prompts_current(name, words)), (words, True))
+            check(f"[T5] age {age}: a person's click only", answers(), by_hand)
+        body_text = base_body.BODY_TEXT
+        base_body.BODY_TEXT += ", light freckles"
+        check("[T5] another text of the program counts", base_body.base_refresh_plan(name)["reason"], "older_prompts")
+        base_body.BODY_TEXT = body_text
 
         print(f"[O] old code {OLD_COMMIT}")
 

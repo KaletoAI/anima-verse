@@ -1545,19 +1545,29 @@ def _write_json(path: Path, data: Dict[str, Any]) -> None:
 
 def _stamp_base_set(name: str, refs: Path, signature: str, profile: Dict[str, Any], identity: str) -> bool:
     """Give the stored set ``signature`` today's ``identity``, and today's fingerprint to every view whose recorded one
-    was current under the old rule. True when a sidecar was written."""
+    was current under the old rule. True when a sidecar was written.
+
+    A front made from text alone keeps its fingerprint. Beside a profile image it records the words it was made with
+    (``base_body.MADE_WITH_WORDS``); without one its set stays the words' own, a full-body reference picked or not
+    (``base_body.stored_base_of_head`` finds it)."""
     from app.core import base_body
     front_path = refs / f"tpose_{signature}.json"
     front = _read_sidecar_dict(front_path)
     made_from = front.get("front_reference") if isinstance(front.get("front_reference"), dict) else {}
     old = new = ""
     earlier: Set[str] = set()
+    made_with: Dict[str, Any] = {}
     if made_from.get("method") == base_body.FRONT_FROM_REFERENCE:
         source = str(made_from.get("source") or "")
         old = _fingerprint_with_words(name, profile, source)
         # Ruling A92: a full-body front rendered with the skin step counts as current without it.
         earlier = {old, _fingerprint_with_words(name, profile, "")}
         new = base_body.prompt_fingerprint(name, profile=profile, source=source, picture=True)
+    elif base_body.profile_image_id(name, profile)[0]:
+        made_with = {base_body.MADE_WITH_WORDS: front.get(base_body.MADE_WITH_WORDS)
+                     or base_body.base_appearance(name, profile=profile, base_fragments=True)}
+    else:
+        identity = _identity_with_words(name, profile)
     paths = {front_path: front, **{p: _read_sidecar_dict(p) for p in sorted(refs.glob(f"tpose*_{signature}.json"))}}
     current = [p for p, meta in paths.items() if new and meta and (
         meta.get("prompt_fingerprint") in earlier or base_body.recorded_fingerprint(
@@ -1566,7 +1576,8 @@ def _stamp_base_set(name: str, refs: Path, signature: str, profile: Dict[str, An
     for path, meta in paths.items():
         if not meta and path != front_path:
             continue
-        data = {**meta, "base_identity": identity, **({"prompt_fingerprint": new} if path in current else {})}
+        data = {**meta, "base_identity": identity, **({"prompt_fingerprint": new} if path in current else {}),
+                **(made_with if path == front_path else {})}
         if data != meta:
             _write_json(path, data)
             wrote = True
@@ -1622,7 +1633,7 @@ def stamp_base_pictures(name: str) -> List[str]:
     """Carry one character's base sets made before the words left the identity over to it (section above) and give
     the views of every current set the record of their own texts. Returns the signatures of the sets a sidecar of
     which was written."""
-    from app.core import base_body, body_shape, full_body_reference
+    from app.core import base_body, body_shape
     from app.models.character import get_character_dir, get_character_profile
     refs = get_character_dir(name) / "model_refs"
     if base_body.BASE_BODY_VERSION != _WORDS_VERSION or not refs.is_dir():
@@ -1630,10 +1641,8 @@ def stamp_base_pictures(name: str) -> List[str]:
     profile = get_character_profile(name, strict=True) or {}
     stamped: Set[str] = set()
     with body_shape.forced(body_shape.PICTURE):
-        if (not base_body.profile_image_id(name, profile)[0]
-                and full_body_reference.base_image(name, profile=profile) is None):
-            # Made from text: the words are the prompt, the identity is what it was.
-            return sorted(_stamp_view_fingerprints(name, profile))
+        # Without any picture the identity is what it was. The sets are gone through all the same: one made from a
+        # full-body reference that is gone now still has the words in its fingerprint.
         moves = {_identity_with_words(name, p): (base_body.base_identity(name, profile=p), p)
                  for p in reversed(_head_profiles(name, profile))}
         for image in sorted(refs.glob("tpose_base*.png")):

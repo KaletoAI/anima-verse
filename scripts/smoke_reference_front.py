@@ -323,6 +323,10 @@ def main() -> int:
         front_json = refs / f"tpose_{bsig}.json"
         meta = json.loads(front_json.read_text())
         meta.pop("front_reference")
+        # A front from before A74b was rendered with the text prompts, the character block among them, and knew no record
+        # of a view's own texts.
+        meta.pop("view_fingerprint", None)
+        meta["prompt_fingerprint"] = base_body.prompt_fingerprint("Demo", source="", picture=False)
         front_json.write_text(json.dumps(meta))
         state = base_body.front_reference_state("Demo")
         check("pre-A74b front: made from text", state["reason"], base_body.FRONT_MADE_FROM_TEXT)

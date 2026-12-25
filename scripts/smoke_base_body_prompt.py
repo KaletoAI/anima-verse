@@ -67,9 +67,14 @@ frag text — an unfilled placeholder drops the fragment.
     spot is male-only -> nothing. human declares none. So
     negative = BASE + ", visible marking".
 [6] base_signature: "base" + 8 hex = 12 chars, no "-"/"_"; identical on a
-    second call; changes when the profile image file changes (other name and
-    size) and when the skin tone changes (olive -> fair) — the tone only
-    sits in the character block, so the block is hashed.
+    second call; changes when the profile image file changes (another picture).
+    Two rules for the words of the character block (review 2026-12-25):
+    made from a PICTURE (Demo's profile image) the front's prompt names none of
+    them, so another skin tone (olive -> fair) keeps signature and fingerprint;
+    made from TEXT alone (no profile image) the block is the prompt, so the same
+    change is another signature and another fingerprint. [10] checks both rules with a
+    pack slot's ``base_body_prompt`` (no tail, long tail, short tail: one signature
+    with the picture, three from text).
 [7] Admin pose overrides: the base FRONT is a constant, so an override of
     image_generation.tpose_prompt changes neither the front prompt nor the
     signature. The base back is a constant too: tpose_back_prompt = "custom
@@ -384,7 +389,15 @@ def main() -> int:
         check("profile image changes it", base_body.base_signature(name, profile=other_image) != sig, True)
         fair = json.loads(json.dumps(stored))
         fair["body_slots"]["skin"]["tone"] = "fair"
-        check("skin tone changes it", base_body.base_signature(name, profile=fair) != sig, True)
+        text_only = lambda prof: {**prof, "profile_image": ""}   # noqa: E731 — the same character without a picture
+        check("made from a picture: skin tone keeps it", base_body.base_signature(name, profile=fair), sig)
+        check("made from a picture: skin tone keeps the fingerprint",
+              base_body.prompt_fingerprint(name, profile=fair), base_body.prompt_fingerprint(name, profile=stored))
+        check("made from text: skin tone changes it", base_body.base_signature(name, profile=text_only(fair))
+              != base_body.base_signature(name, profile=text_only(stored)), True)
+        check("made from text: skin tone changes the fingerprint",
+              base_body.prompt_fingerprint(name, profile=text_only(fair))
+              != base_body.prompt_fingerprint(name, profile=text_only(stored)), True)
 
         print("[7] admin pose overrides")
         # The admin overrides are read through model_refs._cfg — patched for
@@ -448,13 +461,14 @@ def main() -> int:
               False)
         sig_none = base_body.base_signature(name, profile=stored)
         sig_long = base_body.base_signature(name, profile=long_tail)
-        check("value changes signature", sig_long != sig_none, True)
+        check("made from a picture: value keeps signature", sig_long, sig_none)
         short_tail = json.loads(json.dumps(stored))
         short_tail["body_slots"]["tail"] = {"length": "short"}
         check("short tail appearance", base_body.base_appearance(name, profile=short_tail),
               APPEARANCE + ", short tail")
-        check("short vs long signature", base_body.base_signature(name, profile=short_tail)
-              not in (sig_none, sig_long), True)
+        check("made from a picture: short keeps signature", base_body.base_signature(name, profile=short_tail), sig_none)
+        check("made from text: no, long and short tail are three signatures",
+              len({base_body.base_signature(name, profile=text_only(p)) for p in (stored, long_tail, short_tail)}), 3)
         male_tail = dict(long_tail, gender="male")
         check("male: spot then tail",
               base_body.base_appearance(name, profile=male_tail).endswith(", pale spot, long tail"), True)

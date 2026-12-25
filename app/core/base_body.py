@@ -429,7 +429,7 @@ def _haired_front_pose(character_name: str, hair: str, profile: Dict[str, Any]) 
 
 
 def base_character(character_name: str, view: str, *,
-                   profile: Optional[Dict[str, Any]] = None) -> Optional[str]:
+                   profile: Optional[Dict[str, Any]] = None, words: Optional[str] = None) -> Optional[str]:
     """The CHARACTER BLOCK of one base view, for the style's ``{character}``
     slot: on the front ``BALD_HEAD``, ``BODY_TEXT`` and
     ``base_appearance`` — the words that shape the figure, right after the
@@ -437,13 +437,14 @@ def base_character(character_name: str, view: str, *,
     an edit of the front takes the body from the image, and its prompt is the
     short ``BASE_VIEW_PROMPTS`` text alone (user test 2026-11-09: the block
     changed nothing). A haired base (``hair_text``) names its hair in
-    ``BALD_HEAD``'s place."""
+    ``BALD_HEAD``'s place. ``words`` stands in ``base_appearance``'s place
+    (``MADE_WITH_WORDS``)."""
     if view not in BASE_VIEWS:
         raise ValueError(f"unknown base-body view: {view!r}")
     if view != "front":
         return None
     profile = _profile_of(character_name, profile)
-    appearance = base_appearance(character_name, profile=profile, base_fragments=True)
+    appearance = words or base_appearance(character_name, profile=profile, base_fragments=True)
     head = hair_text(character_name, profile=profile) or BALD_HEAD
     return ", ".join(p for p in (head, BODY_TEXT, appearance) if p)
 
@@ -531,8 +532,9 @@ def profile_image_id(character_name: str, profile: Dict[str, Any]) -> List[Any]:
 def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = None,
                   head: Optional[str] = None) -> str:
     """``"base" + 8 hex`` over what the base body IS: the current profile image
-    (its content) — without one the full-body reference the front is an edit of
-    (``front_source_image``; the picture as picked, whatever is post-processed) — the head (``base_head``: the
+    (its content) — without one that there is a full-body reference the front is an edit of
+    (``front_source_image``; not which one: another reference is ``front_reference_state``'s, a person's
+    click) — the head (``base_head``: the
     worn ``body`` hairstyle's text, a temporary NPC's hair field, or "" = bald
     — decision 2026-11-27: a hairstyle change goes through the plain body) and
     ``BASE_BODY_VERSION``. Only without any picture also the character's base
@@ -554,14 +556,21 @@ def base_identity(character_name: str, *, profile: Optional[Dict[str, Any]] = No
         return body_shape.identity(profile)
     from app.core import full_body_reference
     from app.core.model_refs import current_profile_image
+    picture = file_sha256(current_profile_image(character_name, profile=profile))
+    reference = not picture and full_body_reference.base_image(character_name, profile=profile) is not None
+    return _identity_of(character_name, profile, head, picture=picture, reference=reference)
+
+
+def _identity_of(character_name: str, profile: Dict[str, Any], head: Optional[str], *, picture: str = "",
+                 reference: bool = False) -> str:
+    """``base_identity`` of a body made from the profile image with the content ``picture``, from a full-body
+    reference, or (neither) from the words."""
     payload: Dict[str, Any] = {"version": BASE_BODY_VERSION,
                                "head": base_head(character_name, profile=profile) if head is None else head}
-    picture = file_sha256(current_profile_image(character_name, profile=profile))
-    reference = "" if picture else file_sha256(full_body_reference.base_image(character_name, profile=profile))
     if picture:
         payload["picture"] = picture
     elif reference:
-        payload["full_body"] = reference
+        payload["full_body"] = True
     else:
         payload.update(appearance=base_appearance(character_name, profile=profile, base_fragments=True),
                        profile_image=profile_image_id(character_name, profile))
@@ -602,10 +611,27 @@ def prompt_fingerprint(character_name: str, *, profile: Optional[Dict[str, Any]]
     return _texts_fingerprint(character_name, BASE_VIEWS, profile, source=source, picture=picture)
 
 
-def _texts_fingerprint(character_name: str, views, profile: Dict[str, Any], *, source: str, picture: bool) -> str:
-    """12 hex over the texts of ``views``, the front's skin detail step with the front (``prompt_fingerprint``)."""
+#: Front sidecar key: the appearance words (``base_appearance``) a front made from text alone was rendered with, written
+#: by ``figure_migration.stamp_base_pictures`` when its set came under the profile image's identity. That one holds no
+#: words, so changed words name no other body there; compared with today's words the set would become ``OLDER_PROMPTS``
+#: and the idle ``base_refresh`` improvement would render it from the picture — a person's decision
+#: (``front_reference_state``). A new front writes a new sidecar without it.
+MADE_WITH_WORDS = "made_with_words"
+
+
+def _front_source_of(front: Dict[str, Any]) -> str:
+    """``front_reference["source"]`` of a front's sidecar."""
+    made_from = front.get("front_reference")
+    return str(made_from.get("source") or "") if isinstance(made_from, dict) else ""
+
+
+def _texts_fingerprint(character_name: str, views, profile: Dict[str, Any], *, source: str, picture: bool,
+                       words: Optional[str] = None) -> str:
+    """12 hex over the texts of ``views``, the front's skin detail step with the front (``prompt_fingerprint``).
+    ``words``: the appearance words of the front's block instead of today's."""
     payload: Dict[str, Any] = {view: [None if picture else
-                                      _fingerprint_form(base_character(character_name, view, profile=profile)),
+                                      _fingerprint_form(base_character(character_name, view, profile=profile,
+                                                                       **({"words": words} if words else {}))),
                                       *base_prompt(character_name, view, profile=profile, picture=picture)]
                                for view in views}
     if "front" in views:
@@ -625,7 +651,8 @@ def view_fingerprint(character_name: str, view: str, front: Dict[str, Any], *,
     made_from = front.get("front_reference") if isinstance(front.get("front_reference"), dict) else {}
     return _texts_fingerprint(character_name, (view,), _profile_of(character_name, profile),
                               source=str(made_from.get("source") or ""),
-                              picture=made_from.get("method") == FRONT_FROM_REFERENCE)
+                              picture=made_from.get("method") == FRONT_FROM_REFERENCE,
+                              words=front.get(MADE_WITH_WORDS))
 
 
 def older_prompt_views(character_name: str, signature: str, *,
@@ -707,13 +734,18 @@ def recorded_fingerprint(character_name: str, signature: str, view: str, meta: D
     (``view_fingerprint``), or — in a record without that — when the Ruling A74a carry-over
     holds for it — the front by ``_view_carried``; another view by its own
     texts, with the front's recorded fingerprint (one render's global inputs,
-    the skin step among them) and a front that is carried itself."""
+    the skin step among them) and a front that is carried itself.
+    A set whose front names the words it was made with (``MADE_WITH_WORDS``) is compared with those words."""
     recorded = str(meta.get("prompt_fingerprint") or "")
     if not recorded or recorded == current:
         return recorded
+    front = meta if view == "front" else _front_sidecar(character_name, signature)
+    if front.get(MADE_WITH_WORDS) and recorded == _texts_fingerprint(
+            character_name, BASE_VIEWS, _profile_of(character_name, profile), source=_front_source_of(front),
+            picture=False, words=front[MADE_WITH_WORDS]):
+        return current
     if meta.get("view_fingerprint"):
         # The view's own texts decide, whatever changed in another view's.
-        front = meta if view == "front" else _front_sidecar(character_name, signature)
         own = view_fingerprint(character_name, view, front, profile=profile)
         return current if meta["view_fingerprint"] == own else recorded
     if _full_body_skin_carried(character_name, signature, recorded, profile):
@@ -807,18 +839,29 @@ def _stored_base_for(character_name: str, identity: str) -> Optional[str]:
 _stored_base_memo: Dict[str, Tuple[Any, Optional[str]]] = {}
 
 
-def stored_base_of_head(character_name: str, head: str, *,
+def stored_base_of_head(character_name: str, head: Optional[str], *,
                         profile: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """The signature of the stored base set whose identity is
     ``base_identity(character_name, profile=profile, head=head)`` — the plain
-    body a hairstyle with this head stands on, when it is built; None when none
+    body a hairstyle with this head (None = the head worn now) stands on, when it is built; None when none
     is stored."""
+    from app.core import body_shape, full_body_reference
+    from app.core.model_refs import current_profile_image, find_ref_image
     profile = _profile_of(character_name, profile)
     identity = base_identity(character_name, profile=profile, head=head)
-    from app.core.model_refs import find_ref_image
     if find_ref_image(character_name, "tpose", identity) is not None:
         return identity
-    return _stored_base_for(character_name, identity)
+    stored = _stored_base_for(character_name, identity)
+    if (stored or body_shape.uses_sliders(profile)
+            or file_sha256(current_profile_image(character_name, profile=profile))):
+        return stored
+    # Without a profile image a full-body reference picked or taken away makes no other body: the stored one stays
+    # and is outdated by its reference (``front_reference_state``), which only a person refreshes.
+    picked = full_body_reference.base_image(character_name, profile=profile) is not None
+    before = _identity_of(character_name, profile, head, reference=not picked)
+    if find_ref_image(character_name, "tpose", before) is not None:
+        return before
+    return _stored_base_for(character_name, before)
 
 
 def stored_head_bases(character_name: str, *, profile: Optional[Dict[str, Any]] = None) -> Set[str]:
@@ -842,14 +885,11 @@ def base_signature(character_name: str, *, profile: Optional[Dict[str, Any]] = N
     """The signature of the base set the character stands on — the key of
     its files (``model_refs/tpose*_<sig>``, ``model3d/<sig>.glb``, the outfit
     models' ``base_signature``): the stored set that belongs to the current
-    ``base_identity`` (``_stored_base_for``), else the identity itself (the
+    ``base_identity`` (``stored_base_of_head`` with the head worn now), else the identity itself (the
     name the next render gets). Prompt wording is NOT part of it."""
     profile = _profile_of(character_name, profile)
-    identity = base_identity(character_name, profile=profile)
-    from app.core.model_refs import find_ref_image
-    if find_ref_image(character_name, "tpose", identity) is not None:
-        return identity
-    return _stored_base_for(character_name, identity) or identity
+    return (stored_base_of_head(character_name, None, profile=profile)
+            or base_identity(character_name, profile=profile))
 
 
 def prompts_current(character_name: str, signature: str, *, profile: Optional[Dict[str, Any]] = None) -> bool:
