@@ -138,6 +138,14 @@ export function queueAgainst(buf: PendingFields, target: string,
   return next
 }
 
+/** What a number field holds when it is left. `entered` is its text and value when it got the focus: the same text again
+ *  is that value, so an empty field nobody filled stays empty. An emptied number is 0, an int takes no fraction. */
+export function numberOnLeave(type: 'int' | 'float', text: string, entered: { text: string; value: unknown }): unknown {
+  if (text === entered.text) return entered.value
+  const num = type === 'float' ? parseFloat(text) : parseInt(text, 10)
+  return Number.isNaN(num) ? 0 : num
+}
+
 /** Remember home place and room; back to the stored pair is nothing pending. */
 export function queueHome(buf: PendingFields, home: HomePlace, stored: HomePlace): PendingFields {
   const next = new Map(buf)

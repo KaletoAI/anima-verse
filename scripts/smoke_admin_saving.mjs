@@ -10,6 +10,11 @@
  * a finding, and so is one handed to a component under a prop that this component binds to ITS onChange or onBlur
  * (followed through any number of components). An <input type="file"> is left out: choosing the file IS the upload.
  *
+ * WHAT IT DOES NOT SEE: a write in an effect that watches a state; a write behind a function imported from a file that is
+ * no api.ts, or returned by a hook of another file; a component that takes its props as one object (props.x) or passes
+ * them on by spreading; other events than onChange and onBlur (a checkbox with onClick, onKeyDown); components of the same
+ * name in two files are one to it; the server's pages (static/admin) and packages/player-ui.
+ *
  * What may write at once is in ALLOWED, one line with its reason each: a switch for something that is running, or a
  * request that stores nothing. Section 6 of the review's list of the saving rule is the source.
  *
@@ -22,6 +27,7 @@
  *              <input type="file" onChange={save} />                                     -> 0
  *              function Row({ onSet }) { <input onChange={onSet} /> }  <Row onSet={save} /> -> 1
  *              the same, Row binds onSet to a button's onClick                           -> 0
+ *              the same with a prop that is not named on…: <Home saveHome={save} />      -> 1
  *   this tree: none but ALLOWED, and every line of ALLOWED is still one.
  *   the old code (pinned: d2ceaea6e): the immediate writes the review read are among the findings (OLD below).
  */
@@ -67,11 +73,11 @@ const isWrite = (n, src) => ts.isCallExpression(n) && ts.isIdentifier(n.expressi
   && (WRITE.has(n.expression.text) || (n.expression.text === 'fetch' && /method:/.test(n.arguments[1]?.getText(src) ?? '')));
 
 /** Does the node reach a write: one of its own, or a name that writes. The component functions are no steps on the way. */
-function reaches(node, src, writing) {
+function reaches(node, src, writing, own = true) {
   let hit = false;
   walk(node, (n) => {
     if (hit) return;
-    if (isWrite(n, src)) hit = true;
+    if (own && isWrite(n, src)) hit = true;
     else if (ts.isIdentifier(n) && writing.has(n.text) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)
       && !(ts.isPropertyAssignment(n.parent) && n.parent.name === n) && !ts.isJsxAttribute(n.parent)) hit = true;
   });
@@ -132,8 +138,7 @@ export function immediateWrites(sources) {
             const local = element.name.getText(src);
             const key = owner + '.' + (element.propertyName?.getText(src) ?? local);
             // A prop called by a function of this component counts as well as one bound directly.
-            if (!fieldProps.has(key) && /^on[A-Z]/.test(local)
-              && reaches(attribute.initializer, src, callersOf(p, src, local))) { fieldProps.add(key); grown = true; }
+            if (!fieldProps.has(key) && reaches(attribute.initializer, src, callersOf(p, src, local), false)) { fieldProps.add(key); grown = true; }
           }
         }
       }
@@ -203,16 +208,21 @@ const COUNT = {
   'through a component': ['<Row onSet={save} />', 1],
   'through a function of a component': ['<Wrapped onSet={save} />', 1],
   'a component with a button': ['<Bar onSet={save} />', 0],
-};
+  'a prop of another name': ['<Home saveHome={save} />', 1],};
 for (const [label, [jsx, want]] of Object.entries(COUNT)) {
   const text = 'function Row({ onSet }) { return <input onChange={onSet} /> }\n'
     + 'function Wrapped({ onSet }) { const go = (v) => { onSet(v) }; return <input onBlur={() => go(1)} /> }\n'
     + 'function Bar({ onSet }) { return <button onClick={onSet} /> }\n'
+    + 'function Home({ saveHome }) { return <select onChange={(e) => saveHome({ home: e.target.value })} /> }\n'
     + 'function Tab() { const save = useCallback(async () => { await apiPut(u, b) }, []); const wrap = (v) => save(v); return ' + jsx + ' }';
   eq(label, immediateWrites({ 'tabs/a.tsx': text }).length, want);
 }
 eq('a writer of an api.ts', immediateWrites({ 'tabs/xApi.ts': 'export const put = (b) => apiPut("/x", b)',
   'tabs/a.tsx': 'import { put } from "./xApi"; const A = () => <input onBlur={() => { void put(1) }} />' }).length, 1);
+
+eq('a component that writes itself: its field alone, not every prop handed to it', immediateWrites({ 'tabs/a.tsx':
+  'function Own({ id, label }) { return <input title={label} onChange={() => apiPut(id, b)} /> }\n'
+  + 'function Tab() { const save = () => apiPut(u, b); return <Own id={1} label={save} /> }' }).length, 1);
 
 const here = inTabs(immediateWrites(read(ROOT)));
 const allowedBy = (finding) => ALLOWED.find(([start]) => finding.startsWith(start));
@@ -221,7 +231,7 @@ eq('the lines of the list, each as often as it says', ALLOWED.map(([start]) => h
   ALLOWED.map(([, count]) => count));
 
 // The code before the review's fixes: what its list A names by file, each written by a field.
-const OLD = ['characters/GalleryAccess', 'characters/RelationshipAddresses', 'characters/SkillsTab', 'characters/FaceSettings',
+const OLD = ['characters/CharactersTab', 'characters/GalleryAccess', 'characters/RelationshipAddresses', 'characters/SkillsTab', 'characters/FaceSettings',
   'characters/FitSettings', 'characters/FieldHairstyles', 'map/MapTab', 'map/SurfaceTexturesTab', 'poses/ClipLibrary',
   'improvements/QueueView', 'world/BuildingModelPanel', 'world/RoomModelAdjust', 'world/RoomItems'];
 const tmp = mkdtempSync(join(tmpdir(), 'smoke_admin_saving_'));
@@ -229,6 +239,7 @@ try {
   execFileSync('sh', ['-c', 'git archive d2ceaea6e frontend/src | tar x -C "$0"', tmp], { cwd: ROOT });
   const old = inTabs(immediateWrites(read(tmp))).filter((f) => !allowedBy(f));
   eq('the old code: files that are not found', OLD.filter((name) => !old.some((f) => f.startsWith('tabs/' + name + '.tsx'))), []);
+  eq('the old code: home and room of the character sheet', old.filter((f) => f.includes('<ActivityHomeTab saveHome>')).length, 1);
   console.log('  the old code has ' + old.length + ' fields that write at once');
 } finally {
   rmSync(tmp, { recursive: true, force: true });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -6,6 +6,7 @@ import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { useUnsavedScope } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { PackagePanel } from './PackagePanel'
+import { numberOnLeave } from './pendingFields'
 import type { FieldPatch } from './pendingFields'
 
 /**
@@ -349,6 +350,8 @@ function SkillField({
   const type = field.type
   const value = field.value
   const hint = field.description ? t(field.description) : undefined
+  /** The number field as it was when it got the focus. */
+  const entered = useRef({ text: '', value })
 
   if (type === 'bool') {
     return (
@@ -373,10 +376,9 @@ function SkillField({
           step={type === 'float' ? 'any' : 1}
           value={value === undefined || value === null ? '' : String(value)}
           onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))}
-          // An emptied number is 0, and an int field takes no fraction.
+          onFocus={(e) => { entered.current = { text: e.target.value, value } }}
           onBlur={(e) => {
-            const num = type === 'float' ? parseFloat(e.target.value) : parseInt(e.target.value, 10)
-            const next = Number.isNaN(num) ? 0 : num
+            const next = numberOnLeave(type, e.target.value, entered.current)
             if (next !== value) onChange(next)
           }}
         />

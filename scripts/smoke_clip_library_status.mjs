@@ -15,6 +15,8 @@
  *     finales only when something is written; a stored check is cleared by a bake or shift that
  *     carries no green check (the server clears on every orient write), never by heights alone.
  *     The clip's settings (contacts, bend limits, ranges, marks, files) follow the pivot and touch no finale.
+ *   place check: a green readout with "Real heights" on belongs to two characters, not to the clip → none; the check stored
+ *     already (same prop and places) is neither written nor announced again, unless a bake, shift or height came with it.
  *   file draft of a kind in one set (loop off, no count, genders A = man, B = woman stored):
  *     loop on + "3" → {loop: true, loop_count: 3}; the same values as stored → nothing; "0", "2.5" → refused;
  *     a count on a clip that is neither looped nor a finale has no field → not sent; a looped clip with 3 emptied → null
@@ -28,7 +30,7 @@
  *
  * Usage: node scripts/smoke_clip_library_status.mjs   (no server, no world; bundles the module with esbuild)
  */
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -101,6 +103,20 @@ try {
 
   check('settings after the pivot, before the check, no finale', S.saveSteps({ ...base, pivot: true, settings: true, finales: 2, greenCheck: true }),
     ['pivot', 'settings', 'check'])
+
+  console.log('[5a] the place check a Save stores')
+  const read = { prop: 'bench', places: 'A+B', allGreen: true, worstYaw: 1.234, worstPos: 0.5 }
+  const green = { prop: 'bench', place: 'A+B', dyaw: 1.23, dpos: 0.5 }
+  check('green → the check', S.placeCheckOf(read, false), green)
+  check('green with "Real heights" on, one figure off, no readout → none',
+    [S.placeCheckOf(read, true), S.placeCheckOf({ ...read, allGreen: false }, false), S.placeCheckOf(null, false)], [null, null, null])
+  check('stored: a new one, another place, after a new measurement; not the same one again, not none',
+    [S.storesCheck(green, null, false), S.storesCheck(green, { ...CK, place: 'A' }, false), S.storesCheck(green, { ...CK, place: 'A+B' }, true),
+      S.storesCheck(green, { ...CK, place: 'A+B' }, false), S.storesCheck(null, null, true)], [true, true, true, false, false])
+  const library = await readFile(join(ROOT, 'frontend/src/tabs/poses/ClipLibrary.tsx'), 'utf8')
+  check('the Library takes its check from there, and writes and announces it on one condition',
+    [library.includes('placeCheckOf(placeReadout, realHeights)'), library.includes('allGreen'),
+      library.includes('greenCheck: unsaved && writesCheck'), library.includes('if (!orientDirty && writesCheck)')], [true, false, true, true])
 
   console.log('[5b] file drafts')
   const pair = { loop: false, loop_count: null, role_gender: { a: 'male', b: 'female' } }

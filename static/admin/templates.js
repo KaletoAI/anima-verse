@@ -64,6 +64,7 @@ async function loadCharacters() {
 /** `sent` = the text a save just stored: what was typed since then stays, unsaved. */
 async function loadFile(path, sent) {
   const generation = ++_fileGeneration;
+  const before = _openPath === path ? _state.origin : '';
   _openPath = path;
   _state.origin = '';
   _state.deleting = false;
@@ -85,6 +86,9 @@ async function loadFile(path, sent) {
     await render();
   } catch (e) {
     if (!isCurrentFile(path, generation)) return;
+    // The same template again: its text can still be saved.
+    _state.origin = before;
+    updateOriginUi();
     setStatus('load failed: ' + e.message, 'err');
   }
 }
@@ -156,7 +160,7 @@ function paintSaveBar() {
 /** Back to the stored text, after the question. */
 async function discardEdits() {
   if (!(await window.AdminCore.askDiscard('The open template has changes that were never saved. They are discarded.'))) return;
-  _state.dirty = false;
+  // The load clears the mark; when it fails the text is still there, still unsaved.
   await loadFile(_openPath);
 }
 

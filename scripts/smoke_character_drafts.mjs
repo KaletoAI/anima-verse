@@ -37,6 +37,8 @@
  *   value. Body: home {B, ''} (always both keys) and skills {ride: {range: 9}}. Home back to A/2 -> nothing of it is pending.
  *   Both sent, range typed to 11 while the save runs, home stored and the skill too -> only range 11 stays pending; the skill
  *   refused -> range stays, home is gone.
+ *   A number field left as it was entered keeps its value, an empty one too (before: 0, and the sheet was unsaved); emptied
+ *   -> 0; 2.7 in an int field -> 2.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -163,6 +165,11 @@ try {
   eq('sheet: home back', m.toSaveBody(m.queueHome(sheet, at('A', '2'), at('A', '2'))), { skills: { ride: { range: 9 } } });
   const typed = m.queueAgainst(sheet, target, { range: 11 }, ride);
   eq('sheet: typed during the save', m.toSaveBody(m.dropSaved(typed, sheet, ['home', target])), { skills: { ride: { range: 11 } } });
+  const left = (type, text, was, value) => m.numberOnLeave(type, text, { text: was, value });
+  eq('sheet: a number field is left', [left('int', '', '', undefined), left('int', '', '5', 5), left('int', '2.7', '5', 5), left('float', '2.7', '', null)],
+    [undefined, 0, 2, 2.7]);
+  eq('sheet: left untouched and empty, nothing is pending',
+    m.pendingFieldCount(m.queueAgainst(m.emptyFields(), target, { limit: left('int', '', '', null) }, { limit: null })), 0);
   eq('sheet: the skill refused', m.toSaveBody(m.dropSaved(sheet, sheet, ['home'])), { skills: { ride: { range: 9 } } });
 } finally {
   await rm(dir, { recursive: true, force: true });

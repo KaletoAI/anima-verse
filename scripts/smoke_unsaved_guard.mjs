@@ -486,6 +486,7 @@ try {
       document: { getElementById: el, createElement: (tag) => el('new' + Math.random() + tag) },
       fetch: async (url, init) => {
         requests.push((init?.method || 'GET') + ' ' + url);
+        if (win.fail) return { ok: false, status: 500, text: async () => 'refused' };
         return { ok: true, status: 200, json: async () => body(url), text: async () => '' };
       },
     });
@@ -515,6 +516,13 @@ try {
   await page.type();
   eq('templates, typed: a reload asks', page.reloadAsks(), true);
   eq('templates, typed: Save and Discard are awake', bar(), 'false,false,false');
+  page.answers.push(true);
+  page.win.fail = true;
+  await page.click('btn-discard');
+  eq('templates, discard with the load refused: the text stays, unsaved, and can be saved', [page.text(), page.reloadAsks(), bar()].join(),
+    'typed,true,false,false,false');
+  page.win.fail = false;
+  page.win.asked = 0;
   page.answers.push(true);
   await page.click('btn-discard');
   eq('templates, discarded: asked, the stored text, Save rests', [page.win.asked, page.text(), bar()].join(), '1,text,true,true,true');

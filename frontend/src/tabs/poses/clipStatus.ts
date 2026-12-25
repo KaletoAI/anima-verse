@@ -44,6 +44,21 @@ export function finaleKinds(poses: FinalePose[], kind: string, target: Pick<ApiC
     && (c.library || 'free') === lib))
 }
 
+/** The place check a Save may store: every figure reads green, measured on the 1.70 m figures the stored arrangement is
+ *  made for. With "Real heights" on the readout belongs to these two characters and says nothing about the clip. */
+export function placeCheckOf(r: { prop: string; places: string; allGreen: boolean; worstYaw: number; worstPos: number } | null,
+  realHeights: boolean): { prop: string; place: string; dyaw: number; dpos: number } | null {
+  return r?.allGreen && !realHeights
+    ? { prop: r.prop, place: r.places, dyaw: +r.worstYaw.toFixed(2), dpos: +r.worstPos.toFixed(2) } : null
+}
+
+/** Whether a Save stores the check, and so announces it: after an orient write or a height change it was measured anew
+ *  (the server drops the old one with the orient write); else only when this place is not the stored one. */
+export function storesCheck(check: { prop: string; place: string } | null, saved: { prop?: string; place?: string } | null,
+  remeasured: boolean): boolean {
+  return !!check && (remeasured || !saved || saved.prop !== check.prop || saved.place !== check.place)
+}
+
 /** What one Save will do, in order. */
 export type SaveStep = 'bake' | 'shift' | 'heights' | 'root' | 'pivot' | 'settings' | 'finales' | 'check' | 'clear-check'
 

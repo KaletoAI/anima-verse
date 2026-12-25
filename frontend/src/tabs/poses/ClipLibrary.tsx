@@ -69,8 +69,8 @@ import { bridgeKinds, orderSets } from './clipSets'
 import type { ApiClipRow as BaseApiClipRow, BendLimitsWire, ClipListing, RootAngleWire } from './clipSets'
 import { rootMotionSummary } from './rootMotion'
 import { generatedBadge, isStudioClip } from './generatedClip'
-import { clipLamp, fileChange, finaleKinds as finaleKindsOf, kindLamp, runSaveWrites, saveSteps, setLetter, storedCount,
-  validCount, validGenders } from './clipStatus'
+import { clipLamp, fileChange, finaleKinds as finaleKindsOf, kindLamp, placeCheckOf, runSaveWrites, saveSteps, setLetter,
+  storedCount, storesCheck, validCount, validGenders } from './clipStatus'
 import type { FileDraft, SaveWrite } from './clipStatus'
 import { LampDot } from './StatusLamp'
 import { useConfirm } from '../../lib/useConfirm'
@@ -750,7 +750,7 @@ export function ClipLibrary({
   const savedContacts = orientTarget?.contact_target ?? null
   const savedContactsKey = JSON.stringify(savedContacts?.relations ?? [])
   const [contactDraft, setContactDraft] = useState<ContactRelation[]>([])
-  useEffect(() => { setContactDraft(JSON.parse(savedContactsKey) as ContactRelation[]) }, [savedContactsKey, selected])
+  useEffect(() => { setContactDraft(JSON.parse(savedContactsKey) as ContactRelation[]) }, [savedContactsKey, savedContacts?.source, selected])
   // Ruling A145: the bend limits — a draft over the saved (or inherited) value, reset when the clip changes.
   const savedBend = orientTarget?.bend_limits ?? null
   const savedBendKey = JSON.stringify(savedBend?.limits ?? BEND_WIRE_DEFAULT)
@@ -866,11 +866,8 @@ export function ClipLibrary({
   }, [roleTurn, roleShift])
   const draftRef = useRef(alignmentDraft)
   draftRef.current = alignmentDraft
-  /** The check to store with Apply/Save: only when every figure reads green (D3/D4). */
-  const placeCheck = useMemo(() => (placeReadout?.allGreen
-    ? { prop: placeReadout.prop, place: placeReadout.places, dyaw: +placeReadout.worstYaw.toFixed(2),
-      dpos: +placeReadout.worstPos.toFixed(2) }
-    : null), [placeReadout])
+  /** The check to store with Apply/Save (D3/D4). */
+  const placeCheck = useMemo(() => placeCheckOf(placeReadout, realHeights), [placeReadout, realHeights])
   const savedCheck = orientTarget?.orientation?.checked ?? null
   // The baked angles live in the sidecar, so a clip without one has nowhere to
   // put them — the block says so instead of earning a 400 after Apply.
@@ -971,10 +968,8 @@ export function ClipLibrary({
     setFinaleRun({ running: false, rows: out })
     pick(baseKind, baseSet)
   }, [alignRangeCm, alignTurnDeg, clips, contactDraft, finaleKinds, onReload, orientTarget, pick, previewSet, row, t])
-  // A green check that is already stored (same prop and places) is not offered again on its own.
-  const checkStored = !!(placeCheck && savedCheck && savedCheck.prop === placeCheck.prop
-    && savedCheck.place === placeCheck.place)
-  const checkOnly = !orientDirty && !heightDirty && !!placeCheck && !checkStored
+  const writesCheck = storesCheck(placeCheck, savedCheck, orientDirty || heightDirty)
+  const checkOnly = !orientDirty && !heightDirty && writesCheck
   const measureDirty = orientDirty || heightDirty || rootDirty || pivotDirty
   const canSave = !!orientTarget && unsaved && !contactsInvalid && fileChanges.every((c) => c.valid)
     && !heightLocked && !(orientDirty && orientLocked) && !(measureDirty && realHeights)
@@ -984,7 +979,7 @@ export function ClipLibrary({
     bake: bakeDirty, shift: clipShiftDirty || turnDirty, heights: heightDirty, root: rootDirty, pivot: pivotDirty,
     settings: settingsDirty || !!measured || fileChanges.length > 0,
     finales: finaleKinds.length,
-    greenCheck: !!placeCheck && unsaved && (orientDirty || heightDirty || !checkStored), savedCheck: !!savedCheck,
+    greenCheck: unsaved && writesCheck, savedCheck: !!savedCheck,
   }).map((step) => ({
     bake: t('turn/tilt/roll and role offsets are baked into the clip file (one Blender run, no hub jobs)'),
     shift: t('the side/forward shift and the role turns (tilt/roll/yaw) go to the sidecar'),
@@ -995,8 +990,8 @@ export function ClipLibrary({
     root: t('the root angle goes to the sidecar'),
     pivot: t('the contact pivot goes to the sidecar (figures of other heights are scaled about it in the game)'),
     settings: t('contacts, bend limits, ranges and marks go to the sidecar; loop, repeats and roles hold for the whole kind in its set'),
-  })[step]), [bakeDirty, checkStored, clipShiftDirty, fileChanges, finaleKinds, heightDirty, measured, orientDirty,
-    pivotDirty, placeCheck, rootDirty, savedCheck, settingsDirty, t, turnDirty, unsaved])
+  })[step]), [bakeDirty, clipShiftDirty, fileChanges, finaleKinds, heightDirty, measured,
+    pivotDirty, rootDirty, savedCheck, settingsDirty, t, turnDirty, unsaved, writesCheck])
   /** THE one save path: bake/shift (orient), heights, root angle, contact pivot, the clip's settings, the edited files
    *  and the contact status (PATCH) and the place check, in that order — the pivot after the orient write, which turns or
    *  drops a stored one. */
@@ -1049,7 +1044,7 @@ export function ClipLibrary({
       writes.push(['status', () => apiPatch(clipPath(orientTarget), { align_status: { relations } })])
     }
     // Heights are not a bake, and a check with nothing dialled is stored on its own (D3).
-    if (!orientDirty && placeCheck) {
+    if (!orientDirty && writesCheck) {
       writes.push(['check', () => apiPost(`${clipPath(orientTarget)}/orient`, { checked: placeCheck })])
     }
     try {
@@ -1094,7 +1089,7 @@ export function ClipLibrary({
   }, [canSave, clipShift, clipShiftDirty, contactDraft, fileChanges, heightDirty, heightDraft, isGroupTarget, isPairTarget, measured,
     movedRoles, onReload, settingsBody, settingsDirty,
     orientDirty, orientTarget, pivotDirty, pivotDraft, placeCheck, roleShift, roleShiftDirty, roleTurn, rollDeg, rootDirty, rootDraft,
-    tiltDeg, turnDirty, turnedRoles, yawDeg])
+    tiltDeg, turnDirty, turnedRoles, writesCheck, yawDeg])
 
   /** Stores a place that reads green, when nothing else is edited (D3). */
   const storeCheck = useCallback(async () => {
