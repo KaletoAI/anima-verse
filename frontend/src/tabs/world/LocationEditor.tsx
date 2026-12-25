@@ -20,6 +20,9 @@ import { FloorPlanPreview } from './FloorPlanPreview'
 import { PlanSplit } from './PlanSplit'
 import { RoomModelAdjust } from './RoomModelAdjust'
 import { useScenePreview } from './useScenePreview'
+import { newId } from './placeTypes'
+import { roomsToSave, usePlaceRevision } from './placeRevision'
+import { StalePlaceNotice } from './StalePlaceNotice'
 
 // ── Location editor ────────────────────────────────────────────────────────
 // Split into four tabs: General (gameplay data), 2D world (day/night
@@ -102,6 +105,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
   const { t } = useI18n()
   const { toast } = useToast()
   const [draft, setDraft] = useState<Location>(() => ({ ...location }))
+  const revision = usePlaceRevision(location)
   const [tab, setTab] = useState<LocTab>('general')
   // Floor-plan tab: selected room, for the model adjustment strip.
   const [floorRoomSel, setFloorRoomSel] = useState('')
@@ -192,10 +196,12 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
 
   const save = useCallback(async () => {
     try {
-      await apiPut(`/world/locations/${encodeURIComponent(location.id)}`, {
+      const base = revision.base()
+      const saved = await apiPut<{ revision?: string }>(`/world/locations/${encodeURIComponent(location.id)}`, {
+        base_revision: base,
         name: draft.name,
         description: draft.description,
-        rooms: draft.rooms,
+        rooms: roomsToSave(draft.rooms),
         entry_room: draft.entry_room || '',
         // Always sent, empty included: that is how the place's default door
         // is taken away again (the server normalizes it through safe_prop_id).
@@ -223,12 +229,13 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
         // place can be removed (the server drops the key on an empty list).
         npc_slots: draft.npc_slots || [],
       })
+      revision.written({ revision_before: base, revision: saved.revision })
       toast(t('Saved'))
       onChanged()
     } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
+      revision.failed(e)
     }
-  }, [draft, location.id, onChanged, t, toast])
+  }, [draft, location.id, onChanged, revision, t, toast])
 
   // The click arms the in-app question, the dialog at the end deletes.
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -247,7 +254,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
   const addRoom = useCallback(() => {
     const name = newRoomName.trim()
     if (!name) return
-    const id = name.toLowerCase().replace(/\s+/g, '_')
+    const id = newId()
     setDraft((prev) => {
       const rooms = [...(prev.rooms || []), { id, name, description: '' }]
       return { ...prev, rooms }
@@ -642,6 +649,10 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
           scene={scene}
           onPreviewFileChange={setPreviewModelFile}
           onGenerateAction={setGenerateModel}
+          onHullStarted={(answer) => {
+            revision.written(answer)
+            if (answer.hull_description) updMap3d('hull_description', answer.hull_description)
+          }}
         />
       </div>
     </div>
@@ -681,6 +692,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
         main={(
         <RoomLayoutEditor
           onReload={onChanged}
+          revision={revision}
           rooms={draft.rooms || []}
           onChange={(rooms) => upd('rooms', rooms)}
           locationId={location.id}
@@ -759,6 +771,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
         iconOnly
         title={location.name}
         onSave={save}
+        saveDisabled={!dirty}
         dirty={dirty}
         onDelete={remove}
         extra={
@@ -792,6 +805,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
           </button>
         ))}
       />
+      <StalePlaceNotice stale={revision.stale} onReload={onChanged} />
       <PromptChangedBadge
         locationId={location.id}
         changed={location.prompt_changed}

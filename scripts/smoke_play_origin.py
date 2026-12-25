@@ -150,6 +150,9 @@ def payloads():
     from app.routes import play
     loc = lambda: world.get_location_by_id("L1")  # noqa: E731
     admin = {"role": "admin"}
+    places = world_ops.build_locations_payload("", is_admin=True)
+    for one in places["locations"]:
+        one.pop("revision", None)  # came later: the base of a place save (smoke_room_identity.py)
     worldmap = world_ops.build_worldmap_payload(show_all=True)
     worldmap["sync"] = sorted(worldmap["sync"])  # its values measure this very call
     return {
@@ -157,7 +160,7 @@ def payloads():
         "scene": scene_recipe.compose_uncached(loc(), "L1"),
         "room items": item_world.build_items_payload(loc(), "demo", "en"),
         "items here": play._items_here("demo"),
-        "places, admin": world_ops.build_locations_payload("", is_admin=True),
+        "places, admin": places,
         "places, player": world_ops.build_locations_payload("demo"),
         "places, 3d": world_ops.build_locations_payload_3d(),
         "room entries": inventory_routes.list_room_items_route("L1", "hall", user=admin),

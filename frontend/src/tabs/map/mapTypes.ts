@@ -81,6 +81,8 @@ export interface WorldmapTravel {
  * too (in `map3d.plan_width_m`, which the worldmap row would report as null).
  */
 export interface EditorLocation extends MapGeometry {
+  /** The version a boundary write is based on (`world/placeRevision.ts`). */
+  revision?: string
   description?: string
   /** Server findings about the DRAWN boundary (contract v6 Nr. 1), today only
    *  `boundary_self_intersection`. Absent = nothing to report. The scene

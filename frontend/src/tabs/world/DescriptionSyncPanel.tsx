@@ -13,14 +13,16 @@ import { useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import type { PlaceRevisions } from './placeRevision'
 
 interface Props {
-  /** The furnish target id — a room id, or the yard's `__ground__@<loc>`. */
+  /** A room id is unique within its place only. */
+  locationId: string
   roomId: string
   /** Keeps the editor draft in step with what was just stored: the location
    *  editor holds the room objects and would otherwise write the OLD
    *  description back on its next save. */
-  onApplied?: (description: string) => void
+  onApplied?: (description: string, answer: PlaceRevisions) => void
 }
 
 interface SyncResponse {
@@ -28,7 +30,7 @@ interface SyncResponse {
   inventory?: Array<{ name: string; count: number; mount: string }>
 }
 
-export function DescriptionSyncPanel({ roomId, onApplied }: Props) {
+export function DescriptionSyncPanel({ locationId, roomId, onApplied }: Props) {
   const { t, lang } = useI18n()
   const { toast } = useToast()
   const [busy, setBusy] = useState(false)
@@ -39,7 +41,7 @@ export function DescriptionSyncPanel({ roomId, onApplied }: Props) {
     setBusy(true)
     try {
       const data = await apiPost<SyncResponse>(
-        `/world/rooms/${encodeURIComponent(roomId)}/description-sync`, { lang })
+        `/world/rooms/${encodeURIComponent(roomId)}/description-sync?location_id=${encodeURIComponent(locationId)}`, { lang })
       setDraft(data.proposal || '')
       setInventory(data.inventory || [])
     } catch (e) {
@@ -53,9 +55,10 @@ export function DescriptionSyncPanel({ roomId, onApplied }: Props) {
     if (!draft || !draft.trim()) return
     setBusy(true)
     try {
-      await apiPut(`/world/rooms/${encodeURIComponent(roomId)}/description`,
+      const saved = await apiPut<PlaceRevisions & { description: string }>(
+        `/world/rooms/${encodeURIComponent(roomId)}/description?location_id=${encodeURIComponent(locationId)}`,
         { description: draft })
-      onApplied?.(draft)
+      onApplied?.(saved.description, saved)
       setDraft(null)
       toast(t('Description saved.'))
     } catch (e) {

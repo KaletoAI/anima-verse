@@ -3,6 +3,7 @@ from typing import Dict
 
 from app.core import furniture_kits, room_furnish
 from app.core.keyed_lock import keyed_lock
+from app.core.world_ops import noting_revisions
 from app.models import world
 
 
@@ -28,7 +29,7 @@ def furnish_location(location_id: str, kit: str, *, dry_run: bool) -> Dict:
             identity = {"room_id": room_id, "name": room.get("name") or ""}
             layout = room.get("layout")
             room_type = furniture_kits.room_type_of(room)
-            if room_furnish._get_row(room_id):
+            if room_furnish._get_row(room_furnish.furnish_job_id(location_id, room_id)):
                 reason = "job_open"
             elif isinstance(layout, dict) and layout.get("props"):
                 reason = "has_furniture"
@@ -66,8 +67,9 @@ def furnish_location(location_id: str, kit: str, *, dry_run: bool) -> Dict:
                           "missing_roles": result.get("missing_roles") or [],
                           "placements": placements})
         if not dry_run:
-            written = world.append_rooms_props(location_id, {
-                room["room_id"]: room["placements"] for room in rooms})
+            with noting_revisions(location_id) as revisions:
+                written = world.append_rooms_props(location_id, {
+                    room["room_id"]: room["placements"] for room in rooms})
             accepted = []
             for room in rooms:
                 if written.get(room["room_id"], False):
@@ -75,5 +77,5 @@ def furnish_location(location_id: str, kit: str, *, dry_run: bool) -> Dict:
                 else:
                     skipped.append({"room_id": room["room_id"], "name": room["name"],
                                     "reason": "has_furniture"})
-            rooms = accepted
+            return {"rooms": accepted, "skipped": skipped, **revisions}
         return {"rooms": rooms, "skipped": skipped}

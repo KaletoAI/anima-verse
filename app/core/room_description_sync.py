@@ -52,8 +52,8 @@ def inventory(job_id: str) -> List[Dict[str, Any]]:
     """What the room's stored layout really holds — ``{name, count, mount}``
     per prop, sorted by name.
 
-    ``job_id`` is the furnish job's target id, so the yard's composite
-    ``__ground__@<location>`` works exactly like a room id. A placement whose
+    ``job_id`` is the furnish job's id (``room_furnish.furnish_job_id``), which
+    names the room and its place. A placement whose
     prop the library does not know is skipped: it renders as a placeholder box
     and has no name to put in a sentence.
     """
@@ -128,6 +128,7 @@ def apply(job_id: str, description: str) -> Dict[str, Any]:
     than silently doing nothing.
     """
     from app.models.world import update_room_description
+    from app.core.world_ops import noting_revisions
     from app.core.room_furnish import FurnishError, _load_room, _target
 
     loc, _room = _load_room(job_id)
@@ -135,8 +136,9 @@ def apply(job_id: str, description: str) -> Dict[str, Any]:
     if not text:
         raise FurnishError("The description is empty.", 400)
     room_id, _loc_id = _target(job_id)
-    if not update_room_description(str(loc.get("id") or ""), room_id, text):
-        raise FurnishError("The description could not be stored.", 400)
+    with noting_revisions(str(loc.get("id") or "")) as revisions:
+        if not update_room_description(str(loc.get("id") or ""), room_id, text):
+            raise FurnishError("The description could not be stored.", 400)
     logger.info("room_description_sync %s: description updated (%d chars)",
                 job_id, len(text))
-    return {"status": "saved", "description": text}
+    return {"status": "saved", "description": text, **revisions}

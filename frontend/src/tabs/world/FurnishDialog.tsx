@@ -24,7 +24,8 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { SurfaceKindSelect } from './SurfaceKindSelect'
-import type { FurnitureKitCatalog, RoomPropPlacement, SurfaceKind } from './worldTypes'
+import { GROUND_ROOM_ID, type FurnitureKitCatalog, type RoomPropPlacement, type SurfaceKind } from './worldTypes'
+import type { PlaceRevisions } from './placeRevision'
 import { newId, usePoseCatalog } from './placeTypes'
 import { DescriptionSyncPanel } from './DescriptionSyncPanel'
 import { FurnishNeedsList } from './FurnishNeedsList'
@@ -52,13 +53,10 @@ const PLACE_WORD_RE = new RegExp(`\\b(${PLACE_WORDS.join('|')})\\b`)
  * dialog is visible (fast poll); a closed dialog still polls slowly so the
  * ghost layer notices a job that finished in the background.
  *
- * `roomId` is the room's own id — EXCEPT for a location's yard (§ A13a),
- * whose id `__ground__` is reserved and therefore repeats in every location:
- * a yard job is addressed by the composite `__ground__@<locationId>`, which
- * the server splits again. Callers build that string; everything here just
- * passes it through.
+ * A room id is unique within its place only, so every call names both. The
+ * yard (§ A13a) is the room `__ground__`.
  */
-export function useFurnishJob(roomId: string, open: boolean): FurnishJob {
+export function useFurnishJob(locationId: string, roomId: string, open: boolean): FurnishJob {
   const [status, setStatus] = useState<FurnishStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [ghosts, setGhosts] = useState<RoomPropPlacement[]>([])
@@ -67,18 +65,18 @@ export function useFurnishJob(roomId: string, open: boolean): FurnishJob {
   const seededRef = useRef('')
 
   const refresh = useCallback(async () => {
-    if (!roomId) {
+    if (!locationId || !roomId) {
       setStatus(null)
       return
     }
     try {
       const data = await apiGet<FurnishStatus>(
-        `/world/rooms/${encodeURIComponent(roomId)}/furnish`)
+        `/world/rooms/${encodeURIComponent(roomId)}/furnish?location_id=${encodeURIComponent(locationId)}`)
       setStatus(data)
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) setStatus(null)
     }
-  }, [roomId])
+  }, [locationId, roomId])
 
   // Seed / clear the ghost layer from the job state.
   useEffect(() => {
@@ -108,34 +106,34 @@ export function useFurnishJob(roomId: string, open: boolean): FurnishJob {
   }, [roomId, refresh])
 
   useEffect(() => {
-    if (!roomId) return
+    if (!locationId || !roomId) return
     const id = window.setInterval(() => { void refresh() },
       open ? POLL_OPEN_MS : POLL_IDLE_MS)
     return () => window.clearInterval(id)
-  }, [roomId, open, refresh])
+  }, [locationId, roomId, open, refresh])
 
   // The RESPONSE BODY is handed back, not swallowed: `accept` answers with the
   // placements as they were written into the room (real prop ids), and the
   // editor needs exactly those for its draft.
   const act = useCallback(async (action: string,
                                  body?: unknown): Promise<FurnishActResult> => {
-    if (!roomId) return {}
+    if (!locationId || !roomId) return {}
     setBusy(true)
     try {
       const res = await apiPost<FurnishActResult>(
-        `/world/rooms/${encodeURIComponent(roomId)}/furnish/${action}`, body || {})
+        `/world/rooms/${encodeURIComponent(roomId)}/furnish/${action}?location_id=${encodeURIComponent(locationId)}`, body || {})
       await refresh()
       return res || {}
     } finally {
       setBusy(false)
     }
-  }, [roomId, refresh])
+  }, [locationId, roomId, refresh])
 
   return { status, busy, ghosts, setGhosts, refresh, act }
 }
 
 interface FurnishDialogProps {
-  locationId?: string
+  locationId: string
   roomId: string
   roomName: string
   job: FurnishJob
@@ -160,11 +158,11 @@ interface FurnishDialogProps {
   onAccept: () => void | Promise<void>
   /** A description stored by the sync panel (E8) — the editor draft carries
    *  the room objects and would write the old text back on its next save. */
-  onDescriptionApplied?: (description: string) => void
+  onDescriptionApplied?: (description: string, answer: PlaceRevisions) => void
   onClose: () => void
 }
 
-export function FurnishDialog({ locationId = '', roomId, roomName, job, propInfo, placements,
+export function FurnishDialog({ locationId, roomId, roomName, job, propInfo, placements,
   surfaceKinds, waterKinds, onClearRoom, onAccept, onDescriptionApplied,
   onClose }: FurnishDialogProps) {
   const { t } = useI18n()
@@ -189,7 +187,7 @@ export function FurnishDialog({ locationId = '', roomId, roomName, job, propInfo
     setKitCatalog(null)
     setKit('')
     setRoomType('')
-    if (!roomId.startsWith('__ground__')) {
+    if (roomId !== GROUND_ROOM_ID) {
       apiGet<FurnitureKitCatalog>(`/world/furniture-kits?${new URLSearchParams({ location_id: locationId, room_id: roomId })}`)
         .then((data) => {
           if (stale) return
@@ -404,7 +402,7 @@ export function FurnishDialog({ locationId = '', roomId, roomName, job, propInfo
         {/* THE DESCRIPTION IS WHAT THE WORLD READS (E8). After a furnishing
             run it and the inventory have drifted apart; this button closes
             that gap with a preview the admin confirms. */}
-        <DescriptionSyncPanel roomId={roomId} onApplied={onDescriptionApplied} />
+        <DescriptionSyncPanel locationId={locationId} roomId={roomId} onApplied={onDescriptionApplied} />
         {/* Library pre-filter: what is EXCLUDED here is not offered to the
             LLM as available — the room gets fresh proposals instead of the
             same library piece every time. */}

@@ -958,9 +958,12 @@ export function MapTab() {
   /** The four loaders return whether they got what they came for. Only the
    *  Reload button reads it — a silent success reads as a dead button, and a
    *  "reloaded" toast on top of a "failed to load" one would be a lie. */
+  /** What this tab's own boundary writes made of the loaded revisions. */
+  const ownRevisions = useRef(new Map<string, string>())
   const reload = useCallback(async () => {
     try {
       const data = await apiGet<{ locations?: EditorLocation[] }>('/world/locations')
+      ownRevisions.current.clear()
       setLocations(data.locations || [])
     } catch (e) {
       toast(t('Failed to load') + ': ' + (e as Error).message, 'error')
@@ -1627,7 +1630,7 @@ export function MapTab() {
             // The map wants the roof itself, opaque and depth-sorted.
             const frame = pictureFrameLocal(loc)
             url = await renderTopDownSnapshot({
-              models: scene.models || [], extentM: scene.extent_m, level: 0,
+              models: scene.models || [], extentM: scene.extent_m, locationId: loc.id, level: 0,
               centerM: frame ? [frame.cx, frame.cz] : [0, 0],
               includeRooms: false, buildingId: loc.id, solidBuilding: true,
             })
@@ -1722,7 +1725,11 @@ export function MapTab() {
     const map3d: Map3D = { ...(loc.map3d || {}), boundary: points }
     patchLocal(loc.id, { map3d })
     try {
-      const stored = await putLocationBoundary(loc.id, loc.map3d, points)
+      const stored = await putLocationBoundary(loc.id, {
+        base: () => ownRevisions.current.get(loc.id)
+          ?? locationsRef.current.find((l) => l.id === loc.id)?.revision ?? '',
+        written: (answer) => { if (answer?.revision) ownRevisions.current.set(loc.id, answer.revision) },
+      }, loc.map3d, points)
       if (stored) patchLocal(loc.id, { map3d: stored })
       // The outline IS the picture's frame — a cached roof from the old one
       // would be stretched over the new square.

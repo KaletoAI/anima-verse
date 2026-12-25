@@ -118,17 +118,21 @@ def seed_boundaries_route() -> Dict[str, Any]:
 
 @router.put("/locations/{location_id}")
 async def update_location_route(location_id: str, request: Request) -> Dict[str, Any]:
-    """Updates a location (rename by ID)."""
+    """The save of the place, room and boundary editors (rename by ID).
+
+    ``base_revision`` is the ``revision`` of the place in ``GET /world/locations``: 428 without it, 409 ``stale`` when
+    the place changed since. The answer carries the next ``revision``. The items of the rooms are never written here.
+    """
     data = await request.json()
     return await asyncio.to_thread(_update_location_route_sync,
-                                   location_id, data)
+                                   location_id, data, language_of(request.headers))
 
 
-def _update_location_route_sync(location_id: str, data: Any) -> Dict[str, Any]:
+def _update_location_route_sync(location_id: str, data: Any, lang: str) -> Dict[str, Any]:
     """The blocking body of ``update_location_route`` — runs in the
     threadpool."""
     try:
-        return world_ops.update_location_with_extras(location_id, data)
+        return world_ops.save_place(location_id, data, lang)
     except HTTPException:
         raise
     except Exception as e:
@@ -1686,19 +1690,20 @@ def _location_hull_generate_sync(location_id: str, data: Any) -> Dict[str, Any]:
         raise
     if not hull_model.trigger_hull_generation(location_id, description):
         raise HTTPException(status_code=409, detail="Hull generation is already running")
-    _follow_hull_request(location_id, description)
-    return {"ok": True, "started": True}
+    return {"ok": True, "started": True, **_follow_hull_request(location_id, description)}
 
 
-def _follow_hull_request(location_id: str, description: Dict[str, Any]) -> None:
+def _follow_hull_request(location_id: str, description: Dict[str, Any]) -> Dict[str, Any]:
     """A place World Dev asked a hull for keeps ONE request: the hull built last
-    (its facade signs hang on that one, facade_signs.location_shell)."""
-    from app.core.world_ops import update_location_with_extras
-    from app.models.world import world_write_lock
-    with world_write_lock:
+    (its facade signs hang on that one, facade_signs.location_shell). Answers the revisions of the place
+    and, when it was changed, the description it keeps now."""
+    from app.core.world_ops import noting_revisions, update_location_with_extras
+    with noting_revisions(location_id) as revisions:
         map3d = (get_location_by_id(location_id) or {}).get("map3d") or {}
         if map3d.get("hull_description") and map3d["hull_description"] != description:
             update_location_with_extras(location_id, {"map3d": {**map3d, "hull_description": description}})
+            revisions["hull_description"] = description
+    return revisions
 
 
 @router.get("/door-styles")
@@ -3208,9 +3213,8 @@ def prop_delete(prop_id: str) -> Dict[str, Any]:
 # Thin adapters over app/core/room_furnish.py — the whole workflow is ONE
 # persisted job per room, so every route either reads its status or pushes it
 # through a transition. Job errors carry their own HTTP status.
-# ``room_id`` is a plain room id — or, for a location's YARD (§ A13a), the
-# composite ``__ground__@<location_id>``: the reserved ground id is the only
-# one that is not unique across locations.
+# A room id is unique within its place only, so every route on a room names the
+# place too. A location's YARD (§ A13a) is the room ``__ground__``.
 
 
 async def _furnish_call(fn, *args) -> Dict[str, Any]:
@@ -3250,14 +3254,18 @@ async def furniture_kit_catalog(location_id: str = "", room_id: str = "") -> Dic
     return await asyncio.to_thread(read_catalog)
 
 
+_ROOM_PLACE = Query(..., alias="location_id", min_length=1)
+
+
 @router.get("/rooms/{room_id}/furnish")
 def furnish_status(room_id: str,
+                   location_id: str = _ROOM_PLACE,
                    _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Status of the room's furnishing job: state, proposal, placements,
     error, phase_counts (placed/unplaced per mount group), progress (n/m over
     the meshes, only after accept), running/stalled. 404 = no job."""
-    from app.core.room_furnish import get_status
-    status = get_status(room_id)
+    from app.core.room_furnish import furnish_job_id, get_status
+    status = get_status(furnish_job_id(location_id, room_id))
     if not status:
         raise HTTPException(status_code=404, detail="No furnishing job for this room")
     return status
@@ -3265,6 +3273,7 @@ def furnish_status(room_id: str,
 
 @router.post("/rooms/{room_id}/furnish/start")
 async def furnish_start(room_id: str, request: Request,
+                        location_id: str = _ROOM_PLACE,
                         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Open a job and run stage 1 (furnish_needs + furnish_match) in the
     background — body (optional): {exclude: {prop_ids, categories, keywords}}
@@ -3272,29 +3281,31 @@ async def furnish_start(room_id: str, request: Request,
     no layout (the yard: the location no drawn boundary) or a job is already
     open."""
     body = await _furnish_body(request)
-    from app.core.room_furnish import start
-    return await _furnish_call(start, room_id, body.get("exclude"))
+    from app.core.room_furnish import furnish_job_id, start
+    return await _furnish_call(start, furnish_job_id(location_id, room_id), body.get("exclude"))
 
 
 @router.post("/rooms/{room_id}/furnish/direct")
 async def furnish_direct(room_id: str, request: Request,
+                         location_id: str = _ROOM_PLACE,
                          _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Skip the LLM proposal: place ONLY admin-picked library props — body:
     {proposal: {existing: [{prop_id, count}]}}, the picker's list of library
     pieces. The job enters at placement and has nothing to generate;
     review/accept as usual."""
     body = await _furnish_body(request)
-    from app.core.room_furnish import start_direct
-    return await _furnish_call(start_direct, room_id, body.get("proposal") or body)
+    from app.core.room_furnish import furnish_job_id, start_direct
+    return await _furnish_call(start_direct, furnish_job_id(location_id, room_id), body.get("proposal") or body)
 
 
 @router.post("/rooms/{room_id}/furnish/kit")
 async def furnish_kit(room_id: str, request: Request,
+                      location_id: str = _ROOM_PLACE,
                       _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Place tagged kit props without an LLM; review and accept as usual."""
     body = await _furnish_body(request)
-    from app.core.room_furnish import start_kit
-    return await _furnish_call(start_kit, room_id, body)
+    from app.core.room_furnish import furnish_job_id, start_kit
+    return await _furnish_call(start_kit, furnish_job_id(location_id, room_id), body)
 
 
 @router.post("/locations/{location_id}/furnish-kit")
@@ -3313,77 +3324,82 @@ async def furnish_building_kit(location_id: str, request: Request,
 
 @router.post("/rooms/{room_id}/furnish/confirm")
 async def furnish_confirm(room_id: str, request: Request,
+                          location_id: str = _ROOM_PLACE,
                           _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Confirm the (edited) proposal — body: {proposal: {needs: [...],
     surfaces: {...}|null}}, absent = the stored one. Starts the placement run;
     meshes are generated after accept (E6)."""
     body = await _furnish_body(request)
-    from app.core.room_furnish import confirm
-    return await _furnish_call(confirm, room_id, body.get("proposal"))
+    from app.core.room_furnish import confirm, furnish_job_id
+    return await _furnish_call(confirm, furnish_job_id(location_id, room_id), body.get("proposal"))
 
 
 @router.post("/rooms/{room_id}/furnish/accept")
 async def furnish_accept(room_id: str, request: Request,
+                         location_id: str = _ROOM_PLACE,
                          _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Accept the proposed furnishing — body: {placements: [...]} (the ghost
     layer's CURRENT positions), absent = the solver's result. Creates the
     props that still had to be built, appends everything to layout.props and
     starts the mesh generation in the background. Answers {status, placed,
-    generating, surfaces_applied, placements} — ``placements`` are the entries
-    AS WRITTEN (real prop ids instead of the ghosts' ``need:<key>``), which is
+    generating, surfaces_applied, placements, revision_before, revision} —
+    ``placements`` are the entries AS WRITTEN (real prop ids instead of the ghosts' ``need:<key>``), which is
     what the editor has to put into its draft; the job row survives only while
     ``generating`` > 0."""
     body = await _furnish_body(request)
-    from app.core.room_furnish import accept
-    return await _furnish_call(accept, room_id, body.get("placements"))
+    from app.core.room_furnish import accept, furnish_job_id
+    return await _furnish_call(accept, furnish_job_id(location_id, room_id), body.get("placements"))
 
 
 @router.post("/rooms/{room_id}/furnish/discard")
 async def furnish_discard(room_id: str,
+                          location_id: str = _ROOM_PLACE,
                           _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Drop the job. Generated props stay in the library. 409 while meshes of
     an accepted room are still outstanding — the placements are in the room
     already, so there is nothing to discard until they have landed."""
-    from app.core.room_furnish import discard
-    return await _furnish_call(discard, room_id)
+    from app.core.room_furnish import discard, furnish_job_id
+    return await _furnish_call(discard, furnish_job_id(location_id, room_id))
 
 
 @router.post("/rooms/{room_id}/furnish/reset")
 async def furnish_reset(room_id: str,
+                        location_id: str = _ROOM_PLACE,
                         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Throw away a stage-1 proposal so a new one can be requested."""
-    from app.core.room_furnish import reset
-    return await _furnish_call(reset, room_id)
+    from app.core.room_furnish import furnish_job_id, reset
+    return await _furnish_call(reset, furnish_job_id(location_id, room_id))
 
 
 @router.post("/rooms/{room_id}/furnish/retry")
 async def furnish_retry(room_id: str,
+                        location_id: str = _ROOM_PLACE,
                         _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Re-enter a failed job at its persisted state."""
-    from app.core.room_furnish import retry
-    return await _furnish_call(retry, room_id)
+    from app.core.room_furnish import furnish_job_id, retry
+    return await _furnish_call(retry, furnish_job_id(location_id, room_id))
 
 
 @router.post("/rooms/{room_id}/furnish/continue")
 async def furnish_continue(room_id: str,
+                           location_id: str = _ROOM_PLACE,
                            _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
     """Continue a job whose orchestrator thread died with the server
     (status ``stalled``). A job whose meshes all arrived while no thread was
     watching is closed instead of continued and answers
     ``{"status": "finished"}``."""
-    from app.core.room_furnish import resume
-    return await _furnish_call(resume, room_id)
+    from app.core.room_furnish import furnish_job_id, resume
+    return await _furnish_call(resume, furnish_job_id(location_id, room_id))
 
 
 # ── Room description ↔ inventory (E8, plan-furnish-v2.md § 2b B14b) ──
 # Two steps on purpose: PROPOSE hands the admin a text, APPLY stores the one
-# they read. Nothing rewrites a description on its own. ``room_id`` is the
-# furnish target id, so the yard's composite ``__ground__@<location>`` works
-# here exactly as it does on every furnish route.
+# they read. Nothing rewrites a description on its own.
 
 
 @router.post("/rooms/{room_id}/description-sync")
 async def room_description_sync(room_id: str, request: Request,
+                                location_id: str = _ROOM_PLACE,
                                 _: Dict[str, Any] = Depends(require_admin)
                                 ) -> Dict[str, Any]:
     """Propose a room description that names what really stands in the room —
@@ -3391,19 +3407,22 @@ async def room_description_sync(room_id: str, request: Request,
     {proposal, inventory}; NOTHING is written. 404 = no such room."""
     body = await _furnish_body(request)
     from app.core.room_description_sync import propose
-    return await _furnish_call(propose, room_id, str(body.get("lang") or ""))
+    from app.core.room_furnish import furnish_job_id
+    return await _furnish_call(propose, furnish_job_id(location_id, room_id), str(body.get("lang") or ""))
 
 
 @router.put("/rooms/{room_id}/description")
 async def room_description_write(room_id: str, request: Request,
+                                 location_id: str = _ROOM_PLACE,
                                  _: Dict[str, Any] = Depends(require_admin)
                                  ) -> Dict[str, Any]:
     """Store a room description — body: {description: "..."}. The ordinary
-    update path (``world.update_room_description``), reachable for the yard's
-    composite job id too; the furnish dialog's "Apply" uses it."""
+    update path (``world.update_room_description``); the furnish dialog's
+    "Apply" uses it. The answer names the place's revision before and after."""
     body = await _furnish_body(request)
     from app.core.room_description_sync import apply as apply_description
-    return await _furnish_call(apply_description, room_id,
+    from app.core.room_furnish import furnish_job_id
+    return await _furnish_call(apply_description, furnish_job_id(location_id, room_id),
                                str(body.get("description") or ""))
 
 

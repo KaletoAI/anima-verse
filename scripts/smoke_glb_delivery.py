@@ -88,7 +88,6 @@ def route_guards(src, target):
     async def body(response):
         return b"".join([chunk async for chunk in response.body_iterator])
     from app.core import glb_delivery, props, model3d, location_model3d
-    from app.models import world as world_model
     from app.routes import assets, characters, play, prop_variants, world
     from starlette.requests import Request
     req = Request({"type": "http", "headers": [], "query_string": b""})
@@ -98,13 +97,12 @@ def route_guards(src, target):
             patch.object(prop_variants, "_variant", return_value=0), \
             patch.object(location_model3d, "find_building_model", return_value=src), \
             patch.object(location_model3d, "model_file_path", return_value=src), \
-            patch.object(world_model, "find_location_by_room", return_value={"id": "fixture"}), \
             patch.object(play, "_test_figure_file", return_value=(src, "glb", "fixture")), \
             patch.object(model3d, "get_model3d_dir", return_value=src.parent), \
             patch.object(model3d, "find_model3d_serving_tier", return_value=(src, None, None)):
         responses = [assets.get_prop_model("fixture", req),
                      play.play_location_model("fixture", req),
-                     play.play_test_figure_model(req), play.play_room_model("fixture", req),
+                     play.play_test_figure_model(req), play.play_room_model("room", req, "fixture"),
                      prop_variants.prop_variant_model_file("fixture", 0, src.name, req),
                      world.location_model3d_file("fixture", src.name, req),
                      world.room_model3d_file("fixture", "room", src.name, req)]

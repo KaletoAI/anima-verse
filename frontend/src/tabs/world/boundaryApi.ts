@@ -25,6 +25,7 @@
  * handles sitting on the points that really exist.
  */
 import { apiPut } from '../../lib/api'
+import type { PlaceRevision } from './placeRevision'
 import type { Map3D } from './worldTypes'
 
 /** How many points a boundary may hold (`world_ops._sanitize_map3d` slices at
@@ -89,20 +90,33 @@ export function boundaryComplaint(
   return null
 }
 
+/** The boundary writes, one after the other: two quick drags must not both name the revision of before the first. */
+let lastWrite: Promise<unknown> = Promise.resolve()
+
 /**
  * Write the boundary and answer with the map3d the server STORED — or `null`
  * when the answer carried none (an older route, a stripped response). The
  * caller keeps its optimistic patch in that case; it never invents a shape.
  *
+ * `place` names the revision the write is based on and takes the next one: a
+ * place that changed since is refused (409 `stale`).
+ *
  * Throws whatever `apiPut` throws: the two editors both toast the message and
  * put the truth back their own way (the map tab refetches, the floor plan
  * keeps its draft).
  */
-export async function putLocationBoundary(locationId: string,
+export function putLocationBoundary(locationId: string,
+  place: Pick<PlaceRevision, 'base' | 'written'>,
   map3d: Map3D | undefined,
   points: Array<[number, number]>): Promise<Map3D | null> {
-  const body: Map3D = { ...(map3d || {}), boundary: points }
-  const r = await apiPut<{ location?: { map3d?: Map3D } }>(
-    `/world/locations/${encodeURIComponent(locationId)}`, { map3d: body })
-  return r?.location?.map3d || null
+  const write = lastWrite.then(async () => {
+    const base = place.base()
+    const body: Map3D = { ...(map3d || {}), boundary: points }
+    const r = await apiPut<{ location?: { map3d?: Map3D }; revision?: string }>(
+      `/world/locations/${encodeURIComponent(locationId)}`, { base_revision: base, map3d: body })
+    place.written({ revision_before: base, revision: r?.revision })
+    return r?.location?.map3d || null
+  })
+  lastWrite = write.catch(() => undefined)
+  return write
 }

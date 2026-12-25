@@ -19,7 +19,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { SliderInput } from '../../components/SliderInput'
-import { notifyModel3dChanged } from './topDownSnapshot'
+import { notifyModel3dChanged, type Model3dChange } from './topDownSnapshot'
 
 interface ActiveModel {
   filename: string
@@ -105,12 +105,12 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
   // dials stay hidden until the page is reloaded.
   useEffect(() => {
     const onChanged = (e: Event) => {
-      const det = (e as CustomEvent).detail as { roomId?: string } | undefined
-      if (!det?.roomId || det.roomId === roomId) reload(false)
+      const det = (e as CustomEvent).detail as Model3dChange
+      if (det.locationId === locationId && (!det.roomId || det.roomId === roomId)) reload(false)
     }
     window.addEventListener('anima-model3d-changed', onChanged)
     return () => window.removeEventListener('anima-model3d-changed', onChanged)
-  }, [roomId, reload])
+  }, [locationId, roomId, reload])
 
   const setRotationAxis = useCallback(async (axis: 'x' | 'y' | 'z', raw: string) => {
     if (!model) return
@@ -124,11 +124,11 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
         { x: cur.x || 0, y: cur.y || 0, z: cur.z || 0, [axis]: v,
           file: model.filename })
       setModel((prev) => (prev ? { ...prev, rotation: d.meta?.rotation } : prev))
-      notifyModel3dChanged({ roomId })
+      notifyModel3dChanged({ locationId, roomId })
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-  }, [model, enc, roomId, t, toast])
+  }, [locationId, model, enc, roomId, t, toast])
 
   const rotate = useCallback(async (axis: 'x' | 'y' | 'z') => {
     if (!model) return
@@ -142,11 +142,11 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
       const d = await apiPost<{ meta: { rotation?: ActiveModel['rotation'] } }>(
         `/world/locations/${enc}/model3d/rotation`, next)
       setModel((prev) => (prev ? { ...prev, rotation: d.meta?.rotation } : prev))
-      notifyModel3dChanged({ roomId })
+      notifyModel3dChanged({ locationId, roomId })
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-  }, [model, enc, roomId, t, toast])
+  }, [locationId, model, enc, roomId, t, toast])
 
   const commitWidth = useCallback(async () => {
     if (!model) return
@@ -161,11 +161,11 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
         `/world/locations/${enc}/model3d/width`,
         { width_m: v, file: model.filename })
       setModel((prev) => (prev ? { ...prev, width_m: d.meta?.width_m || 0 } : prev))
-      notifyModel3dChanged({ roomId })
+      notifyModel3dChanged({ locationId, roomId })
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-  }, [model, widthDraft, enc, roomId, t, toast])
+  }, [locationId, model, widthDraft, enc, roomId, t, toast])
 
   // Walkable floor height. Empty input = remove the override (0 is a MEANINGFUL
   // height here, so it must not be treated as "unset"); the server's measured
@@ -184,11 +184,11 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
         `/world/locations/${enc}/model3d/walk_y`,
         { walk_y: v, file: model.filename })
       setModel((prev) => (prev ? { ...prev, walk_y: d.meta?.walk_y } : prev))
-      notifyModel3dChanged({ roomId })
+      notifyModel3dChanged({ locationId, roomId })
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-  }, [model, walkDraft, enc, roomId, t, toast])
+  }, [locationId, model, walkDraft, enc, roomId, t, toast])
 
   // The walkable surface is baked in the background (Blender), so the answer
   // is only "queued" — the status line tells the truth again on the next
@@ -197,11 +197,11 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
     try {
       await apiPost(`/world/locations/${enc}/model3d/surface`, {})
       toast(t('Baking the surface — this runs in the background.'))
-      notifyModel3dChanged({ roomId })
+      notifyModel3dChanged({ locationId, roomId })
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-  }, [enc, roomId, t, toast])
+  }, [locationId, enc, roomId, t, toast])
 
   const surfaceLabel = surface?.state === 'baked'
     ? t('baked {cols}×{rows} @ {step} m')

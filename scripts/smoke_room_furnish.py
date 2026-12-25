@@ -101,7 +101,8 @@ from app.core import (db, furnish_needs, furnish_place,  # noqa: E402
                       furnish_solver, props, room_furnish, surface_textures)
 from app.core.timeutils import utc_now_iso  # noqa: E402
 from app.models.notifications import get_notifications  # noqa: E402
-from app.models.world import (  # noqa: E402
+from app.models.world import (
+    GROUND_ROOM_ID,  # noqa: E402
     _load_world_data, _save_world_data, add_location, get_room_by_id,
 )
 
@@ -210,7 +211,14 @@ def notification_texts():
     return [n.get("content") or "" for n in get_notifications(limit=20)]
 
 
-def wait_for(states, tries=80, job="smokeroom"):
+#: The job of the fixture room: a job belongs to a room of ONE place.
+JOB = ""
+#: What accept says about the job (the revisions of the place are checked in smoke_room_identity.py).
+ANSWER = ("status", "placed", "generating", "surfaces_applied")
+
+
+def wait_for(states, tries=80, job=None):
+    job = job or JOB
     for _ in range(tries):
         status = room_furnish.get_status(job)
         if status is None or status["state"] in states:
@@ -220,6 +228,7 @@ def wait_for(states, tries=80, job="smokeroom"):
 
 
 def main() -> int:
+    global JOB
     db.init_schema()
     instant_meshes()
     fake_surface_library()
@@ -437,6 +446,7 @@ def main() -> int:
     loc = add_location("Smoke House", "A test house", rooms=[
         {"id": "smokeroom", "name": "Study", "description": "A quiet study",
          "activity_hint": "reading", "indoor": "indoor", "activities": []}])
+    JOB = room_furnish.furnish_job_id(loc["id"], "smokeroom")
     data = _load_world_data()
     for entry in data["locations"]:
         if entry["id"] != loc["id"]:
@@ -483,7 +493,7 @@ def main() -> int:
     calls = fake_llm(answers)
 
     # ── start → proposal_ready ──────────────────────────────────────────
-    room_furnish.start("smokeroom")
+    room_furnish.start(JOB)
     status = wait_for(("proposal_ready", "error"))
     check("state proposal_ready", status["state"] == "proposal_ready",
           status.get("error") or "")
@@ -518,14 +528,14 @@ def main() -> int:
 
     # A second job for the same room is refused.
     try:
-        room_furnish.start("smokeroom")
+        room_furnish.start(JOB)
         check("second start refused", False)
     except room_furnish.FurnishError as e:
         check("second start refused", e.status == 409, e.message)
 
     # ── confirm → placing → review_ready (NOTHING generated yet, E6) ────
     props_before_confirm = len(props.list_props())
-    room_furnish.confirm("smokeroom", proposal)
+    room_furnish.confirm(JOB, proposal)
     status = wait_for(("review_ready", "error"))
     check("state review_ready", status["state"] == "review_ready",
           status.get("error") or "")
@@ -591,9 +601,9 @@ def main() -> int:
     # The orchestrator is frozen here so the `generating` state can be looked
     # at — a restart in exactly that state is what the rows below simulate.
     real_spawn = suppress_spawn()
-    accepted = room_furnish.accept("smokeroom")
+    accepted = room_furnish.accept(JOB)
     check("accept reports what it placed and what it now generates",
-          {k: v for k, v in accepted.items() if k != "placements"}
+          {k: v for k, v in accepted.items() if k in ANSWER}
           == {"status": "accepted", "placed": 3, "generating": 2,
               "surfaces_applied": True},
           json.dumps({k: v for k, v in accepted.items() if k != "placements"}))
@@ -613,14 +623,14 @@ def main() -> int:
     check("…the same list the room got",
           [e.get("prop_id") for e in answer_places]
           == [p.get("prop_id") for p in
-              (room_furnish._load_room("smokeroom")[1].get("layout") or {})
+              (room_furnish._load_room(JOB)[1].get("layout") or {})
               .get("props") or []],
           json.dumps([e.get("prop_id") for e in answer_places]))
     check("…and `on` untouched by the rewrite (it names a PLACEMENT)",
           next(e for e in answer_places if e.get("on"))["on"]
           == table_place["id"],
           json.dumps([e.get("on") for e in answer_places]))
-    status = room_furnish.get_status("smokeroom")
+    status = room_furnish.get_status(JOB)
     check("the job waits in generating", status["state"] == "generating",
           json.dumps(status["state"]))
     check("the row remembers that the layout write happened",
@@ -657,19 +667,19 @@ def main() -> int:
           next(p for p in stored if p.get("on"))["on"] == table_place["id"],
           json.dumps([p.get("on") for p in stored]))
     check("progress counts the built needs once they are ordered",
-          room_furnish.get_status("smokeroom")["progress"]
+          room_furnish.get_status(JOB)["progress"]
           == {"done": 0, "total": 2},
-          json.dumps(room_furnish.get_status("smokeroom")["progress"]))
+          json.dumps(room_furnish.get_status(JOB)["progress"]))
     check("discarding a room whose meshes are running is refused",
-          _refused_with(room_furnish.discard, 409, "smokeroom"))
+          _refused_with(room_furnish.discard, 409, JOB))
     check("a restart resumes into the mesh phase",
           room_furnish._resume_phase(
-              room_furnish._get_row("smokeroom")) == "generate")
+              room_furnish._get_row(JOB)) == "generate")
 
     # ── generating → the row is gone, nothing was created twice ─────────
     props_before_resume = len(props.list_props())
     room_furnish._spawn = real_spawn
-    room_furnish.resume("smokeroom")
+    room_furnish.resume(JOB)
     status = wait_for(("error",), tries=100)
     check("the job closes itself when every mesh is there", status is None,
           json.dumps(status))
@@ -692,7 +702,7 @@ def main() -> int:
     # ── error → retry → reset, and the surfaces gate ────────────────────
     print("\n  error, retry and the surfaces gate")
     answers["needs"] = room_furnish.FurnishError("stage 1 exploded")
-    room_furnish.start("smokeroom")
+    room_furnish.start(JOB)
     status = wait_for(("error", "proposal_ready"))
     check("failed stage 1 lands in error", status["state"] == "error")
     check("the message is persisted", status["error"] == "stage 1 exploded")
@@ -709,7 +719,7 @@ def main() -> int:
                        depth_m=0.4, height_m=0.5, description="a low stool")],
         "surfaces": {"floor": "plaster_wall", "wall": "plaster_wall"}}
     answers["match"] = {"matches": []}
-    room_furnish.retry("smokeroom")
+    room_furnish.retry(JOB)
     status = wait_for(("proposal_ready", "error"))
     check("retry re-enters at stage 1", status["state"] == "proposal_ready",
           status.get("error") or "")
@@ -722,9 +732,9 @@ def main() -> int:
           "1× Table" in last_prompt(calls, "needs"),
           last_prompt(calls, "needs")[:200])
     check("confirming an empty list is refused",
-          _refused(room_furnish.confirm, "smokeroom", {"needs": []}))
-    room_furnish.reset("smokeroom")
-    check("reset drops the job", room_furnish.get_status("smokeroom") is None)
+          _refused(room_furnish.confirm, JOB, {"needs": []}))
+    room_furnish.reset(JOB)
+    check("reset drops the job", room_furnish.get_status(JOB) is None)
 
     # ── accept with nothing placed builds nothing ───────────────────────
     # Not a special case any more, just the "build only what was placed" rule
@@ -739,21 +749,22 @@ def main() -> int:
     answers["match"] = {"matches": []}
     answers["place"] = {"plan": []}
     props_before_empty = len(props.list_props())
-    room_furnish.start("smokeroom")
+    room_furnish.start(JOB)
     status = wait_for(("proposal_ready", "error"))
-    room_furnish.confirm("smokeroom", status["proposal"])
+    room_furnish.confirm(JOB, status["proposal"])
     status = wait_for(("review_ready", "error"))
     check("an empty plan still reaches review_ready",
           status["state"] == "review_ready" and not status["placements"]["placed"],
           json.dumps(status.get("placements")))
-    empty_accept = room_furnish.accept("smokeroom")
+    empty_accept = room_furnish.accept(JOB)
     check("accepting nothing places nothing and generates nothing",
-          empty_accept == {"status": "accepted", "placed": 0, "generating": 0,
-                           "surfaces_applied": False, "placements": []},
+          {k: v for k, v in empty_accept.items() if k in ANSWER or k == "placements"}
+          == {"status": "accepted", "placed": 0, "generating": 0,
+              "surfaces_applied": False, "placements": []},
           json.dumps(empty_accept))
     check("…and creates no prop for the unplaced need",
           len(props.list_props()) == props_before_empty
-          and room_furnish.get_status("smokeroom") is None,
+          and room_furnish.get_status(JOB) is None,
           str(len(props.list_props())))
     check("…and says which kind it did not build",
           any("not built: iron kettle" in t for t in notification_texts()),
@@ -764,7 +775,7 @@ def main() -> int:
     answers["place"] = {"plan": [
         {"prop": chair, "count": 2, "anchor": "wall_w", "ref": None,
          "facing": "room"}]}
-    room_furnish.start_direct("smokeroom", {"existing": [
+    room_furnish.start_direct(JOB, {"existing": [
         {"prop_id": chair, "count": 2}, {"prop_id": "does-not-exist", "count": 1}]})
     status = wait_for(("review_ready", "error"))
     check("the direct job reaches review_ready",
@@ -778,12 +789,12 @@ def main() -> int:
     check("two chairs were placed",
           len(status["placements"]["placed"]) == 2,
           json.dumps(status["placements"]))
-    direct_accept = room_furnish.accept("smokeroom")
+    direct_accept = room_furnish.accept(JOB)
     check("a job with nothing to build closes at accept",
-          {k: v for k, v in direct_accept.items() if k != "placements"}
+          {k: v for k, v in direct_accept.items() if k in ANSWER}
           == {"status": "accepted", "placed": 2, "generating": 0,
               "surfaces_applied": False}
-          and room_furnish.get_status("smokeroom") is None,
+          and room_furnish.get_status(JOB) is None,
           json.dumps({k: v for k, v in direct_accept.items()
                       if k != "placements"}))
     check("…and hands the two placements back for the editor draft",
@@ -810,16 +821,16 @@ def main() -> int:
         {"prop": "need:n1", "count": 1, "anchor": "wall_e", "ref": None,
          "facing": "room"}]}
     props_before_ruling = len(props.list_props())
-    room_furnish.start("smokeroom")
+    room_furnish.start(JOB)
     status = wait_for(("proposal_ready", "error"))
-    room_furnish.confirm("smokeroom", status["proposal"])
+    room_furnish.confirm(JOB, status["proposal"])
     status = wait_for(("review_ready", "error"))
     check("only the planned piece is placed",
           len(status["placements"]["placed"]) == 1,
           json.dumps(status["placements"]))
-    ruling = room_furnish.accept("smokeroom")
+    ruling = room_furnish.accept(JOB)
     check("accept builds the placed need and only that one",
-          {k: v for k, v in ruling.items() if k != "placements"}
+          {k: v for k, v in ruling.items() if k in ANSWER}
           == {"status": "accepted", "placed": 1, "generating": 1,
               "surfaces_applied": False}
           and len(props.list_props()) == props_before_ruling + 1,
@@ -836,7 +847,7 @@ def main() -> int:
           json.dumps(notification_texts()[:2]))
     wait_for(("error",), tries=100)
     check("the job closes once its one mesh is there",
-          room_furnish.get_status("smokeroom") is None)
+          room_furnish.get_status(JOB) is None)
 
     # ── a failed layout write leaves the created props on the row ───────
     # Otherwise a second accept (the state is still review_ready) would make
@@ -855,9 +866,9 @@ def main() -> int:
         answers["place"] = {"plan": [
             {"prop": "need:n1", "count": 1, "anchor": "wall_e", "ref": None,
              "facing": "room"}]}
-        room_furnish.start("smokeroom")
+        room_furnish.start(JOB)
         st = wait_for(("proposal_ready", "error"))
-        room_furnish.confirm("smokeroom", st["proposal"])
+        room_furnish.confirm(JOB, st["proposal"])
         return wait_for(("review_ready", "error"))
 
     status = one_build_job("oak footstool")
@@ -868,19 +879,19 @@ def main() -> int:
     world_module.append_room_props = lambda *a, **kw: False
     props_before_fail = len(props.list_props())
     check("a layout write that fails refuses the accept",
-          _refused_with(room_furnish.accept, 409, "smokeroom"))
+          _refused_with(room_furnish.accept, 409, JOB))
     props_after_fail = len(props.list_props())
     check("the prop was created and its id kept on the row",
           props_after_fail == props_before_fail + 1
           and all(n.get("prop_id") for n in
-                  room_furnish.get_status("smokeroom")["proposal"]["needs"]),
+                  room_furnish.get_status(JOB)["proposal"]["needs"]),
           str(props_after_fail))
     stuck_pid = next(
         n["prop_id"] for n in
-        room_furnish.get_status("smokeroom")["proposal"]["needs"]
+        room_furnish.get_status(JOB)["proposal"]["needs"]
         if n.get("build"))
     world_module.append_room_props = real_append
-    retry_accept = room_furnish.accept("smokeroom")
+    retry_accept = room_furnish.accept(JOB)
     check("the retry reuses that prop instead of making a second one",
           len(props.list_props()) == props_after_fail
           and retry_accept["placed"] == 1,
@@ -912,9 +923,9 @@ def main() -> int:
         prop its mesh from outside — the queue's job, done without a thread."""
         one_build_job(kind)
         real = suppress_spawn()
-        room_furnish.accept("smokeroom")
+        room_furnish.accept(JOB)
         room_furnish._spawn = real
-        row = room_furnish._get_row("smokeroom")
+        row = room_furnish._get_row(JOB)
         pid = next(n["prop_id"] for n in room_furnish._needs(row["proposal"])
                    if n.get("build"))
         props.save_uploaded_glb(pid, b"glTF-stub")
@@ -922,29 +933,29 @@ def main() -> int:
 
     stranded("birch stool")
     check("the stranded job is what a restart leaves behind",
-          (room_furnish._get_row("smokeroom") or {}).get("state") == "generating")
+          (room_furnish._get_row(JOB) or {}).get("state") == "generating")
     check("continue closes it instead of refusing it",
-          room_furnish.resume("smokeroom") == {"status": "finished"}
-          and room_furnish._get_row("smokeroom") is None)
+          room_furnish.resume(JOB) == {"status": "finished"}
+          and room_furnish._get_row(JOB) is None)
     check("…and posts the mesh notification once",
           sum(1 for t in notification_texts()
               if "Meshes ready — 1 model generated" in t) >= 1,
           json.dumps(notification_texts()[:2]))
     check("the room can be furnished again",
-          room_furnish.start("smokeroom")["state"] in ("selecting",
+          room_furnish.start(JOB)["state"] in ("selecting",
                                                        "proposal_ready"))
     wait_for(("proposal_ready", "error"))
-    room_furnish.reset("smokeroom")
+    room_furnish.reset(JOB)
 
     stranded("ash stool")
     check("discard goes through once every ordered mesh is there",
-          room_furnish.discard("smokeroom") == {"status": "discarded"}
-          and room_furnish._get_row("smokeroom") is None)
+          room_furnish.discard(JOB) == {"status": "discarded"}
+          and room_furnish._get_row(JOB) is None)
 
     stranded("pine stool")
     check("a plain status read heals the row on its own",
-          room_furnish.get_status("smokeroom") is None
-          and room_furnish._get_row("smokeroom") is None)
+          room_furnish.get_status(JOB) is None
+          and room_furnish._get_row(JOB) is None)
 
     # ── legacy job rows ─────────────────────────────────────────────────
     print("\n  the boot-time cleanup of v1 job rows")
@@ -986,7 +997,7 @@ def main() -> int:
                 "boundary_openings": [{"edge": 2, "at": 0.5, "width_m": 2.0,
                                        "type": "passage"}]}
     _save_world_data(data)
-    yard_job = room_furnish.ground_job_id(yard_loc["id"])
+    yard_job = room_furnish.furnish_job_id(yard_loc["id"], GROUND_ROOM_ID)
     check("the yard job id is the composite one",
           yard_job == f"__ground__@{yard_loc['id']}", yard_job)
     answers["needs"] = {
@@ -1121,8 +1132,9 @@ def main() -> int:
              description="a plain oak table")]}
     answers["match"] = lambda prompt: {"matches": [
         {"need": "n1", "ref": ref_for(prompt, "Table")}]}
-    room_furnish.start(qroom_id)
-    status = wait_for(("proposal_ready", "error"), job=qroom_id)
+    qjob = room_furnish.furnish_job_id(qloc["id"], qroom_id)
+    room_furnish.start(qjob)
+    status = wait_for(("proposal_ready", "error"), job=qjob)
     check("quest-prop room reaches proposal_ready",
           status and status["state"] == "proposal_ready",
           (status or {}).get("error") or "")
@@ -1130,7 +1142,7 @@ def main() -> int:
           "Quest Monolith" in last_prompt(calls, "needs"))
     check("match prompt excludes quest prop from catalog",
           "Quest Monolith" not in last_prompt(calls, "match"))
-    room_furnish.discard(qroom_id)
+    room_furnish.discard(qjob)
 
     print(f"\n{'FAILED: ' + ', '.join(FAILURES) if FAILURES else 'all checks passed'}")
     return 1 if FAILURES else 0

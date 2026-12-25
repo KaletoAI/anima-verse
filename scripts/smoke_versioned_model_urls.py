@@ -177,7 +177,7 @@ def main():
         assert check_maps(play.get_terrain_route()) >= 6
         world_props.save_world_prop({"prop_id": pid, "x": 30, "z": 30})
         assert check_maps(world_props.payload_rows()) >= 6
-        for meta in (play.play_location_model_meta(lid), play.play_room_model_meta("hall")):
+        for meta in (play.play_location_model_meta(lid), play.play_room_model_meta("hall", lid)):
             check_url(meta["url"])
             for info in meta["tiers"].values():
                 check_url(info["url"])
@@ -193,8 +193,8 @@ def main():
                   (lambda req: assets.get_door_model(door["sig"], req), door_sources[door["sig"]], "public, max-age=3600"),
                   (lambda req: play.play_location_model(lid, req), building, "no-cache"),
                   (lambda req: play.play_location_model(lid, req, tier="low"), building_low, "no-cache"),
-                  (lambda req: play.play_room_model("hall", req), room, "no-cache"),
-                  (lambda req: play.play_room_model("hall", req, tier="low"), room_low, "no-cache")]
+                  (lambda req: play.play_room_model("hall", req, lid), room, "no-cache"),
+                  (lambda req: play.play_room_model("hall", req, lid, tier="low"), room_low, "no-cache")]
         for (idx, tier), source in sources.items():
             routes.append((lambda req, idx=idx, tier=tier:
                            assets.get_prop_model(pid, req, tier=tier, variant=str(idx)),
@@ -238,7 +238,7 @@ def main():
         terrain_before = terrain.terrain_sig()
         wp_before = world_props.payload_snapshot()
         old_prop_url = sr._prop_variant_urls(pid, {"model_tiers": ["full"]})[0]["full"]
-        old_room_url = play.play_room_model_meta("hall")["url"]
+        old_room_url = play.play_room_model_meta("hall", lid)["url"]
         for source in (sources[(0, "full")], room, building):
             old_scene = json.loads(before.body)
             old_urls = [m["variants"] for m in old_scene["models"]]
@@ -262,7 +262,7 @@ def main():
         check_maps(play.get_terrain_route())
         check_maps(world_props.payload_rows())
         assert assets.get_prop_model(pid, request(old_prop_url)).headers["cache-control"] == "public, max-age=3600"
-        assert play.play_room_model("hall", request(old_room_url)).headers["cache-control"] == "no-cache"
+        assert play.play_room_model("hall", request(old_room_url), lid).headers["cache-control"] == "no-cache"
 
         for error in (FileNotFoundError("missing"), PermissionError("unreadable"), OSError("hash race")):
             with patch.object(glb_delivery, "_sha", side_effect=error):

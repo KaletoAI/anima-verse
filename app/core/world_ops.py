@@ -7,15 +7,18 @@ HTTPExceptions that were embedded mid-logic moved along unchanged.
 from app.imagegen.selection import is_generator_backend
 
 import asyncio
+import hashlib
+import json
 import math
 import os
 import re
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from fastapi import HTTPException
 from pathlib import Path
-from typing import (Any, Callable, Dict, List, NamedTuple, Optional, Tuple,
+from typing import (Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Tuple,
                     TYPE_CHECKING)
 from app.core.log import get_logger
 from app.core import avatar_reports, scene_recipe, variant_pictures, write_gate
@@ -190,11 +193,44 @@ def build_locations_payload(character_name: str, *, is_admin: bool = False) -> D
         locations = filtered
 
     for loc in locations:
+        if is_admin:
+            loc["revision"] = place_revision(loc)
         without_marks(loc)
         loc_id = loc.get("id", "")
         loc["image_count"] = len(list_gallery_images(loc_id)) if loc_id else 0
     _enrich_locations(locations)
     return {"locations": locations}
+
+
+#: What a place save writes (``update_location_with_extras``), and so what its revision is about. The position, the
+#: "prompts changed" marks and what lies in the rooms have writers of their own.
+PLACE_SAVE_FIELDS = (
+    "name", "description", "rooms", "entry_room", "image_prompt_day", "image_prompt_night", "image_prompt_building",
+    "danger_level", "stat_rates", "event_settings", "outfit_type", "decency", "style_hint", "swim_allowed",
+    "chattiness", "activity_hint", "knowledge_item_id", "default_door_prop_id", "default_door_style",
+    "default_window_style", "indoor", "terrain", "map3d", "npc_slots",
+)
+#: Fields of a room that no place or room save writes.
+ROOM_SERVER_FIELDS = ("items", "prompt_changed")
+
+
+def place_revision(location: Dict[str, Any]) -> str:
+    """Hash of what a place save writes, over the stored record; another one after every edit of the place."""
+    saved = {key: location.get(key) for key in PLACE_SAVE_FIELDS}
+    saved["rooms"] = [{key: value for key, value in room.items() if key not in ROOM_SERVER_FIELDS}
+                      for room in location.get("rooms") or [] if isinstance(room, dict)]
+    return hashlib.sha256(json.dumps(saved, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+
+
+@contextmanager
+def noting_revisions(location_id: str) -> Iterator[Dict[str, Any]]:
+    """Around a write the open place editor makes at once (a description, a furnishing): the yielded dict carries
+    ``revision_before`` and, afterwards, ``revision``. An editor whose own base is the first one goes on with the second."""
+    from app.models.world import world_write_lock
+    with world_write_lock:
+        noted = {"revision_before": place_revision(get_location_by_id(location_id) or {})}
+        yield noted
+        noted["revision"] = place_revision(get_location_by_id(location_id) or {})
 
 
 # Only fields read from the detail response; geometry is supplied by worldmap.
@@ -2705,9 +2741,30 @@ def create_place(data: Dict[str, Any], lang: str = "en") -> Dict[str, Any]:
 
     Only a person naming ONE place is asked for a free name. World Dev and the imports call
     :func:`create_location_with_extras` themselves: there two mills are two mills.
+
+    A copy sends the rooms of its source with their ids. The reserved ones (ground, corridors) stay what they are,
+    every other room gets a new random id, and the doors and the entry room follow.
     """
+    from app.core.content_io import remap_room_refs
     from app.core.i18n import t
-    from app.models.world import world_write_lock
+    from app.models.world import _generate_room_id, upsert_location, world_write_lock
+    data = {**data, "create_new": True}
+    corridors: Dict[str, Dict[str, Any]] = {}
+    if isinstance(data.get("rooms"), list):
+        _sanitize_rooms_layout(data["rooms"])
+        new_ids: Dict[str, str] = {}
+        rooms = []
+        for room in data["rooms"]:
+            source_id = str(room.get("id") or "") if isinstance(room, dict) else ""
+            if is_floor_room(source_id):
+                corridors[source_id] = room     # the server brings the corridors; their texts follow below
+                continue
+            if source_id and source_id != GROUND_ROOM_ID:
+                room["id"] = new_ids[source_id] = _generate_room_id()
+            rooms.append(room)
+        data["rooms"] = rooms
+        remap_room_refs(data, new_ids)
+        data["entry_room"] = new_ids.get(data.get("entry_room"), data.get("entry_room"))
     name = str(data.get("name") or "").strip()
     with world_write_lock:  # re-entrant: nobody takes the name between the look and the write
         taken = next((stored for loc in list_locations()
@@ -2715,7 +2772,15 @@ def create_place(data: Dict[str, Any], lang: str = "en") -> Dict[str, Any]:
         if taken:
             raise HTTPException(status_code=409,
                                 detail=t('A place named "{name}" already exists.', lang).replace("{name}", taken))
-        return create_location_with_extras({**data, "create_new": True})
+        result = create_location_with_extras(data)
+        if corridors:
+            location = get_location_by_id(result["location"]["id"])
+            for room in location.get("rooms") or []:
+                room.update({key: value for key, value in corridors.get(str(room.get("id") or ""), {}).items()
+                             if key not in ("id", "level")})
+            upsert_location(location, sync_world=True)
+            result["location"] = without_marks(get_location_by_id(location["id"]))
+        return result
 
 
 def create_location_with_extras(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -3068,6 +3133,37 @@ def update_location_with_extras(location_id: str,
 
     updated = get_location_by_id(location_id)
     return {"status": "success", "location": without_marks(updated)}
+
+
+def save_place(location_id: str, data: Any, lang: str = "en") -> Dict[str, Any]:
+    """The save of an open editor (place, room, boundary): :func:`update_location_with_extras`, refused when the place
+    changed since the editor loaded it. World Dev and the other callers inside the server read and write in one step
+    and need no revision."""
+    from app.core.i18n import t
+    from app.models.world import world_write_lock
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Body must be a JSON object")
+    with world_write_lock:  # nobody changes the place between the look and the write
+        stored = get_location_by_id(location_id)
+        if not stored:
+            raise HTTPException(status_code=404, detail="Location not found")
+        base = data.get("base_revision")
+        if base is None:
+            raise HTTPException(status_code=428, detail={
+                "code": "revision_required", "message": t("Reload the place before saving.", lang)})
+        if not isinstance(base, str):
+            raise HTTPException(status_code=400, detail="base_revision must be a string")
+        if base != place_revision(stored):
+            raise HTTPException(status_code=409, detail={"code": "stale", "message": t(
+                "This place was changed elsewhere since you opened it. Reload it to continue; your edits here are lost.",
+                lang)})
+        for room in data["rooms"] if isinstance(data.get("rooms"), list) else []:
+            if isinstance(room, dict):
+                for key in ROOM_SERVER_FIELDS:
+                    room.pop(key, None)
+        result = update_location_with_extras(location_id, data)
+        result["revision"] = place_revision(get_location_by_id(location_id) or {})
+        return result
 
 
 def seed_missing_boundaries() -> Dict[str, Any]:

@@ -84,7 +84,7 @@ async def main():
             assert (await client.get("/world/locations?view=3d&agent_name=x")).status_code == 400
             full = (await client.get("/world/locations")).json()["locations"][0]
             assert list(full) == ["id", "name", "rooms", "decency", "style_hint",
-                                  "swim_allowed", "activity_hint", "yaw_deg",
+                                  "swim_allowed", "activity_hint", "yaw_deg", "revision",
                                   "image_count", "fenced", "surface_kind"], list(full)
             world.upsert_location({"id": "smoke", "name": "Changed", "rooms": []}, sync_world=True)
             assert world_ops.locations_rev() != rev

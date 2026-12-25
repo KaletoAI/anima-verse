@@ -11,6 +11,7 @@
  * module keeps the component imports one-way.
  */
 import type { MountKind } from '../props/propTypes'
+import type { PlaceRevisions } from './placeRevision'
 import type { RoomPropPlacement } from './worldTypes'
 
 /** State machine of one job (E6): the placement runs BEFORE the meshes, so a
@@ -104,7 +105,7 @@ export interface FurnishStatus {
  *  one. The editor appends THESE to its draft, never the ghosts it sent: a
  *  draft holding `need:` ids differs from the room and the next location save
  *  would drop the whole furnishing (the room sanitizer refuses the colon). */
-export interface FurnishActResult {
+export interface FurnishActResult extends PlaceRevisions {
   status?: string
   placed?: number
   generating?: number

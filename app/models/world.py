@@ -916,19 +916,6 @@ def get_room_by_id(location: Dict[str, Any], room_id: str) -> Optional[Dict[str,
     return None
 
 
-def find_location_by_room(room_id: str) -> Optional[Dict[str, Any]]:
-    """The location OWNING a room id. Used by the per-room model routes
-    (AV3D-2), where only the owner's store matters. None when unknown."""
-    if not room_id:
-        return None
-    data = _load_world_data()
-    for loc in data.get("locations", []):
-        for room in loc.get("rooms", []) or []:
-            if room.get("id") == room_id:
-                return loc
-    return None
-
-
 def get_room_by_name(location: Dict[str, Any], room_name: str) -> Optional[Dict[str, Any]]:
     """Find a room by exact or fuzzy name within a location."""
     if not room_name:
@@ -2312,21 +2299,18 @@ def add_location(name: str, description: str,
                 removed_corridors: List[str] = []
                 if rooms is not None:
                     # The old rooms as a lookup for the prompt_changed comparison
-                    # AND for keeping server state (items, prompt_changed, ...).
-                    # On a room edit the frontend sends only the fields it knows —
-                    # items placed separately via /inventory/rooms are missing
-                    # from its list and would otherwise be dropped on save.
+                    # and for the server state (items, prompt_changed).
                     old_rooms_by_id = {r["id"]: r for r in location.get("rooms", []) if r.get("id")}
-                    # Fields the room editor does NOT manage — taken from the
-                    # stored room on update when they are not submitted.
-                    _server_state_fields = ("items",)
                     for room in rooms:
                         old_room = old_rooms_by_id.get(room.get("id"))
                         if old_room:
-                            # Keep the server-state fields the frontend left out
-                            for fld in _server_state_fields:
-                                if fld not in room and fld in old_room:
-                                    room[fld] = old_room[fld]
+                            # What lies in a stored room is written by the item
+                            # writers only (inventory.add_item_to_room & co.): a
+                            # submitted list is as old as the page or the reading
+                            # it comes from.
+                            room.pop("items", None)
+                            if "items" in old_room:
+                                room["items"] = old_room["items"]
                             # Set prompt_changed only when the prompts really changed
                             day_changed = room.get("image_prompt_day", "") != old_room.get("image_prompt_day", "")
                             night_changed = room.get("image_prompt_night", "") != old_room.get("image_prompt_night", "")

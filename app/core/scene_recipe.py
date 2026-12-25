@@ -3112,7 +3112,7 @@ def _building_model(location: Dict[str, Any], map3d: Dict[str, Any],
 
 
 def _diorama_model(recipe: Dict[str, Any], room: Dict[str, Any],
-                   meta: Dict[str, Any], storey: float,
+                   meta: Dict[str, Any], storey: float, location_id: str,
                    ) -> Optional[Dict[str, Any]]:
     """A room's diorama model as a placement spec (§ B2a).
 
@@ -3160,9 +3160,9 @@ def _diorama_model(recipe: Dict[str, Any], room: Dict[str, Any],
     spec: Dict[str, Any] = {
         "role": "room",
         "id": room_id,
-        "variants": _variants(f"/play/rooms/{quote(room_id)}/model",
+        "variants": _variants(f"/play/rooms/{quote(room_id)}/model?location_id={quote(location_id)}",
                               meta.get("tiers"), version_for_tier=lambda t:
-                              location_model3d.room_model_version(room_id, t)),
+                              location_model3d.model_version(location_id, t, room_id=room_id)),
         "room_id": room_id,
         "level": level,
         "fix_euler": _fix_euler(meta.get("rotation")),
@@ -4799,7 +4799,7 @@ def compose_scene(location: Dict[str, Any], *, plan_width_m: float = 0.0,
                                  door_context=door_context, shopfront=shopfront,
                                  window_context=window_context))
         diorama = _diorama_model(recipe, room, room_metas.get(room_id) or {},
-                                 storey)
+                                 storey, str(location.get("id") or ""))
         if diorama:
             models.append(diorama)
         models.extend(_prop_models(recipe, storey, prop_cache, read_only=read_only))

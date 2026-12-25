@@ -271,6 +271,8 @@ export interface Room {
 // stores/edits it but never renders it; absent fields mean "let the client
 // decide" (procedural heuristics).
 export interface Map3D {
+  /** The hull World Dev asked for; "Build" in the hull panel replaces it with the one built last. */
+  hull_description?: Record<string, unknown>
   /** Paket 3: the lit windows of this location's hull (over the hull style's value; contract § C3 "Lights v24"). */
   window_glow?: import('./LightEditors').WindowGlow
   /** Paket 5: neon signs on the building's walls. */
@@ -461,6 +463,8 @@ export interface NpcSlot {
 export interface Location {
   stat_rates?: StatRate[]
   id: string
+  /** The version a save is based on (`base_revision`, see `placeRevision.ts`). */
+  revision?: string
   name: string
   description?: string
   rooms?: Room[]

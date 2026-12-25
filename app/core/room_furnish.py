@@ -41,13 +41,14 @@ Everything the job writes outside its own row is normal world data: the props
 accepted placements are appended to ``layout.props`` via
 ``world.append_room_props``.
 
+A JOB BELONGS TO A ROOM OF A PLACE. Room ids are unique within their place only,
+so every job is addressed by ``furnish_job_id(location_id, room_id)``; that is
+what this module calls ``room_id`` in its functions and in its table.
+
 THE YARD IS A TARGET LIKE A ROOM (§ A13a). A location's ground can be
 furnished too; it has no floor plan, so its surface is the drawn boundary and
-its placements are location-local metres. Two things follow: the job is
-addressed by the COMPOSITE id ``__ground__@<location_id>`` (see
-``ground_job_id`` — the reserved room id is the one that is not unique), and
-the solver's frame is shifted by the boundary's min corner and back
-(``_geometry``/``_phase_place``).
+its placements are location-local metres: the solver's frame is shifted by the
+boundary's min corner and back (``_geometry``/``_phase_place``).
 """
 
 import json
@@ -238,7 +239,7 @@ def _finished_notification(room_id: str, location_id: str, built: int) -> None:
         f"Meshes ready — {built} model{'s' if built != 1 else ''} generated "
         f"for {room_name}.",
         notification_type="room_furnish",
-        metadata={"room_id": room_id, "location_id": location_id})
+        metadata={"room_id": _target(room_id)[0], "location_id": location_id})
 
 
 def _skipped_notification(room_id: str, location_id: str, placed: int,
@@ -258,7 +259,7 @@ def _skipped_notification(room_id: str, location_id: str, placed: int,
         f"placed in {room_name}; not built: {', '.join(skipped)} "
         f"(nothing placed them).",
         notification_type="room_furnish",
-        metadata={"room_id": room_id, "location_id": location_id})
+        metadata={"room_id": _target(room_id)[0], "location_id": location_id})
 
 
 def _close_finished(room_id: str, row: Dict[str, Any]) -> bool:
@@ -317,6 +318,7 @@ def get_status(room_id: str) -> Optional[Dict[str, Any]]:
     if not running and row["state"] == STATE_GENERATING \
             and _close_finished(room_id, row):
         return None
+    row["room_id"] = _target(room_id)[0]
     row["running"] = running
     # After a restart the state survives but the thread does not — the dialog
     # offers "Continue" exactly for this.
@@ -333,35 +335,22 @@ def get_status(room_id: str) -> Optional[Dict[str, Any]]:
 
 # ── World lookups / geometry ────────────────────────────────────────────
 
-# THE YARD NEEDS A COMPOSITE JOB ID. Every room id in this world is unique —
-# except the reserved ground id, which every location carries (§ A13). The job
-# table is keyed by room id, and ``find_location_by_room`` answers with the
-# FIRST location that has one, so a bare "__ground__" would furnish somebody
-# else's yard and two yards could never be open at once. A ground job is
-# therefore addressed as ``__ground__@<location_id>`` — the id clients pass to
-# every furnish endpoint. Rooms keep their plain id.
-GROUND_JOB_SEP = "@"
+JOB_SEP = "@"
 
 
-def ground_job_id(location_id: str) -> str:
-    """The furnish job id of ONE location's yard (§ A13a)."""
-    from app.models.world import GROUND_ROOM_ID
-    return f"{GROUND_ROOM_ID}{GROUND_JOB_SEP}{location_id}"
+def furnish_job_id(location_id: str, room_id: str) -> str:
+    """The id every furnish and description call is addressed by: the room (or the yard, § A13a) of ONE place."""
+    return f"{room_id}{JOB_SEP}{location_id}"
 
 
 def _target(job_id: str) -> Tuple[str, str]:
-    """``(room_id, location_id)`` a job id addresses; the location is '' for
-    an ordinary room, which is looked up by its own unique id."""
-    from app.models.world import GROUND_ROOM_ID
-    prefix = f"{GROUND_ROOM_ID}{GROUND_JOB_SEP}"
-    if (job_id or "").startswith(prefix):
-        return GROUND_ROOM_ID, job_id[len(prefix):]
-    return job_id or "", ""
+    """``(room_id, location_id)`` a job id addresses; an id without a place addresses nothing."""
+    room_id, _sep, location_id = (job_id or "").rpartition(JOB_SEP)
+    return room_id, location_id
 
 
 def _load_room(job_id: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    from app.models.world import (find_location_by_room, get_location_by_id,
-                                  get_room_by_id, is_floor_room)
+    from app.models.world import get_location_by_id, get_room_by_id, is_floor_room
     room_id, location_id = _target(job_id)
     # A STOREY'S CORRIDOR IS THE COMPLEMENT OF ITS ROOMS (§ A13b): it has no
     # layout, no rectangle and no surface a solver could place on — furnishing
@@ -370,8 +359,7 @@ def _load_room(job_id: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     if is_floor_room(room_id):
         raise FurnishError("The corridor of a storey is not a furnish target",
                            400)
-    loc = get_location_by_id(location_id) if location_id \
-        else find_location_by_room(room_id)
+    loc = get_location_by_id(location_id) if location_id else None
     room = get_room_by_id(loc, room_id) if loc else None
     if not loc or not room:
         raise FurnishError("Room not found", 404)
@@ -979,7 +967,7 @@ def _phase_place(room_id: str) -> None:
         f"Furnishing ready for review — {total_placed} of {total} pieces "
         f"placed in {room_name} ({per_pass}).",
         notification_type="room_furnish",
-        metadata={"room_id": room_id, "location_id": row.get("location_id")})
+        metadata={"room_id": _target(room_id)[0], "location_id": row.get("location_id")})
     logger.info("room_furnish %s: review ready (%d placed, %d unplaced — %s)",
                 room_id, total_placed, total - total_placed, per_pass)
 
@@ -1139,6 +1127,19 @@ def drop_legacy_jobs() -> int:
         logger.info("room_furnish: %d legacy job(s) dropped (%s)",
                     len(stale), ", ".join(stale))
     return len(stale)
+
+
+def key_jobs_by_place() -> int:
+    """Give the jobs stored under a plain room id the place in their key (``furnish_job_id``), called once at boot.
+    A row that has it already is not touched, so no flag is needed. Returns how many were changed."""
+    changed = 0
+    with transaction() as conn:
+        for room_id, location_id in conn.execute("SELECT room_id, location_id FROM room_furnish").fetchall():
+            if not room_id.endswith(f"{JOB_SEP}{location_id}"):
+                conn.execute("UPDATE room_furnish SET room_id=? WHERE room_id=?",
+                             (furnish_job_id(location_id, room_id), room_id))
+                changed += 1
+    return changed
 
 
 # ── Public job API ──────────────────────────────────────────────────────
@@ -1436,7 +1437,8 @@ def accept(room_id: str, placements: Any = None) -> Dict[str, Any]:
 
     ``on`` is untouched by the rewrite: it names a PLACEMENT, not a prop.
 
-    Answers ``{status, placed, generating, surfaces_applied, placements}``.
+    Answers ``{status, placed, generating, surfaces_applied, placements,
+    revision_before, revision}`` (the revisions: ``world_ops.noting_revisions``).
     ``placements`` are the entries EXACTLY as they were written into the room
     — the temporary ``need:<key>`` prop ids already rewritten to the real ones,
     ``on``/``id`` untouched. The editor appends that list to its draft; with
@@ -1464,19 +1466,20 @@ def accept(room_id: str, placements: Any = None) -> Dict[str, Any]:
             if entry.get("prop_id") in rewrite:
                 entry["prop_id"] = rewrite[entry["prop_id"]]
 
+        from app.core.world_ops import noting_revisions
         from app.models.world import append_room_props
-        # The job id may be the composite yard one — what gets written is the ROOM.
-        target_room, _loc_id = _target(room_id)
-        if entries and not append_room_props(row["location_id"], target_room,
-                                             entries):
-            raise FurnishError("The room layout could not be updated.", 409)
-        # THE TEXTURES COME WITH THE FURNITURE (E9). The confirmed proposal carries
-        # them or it does not — the dialog's "apply on accept" checkbox is what
-        # decides that, and it decided at confirm time.
-        surfaces_applied = _apply_surfaces(
-            row["location_id"], target_room,
-            proposal.get("surfaces") if isinstance(
-                proposal.get("surfaces"), dict) else {})
+        target_room = _target(room_id)[0]
+        with noting_revisions(row["location_id"]) as revisions:
+            if entries and not append_room_props(row["location_id"], target_room,
+                                                 entries):
+                raise FurnishError("The room layout could not be updated.", 409)
+            # THE TEXTURES COME WITH THE FURNITURE (E9). The confirmed proposal carries
+            # them or it does not — the dialog's "apply on accept" checkbox is what
+            # decides that, and it decided at confirm time.
+            surfaces_applied = _apply_surfaces(
+                row["location_id"], target_room,
+                proposal.get("surfaces") if isinstance(
+                    proposal.get("surfaces"), dict) else {})
     logger.info("room_furnish %s: %d placements accepted, %d prop(s) created, "
                 "%d not built (%s)", room_id, len(entries), created,
                 len(skipped), ", ".join(skipped) or "-")
@@ -1488,7 +1491,7 @@ def accept(room_id: str, placements: Any = None) -> Dict[str, Any]:
     if not pending:
         _delete_row(room_id)
         return {"status": "accepted", "placed": len(entries), "generating": 0,
-                "surfaces_applied": surfaces_applied, "placements": entries}
+                "surfaces_applied": surfaces_applied, "placements": entries, **revisions}
     # The layout write has happened — the flag says so, so a restart during
     # the generation resumes into the mesh phase instead of appending again.
     _update_row(room_id, state=STATE_GENERATING, error="", proposal=proposal,
@@ -1496,7 +1499,7 @@ def accept(room_id: str, placements: Any = None) -> Dict[str, Any]:
     _spawn(room_id, "generate", _room_label(_load_room(room_id)[1]))
     return {"status": "accepted", "placed": len(entries),
             "generating": len(pending),
-            "surfaces_applied": surfaces_applied, "placements": entries}
+            "surfaces_applied": surfaces_applied, "placements": entries, **revisions}
 
 
 def discard(room_id: str) -> Dict[str, Any]:

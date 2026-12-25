@@ -416,7 +416,7 @@ def the_points(folder, running):
     in_base(lambda: base.admin.do("POST", "/world/buildings", {"spec": {"style": HOUSE["style"], "storeys": 5, "outline": [[-6, -5], [6, -5], [6, 5], [-6, 5]]}, "x": 340, "z": 100}))
     place = next(one for one in base.admin.do("GET", "/world/locations")["locations"] if one["id"] == "P")
     place["rooms"].append({"name": "Den", "layout": {"x": 0, "y": 6, "w": 5, "d": 4, "props": [worlds.placed("d1", "table", (2, 2))]}})
-    in_base(lambda: base.admin.do("PUT", "/world/locations/P", place))
+    in_base(lambda: base.admin.do("PUT", "/world/locations/P", {**place, "base_revision": place["revision"]}))
     in_base(lambda: base.admin.do("POST", "/world/world-props", {"prop_id": "lamp", "x": 35.0, "z": 5.0, "yaw_deg": 0.0}))
     settings = base.admin.do("GET", "/admin/world-settings")
     zones = settings["values"]["atmosphere"]["zones"]
@@ -458,7 +458,7 @@ def the_points(folder, running):
     check("4) it is there", (len(as_built), "Counter" in str(stall), [len(room["layout"]["props"]) for room in as_built[0]["rooms"] if room.get("name") == "Counter"]), (1, True, [2]))
     for name in ("Ridge two", "Ridge three"):
         ridge = {**next(one for one in base.admin.do("GET", "/world/locations")["locations"] if one["id"] == "R"), "name": name}
-        in_base(lambda: base.admin.do("PUT", "/world/locations/R", ridge))
+        in_base(lambda: base.admin.do("PUT", "/world/locations/R", {**ridge, "base_revision": ridge["revision"]}))
         check(f"4) {name}: exported, synced", (exported(), button()["written"]), (True, True))
         check(f"4) {name}: C3 as it was built", (c3(variant.admin) == as_built, name in str(variant.admin.do("GET", "/world/locations"))), (True, True))
     check("4) not in the base", c3(base.admin), [])

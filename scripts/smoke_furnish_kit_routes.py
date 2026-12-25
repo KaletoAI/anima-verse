@@ -23,6 +23,7 @@ def main() -> None:
         from app.server import app
         from fastapi.testclient import TestClient
         from app.core import furniture_kits, props, room_furnish, users
+        from app.core.world_ops import place_revision
         from app.models.world import (
             GROUND_ROOM_ID, _load_world_data, _save_world_data,
             add_location, get_location_by_id, get_room_by_id,
@@ -57,12 +58,14 @@ def main() -> None:
                 mount="ceiling" if role == "ceiling_light" else "floor",
                 tags=["kit:rustic", f"role:{role}"])["id"]
         base = "/world/rooms/kit-bedroom/furnish"
+        place = {"location_id": location["id"]}
+        job = room_furnish.furnish_job_id(location["id"], "kit-bedroom")
         body = {"kit": "rustic", "room_type": "bedroom"}
 
         def ready():
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:
-                status = room_furnish.get_status("kit-bedroom")
+                status = room_furnish.get_status(job)
                 if status and status["state"] in ("review_ready", "error") and not status["running"]:
                     assert status["state"] == "review_ready", status
                     return status
@@ -74,51 +77,50 @@ def main() -> None:
             return room["layout"].get("props") or []
 
         with patch.object(room_furnish, "_llm_json", side_effect=AssertionError("Kit called LLM")) as llm:
-            yard = room_furnish.ground_job_id(location["id"])
             for target, request in (
-                (yard, body), (GROUND_ROOM_ID, body),
+                (GROUND_ROOM_ID, body),
                 ("kit-bedroom", {**body, "kit": "unknown"}),
                 ("kit-bedroom", {**body, "room_type": "unknown"}),
                 ("kit-bedroom", {**body, "kit": "modern"}),
             ):
-                response = client.post(f"/world/rooms/{target}/furnish/kit", json=request)
+                response = client.post(f"/world/rooms/{target}/furnish/kit", params=place, json=request)
                 assert response.status_code == 400, response.text
-                assert room_furnish._get_row(target) is None
+                assert room_furnish._get_row(room_furnish.furnish_job_id(location["id"], target)) is None
 
-            assert client.post(base + "/kit", json=body).status_code == 200
+            assert client.post(base + "/kit", params=place, json=body).status_code == 200
             status = ready()
             assert status["placements"]["placed"]
             used = {p["prop_id"] for p in status["placements"]["placed"]}
             used.update(p["name"] for p in status["placements"]["unplaced"])
             assert {n["prop_id"] for n in status["proposal"]["needs"]} == used
             assert set(status["placements"]) == {"placed", "unplaced", "phase_counts", "missing_roles"}
-            assert client.post(base + "/kit", json=body).status_code == 409
+            assert client.post(base + "/kit", params=place, json=body).status_code == 409
             before = room_props()
             prop_count = len(props.list_props())
-            response = client.post(base + "/accept")
+            response = client.post(base + "/accept", params=place)
             assert response.status_code == 200, response.text
             accepted = response.json()
             assert accepted["generating"] == 0
             assert len(room_props()) == len(before) + len(status["placements"]["placed"])
             assert room_props()[:len(before)] == before
             assert len(props.list_props()) == prop_count
-            assert room_furnish.get_status("kit-bedroom") is None
+            assert room_furnish.get_status(job) is None
 
             # Persist a placing job with stale prop ids: resume must use the
             # current library and atomically refresh needs with placements.
-            loc, room = room_furnish._load_room("kit-bedroom")
+            loc, room = room_furnish._load_room(job)
             geom = room_furnish._geometry(loc, room)
             planned = furniture_kits.plan_room(**body, geom=geom,
                 library=room_furnish._library(), room_id="kit-bedroom")
             planned["needs"][0]["prop_id"] = "stale-prop"
-            room_furnish._insert_row("kit-bedroom", location["id"])
-            room_furnish._update_row("kit-bedroom", state="placing", proposal={
+            room_furnish._insert_row(job, location["id"])
+            room_furnish._update_row(job, state="placing", proposal={
                 "needs": planned["needs"], "surfaces": None, "dropped": [], "kit": body})
-            assert room_furnish._resume_phase(room_furnish._get_row("kit-bedroom")) == "place"
+            assert room_furnish._resume_phase(room_furnish._get_row(job)) == "place"
             library = room_furnish._library()
             library.pop(ids["rug"])
             with patch.object(room_furnish, "_library", return_value=library):
-                room_furnish.resume("kit-bedroom")
+                room_furnish.resume(job)
                 status = ready()
             placements = status["placements"]
             assert placements["missing_roles"] == ["rug", "chest", "desk", "chair"], placements
@@ -129,7 +131,7 @@ def main() -> None:
             assert status["proposal"]["kit"] == body
             assert all(not n["build"] for n in status["proposal"]["needs"])
             assert room_props()[:len(before)] == before
-            room_furnish.discard("kit-bedroom")
+            room_furnish.discard(job)
             building = add_location("Kit building", "Bulk fixture", rooms=[
                 {"id": "bulk-bedroom", "name": "Bedroom"},
                 {"id": "bulk-kitchen", "name": "Kitchen"},
@@ -149,18 +151,21 @@ def main() -> None:
             _save_world_data(data)
             location_url = f"/world/locations/{building['id']}"
             saved = get_location_by_id(building["id"])
+            revision = place_revision(saved)
             get_room_by_id(saved, "bulk-bedroom")["room_type"] = "study"
-            response = client.put(location_url, json=saved)
+            response = client.put(location_url, json={**saved, "base_revision": revision})
             assert response.status_code == 200, response.text
             saved = get_location_by_id(building["id"])
             assert get_room_by_id(saved, "bulk-bedroom")["room_type"] == "study"
+            revision = place_revision(saved)
             get_room_by_id(saved, "bulk-bedroom")["room_type"] = ""
-            response = client.put(location_url, json=saved)
+            response = client.put(location_url, json={**saved, "base_revision": revision})
             assert response.status_code == 200, response.text
             saved = get_location_by_id(building["id"])
             assert get_room_by_id(saved, "bulk-bedroom")["room_type"] == ""
             assert furniture_kits.room_type_of(get_room_by_id(saved, "bulk-bedroom")) == "bedroom"
-            room_furnish._insert_row("bulk-job", building["id"])
+            bulk_job = room_furnish.furnish_job_id(building["id"], "bulk-job")
+            room_furnish._insert_row(bulk_job, building["id"])
             bulk_url = location_url + "/furnish-kit"
             snapshot = get_location_by_id(building["id"])
             response = client.post(bulk_url, json={"kit": "rustic", "dry_run": True})
@@ -175,7 +180,7 @@ def main() -> None:
             response = client.post(bulk_url, json={"kit": "rustic", "dry_run": False})
             assert response.status_code == 200, response.text
             written = response.json()
-            assert written == preview
+            assert {key: written[key] for key in preview} == preview
             saved = get_location_by_id(building["id"])
             assert get_room_by_id(saved, "bulk-bedroom")["layout"]["props"] == written["rooms"][0]["placements"]
             assert get_room_by_id(saved, "bulk-kitchen") == get_room_by_id(snapshot, "bulk-kitchen")
@@ -186,7 +191,7 @@ def main() -> None:
                 **expected, "bulk-bedroom": "has_furniture"}
             assert client.post(bulk_url, json={"kit": "unknown"}).status_code == 400
             assert client.post("/world/locations/missing/furnish-kit", json={"kit": "rustic"}).status_code == 404
-            room_furnish.discard("bulk-job")
+            room_furnish.discard(bulk_job)
             llm.assert_not_called()
         client.close()
     print("all kit route checks passed")

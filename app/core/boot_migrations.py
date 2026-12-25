@@ -130,11 +130,14 @@ def run_boot_migrations() -> None:
     except Exception as mce:  # noqa: BLE001
         logger.warning("model capabilities migration failed: %s", mce)
 
-    # One-time cleanup: furnish jobs written before the need list existed.
+    # One-time cleanup: furnish jobs written before the need list existed, then the place in the key of every other one.
     try:
-        from app.core.room_furnish import drop_legacy_jobs
+        from app.core.room_furnish import drop_legacy_jobs, key_jobs_by_place
         fj = drop_legacy_jobs()
         if fj:
             logger.info("Furnish jobs of the old proposal shape dropped: %d", fj)
+        fk = key_jobs_by_place()
+        if fk:
+            logger.info("Furnish jobs keyed by room and place: %d", fk)
     except Exception as fje:  # noqa: BLE001
         logger.warning("furnish legacy job cleanup failed: %s", fje)

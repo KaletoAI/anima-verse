@@ -837,8 +837,8 @@ user acceptance; the proxy smoke checks forwarding configuration only.
 >     fehlende Low-Variante darf ein Objekt nie verschwinden lassen. Die
 >     Regel steht EINMAL als `pickVariant()` in `@anima/scene-render`; beide
 >     Renderer rufen sie auf, keiner baut sie nach.
->     **Serving:** `GET /play/locations/{id}/model`, `/play/rooms/{id}/model`
->     und `/assets/props/{id}/model` nehmen `?tier=` (Default `full`, weiter
+>     **Serving:** `GET /play/locations/{id}/model`,
+>     `/play/rooms/{id}/model?location_id=…` und `/assets/props/{id}/model` nehmen `?tier=` (Default `full`, weiter
 >     ETag/304); eine unbekannte Stufe bekommt die beste vorhandene, 404 nur
 >     ohne jedes Mesh. `…/model/meta` liefert zusätzlich
 >     `tiers: {"<stufe>": {signature, url}}`.
@@ -2378,6 +2378,11 @@ eine andere `body`-Frisur als die des Grundkörpers ist eine eigene Körperform.
 
 ## A4. Raum-Rezept `GET /play/rooms/{room_id}/recipe`
 
+**Eine Raum-Id ist nur innerhalb ihres Orts eindeutig.** Alle drei Routen
+unter `/play/rooms/{room_id}/` (`recipe`, `model`, `model/meta`) verlangen
+deshalb `?location_id=`; ohne den Parameter antworten sie 422, mit einem Ort,
+dem der Raum nicht gehört, 404. Die Modell-URLs im Payload tragen ihn bereits.
+
 *Stage-Hinweis: der Abschnitt gilt unverändert; das `× k` an allen
 `_m`-Feldern ist mit **E4** weggefallen (Teil B liefert `k = 1`, § A1.8),
 und „Fraktionen des 8×8-Quadrats" heißt Fraktionen des Fußabdruck-Quadrats
@@ -2672,12 +2677,12 @@ Platzierung zeigt.
 GET /play/locations/{id}/model/meta → { format, rig:"none", rotation{x,y,z},
       offset_y, offset_x, offset_z, floors, height_m, signature } | 404
 GET /play/locations/{id}/model      → GLB (ETag)
-GET /play/rooms/{id}/model/meta     → { format, rotation, offset_y*,
+GET /play/rooms/{id}/model/meta?location_id=… → { format, rotation, offset_y*,
       width_m, walk_y?, signature } | 404
       (*für Räume stillgelegt, § A2 — entfällt mit v4 ganz aus dem
        Raum-Meta; Höhen-Offset für Räume ist AUSSCHLIESSLICH
        layout.model_offset_y)
-GET /play/rooms/{id}/model          → GLB (ETag)
+GET /play/rooms/{id}/model?location_id=… → GLB (ETag)
 GET /characters/{name}/model3d      → { model: {url, format, rig,
       low_url?, texture_url?, model_rev}, signature } | 404
 GET /play/test-figure/meta|/model   → Referenz-Figur der Admin-Vorschau
@@ -5419,10 +5424,10 @@ wörtlich gültig.
 - **Möblieren:** ein Furnish-Auftrag darf die Grundfläche als Ziel haben; der
   Solver rechnet dort in lokalen Metern der Location über dem
   Boundary-Polygon, mit den Eintrittszonen der Boundary-Öffnungen als
-  Sperrzonen. **Adressiert wird so ein Auftrag über eine zusammengesetzte
-  Id** — `__ground__@<location_id>` —, denn die reservierte Raum-Id ist die
-  einzige, die nicht welteindeutig ist; aus demselben Grund weist
-  `GET /play/rooms/__ground__/recipe` mit 400 ab: den Hof liefert
+  Sperrzonen. **Adressiert wird ein Auftrag wie der jedes Raums** —
+  `/world/rooms/__ground__/furnish…?location_id=<location_id>` —, denn eine
+  Raum-Id ist nur innerhalb ihres Orts eindeutig.
+  `GET /play/rooms/__ground__/recipe` antwortet mit 400: den Hof liefert
   `GET /play/locations/{id}/scene`.
 
 ### A13b. Der Flur einer Etage ist ein Raum

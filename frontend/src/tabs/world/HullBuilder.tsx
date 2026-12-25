@@ -6,6 +6,7 @@ import { SliderInput } from '../../components/SliderInput'
 import type { BlenderStatus } from '../../components/ModelGallery'
 import { SurfaceKindSelect } from './SurfaceKindSelect'
 import type { SurfaceKind } from './worldTypes'
+import type { PlaceRevisions } from './placeRevision'
 import { HullStyleEditor, type HullStyle } from './HullStyleEditor'
 import type { Walls } from './FacadeSigns'
 
@@ -29,11 +30,14 @@ interface HullStatus {
   styles: (HullStyle & { materials?: HullMaterials })[]
 }
 
+/** The server's word on the place: its revisions, and the description it now keeps when the place had one (World Dev). */
+export type HullStarted = PlaceRevisions & { hull_description?: Record<string, unknown> }
+
 export function HullBuilder(props: {
   apiBase: string
   blender?: BlenderStatus
   pending: boolean
-  onStarted: () => void
+  onStarted: (answer: HullStarted) => void
 }) {
   // A location switch starts with a fresh form, even while an old request finishes.
   return props.blender?.usable ? <HullForm key={props.apiBase} {...props} /> : null
@@ -42,7 +46,7 @@ export function HullBuilder(props: {
 function HullForm({ apiBase, pending, onStarted }: {
   apiBase: string
   pending: boolean
-  onStarted: () => void
+  onStarted: (answer: HullStarted) => void
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
@@ -120,11 +124,11 @@ function HullForm({ apiBase, pending, onStarted }: {
   const build = async (description: HullDescription) => {
     setBusy(true)
     try {
-      const data = await apiPost<{ ok: boolean; started: boolean }>(`${path}/generate`, { description })
+      const data = await apiPost<{ ok: boolean; started: boolean } & HullStarted>(`${path}/generate`, { description })
       if (data.ok && data.started) {
         setStatus((current) => current ? { ...current, pending: true } : current)
         toast(t('Building…'))
-        onStarted()
+        onStarted(data)
       }
     } catch (e) {
       const message = (e as Error).message

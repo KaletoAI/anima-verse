@@ -114,7 +114,8 @@ def main() -> None:
                     assert response.status_code == status
                     assert trigger.call_count == 1
                     if started:
-                        assert response.json() == {"ok": True, "started": True}
+                        answer = response.json()
+                        assert answer["ok"] and answer["started"] and "revision" in answer, answer
         styles = client.get("/world/hull-styles").json()["styles"]
         assert styles and all(style["origin"] == "shared" for style in styles)
         response = client.put("/world/hull-styles/burg", json={"name": "Override", "shutters": 5})

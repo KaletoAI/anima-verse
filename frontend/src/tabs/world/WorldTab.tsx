@@ -115,10 +115,11 @@ export function WorldTab() {
       await apiPost('/world/locations', {
         name: newName,
         description: src.description || '',
-        // Drop each room's id so the backend assigns FRESH ones — otherwise the
-        // copy keeps the source's room IDs and everything keyed by room id
-        // (gallery image_rooms, room items, image gen with room_id) collides.
-        rooms: (src.rooms || []).map((r) => { const rest = { ...r }; delete rest.id; return rest }),
+        // With their ids: the server gives every room of the copy a new one and
+        // lets the doors and the entry room follow; the ground and the
+        // corridors keep their reserved ones.
+        rooms: src.rooms || [],
+        entry_room: src.entry_room || '',
         image_prompt_day: src.image_prompt_day || '',
         image_prompt_night: src.image_prompt_night || '',
         image_prompt_building: src.image_prompt_building || '',
@@ -131,9 +132,7 @@ export function WorldTab() {
         knowledge_item_id: src.knowledge_item_id,
         // The floor-plan world travels with the copy: map3d carries the
         // SCALE ANCHOR (plan_width_m) the room layouts need — without it the
-        // server rightly refuses geometry (user finding 2026-08-03). NOT
-        // copied: entry_room — it references a room ID, and the copy gets
-        // fresh ones, so it would dangle; pick it anew on the copy.
+        // server rightly refuses geometry (user finding 2026-08-03).
         map3d: src.map3d,
         terrain: src.terrain,
         event_settings: src.event_settings,

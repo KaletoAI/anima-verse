@@ -18,7 +18,7 @@
  * smaller than the preview's real-size one). This module only loads meshes
  * and points the camera.
  *
- * Models are cached per room id (shared promise — a re-render never
+ * Models are cached per place and room (shared promise — a re-render never
  * re-downloads); the WebGL context is created per snapshot and released
  * immediately (browsers cap live contexts).
  */
@@ -39,21 +39,25 @@ interface CachedModel {
 }
 
 const modelCache = new Map<string, Promise<CachedModel | null>>()
+/** A room id is unique within its place only. */
+const roomKey = (locationId: string, roomId: string) => `${locationId}/${roomId}`
 
-function loadRoomModel(roomId: string): Promise<CachedModel | null> {
-  let p = modelCache.get(roomId)
+function loadRoomModel(locationId: string, roomId: string): Promise<CachedModel | null> {
+  const key = roomKey(locationId, roomId)
+  let p = modelCache.get(key)
   if (!p) {
     p = (async () => {
       try {
         const base = `/play/rooms/${encodeURIComponent(roomId)}/model`
+        const place = `location_id=${encodeURIComponent(locationId)}`
         const meta = await apiGet<{ format?: string; url?: string
           rotation?: { x?: number; y?: number; z?: number }
           offset_y?: number; offset_x?: number; offset_z?: number
-          width_m?: number }>(`${base}/meta`)
+          width_m?: number }>(`${base}/meta?${place}`)
         const fmt = (meta.format || 'glb').toLowerCase()
         if (fmt !== 'glb' && fmt !== 'gltf') return null
         const { createGLTFLoader } = await import('../../lib/gltfLoader')
-        const gltf = await createGLTFLoader().loadAsync(meta.url || base)
+        const gltf = await createGLTFLoader().loadAsync(meta.url || `${base}?${place}`)
         return { obj: gltf.scene, rotation: meta.rotation || {},
                  offsetY: meta.offset_y || 0,
                  offsetX: meta.offset_x || 0, offsetZ: meta.offset_z || 0,
@@ -62,7 +66,7 @@ function loadRoomModel(roomId: string): Promise<CachedModel | null> {
         return null  // 404 = no model — the room just has no underlay
       }
     })()
-    modelCache.set(roomId, p)
+    modelCache.set(key, p)
   }
   return p
 }
@@ -101,14 +105,17 @@ function loadBuildingModel(locationId: string): Promise<BuildingModel | null> {
   return p
 }
 
+/** Whose model changed: the place's building, or with `roomId` that room of it. */
+export interface Model3dChange { locationId: string; roomId?: string }
+
 /** ONE refresh channel for every 3D-model mutation (width, rotation, offset,
  *  walk height, select, delete — from the panel, the adjust strip or the
  *  preview toolbar): invalidates the module caches here and broadcasts
  *  'anima-model3d-changed'. The floor-plan editor and the preview listen and
  *  refetch — everything derived recomputes from fresh metas. */
-export function notifyModel3dChanged(detail: { locationId?: string; roomId?: string }) {
-  if (detail.roomId) modelCache.delete(detail.roomId)
-  if (detail.locationId) buildingCache.delete(detail.locationId)
+export function notifyModel3dChanged(detail: Model3dChange) {
+  if (detail.roomId) modelCache.delete(roomKey(detail.locationId, detail.roomId))
+  else buildingCache.delete(detail.locationId)
   window.dispatchEvent(new CustomEvent('anima-model3d-changed', { detail }))
 }
 
@@ -116,9 +123,9 @@ export function notifyModel3dChanged(detail: { locationId?: string; roomId?: str
  *  floor-plan editor derives the room-rectangle size from it in anchored
  *  mode (plan_width_m set): long side = width_m / plan_width_m, short side
  *  via the footprint aspect. null = no model. Shares the model cache. */
-export async function getRoomModelDims(roomId: string):
+export async function getRoomModelDims(locationId: string, roomId: string):
     Promise<{ widthM: number; fpX: number; fpZ: number } | null> {
-  const entry = await loadRoomModel(roomId)
+  const entry = await loadRoomModel(locationId, roomId)
   if (!entry) return null
   const THREE = await import('three')
   // Measure AFTER the orientation fix — the raw box belongs to the file, not
@@ -145,6 +152,8 @@ export async function renderTopDownSnapshot(opts: {
   /** The payload's `extent_m`: the world size the image has to cover, so it
    *  lines up pixel-for-pixel with the square the caller draws it into. */
   extentM: number
+  /** The place whose rooms are drawn. */
+  locationId: string
   /** Centre of that square in LOCAL METRES (contract v6 Nr. 2). A drawn
    *  boundary may sit anywhere around its pin, so the square is centred on the
    *  boundary's bounding box, not on the pin — the caller passes the same
@@ -169,7 +178,7 @@ export async function renderTopDownSnapshot(opts: {
    *  the opposite of a ghost: the real thing, correctly depth-sorted. */
   solidBuilding?: boolean
 }): Promise<string | null> {
-  const { models, extentM, level, width = 840, includeRooms = true,
+  const { models, extentM, locationId, level, width = 840, includeRooms = true,
     buildingId, solidBuilding = false, centerM = [0, 0] } = opts
   const roomSpecs = includeRooms
     ? models.filter((m) => m.role === 'room' && m.level === level)
@@ -177,7 +186,7 @@ export async function renderTopDownSnapshot(opts: {
   const bSpec = buildingId ? models.find((m) => m.role === 'building') : undefined
   const bModel = bSpec && buildingId ? await loadBuildingModel(buildingId) : null
   if (!roomSpecs.length && !bModel) return null
-  const entries = await Promise.all(roomSpecs.map((s) => loadRoomModel(s.id)))
+  const entries = await Promise.all(roomSpecs.map((s) => loadRoomModel(locationId, s.id)))
   if (!entries.some(Boolean) && !bModel) return null
 
   const THREE = await import('three')

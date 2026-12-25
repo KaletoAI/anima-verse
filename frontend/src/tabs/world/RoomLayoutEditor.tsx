@@ -101,11 +101,12 @@ import { PlanScaleBar } from './PlanMeasure'
 import { PlanSidePanel } from './PlanSidePanel'
 import { PlanToolbar } from './PlanToolbar'
 import type { PlanMode } from './PlanToolbar'
-import { getRoomModelDims, renderTopDownSnapshot } from './topDownSnapshot'
+import { getRoomModelDims, renderTopDownSnapshot, type Model3dChange } from './topDownSnapshot'
 import type { SurfaceMaterialSpec } from '@anima/scene-render'
 import type { Map3D, PlacedLayout, Room, RoomLayout, RoomOpening, RoomPropPlacement, SceneProblem, SceneRoom, ScenePayload, SceneStairs, SurfaceKind } from './worldTypes'
 import { GROUND_ROOM_ID, floorRoomLabel, floorRoomLevel, groundRoomLabel, hasRect, isFloorRoom, readMapWater } from './worldTypes'
 import { groupKeys, newId, usePoseCatalog } from './placeTypes'
+import type { PlaceRevision, PlaceRevisions } from './placeRevision'
 import { composePlacements, dependentIndices, pickSupport, toSupportFrame, withPropHeights } from './placementCompose'
 import { pointInPolygon } from '../map/mapMath'
 import { isWaterKind } from '../map/mapTypes'
@@ -144,6 +145,8 @@ const GRID_STEPS = [0, 0.1, 0.25, 0.5, 1, 2] as const
 
 interface RoomLayoutEditorProps {
   onReload?: () => void
+  /** The version of the place the editor works on: what this plan writes at once moves it on. */
+  revision: PlaceRevision
   rooms: Room[]
   onChange: (rooms: Room[]) => void
   /** Location id — the building-underlay + auto plan width need its model. */
@@ -254,6 +257,9 @@ function hullsOf(list: Room[], level: number, skipId = ''): PolyRoom[] {
 
 const NO_PREVIEW_POSES: Record<string, string> = {}
 
+type ModelDims = Record<string, { widthM: number; fpX: number; fpZ: number } | null>
+const NO_MODEL_DIMS: ModelDims = {}
+
 /** Vertical hairline separator inside the top toolbar. */
 function Sep() {
   return (
@@ -272,13 +278,13 @@ const FURNISH_BADGE: Record<string, string> = {
   error: '⚠',
 }
 
-export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', map3d, onMap3d, placedOnMap = true, fenced, onSelectRoom, scene = null, calibrationRoomId = '', onCalibrationAt, previewPose = NO_PREVIEW_POSES, onPreviewPose, unsaved = false, defaultDoorPropId = '', defaultDoorStyle = '', onDefaultDoorProp, defaultWindowStyle = '', onDefaultWindowStyle, children }: RoomLayoutEditorProps) {
+export function RoomLayoutEditor({ onReload, revision, rooms, onChange, locationId = '', map3d, onMap3d, placedOnMap = true, fenced, onSelectRoom, scene = null, calibrationRoomId = '', onCalibrationAt, previewPose = NO_PREVIEW_POSES, onPreviewPose, unsaved = false, defaultDoorPropId = '', defaultDoorStyle = '', onDefaultDoorProp, defaultWindowStyle = '', onDefaultWindowStyle, children }: RoomLayoutEditorProps) {
   const { t } = useI18n()
   const { toast } = useToast()
   const [kitCatalog, setKitCatalog] = useState<FurnitureKitCatalog | null>(null)
   const [buildingKit, setBuildingKit] = useState('')
   const [kitBusy, setKitBusy] = useState(false)
-  type KitResult = {
+  type KitResult = PlaceRevisions & {
     rooms: Array<{ room_id: string; name: string; placed: number; unplaced: number; missing_roles: string[]; placements: RoomPropPlacement[] }>
     skipped: Array<{ room_id: string; name: string; reason: string }>
   }
@@ -377,12 +383,7 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
   const ghostSelRef = useRef<number | null>(null)
   ghostSelRef.current = ghostSel
 
-  // WHICH job the ✨ Furnish button drives. The yard's reserved id repeats in
-  // every location, so its job is keyed by the composite `__ground__@<loc>`
-  // (server contract, § A13a); an ordinary room is its own id.
-  const furnishTarget = selected === GROUND_ROOM_ID && locationId
-    ? `${GROUND_ROOM_ID}@${locationId}` : selected
-  const furnish = useFurnishJob(furnishTarget, furnishOpen)
+  const furnish = useFurnishJob(locationId, selected, furnishOpen)
   const furnishRef = useRef(furnish)
   furnishRef.current = furnish
   const reviewing = furnish.status?.state === 'review_ready'
@@ -755,15 +756,15 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
     // Optimistic: the polygon must follow the hand, not the round trip.
     onMap3d('boundary', points)
     try {
-      const stored = await putLocationBoundary(locationId, map3d, points)
+      const stored = await putLocationBoundary(locationId, revision, map3d, points)
       if (stored) {
         onMap3d('boundary', stored.boundary)
         onMap3d('plan_width_m', stored.plan_width_m)
       }
     } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
+      revision.failed(e)
     }
-  }, [locationId, map3d, onMap3d, t, toast])
+  }, [locationId, map3d, onMap3d, revision, t, toast])
 
   /** The first shape: a centred square the author then drags into the outline
    *  they mean — the same seed the map tab writes, so a location gets the same
@@ -894,6 +895,12 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
     r.id, r.layout!.level || 0, r.layout!.x, r.layout!.y, r.layout!.w,
     r.layout!.d, r.layout!.rotation || 0,
   ]))
+  // Per place: the editor stays mounted when another place is opened, and that one may have a room of the same id.
+  const [dimsByPlace, setDimsByPlace] = useState<Record<string, ModelDims>>({})
+  const modelDims = dimsByPlace[locationId] || NO_MODEL_DIMS
+  const setModelDim = useCallback((roomId: string, dims: ModelDims[string]) => {
+    setDimsByPlace((prev) => ({ ...prev, [locationId]: { ...prev[locationId], [roomId]: dims } }))
+  }, [locationId])
   // Anchored mode (map3d.plan_width_m set): room-rectangle sizes DERIVE
   // from the models' declared real width — long side = width_m /
   // plan_width_m, short side via the model's footprint aspect. Dims are
@@ -903,17 +910,17 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
   // derivation and the underlay recompute from them.
   useEffect(() => {
     const onChanged = (e: Event) => {
-      const det = (e as CustomEvent).detail as { locationId?: string; roomId?: string }
-      if (det?.roomId) {
+      const det = (e as CustomEvent).detail as Model3dChange
+      if (det?.roomId && det.locationId === locationId) {
         const rid = det.roomId
-        getRoomModelDims(rid)
-          .then((d) => setModelDims((prev) => ({ ...prev, [rid]: d })))
+        getRoomModelDims(locationId, rid)
+          .then((d) => setModelDim(rid, d))
           .catch(() => undefined)
       }
     }
     window.addEventListener('anima-model3d-changed', onChanged)
     return () => window.removeEventListener('anima-model3d-changed', onChanged)
-  }, [locationId])
+  }, [locationId, setModelDim])
   /**
    * THE DRAWING VIEWPORT: the square metre window the canvas shows.
    *
@@ -1063,7 +1070,7 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
     if (!scene) return   // payload pending — keep the last underlay
     const tid = setTimeout(() => {
       renderTopDownSnapshot({
-        models: scene.models || [], extentM: scene.extent_m,
+        models: scene.models || [], extentM: scene.extent_m, locationId,
         // The snapshot square sits over the BOUNDARY's bounding box, like the
         // server's terrain frame — a v6 plot drawn off to one side of its pin
         // would otherwise be half outside the picture.
@@ -1150,20 +1157,18 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
   // as `viewRef`: its closure would go stale on a boundary edit).
   const yardLayRef = useRef(yardLay)
   yardLayRef.current = yardLay
-  const [modelDims, setModelDims] = useState<Record<string,
-    { widthM: number; fpX: number; fpZ: number } | null>>({})
   useEffect(() => {
     let stale = false
     for (const room of roomsRef.current) {
       const id = room.id || ''
       if (!id || id in modelDims) continue
-      getRoomModelDims(id)
-        .then((d) => { if (!stale) setModelDims((prev) => ({ ...prev, [id]: d })) })
-        .catch(() => { if (!stale) setModelDims((prev) => ({ ...prev, [id]: null })) })
+      getRoomModelDims(locationId, id)
+        .then((d) => { if (!stale) setModelDim(id, d) })
+        .catch(() => { if (!stale) setModelDim(id, null) })
     }
     return () => { stale = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rooms.length])
+  }, [rooms.length, locationId])
 
   /**
    * THE SNAP RADIUS IN METRES — one derivation, two readers.
@@ -1832,15 +1837,22 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
     if (!room || !list.length) return
     try {
       const res = await job.act('accept', { placements: list })
+      revision.written(res)
       const written = res?.placements?.length ? res.placements : list
-      updateLayout(room.id || '', { props: [...(room.layout?.props || []), ...written] })
+      // The confirmed textures went into the empty slots of the stored room.
+      const skin = res.surfaces_applied ? job.status?.proposal?.surfaces : null
+      const own = room.layout?.surfaces
+      updateLayout(room.id || '', {
+        props: [...(room.layout?.props || []), ...written],
+        ...(skin ? { surfaces: { ...own, floor: own?.floor || skin.floor, wall: own?.wall || skin.wall } } : {}),
+      })
       setGhostSel(null)
       toast(t('{n} pieces added to the room')
         .replace('{n}', String(written.length)))
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-  }, [selected, updateLayout, t, toast])
+  }, [selected, updateLayout, revision, t, toast])
 
   const [assistantLocation, setAssistantLocation] = useState('')
 
@@ -1856,6 +1868,7 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
         return
       }
       setKitPreview(null)
+      revision.written(result)
       if (!dryRun) for (const furnished of result.rooms) {
         const room = roomsRef.current.find((r) => r.id === furnished.room_id)
         if (room) updateLayout(furnished.room_id,
@@ -2170,11 +2183,11 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
   // for all rooms anyway; this covers the legacy mode too).
   useEffect(() => {
     if (!selected || selected === GROUND_ROOM_ID || selected in modelDims) return
-    getRoomModelDims(selected)
-      .then((d) => setModelDims((prev) => ({ ...prev, [selected]: d })))
-      .catch(() => setModelDims((prev) => ({ ...prev, [selected]: null })))
+    getRoomModelDims(locationId, selected)
+      .then((d) => setModelDim(selected, d))
+      .catch(() => setModelDim(selected, null))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected])
+  }, [selected, locationId])
 
   // Arm a click mode from the toolbar (clicking the armed tool disarms it).
   // Drawing modes start with an empty draft; redrawing targets the selected
@@ -3639,17 +3652,18 @@ export function RoomLayoutEditor({ onReload, rooms, onChange, locationId = '', m
       {furnishOpen && selectedRoom ? (
         <FurnishDialog
           locationId={locationId}
-          roomId={furnishTarget}
+          roomId={selected}
           roomName={groundSel ? yardName : (selectedRoom.name || selectedRoom.id || '')}
           job={furnish}
           propInfo={propDims}
           placements={selectedRoom.layout?.props || []}
           surfaceKinds={surfaceKinds}
           waterKinds={waterKinds}
-          onDescriptionApplied={(description) => {
+          onDescriptionApplied={(description, answer) => {
             // The sync panel (E8) stored the text SERVER-SIDE; the draft here
             // still carries the old one and would write it back on the next
             // location save.
+            revision.written(answer)
             onChange(rooms.map((r) => (r.id === selectedRoom.id
               ? { ...r, description } : r)))
           }}

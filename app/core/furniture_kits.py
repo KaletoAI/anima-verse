@@ -162,12 +162,9 @@ def catalog(location_id: str = "", room_id: str = "", *, library: Dict[str, Dict
     room = None
     if room_id:
         try:
-            from app.models.world import (find_location_by_room,
-                                          get_location_by_id, get_room_by_id)
-            # Room ids are unique per LOCATION only (every location has the
-            # ground room) — the location, when named, decides.
-            location = (get_location_by_id(location_id) if location_id
-                        else find_location_by_room(room_id))
+            from app.models.world import get_location_by_id, get_room_by_id
+            # Room ids are unique per LOCATION only: without one there is no room.
+            location = get_location_by_id(location_id) if location_id else None
             room = get_room_by_id(location, room_id) if location else None
         except Exception:
             room = None

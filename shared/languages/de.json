@@ -7407,6 +7407,8 @@
     "Reward: {items}": "Belohnung: {items}",
     "Templates": "Vorlagen",
     "This template was changed elsewhere since you opened it. Reload it to continue; your edits here are lost.": "Diese Vorlage wurde woanders geändert, seit du sie geöffnet hast. Lade sie neu, um weiterzumachen; deine Änderungen hier gehen verloren.",
+    "This place was changed elsewhere since you opened it. Reload it to continue; your edits here are lost.": "Dieser Ort wurde woanders geändert, seit du ihn geöffnet hast. Lade ihn neu, um weiterzumachen; deine Änderungen hier gehen verloren.",
+    "Reload the place before saving.": "Lade den Ort neu, bevor du speicherst.",
     "A ready template must have no issues. Fix them, or set the state to Draft and save.": "Eine bereite Vorlage darf keine Probleme haben. Behebe sie, oder setze den Zustand auf Entwurf und speichere.",
     "The quest needs a title": "Die Quest braucht einen Titel",
     "Quest templates": "Quest-Vorlagen",

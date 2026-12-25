@@ -1946,28 +1946,22 @@ def play_test_figure_meta():
             "url": "/play/test-figure/model"}
 
 
-# --- Room models (AV3D-2) — same contract as the building model, addressed
-# by room id alone (room ids are template-identical across clones).
-# ⚠ These three routes cannot address the GROUND room: its id is reserved and
-# every location owns one, so the bare-id lookup (find_location_by_room) would
-# answer with whichever location comes first. Deferred by design (C1) — the
-# ground has neither a room model nor a room layout, its geometry comes from
-# the location's scene recipe, so nothing asks for it today.
+# --- Room models (AV3D-2) — same contract as the building model. A room id is
+# unique within its place only, so the place is named beside it
+# (``?location_id=``). The GROUND room has neither a room model nor a room
+# layout: its geometry comes from the location's scene recipe.
 
 @router.get("/play/rooms/{room_id}/model")
-def play_room_model(room_id: str, request: Request, tier: str = ""):
+def play_room_model(room_id: str, request: Request, location_id: str = Query(..., min_length=1), tier: str = ""):
     """Serves the room's 3D model (GLB bytes) in the requested resolution tier
     (``full`` = default), falling back to the best available one. 404 = no
     model (the client keeps rendering the room as a plain slab).
     ETag/If-None-Match. A missing low variant is asked for where the tier list
     is produced — same contract as the building twin above."""
     from fastapi.responses import Response
-    from app.models.world import find_location_by_room
     from app.core.location_model3d import find_building_model
     from app.core.http_files import etag_file_response, glb_file_response
-    loc = find_location_by_room(room_id)
-    p = (find_building_model(loc.get("id", ""), room_id=room_id, tier=tier)
-         if loc else None)
+    p = find_building_model(location_id, room_id=room_id, tier=tier)
     if not p:
         return Response(status_code=404, headers={"Cache-Control": "no-cache"})
     if p.suffix.lower() == ".glb":
@@ -1976,7 +1970,7 @@ def play_room_model(room_id: str, request: Request, tier: str = ""):
 
 
 @router.get("/play/rooms/{room_id}/recipe")
-def play_room_recipe(room_id: str):
+def play_room_recipe(room_id: str, location_id: str = Query(..., min_length=1)):
     """The furnished room in ONE payload (plan-room-props.md): hull outline
     in absolute local metres, openings on polygon edge indices — including
     the neighbours' openings on shared walls — prop placements joined with
@@ -1985,19 +1979,17 @@ def play_room_recipe(room_id: str):
     (client auto-grid as before). Contract:
     shared/backend-note-room-recipe.md."""
     from app.models.world import (
-        GROUND_ROOM_ID, find_location_by_room, is_floor_room)
+        GROUND_ROOM_ID, get_location_by_id, is_floor_room)
     from app.core.room_recipe import compose_recipe
-    # The reserved ids are the ones EVERY location may carry — the ground and
-    # the corridor of a storey — so a lookup by room id alone would answer for
-    # whichever location comes first. Both are reachable through their
-    # location: GET /play/locations/{id}/scene.
+    # The ground and the corridor of a storey have no recipe of their own: their
+    # surface is the location's, GET /play/locations/{id}/scene.
     if room_id == GROUND_ROOM_ID or is_floor_room(room_id):
         raise HTTPException(
             status_code=400,
-            detail="Reserved rooms (ground, corridors) are not addressable by "
-                   "room id — read them from "
+            detail="Reserved rooms (ground, corridors) have no recipe of their "
+                   "own — read them from "
                    "GET /play/locations/{id}/scene")
-    loc = find_location_by_room(room_id)
+    loc = get_location_by_id(location_id)
     room = None
     siblings = []
     if loc:
@@ -2016,7 +2008,7 @@ def play_room_recipe(room_id: str):
 
 
 @router.get("/play/rooms/{room_id}/model/meta")
-def play_room_model_meta(room_id: str):
+def play_room_model_meta(room_id: str, location_id: str = Query(..., min_length=1)):
     """Meta of the room's 3D model ({format, rig, rotation, tiers, url}) —
     same tier contract as the building model. 404 = none.
 
@@ -2025,22 +2017,20 @@ def play_room_model_meta(room_id: str):
     travel this route — it is a few hundred kilobytes and belongs to the scene
     recipe, which asks for it with ``with_surface``."""
     from urllib.parse import quote
-    from app.models.world import find_location_by_room
     from app.core.location_model3d import find_building_model, get_client_meta, model_version
     from app.core.model_store import read_sidecar, variant_urls
     from app.core.model_surface import surface_status
-    loc = find_location_by_room(room_id)
-    meta = get_client_meta(loc.get("id", ""), room_id=room_id) if loc else None
+    meta = get_client_meta(location_id, room_id=room_id)
     if not meta:
         raise HTTPException(status_code=404, detail="No model")
-    p = find_building_model(loc.get("id", ""), room_id)
+    p = find_building_model(location_id, room_id)
     meta["surface_status"] = surface_status(
         p, (read_sidecar(p) if p else {}).get("rotation"))
-    base = f"/play/rooms/{quote(room_id)}/model"
+    base = f"/play/rooms/{quote(room_id)}/model?location_id={quote(location_id)}"
     urls = variant_urls(base, list(meta.get("tiers") or []), version_for_tier=lambda t:
-                        model_version(loc.get("id", ""), t, room_id=room_id))
-    version = model_version(loc.get("id", ""), room_id=room_id)
-    return {**meta, "url": f"{base}?v={version}" if version else base,
+                        model_version(location_id, t, room_id=room_id))
+    version = model_version(location_id, room_id=room_id)
+    return {**meta, "url": f"{base}&v={version}" if version else base,
             "tiers": {t: {**info, "url": urls[t]}
                       for t, info in (meta.get("tiers") or {}).items()}}
 

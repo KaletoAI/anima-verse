@@ -257,9 +257,8 @@ def main():
     hull = ModuleType("app.core.hull_model")
     world = ModuleType("app.models.world")
     hull.hull_status = lambda lid: {"active": True, "stale": True, "description": {"style": "burg"}}
-    world.find_location_by_room = lambda rid: {"id": "demo", "rooms": [{"id": rid, "name": "Bedroom", "room_type": ""}]}
+    world.get_location_by_id = lambda lid: {"id": "demo", "rooms": [{"id": "demo", "name": "Bedroom", "room_type": ""}]}
     world.get_room_by_id = lambda loc, rid: loc["rooms"][0]
-    world.get_location_by_id = world.find_location_by_room
     with patch.dict(sys.modules, {"app.core.hull_model": hull, "app.models.world": world}):
         assert f.kit_for_location("demo") == "castle"
         result = f.catalog("demo", "demo", library=library)
@@ -294,7 +293,6 @@ def main():
                 raise AssertionError("Invalid dimensions accepted")
     assert f.pick_prop([], "demo", "bed") == ""
     assert f.kit_for_location("") is None
-    world.find_location_by_room = lambda rid: None
     def unavailable(lid):
         raise LookupError("demo missing")
     hull.hull_status = unavailable

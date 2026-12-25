@@ -27,7 +27,7 @@ import { Model3DViewer } from '../characters/Model3DViewer'
 import { notifyModel3dChanged } from './topDownSnapshot'
 import type { GalleryResponse, Map3D, ScenePayload } from './worldTypes'
 import { useActiveMeasure } from './measureKit'
-import { HullBuilder } from './HullBuilder'
+import { HullBuilder, type HullStarted } from './HullBuilder'
 
 export interface ModelEntry extends GalleryModel {
   /** Persisted 90°-step orientation fix — the 3D client applies it too. */
@@ -90,6 +90,8 @@ interface BuildingModelPanelProps {
    *  of its own — the action exists once, the button exists once. `null`
    *  on unmount. */
   onGenerateAction?: (action: GenerateModelAction | null) => void
+  /** A hull build was started: it may have changed the stored place. */
+  onHullStarted?: (answer: HullStarted) => void
 }
 
 /** The panel's generate action as the owner receives it: open the mesh
@@ -128,6 +130,7 @@ export function BuildingModelPanel({
   scene,
   onPreviewFileChange,
   onGenerateAction,
+  onHullStarted,
 }: BuildingModelPanelProps) {
   const { t } = useI18n()
   const { toast } = useToast()
@@ -178,7 +181,7 @@ export function BuildingModelPanel({
         // strip, the floor-plan preview and the scene payload kept their
         // stale "no model yet" state until a full reload (user finding
         // 2026-07-28: "es wird dargestellt, aber einstellen kann man nicht").
-        notifyModel3dChanged(roomId ? { roomId } : { locationId })
+        notifyModel3dChanged({ locationId, roomId })
         return
       }
       if (n === 40) {
@@ -315,7 +318,7 @@ export function BuildingModelPanel({
           models: (prev.models || []).map((m) =>
             m.filename === current.filename ? { ...m, rotation: d.meta?.rotation } : m),
         } : prev))
-        notifyModel3dChanged(roomId ? { roomId } : { locationId })
+        notifyModel3dChanged({ locationId, roomId })
       } catch (e) {
         toast(t('Error') + ': ' + (e as Error).message, 'error')
       }
@@ -340,7 +343,7 @@ export function BuildingModelPanel({
           models: (prev.models || []).map((m) =>
             m.filename === current.filename ? { ...m, rotation: d.meta?.rotation } : m),
         } : prev))
-        notifyModel3dChanged(roomId ? { roomId } : { locationId })
+        notifyModel3dChanged({ locationId, roomId })
       } catch (e) {
         toast(t('Error') + ': ' + (e as Error).message, 'error')
       }
@@ -383,7 +386,7 @@ export function BuildingModelPanel({
             offset_z: d.meta?.offset_z || 0,
             walk_y: d.meta?.walk_y || 0 } : m),
       } : prev))
-      notifyModel3dChanged(roomId ? { roomId } : { locationId })
+      notifyModel3dChanged({ locationId, roomId })
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
@@ -416,7 +419,7 @@ export function BuildingModelPanel({
         models: (prev.models || []).map((m) =>
           m.filename === current.filename ? { ...m, width_m: d.meta?.width_m || 0 } : m),
       } : prev))
-      notifyModel3dChanged(roomId ? { roomId } : { locationId })
+      notifyModel3dChanged({ locationId, roomId })
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
@@ -429,7 +432,7 @@ export function BuildingModelPanel({
     try {
       await apiPost(`/world/locations/${enc}/model3d/select`, { file: filename, tier })
       await load()
-      notifyModel3dChanged(roomId ? { roomId } : { locationId })
+      notifyModel3dChanged({ locationId, roomId })
       toast(t('Active model set'))
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -442,7 +445,7 @@ export function BuildingModelPanel({
       await apiDelete(`/world/locations/${enc}/model3d?file=${encodeURIComponent(filename)}`)
       if (preview === filename) setPreview('')
       await load()
-      notifyModel3dChanged(roomId ? { roomId } : { locationId })
+      notifyModel3dChanged({ locationId, roomId })
       toast(t('Deleted'))
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -470,7 +473,7 @@ export function BuildingModelPanel({
       announceWrite(`/world/locations/${enc}`)
       setPreview('')
       await load()
-      notifyModel3dChanged(roomId ? { roomId } : { locationId })
+      notifyModel3dChanged({ locationId, roomId })
       toast(t('Saved'))
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -525,7 +528,7 @@ export function BuildingModelPanel({
       apiBase={enc}
       blender={model3d?.blender}
       pending={!!model3d?.pending}
-      onStarted={startPoll}
+      onStarted={(answer) => { startPoll(); onHullStarted?.(answer) }}
     />
   )
 
@@ -763,7 +766,7 @@ export function BuildingModelPanel({
             disabled={!!model3d?.pending}
             onDone={async () => {
               await load()
-              notifyModel3dChanged(roomId ? { roomId } : { locationId })
+              notifyModel3dChanged({ locationId, roomId })
             }}
           />
         ) : null}

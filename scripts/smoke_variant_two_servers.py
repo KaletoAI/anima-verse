@@ -342,7 +342,7 @@ def whole(folder, home, winter, seconds, servers, writers):
     place = next(p for p in place if p["id"] == "P")
     place["name"] = "New place"
     next(r for r in place["rooms"] if r["id"] == worlds.HALL)["layout"]["props"].append(worlds.placed("t9", "table", (2, 3)))
-    admin.do("PUT", "/world/locations/P", place)
+    admin.do("PUT", "/world/locations/P", {**place, "base_revision": place["revision"]})
     late = admin.do("POST", "/world/world-props", {"prop_id": "lamp", "x": 10.0, "z": 10.0, "yaw_deg": 0.0})["world_prop"]["id"]
     changed = time.monotonic()
     exported = wait(lambda: admin.do("GET", "/admin/build-export")["number"] != number, 200)

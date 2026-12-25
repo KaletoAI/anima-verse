@@ -44,6 +44,7 @@ import type { CutoutHandle, SceneSlotValues, SurfaceMaterialSpec,
   SurfacePbrMaps, SurfacePbrMode, VerifyRow, ClipHeightOffsetsCm } from '@anima/scene-render'
 import { fmtM, levelOutline } from './planGeometry'
 import type { Map3D, Room, SceneModelSpec, ScenePayload, ScenePlate } from './worldTypes'
+import type { Model3dChange } from './topDownSnapshot'
 import { hasRect, readMapWater } from './worldTypes'
 import { buildMeasureAids, disposeAids, useActiveMeasure,
   type MeasureKey } from './measureKit'
@@ -391,13 +392,8 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
   // and refetch — everything derived recomputes on the next rebuild.
   useEffect(() => {
     const onChanged = (e: Event) => {
-      const det = (e as CustomEvent).detail as { locationId?: string; roomId?: string }
-      if (det?.roomId) {
-        cacheRef.current.delete(`room:${det.roomId}`)
-      }
-      if (det?.locationId === locationId) {
-        cacheRef.current.delete(`building:${locationId}`)
-      }
+      const det = (e as CustomEvent).detail as Model3dChange
+      cacheRef.current.delete(det.roomId ? `room:${det.locationId}/${det.roomId}` : `building:${det.locationId}`)
       requestRebuild()
     }
     window.addEventListener('anima-model3d-changed', onChanged)
@@ -425,14 +421,16 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
         const base = roomId
           ? `/play/rooms/${encodeURIComponent(roomId)}/model`
           : `/play/locations/${encodeURIComponent(locationId)}/model`
+        // A room id is unique within its place only.
+        const place = roomId ? `?location_id=${encodeURIComponent(locationId)}` : ''
         const meta = await apiGet<{ format?: string; url?: string
           rotation?: { x?: number; y?: number; z?: number }
           offset_y?: number; offset_x?: number; offset_z?: number
-          width_m?: number }>(`${base}/meta`)
+          width_m?: number }>(`${base}/meta${place}`)
         const fmt = (meta.format || 'glb').toLowerCase()
         if (fmt !== 'glb' && fmt !== 'gltf') throw new Error(`format ${fmt}`)
         const { createGLTFLoader } = await import('../../lib/gltfLoader')
-        const gltf = await createGLTFLoader().loadAsync(meta.url || base)
+        const gltf = await createGLTFLoader().loadAsync(meta.url || `${base}${place}`)
         cache.set(key, { obj: gltf.scene, rotation: meta.rotation || {},
                          offsetY: meta.offset_y || 0,
                          offsetX: meta.offset_x || 0,
@@ -1118,7 +1116,7 @@ export function FloorPlanPreview({ locationId, rooms, map3d, storeyHeightM, onSt
       }
       if (spec.role === 'room') {
         if (!showModelsRef.current) continue
-        const entry = ensureModel(`room:${spec.id}`, spec.id)
+        const entry = ensureModel(`room:${locationId}/${spec.id}`, spec.id)
         if (entry) placeSpec(entry.obj, spec)
         continue
       }

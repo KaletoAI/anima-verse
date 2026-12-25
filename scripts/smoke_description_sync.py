@@ -48,7 +48,7 @@ from app.core import paths  # noqa: E402
 paths.init(WORLD)
 
 from app.core import db, props, room_description_sync  # noqa: E402
-from app.core.room_furnish import FurnishError  # noqa: E402
+from app.core.room_furnish import FurnishError, furnish_job_id  # noqa: E402
 from app.core.world_ops import (  # noqa: E402
     _sanitize_room_layout, sanitize_ground_layout,
 )
@@ -135,7 +135,9 @@ def main() -> int:
             {"props": [{"prop_id": sconce, "at": [0.0, 0.0]}]})
     _save_world_data(data)
     location_id = loc["id"]
-    yard_job = f"{GROUND_ROOM_ID}@{location_id}"
+    yard_job = furnish_job_id(location_id, GROUND_ROOM_ID)
+    room_job = furnish_job_id(location_id, "descroom")
+    unknown = furnish_job_id(location_id, "nosuchroom")
 
     # ── 1. The inventory ────────────────────────────────────────────────
     print("\n  inventory")
@@ -145,7 +147,7 @@ def main() -> int:
     check("a need: placeholder never survives the layout sanitizer",
           not any(str(pid).startswith("need:") for pid in stored_ids),
           ", ".join(str(p) for p in stored_ids))
-    items = room_description_sync.inventory("descroom")
+    items = room_description_sync.inventory(room_job)
     check("one entry per prop, sorted by name",
           [e["name"] for e in items] == ["Clay Mug", "Oak Table", "Wall Sconce"],
           str([e["name"] for e in items]))
@@ -167,7 +169,7 @@ def main() -> int:
     print("\n  proposal")
     answer = "  Zwei eichene Tische stehen im Raum.  "
     calls = fake_llm(answer)
-    result = room_description_sync.propose("descroom", "de")
+    result = room_description_sync.propose(room_job, "de")
     check("the answer is the model's text, trimmed",
           result["proposal"] == "Zwei eichene Tische stehen im Raum.",
           repr(result["proposal"]))
@@ -186,7 +188,7 @@ def main() -> int:
     check("the language code becomes a language name",
           "in German" in calls[0]["system"], calls[0]["system"][-160:])
     calls2 = fake_llm(answer)
-    room_description_sync.propose("descroom")
+    room_description_sync.propose(room_job)
     check("the default language is English",
           "in English" in calls2[0]["system"], calls2[0]["system"][-160:])
     fresh = get_room_by_id({"rooms": _load_world_data()["locations"][0]["rooms"]},
@@ -196,19 +198,19 @@ def main() -> int:
           str(fresh.get("description")))
     check("an empty answer is an error, not an empty description",
           refused_with(lambda: (fake_llm("   "),
-                                room_description_sync.propose("descroom")),
+                                room_description_sync.propose(room_job)),
                        502))
 
     # ── 3. Apply ────────────────────────────────────────────────────────
     print("\n  apply")
     edited = "Ein stiller Raum mit zwei eichenen Tischen und einer Wandleuchte."
-    room_description_sync.apply("descroom", edited)
+    room_description_sync.apply(room_job, edited)
     saved = get_room_by_id({"rooms": _load_world_data()["locations"][0]["rooms"]},
                            "descroom")
     check("the ADMIN's text is stored, not the proposal",
           saved.get("description") == edited, str(saved.get("description")))
     check("an empty text is refused",
-          refused_with(room_description_sync.apply, 400, "descroom", "   "))
+          refused_with(room_description_sync.apply, 400, room_job, "   "))
     check("the yard's description is writable through its composite id",
           room_description_sync.apply(yard_job, "Trampled grass.")["status"]
           == "saved")
@@ -221,11 +223,11 @@ def main() -> int:
     # ── 4. Unknown room ─────────────────────────────────────────────────
     print("\n  unknown room")
     check("propose answers 404",
-          refused_with(room_description_sync.propose, 404, "nosuchroom"))
+          refused_with(room_description_sync.propose, 404, unknown))
     check("apply answers 404",
-          refused_with(room_description_sync.apply, 404, "nosuchroom", "text"))
+          refused_with(room_description_sync.apply, 404, unknown, "text"))
     check("inventory answers 404",
-          refused_with(room_description_sync.inventory, 404, "nosuchroom"))
+          refused_with(room_description_sync.inventory, 404, unknown))
 
     print()
     if FAILURES:

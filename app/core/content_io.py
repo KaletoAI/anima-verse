@@ -942,29 +942,30 @@ def _remap_model3d_basename(name: str, room_id_map: Dict[str, str]) -> str:
     return name
 
 
-def _remap_room_refs(loc: Dict[str, Any], room_id_map: Dict[str, str]) -> None:
+def remap_room_refs(loc: Dict[str, Any], room_id_map: Dict[str, str]) -> None:
     """Point every stored ROOM REFERENCE at the freshly minted id.
 
-    The import mints a new id for every room but the reserved ground, so a
-    reference that still names the SOURCE world's id is a dangling one — the
+    An import and a copy mint a new id for every room but the reserved ones, so
+    a reference that still names the SOURCE's id is a dangling one — the
     same class of bug the ``gallery_meta`` remap fixes for images.
-    ``entry_room`` is remapped by the caller; the reference inside the geometry
-    is:
+    ``entry_room`` is remapped by the caller; the references inside the geometry
+    are:
 
-    * ``rooms[].layout.openings[].to`` — a wall opening's connectivity target.
-      The literal ``outside`` is not a room and is left alone; so is any other
+    * ``rooms[].layout.openings[].to`` and ``map3d.hull_openings[].to`` — an
+      opening's connectivity target. The literal ``outside`` is not a room and is left alone; so is any other
       id the map does not know, which then simply stays dangling instead of
       being pointed at an unrelated room.
     """
     if not room_id_map:
         return
+    map3d = loc.get("map3d")
+    opening_lists = [map3d.get("hull_openings")] if isinstance(map3d, dict) else []
     for room in (loc.get("rooms") or []):
-        if not isinstance(room, dict):
-            continue
-        layout = room.get("layout")
-        if not isinstance(layout, dict):
-            continue
-        for op in (layout.get("openings") or []):
+        layout = room.get("layout") if isinstance(room, dict) else None
+        if isinstance(layout, dict):
+            opening_lists.append(layout.get("openings"))
+    for openings in opening_lists:
+        for op in (openings if isinstance(openings, list) else []):
             if isinstance(op, dict) and op.get("to") in room_id_map:
                 op["to"] = room_id_map[op["to"]]
 
@@ -1277,7 +1278,7 @@ def import_location_from_zip(content: bytes) -> Dict[str, Any]:
     # itself only reaches the DB through the world's own sanitizers — see
     # _sanitize_imported_location for why a ZIP is a write path that must not
     # bypass them.
-    _remap_room_refs(loc, room_id_map)
+    remap_room_refs(loc, room_id_map)
     sanitize_warnings = _sanitize_imported_location(loc)
     sanitize_warnings.extend(
         f'{issue["prop_id"]}: incompatible action dependency; placed actions blocked'
