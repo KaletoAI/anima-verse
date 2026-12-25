@@ -126,6 +126,17 @@ export function pendingWater(buf: PendingFields, uid: string): WaterFields {
     .filter(([field]) => isWater(field))) as WaterFields
 }
 
+/** The variants `waits` have their water found again, their list of areas is empty until then: `stored` with the areas
+ *  they had `before`, so that no edit of one conflicts with nothing or is taken for gone. */
+export function withWaitingWater(stored: AuthorFields, before: AuthorFields, waits: readonly string[]): AuthorFields {
+  const next = new Map(stored)
+  for (const target of waits.map(variantTarget)) {
+    const water = Object.entries(before.get(target) || {}).filter(([field]) => isWater(field))
+    if (water.length && next.has(target)) next.set(target, { ...next.get(target), ...Object.fromEntries(water) })
+  }
+  return next
+}
+
 /** Without the water values of areas that are gone from the stored list: nothing on screen could save or drop them. */
 export function dropGoneWater(buf: PendingFields, stored: AuthorFields): PendingFields {
   let next = buf

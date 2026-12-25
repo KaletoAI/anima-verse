@@ -129,8 +129,10 @@ export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, o
     },
   })
   const { draft, set, dirty, saving, discard } = record
+  // Turned elsewhere, the model has its water found again: until then no area is gone.
   useDropGoneFields(draft, stored, set, () =>
-    toast(t('A water area you changed is no longer found on the model. Its unsaved changes were dropped, all others stand.'), 'error'))
+    toast(t('A water area you changed is no longer found on the model. Its unsaved changes were dropped, all others stand.'), 'error'),
+    !waterController.settled)
   const regions = useMemo(() => draftRegions(water, draft, scale), [water, draft, scale])
   const turning = AXES.some((axis) => (draft.rotation[axis] ?? 0) !== (stored.rotation[axis] ?? 0))
   const wet = Object.keys(draft).some((key) => key.startsWith('water:')

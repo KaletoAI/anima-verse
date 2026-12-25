@@ -8,7 +8,7 @@ import { ApiError, announceWrite, apiDelete, apiGet, apiPost } from '../../lib/a
 import { useToast } from '../../lib/Toast'
 import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import {
-  applyVariantDraft, draftValue, dropGoneWater, emptyFields, fieldConflicts, dropPendingField,
+  applyVariantDraft, draftValue, dropGoneWater, withWaitingWater, emptyFields, fieldConflicts, dropPendingField,
   GENERAL_TARGET, pendingFieldCount, pendingWater, queueFields, toBulkFieldBody,
   variantTarget, type PendingFields, type AuthorFields, type FieldConflict,
 } from './pendingFields'
@@ -114,6 +114,10 @@ function authorSnapshot(prop: PropFull, variants: PropVariant[]): AuthorFields {
     ]),
   ])
 }
+
+/** The stored fields a draft is compared with, now. */
+const storedNow = (prop: PropFull, variants: PropVariant[], before: AuthorFields) => withWaitingWater(
+  authorSnapshot(prop, variants), before, variants.filter((v) => v.water_stale).map((v) => v.uid))
 
 export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   onChanged, onDelete, onRegenerate, onRegenerateMesh,
@@ -316,7 +320,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   // against a half-old document. Only disjoint author fields rebase silently.
   useEffect(() => {
     if (variantRevision !== prop.revision) return
-    const next = authorSnapshot(prop, serverVariants)
+    const next = storedNow(prop, serverVariants, baseline.current)
     const overlap = fieldConflicts(buf, baseline.current, next)
     setConflicts(overlap)
     if (!overlap.length) {
@@ -327,7 +331,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   const revisionReady = variantRevision === prop.revision && !variantLoadError
   const resolveConflict = (conflict: FieldConflict, keepLocal: boolean) => {
     if (variantRevision !== prop.revision) return
-    const next = authorSnapshot(prop, serverVariants)
+    const next = storedNow(prop, serverVariants, baseline.current)
     const accepted = new Map(baseline.current)
     accepted.set(conflict.target, { ...accepted.get(conflict.target),
       [conflict.field]: next.get(conflict.target)?.[conflict.field] })
@@ -432,7 +436,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   readWater.current = waterController.read
   useEffect(() => {
     if (variantRevision !== prop.revision) return
-    const kept = dropGoneWater(buf, authorSnapshot(prop, serverVariants))
+    const kept = dropGoneWater(buf, storedNow(prop, serverVariants, baseline.current))
     if (kept === buf) return
     const message = t('A water area you changed is no longer found on the model. Its unsaved changes were dropped, all others stand.')
     setBuf(kept)

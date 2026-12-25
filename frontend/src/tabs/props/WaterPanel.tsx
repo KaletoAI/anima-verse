@@ -14,13 +14,16 @@ interface WaterResponse {
 const looks = ['Pool', 'Bath', 'Pond', 'Hot spring', 'Lake', 'Custom']
 const presets = ['pool', 'bath', 'pond', 'hot_spring', 'lake', 'custom']
 
+/** Not answered yet. */
+const UNKNOWN: WaterResponse = { status: 'none', water: null }
+
 export function useModelWater(endpoint: string, revision: string | number,
   prepareEndpoint?: () => Promise<string | null>,
   onChanged?: () => Promise<unknown>, identity = endpoint,
   /** A stored model by its name; '' = the active one. */
   file = '') {
   const query = file ? `?file=${encodeURIComponent(file)}` : ''
-  const [data, setData] = useState<WaterResponse>({ status: 'none', water: null })
+  const [data, setData] = useState<WaterResponse>(UNKNOWN)
   const [busy, setBusy] = useState(false)
   const [detecting, setDetecting] = useState(false)
   const [error, setError] = useState('')
@@ -32,7 +35,7 @@ export function useModelWater(endpoint: string, revision: string | number,
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
     const gen = ++generation.current
-    setData({ status: 'none', water: null })
+    setData(UNKNOWN)
     setShape(null)
     setBusy(false)
     setDetecting(false)
@@ -106,7 +109,10 @@ export function useModelWater(endpoint: string, revision: string | number,
     const d = await apiGet<WaterResponse>(endpoint + query)
     return () => { if (generation.current === gen) setData(d) }
   }
-  return { ...data, busy, detecting, error, shape, setShape, size, setSize, scale, patch, detect, read,
+  /** The list of areas is what the model has. Before the first answer, and while its file is stale and a detection is
+   *  still to come, an empty list says nothing about an area that is being edited. */
+  const settled = data !== UNKNOWN && data.status !== 'stale' && !detecting
+  return { ...data, settled, busy, detecting, error, shape, setShape, size, setSize, scale, patch, detect, read,
     pick: (point: [number, number, number]) => {
       if (!water || !shape) return
       void patch({ add: { shape, center: [point[0], point[2]], size: size.map(v => v / scale), level: point[1] - water.box_min[1] } })

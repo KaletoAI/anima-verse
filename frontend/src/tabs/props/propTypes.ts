@@ -523,6 +523,8 @@ export interface PropVariant {
   rotation: { x: number; y: number; z: number }
   /** What an admin may set of each water area found in that file. */
   water: WaterAreaFields[]
+  /** Its water file belongs to an earlier state of the model and is found again: `water` is empty until then. */
+  water_stale: boolean
   /** The name the variant is listed under. Derived from the picture file
    *  names when it was created without one. */
   label?: string

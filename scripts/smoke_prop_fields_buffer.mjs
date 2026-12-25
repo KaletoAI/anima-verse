@@ -13,7 +13,7 @@ try {
     stdin: { resolveDir: props, contents: "export * from './pendingFields'; export * from './waterDraft'" } });
   const { emptyFields, queueFields, variantTarget, GENERAL_TARGET, toBulkFieldBody,
     applyVariantDraft, dropDeletedVariant, pendingFieldCount, draftValue,
-    fieldConflicts, dropPendingField, pendingWater, dropGoneWater, waterEdit, waterFields, draftRegions } = await import(`file://${file}`);
+    fieldConflicts, dropPendingField, pendingWater, dropGoneWater, withWaitingWater, waterEdit, waterFields, draftRegions } = await import(`file://${file}`);
   let draft = emptyFields();
   draft = queueFields(draft, variantTarget('uid-b'), { description: 'mine' });
   draft = queueFields(draft, variantTarget('uid-b'), { dims: { height_m: 4 }, markers: [{ id: 'seat', exclude_actions: ['rest'] }] });
@@ -113,6 +113,11 @@ try {
   assert.equal(pendingFieldCount(files), 1);
   // Detecting again renumbered the areas: r1 is gone, its edit goes too, any other stays.
   files = put(files, { active: false });
+  // While its water file is stale the empty list says nothing: both edits stay (2 fields).
+  const before = new Map([[b, stored]]), empty = new Map([[b, { active: true }]]);
+  const waiting = withWaitingWater(empty, before, ['uid-b']);
+  assert.deepEqual([pendingFieldCount(dropGoneWater(files, waiting)), fieldConflicts(files, before, waiting).length], [2, 0]);
+  assert.equal(fieldConflicts(files, before, empty).length, 1);
   files = dropGoneWater(files, new Map([[b, { active: true }]]));
   assert.deepEqual(toBulkFieldBody(files, 'r').variants, { 'uid-b': { active: false } });
   files = put(files, { active: true });

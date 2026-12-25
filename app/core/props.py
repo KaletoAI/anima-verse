@@ -4318,7 +4318,7 @@ def list_variants(prop_id: str) -> List[Dict[str, Any]]:
     primary_name = primary_file.name if primary_file else ""
     primary_sig = primary_gallery.signature(DEFAULT_TIER) if primary_gallery else ""
     now = current_season_tokens()
-    from app.core.model_water import read_water
+    from app.core.model_water import read_water, water_status
     out: List[Dict[str, Any]] = []
     for i, entry in enumerate(entries):
         g = model_gallery(prop_id, i)
@@ -4361,6 +4361,8 @@ def list_variants(prop_id: str) -> List[Dict[str, Any]]:
             # each water area found in it, the fields an admin may change.
             ROTATION_KEY: file_areas(active_file)[ROTATION_KEY],
             "water": _water_fields(read_water(active_file, file_areas(active_file)[ROTATION_KEY])),
+            # Found for an earlier state of the file and searched again: the empty list above says nothing then.
+            "water_stale": water_status(active_file, file_areas(active_file)[ROTATION_KEY])["status"] == "stale",
             # What this version should COST in triangles (v2 E5) — `None`
             # where it states nothing, which is what the strip shows as the
             # backend default in its placeholder rather than as a value.
