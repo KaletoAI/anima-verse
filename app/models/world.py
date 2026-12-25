@@ -1795,79 +1795,76 @@ def migrate_ground_rooms_once() -> Dict[str, int]:
               "collisions": 0}
     if get_world_setting("migration.ground_room_v1", "") == "done":
         return counts
-    try:
-        with world_write_lock:
-            data = _load_world_data()
-            collisions: set = set()
-            changed = False
-            for loc in data.get("locations", []):
-                lid = str(loc.get("id") or "")
-                action = ground_room_action(loc)
-                # The former location field `ground_name` becomes the room's own
-                # name and is gone from the location for good; empty keeps the
-                # translated default.
-                name = str(loc.pop("ground_name", "") or "").strip()
-                if name:
-                    changed = True
-                if action == "add":
-                    loc.setdefault("rooms", []).append({
-                        "id": GROUND_ROOM_ID,
-                        "name": name,
-                        "description": "",
-                        "activities": [],
-                    })
-                    counts["locations"] += 1
-                    changed = True
-                elif action == "present":
-                    collisions.add(lid)
-                    counts["collisions"] += 1
-                    logger.warning(
-                        "ground-room migration: location %s (%s) already has a "
-                        "room with the reserved id %r — skipped, nothing moved "
-                        "there", lid, loc.get("name", ""), GROUND_ROOM_ID)
-            if changed:
-                upsert_locations(data.get("locations", []), sync_world=True)
-
-        # Which locations have a usable ground now — collisions excluded.
-        rooms_by_loc: Dict[str, List[str]] = {}
-        for loc in list_locations():
+    with world_write_lock:
+        data = _load_world_data()
+        collisions: set = set()
+        changed = False
+        for loc in data.get("locations", []):
             lid = str(loc.get("id") or "")
-            if not lid or lid in collisions:
+            action = ground_room_action(loc)
+            # The former location field `ground_name` becomes the room's own
+            # name and is gone from the location for good; empty keeps the
+            # translated default.
+            name = str(loc.pop("ground_name", "") or "").strip()
+            if name:
+                changed = True
+            if action == "add":
+                loc.setdefault("rooms", []).append({
+                    "id": GROUND_ROOM_ID,
+                    "name": name,
+                    "description": "",
+                    "activities": [],
+                })
+                counts["locations"] += 1
+                changed = True
+            elif action == "present":
+                collisions.add(lid)
+                counts["collisions"] += 1
+                logger.warning(
+                    "ground-room migration: location %s (%s) already has a "
+                    "room with the reserved id %r — skipped, nothing moved "
+                    "there", lid, loc.get("name", ""), GROUND_ROOM_ID)
+        if changed:
+            upsert_locations(data.get("locations", []), sync_world=True)
+
+    # Which locations have a usable ground now — collisions excluded.
+    rooms_by_loc: Dict[str, List[str]] = {}
+    for loc in list_locations():
+        lid = str(loc.get("id") or "")
+        if not lid or lid in collisions:
+            continue
+        ids = [str(r.get("id") or "") for r in (loc.get("rooms") or [])]
+        if GROUND_ROOM_ID in ids:
+            rooms_by_loc[lid] = ids
+
+    with transaction() as conn:
+        rows = conn.execute(
+            "SELECT character_name, current_location, current_room "
+            "FROM character_state").fetchall()
+        for name, cur_loc, cur_room in rows:
+            ids = rooms_by_loc.get(str(cur_loc or ""))
+            if ids is None:
                 continue
-            ids = [str(r.get("id") or "") for r in (loc.get("rooms") or [])]
-            if GROUND_ROOM_ID in ids:
-                rooms_by_loc[lid] = ids
+            target = ground_room_target(str(cur_room or ""), ids)
+            if not target:
+                continue
+            conn.execute(
+                "UPDATE character_state SET current_room=? "
+                "WHERE character_name=?", (target, name))
+            counts["characters"] += 1
+        for lid in rooms_by_loc:
+            cur = conn.execute(
+                "UPDATE utterances SET room_id=? "
+                "WHERE location_id=? AND room_id=''",
+                (GROUND_ROOM_ID, lid))
+            counts["utterances"] += cur.rowcount or 0
 
-        with transaction() as conn:
-            rows = conn.execute(
-                "SELECT character_name, current_location, current_room "
-                "FROM character_state").fetchall()
-            for name, cur_loc, cur_room in rows:
-                ids = rooms_by_loc.get(str(cur_loc or ""))
-                if ids is None:
-                    continue
-                target = ground_room_target(str(cur_room or ""), ids)
-                if not target:
-                    continue
-                conn.execute(
-                    "UPDATE character_state SET current_room=? "
-                    "WHERE character_name=?", (target, name))
-                counts["characters"] += 1
-            for lid in rooms_by_loc:
-                cur = conn.execute(
-                    "UPDATE utterances SET room_id=? "
-                    "WHERE location_id=? AND room_id=''",
-                    (GROUND_ROOM_ID, lid))
-                counts["utterances"] += cur.rowcount or 0
-
-        set_world_setting("migration.ground_room_v1", "done")
-        logger.info(
-            "ground-room migration: %d location(s) got the ground room, "
-            "%d character(s) and %d utterance(s) moved onto it, "
-            "%d collision(s)", counts["locations"], counts["characters"],
-            counts["utterances"], counts["collisions"])
-    except Exception as e:
-        logger.warning("ground-room migration failed: %s", e)
+    set_world_setting("migration.ground_room_v1", "done")
+    logger.info(
+        "ground-room migration: %d location(s) got the ground room, "
+        "%d character(s) and %d utterance(s) moved onto it, "
+        "%d collision(s)", counts["locations"], counts["characters"],
+        counts["utterances"], counts["collisions"])
     return counts
 
 
@@ -1960,60 +1957,57 @@ def migrate_floor_rooms_once() -> Dict[str, int]:
     counts = {"locations": 0, "corridors": 0, "doors": 0}
     if get_world_setting("migration.floor_rooms_v1", "") == "done":
         return counts
-    try:
-        with world_write_lock:
-            data = _load_world_data()
-            changed = False
-            evicted: List[Tuple[str, List[str]]] = []
-            for loc in data.get("locations", []):
-                rooms = loc.get("rooms")
-                if not isinstance(rooms, list):
-                    # A blob with ``rooms: null`` must not abort the whole run.
-                    loc["rooms"] = rooms = []
-                before = len(rooms)
-                removed = ensure_floor_rooms(rooms, loc.get("map3d"))
-                # The removals are added back in: a location that loses one stale
-                # corridor and gains one real one has the same room count, and
-                # the bare length delta would report "0 added".
-                added = len(rooms) - before + len(removed)
-                lid = loc.get("id")
-                if removed:
-                    # A hand-authored or imported ``__floor__X`` on a storey no
-                    # room stands on: it goes, and whoever stood in it lands on
-                    # the ground (spec § 2.4). The eviction itself waits for the
-                    # save below — see there.
-                    logger.warning(
-                        "floor-room migration: location %s: corridor room(s) on "
-                        "storeys without rooms removed: %s", lid, ", ".join(removed))
-                    evicted.append((lid, removed))
-                    changed = True
-                doors = count_corridor_doors(loc)
-                if added or doors:
-                    logger.info(
-                        "floor-room migration: location %s (%s): %d corridor(s) "
-                        "added, %d door(s) now lead into a corridor%s",
-                        lid, loc.get("name", ""), added, doors,
-                        (": " + ", ".join(corridor_door_rooms(loc))) if doors else "")
-                    counts["locations"] += 1
-                    counts["corridors"] += added
-                    counts["doors"] += doors
-                changed = changed or bool(added)
-            if changed:
-                upsert_locations(data.get("locations", []), sync_world=True)
-        # AFTER THE SAVE, like every write path: the room is gone from the
-        # blob first, then the characters standing in it are moved. The other
-        # way round a crash in between would leave a character pointing at a
-        # room that is still stored — and the eviction would have to run
-        # again to find it.
-        for lid, removed in evicted:
-            evict_rooms_to_ground(lid, removed)
-        set_world_setting("migration.floor_rooms_v1", "done")
-        logger.info(
-            "floor-room migration: %d location(s) got %d corridor room(s), "
-            "%d door(s) now lead into a corridor", counts["locations"],
-            counts["corridors"], counts["doors"])
-    except Exception as e:
-        logger.warning("floor-room migration failed: %s", e)
+    with world_write_lock:
+        data = _load_world_data()
+        changed = False
+        evicted: List[Tuple[str, List[str]]] = []
+        for loc in data.get("locations", []):
+            rooms = loc.get("rooms")
+            if not isinstance(rooms, list):
+                # A blob with ``rooms: null`` must not abort the whole run.
+                loc["rooms"] = rooms = []
+            before = len(rooms)
+            removed = ensure_floor_rooms(rooms, loc.get("map3d"))
+            # The removals are added back in: a location that loses one stale
+            # corridor and gains one real one has the same room count, and
+            # the bare length delta would report "0 added".
+            added = len(rooms) - before + len(removed)
+            lid = loc.get("id")
+            if removed:
+                # A hand-authored or imported ``__floor__X`` on a storey no
+                # room stands on: it goes, and whoever stood in it lands on
+                # the ground (spec § 2.4). The eviction itself waits for the
+                # save below — see there.
+                logger.warning(
+                    "floor-room migration: location %s: corridor room(s) on "
+                    "storeys without rooms removed: %s", lid, ", ".join(removed))
+                evicted.append((lid, removed))
+                changed = True
+            doors = count_corridor_doors(loc)
+            if added or doors:
+                logger.info(
+                    "floor-room migration: location %s (%s): %d corridor(s) "
+                    "added, %d door(s) now lead into a corridor%s",
+                    lid, loc.get("name", ""), added, doors,
+                    (": " + ", ".join(corridor_door_rooms(loc))) if doors else "")
+                counts["locations"] += 1
+                counts["corridors"] += added
+                counts["doors"] += doors
+            changed = changed or bool(added)
+        if changed:
+            upsert_locations(data.get("locations", []), sync_world=True)
+    # AFTER THE SAVE, like every write path: the room is gone from the
+    # blob first, then the characters standing in it are moved. The other
+    # way round a crash in between would leave a character pointing at a
+    # room that is still stored — and the eviction would have to run
+    # again to find it.
+    for lid, removed in evicted:
+        evict_rooms_to_ground(lid, removed)
+    set_world_setting("migration.floor_rooms_v1", "done")
+    logger.info(
+        "floor-room migration: %d location(s) got %d corridor room(s), "
+        "%d door(s) now lead into a corridor", counts["locations"],
+        counts["corridors"], counts["doors"])
     return counts
 
 
@@ -2123,44 +2117,41 @@ def migrate_room_exits_once() -> Dict[str, int]:
     counts = {"rooms": 0, "openings": 0, "skipped": 0, "broken": 0}
     if get_world_setting("migration.room_exit_doors_v1", "") == "done":
         return counts
-    try:
-        from app.core.room_recipe import _abs_outline
+    from app.core.room_recipe import _abs_outline
 
-        with world_write_lock:
-            data = _load_world_data()
-            changed = False
-            for loc in data.get("locations", []):
-                for room in loc.get("rooms") or []:
-                    if not isinstance(room, dict):
-                        continue
-                    layout = room.get("layout")
-                    if not isinstance(layout, dict) or layout.get("exit") is None:
-                        continue
-                    counts["rooms"] += 1
-                    opening = project_exit_to_opening(layout)
-                    if opening:
-                        layout.setdefault("openings", []).append(opening)
-                        counts["openings"] += 1
-                    elif len(_abs_outline(layout)) < 3:
-                        counts["broken"] += 1
-                        logger.warning(
-                            "exit-door migration: room %s of location %s has an "
-                            "exit but no usable hull — dropped",
-                            room.get("id", ""), loc.get("id", ""))
-                    else:
-                        counts["skipped"] += 1
-                    layout.pop("exit", None)
-                    changed = True
-            if changed:
-                upsert_locations(data.get("locations", []), sync_world=True)
-        set_world_setting("migration.room_exit_doors_v1", "done")
-        logger.info(
-            "exit-door migration: %d room(s) with an exit point, %d door(s) "
-            "created, %d skipped, %d without a hull",
-            counts["rooms"], counts["openings"], counts["skipped"],
-            counts["broken"])
-    except Exception as e:
-        logger.warning("exit-door migration failed: %s", e)
+    with world_write_lock:
+        data = _load_world_data()
+        changed = False
+        for loc in data.get("locations", []):
+            for room in loc.get("rooms") or []:
+                if not isinstance(room, dict):
+                    continue
+                layout = room.get("layout")
+                if not isinstance(layout, dict) or layout.get("exit") is None:
+                    continue
+                counts["rooms"] += 1
+                opening = project_exit_to_opening(layout)
+                if opening:
+                    layout.setdefault("openings", []).append(opening)
+                    counts["openings"] += 1
+                elif len(_abs_outline(layout)) < 3:
+                    counts["broken"] += 1
+                    logger.warning(
+                        "exit-door migration: room %s of location %s has an "
+                        "exit but no usable hull — dropped",
+                        room.get("id", ""), loc.get("id", ""))
+                else:
+                    counts["skipped"] += 1
+                layout.pop("exit", None)
+                changed = True
+        if changed:
+            upsert_locations(data.get("locations", []), sync_world=True)
+    set_world_setting("migration.room_exit_doors_v1", "done")
+    logger.info(
+        "exit-door migration: %d room(s) with an exit point, %d door(s) "
+        "created, %d skipped, %d without a hull",
+        counts["rooms"], counts["openings"], counts["skipped"],
+        counts["broken"])
     return counts
 
 
@@ -2187,30 +2178,27 @@ def migrate_clear_entry_rooms_once() -> Dict[str, int]:
     # migration did not finish, this one waits for the next boot.
     if get_world_setting("migration.ground_room_v1", "") != "done":
         return counts
-    try:
-        with world_write_lock:
-            data = _load_world_data()
-            changed = False
-            for loc in data.get("locations", []):
-                if not isinstance(loc, dict):
-                    continue
-                if not str(loc.get("entry_room") or "").strip():
-                    continue
-                logger.info(
-                    "entry-room migration: location %s (%s) had entry room %r — "
-                    "cleared", loc.get("id", ""), loc.get("name", ""),
-                    loc["entry_room"])
-                loc["entry_room"] = ""
-                counts["locations"] += 1
-                changed = True
-            if changed:
-                upsert_locations(data.get("locations", []), sync_world=True)
-        set_world_setting("migration.clear_entry_room_v1", "done")
-        logger.info(
-            "entry-room migration: %d location(s) cleared — arrivals land on "
-            "the ground now", counts["locations"])
-    except Exception as e:
-        logger.warning("entry-room migration failed: %s", e)
+    with world_write_lock:
+        data = _load_world_data()
+        changed = False
+        for loc in data.get("locations", []):
+            if not isinstance(loc, dict):
+                continue
+            if not str(loc.get("entry_room") or "").strip():
+                continue
+            logger.info(
+                "entry-room migration: location %s (%s) had entry room %r — "
+                "cleared", loc.get("id", ""), loc.get("name", ""),
+                loc["entry_room"])
+            loc["entry_room"] = ""
+            counts["locations"] += 1
+            changed = True
+        if changed:
+            upsert_locations(data.get("locations", []), sync_world=True)
+    set_world_setting("migration.clear_entry_room_v1", "done")
+    logger.info(
+        "entry-room migration: %d location(s) cleared — arrivals land on "
+        "the ground now", counts["locations"])
     return counts
 
 

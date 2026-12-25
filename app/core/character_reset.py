@@ -418,8 +418,8 @@ def _reset_retrospect_soul_files(character_name: str, errors: list) -> int:
         from app.models.character_template import get_template, source_file_keys
         with keyed_lock("character_profile", character_name):
             _sb = migrate_soul_blobs_once(only=character_name)
-            # Migration logs some write failures itself. Verify its persisted
-            # postcondition so a failed strip cannot look like a clean reset.
+            # Verify the persisted postcondition, so an incomplete strip cannot
+            # look like a clean reset.
             row = get_connection().execute(
                 "SELECT template, profile_json FROM characters WHERE name=?",
                 (character_name,)).fetchone()

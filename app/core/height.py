@@ -182,30 +182,27 @@ def migrate_height_to_profile_once() -> None:
     """Moves the human package's ``build.height`` word into the new profile
     field, as centimetres. Idempotent, world_kv-marked; never overwrites a
     height a character already has."""
-    try:
-        from app.models.world import get_world_setting, set_world_setting
-        from app.models.character import (list_available_characters,
-                                          get_character_profile,
-                                          save_character_profile)
-        if get_world_setting("migrated_height_cm"):
-            return
-        moved = 0
-        unconverted = []
-        for name in list_available_characters():
-            profile = get_character_profile(name) or {}
-            changed, unconverted_word = migrate_profile_height(profile)
-            if unconverted_word:
-                unconverted.append(f"{name} ({unconverted_word!r})")
-            if changed:
-                save_character_profile(name, profile)
-                moved += 1
-        set_world_setting("migrated_height_cm", "1")
-        if moved:
-            logger.info("Height migration: %d character(s) migrated to cm", moved)
-        if unconverted:
-            logger.warning(
-                "Height migration: %d height word(s) had no cm mapping and were "
-                "left in body_slots.build.height — set Height (cm) manually in "
-                "the Identity tab: %s", len(unconverted), ", ".join(unconverted))
-    except Exception as e:
-        logger.warning("Height migration failed: %s", e)
+    from app.models.world import get_world_setting, set_world_setting
+    from app.models.character import (list_available_characters,
+                                      get_character_profile,
+                                      save_character_profile)
+    if get_world_setting("migrated_height_cm"):
+        return
+    moved = 0
+    unconverted = []
+    for name in list_available_characters():
+        profile = get_character_profile(name) or {}
+        changed, unconverted_word = migrate_profile_height(profile)
+        if unconverted_word:
+            unconverted.append(f"{name} ({unconverted_word!r})")
+        if changed:
+            save_character_profile(name, profile)
+            moved += 1
+    set_world_setting("migrated_height_cm", "1")
+    if moved:
+        logger.info("Height migration: %d character(s) migrated to cm", moved)
+    if unconverted:
+        logger.warning(
+            "Height migration: %d height word(s) had no cm mapping and were "
+            "left in body_slots.build.height — set Height (cm) manually in "
+            "the Identity tab: %s", len(unconverted), ", ".join(unconverted))

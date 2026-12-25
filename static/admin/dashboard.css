@@ -18,6 +18,12 @@ a:hover { text-decoration: underline; }
 
 .content { max-width: 1400px; margin: 0 auto; padding: 20px 24px; }
 
+/* Boot steps that failed */
+.boot-steps { background: #f8514915; border: 1px solid #f85149; border-radius: 8px; padding: 16px; margin-bottom: 24px; }
+.boot-steps h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; color: #f85149; }
+.boot-steps p { font-size: 12px; color: #8b949e; margin-bottom: 8px; }
+.boot-steps td { overflow-wrap: anywhere; }
+
 /* Summary Cards */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
 .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; }

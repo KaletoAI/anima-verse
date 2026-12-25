@@ -27,6 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
 from app.imagegen.routing import ROUTE_META_KEYS
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 from app.core.variant_gate import needs_active
 from app.core.model_refs import current_outfit_state, find_ref_image
@@ -3684,7 +3685,7 @@ def migrate_legacy_model_store_once() -> None:
             shutil.rmtree(legacy_dir, ignore_errors=True)
             migrated += 1
         except Exception as e:
-            logger.warning("Legacy 3D-model migration for %s failed: %s", name, e)
+            step_failed(f"legacy-model migration of {name}", e)
     if migrated:
         logger.info("Legacy 3D-model migration: %d character(s) imported into "
                     "the per-outfit store", migrated)

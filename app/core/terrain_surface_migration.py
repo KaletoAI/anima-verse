@@ -70,19 +70,15 @@ def migrate_terrain_surfaces_once(
     """Run :func:`assign_surfaces` once per world, guarded by ``world_kv``.
 
     ``known_kinds`` defaults to the live surface library. Returns {} when the
-    migration had already run (or could not run) — the caller only logs.
+    migration had already run; raises when it failed.
     """
-    try:
-        from app.models.world import get_world_setting, set_world_setting
-        if get_world_setting(_GUARD_KEY):
-            return {}
-        if known_kinds is None:
-            from app.core.surface_textures import library_kinds
-            known_kinds = library_kinds()
-        stats = assign_surfaces(known_kinds)
-        set_world_setting(_GUARD_KEY, "1")
-        # assign_surfaces invalidates the cached effective catalog.
-        return stats
-    except Exception as e:
-        logger.warning("Terrain surface migration failed: %s", e)
+    from app.models.world import get_world_setting, set_world_setting
+    if get_world_setting(_GUARD_KEY):
         return {}
+    if known_kinds is None:
+        from app.core.surface_textures import library_kinds
+        known_kinds = library_kinds()
+    stats = assign_surfaces(known_kinds)
+    set_world_setting(_GUARD_KEY, "1")
+    # assign_surfaces invalidates the cached effective catalog.
+    return stats

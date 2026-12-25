@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Iterator, List
 
 from app.core import loop_guard
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 from app.core.paths import get_storage_dir
 
@@ -222,7 +223,7 @@ def init_schema() -> None:
             logger.info("items rarity-Migration: %d 'generic' -> 'common'",
                         migrated)
     except Exception as e:
-        logger.warning("items rarity-Migration fehlgeschlagen: %s", e)
+        step_failed("items rarity migration", e)
 
     # One-time data cleanup: auto_expire_minutes/TTL was removed.
     # Remove the leftover expires_at fields from inventory_items.meta.
@@ -258,7 +259,7 @@ def init_schema() -> None:
                 "('inventory_expires_at_purged', '1')"
             )
         except Exception as e:
-            logger.warning("inventory_items expires_at-Cleanup fehlgeschlagen: %s", e)
+            step_failed("inventory_items expires_at cleanup", e)
 
     # One-time migration: expand summaries uniqueness from 3 to 4 columns
     # Include partner in the uniqueness key. SQLite cannot alter this constraint
@@ -315,7 +316,7 @@ def init_schema() -> None:
                 "('summaries_partner_unique_v2', '1')"
             )
         except Exception as e:
-            logger.warning("summaries partner-Migration fehlgeschlagen: %s", e)
+            step_failed("summaries partner migration", e)
 
     # One-shot migration: rooms.PRIMARY KEY from (id) to (location_id, id).
     # Room ids are unique per LOCATION (plan-grundflaeche.md § 3) — the global
@@ -387,7 +388,7 @@ def init_schema() -> None:
                 "('rooms_composite_pk_v1', '1')"
             )
         except Exception as e:
-            logger.warning("rooms composite-PK-Migration fehlgeschlagen: %s", e)
+            step_failed("rooms composite key migration", e)
 
     # One-time backfill: every character must have known_locations.
     # A missing field previously meant unrestricted visibility (legacy bypass).
@@ -440,7 +441,7 @@ def init_schema() -> None:
                 "('known_locations_backfill_v1', '1')"
             )
         except Exception as e:
-            logger.warning("known_locations Backfill fehlgeschlagen: %s", e)
+            step_failed("known_locations backfill", e)
 
     # One-shot Migration: outfit_locked + runtime_outfit_skip → outfit_intent.
     # Plan: development_instructions/plan-outfit-system-rethink.md §3
@@ -511,7 +512,7 @@ def init_schema() -> None:
                 "('outfit_intent_migrated_v1', '1')"
             )
         except Exception as e:
-            logger.warning("outfit_intent-Migration fehlgeschlagen: %s", e)
+            step_failed("outfit_intent migration", e)
 
     # One-shot migration: pose free text → pose catalog fields
     # (plan-pose-katalog.md). The old pose_intent column held whatever the LLM
@@ -536,7 +537,7 @@ def init_schema() -> None:
                 "('pose_catalog_fields_v1', '1')"
             )
         except Exception as e:
-            logger.warning("pose catalog field migration failed: %s", e)
+            step_failed("pose catalog field migration", e)
 
     # One-shot migration: drop the isometric map prompt column
     # (plan-rueckbau-2d-karte.md). The map-icon era is gone — the column held
@@ -557,7 +558,7 @@ def init_schema() -> None:
                 "('map_icons_removed_v1', '1')"
             )
         except Exception as e:
-            logger.warning("map icon column migration failed: %s", e)
+            step_failed("map icon column migration", e)
 
     # One-shot migration: a furniture run names its invitees as a list
     # (plan-gruppen-animationen.md G2c) instead of one partner.
@@ -575,7 +576,7 @@ def init_schema() -> None:
                 "('prop_run_members_v1', '1')"
             )
         except Exception as e:
-            logger.warning("prop run members migration failed: %s", e)
+            step_failed("prop run members migration", e)
 
     # One-shot migration: the improvement step state `fulfilled`
     # (app/core/improvements/store.py `replace_steps_scan`). Before it, a scan
@@ -602,7 +603,7 @@ def init_schema() -> None:
                 "('improvement_steps_fulfilled_v1', '1')"
             )
         except Exception as e:
-            logger.warning("improvement steps fulfilled migration failed: %s", e)
+            step_failed("improvement steps fulfilled migration", e)
 
     # One-shot migration: the story arc engine is gone, quests replace it
     # (quest system stage 1, D16). Its table goes, and so do the world
@@ -657,7 +658,7 @@ def init_schema() -> None:
                 "('story_arcs_dropped_v1', '1')"
             )
         except Exception as e:
-            logger.warning("story arc removal migration failed: %s", e)
+            step_failed("story arc removal migration", e)
 
     # One-time migration: remove legacy keys from character_state.meta.
     # Plan section 8 (step-8 cleanup, May 2026):
@@ -702,7 +703,7 @@ def init_schema() -> None:
                 "('state_meta_legacy_purged_v1', '1')"
             )
         except Exception as e:
-            logger.warning("state.meta Legacy-Purge fehlgeschlagen: %s", e)
+            step_failed("state meta legacy purge", e)
 
     conn.execute(
         "INSERT INTO schema_meta (key, value) VALUES ('version', ?) "
@@ -723,4 +724,4 @@ def init_schema() -> None:
         from app.models.rules import ensure_default_rules
         ensure_default_rules()
     except Exception as e:
-        logger.warning("Default-Rules seeding fehlgeschlagen: %s", e)
+        step_failed("default rules seeding", e)

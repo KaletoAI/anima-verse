@@ -125,11 +125,7 @@ def migrate_soul_blobs_once(only: Optional[str] = None) -> Dict[str, Any]:
     if only:
         sql += " WHERE name=?"
         params = (only,)
-    try:
-        rows = get_connection().execute(sql, params).fetchall()
-    except Exception as exc:
-        logger.warning("soul-blob migration: reading characters failed: %s", exc)
-        return {}
+    rows = get_connection().execute(sql, params).fetchall()
 
     updates: List[tuple] = []
     dropped_backup: Dict[str, Dict[str, str]] = {}
@@ -221,13 +217,9 @@ def migrate_soul_blobs_once(only: Optional[str] = None) -> Dict[str, Any]:
     if dropped_backup:
         backup_path = _write_backup(dropped_backup)
 
-    try:
-        with transaction() as conn:
-            conn.executemany(
-                "UPDATE characters SET profile_json=? WHERE name=?", updates)
-    except Exception as exc:
-        logger.warning("soul-blob migration: writing profiles failed: %s", exc)
-        return {}
+    with transaction() as conn:
+        conn.executemany(
+            "UPDATE characters SET profile_json=? WHERE name=?", updates)
 
     result: Dict[str, Any] = {"characters": len(updates),
                               "rescued": rescued, "dropped": dropped}

@@ -196,23 +196,18 @@ def move_prop_fields() -> Dict[str, int]:
 def migrate_prop_fields_once() -> Optional[Dict[str, int]]:
     """Run :func:`move_prop_fields` once per world, guarded by ``world_kv``.
 
-    Returns None when the migration had already run (or could not run) — the
-    caller only logs.
+    Returns None when the migration had already run; raises when it failed.
     """
-    try:
-        from app.models.world import get_world_setting, set_world_setting
-        if get_world_setting(_GUARD_KEY):
-            return None
-        stats = move_prop_fields()
-        set_world_setting(_GUARD_KEY, "1")
-        if stats["moved"]:
-            logger.info(
-                "Size, description, ground offset and markers belong to the "
-                "MODEL VARIANT now, not to the prop: %s of %s prop(s) handed "
-                "their values to every variant that authored none; the master "
-                "records lost the keys.",
-                stats["moved"], stats["props"])
-        return stats
-    except Exception as e:
-        logger.warning("Prop field migration failed: %s", e)
+    from app.models.world import get_world_setting, set_world_setting
+    if get_world_setting(_GUARD_KEY):
         return None
+    stats = move_prop_fields()
+    set_world_setting(_GUARD_KEY, "1")
+    if stats["moved"]:
+        logger.info(
+            "Size, description, ground offset and markers belong to the "
+            "MODEL VARIANT now, not to the prop: %s of %s prop(s) handed "
+            "their values to every variant that authored none; the master "
+            "records lost the keys.",
+            stats["moved"], stats["props"])
+    return stats

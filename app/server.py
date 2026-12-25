@@ -121,14 +121,14 @@ _init_db_schema()
 # Loaded now, so that the engine stamp describes the code this process runs.
 import app.core.engine_stamp  # noqa: E402,F401
 
+from app.core.boot_steps import boot_step
+
 # A prop light's single `at` became its `points` list (2026-12-16). FIRST of the
 # prop migrations and on the raw files: the store's normalizing read must not
 # see an unmigrated light before this has moved the authored point.
-try:
+with boot_step("prop light migration"):
     from app.core.prop_light_migration import migrate_prop_lights as _migrate_prop_lights
     _migrate_prop_lights()
-except Exception as _ple:  # noqa: BLE001
-    logger.warning("prop light migration failed: %s", _ple)
 
 # Run one-time installation and world boot migrations (extracted from server.py).
 from app.core.boot_migrations import run_boot_migrations as _run_boot_migrations
@@ -216,45 +216,37 @@ async def lifespan(app: FastAPI):
 
     # Boot migration (2026-11-20): a state's bone_pose names a package pose ({group: pose id}) instead of raw
     # values; idempotent by format (app/core/bone_pose_migration.py).
-    try:
+    with boot_step("bone pose migration"):
         from app.core.bone_pose_migration import migrate_bone_pose_names
         _bp = migrate_bone_pose_names()
         if _bp:
             logger.info("State bone poses: %d state(s) now name a package pose", _bp)
-    except Exception as _bpe:  # noqa: BLE001 — never blocks the boot
-        logger.warning("bone pose migration failed: %s", _bpe)
 
     # Reference pictures a figure uses that were generated/uploaded into the gallery move to
     # model_refs/references (user rule 2026-11-16; idempotent, one log line per file).
-    try:
+    with boot_step("Moving reference pictures out of the gallery"):
         from app.core.reference_images import move_all_gallery_references
         move_all_gallery_references()
-    except Exception as _rm:  # noqa: BLE001 — never blocks the boot
-        logger.warning("Moving reference pictures out of the gallery failed: %s", _rm)
 
     # Add persistent location IDs and clean up legacy filesystem storage.
     from app.models.world import migrate_location_ids
     migrate_location_ids()
 
     # Promises now live exclusively in intents; legacy memory rows are discarded.
-    try:
+    with boot_step("Obsolete promise memory cleanup"):
         from app.models.memory import delete_commitment_memories
         delete_commitment_memories()
-    except Exception as exc:
-        logger.warning("Obsolete promise memory cleanup failed: %s", exc)
 
     # World calendar: the game clock stopped being a datetime. Every persisted
     # GAME stamp (clock anchor, sleep starts, thought game_ts, condition /
     # state-flag / journey stamps, scheduler + intent run dates) is rewritten
     # ONCE into the canonical GameTime form. Idempotent by format — an already
     # migrated world converts nothing. See plan-game-calendar.md §2.4.
-    try:
+    with boot_step("game calendar migration"):
         from app.core.game_calendar_migration import migrate_game_calendar_once
         _gc = migrate_game_calendar_once()
         if any(_gc.values()):
             logger.info("Game calendar migration: %s", _gc)
-    except Exception as _gce:
-        logger.warning("game calendar migration failed: %s", _gce)
 
     # The game clock stands still while the server is stopped: remove the span
     # since the last liveness stamp, then stamp again. BEFORE anything decides on
@@ -274,61 +266,49 @@ async def lifespan(app: FastAPI):
         except Exception as _sfr:  # noqa: BLE001 — still owed
             logger.error("The freeze state from before the sync could not be restored: %s", _sfr)
 
-    try:
+    with boot_step("Item discovery scale migration"):
         from app.core.discovery_scale_migration import migrate_discovery_scale_once
         migrate_discovery_scale_once()
-    except Exception as exc:
-        logger.warning("Item discovery scale migration failed: %s", exc)
 
     # 3D scale: one frame (the location footprint square, side
     # map3d.plan_width_m) and one scale factor. Extract plan_width_m and
     # storey_height_m before removing the old model fields (2026-07-28).
-    try:
+    with boot_step("scale-frame migration"):
         from app.core.location_model3d import migrate_scale_frame_once
         _sf = migrate_scale_frame_once()
         if _sf:
             logger.info("3D-Massstab migriert: %s", _sf)
-    except Exception as _sfe:
-        logger.warning("scale-frame migration failed: %s", _sfe)
 
-    try:
+    with boot_step("hull wall write-back cleanup"):
         from app.core.hull_model import cleanup_wall_write_back
         _hw = cleanup_wall_write_back()
         if _hw:
             logger.info("Hull wall write-back cleaned: %s", _hw)
-    except Exception as _hwe:
-        logger.warning("hull wall write-back cleanup failed: %s", _hwe)
 
     # Location model sources carry a VIEW since 2026-09-02: the bare
     # "building" gallery image type becomes "building-front" once.
-    try:
+    with boot_step("building image-type migration"):
         from app.models.world import migrate_building_image_type_once
         _bt = migrate_building_image_type_once()
         if _bt:
             logger.info("Building image types migrated: %s", _bt)
-    except Exception as _bte:
-        logger.warning("building image-type migration failed: %s", _bte)
 
     # The scatter turn modes "fixed"/"quarter" became the single "aligned"
     # (plan-scatter-erweiterung.md, 2026-09-10). Nothing reads the old pair
     # any more, so stored areas are rewritten once — the function logs how
     # many and is idempotent, so it may run on every boot.
-    try:
+    with boot_step("scatter yaw-mode migration"):
         from app.models.terrain import migrate_scatter_yaw_mode_once
         migrate_scatter_yaw_mode_once()
-    except Exception as _sye:
-        logger.warning("scatter yaw-mode migration failed: %s", _sye)
 
     # The 2D map icon is gone (plan-rueckbau-2d-karte.md): delete every
     # gallery image typed "map"/"map_2d" and strip the map-icon keys from
     # every location. Content-idempotent, so it runs on every boot.
-    try:
+    with boot_step("map icon migration"):
         from app.models.world import migrate_map_images_once
         _mi = migrate_map_images_once()
         if _mi.get("images_deleted") or _mi.get("fields_stripped"):
             logger.info("Map icons removed: %s", _mi)
-    except Exception as _mie:
-        logger.warning("map icon migration failed: %s", _mie)
 
     # Surface textures are shared across all worlds, not per world: leftover
     # world folders hand their files to shared/surface_textures/ once, on boot
@@ -336,47 +316,39 @@ async def lifespan(app: FastAPI):
     # root, not just the one that is open — otherwise a world without an old
     # folder migrates nothing and strands the others (finding B9). Must run
     # BEFORE the kind-meta migration below — that one reads the shared library.
-    try:
+    with boot_step("surface texture move to shared"):
         from app.core.surface_textures import migrate_world_dirs_once
         _sd = migrate_world_dirs_once()
         if _sd:
             logger.info("Surface texture folder handover to shared: %s", _sd)
-    except Exception as _sde:
-        logger.warning("surface texture move to shared failed: %s", _sde)
 
     # Surface kinds: name / ID / description kept apart. Writes the curated
     # wording ONCE into the description field so it stops being an invisible
     # runtime precedence (2026-07-28). Idempotent by content.
-    try:
+    with boot_step("surface kind-meta migration"):
         from app.core.surface_textures import migrate_kind_meta_once
         _km = migrate_kind_meta_once()
         if _km:
             logger.info("Surface kinds migrated: %s", _km)
-    except Exception as _kme:
-        logger.warning("surface kind-meta migration failed: %s", _kme)
 
     # A terrain kind now SAYS which surface it wears (terrain_types.surface);
     # the old "same name = same material" match is gone without a fallback.
     # Writes the assignment the old rule derived into every world row, once,
     # so no existing ground is undressed. Runs AFTER the two library
     # migrations above — it asks the library which ids exist.
-    try:
+    with boot_step("terrain surface migration"):
         from app.core.terrain_surface_migration import (
             migrate_terrain_surfaces_once)
         _ts = migrate_terrain_surfaces_once()
         if _ts.get("assigned"):
             logger.info("Terrain surfaces assigned: %s", _ts)
-    except Exception as _tse:
-        logger.warning("terrain surface migration failed: %s", _tse)
 
     # Terrain declares movement; preserve historical water clips in world poses.
-    try:
+    with boot_step("terrain movement migration"):
         from app.core.terrain_movement_migration import migrate_terrain_movement_once
         _tm = migrate_terrain_movement_once()
         if _tm:
             logger.info("Terrain movement migrated: %s", _tm)
-    except Exception as _tme:
-        logger.warning("terrain movement migration failed: %s", _tme)
 
     # The micro-relief belongs to the painted AREA now, not to the terrain KIND
     # (2026-08-23): a kind-level amplitude made every meadow in a world equally
@@ -384,13 +356,11 @@ async def lifespan(app: FastAPI):
     # the old rule would have used is copied onto every area of that kind once
     # — otherwise every existing world would flatten on this boot. Runs AFTER
     # the surface migration for no reason but order; the two do not touch.
-    try:
+    with boot_step("terrain relief migration"):
         from app.core.terrain_relief_migration import migrate_area_relief_once
         _tr = migrate_area_relief_once()
         if _tr and (_tr.get("areas") or _tr.get("kept")):
             logger.info("Terrain relief moved to the areas: %s", _tr)
-    except Exception as _tre:
-        logger.warning("terrain relief migration failed: %s", _tre)
 
     # Semantic action inventory depends on legacy stable marker/placement IDs,
     # variant field moves and place-group normalization, in that exact order.
@@ -401,13 +371,11 @@ async def lifespan(app: FastAPI):
     # A sitting/lying pose held without a place is played in mid-air; the
     # pose setter refuses such poses now, this clears the ones written before.
     # AFTER prepare_runtime: a figure in a furniture action keeps its pose.
-    try:
+    with boot_step("placeless pose cleanup"):
         from app.core.places import clear_placeless_poses
         _pp = clear_placeless_poses()
         if _pp:
             logger.info("Poses without their place cleared: %s", ", ".join(_pp))
-    except Exception as _ppe:
-        logger.warning("placeless pose cleanup failed: %s", _ppe)
 
     # A character with no location, room, point or journey stands nowhere —
     # off the map with nothing that brings it back (a fresh start used to
@@ -434,13 +402,11 @@ async def lifespan(app: FastAPI):
     # sidecar without a legacy key is left alone — so no world_kv flag.
     # AFTER the field migration above, which reads the pre-move `rotation`
     # for its size arithmetic.
-    try:
+    with boot_step("prop area migration"):
         from app.core.prop_areas_migrate import migrate_prop_areas_to_files
         _pa = migrate_prop_areas_to_files()
         if _pa.get("moved"):
             logger.info("Prop area fields moved onto the model files: %s", _pa)
-    except Exception as _pae:
-        logger.warning("prop area migration failed: %s", _pae)
 
     # Soul values (personality/presence/tasks/soul/beliefs/lessons/goals) live
     # in the character's soul/*.md files. Saves used to leave a second copy in
@@ -448,37 +414,31 @@ async def lifespan(app: FastAPI):
     # fell back to once the file was cleared — a reset character kept speaking
     # from months-old text. Strips that copy; authored prose whose file is
     # empty is moved INTO the file first, dropped Retrospect text is backed up.
-    try:
+    with boot_step("soul-blob migration"):
         from app.core.soul_blob_migration import migrate_soul_blobs_once
         _sb = migrate_soul_blobs_once()
         if _sb:
             logger.info("Soul values stripped from the profile blob: %s", _sb)
-    except Exception as _sbe:
-        logger.warning("soul-blob migration failed: %s", _sbe)
 
     # Transit places are gone (plan-rueckbau-2d-karte.md E5): every record
     # flagged passable or bound to a template is deleted with its gallery.
-    try:
+    with boot_step("transit-place migration"):
         from app.models.world import migrate_transit_places_once
         _cleanup_stats = migrate_transit_places_once()
         if _cleanup_stats.get("deleted_locations") or _cleanup_stats.get("fields_stripped"):
             logger.info("Transit-place migration at startup: %s", _cleanup_stats)
-    except Exception as _tpe:
-        logger.warning("transit-place migration failed: %s", _tpe)
 
     # Location hygiene: characters keep pointing at places that were deleted
     # before the delete path swept up after itself — a dead id in the travel
     # knowledge is a target the journey engine then refuses, and one in a
     # daily plan used to reach the thought prompt as the raw hex string the
     # character was told to be at.
-    try:
+    with boot_step("location-reference cleanup"):
         from app.models.world import cleanup_orphan_location_references
         _loc_stats = cleanup_orphan_location_references()
         if any(_loc_stats.values()):
             logger.info("Dangling location references cleaned at startup: %s",
                         _loc_stats)
-    except Exception as _lre:
-        logger.warning("location-reference cleanup failed: %s", _lre)
 
     # WHERE IN A ROOM a character stands is the server's word since T4
     # (plan-animationen-echtzeit-stehplatz.md): it is written when somebody
@@ -488,13 +448,11 @@ async def lifespan(app: FastAPI):
     # point once. AFTER the marker migrations above, which the room inventory
     # is read through, and after the dangling-reference cleanup, so no
     # character is placed in a room that no longer exists.
-    try:
+    with boot_step("room stand migration"):
         from app.core.room_stand_migration import migrate_room_stands_once
         _rs = migrate_room_stands_once()
         if _rs:
             logger.info("room stand migration: %s", _rs)
-    except Exception as _rse:
-        logger.warning("room stand migration failed: %s", _rse)
 
     # Background hygiene: prune dead file references in background_images +
     # gallery_meta.json + prompts.json. Deletes no files.
@@ -514,131 +472,107 @@ async def lifespan(app: FastAPI):
 
     # Migration: rename the legacy narrator-speaker sentinel to the canonical
     # STORYTELLER_SPEAKER in all persisted rows (idempotent, world_kv-marked).
-    try:
+    with boot_step("storyteller-speaker migration"):
         from app.models.perception_store import migrate_storyteller_speaker_once
         migrate_storyteller_speaker_once()
-    except Exception as _se:
-        logger.debug("storyteller-speaker migration failed: %s", _se)
 
     # Migration: normalize any character whose template is not installed here
     # (e.g. the deleted human-roleplay-nsfw, whose substance lives in packages
     # now) to an installed one. Catches post-migration imports; idempotent,
     # world_kv-marked.
-    try:
+    with boot_step("stale-template migration"):
         from app.models.character_template import migrate_stale_templates_once
         migrate_stale_templates_once()
-    except Exception as _te:
-        logger.debug("stale-template migration failed: %s", _te)
 
     # Migration: drop stat values a character's template no longer declares
     # (e.g. a package-declared stat on an animal template without it).
-    try:
+    with boot_step("stale-stats prune"):
         from app.models.character_template import migrate_prune_stale_stats_once
         migrate_prune_stale_stats_once()
-    except Exception as _pe:
-        logger.debug("stale-stats prune failed: %s", _pe)
 
     # Migration: height moved out of the human package (a word in the build
     # slot) into a standard profile field in centimetres — the 3D client needs
     # a number to scale the figures. Idempotent, world_kv-marked.
-    try:
+    with boot_step("height migration"):
         from app.core.height import migrate_height_to_profile_once
         migrate_height_to_profile_once()
-    except Exception as _he:
-        logger.debug("height migration failed: %s", _he)
 
     # Migration: appearance/face prompts saved with tokens the body-slot
     # shrink (bc98b6a) orphaned — every character created from the stale
     # template defaults carries literal {skin_color}/{size}/... into its
     # image and chat prompts. Idempotent, world_kv-marked.
-    try:
+    with boot_step("dead-appearance-token migration"):
         from app.core.appearance_token_migration import (
             migrate_dead_appearance_tokens_once)
         _at = migrate_dead_appearance_tokens_once()
         if _at.get("texts"):
             logger.info("Dead appearance tokens cleaned: %s", _at)
-    except Exception as _ate:
-        logger.debug("dead-appearance-token migration failed: %s", _ate)
 
     # Migration: per-character render overrides saved in the ComfyUI-era
     # "workflow:<glob>" shape — they resolve to None today, so the configured
     # backend was silently ignored. Idempotent, world_kv-marked.
-    try:
+    with boot_step("legacy workflow-spec migration"):
         from app.core.workflow_spec_migration import (
             migrate_legacy_workflow_specs_once)
         _ws = migrate_legacy_workflow_specs_once()
         if _ws.get("fields"):
             logger.info("Legacy render specs rewritten: %s", _ws)
-    except Exception as _wse:
-        logger.debug("legacy workflow-spec migration failed: %s", _wse)
 
     # Preserve existing extension fingerprints when switches become per-model —
     # before the legacy store import below, which processes its model with them.
-    try:
+    with boot_step("Extension rig per-model migration"):
         from app.core.extension_rig import migrate_extension_rig_models_once
         _erm = migrate_extension_rig_models_once()
         if _erm:
             logger.info("Extension rig switches migrated to per-model storage: %s characters", _erm)
-    except Exception as _erme:
-        logger.warning("Extension rig per-model migration failed: %s", _erme)
 
     # Migration: the pre-per-outfit global 3D-model store (characters/<name>/
     # model/) lost its routes; import its GLB/FBX into the current outfit's v2
     # slot and drop the legacy folder, so the banned serving fallback can go.
-    try:
+    with boot_step("legacy-model migration"):
         from app.core.model3d import migrate_legacy_model_store_once
         migrate_legacy_model_store_once()
-    except Exception as _me:
-        logger.debug("legacy-model migration failed: %s", _me)
 
     # Migration: the ground of a location becomes a room of its own — every
     # location gets the reserved ground room, and every character and
     # utterance that stood in no room moves onto it
     # (plan-grundflaeche.md § 8). Idempotent, world_kv-marked.
-    try:
+    with boot_step("ground-room migration"):
         from app.models.world import migrate_ground_rooms_once
         _gr = migrate_ground_rooms_once()
         if any(_gr.values()):
             logger.info("Ground-room migration: %s", _gr)
-    except Exception as _gre:
-        logger.debug("ground-room migration failed: %s", _gre)
 
     # Migration: every used storey of a location gets its corridor room, so
     # an unlinked door upstairs or downstairs leads into a hallway instead of
     # into the open (2026-09-09-etagen-flur-design.md § 3.5). Runs after the
     # ground-room migration. Idempotent, world_kv-marked.
-    try:
+    with boot_step("floor-room migration"):
         from app.models.world import migrate_floor_rooms_once
         _fr = migrate_floor_rooms_once()
         if any(_fr.values()):
             logger.info("Floor-room migration: %s", _fr)
-    except Exception as _fre:
-        logger.debug("floor-room migration failed: %s", _fre)
 
     # Migration: a stored exit point becomes a door opening on the nearest
     # wall — the doors are the way in and out now
     # (plan-betreten-und-tueren.md § 6). Idempotent (the exit is removed),
     # world_kv-marked.
-    try:
+    with boot_step("exit-door migration"):
         from app.models.world import migrate_room_exits_once
         _rx = migrate_room_exits_once()
         if any(_rx.values()):
             logger.info("Exit-door migration: %s", _rx)
-    except Exception as _rxe:
-        logger.debug("exit-door migration failed: %s", _rxe)
 
     # Migration: every location drops its entry room — arriving on the ground
     # is the default now, and a declared entry room is the deliberate
     # exception an author sets by hand (plan-grundflaeche.md § 6). Runs after
     # the ground-room migration, which is what makes that ground exist.
     # Idempotent, world_kv-marked.
-    try:
+    with boot_step("entry-room migration"):
         from app.models.world import migrate_clear_entry_rooms_once
         _er = migrate_clear_entry_rooms_once()
         if any(_er.values()):
             logger.info("Entry-room migration: %s", _er)
-    except Exception as _ere:
-        logger.debug("entry-room migration failed: %s", _ere)
 
     logger.info("Initializing Providers...")
     provider_manager = initialize_provider_manager()
@@ -709,24 +643,20 @@ async def lifespan(app: FastAPI):
     # world. Runs AFTER the packages loaded (get_skill_manager above), so a
     # registered `linked.expected_present` provider is asked; the periodic
     # tick repeats it.
-    try:
+    with boot_step("Linked family repair"):
         from app.core.linked_characters import repair_families
         _lf = repair_families()
         if _lf:
             logger.info("Linked families repaired at boot: %d", _lf)
-    except Exception as _lfe:
-        logger.warning("Linked family repair at boot failed: %s", _lfe)
 
     # Boot migration (pair scene spec 2026-11-22): multi-person poses without a
     # lead role ask a package's `pose.lead_role_default` once. AFTER the packages
     # loaded, so the provider is registered; a stored answer is never asked again.
-    try:
+    with boot_step("Lead role migration"):
         from app.core.pose_lead_role_migration import migrate_lead_role_once
         _lr = migrate_lead_role_once()
         if _lr:
             logger.info("Pose catalog: lead role pre-filled on %d multi-person poses", _lr)
-    except Exception as _lre:
-        logger.warning("Lead role migration failed: %s", _lre)
 
     # Migration (hair-from-body spec 2026-11-11, § Design 6): the hair a
     # character no longer uses goes — every hair item, fit and HairDeck job of
@@ -735,11 +665,9 @@ async def lifespan(app: FastAPI):
     # purpose and AFTER the packages loaded (species hair slots): it must be
     # done before the garment refit sweep and the hub-job resumer below start
     # on the same items; only characters with hair files cost time.
-    try:
+    with boot_step("Hair migration"):
         from app.core.hair_migration import delete_all_hair_once
         delete_all_hair_once()
-    except Exception as _hme:
-        logger.warning("Hair migration failed (retried at the next start): %s", _hme)
 
     # Migration (plan 2026-11-12-unified-worn-pieces Task 3, ruling 4): every
     # stored outfit piece gets its mode (outfit_piece.mesh_mode) from the
@@ -747,31 +675,25 @@ async def lifespan(app: FastAPI):
     # leave the items and profiles (figure_migration names them). The world's items and profiles once per
     # world (world_kv-marked), the shared library once per installation (its own marker in the shared items
     # file, Ruling FR-C1); before the garment refit sweep below reads the modes.
-    try:
+    with boot_step("Worn-piece mode migration"):
         from app.core.figure_migration import migrate_modes_once
         migrate_modes_once()
-    except Exception as _fme:
-        logger.warning("Worn-piece mode migration failed (retried at the next start): %s", _fme)
 
     # Migration (same plan, Task 5, ruling 4): the stored outfit bodies are
     # re-keyed onto their shape keys under the migrated modes where their
     # records match exactly, else left stale (rebuilt on the next Build).
     # Once per world, only after the mode migration; renames only, before the
     # garment refit sweep and the hub-job resumer below touch the bodies.
-    try:
+    with boot_step("Outfit body re-key"):
         from app.core.figure_migration import rekey_bodies_once
         rekey_bodies_once()
-    except Exception as _fre:
-        logger.warning("Outfit body re-key failed (retried at the next start): %s", _fre)
 
     # Migration (same plan, Task 6, Ruling 6a): every outfit model built before
     # the figure records none; the rule before Task 6 judges it once and a
     # current one gets the figure delivered now stamped in (no rebuild).
-    try:
+    with boot_step("Outfit model figure stamp"):
         from app.core.figure_migration import stamp_figures_once
         stamp_figures_once()
-    except Exception as _fse:
-        logger.warning("Outfit model figure stamp failed (retried at the next start): %s", _fse)
 
     # Migration (same plan, Rulings A10 / A12): the default mode is "in the
     # body" now and a mode is stored only when someone picks it — every outfit
@@ -780,11 +702,9 @@ async def lifespan(app: FastAPI):
     # world, the shared library once for all worlds (by the first world with
     # test characters); after the figure migrations; item writes only (no
     # Build, no hub job), before the garment refit sweep below reads the modes.
-    try:
+    with boot_step("Mode re-default"):
         from app.core.figure_migration import redefault_modes_once
         redefault_modes_once()
-    except Exception as _frd:
-        logger.warning("Mode re-default failed (retried at the next start): %s", _frd)
 
     # Clean-up (same plan, Task 11h, Ruling A13): the "Use base body pipeline"
     # switch is gone — every humanoid is on the pipeline — and its stored
@@ -793,67 +713,53 @@ async def lifespan(app: FastAPI):
     # characters; drop_pipeline_key_once itself waits (drops nothing, no flag)
     # until the re-default is done, so a world that never booted since the
     # re-default landed still gets it right. Once per world, one log line.
-    try:
+    with boot_step("Pipeline switch removal"):
         from app.core.figure_migration import drop_pipeline_key_once
         drop_pipeline_key_once()
-    except Exception as _fpk:
-        logger.warning("Pipeline switch removal failed (retried at the next start): %s", _fpk)
 
     # Clean-up (same plan, Task 11g fix round 1): the per-character globs of
     # the removed fit occasions outfit_back / outfit_side (a CPU composite
     # replaced them) leave every profile. Once per world, one log line.
-    try:
+    with boot_step("Removed fit globs clean-up"):
         from app.core.figure_migration import drop_fit_globs_once
         drop_fit_globs_once()
-    except Exception as _fgd:
-        logger.warning("Removed fit globs clean-up failed (retried at the next start): %s", _fgd)
 
     # Prefill (contact clips and clothes, owner decisions 2026-11-25): every outfit piece on a slot a package's
     # part or channel needs free gets ``outfit_piece.open_below`` once from its words (skirt, dress, kilt, …) —
     # the world's items once per world, the shared library once per installation; after the packages loaded
     # (their contact_free slots decide which pieces count). One log line per flagged item.
-    try:
+    with boot_step("Open-below prefill"):
         from app.core.open_below_migration import prefill_once
         prefill_once()
-    except Exception as _obp:
-        logger.warning("Open-below prefill failed (retried at the next start): %s", _obp)
 
     # Migration (A168): "Shell from the body" is its own mode — every own-mesh piece whose fits were shells under
     # the removed per-character mesh-shape setting becomes mode "shell", and the setting leaves the profiles. Item
     # and profile writes only (no Build, no hub job); after the mode migrations above, before the refit sweep.
-    try:
+    with boot_step("Shell mode migration"):
         from app.core.shell_mode_migration import migrate_shell_mode_once
         migrate_shell_mode_once()
-    except Exception as _sme:
-        logger.warning("Shell mode migration failed (retried at the next start): %s", _sme)
 
     # Migration (A224): the worn-piece mode "painted" is gone — every piece stored in it gets its mode of today by
     # an explicit table (two pieces become accessories, every other one goes in the body), the removed per-piece
     # colours leave the profiles. Item and profile writes only (no Build, no hub job); after the mode migrations
     # above, before the refit sweep reads the modes.
-    try:
+    with boot_step("Painted mode migration"):
         from app.core.painted_mode_migration import migrate_painted_mode_once
         migrate_painted_mode_once()
-    except Exception as _pme:
-        logger.warning("Painted mode migration failed (retried at the next start): %s", _pme)
 
     # Migration (plan-anhaenger Task 5, D1): a necklace's pendant / a belt's buckle made from the host's image become
     # part items — the pendant gets its own item (image copied byte-equal, accepted mesh moved: 0 hub jobs), the
     # image buckle is dropped. Item writes only, once per world and once for the shared library.
-    try:
+    with boot_step("Part item migration"):
         from app.core.accessory_parts_migration import migrate_parts_once
         migrate_parts_once()
-    except Exception as _apm:
-        logger.warning("Part item migration failed (retried at the next start): %s", _apm)
 
     # Migration (bug round 2026-11-20): template trousers saved before A233 kept the skirt's length_m / waist_height,
     # which no trouser reads — they get rise / trouser_length / leg_shape by an explicit mapping, once per world and
     # once for the shared library. Item writes only (no Build, no hub job); the next Build re-drapes them.
-    try:
+    with boot_step("Trouser params migration"):
         from app.core.trouser_params_migration import migrate_trouser_params_once
         migrate_trouser_params_once()
-    except Exception as _tpm:
-        logger.warning("Trouser params migration failed (retried at the next start): %s", _tpm)
 
     # Migration (same plan, Task 13, D3): hairstyles are items — every humanoid
     # gets ONE hairstyle from today's hair (text, stored method, colour /
@@ -863,46 +769,36 @@ async def lifespan(app: FastAPI):
     # stored hair_method and removes old hair items first; this one waits for
     # its flag) and after the figure migrations above, before the garment
     # refit sweep below reads the hair. Once per world, one log line.
-    try:
+    with boot_step("Hairstyle migration"):
         from app.core.figure_migration import migrate_hairstyles_once
         migrate_hairstyles_once()
-    except Exception as _fhs:
-        logger.warning("Hairstyle migration failed (retried at the next start): %s", _fhs)
 
     # the plain body's head becomes part of its identity (decision 2026-11-27); stamps the stored sets once, renders nothing
-    try:
+    with boot_step("Base head stamp"):
         from app.core.figure_migration import stamp_base_heads_once
         stamp_base_heads_once()
-    except Exception as _bhs:
-        logger.warning("Base head stamp failed (retried at the next start): %s", _bhs)
 
     # The appearance words leave the identity of a body made from a picture (review 2026-12-25); carries the stored sets
     # over once, renders nothing.
-    try:
+    with boot_step("Base picture stamp"):
         from app.core.figure_migration import stamp_base_pictures_once
         stamp_base_pictures_once()
-    except Exception as _bps:
-        logger.warning("Base picture stamp failed (retried at the next start): %s", _bps)
 
     # A stored hair job from before the ``made_from`` key learns what it was made from (JSON only), before the settings
     # of a hair backend can be changed.
-    try:
+    with boot_step("Hair job stamp"):
         from app.core.figure_migration import stamp_hair_jobs
         stamp_hair_jobs()
-    except Exception as _shj:
-        logger.warning("Hair job stamp failed (retried at the next start): %s", _shj)
 
     # Items in the world (Task 6): one anchor per unit — first the one-time move
     # of the old single ``anchor`` into ``anchors``, then a spot for every
     # world-placeable unit that has none yet (both idempotent, every start).
-    try:
+    with boot_step("Item anchor backfill"):
         from app.core.item_placement import backfill_anchors, migrate_legacy_anchors
         migrated = migrate_legacy_anchors()
         if migrated:
             logger.info("Item anchors: %d room entries moved to one anchor per unit", migrated)
         backfill_anchors()
-    except Exception as _iba:
-        logger.warning("Item anchor backfill failed: %s", _iba)
 
     # The last migration that writes build records is through: what they changed is no deviation of a variant.
     if _variant.is_variant():
@@ -914,11 +810,9 @@ async def lifespan(app: FastAPI):
     # came back nude); readers refuse them, and once per world a background
     # thread composites each again from its stored draft on the CPU — no hub
     # job — or removes it (drafted anew by the next Build).
-    try:
+    with boot_step("Model fit re-make"):
         from app.core.model_fit_remake import start_once as _remake_model_fits
         _remake_model_fits()
-    except Exception as _mfr:
-        logger.warning("Model fit re-make not started (retried at the next start): %s", _mfr)
 
     logger.info("Initializing TTS Service...")
     tts_service = initialize_tts_service()
@@ -1019,11 +913,9 @@ async def lifespan(app: FastAPI):
     # Task 11e): queued LLM calls at background priority in a daemon thread —
     # never blocking the start, also in a frozen world (no simulation); the
     # world's items once per world, the shared library once for all worlds.
-    try:
+    with boot_step("Back text migration"):
         from app.core.piece_back_text import start_migration
         start_migration()
-    except Exception as _pbt:
-        logger.warning("Back text migration not started (retried at the next start): %s", _pbt)
 
     # Hub jobs that outlived the previous process (docs/hub-job-resume.md):
     # AFTER every handler is registered, BEFORE the AgentLoop and the queue

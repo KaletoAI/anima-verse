@@ -51,6 +51,7 @@ import re
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("piece_back_text")
@@ -289,7 +290,7 @@ def _migrate_in_background(delay: float) -> None:
     try:
         migrate_once()
     except Exception as e:  # noqa: BLE001 — retried at the next start
-        logger.warning("Back text migration failed (retried at the next start): %s", e)
+        step_failed("Back text migration", e)
 
 
 def start_migration(delay: float = START_DELAY_S) -> Optional[threading.Thread]:

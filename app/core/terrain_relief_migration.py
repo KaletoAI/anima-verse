@@ -167,23 +167,18 @@ def move_relief_to_areas() -> Dict[str, int]:
 def migrate_area_relief_once() -> Optional[Dict[str, int]]:
     """Run :func:`move_relief_to_areas` once per world, guarded by ``world_kv``.
 
-    Returns None when the migration had already run (or could not run) — the
-    caller only logs.
+    Returns None when the migration had already run; raises when it failed.
     """
-    try:
-        from app.models.world import get_world_setting, set_world_setting
-        if get_world_setting(_GUARD_KEY):
-            return None
-        stats = move_relief_to_areas()
-        set_world_setting(_GUARD_KEY, "1")
-        if stats["areas"] or stats["kept"]:
-            logger.info(
-                "Micro-relief is a property of the painted AREA now, not of "
-                "the terrain kind: %s area(s) took over the relief of %s "
-                "kind(s), %s already authored their own; the kind rows lost "
-                "the two keys.",
-                stats["areas"], stats["kinds"], stats["kept"])
-        return stats
-    except Exception as e:
-        logger.warning("Terrain relief migration failed: %s", e)
+    from app.models.world import get_world_setting, set_world_setting
+    if get_world_setting(_GUARD_KEY):
         return None
+    stats = move_relief_to_areas()
+    set_world_setting(_GUARD_KEY, "1")
+    if stats["areas"] or stats["kept"]:
+        logger.info(
+            "Micro-relief is a property of the painted AREA now, not of "
+            "the terrain kind: %s area(s) took over the relief of %s "
+            "kind(s), %s already authored their own; the kind rows lost "
+            "the two keys.",
+            stats["areas"], stats["kinds"], stats["kept"])
+    return stats

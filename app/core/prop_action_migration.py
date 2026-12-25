@@ -252,6 +252,7 @@ def prepare_runtime() -> dict:
     All writes belong to the current world store. Reused migrations are
     idempotent; action validation never invents IDs before the marker migration.
     """
+    from app.core.boot_steps import boot_step
     from app.core.places_migration import migrate_places_once
     from app.core.prop_field_migration import migrate_prop_fields_once
     from app.core.place_group_migration import migrate_place_groups_once
@@ -275,7 +276,9 @@ def prepare_runtime() -> dict:
                     for v in variants if isinstance(v, dict) and isinstance(v.get('stem'), str)
                     and 'action_bindings' in v}
     prerequisites = dict(places=migrate_places_once())
-    prerequisites["fields"] = migrate_prop_fields_once()
+    prerequisites["fields"] = None
+    with boot_step("prop field migration"):
+        prerequisites["fields"] = migrate_prop_fields_once()
     prerequisites["groups"] = migrate_place_groups_once()
     logger.info("Prop action migration prerequisites: %s", prerequisites)
     inventory = migrate_actions(dry_run=True, legacy_bindings=legacy_bindings)

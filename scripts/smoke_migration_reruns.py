@@ -62,7 +62,7 @@ that fragment plus every Appearance clause with the word "hair". The world names
     a hairstyle-era world); both flags set.
     The world_kv read fails ("database is locked", injected at ``world.get_connection``): the call RAISES
       sqlite3.OperationalError — hair_kai still exists, Kai's row byte-identical. The boot call in app/server.py
-      sits in a ``try`` that logs it (checked on the source: the line before the import is ``try:``).
+      sits in a ``boot_step`` that logs it (checked on the source: the line before the import opens it).
       The OLD guard read the flag without ``strict`` (and did not check ``HAIRSTYLE_FLAG``, 69aeeba75): under the same
       failure ``get_world_setting(HAIR_FLAG)`` is "" (falsy), so the old code went on. With ``HAIR_FLAG`` cleared and
       ``HAIRSTYLE_FLAG`` still set, ``delete_all_hair_once`` returns ``None`` and keeps ``hair_kai`` (69aeeba75); with
@@ -403,7 +403,7 @@ def part_hair_flag(root: Path):
     check("old guard (non-strict read) is falsy under the same failure", bool(old_guard), False)
     server = (ROOT / "app" / "server.py").read_text(encoding="utf-8").splitlines()
     at = next(i for i, line in enumerate(server) if "delete_all_hair_once()" in line and "import" not in line)
-    check("the boot call sits in a try", server[at - 2].strip(), "try:")
+    check("the boot call sits in a boot_step", server[at - 2].strip(), 'with boot_step("Hair migration"):')
 
     check("readable flag: None", hair_migration.delete_all_hair_once(), None)
     check("readable flag again: None", hair_migration.delete_all_hair_once(), None)

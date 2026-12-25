@@ -99,30 +99,27 @@ def migrate_dead_appearance_tokens_once() -> Dict[str, int]:
     not matter; it only needs the world DB.
     """
     result = {"characters": 0, "texts": 0}
-    try:
-        from app.models.world import get_world_setting, set_world_setting
-        from app.models.character import (list_available_characters,
-                                          get_character_profile,
-                                          save_character_profile)
-        if get_world_setting(_GUARD_KEY):
-            return result
-        for name in list_available_characters():
-            profile = get_character_profile(name) or {}
-            touched = False
-            for field in _TEXT_FIELDS:
-                text = str(profile.get(field) or "")
-                new, dropped = strip_dead_tokens(text)
-                if not dropped:
-                    continue
-                profile[field] = new
-                touched = True
-                result["texts"] += 1
-                logger.info("Dead tokens removed from %s.%s: %s | now: %r",
-                            name, field, "; ".join(dropped), new)
-            if touched:
-                save_character_profile(name, profile)
-                result["characters"] += 1
-        set_world_setting(_GUARD_KEY, "1")
-    except Exception as e:
-        logger.warning("Dead-appearance-token migration failed: %s", e)
+    from app.models.world import get_world_setting, set_world_setting
+    from app.models.character import (list_available_characters,
+                                      get_character_profile,
+                                      save_character_profile)
+    if get_world_setting(_GUARD_KEY):
+        return result
+    for name in list_available_characters():
+        profile = get_character_profile(name) or {}
+        touched = False
+        for field in _TEXT_FIELDS:
+            text = str(profile.get(field) or "")
+            new, dropped = strip_dead_tokens(text)
+            if not dropped:
+                continue
+            profile[field] = new
+            touched = True
+            result["texts"] += 1
+            logger.info("Dead tokens removed from %s.%s: %s | now: %r",
+                        name, field, "; ".join(dropped), new)
+        if touched:
+            save_character_profile(name, profile)
+            result["characters"] += 1
+    set_world_setting(_GUARD_KEY, "1")
     return result

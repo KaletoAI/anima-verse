@@ -542,28 +542,22 @@ def migrate_storyteller_speaker_once() -> None:
     """
     legacy = "Erz" + "ähler"  # legacy German sentinel, migration-only
     new = "Storyteller"
-    try:
-        from app.models.world import get_world_setting, set_world_setting
-    except Exception:
-        return
+    from app.models.world import get_world_setting, set_world_setting
     if get_world_setting("migration.storyteller_speaker_v1", "") == "done":
         return
-    try:
-        with transaction() as conn:
-            conn.execute("UPDATE utterances SET speaker=? WHERE speaker=?", (new, legacy))
-            conn.execute(
-                "UPDATE perceptions SET meta=json_set(meta,'$.speaker',?) "
-                "WHERE json_valid(meta) AND json_extract(meta,'$.speaker')=?",
-                (new, legacy))
-            conn.execute(
-                "UPDATE scenes SET participants=replace(participants,?,?) "
-                "WHERE participants LIKE ?",
-                (f'"{legacy}"', f'"{new}"', f'%"{legacy}"%'))
-            conn.execute(
-                "UPDATE chat_messages SET metadata=json_set(metadata,'$.speaker',?) "
-                "WHERE json_valid(metadata) AND json_extract(metadata,'$.speaker')=?",
-                (new, legacy))
-        set_world_setting("migration.storyteller_speaker_v1", "done")
-        logger.info("storyteller-speaker migration applied (%s -> %s)", legacy, new)
-    except Exception as e:
-        logger.warning("storyteller-speaker migration failed: %s", e)
+    with transaction() as conn:
+        conn.execute("UPDATE utterances SET speaker=? WHERE speaker=?", (new, legacy))
+        conn.execute(
+            "UPDATE perceptions SET meta=json_set(meta,'$.speaker',?) "
+            "WHERE json_valid(meta) AND json_extract(meta,'$.speaker')=?",
+            (new, legacy))
+        conn.execute(
+            "UPDATE scenes SET participants=replace(participants,?,?) "
+            "WHERE participants LIKE ?",
+            (f'"{legacy}"', f'"{new}"', f'%"{legacy}"%'))
+        conn.execute(
+            "UPDATE chat_messages SET metadata=json_set(metadata,'$.speaker',?) "
+            "WHERE json_valid(metadata) AND json_extract(metadata,'$.speaker')=?",
+            (new, legacy))
+    set_world_setting("migration.storyteller_speaker_v1", "done")
+    logger.info("storyteller-speaker migration applied (%s -> %s)", legacy, new)

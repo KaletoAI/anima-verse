@@ -59,6 +59,13 @@ def request_timing_data():
     return {"routes": route_stats()}
 
 
+@router.get("/boot-steps")
+def boot_steps_data():
+    """The migrations and clean-ups of this server start that failed."""
+    from app.core.boot_steps import failed_steps
+    return {"failed": failed_steps()}
+
+
 @router.get("/data")
 def dashboard_data(hours: int = Query(24, ge=0)):
     """Return aggregated dashboard data as JSON."""
@@ -234,6 +241,7 @@ def _build_dashboard_html() -> str:
 </div>
 
 <div class="content">
+    <div class="boot-steps" id="bootSteps" hidden></div>
     <div class="cards" id="cards"><div class="loading">Loading data…</div></div>
 
     <div class="chart-section">

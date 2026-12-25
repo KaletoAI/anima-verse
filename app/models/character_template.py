@@ -1030,24 +1030,18 @@ def migrate_stale_templates_once() -> None:
     Generalizes the former nsfw-only migration — no template name is hardcoded
     here; the resolver's family heuristic does the mapping.
     """
-    try:
-        from app.models.world import get_world_setting, set_world_setting
-        from app.models.character import list_available_characters
-    except Exception:
-        return
+    from app.models.world import get_world_setting, set_world_setting
+    from app.models.character import list_available_characters
     if get_world_setting("migration.stale_templates_v1", "") == "done":
         return
     changed = []
-    try:
-        for name in list_available_characters():
-            if normalize_character_template(name):
-                changed.append(name)
-        set_world_setting("migration.stale_templates_v1", "done")
-        if changed:
-            logger.info("stale-template migration: %d character(s) remapped: %s",
-                        len(changed), ", ".join(changed))
-    except Exception as e:
-        logger.warning("stale-template migration failed: %s", e)
+    for name in list_available_characters():
+        if normalize_character_template(name):
+            changed.append(name)
+    set_world_setting("migration.stale_templates_v1", "done")
+    if changed:
+        logger.info("stale-template migration: %d character(s) remapped: %s",
+                    len(changed), ", ".join(changed))
 
 
 def migrate_prune_stale_stats_once() -> None:
@@ -1059,37 +1053,31 @@ def migrate_prune_stale_stats_once() -> None:
 
     Template-driven (no hardcoded stat names), world_kv-marked.
     """
-    try:
-        from app.models.world import get_world_setting, set_world_setting
-        from app.models.character import (list_available_characters,
-                                          get_character_profile,
-                                          save_character_profile)
-        from app.core.stat_hints import template_stat_keys
-    except Exception:
-        return
+    from app.models.world import get_world_setting, set_world_setting
+    from app.models.character import (list_available_characters,
+                                      get_character_profile,
+                                      save_character_profile)
+    from app.core.stat_hints import template_stat_keys
     if get_world_setting("migration.prune_stale_stats_v1", "") == "done":
         return
     changed = []
-    try:
-        tmpl_keys: dict = {}
-        for name in list_available_characters():
-            profile = get_character_profile(name) or {}
-            stats = profile.get("status_effects")
-            if not isinstance(stats, dict) or not stats:
-                continue
-            tname = (profile.get("template") or "").strip()
-            if tname not in tmpl_keys:
-                tmpl_keys[tname] = template_stat_keys(get_template(tname) or {})
-            allowed = tmpl_keys[tname]
-            stale = [k for k in stats if k not in allowed]
-            if stale:
-                for k in stale:
-                    stats.pop(k, None)
-                profile["status_effects"] = stats
-                save_character_profile(name, profile)
-                changed.append(f"{name}({','.join(stale)})")
-        set_world_setting("migration.prune_stale_stats_v1", "done")
-        if changed:
-            logger.info("stale-stats prune: %s", ", ".join(changed))
-    except Exception as e:
-        logger.warning("stale-stats prune failed: %s", e)
+    tmpl_keys: dict = {}
+    for name in list_available_characters():
+        profile = get_character_profile(name) or {}
+        stats = profile.get("status_effects")
+        if not isinstance(stats, dict) or not stats:
+            continue
+        tname = (profile.get("template") or "").strip()
+        if tname not in tmpl_keys:
+            tmpl_keys[tname] = template_stat_keys(get_template(tname) or {})
+        allowed = tmpl_keys[tname]
+        stale = [k for k in stats if k not in allowed]
+        if stale:
+            for k in stale:
+                stats.pop(k, None)
+            profile["status_effects"] = stats
+            save_character_profile(name, profile)
+            changed.append(f"{name}({','.join(stale)})")
+    set_world_setting("migration.prune_stale_stats_v1", "done")
+    if changed:
+        logger.info("stale-stats prune: %s", ", ".join(changed))

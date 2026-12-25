@@ -36,6 +36,7 @@ import re
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.boot_steps import step_failed
 from app.core.game_time import Calendar, GameTime
 from app.core.log import get_logger
 
@@ -779,7 +780,7 @@ def migrate_game_calendar_once() -> Dict[str, int]:
         try:
             fn(stats)
         except Exception as e:  # noqa: BLE001 — a group must not stop the others
-            logger.warning("game calendar migration group %s failed: %s", label, e)
+            step_failed(f"game calendar migration, group {label}", e)
     if any(stats[k] for k in _COUNTER_KEYS):
         logger.info("Game calendar migration: %s", stats)
     return stats

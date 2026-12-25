@@ -51,6 +51,7 @@ function _resolveSystemImg(call) {
 async function loadData(hours) {
     _hours = hours;
     loadRequestTiming();
+    loadBootSteps();
     try {
         const resp = await fetch(`/dashboard/data?hours=${hours}`);
         if (window.AdminCore && window.AdminCore.handleUnauthorized(resp)) return;
@@ -705,6 +706,24 @@ function renderActivityFeed() {
 // --- Init ---
 loadData(24);
 loadActivity(24);
+
+// What failed when the server started; the box stays hidden when nothing did.
+async function loadBootSteps() {
+    const box = document.getElementById('bootSteps');
+    try {
+        const response = await fetch('/dashboard/boot-steps');
+        if (!response.ok) throw new Error('Boot steps unavailable');
+        const failed = (await response.json()).failed || [];
+        box.hidden = !failed.length;
+        box.innerHTML = !failed.length ? '' : `<h3>Failed at the last server start (${failed.length})</h3>
+            <p>The server started without these steps. The traceback is in logs/main.log under "Boot step failed".</p>
+            <table class="detail-table"><tbody>${failed.map(step =>
+                `<tr><td>${_esc(step.name)}</td><td>${_esc(step.error)}</td></tr>`).join('')}</tbody></table>`;
+    } catch (e) {
+        box.hidden = false;
+        box.innerHTML = '<p>Error loading the failed boot steps</p>';
+    }
+}
 
 async function loadRequestTiming() {
     const body = document.getElementById('requestTimingBody');

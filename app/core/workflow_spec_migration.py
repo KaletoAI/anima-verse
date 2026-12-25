@@ -64,33 +64,30 @@ def migrate_legacy_workflow_specs_once() -> Dict[str, int]:
     """Rewrite the legacy render override on every character profile (DB),
     once per world."""
     result = {"characters": 0, "fields": 0}
-    try:
-        from app.models.world import get_world_setting, set_world_setting
-        from app.models.character import (list_available_characters,
-                                          get_character_profile,
-                                          save_character_profile)
-        if get_world_setting(_GUARD_KEY):
-            return result
-        for name in list_available_characters():
-            profile = get_character_profile(name) or {}
-            touched = False
-            for holder, field in PROFILE_SPEC_FIELDS:
-                block = profile.get(holder)
-                if not isinstance(block, dict):
-                    continue
-                old = block.get(field)
-                new = strip_legacy_workflow_prefix(old)
-                if new == old:
-                    continue
-                block[field] = new
-                touched = True
-                result["fields"] += 1
-                logger.info("Legacy render spec rewritten: %s.%s.%s %r -> %r",
-                            name, holder, field, old, new)
-            if touched:
-                save_character_profile(name, profile)
-                result["characters"] += 1
-        set_world_setting(_GUARD_KEY, "1")
-    except Exception as e:
-        logger.warning("Legacy workflow-spec migration failed: %s", e)
+    from app.models.world import get_world_setting, set_world_setting
+    from app.models.character import (list_available_characters,
+                                      get_character_profile,
+                                      save_character_profile)
+    if get_world_setting(_GUARD_KEY):
+        return result
+    for name in list_available_characters():
+        profile = get_character_profile(name) or {}
+        touched = False
+        for holder, field in PROFILE_SPEC_FIELDS:
+            block = profile.get(holder)
+            if not isinstance(block, dict):
+                continue
+            old = block.get(field)
+            new = strip_legacy_workflow_prefix(old)
+            if new == old:
+                continue
+            block[field] = new
+            touched = True
+            result["fields"] += 1
+            logger.info("Legacy render spec rewritten: %s.%s.%s %r -> %r",
+                        name, holder, field, old, new)
+        if touched:
+            save_character_profile(name, profile)
+            result["characters"] += 1
+    set_world_setting(_GUARD_KEY, "1")
     return result
