@@ -11,7 +11,8 @@ import { StatFill } from './StatBoost'
 import { statTitle, conditionTitle, type StatBoost, type BoostCondition } from './statBoosts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from './I18nProvider'
-import { ApiError, apiGet, apiPost } from './api'
+import { apiGet, apiPost } from './api'
+import { activityRefusalText } from './activityRefusal'
 import { usePoll } from './usePolling'
 import { SYNC_ENDPOINTS } from './syncEndpoints'
 import { EmptyState } from './EmptyState'
@@ -128,10 +129,10 @@ export function SelfPanel({ layout = 'panel' }: { layout?: 'panel' | 'strip' } =
     catch { /* ignore */ } finally { setBusy(false) }
   }, [busy, moodDraft, refresh])
 
-  // A two-person action cannot be put on alone — the server refuses it with
-  // 409 "pair_pose". Silently swallowing that leaves the player typing
-  // "hug Kira" into a field that never reacts, so the refusal is spelled out
-  // and points at the way that does work.
+  // The server refuses some texts: a two-person action cannot be put on alone,
+  // a pose of a package is gone while that package is not active. Silently
+  // swallowing that leaves the player typing "hug Kira" into a field that never
+  // reacts, so every refusal is spelled out.
   const [activityNote, setActivityNote] = useState('')
 
   const setActivity = useCallback(async () => {
@@ -139,11 +140,7 @@ export function SelfPanel({ layout = 'panel' }: { layout?: 'panel' | 'strip' } =
     setBusy(true)
     setActivityNote('')
     try { await apiPost('/play/self/activity', { activity: activityDraft.trim() }) }
-    catch (e) {
-      if (e instanceof ApiError && e.detail === 'pair_pose') {
-        setActivityNote(t('That takes two — use the action chips on their card.'))
-      }
-    }
+    catch (e) { setActivityNote(activityRefusalText(e, t)) }
     await refresh()
     setBusy(false)
   }, [busy, activityDraft, refresh, t])

@@ -47,7 +47,8 @@
  * Collected original hand derivations (historical prop-pick examples are test
  * geometry only; native E7 consumes room markers and dioramas):
 
- * Smoke: WHICH standing offer the F key answers — `game/offers.nearestOffer`.
+ * Smoke: WHICH standing offer the F key answers — `Offers.NearestOffer`
+ * (`native/Core/Embody/Offers.cs`).
  *
  * Usage: direct node call, self-bundling via esbuild (run from anywhere):
  *     node scripts/smoke_offer_resolve.mjs   (deleted in plan E3 with the browser dispatcher it bundled)

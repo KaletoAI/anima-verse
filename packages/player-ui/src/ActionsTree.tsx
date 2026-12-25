@@ -30,14 +30,15 @@
  * a blocked entry stays visible, greyed, with the reason as hover text.
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { ApiError, apiGet, apiPost } from './api'
+import { apiGet, apiPost } from './api'
+import { activityRefusalText } from './activityRefusal'
 import { HoverHint } from './HoverHint'
 import { useI18n } from './I18nProvider'
 import { isMember, type InteractionMembers } from './interactionMembers'
 import { posesWith, usePairOptions, usePairPropose } from './pairActions'
 import { freePoseHint, offerKind, partnerNodes, partyInviteVerdict, pieceGroups, pieceNodes, pieceText,
   type PartyInviteState, type PieceNode } from './actionsTreeModel'
-import { propActionErrorText, propActionReason } from './propActionReasons'
+import { propActionReason } from './propActionReasons'
 import { GroupPicker, type OfferGroup } from './PropActionsPanel'
 import { usePropActions } from './usePropActions'
 import { notifyLocalPropActionChange, requestPropAction, type PropActionConsent,
@@ -108,7 +109,7 @@ export function ActionsTree({ avatar, present, busy: busyPeople, interaction, pa
     setBusy(true)
     setNote('')
     try { await operation() }
-    catch (e) { setNote(refusalText(e, t)) }
+    catch (e) { setNote(activityRefusalText(e, t)) }
     finally { await refresh(); await onChanged(); setBusy(false) }
   }
   const request = (offer: PropActionOffer, members: string[] = [], consent?: PropActionConsent) =>
@@ -296,15 +297,6 @@ export function ActionsTree({ avatar, present, busy: busyPeople, interaction, pa
       }) : <div className="player-actions-tree-empty">{t('Nobody else is here.')}</div>}
     </Branch>
   </div>
-}
-
-/** A refusal as a sentence: the endpoint's own codes and the prop-action
- *  refusal codes get words, anything else is the server's message as it came. */
-function refusalText(e: unknown, t: (s: string) => string): string {
-  const detail = e instanceof ApiError ? e.detail : undefined
-  if (detail === 'no_free_place') return t('There is no free place for that here.')
-  if (detail === 'pair_pose') return t('That takes two — use the action chips on their card.')
-  return propActionErrorText(e, t)
 }
 
 /** One level of the tree: a ▸/▾ row that opens its children. A disabled

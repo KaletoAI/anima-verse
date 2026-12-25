@@ -64,6 +64,8 @@ const REASONS: Record<string, string> = {
   approach_target_changed: "The furniture access changed; try again",
   access_position_lost: "A participant moved away from the furniture access",
   owned_place_lost: "A participant left the reserved place",
+  actor_moved: "A participant moved before the action started; try again",
+  write_failed: "The action could not be saved; try again",
   owned_position_lost: "A participant moved away from the reserved place",
   incompatible_pose_marker: "This place does not support the action's pose",
   entry_anchor_outside_location: "This place is outside the location",

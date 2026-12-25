@@ -3428,7 +3428,9 @@ gewählter Raum-Marker). `GET /play/self` nennt das Ziel als
 `follow: {pose_key, pose_label}` (sonst `null`) — nur für eine FREIE Pose: ein
 Paar und eine Möbel-Aktion enden über ihren eigenen Weg und folgen dort
 selbst. Das HUD zeigt dann „Beenden → <Pose>“ (`SelfPanel`).
-Ein Prop-Marker wird hier mit `409 prop_action_required` abgelehnt.
+Ein Prop-Marker wird hier mit `409 prop_action_required` abgelehnt, eine Pose eines
+nicht aktiven Pakets mit `400` und `reason: "pose_inactive"` (die schon gehaltene Pose
+ausgenommen: ihre Worte dürfen sich ändern).
 `GET /play/places` liefert weiterhin Raum-Marker als
 `{room_id, places: [{id,label,group,capacity,free,free_slots,poses:[{key,label}]}]}`.
 `free_slots` indiziert die Szenen-Slots; freie Körperposen bleiben unabhängig

@@ -50,6 +50,7 @@ import { SceneTile } from './SceneTile';
 import { TILE_COLLAPSE_BELOW_PX } from './sceneTile';
 import { PlaceMenu } from './PlaceMenu';
 import { ItemMenu } from './ItemMenu';
+import { OfferChips } from './OfferChips';
 import { ItemLookModal } from './ItemLookModal';
 import { SpectatorChat } from './SpectatorChat';
 import { releaseAvatar, takeOverCharacter } from './releaseAvatar';
@@ -59,7 +60,6 @@ import type { TravelPick } from '../game/travelPick';
 import { Minimap } from './Minimap';
 import { PerfOverlay } from './PerfOverlay';
 import { authStatus, ttsSpeak, ttsStatus } from '../api';
-import { elevatorOptions, elevatorSoleOption } from '../game/elevator';
 import { loadGraphicsPrefs, loadPrefs, loadScatterPrefs, saveGraphicsPrefs,
   savePrefs, saveScatterPrefs, GRAPHICS_PREFS_KEY, PREFS_KEY, SCATTER_PREFS_KEY,
   type GraphicsPrefs, type Prefs, type ScatterPrefs } from '../game/prefs';
@@ -962,7 +962,7 @@ export function Hud({ avatar, username, role }: {
   // rather than each deciding for itself what "new" means.
   //
   // The speech queue is NOT registered on `gameActions.applyAudioPrefs`: that
-  // slot belongs to the soundtrack driver in main.ts (one field, one owner),
+  // slot belongs to the native client's audio (`native/App/Audio/AudioOut.cs`; one field, one owner),
   // and this driver does not need it — the prefs it follows are the React state
   // right above, and the effect below reacts to the ONE derived boolean, so a
   // dragged volume slider (dozens of changes a second) never reaches it.
@@ -1290,14 +1290,6 @@ export function Hud({ avatar, username, role }: {
       </button>
     </header>
   );
-
-  // Two served storeys leave nothing to choose, so the chip names the one
-  // direction F leads and the picker never unfolds (Stairs v2 task 4).
-  const soleFloor = game.elevator ? elevatorSoleOption(game.elevator) : null;
-
-  // WHICH offer the bottom row shows: the one the F key answers, decided by the
-  // scene, so the player always sees what F does.
-  const offer = game.offer;
 
   // A window too narrow for all of them shows the NEWEST that fit (240px
   // minimum + 10px gap each); the older ones stay open and come back when the
@@ -1700,66 +1692,7 @@ export function Hud({ avatar, username, role }: {
         {boot.note?.kind === 'characters' && (
           <div className="hud-talk" role="status">{t('Loading characters…')}</div>
         )}
-        {offer?.kind === 'talk' && (
-          <div className="hud-talk">
-            {t('Press F to talk to {name}').replace('{name}', offer.name)}
-          </div>
-        )}
-        {/* Elevator (E3, floors on foot): the same prompt shape as the talk
-            chip. Unfolded (F again, or a click) the prompt becomes one button
-            per storey; the current one is not among them. Unlike the prompt
-            these are operated, so they take the pointer back (hud.css). With
-            only ONE storey to ride to there is nothing to unfold: the chip
-            says which way F leads and the press is the ride (Stairs v2
-            task 4). */}
-        {offer?.kind === 'elevator' && game.elevator && (
-          soleFloor !== null ? (
-            <div className="hud-talk">
-              {soleFloor > game.elevator.current
-                ? t('Press F to go up') : t('Press F to go down')}
-            </div>
-          ) : game.elevatorOpen ? (
-            <div className="hud-elevator">
-              <span className="hud-elevator-label">{t('Elevator')}</span>
-              {elevatorOptions(game.elevator).map((level) => (
-                <button key={level} className="hud-elevator-floor"
-                  onClick={() => gameActions.rideElevator?.(level)}>
-                  {t('Floor {n}').replace('{n}', String(level))}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="hud-talk">{t('Press F to use the elevator')}</div>
-          )
-        )}
-        {/* Stairs (stairs task 5): the storey change on foot, and unlike the
-            lift there is nothing to choose — a flight leads exactly one storey
-            up or down, so the offer IS the button. The vanilla side only
-            publishes the offer when the destination storey really has a room
-            to enter, so a press can always be honoured. */}
-        {offer?.kind === 'stairs' && game.stairs && (
-          <div className="hud-elevator">
-            <button className="hud-elevator-floor"
-              onClick={() => gameActions.rideStairs?.()}>
-              {game.stairs.dir === 'up'
-                ? t('Take the stairs up') : t('Take the stairs down')}
-            </button>
-          </div>
-        )}
-        {/* Entering an adjacent location (stage 3): same prompt shape. The
-            vanilla side owns the rule of WHEN the offer stands (opening
-            proximity / free rim) and performs the real server entry on F. */}
-        {offer?.kind === 'enter' && (
-          <div className="hud-talk">
-            {t('Press F to enter {name}').replace('{name}', offer.name)}
-          </div>
-        )}
-        {/* An item of the room: F opens its menu (look, take, …). */}
-        {offer?.kind === 'item' && (
-          <div className="hud-talk">
-            {t('Press F to use {name}').replace('{name}', offer.name)}
-          </div>
-        )}
+        <OfferChips game={game} t={t} />
         {/* Selected figure (E3-T1): always mounted, renders null without a
             selection — the plaque is driven by the bus, not by panel state. */}
         <CharacterPlaque />

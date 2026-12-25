@@ -34,6 +34,8 @@ stand in the open 1 m apart. "active" = the package is in the registry.
     Active: the row "- Mat (free): stretching", the place with that pose, "strike it" -> posing, two groups to ask
     ("Mat: stretching" beside stand), stand has duet, hug, none, posing, standing, and the setter writes posing.
     Then the package goes: a pose already held keeps its key, its words may still change; after standing it is refused.
+    The player's own field agrees: with posing held "Posing: at the crowd" is accepted (key posing, words "at the crowd"), "Stretching"
+    (inactive too, not the held one) is a 400 whose detail names the reason "pose_inactive".
 """
 import json
 import os
@@ -62,6 +64,15 @@ def status_of(fn, *args):
     except HTTPException as e:
         return e.status_code
     return 200
+
+
+def refusal_of(fn, *args):
+    from fastapi import HTTPException
+    try:
+        fn(*args)
+    except HTTPException as e:
+        return e.status_code, e.detail.get("reason") if isinstance(e.detail, dict) else e.detail
+    return None
 
 
 def main():
@@ -288,6 +299,9 @@ def other_ways(pc, on):
     check("setter", (set_pose_intent("A", "posing"), held()), (True, "posing"))
     registry.unregister_package(PACK)
     check("held pose, new words", (set_pose_key_detail("A", "posing", "waving at the crowd"), held()), ("posing", "posing"))
+    check("held pose, new words typed", (status_of(play._play_set_activity_sync, {"activity": "Posing: at the crowd"}), held(),
+          get_character_profile("A").get("pose_flavor")), (200, "posing", "at the crowd"))
+    check("another one", refusal_of(play._play_set_activity_sync, {"activity": "Stretching"}), (400, "pose_inactive"))
     set_pose_intent("A", "standing")
     check("not again", (set_pose_intent("A", "posing"), held()), (False, "standing"))
 

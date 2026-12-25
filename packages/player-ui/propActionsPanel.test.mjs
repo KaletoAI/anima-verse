@@ -56,6 +56,17 @@ assert.equal(propActionReason('constructor', translate), 'Zurzeit nicht möglich
   assert.equal(propActionErrorText(refused('future_code'), translate), 'future_code');
   assert.equal(propActionErrorText(new Error('offline'), translate), 'offline');
 }
+// The own activity field and the action tree: the refusals of POST /play/self/activity as sentences.
+{
+  const { activityRefusalText } = await import(moduleUrl(new URL('./src/activityRefusal.ts', import.meta.url)));
+  const { ApiError } = await import(moduleUrl(new URL('./src/api.ts', import.meta.url)));
+  const inactive = new ApiError(400, { reason: 'pose_inactive', message: "'posing' is not available in this world" }, 'x');
+  assert.equal(activityRefusalText(inactive, text => text), 'That pose is not available in this world.');
+  assert.equal(activityRefusalText(inactive, translate), 'Diese Pose gibt es in dieser Welt nicht.');
+  assert.equal(activityRefusalText(new ApiError(409, 'pair_pose', 'pair_pose'), text => text), 'That takes two — use the action chips on their card.');
+  assert.equal(activityRefusalText(new ApiError(409, 'no_free_place', 'no_free_place'), text => text), 'There is no free place for that here.');
+  assert.equal(activityRefusalText(new Error('offline'), translate), 'offline');
+}
 const render = (Component, props) => renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(Component, props)));
 const target = { location_id: 'house', room_id: 'lounge', placement_id: 'sofa-2', variant_uid: 'green' };
 const offer = { action_id: 'rest', definition_revision: 'rev-7', placement_id: 'sofa-2', variant_uid: 'green', target, label: 'Rest', description: 'On the sofa', prop_label: 'Sofa', distance_m: 1.5, enabled: true, reason: '', required_partner: true, available_targets: [{ partner: 'Kira', enabled: false, reason: 'slot_occupied' }, { partner: 'Mira', enabled: true, reason: '' }], effects: [{ when: 'success', target: 'actor', stat: 'energy', amount: 5 }] };
@@ -155,6 +166,35 @@ const standingOnly = render(PropActionsPanel, { leading });
 assert.match(standingOnly, /aria-label="Actions"/);
 assert.match(standingOnly, />Hug<\/button>/);
 assert.doesNotMatch(standingOnly, /Completed/);
+// An answer that came too late for the run is an HTTP 200 with status "failed": the panel shows the server's own
+// words (`reason_text`), without them the sentence of the code; any other status leaves no note.
+{
+  const cells = [];
+  let cursor = 0;
+  const hooks = {
+    useState(initial) { const i = cursor++; if (!(i in cells)) cells[i] = initial; return [cells[i], next => { cells[i] = next }]; },
+    useContext: () => ({ lang: 'en', t: source => source }), useEffect() {}, useCallback: fn => fn, useMemo: fn => fn(),
+    useRef(initial) { return hooks.useState({ current: initial })[0]; },
+    useSyncExternalStore: (_subscribe, read) => read(),
+  };
+  const current = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher;
+  const nodes = node => Array.isArray(node) ? node.flatMap(nodes)
+    : node && typeof node === 'object' ? [node, ...nodes(node.props?.children)] : [];
+  const draw = () => {
+    const before = current.current;
+    cursor = 0; current.current = hooks;
+    try { return nodes(PropActionsPanel({ showOffers: false })); } finally { current.current = before; }
+  };
+  propApi.publishHostedPropActions({ offers: [], state: { incoming: [execution], outgoing: [], current: [], recent_results: [] } });
+  const noteAfter = async answer => {
+    draw().find(node => node.type === PropActionExecutionRow).props.perform(async () => answer);
+    await new Promise(resolve => setImmediate(resolve));
+    return draw().filter(node => node.props?.role === 'alert').map(node => node.props.children);
+  };
+  assert.deepEqual(await noteAfter({ status: 'failed', reason: 'clothing', reason_text: 'Mira still wears a coat' }), ['Mira still wears a coat']);
+  assert.deepEqual(await noteAfter({ status: 'failed', reason: 'no_free_slot' }), ['No free place']);
+  assert.deepEqual(await noteAfter({ status: 'approaching', reason: '' }), []);
+}
 propApi.publishHostedPropActions(null);
 assert.equal(render(PropActionsPanel, {}), '', 'reconnecting host clears old private snapshot');
 propApi.setPropActionHost(false);
@@ -170,7 +210,9 @@ assert.equal(propActionReason('package_code', translate, 'Nicht vor anderen'), '
 assert.equal(propActionReason('package_code', text => text), 'Not possible right now');
 
 // Collect literal runtime reasons, excluding author-validation issue codes.
-const ORDER_STATUSES = new Set(['active', 'entering', 'approaching'])
+// Answers of prop_action_engine.py that are no refusal: the ORDER status of _order_status (§ A11b) and the way
+// pos_report_mode takes a position report.
+const ENGINE_MODES = new Set(['active', 'entering', 'approaching', 'owned', 'quiet'])
 for (const file of ['prop_action_paths.py', 'prop_action_engine.py', 'prop_action_access.py']) {
   const source = readFileSync(new URL(`../../app/core/${file}`, import.meta.url), 'utf8');
   // A literal followed by a comma is the route MODE of a (route, mode, reason)
@@ -182,8 +224,7 @@ for (const file of ['prop_action_paths.py', 'prop_action_engine.py', 'prop_actio
     // attribute (RequestInProgress.reason), which adapters hand to the player as the refusal code.
     /^\s+reason = ["']([a-z_]+)["']\s*$/gm];
   for (const pattern of patterns) for (const [, code] of source.matchAll(pattern)) {
-    // prop_action_engine._order_status returns the ORDER status (§ A11b), not a refusal code.
-    if (file === 'prop_action_engine.py' && ORDER_STATUSES.has(code)) continue
+    if (file === 'prop_action_engine.py' && ENGINE_MODES.has(code)) continue
     assert.notEqual(propActionReason(code, text => text), 'Not possible right now', `missing player reason: ${code}`);
     assert.notEqual(propActionReason(code, translate), propActionReason(code, text => text), `missing German reason: ${code}`);
   }

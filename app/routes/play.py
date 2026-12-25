@@ -4279,7 +4279,8 @@ def _play_set_activity_sync(body: Dict[str, Any]) -> Dict[str, Any]:
     400 unknown key, 409 ``pair_pose`` for a pose of more than one person,
     409 ``no_free_place`` when the setter wrote nothing for lack of a place;
     otherwise the same setter the free text goes through. A pose of a package
-    that is not active is a 400 in every shape. Validated before
+    that is not active is a 400 (``reason`` "pose_inactive") in every shape,
+    except the pose the avatar already holds. Validated before
     anything is touched, so a refusal does not wake the avatar either.
     Answer ``{"ok", "activity", "place"}``.
     """
@@ -4288,15 +4289,19 @@ def _play_set_activity_sync(body: Dict[str, Any]) -> Dict[str, Any]:
                                        group_of, package_active, split_key_detail)
     from app.models.character import (clear_pose_intent, get_character_profile,
                                       is_character_sleeping, set_is_sleeping,
-                                      set_pose_intent, wake_from_offmap)
+                                      set_pose_intent, set_pose_key_detail,
+                                      wake_from_offmap)
     avatar = _require_avatar()
     place_id = str(body.get("place_id") or "").strip()
     pose = str(body.get("pose") or "").strip().lower()
     activity = str(body.get("activity") or "").strip()
     pose_key = str(body.get("pose_key") or "").strip().lower()
     wanted = pose if place_id else pose_key or split_key_detail(activity)[0]
-    if wanted and not package_active(wanted):
-        raise HTTPException(status_code=400, detail=f"'{wanted}' is not available in this world")
+    # The held pose passes, as in the setter: its package may have gone, its words may still change.
+    held = bool(wanted) and wanted == (get_character_profile(avatar) or {}).get("pose_key")
+    if wanted and not held and not package_active(wanted):
+        raise HTTPException(status_code=400, detail={
+            "reason": "pose_inactive", "message": f"'{wanted}' is not available in this world"})
     if pose_key and not place_id:
         from app.core.pose_catalog import activity_catalog, pose_participants
         if pose_key not in activity_catalog():
@@ -4356,7 +4361,11 @@ def _play_set_activity_sync(body: Dict[str, Any]) -> Dict[str, Any]:
         # A two-person pose is not something the avatar puts on alone — it is
         # asked for (POST /play/interact) and started when the other agrees.
         try:
-            set_pose_intent(avatar, activity)
+            if held:
+                # By its key: the resolver no longer finds a pose whose package is gone.
+                set_pose_key_detail(avatar, activity, "")
+            else:
+                set_pose_intent(avatar, activity)
         except PairPoseWithoutPartner:
             raise HTTPException(status_code=409, detail="pair_pose")
     elif body.get("finish") and _finish_into_follow(avatar):

@@ -1,20 +1,21 @@
 import type { ScreenshotPhoto } from '@anima/player-ui';
 /**
- * The ONE channel between the vanilla Three.js app and the React HUD island
- * (plan-3d-game stage 3, task 1).
+ * The ONE channel between the scene (the native client, over the bridge in
+ * `bridge.ts`) and the React HUD.
  *
  * Two directions, both explicit:
- * - vanilla -> React: `setGameState` publishes a fresh immutable snapshot,
+ * - scene -> React: `setGameState` publishes a fresh immutable snapshot,
  *   React reads it with `useSyncExternalStore(subscribeGameState, getGameState)`.
- * - React -> vanilla: `gameActions` holds handlers `main.ts` registers (zoom,
- *   enter/exit embodied); `uiActions` holds React handlers the vanilla side
- *   calls (e.g. a key press opening the chat).
+ * - React -> scene: `gameActions` holds the scene's handlers (zoom, enter/exit
+ *   embodied), `bridge.ts` registers them and sends each call to the native
+ *   client; `uiActions` holds React handlers the scene calls (e.g. a key press
+ *   opening the chat).
  *
- * Deliberately dependency-free: no React import here, so scene code may import
- * it without pulling the HUD bundle in. Game state has two writers, each
- * owning a disjoint set of fields: `main.ts` with its mode helper
- * `game/embody.ts` (mode, selection, talk target, elevator, stairs) and
- * `Hud.tsx` (what the `/play/scene` poll
+ * Deliberately dependency-free: no React import here, so the bridge and the
+ * smokes load it without the HUD. Game state has two writers, each owning a
+ * disjoint set of fields: the native client (mode, selection, talk target,
+ * elevator, stairs, entry and `offer`, the one of them the F key answers) and
+ * `Hud.tsx` (`HUD_OWNED_FIELDS`: what the `/play/scene` poll
  * says: `movementLocked` + `partyLeader` (E3-T3), `groundRoomId`,
  * `floorRoomIds` and the two lock maps of task C2).
  */
@@ -114,7 +115,7 @@ export interface HudGameState {
 /** Hud.tsx is the single writer of these fields; the scene owns the rest. */
 export const HUD_OWNED_FIELDS = ['movementLocked','partyLeader','groundRoomId','floorRoomIds','lockedRooms','lockedLoc','lockedLocations'] as const satisfies readonly (keyof HudGameState)[];
 
-/** Actions the React side calls INTO the vanilla app; main.ts registers them. */
+/** Actions the React side calls INTO the scene; `bridge.ts` registers them. */
 export interface HudGameActions {
   /** Suspend avatar writers before changing the server identity. */
   avatarChanging?: (changing: boolean) => void;

@@ -25,12 +25,12 @@ import { FOG_FAR_M } from '../scene/fogConstants';
  * in list order, in their catalog colours) with the known places as dots on
  * top. Terrain is never withheld — it is the ground, and only locations hide.
  *
- * PURE like `walk.ts` and `soundtrack.ts`: no `three`, no DOM, no
+ * PURE: no `three`, no DOM, no
  * module state, and only type-only imports. That is what lets every number
  * below be derived by hand (`native/tests/Derivations/walk_math.md`; no JS runner
  * executes this TypeScript copy since E3 deleted the browser scene) — the canvas
- * in `hud/Minimap.tsx` only strokes what these functions return, and `main.ts`
- * only publishes the inputs.
+ * in `hud/Minimap.tsx` only strokes what these functions return, and the native
+ * client only publishes the inputs.
  */
 import type { HillshadeImage } from '@anima/scene-render';
 import type { WorldBounds } from '../types';
