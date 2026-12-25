@@ -13,7 +13,7 @@ server" and "a save based on a version that has changed since is refused":
       one in the same bedroom is 409. Accepting B's furnishes B only: A is the same row as before, and A's job still
       waits for its review. The one kit prop (role bed, count 1 in the bedroom template) is placed once: B has 1 prop.
       The yard is addressed the same way: "__ground__" with location_id, its boundary missing -> 409, never B's yard.
-  [3] The sync proposal for B is asked with B's description, "Apply" stores the text in B; A keeps its own.
+  [3] The sync proposal for B is asked with B's description; it is only answered, both rooms keep their text.
   [4] Items: B's bedroom holds 2 mugs and 1 key. The editor loads, then the key is taken and a coin is laid down, then
       the editor saves its old list (description changed). The save is accepted (items are no part of what an editor
       edits) and the stored items are mug 2 + coin 1: the key stays gone, the coin stays. The same with a list whose
@@ -22,7 +22,7 @@ server" and "a save based on a version that has changed since is refused":
       before another save -> 409 stale, nothing written; the current one -> 200, and the answer carries the next one.
       The message is a sentence in the language of the page. A position on the map, a taken item and a cleared
       "prompts changed" mark leave the revision alone.
-  [6] What the editor writes at once (description, accepted furnishing, building kit) names the revision before and
+  [6] What the editor writes at once (accepted furnishing, building kit) names the revision before and
       after, so the open editor can go on: before = what it had, after = what the list says now.
   [7] A copy: the ground and the corridor of storey 1 keep their reserved ids, their name and their description; the
       2 ordinary rooms get new ids (8 characters, none of the source's); the door of the hall leads to the copy's
@@ -157,7 +157,7 @@ async def main():
         kit = {"kit": "rustic", "room_type": "bedroom"}
         routes = [("GET", "furnish")] + [("POST", f"furnish/{verb}") for verb in (
             "start", "direct", "kit", "confirm", "accept", "discard", "reset", "retry", "continue")] + [
-            ("POST", "description-sync"), ("PUT", "description")]
+            ("POST", "description-sync")]
         codes = {}
         for method, route in routes:
             body = None if method == "GET" else {"kit": "nothing", "description": ""}
@@ -187,8 +187,8 @@ async def main():
         check("asked about B", ("A warm cellar" in "".join(asked), "A cold attic" in "".join(asked)), (True, False))
         check("B's inventory", proposal.get("inventory"), [{"name": "bed", "count": 1, "mount": "floor"}])
         before_sync = (await loaded(B)).get("revision")
-        applied = (await call("PUT", "/world/rooms/bedroom/description", B, {"description": "A bed stands here."})).json()
-        check("stored in B only", (room(A)["description"], room(B)["description"]), ("A cold attic", "A bed stands here."))
+        check("only a proposal", (proposal.get("proposal"), room(A)["description"], room(B)["description"]),
+              ("A bed stands here.", "A cold attic", "A warm cellar"))
 
         print("[4] items")
         for name in ("mug", "key", "coin"):
@@ -248,8 +248,6 @@ async def main():
         print("[6] what the editor writes at once")
         check("accept: before", (accepted.get("revision_before"), base_b is None), (base_b, False))
         check("accept: after", (accepted.get("revision"), before_sync is None), (before_sync, False))
-        check("description: before", applied.get("revision_before"), before_sync)
-        check("description: after is another one", applied.get("revision") not in (None, before_sync), True)
         base_a = (await loaded(A)).get("revision")
         for dry_run, after in ((True, None), (False, "now")):
             result = (await call("POST", f"/world/locations/{A}/furnish-kit", None, {"kit": "rustic", "dry_run": dry_run})).json()
@@ -328,7 +326,7 @@ async def main():
           {"world/LocationEditor.tsx": 1, "world/RoomEditor.tsx": 2})
     urls = [u for name in ("world/FurnishDialog.tsx", "world/DescriptionSyncPanel.tsx")
             for u in re.findall(r"`(/world/rooms/[^`]*)`", text[name])]
-    check("the room routes name the place", (len(urls), all("location_id=" in u for u in urls)), (4, True))
+    check("the room routes name the place", (len(urls), all("location_id=" in u for u in urls)), (3, True))
     check("a copy sends the room ids", "delete rest.id" in text["world/WorldTab.tsx"], False)
 
     print("FAILED: %d" % FAILED if FAILED else "all checks passed")

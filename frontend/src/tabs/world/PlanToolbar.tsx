@@ -115,7 +115,7 @@ export function PlanToolbar({
             state={stateFor('plot')}
             onClick={onPlotTool}
             title={hasBoundary
-              ? t('Edit the location boundary — the green outline of the plot itself. Drag a vertex to move it, click an edge to insert one, double-click a vertex to remove it. Saved immediately, like on the map tab.')
+              ? t('Edit the location boundary — the green outline of the plot itself. Drag a vertex to move it, click an edge to insert one, double-click a vertex to remove it. The Save of the place stores it.')
               : t('No boundary drawn yet — use “Draw boundary” in the Plot panel or the status line to lay down a first square, then reshape it here.')}
           />
           <span className="ga-plan-toolbar-group">{t('Build')}</span>

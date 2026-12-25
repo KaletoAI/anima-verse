@@ -2,8 +2,8 @@
 """Smoke run for the room-description sync (plan-furnish-v2.md § 2b B14b, E8).
 
 No test framework, no LLM: ``room_description_sync._llm_text`` is replaced by a
-canned answer, so one run walks the whole button — inventory, prompt, preview,
-apply — against a throwaway world in a temp directory. Everything else is the
+canned answer, so one run walks the whole button — inventory, prompt, preview
+— against a throwaway world in a temp directory. Everything else is the
 real path (template, validators, world model, room resolution).
 
 Every expected number is derived by hand from the rule:
@@ -25,8 +25,8 @@ Every expected number is derived by hand from the rule:
     "English" for the empty default).
   * ``propose`` writes NOTHING: the room's description is byte-identical after
     the call, and the answer is the model's text, trimmed.
-  * ``apply`` stores the text the admin hands back (not the proposal), an
-    empty one is refused with 400, and an unknown room is 404 on both verbs.
+  * An unknown room is 404. Nothing here stores a text: the page puts it into
+    the form of the place, whose Save stores it.
   * The yard is a target like a room: its composite id ``__ground__@<loc>``
     resolves to the location's ground, whose one placement makes an inventory
     of one entry.
@@ -201,31 +201,10 @@ def main() -> int:
                                 room_description_sync.propose(room_job)),
                        502))
 
-    # ── 3. Apply ────────────────────────────────────────────────────────
-    print("\n  apply")
-    edited = "Ein stiller Raum mit zwei eichenen Tischen und einer Wandleuchte."
-    room_description_sync.apply(room_job, edited)
-    saved = get_room_by_id({"rooms": _load_world_data()["locations"][0]["rooms"]},
-                           "descroom")
-    check("the ADMIN's text is stored, not the proposal",
-          saved.get("description") == edited, str(saved.get("description")))
-    check("an empty text is refused",
-          refused_with(room_description_sync.apply, 400, room_job, "   "))
-    check("the yard's description is writable through its composite id",
-          room_description_sync.apply(yard_job, "Trampled grass.")["status"]
-          == "saved")
-    yard = get_room_by_id({"rooms": _load_world_data()["locations"][0]["rooms"]},
-                          GROUND_ROOM_ID)
-    check("…and lands on the ground room",
-          yard.get("description") == "Trampled grass.",
-          str(yard.get("description")))
-
-    # ── 4. Unknown room ─────────────────────────────────────────────────
+    # ── 3. Unknown room ─────────────────────────────────────────────────
     print("\n  unknown room")
     check("propose answers 404",
           refused_with(room_description_sync.propose, 404, unknown))
-    check("apply answers 404",
-          refused_with(room_description_sync.apply, 404, unknown, "text"))
     check("inventory answers 404",
           refused_with(room_description_sync.inventory, 404, unknown))
 

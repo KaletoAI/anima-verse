@@ -1839,102 +1839,40 @@ def location_model3d_file(location_id: str, filename: str, request: Request):
     return etag_file_response(p, request, "application/octet-stream")
 
 
-@router.post("/locations/{location_id}/model3d/rotation")
-async def location_model3d_rotation(location_id: str, request: Request) -> Dict[str, Any]:
-    """Persist a building model's orientation fix (body: {x,y,z} in degrees,
-    snapped to 90-degree steps; optional {file} targets a stored model, default
-    the active one). Delivered to every client via /model/meta — generated
-    meshes come out arbitrarily oriented, the admin dials the fix in the
-    viewer."""
-    data = await request.json()
-    return await asyncio.to_thread(_location_model3d_rotation_sync,
-                                   location_id, data)
-
-
-def _location_model3d_rotation_sync(location_id: str,
-                                    data: Any) -> Dict[str, Any]:
-    """The blocking body of ``location_model3d_rotation`` — runs in the
-    threadpool."""
-    from app.core.location_model3d import set_rotation
-    if not get_location_by_id(location_id):
-        raise HTTPException(status_code=404, detail="Location not found")
+def _place_model(location_id: str, room_id: str, data: Any) -> Dict[str, Any]:
+    """The blocking body of the two placement routes."""
+    from app.core.location_model3d import PlacementError, set_placement
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Body must be an object")
+    fields = dict(data)
+    filename = str(fields.pop("file", "") or "").strip()
     try:
-        meta = set_rotation(location_id, data,
-                            filename=str(data.get("file") or "").strip())
+        meta, baked = set_placement(location_id, fields, room_id, filename)
+    except PlacementError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     except ValueError:
-        raise HTTPException(status_code=404, detail="No model")
-    return {"meta": meta}
+        raise HTTPException(status_code=404, detail="No model") from None
+    return {"meta": meta, "surface_requested": baked}
 
 
-@router.post("/locations/{location_id}/model3d/offset")
-async def location_model3d_offset(location_id: str, request: Request) -> Dict[str, Any]:
-    """Persist a building model's vertical placement offset (body:
-    {offset_y}/{offset_x}/{offset_z}/{walk_y} in metres, ±, each optional; {file} targets a stored model, default
-    the active one). Delivered via /model/meta — a model property (socket
-    thickness varies); negative sinks the model into the terrain. ``walk_y``
-    is the walkable surface above the model bottom (stand height of overlay
-    zones on an area location)."""
+@router.post("/locations/{location_id}/model3d/placement")
+async def location_model3d_placement(location_id: str, request: Request) -> Dict[str, Any]:
+    """Store how a building model stands: {rotation?: {x, y, z}, offset_x?, offset_y?, offset_z?, width_m?, walk_y?,
+    file?}, one write for all fields sent; the others stay. ``file`` names a stored model, default the active one.
+    The fields: ``location_model3d.placed_meta``. Delivered to every client via /model/meta and the scene."""
     data = await request.json()
-    return await asyncio.to_thread(_location_model3d_offset_sync, location_id,
-                                   data)
 
-
-def _location_model3d_offset_sync(location_id: str,
-                                  data: Any) -> Dict[str, Any]:
-    """The blocking body of ``location_model3d_offset`` — runs in the
-    threadpool."""
-    from app.core.location_model3d import set_offset_y
-    if not get_location_by_id(location_id):
-        raise HTTPException(status_code=404, detail="Location not found")
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="Body must be an object")
-    try:
-        meta = set_offset_y(location_id, data.get("offset_y"),
-                            offset_x=data.get("offset_x"),
-                            offset_z=data.get("offset_z"),
-                            walk_y=data.get("walk_y"),
-                            filename=str(data.get("file") or "").strip())
-    except ValueError:
-        raise HTTPException(status_code=404, detail="No model")
-    return {"meta": meta}
-
-
-@router.post("/locations/{location_id}/model3d/width")
-async def location_model3d_width(location_id: str, request: Request) -> Dict[str, Any]:
-    """Persist a building model's real-world width in metres (body:
-    {width_m}, 0/empty = undeclared; optional {file}). THE scale dial since
-    contract v6 Nr. 3: the model's largest side — measured after the yaw —
-    becomes this many metres. Undeclared, the location's own width
-    (map3d.plan_width_m) stands in, which is exactly what the retired
-    map3d.size produced at its default 1."""
-    data = await request.json()
-    return await asyncio.to_thread(_location_model3d_width_sync, location_id,
-                                   data)
-
-
-def _location_model3d_width_sync(location_id: str,
-                                 data: Any) -> Dict[str, Any]:
-    """The blocking body of ``location_model3d_width`` — runs in the
-    threadpool."""
-    from app.core.location_model3d import set_width_m
-    if not get_location_by_id(location_id):
-        raise HTTPException(status_code=404, detail="Location not found")
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="Body must be an object")
-    try:
-        meta = set_width_m(location_id, data.get("width_m"),
-                           filename=str(data.get("file") or "").strip())
-    except ValueError:
-        raise HTTPException(status_code=404, detail="No model")
-    return {"meta": meta}
+    def write() -> Dict[str, Any]:
+        if not get_location_by_id(location_id):
+            raise HTTPException(status_code=404, detail="Location not found")
+        return _place_model(location_id, "", data)
+    return await asyncio.to_thread(write)
 
 
 # The former /model3d/floors and /model3d/height endpoints are gone
 # (2026-07-28): both existed to squash a building model in Y. A model is
 # scaled by ONE factor on all three axes now, and since v6 Nr. 3 that factor
-# comes from its DECLARED REAL WIDTH (/model3d/width above); the storey
+# comes from its DECLARED REAL WIDTH (/model3d/placement above); the storey
 # height is a location dial in real metres (map3d.storey_height_m).
 
 
@@ -2120,65 +2058,20 @@ def room_model3d_file(location_id: str, room_id: str, filename: str, request: Re
     return etag_file_response(p, request, "application/octet-stream")
 
 
-@router.post("/locations/{location_id}/rooms/{room_id}/model3d/rotation")
-async def room_model3d_rotation(location_id: str, room_id: str,
-                                request: Request,
-                                _: Dict[str, Any] = Depends(require_admin),
-                                ) -> Dict[str, Any]:
-    """Persist a room model's orientation fix ({x,y,z} in 90-degree steps;
-    optional {file} targets a stored model, default the active one) — same
-    contract as the building model."""
+@router.post("/locations/{location_id}/rooms/{room_id}/model3d/placement")
+async def room_model3d_placement(location_id: str, room_id: str,
+                                 request: Request,
+                                 _: Dict[str, Any] = Depends(require_admin),
+                                 ) -> Dict[str, Any]:
+    """Store how a room model stands: {rotation?, width_m?, walk_y?, file?}, the contract of the building model without
+    the offsets. ``surface_requested`` in the answer: the walking surface is baked again in the background, once for
+    the whole write."""
     data = await request.json()
-    return await asyncio.to_thread(_room_model3d_rotation_sync, location_id,
-                                   room_id, data)
 
-
-def _room_model3d_rotation_sync(location_id: str, room_id: str,
-                                data: Any) -> Dict[str, Any]:
-    """The blocking body of ``room_model3d_rotation`` — runs in the
-    threadpool."""
-    from app.core.location_model3d import set_rotation
-    _require_room(location_id, room_id)
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="Body must be an object")
-    try:
-        meta = set_rotation(location_id, data, room_id=room_id,
-                            filename=str(data.get("file") or "").strip())
-    except ValueError:
-        raise HTTPException(status_code=404, detail="No model")
-    return {"meta": meta}
-
-
-@router.post("/locations/{location_id}/rooms/{room_id}/model3d/walk_y")
-async def room_model3d_walk_y(location_id: str, room_id: str,
-                              request: Request,
-                              _: Dict[str, Any] = Depends(require_admin),
-                              ) -> Dict[str, Any]:
-    """Persist a room model's WALKABLE floor height (body: {walk_y} in world
-    metres above the diorama's final lower edge, 0..5; empty/null removes it;
-    optional {file}). Diorama floors are modelled — podiums, sunken lounges
-    or holes make the standing height unmeasurable from outside, so the admin
-    dials it against the reference figure. Delivered via /model/meta and as
-    ``walk_y_world`` on the room's spec in /play/locations/{id}/scene."""
-    data = await request.json()
-    return await asyncio.to_thread(_room_model3d_walk_y_sync, location_id,
-                                   room_id, data)
-
-
-def _room_model3d_walk_y_sync(location_id: str, room_id: str,
-                              data: Any) -> Dict[str, Any]:
-    """The blocking body of ``room_model3d_walk_y`` — runs in the
-    threadpool."""
-    from app.core.location_model3d import set_walk_y
-    _require_room(location_id, room_id)
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="Body must be an object")
-    try:
-        meta = set_walk_y(location_id, room_id, data.get("walk_y"),
-                          filename=str(data.get("file") or "").strip())
-    except ValueError:
-        raise HTTPException(status_code=404, detail="No model")
-    return {"meta": meta}
+    def write() -> Dict[str, Any]:
+        _require_room(location_id, room_id)
+        return _place_model(location_id, room_id, data)
+    return await asyncio.to_thread(write)
 
 
 @router.post("/locations/{location_id}/rooms/{room_id}/model3d/surface")
@@ -2192,44 +2085,6 @@ def room_model3d_surface(location_id: str, room_id: str,
     _require_room(location_id, room_id)
     request_surface(location_id, room_id, force=True)
     return {"queued": True}
-
-
-@router.post("/locations/{location_id}/rooms/{room_id}/model3d/width")
-async def room_model3d_width(location_id: str, room_id: str,
-                             request: Request,
-                             _: Dict[str, Any] = Depends(require_admin),
-                             ) -> Dict[str, Any]:
-    """Persist a room model's real-world width in metres (body: {width_m},
-    0/empty = undeclared; optional {file}). The admin estimates the
-    largest side from the source image; placement stays untouched — the
-    value makes the room's content scale explicit (rect extent / width_m)
-    and figures in the room derive from it (1.7 m × scale)."""
-    data = await request.json()
-    return await asyncio.to_thread(_room_model3d_width_sync, location_id,
-                                   room_id, data)
-
-
-def _room_model3d_width_sync(location_id: str, room_id: str,
-                             data: Any) -> Dict[str, Any]:
-    """The blocking body of ``room_model3d_width`` — runs in the threadpool."""
-    from app.core.location_model3d import request_surface, set_width_m
-    _require_room(location_id, room_id)
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=400, detail="Body must be an object")
-    try:
-        meta = set_width_m(location_id, data.get("width_m"), room_id=room_id,
-                           filename=str(data.get("file") or "").strip())
-    except ValueError:
-        raise HTTPException(status_code=404, detail="No model")
-    # THE WIDTH IS THE LATTICE RESOLUTION. The surface step is 0.25 WORLD
-    # metres, cast in model units at the scale this very number decides — a
-    # calibration from 1 m to 12 m leaves a lattice twelve times too coarse
-    # behind, and it would stay that way (the stored one is still valid for
-    # its file and fix, so nothing re-bakes it). Hence force, in the
-    # background; the in-flight guard bounds a rapid series of edits to one
-    # extra run.
-    request_surface(location_id, room_id, force=True)
-    return {"meta": meta}
 
 
 # ── Surface textures (AV3D-13) ──
@@ -3393,8 +3248,8 @@ async def furnish_continue(room_id: str,
 
 
 # ── Room description ↔ inventory (E8, plan-furnish-v2.md § 2b B14b) ──
-# Two steps on purpose: PROPOSE hands the admin a text, APPLY stores the one
-# they read. Nothing rewrites a description on its own.
+# Only a proposal: the admin takes the text into the form of the place, and its Save
+# stores it. Nothing rewrites a description on its own.
 
 
 @router.post("/rooms/{room_id}/description-sync")
@@ -3409,21 +3264,6 @@ async def room_description_sync(room_id: str, request: Request,
     from app.core.room_description_sync import propose
     from app.core.room_furnish import furnish_job_id
     return await _furnish_call(propose, furnish_job_id(location_id, room_id), str(body.get("lang") or ""))
-
-
-@router.put("/rooms/{room_id}/description")
-async def room_description_write(room_id: str, request: Request,
-                                 location_id: str = _ROOM_PLACE,
-                                 _: Dict[str, Any] = Depends(require_admin)
-                                 ) -> Dict[str, Any]:
-    """Store a room description — body: {description: "..."}. The ordinary
-    update path (``world.update_room_description``); the furnish dialog's
-    "Apply" uses it. The answer names the place's revision before and after."""
-    body = await _furnish_body(request)
-    from app.core.room_description_sync import apply as apply_description
-    from app.core.room_furnish import furnish_job_id
-    return await _furnish_call(apply_description, furnish_job_id(location_id, room_id),
-                               str(body.get("description") or ""))
 
 
 # ── Map Layout Import / Export ──
@@ -4106,22 +3946,25 @@ def delete_messaging_frame() -> Dict[str, Any]:
 
 
 # Model-owned room water uses the same owner/file/fix as room surfaces.
-def _room_water_model(location_id: str, room_id: str):
-    from app.core.location_model3d import (find_building_model, read_sidecar,
-                                           surface_target_m)
+def _room_water_model(location_id: str, room_id: str, filename: str = ""):
+    from app.core.location_model3d import (find_building_model, model_file_path,
+                                           read_sidecar, surface_target_m)
     _require_room(location_id, room_id)
-    mp = find_building_model(location_id, room_id)
+    mp = (model_file_path(location_id, filename, room_id) if filename
+          else find_building_model(location_id, room_id))
     if not mp:
         raise HTTPException(status_code=404, detail="No model")
     return mp, read_sidecar(mp).get("rotation"), surface_target_m(location_id, room_id, mp), "xz"
 
 
 @router.get("/locations/{location_id}/rooms/{room_id}/model3d/water")
-def room_model3d_water(location_id: str, room_id: str,
+def room_model3d_water(location_id: str, room_id: str, file: str = "",
                        _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
-    from app.core.model_water import read_water, water_status
-    mp, rot, _target, _measure = _room_water_model(location_id, room_id)
-    return {**water_status(mp, rot), "water": read_water(mp, rot)}
+    """The water of the active model, or of the stored model ``file``. ``looks`` holds tint and clarity of each
+    preset, for the preview of one that is not stored yet."""
+    from app.core.model_water import LOOK_PRESETS, read_water, water_status
+    mp, rot, _target, _measure = _room_water_model(location_id, room_id, file)
+    return {**water_status(mp, rot), "water": read_water(mp, rot), "looks": LOOK_PRESETS}
 
 
 @router.post("/locations/{location_id}/rooms/{room_id}/model3d/water/detect")
@@ -4132,10 +3975,11 @@ def room_model3d_water_detect(location_id: str, room_id: str, wait: bool = False
 
 
 @router.patch("/locations/{location_id}/rooms/{room_id}/model3d/water")
-async def room_model3d_water_patch(location_id: str, room_id: str, request: Request,
-                                  _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+async def room_model3d_water_patch(location_id: str, room_id: str, request: Request, file: str = "",
+                                   _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """``file`` names the stored model the edits were made on; default: the active one."""
     from app.core.model_water import patch_water
-    mp, rot, _target, _measure = _room_water_model(location_id, room_id)
+    mp, rot, _target, _measure = _room_water_model(location_id, room_id, file)
     try:
         water = await asyncio.to_thread(patch_water, mp, rot, await request.json())
     except ValueError as exc:

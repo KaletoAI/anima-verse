@@ -1,15 +1,17 @@
 import { StatRatesEditor } from './StatRatesEditor'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { useRecordDraft, type SaveResult } from '../../lib/useDraft'
+import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
+import { useDropGoneFields, useRecordDraft, useUnsavedScope, type SaveResult } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { type ItemRef } from '../../lib/refs'
 import { GROUND_ROOM_ID, isFloorRoom, roomLabel, type Location, type Room, type FurnitureKitCatalog } from './worldTypes'
 import { RoomItems } from './RoomItems'
+import { itemFields, saveItemFields, splitItemFields, useRoomItems, type ItemFields } from './roomItemDraft'
 import { BuildingModelPanel } from './BuildingModelPanel'
 import { PromptChangedBadge } from './LocationEditor'
 import { RoomLightsEditor } from './LightEditors'
@@ -17,7 +19,7 @@ import { roomsToSave, usePlaceRevision } from './placeRevision'
 import { StalePlaceNotice } from './StalePlaceNotice'
 
 type Ambience = { daylight: number; tint: string | null }
-type RoomDraft = Room & { ambience?: Ambience }
+type RoomDraft = Room & { ambience?: Ambience } & ItemFields
 
 // ── Room editor ────────────────────────────────────────────────────────────
 
@@ -34,16 +36,24 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
   const { t } = useI18n()
   const { toast } = useToast()
   // A save writes the whole room list of the place, so the draft belongs to the place it was made from (`loaded`).
-  const stored = useMemo((): RoomDraft => (location.rooms || []).find((r) => r.id === room.id) || room, [location, room])
+  const { items: roomItems, reload: reloadItems } = useRoomItems(location.id, room.id || '')
+  const stored = useMemo((): RoomDraft => ({
+    ...((location.rooms || []).find((r) => r.id === room.id) || room), ...itemFields(roomItems || []),
+  }), [location, room, roomItems])
   const { draft, set: setDraft, dirty, saving, save, discard, loaded, takeNext } = useRecordDraft({
     id: `${location.id}/${room.id || ''}`, stored, source: location, save: (changed, next) => write(changed, next),
   })
+  const itemDraft = useMemo(() => splitItemFields(draft).items, [draft])
+  const itemsStored = useMemo(() => splitItemFields(stored).items, [stored])
+  useDropGoneFields<ItemFields>(itemDraft, itemsStored, setDraft)
   const revision = usePlaceRevision(loaded)
   /** "Reload" of the stale notice: the next state replaces the edits. */
   const reloadPlace = useCallback(() => { void takeNext(onChanged) }, [onChanged, takeNext])
   // Two tabs, mirroring the location editor: General (fields + items) and
-  // 3D world (the room model). One draft spans both — Save persists it all.
+  // 3D world (the room model). The room's draft spans both; the placement of
+  // its model is another record with its own Save, and a tab switch asks for it.
   const [tab, setTab] = useState<'general' | '3d'>('general')
+  const { scope: tabScope, guard: guardTab, dialog: tabDialog } = useUnsavedScope()
 
   const [kitCatalog, setKitCatalog] = useState<FurnitureKitCatalog | null>(null)
   useEffect(() => {
@@ -59,14 +69,28 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
     setDraft({ [k]: v } as Partial<RoomDraft>)
   }, [setDraft])
 
+  /** The last save wrote the place. */
+  const placeWritten = useRef(false)
+  /** The room with the place, then what lies in it: one request per item, a refused one stays unsaved. */
   const write = async (changed: Partial<RoomDraft>, next: RoomDraft): Promise<SaveResult<RoomDraft>> => {
+    const { room: roomChanged, items: itemsChanged } = splitItemFields(changed)
+    placeWritten.current = false
+    if (Object.keys(roomChanged).length) {
+      const refused = await writeRoom(changed, splitItemFields(next).room)
+      if (refused) return refused
+      placeWritten.current = true
+    }
+    const { failed, reason } = await saveItemFields(location.id, room.id || '', itemsChanged)
+    return failed.length ? { failed, message: t('Error') + ': ' + reason } : {}
+  }
+  const writeRoom = async (changed: Partial<RoomDraft>, next: Room): Promise<SaveResult<RoomDraft> | null> => {
     try {
       const rooms = (loaded.rooms || []).map((r) => (r.id === room.id ? { ...r, ...next } : r))
       const base = revision.base()
       const saved = await apiPut<{ revision?: string }>(`/world/locations/${encodeURIComponent(location.id)}`,
         { base_revision: base, rooms: roomsToSave(rooms) })
       revision.written({ revision_before: base, revision: saved.revision })
-      return {}
+      return null
     } catch (e) {
       revision.failed(e)
       return { failed: Object.keys(changed) as (keyof RoomDraft)[], message: '' }
@@ -102,7 +126,12 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
     <>
       <DetailToolbar
         title={`${location.name} / ${roomLabel(room, t) || t('room')}`}
-        onSave={() => { void save().then((ok) => { if (ok) void onChanged() }) }}
+        onSave={() => {
+          void save().then((ok) => {
+            if (ok || placeWritten.current) void onChanged()
+            void reloadItems()
+          })
+        }}
         onDiscard={discard}
         saving={saving}
         dirty={dirty}
@@ -137,12 +166,13 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
             key={tb.id}
             type="button"
             className={`ga-btn ga-btn-sm${tab === tb.id ? ' ga-btn-primary' : ''}`}
-            onClick={() => setTab(tb.id)}
+            onClick={() => { if (tb.id !== tab) guardTab(() => setTab(tb.id)) }}
           >
             {t(tb.label)}
           </button>
         ))}
       </nav>
+      <UnsavedScopeProvider scope={tabScope}>
       {tab === '3d' && !isReserved ? (
         <div className="ga-form">
           <BuildingModelPanel
@@ -309,9 +339,12 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
           </div>
         </div>
 
-        <RoomItems locationId={location.id} roomId={room.id || ''} items={items} />
+        <RoomItems locationId={location.id} roomId={room.id || ''} items={items}
+          roomItems={roomItems} reload={reloadItems} draft={itemDraft} onChange={setDraft} />
       </div>
       )}
+      </UnsavedScopeProvider>
+      {tabDialog}
 
       <ConfirmDialog
         open={confirmRemove}

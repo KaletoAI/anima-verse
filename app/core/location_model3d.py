@@ -39,11 +39,13 @@ ALREADY STORED file mesh→mesh (``service.generate_mesh_variant``, gateway alia
 same pending flag; the result is a new gallery file selected for ``low``.
 """
 from copy import deepcopy
+import math
 import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from app.core import hub_ops, variant_base, write_gate
+from app.core.keyed_lock import keyed_lock
 from app.core.log import get_logger
 from app.core.model_store import (DEFAULT_TIER, ModelGallery, normalize_tier,
                                   read_sidecar, write_sidecar)
@@ -231,7 +233,8 @@ def list_models(location_id: str, room_id: str = "") -> List[Dict[str, Any]]:
             "offset_y": float(meta.get("offset_y") or 0.0),
             "offset_x": float(meta.get("offset_x") or 0.0),
             "offset_z": float(meta.get("offset_z") or 0.0),
-            "walk_y": float(meta.get("walk_y") or 0.0),
+            # None = undeclared; 0 is a value.
+            "walk_y": meta.get("walk_y"),
             "width_m": float(meta.get("width_m") or 0.0),
             # What the reduction actually cost this file (0 = not a reduced
             # model, or one from before these numbers were recorded).
@@ -631,176 +634,107 @@ def model_file_path(location_id: str, filename: str,
     return p if p.exists() else None
 
 
-def set_rotation(location_id: str, rotation: Dict[str, Any],
-                 room_id: str = "", filename: str = "") -> Dict[str, Any]:
-    """Persist the admin's orientation fix ({x,y,z} in degrees, FREE values
-    0..359 — meshes also come out slightly tilted, not just axis-swapped)
-    on ONE model's sidecar (default: the active model). Nobody can compute
-    which way is up — the admin dials it in the viewer, every client
-    applies it on load. Returns the updated sidecar meta."""
-    owner = _owner_id(location_id)
-    if not owner:
-        raise ValueError("no model")
-    p = (model_file_path(location_id, filename, room_id) if filename
-         else find_building_model(location_id, room_id))
-    if not p:
-        raise ValueError("no model")
-    meta = read_sidecar(p)
-    cur = meta.get("rotation") or {}
-    rot: Dict[str, float] = {}
-    for axis in ("x", "y", "z"):
-        try:
-            v = float(rotation.get(axis, cur.get(axis, 0)) or 0)
-        except (TypeError, ValueError):
-            try:
-                v = float(cur.get(axis, 0) or 0)
-            except (TypeError, ValueError):
-                v = 0.0
-        v = round(v % 360, 1)
-        # Whole numbers stay ints in the sidecar (no 90.0 noise).
-        rot[axis] = int(v) if float(v).is_integer() else v
-    if rot != cur:
-        # Leftovers of the retired auto-measurement: a changed fix invalidated
-        # them, and nothing reads them any more.
-        for key in _MEASURED_KEYS:
-            meta.pop(key, None)
-    meta["rotation"] = rot
-    write_sidecar(p, meta)
-    # The fix is part of a surface's identity (spec-surface-height § 4): a
-    # turned model invalidates its lattice, so bake it again — in the
-    # background, so the dial answers at once. Only for the file that actually
-    # carries the room's surface; turning an unselected model changes nothing
-    # anybody reads.
-    if (rot != cur and room_id
-            and p == _gallery(owner, room_id).find(DEFAULT_TIER, fallback=False)):
-        request_surface(location_id, room_id, owner=owner)
-    return meta
+#: The placement of a model file: the range of each length in REAL metres, for a building and for a room.
+_PLACEMENT_M = {
+    False: {"offset_x": (-500.0, 500.0), "offset_y": (-500.0, 500.0), "offset_z": (-500.0, 500.0),
+            "width_m": (0.0, 500.0), "walk_y": (-500.0, 500.0)},
+    True: {"width_m": (0.0, 500.0), "walk_y": (0.0, 50.0)},
+}
 
 
-def set_offset_y(location_id: str, offset_y: Any = None,
-                 filename: str = "",
-                 offset_x: Any = None, offset_z: Any = None,
-                 walk_y: Any = None) -> Dict[str, Any]:
-    """Persist a BUILDING model's placement offsets (metres, ±, clamped to
-    ±500 — these are REAL metres of the location: an area model is scaled
-    to its footprint edge, so a generated socle of 15 % on a 200 m location
-    is a 30 m walk height, which the old ±25 could not express) on ONE
-    model's sidecar (default: the active model). A MODEL property
-    like the orientation fix — generated reliefs come with different socket
-    thicknesses, and a negative value sinks e.g. a park into the terrain —
-    and ``offset_x``/``offset_z`` shift the model on the TILE PLANE (world
-    axes, applied after the yaw: +x = east, +z = south; the building need
-    not sit centred on its tile). ``walk_y`` is the walkable surface of the
-    model in metres above its bottom edge — the stand height of overlay
-    zones on an area location (plan-area-locations.md); figures stood on the
-    model's LOWER edge before it existed. ``None`` leaves a field untouched.
-    Every client applies them on load. Returns the updated sidecar meta.
-
-    Buildings only (2026-07-24): a ROOM's height offset lives in the floor
-    plan as ``layout.model_offset_y``, its walkable floor as ``walk_y``."""
-    owner = _owner_id(location_id)
-    if not owner:
-        raise ValueError("no model")
-    p = (model_file_path(location_id, filename) if filename
-         else find_building_model(location_id))
-    if not p:
-        raise ValueError("no model")
-    meta = read_sidecar(p)
-    for key, raw in (("offset_y", offset_y), ("offset_x", offset_x),
-                     ("offset_z", offset_z), ("walk_y", walk_y)):
-        if raw is None:
-            continue
-        try:
-            v = float(raw)
-        except (TypeError, ValueError):
-            v = float(meta.get(key) or 0.0)
-        v = round(max(-500.0, min(500.0, v)), 3)
-        # 0 is a VALUE for walk_y, not "unset": it says the walkable surface
-        # is the model's lower edge. The old rule dropped it because 0 used
-        # to mean "measure it yourself" — with the measurement gone that made
-        # the dial look dead (user finding 2026-07-28).
-        meta[key] = v
-    write_sidecar(p, meta)
-    return meta
+class PlacementError(ValueError):
+    """The fields of a placement are not usable; nothing was written."""
 
 
-def _set_sidecar_number(location_id: str, field: str, value: Any, *,
-                        room_id: str = "", filename: str = "",
-                        cast=float, lo: float = 0.0,
-                        hi: float = 500.0) -> Dict[str, Any]:
-    """Shared setter for numeric sidecar fields on ONE model (default: the
-    active one). value ≤ 0 / unparseable-and-absent removes the field."""
-    owner = _owner_id(location_id)
-    if not owner:
-        raise ValueError("no model")
-    p = (model_file_path(location_id, filename, room_id) if filename
-         else find_building_model(location_id, room_id))
-    if not p:
-        raise ValueError("no model")
-    meta = read_sidecar(p)
+def _finite(value: Any, name: str) -> float:
     try:
-        v = cast(value)
+        number = float(value)
     except (TypeError, ValueError):
-        v = cast(meta.get(field) or 0)
-    if v > 0:
-        meta[field] = min(max(v, lo), hi)
-        if cast is float:
-            meta[field] = round(meta[field], 2)
-    else:
-        meta.pop(field, None)
-    write_sidecar(p, meta)
-    return meta
+        number = math.nan
+    if isinstance(value, bool) or not math.isfinite(number):
+        raise PlacementError(f"{name} must be a number")
+    return number
 
 
-def set_width_m(location_id: str, width_m: Any,
-                room_id: str = "", filename: str = "") -> Dict[str, Any]:
-    """Persist a model's real-world width in metres — ROOM and BUILDING alike
-    (sidecar; ``room_id`` picks the room model, empty the building one).
+def placed_meta(meta: Dict[str, Any], changes: Any, *, room: bool) -> Dict[str, Any]:
+    """``meta`` with the placement fields of ``changes``; a field that is not in there stays. The one rule for the
+    stored sidecar (:func:`set_placement`) and for the preview of a draft (``POST /play/scene-preview``).
 
-    THE scale dial since contract v6 Nr. 3: the model's largest side becomes
-    this many metres, so a 15 m barn on a 40 m plot is a 15 m barn. The admin
-    dials it against the reference figure instead of estimating a fraction of
-    the plot. 0/empty = undeclared, and then the location's own width
-    (``plan_width_m``, the boundary's bounding box) stands in — the number the
-    retired ``map3d.size`` produced at its default 1, so nothing moves until
-    someone declares a width. For a room the value additionally makes the
-    CONTENT scale explicit (figures derive from it: 1.7 m × scale)."""
-    return _set_sidecar_number(location_id, "width_m", width_m,
-                               room_id=room_id, filename=filename)
+    - ``rotation`` {x, y, z}: the orientation fix in degrees, free values, 0..359.9. Meshes come out turned and slightly
+      tilted; nobody can compute which way is up, so the admin dials it in the viewer.
+    - ``width_m``: THE scale dial (contract v6 Nr. 3), the real width of the model's largest side. null or 0 = undeclared:
+      a building then takes the location's own width (``plan_width_m``), a room its rectangle.
+    - ``walk_y``: the walkable surface above the model's lower edge. Nothing measures it (a podium, a sunken lounge, a
+      socle). 0 is a VALUE, the lower edge itself; null takes the statement away.
+    - ``offset_x / offset_y / offset_z``, buildings only: + = east, up, south, after the yaw. A room's height offset lives
+      in the floor plan (``layout.model_offset_y``).
+
+    Raises :class:`PlacementError` for anything else."""
+    limits = _PLACEMENT_M[room]
+    if not isinstance(changes, dict) or not changes:
+        raise PlacementError("No placement fields")
+    unknown = sorted(set(changes) - set(limits) - {"rotation"})
+    if unknown:
+        raise PlacementError(f"Unknown placement field: {', '.join(map(str, unknown))}")
+    out = dict(meta)
+    if "rotation" in changes:
+        turn = changes["rotation"]
+        if not isinstance(turn, dict) or set(turn) - set("xyz"):
+            raise PlacementError("rotation must be {x, y, z}")
+        turn = {**(meta.get("rotation") or {}), **turn}
+        fix: Dict[str, float] = {}
+        for axis in "xyz":
+            degrees = round(_finite(turn.get(axis) or 0, "rotation") % 360, 1) % 360
+            # Whole numbers stay ints in the sidecar (no 90.0 noise).
+            fix[axis] = int(degrees) if degrees.is_integer() else degrees
+        out["rotation"] = fix
+    for field, (low, high) in limits.items():
+        if field not in changes:
+            continue
+        value = changes[field]
+        if value is None and field.startswith("offset"):
+            value = 0.0
+        metres = None if value is None else round(max(low, min(high, _finite(value, field))), 2 if field == "width_m" else 3)
+        if metres is None or (field == "width_m" and metres <= 0):
+            out.pop(field, None)
+        else:
+            out[field] = metres
+    return out
 
 
-def set_walk_y(location_id: str, room_id: str, walk_y: Any = None,
-               filename: str = "") -> Dict[str, Any]:
-    """Persist a model's WALKABLE floor height (sidecar; rooms AND buildings).
+def set_placement(location_id: str, changes: Any, room_id: str = "",
+                  filename: str = "") -> Tuple[Dict[str, Any], bool]:
+    """Store the placement of ONE model file (default: the active one) in one write; the fields are those of
+    :func:`placed_meta`. Every client applies them on load.
 
-    Modelled floors are not flat: a raised podium, a sunken lounge, a hole in
-    the mesh, or an area model whose terrain sits well above its lower edge —
-    none of that is measurable from outside. ``walk_y`` states it once, in
-    REAL metres above the model's lower edge (the unit every other length in
-    this contract uses, × k at render time; 0 = the lower edge itself,
-    clamped to 0..50). The scene payload delivers the absolute result as
-    ``walk_y_world``, and for a GROUND model it is what ``offset_y`` is
-    measured against. The admin dials it against the reference figure, like
-    every other anchor. ``None``/empty removes the value; unlike the other
-    numeric setters 0 is a MEANINGFUL value here, not "unset"."""
+    Returns the sidecar and whether the room's walking surface is baked again for it. The surface belongs to the room's
+    active full model, is turned by the rotation and cast at a step of 0.25 WORLD metres, which the width decides. So a
+    changed rotation or width asks for it ONCE, in the background; a walk height, an unchanged value and a file nobody
+    walks on ask for nothing. The width needs ``force``: the old lattice is still valid for its file and rotation.
+
+    Raises ``ValueError`` when there is no such model, :class:`PlacementError` for unusable fields."""
     owner = _owner_id(location_id)
-    if not owner:
+    path = None
+    if owner:
+        path = (model_file_path(location_id, filename, room_id) if filename
+                else find_building_model(location_id, room_id))
+    if not path:
         raise ValueError("no model")
-    p = (model_file_path(location_id, filename, room_id) if filename
-         else find_building_model(location_id, room_id))
-    if not p:
-        raise ValueError("no model")
-    meta = read_sidecar(p)
-    if walk_y is None or f"{walk_y}".strip() == "":
-        meta.pop("walk_y", None)
-    else:
-        try:
-            v = float(walk_y)
-        except (TypeError, ValueError):
-            v = float(meta.get("walk_y") or 0.0)
-        meta["walk_y"] = round(min(max(v, 0.0), 50.0), 3)
-    write_sidecar(p, meta)
-    return meta
+    with keyed_lock("model_placement", str(path)):
+        old = read_sidecar(path)
+        meta = placed_meta(old, changes, room=bool(room_id))
+        still = {"x": 0, "y": 0, "z": 0}
+        turned = (meta.get("rotation") or still) != (old.get("rotation") or still)
+        resized = meta.get("width_m") != old.get("width_m")
+        if turned:
+            # Leftovers of the retired auto-measurement: nothing reads them any more.
+            for key in _MEASURED_KEYS:
+                meta.pop(key, None)
+        write_sidecar(path, meta)
+    bake = bool(room_id) and (turned or resized) and path == _gallery(owner, room_id).find(DEFAULT_TIER, fallback=False)
+    if bake:
+        request_surface(location_id, room_id, owner=owner, force=resized)
+    return meta, bake
 
 
 def save_uploaded_building(location_id: str, contents: bytes, *,

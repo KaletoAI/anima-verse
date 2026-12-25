@@ -531,6 +531,26 @@ select.ga-input optgroup {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
+/* The fields that place a 3D model, wrapping beside each other. */
+.ga-model-placement {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+}
+
+.ga-model-placement > .ga-hint {
+  font-size: 0.82em;
+}
+
+.ga-model-placement > label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.82em;
+}
+
 /* The same bar inside a panel or a dialog. */
 .ga-inline-toolbar {
   display: flex;

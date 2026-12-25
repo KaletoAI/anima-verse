@@ -31,7 +31,8 @@
  * tool says what it draws while it is armed.
  *
  * The boundary is EDITABLE HERE, with the very `PolygonHandles` gesture the
- * map tab uses, and through the same write path (`boundaryApi`) — the map tab
+ * map tab uses, as part of the plan's draft: the Save of the place stores it.
+ * The rules for its points are shared (`boundaryApi`). The map tab
  * drags its vertices in world metres and converts them back through the § A1.1
  * pin transform, this canvas already draws in the local metres the field is
  * stored in and converts nothing. A location that is NOT placed keeps its
@@ -72,7 +73,7 @@ import {
 } from './planGeometry'
 import type { PlanView, PolyRoom, Pt, SnapResult } from './planGeometry'
 import {
-  BOUNDARY_SEED_M, boundaryComplaint, putLocationBoundary, seedSquare,
+  BOUNDARY_SEED_M, boundaryComplaint, seedSquare,
 } from './boundaryApi'
 import { FurnishDialog, useFurnishJob } from './FurnishDialog'
 import { NEED_ID_PREFIX } from './furnishTypes'
@@ -738,33 +739,21 @@ export function RoomLayoutEditor({ onReload, revision, rooms, onChange, location
    * the very frame `map3d.boundary` is stored in. What `PolygonHandles` hands
    * over is therefore the stored value verbatim.
    *
-   * The write goes to the server immediately, like it does on the map tab,
-   * and the STORED answer is read back into the draft (centimetre rounding,
-   * one winding, derived `plan_width_m`) — the handles have to sit on the
-   * points that really exist. The location's own Save button is untouched by
-   * this: it writes the same `map3d` again, which is idempotent. It must NOT
-   * reload the parent though — that would throw away every unsaved room edit
-   * in the draft.
+   * It only changes the draft. The derived width follows at once, because the
+   * plan is drawn on it; what the server makes of the shape (one winding, no
+   * repeated point) comes back with the reload after the Save.
    */
-  const writeBoundary = useCallback(async (points: Pt[]) => {
-    if (!locationId || !onMap3d) return
+  const writeBoundary = useCallback((points: Pt[]) => {
+    if (!onMap3d) return
     const bad = boundaryComplaint(points)
     if (bad) {
       toast(t(bad.message).replace('{n}', String(bad.n)), 'error')
       return
     }
-    // Optimistic: the polygon must follow the hand, not the round trip.
-    onMap3d('boundary', points)
-    try {
-      const stored = await putLocationBoundary(locationId, revision, map3d, points)
-      if (stored) {
-        onMap3d('boundary', stored.boundary)
-        onMap3d('plan_width_m', stored.plan_width_m)
-      }
-    } catch (e) {
-      revision.failed(e)
-    }
-  }, [locationId, map3d, onMap3d, revision, t, toast])
+    onMap3d('boundary', points.map(([x, z]): Pt => [rM(x), rM(z)]))
+    const side = (axis: 0 | 1) => Math.max(...points.map((p) => p[axis])) - Math.min(...points.map((p) => p[axis]))
+    onMap3d('plan_width_m', rM(Math.max(side(0), side(1))))
+  }, [onMap3d, t, toast])
 
   /** The first shape: a centred square the author then drags into the outline
    *  they mean — the same seed the map tab writes, so a location gets the same
@@ -773,7 +762,7 @@ export function RoomLayoutEditor({ onReload, revision, rooms, onChange, location
    *  placeholder. */
   const seedBoundary = useCallback(() => {
     if (hasBoundary) return
-    void writeBoundary(seedSquare(planW > 0 ? planW : BOUNDARY_SEED_M))
+    writeBoundary(seedSquare(planW > 0 ? planW : BOUNDARY_SEED_M))
   }, [hasBoundary, planW, writeBoundary])
 
   /** The ground room itself — the server ships one with every location. */
@@ -3659,11 +3648,7 @@ export function RoomLayoutEditor({ onReload, revision, rooms, onChange, location
           placements={selectedRoom.layout?.props || []}
           surfaceKinds={surfaceKinds}
           waterKinds={waterKinds}
-          onDescriptionApplied={(description, answer) => {
-            // The sync panel (E8) stored the text SERVER-SIDE; the draft here
-            // still carries the old one and would write it back on the next
-            // location save.
-            revision.written(answer)
+          onDescriptionApplied={(description) => {
             onChange(rooms.map((r) => (r.id === selectedRoom.id
               ? { ...r, description } : r)))
           }}

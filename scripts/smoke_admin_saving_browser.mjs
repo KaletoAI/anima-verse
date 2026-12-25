@@ -13,6 +13,16 @@
  *   gallery   two pictures tagged (type of a, room of b) -> 0 writes, both stay in view, "Save (2)"; the 3D tab asks;
  *             Save with the room refused -> 2 writes, the type stored, the room still chosen and unsaved ("Save (1)"); Save
  *             again -> 1 write (the room), stored
+ *   room      the name, and of the mug in the room Hidden and difficulty 40 -> 0 writes; one Save with the mug refused -> 2 writes
+ *             (the place, the mug with both), the mug still unsaved; Save again -> 1 write (the mug), stored
+ *   building  rotation Y +90, width 12, shift X 2 of the building model -> 0 writes, the preview is asked with the three; the
+ *             2D tab asks; Save -> 1 write (/model3d/placement with exactly the three and the file), stored
+ *   roommodel the hall's model on the floor plan: rotation, width 7, floor 0.3 -> 0 writes; with the attic selected a bar
+ *             with the hall's name stays; Save there -> 1 write (/placement with the three), stored.
+ *             Then the pool of the model (water answered here): look Lake -> 0 writes, the rotation rests; Save -> 1 write (the
+ *             area with its look alone)
+ *   boundary  a corner of the 20 m plot dragged -> 0 writes, Save lights up; Save -> 1 write (the place), the corner stored
+ *   describe  the proposal (answered here, no LLM) applied -> 0 writes besides the question; Save -> 1 write (the place with the text)
  *   access    one character ticked -> 0 writes; the sheet's Save -> 1 write (/config), stored
  *   engine    minutes 30 typed -> 0 writes; the switch -> {enabled: true} alone, 30 still typed; Save -> {idle_minutes: 30} alone
  *   models    vision switched and a note typed -> 0 writes; a search that hides the row leaves it; Save -> 1 write with all five
@@ -33,7 +43,8 @@
  *             with exactly the three), stored
  *   item      name on Details, placeable and size on Mesh -> 0 writes, one Save -> 1 write (the item with all three), nothing made
  * Run on 2026-12-25 against the bundle and pages before the rule (d2ceaea6e): every case fails, all but late and frame
- * at their first count of writes; piece, garment and item against 0f2e92f09: all three fail. Those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
+ * at their first count of writes; piece, garment and item against 0f2e92f09: all three fail. room, building, roommodel, boundary and describe against the bundle of
+ * 7969d0eaf: all five fail. Those of 187ef4583 fail late, models (gamma), lora (the scan) and frame.
  */
 import assert from 'node:assert/strict'
 import { withAdminBrowser } from './admin_browser.mjs'
@@ -44,6 +55,29 @@ from app.models import world as w
 from app.models.character import add_character_outfit, save_character_profile
 from app.core import garment_hair, lora_library
 place = w.add_location("Tavern", "", rooms=[{"id": "taproom", "name": "Taproom"}], create_new=True)["id"]
+manor = w.add_location("Manor", "", rooms=[{"id": "hall", "name": "Hall", "layout": {"x": 0.0, "y": 0.0, "w": 4.0, "d": 4.0, "level": 0}},
+                                           {"id": "attic", "name": "Attic", "layout": {"x": 5.0, "y": 0.0, "w": 3.0, "d": 3.0, "level": 0}}], create_new=True)
+w.upsert_location({**w.get_location_by_id(manor["id"]), "map3d": {"boundary": [[-10.0, -10.0], [10.0, -10.0], [10.0, 10.0], [-10.0, 10.0]], "storey_height_m": 3.0}}, sync_world=True)
+import json, struct
+def box_glb():
+    """A box of 2 x 1 x 1 m."""
+    points = [(x, y, z) for x in (-1.0, 1.0) for y in (0.0, 1.0) for z in (-0.5, 0.5)]
+    faces = [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3]
+    data = b"".join(struct.pack("<3f", *p) for p in points) + struct.pack("<36H", *faces)
+    head = json.dumps({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}], "buffers": [{"byteLength": len(data)}],
+        "bufferViews": [{"buffer": 0, "byteLength": 96}, {"buffer": 0, "byteOffset": 96, "byteLength": 72}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3", "min": [-1, 0, -0.5], "max": [1, 1, 0.5]},
+                      {"bufferView": 1, "componentType": 5123, "count": 36, "type": "SCALAR"}]}).encode()
+    head += b" " * (-len(head) % 4)
+    return struct.pack("<4sII", b"glTF", 2, 28 + len(head) + len(data)) + struct.pack("<I4s", len(head), b"JSON") + head + struct.pack("<I4s", len(data), b"BIN\\0") + data
+from app.core import location_model3d
+from app.core.model_store import write_sidecar
+models = {}
+for room in ("", "hall"):
+    gallery = location_model3d._gallery(manor["id"], room); gallery.dir.mkdir(parents=True, exist_ok=True)
+    path = gallery.new_path(); path.write_bytes(box_glb())
+    write_sidecar(path, {"format": "glb", "tier": "full"}); gallery.select(path.name, "full"); models[room or "building"] = path.name
 folder = w.get_gallery_dir(place); folder.mkdir(parents=True)
 for i, name in enumerate(("a.png", "b.png")):
     Image.new("RGB", (32, 32), (90 + 60 * i, 90, 60)).save(folder / name)
@@ -56,8 +90,10 @@ from app.models import inventory
 coat = inventory.add_item("Coat", category="outfit_piece", outfit_piece={"slots": ["outer"], "mesh_mode": "own_mesh"})["id"]
 inventory.add_to_inventory("Nora", coat)
 work, leisure = (add_character_outfit("Nora", {"name": name, "pieces": []}) for name in ("Work", "Leisure"))
+mug = inventory.add_item("Mug")["id"]
+inventory.add_item_to_room(place, "taproom", mug)
 lora_library.add_manual_entry("old-name")
-ready = {"place": place, "bun": bun, "coat": coat, "work": work, "leisure": leisure}
+ready = {"place": place, "mug": mug, "manor": manor["id"], "models": models, "bun": bun, "coat": coat, "work": work, "leisure": leisure}
 `
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNsaGj4DwAFhAKAjM1mJgAAAABJRU5ErkJggg==', 'base64')
 
@@ -195,6 +231,164 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     assert.deepEqual([now.image_types['a.png'], now.image_types['b.png'], now.image_rooms['b.png']], ['night', 'day', 'taproom'])
   })
 
+  const asksAndStay = async () => {
+    await page.getByText('Discard unsaved changes?').waitFor()
+    await page.getByRole('button', { name: 'Cancel' }).last().click()
+  }
+
+  const placeOf = async id => {
+    const all = await json('/world/locations')
+    return (all.locations || all).find(l => l.id === id)
+  }
+  await run('room', async () => {
+    await open('Locations')
+    await page.locator('.ga-list-row').filter({ hasText: 'Tavern' }).first().click()
+    await page.locator('.ga-list-row-nested').filter({ hasText: 'Taproom' }).first().click()
+    await page.getByText('Items in this room').waitFor()
+    await settle()
+    writes = []
+    await page.locator('input.ga-input').evaluateAll(all => all.find(i => i.value === 'Taproom').setAttribute('data-probe', ''))
+    await page.locator('[data-probe]').fill('Bar')
+    const mug = page.locator('.ga-room-mini-list li').filter({ hasText: 'Mug' })
+    await mug.locator('input[type=checkbox]').check()
+    await mug.locator('input[type=number]').fill('40')
+    await mug.locator('input[type=number]').press('Tab')
+    await settle()
+    await shot('room')
+    assert.deepEqual(writes, [])
+    const item = '/inventory/rooms/' + ready.place + '/taproom/' + ready.mug
+    await page.route(url => url.pathname === item, route => route.fulfill({ status: 400, json: { detail: 'no' } }), { times: 1 })
+    await saveButton().first().click()
+    await settle()
+    const [place, sent] = writes
+    assert.deepEqual([writes.length, place[0], place[1].rooms.find(r => r.id === 'taproom').name, JSON.stringify(place[1]).includes('hidden:'), sent],
+      [2, '/world/locations/' + ready.place, 'Bar', false, [item, { hidden: true, discovery_difficulty: 40 }]])
+    assert.deepEqual([await mug.locator('input[type=number]').inputValue(), await page.getByText('Unsaved changes').count() > 0], ['40', true])
+    writes = []
+    await saveButton().first().click()
+    await settle()
+    assert.deepEqual(writes, [[item, { hidden: true, discovery_difficulty: 40 }]])
+    const { items } = await json('/inventory/rooms/' + ready.place + '/taproom')
+    assert.deepEqual(items.map(i => [i.hidden, i.discovery_difficulty]), [[true, 40]])
+    assert.equal(await page.getByText('Unsaved changes').count(), 0)
+  })
+
+  const openManor = async tab => {
+    await open('Locations')
+    await page.locator('.ga-list-row').filter({ hasText: 'Manor' }).first().click()
+    await page.getByRole('button', { name: tab, exact: true }).click()
+    await settle()
+    writes = []
+  }
+  const fields = page.locator('.ga-model-placement'), field = label => fields.locator('label').filter({ hasText: label }).locator('input')
+  const status = async room => (await json('/world/locations/' + ready.manor + room + '/model3d/status')).models[0]
+  const previews = []
+  page.on('request', r => { if (r.url().endsWith('/play/scene-preview')) previews.push(r.postDataJSON().model_placements) })
+  await run('building', async () => {
+    await openManor('3D world')
+    await fields.getByRole('button', { name: '↻ Y' }).click()
+    await field('Model width (m)').fill('12')
+    await field('Shift X (m)').fill('2')
+    await field('Shift X (m)').press('Tab')
+    await page.waitForTimeout(900)
+    await shot('building')
+    const changes = { rotation: { x: 0, y: 90, z: 0 }, width_m: 12, offset_x: 2 }
+    assert.deepEqual([writes, previews.at(-1)], [[], { '': changes }])
+    await page.getByRole('button', { name: '2D world', exact: true }).click()
+    await asksAndStay()
+    await fields.getByRole('button', { name: 'Save', exact: true }).click()
+    await settle()
+    assert.deepEqual(writes, [['/world/locations/' + ready.manor + '/model3d/placement', { ...changes, file: ready.models.building }]])
+    const now = await status('')
+    assert.deepEqual([now.rotation, now.width_m, now.offset_x], [changes.rotation, 12, 2])
+    assert.equal(await page.getByText('Unsaved changes').count(), 0)
+  })
+
+  await run('roommodel', async () => {
+    const look = { preset: 'pool', tint: '#3aa7c4', clarity: 0.75 }
+    const water = { detected_at: 'now', target_m: 4, measure: 'xz', box_min: [-1, -0.5, -0.5], box_max: [1, 0.5, 0.5], extent_snapped: [2, 1, 1],
+      regions: [{ id: 'w1', kind: 'painted', confidence: 'sure', enabled: true, look, level: 0.5, bed: 0.1, depth_m: 0.8, area_m2: 1, outline: [[-0.5, -0.3], [0.5, -0.3], [0.5, 0.3]], holes: [] }] }
+    await page.route(url => url.pathname.endsWith('/model3d/water'), route => {
+      if (route.request().method() === 'PATCH') water.regions[0].look = route.request().postDataJSON().regions[0].look
+      return route.fulfill({ json: { status: 'valid', water, looks: { pool: { tint: '#3aa7c4', clarity: 0.75 }, lake: { tint: '#2d6a86', clarity: 0.5 } } } })
+    })
+    await openManor('Floor plan')
+    await page.locator('.ga-plan-status').getByRole('button', { name: 'Hall' }).click()
+    await fields.waitFor()
+    await fields.getByRole('button', { name: '↻ Y' }).click()
+    await field('Room width (m)').fill('7')
+    await field('Walkable floor (m)').fill('0.3')
+    await field('Walkable floor (m)').press('Tab')
+    await settle()
+    await shot('roommodel')
+    assert.deepEqual(writes, [])
+    assert.equal(await page.getByRole('button', { name: 'Bake surface' }).isDisabled(), true)
+    await page.locator('.ga-plan-status').getByRole('button', { name: 'Attic' }).click()
+    const bar = page.locator('.ga-inline-toolbar').filter({ hasText: 'Hall' })
+    await bar.waitFor()
+    await shot('roommodel-bar')
+    await bar.getByRole('button', { name: 'Save', exact: true }).click()
+    await settle()
+    const path = '/world/locations/' + ready.manor + '/rooms/hall/model3d/'
+    assert.deepEqual(writes, [[path + 'placement', { rotation: { x: 0, y: 90, z: 0 }, width_m: 7, walk_y: 0.3, file: ready.models.hall }]])
+    const now = await status('/rooms/hall')
+    assert.deepEqual([now.rotation, now.width_m, now.walk_y], [{ x: 0, y: 90, z: 0 }, 7, 0.3])
+    assert.equal(await bar.count(), 0)
+    await page.locator('.ga-plan-status').getByRole('button', { name: 'Hall' }).click()
+    await page.locator('summary').filter({ hasText: 'Water' }).click()
+    writes = []
+    await page.locator('select:has(option[value="lake"])').selectOption('lake')
+    await settle()
+    await shot('water')
+    assert.deepEqual([writes, await fields.getByRole('button', { name: '↻ Y' }).isDisabled()], [[], true])
+    await fields.getByRole('button', { name: 'Save', exact: true }).click()
+    await settle()
+    assert.deepEqual(writes, [[path + 'water', { regions: [{ id: 'w1', look: { preset: 'lake', tint: '#2d6a86', clarity: 0.5 } }] }]])
+    assert.equal(await fields.getByText('Unsaved changes').count(), 0)
+    await page.unroute(url => url.pathname.endsWith('/model3d/water'))
+  })
+
+  await run('boundary', async () => {
+    await openManor('Floor plan')
+    await page.getByRole('button', { name: /🟩/ }).first().click()
+    await settle()
+    const corner = page.locator('svg circle[style*="move"]').first(), box = await corner.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 50, box.y + 40, { steps: 5 })
+    await page.mouse.up()
+    await settle()
+    await shot('boundary')
+    assert.deepEqual([writes, await saveButton().first().isEnabled()], [[], true])
+    await saveButton().first().click()
+    await settle()
+    assert.deepEqual([writes.length, writes[0][0]], [1, '/world/locations/' + ready.manor])
+    const [x, z] = (await placeOf(ready.manor)).map3d.boundary[0]
+    assert.ok(x > -10 && z > -10 && writes[0][1].map3d.boundary[0][0] === x, JSON.stringify([x, z]))
+    assert.equal(await saveButton().first().isEnabled(), false)
+  })
+
+  await run('describe', async () => {
+    await page.route(url => url.pathname.endsWith('/description-sync'), route => route.fulfill({ json: { proposal: 'A bare hall.', inventory: [] } }))
+    await openManor('Floor plan')
+    await page.locator('.ga-plan-status').getByRole('button', { name: 'Hall' }).click()
+    await page.locator('.ga-plan-toolbar, .ga-plan-tools').getByRole('button').filter({ hasText: '🪑' }).click()
+    await page.getByRole('button', { name: '✨ Furnish', exact: true }).click()
+    await page.getByRole('button', { name: /Sync description with inventory/ }).click()
+    await page.getByRole('button', { name: 'Apply', exact: true }).waitFor()
+    writes = []
+    await page.getByRole('button', { name: 'Apply', exact: true }).click()
+    await settle()
+    await shot('describe')
+    assert.deepEqual(writes, [])
+    await page.locator('.ga-modal-backdrop button').filter({ hasText: '×' }).or(page.locator('.ga-modal-backdrop [aria-label="Close"]')).first().click()
+    await saveButton().first().click()
+    await settle()
+    assert.deepEqual(writes.map(([path, body]) => [path, body.rooms.find(r => r.id === 'hall').description]),
+      [['/world/locations/' + ready.manor, 'A bare hall.']])
+    assert.equal((await placeOf(ready.manor)).rooms.find(r => r.id === 'hall').description, 'A bare hall.')
+  })
+
   await run('access', async () => {
     await open('Characters')
     await page.locator('.ga-list-row').filter({ hasText: 'Kai' }).first().click()
@@ -218,11 +412,6 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     writes = []
   }
   /** The question comes, and the admin stays. */
-  const asksAndStay = async () => {
-    await page.getByText('Discard unsaved changes?').waitFor()
-    await page.getByRole('button', { name: 'Cancel' }).last().click()
-  }
-
   await run('face', async () => {
     await openNora('Base body')
     await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('tab', { name: 'Settings', exact: true })).first().click()

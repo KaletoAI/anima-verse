@@ -77,7 +77,9 @@ print("READY " + json.dumps(ready))
     }
     const errors = []
     page.on('pageerror', e => errors.push(String(e)))
-    page.on('console', m => { if (m.type() === 'error' && !/status of (400|409|422)/.test(m.text())) errors.push(m.text()) })
+    // "No model yet" and "no furnishing job" are answered 404.
+    const none = m => /status of 404/.test(m.text()) && /\/(meta|furnish)(\?|$)/.test(m.location().url)
+    page.on('console', m => { if (m.type() === 'error' && !none(m) && !/status of (400|409|422)/.test(m.text())) errors.push(m.text() + ' ' + m.location().url) })
     const login = await page.request.post(base + '/auth/login', { data: { username: 'admin', password } })
     assert.equal(login.status(), 200, await login.text())
 

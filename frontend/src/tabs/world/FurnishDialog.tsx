@@ -27,7 +27,6 @@ import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
 import { useUnsavedScope } from '../../lib/useDraft'
 import { SurfaceKindSelect } from './SurfaceKindSelect'
 import { GROUND_ROOM_ID, type FurnitureKitCatalog, type RoomPropPlacement, type SurfaceKind } from './worldTypes'
-import type { PlaceRevisions } from './placeRevision'
 import { newId, usePoseCatalog } from './placeTypes'
 import { DescriptionSyncPanel } from './DescriptionSyncPanel'
 import { FurnishNeedsList } from './FurnishNeedsList'
@@ -158,9 +157,8 @@ interface FurnishDialogProps {
   /** Accept the CURRENT ghost positions (the editor owns the merge into the
    *  draft, so the dialog does not call the route itself). */
   onAccept: () => void | Promise<void>
-  /** A description stored by the sync panel (E8) — the editor draft carries
-   *  the room objects and would write the old text back on its next save. */
-  onDescriptionApplied?: (description: string, answer: PlaceRevisions) => void
+  /** A text taken over in the sync panel (E8), for the room in the draft. */
+  onDescriptionApplied: (description: string) => void
   onClose: () => void
 }
 

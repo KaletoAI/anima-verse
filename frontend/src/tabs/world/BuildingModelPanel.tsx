@@ -1,8 +1,9 @@
 /**
  * BuildingModelPanel — the 3D models of a location (building, AV3D-9) or of a
  * room (roomId set, AV3D-2), embedded in the respective editor tab (no modal).
- * Owns status/poll, generate (backend picker), upload and the persisted
- * per-model orientation fix. Like the image gallery, SEVERAL models can be
+ * Owns status/poll, generate (backend picker), upload and the placement of
+ * the shown model file (`ModelPlacementEditor`): a draft with its own Save,
+ * which the viewer shows before it is stored. Like the image gallery, SEVERAL models can be
  * stored — the list below the viewer previews any of them, "Select" makes one
  * the ACTIVE model the 3D clients get; generation/upload auto-select their
  * new model. For buildings the viewer shows the world tile (a plain ground
@@ -10,7 +11,7 @@
  * the plot-share dial map3d.size is gone) and NO placement yaw (v6 Nr. 10 —
  * the orientation fix is the only turn a building mesh has).
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { announceWrite, apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -24,27 +25,19 @@ import {
   type BlenderStatus, type GalleryModel, type ModelTier,
 } from '../../components/ModelGallery'
 import { Model3DViewer } from '../characters/Model3DViewer'
+import { useRecordDraft } from '../../lib/useDraft'
+import { ModelPlacementEditor } from './ModelPlacementEditor'
+import {
+  placementChanges, placementOf, savePlacement, turnOf, useShownPlacement, type PlacedModel, type PlacementDraft,
+} from './modelPlacement'
 import { notifyModel3dChanged } from './topDownSnapshot'
 import type { GalleryResponse, Map3D, ScenePayload } from './worldTypes'
 import { useActiveMeasure } from './measureKit'
 import { HullBuilder, type HullStarted } from './HullBuilder'
 import { pollGoesOn } from '../../lib/guardedPoll'
 
-export interface ModelEntry extends GalleryModel {
-  /** Persisted 90°-step orientation fix — the 3D client applies it too. */
-  rotation?: { x?: number; y?: number; z?: number }
-  /** Vertical placement offset in metres (± — negative sinks the model). */
-  offset_y?: number
-  offset_x?: number
-  offset_z?: number
-  /** Walkable surface above the model bottom (m) — stand height of overlay
-   *  zones on an area location. */
-  walk_y?: number
-  /** Real-size anchor of the model (0 = undeclared): the real width of its
-   *  largest side. THE scale law for rooms AND buildings (v6 Nr. 3); an
-   *  undeclared building falls back to the location's own width. */
-  width_m?: number
-}
+/** A stored file with its placement; an undeclared building width falls back to the location's own. */
+export interface ModelEntry extends GalleryModel, PlacedModel {}
 
 export interface BuildingModelStatus {
   exists?: boolean
@@ -85,6 +78,8 @@ interface BuildingModelPanelProps {
   /** Tells the owner which stored model is previewed ('' = the active one)
    *  so the scene recipe is computed for that file. */
   onPreviewFileChange?: (filename: string) => void
+  /** The unsaved placement of the shown file, for the owner's scene preview; null = nothing is unsaved. */
+  onPlacement?: (changes: Partial<PlacementDraft> | null) => void
   /** Hands the "Generate 3D model" action to the owner, which renders the
    *  button where the source images are (`GenerateModelButton` in the
    *  gallery's action row). When set, the panel renders NO generate button
@@ -130,6 +125,7 @@ export function BuildingModelPanel({
   map3d,
   scene,
   onPreviewFileChange,
+  onPlacement,
   onGenerateAction,
   onHullStarted,
 }: BuildingModelPanelProps) {
@@ -203,6 +199,50 @@ export function BuildingModelPanel({
     }
   }, [load, startPoll])
 
+  const models = model3d?.models || []
+  const noneSelected = !!model3d?.none_selected
+  const current = models.find((m) => m.filename === preview)
+    || models.find((m) => m.active)
+    || models[0]
+  // A previewed NON-active model needs its own scene spec (its sidecar is
+  // what the dials write to); previewing the active one = default.
+  const previewedNonActive = current && !current.active ? current.filename : ''
+  useEffect(() => { onPreviewFileChange?.(previewedNonActive) },
+            [previewedNonActive, onPreviewFileChange])
+
+  // How the shown file stands. An edit pins the file: a generation that ends meanwhile makes another one active, and the
+  // panel must not walk away from the unsaved values.
+  const shownFile = current?.filename || ''
+  const stored = useMemo(() => placementOf(current, !!roomId), [current, roomId])
+  const record = useRecordDraft<PlacementDraft>({
+    id: `${enc}/${shownFile}`, stored,
+    save: async (changed) => {
+      const changes = placementChanges(changed)
+      if (changes && await savePlacement(enc, shownFile, changes)) {
+        return { message: t('Saved · the walking surface is baked again in the background') }
+      }
+      return {}
+    },
+  })
+  const { draft: placed, set: setPlaced, dirty, discard } = record
+  useShownPlacement(stored, placed, onPlacement)
+  const follow = () => { if (current?.active) setPreview('') }
+  const editor = {
+    ...record,
+    set: (patch: Partial<PlacementDraft>) => { setPreview(shownFile); setPlaced(patch) },
+    discard: () => { discard(); follow() },
+  }
+  const savePlaced = () => {
+    void record.save().then(async (ok) => {
+      if (!ok) return
+      await load()
+      follow()
+      notifyModel3dChanged({ locationId, roomId })
+    })
+  }
+  /** A new model was asked for: show it when it is there, unless an edit holds the panel. */
+  const showNewest = useCallback(() => { if (!dirty) setPreview('') }, [dirty])
+
   // The central "Generate 3D model" dialog (design 2026-09-02): opened from
   // the panel head, fed with the gallery's building-view images of THIS
   // scope (location = images without a room, room = its own), newest first.
@@ -256,12 +296,12 @@ export function BuildingModelPanel({
           toast(d?.status === 'already_running'
             ? t('This image is already being meshed with this backend — the model appears when it finishes.')
             : t('Generating the 3D model…'))
-          setPreview('')
+          showNewest()
           startPoll()
         })
         .catch((e) => { toast(t('Error') + ': ' + (e as Error).message, 'error') })
     },
-    [enc, startPoll, t, toast],
+    [enc, showNewest, startPoll, t, toast],
   )
 
   // Stored file waiting in the low-variant dialog (mesh→mesh reduction of
@@ -285,145 +325,6 @@ export function BuildingModelPanel({
       })
       .catch((e) => { toast(t('Error') + ': ' + (e as Error).message, 'error') })
   }, [shrinkFile, enc, startPoll, t, toast])
-
-  const models = model3d?.models || []
-  const noneSelected = !!model3d?.none_selected
-  const current = models.find((m) => m.filename === preview)
-    || models.find((m) => m.active)
-    || models[0]
-  // A previewed NON-active model needs its own scene spec (its sidecar is
-  // what the dials write to); previewing the active one = default.
-  const previewedNonActive = current && !current.active ? current.filename : ''
-  useEffect(() => { onPreviewFileChange?.(previewedNonActive) },
-            [previewedNonActive, onPreviewFileChange])
-
-  // Persisted orientation fix of the PREVIEWED model: generated meshes
-  // come out arbitrarily oriented AND often slightly tilted — ↻ adds a
-  // coarse +90°, the degree field sets a FREE exact angle per axis; the
-  // viewer applies it live and the 3D client reads it from /model/meta.
-  const setRotationAxis = useCallback(
-    async (axis: 'x' | 'y' | 'z', raw: string) => {
-      if (!current) return
-      const n = parseFloat(raw)
-      const v = Number.isFinite(n) ? ((n % 360) + 360) % 360 : 0
-      if (v === (current.rotation?.[axis] || 0)) return
-      const cur = current.rotation || {}
-      try {
-        const d = await apiPost<{ meta: { rotation?: ModelEntry['rotation'] } }>(
-          `/world/locations/${enc}/model3d/rotation`,
-          { x: cur.x || 0, y: cur.y || 0, z: cur.z || 0, [axis]: v,
-            file: current.filename })
-        setModel3d((prev) => (prev ? {
-          ...prev,
-          models: (prev.models || []).map((m) =>
-            m.filename === current.filename ? { ...m, rotation: d.meta?.rotation } : m),
-        } : prev))
-        notifyModel3dChanged({ locationId, roomId })
-      } catch (e) {
-        toast(t('Error') + ': ' + (e as Error).message, 'error')
-      }
-    },
-    [current, enc, locationId, roomId, t, toast],
-  )
-
-  const rotate = useCallback(
-    async (axis: 'x' | 'y' | 'z') => {
-      if (!current) return
-      const cur = current.rotation || {}
-      const next = {
-        x: cur.x || 0, y: cur.y || 0, z: cur.z || 0,
-        [axis]: ((cur[axis] || 0) + 90) % 360,
-        file: current.filename,
-      }
-      try {
-        const d = await apiPost<{ meta: { rotation?: ModelEntry['rotation'] } }>(
-          `/world/locations/${enc}/model3d/rotation`, next)
-        setModel3d((prev) => (prev ? {
-          ...prev,
-          models: (prev.models || []).map((m) =>
-            m.filename === current.filename ? { ...m, rotation: d.meta?.rotation } : m),
-        } : prev))
-        notifyModel3dChanged({ locationId, roomId })
-      } catch (e) {
-        toast(t('Error') + ': ' + (e as Error).message, 'error')
-      }
-    },
-    [current, enc, locationId, roomId, t, toast],
-  )
-
-  // Placement offsets of the PREVIEWED model — model properties like the
-  // orientation fix: Y sinks/raises (socket thicknesses differ), X/Z shift
-  // the model on the tile plane (world axes after the yaw: +x east,
-  // +z south). Drafts in local fields, committed on blur/Enter.
-  type OffsetKey = 'offset_y' | 'offset_x' | 'offset_z' | 'walk_y'
-  const [offsetDrafts, setOffsetDrafts] = useState<Record<OffsetKey, string>>(
-    { offset_y: '0', offset_x: '0', offset_z: '0', walk_y: '0' })
-  useEffect(() => {
-    setOffsetDrafts({
-      offset_y: String(current?.offset_y ?? 0),
-      offset_x: String(current?.offset_x ?? 0),
-      offset_z: String(current?.offset_z ?? 0),
-      walk_y: String(current?.walk_y ?? 0),
-    })
-  }, [current?.filename, current?.offset_y, current?.offset_x, current?.offset_z, current?.walk_y])
-  const commitOffset = useCallback(async (key: OffsetKey) => {
-    if (!current) return
-    const v = parseFloat(offsetDrafts[key])
-    if (!Number.isFinite(v) || v === (current[key] ?? 0)) {
-      setOffsetDrafts((d) => ({ ...d, [key]: String(current[key] ?? 0) }))
-      return
-    }
-    try {
-      const d = await apiPost<{ meta: Partial<Record<OffsetKey, number>> }>(
-        `/world/locations/${enc}/model3d/offset`,
-        { [key]: v, file: current.filename })
-      setModel3d((prev) => (prev ? {
-        ...prev,
-        models: (prev.models || []).map((m) =>
-          m.filename === current.filename ? { ...m,
-            offset_y: d.meta?.offset_y || 0,
-            offset_x: d.meta?.offset_x || 0,
-            offset_z: d.meta?.offset_z || 0,
-            walk_y: d.meta?.walk_y || 0 } : m),
-      } : prev))
-      notifyModel3dChanged({ locationId, roomId })
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [current, offsetDrafts, enc, locationId, roomId, t, toast])
-
-  // The former "Model height (m)" and "Model storeys" dials are gone
-  // (2026-07-28): both fed a Y-only scaling that no longer exists. A model is
-  // scaled by ONE factor on all three axes, and since v6 Nr. 3 that factor
-  // comes from the declared real width below — for buildings exactly as for
-  // room dioramas. The storey height stays a location dial in real metres.
-
-  const [widthDraft, setWidthDraft] = useState('')
-  useEffect(() => {
-    setWidthDraft(current?.width_m ? String(current.width_m) : '')
-  }, [current?.filename, current?.width_m])
-  const commitWidth = useCallback(async () => {
-    if (!current) return
-    const n = parseFloat(widthDraft)
-    const widthM = Number.isFinite(n) && n > 0 ? n : 0
-    if (widthM === (current.width_m || 0)) {
-      setWidthDraft(current.width_m ? String(current.width_m) : '')
-      return
-    }
-    try {
-      const d = await apiPost<{ meta: { width_m?: number } }>(
-        `/world/locations/${enc}/model3d/width`,
-        { width_m: widthM, file: current.filename })
-      setModel3d((prev) => (prev ? {
-        ...prev,
-        models: (prev.models || []).map((m) =>
-          m.filename === current.filename ? { ...m, width_m: d.meta?.width_m || 0 } : m),
-      } : prev))
-      notifyModel3dChanged({ locationId, roomId })
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [current, roomId, widthDraft, enc, locationId, t, toast])
 
   // Make a stored model the active one of a resolution tier (what the 3D
   // clients get for that tier).
@@ -470,14 +371,14 @@ export function BuildingModelPanel({
         throw new Error(errs.length ? errs.join(' · ') : (body?.detail?.toString?.() || `HTTP ${res.status}`))
       }
       announceWrite(`/world/locations/${enc}`)
-      setPreview('')
+      showNewest()
       await load()
       notifyModel3dChanged({ locationId, roomId })
       toast(t('Saved'))
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     }
-  }, [enc, load, locationId, roomId, uploadTier, t, toast])
+  }, [enc, load, locationId, roomId, showNewest, uploadTier, t, toast])
 
   // What an UNDECLARED building width falls back to: the location's own
   // width — the boundary's bounding box (scene.extent_m = plan_width_m).
@@ -603,10 +504,10 @@ export function BuildingModelPanel({
         url={`/world/locations/${enc}/model3d/files/${encodeURIComponent(current.filename)}?v=${encodeURIComponent(current.created_at || '')}`}
         format={current.format || 'glb'}
         height={380}
-        rotation={current.rotation}
-        offsetY={current.offset_y || 0}
-        offsetX={current.offset_x || 0}
-        offsetZ={current.offset_z || 0}
+        rotation={turnOf(placed)}
+        offsetY={placed.offset_y || 0}
+        offsetX={placed.offset_x || 0}
+        offsetZ={placed.offset_z || 0}
         placement={roomId
           // Rooms get a neutral ground plate as the zero level — without it
           // the height offset has no visible reference (the model just
@@ -627,113 +528,8 @@ export function BuildingModelPanel({
             figureHeightWorld: scene?.figures?.base_height_m_world }}
       />
 
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        {(['x', 'y', 'z'] as const).map((axis) => (
-          <span key={axis} style={{ display: 'inline-flex', gap: 2, alignItems: 'center' }}>
-            <button
-              type="button"
-              className="ga-btn ga-btn-sm"
-              onClick={() => { void rotate(axis) }}
-              title={t('+90°')}
-            >
-              ↻ {axis.toUpperCase()}
-            </button>
-            <input
-              key={`${axis}-${current.filename}-${current.rotation?.[axis] || 0}`}
-              className="ga-input"
-              type="number"
-              min={-360}
-              max={720}
-              step={1}
-              style={{ width: 62 }}
-              defaultValue={current.rotation?.[axis] || 0}
-              title={t('Exact angle in degrees — free rotation for meshes that came out tilted.')}
-              onBlur={(e) => { void setRotationAxis(axis, e.target.value) }}
-              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-            />
-          </span>
-        ))}
-        {/* Buildings only: a ROOM's height offset lives in the floor plan
-            (layout.model_offset_y, adjust strip) — the sidecar setter
-            rejects rooms, so no offset field is shown for them. */}
-        {(roomId ? [] : [
-          // An AREA location has no height offset: its model IS the terrain,
-          // so its walkable surface belongs on the level-0 floor. Offering
-          // the dial anyway let the ground drift to a level that does not
-          // exist (Willowbrook's village square sat at basement height).
-          ...(map3d?.area_model ? [] : [{
-            key: 'offset_y' as const, label: t('Height offset (m)'),
-            hint: t('Vertical: negative sinks the model into the terrain.'),
-          }]),
-          { key: 'offset_x' as const, label: t('Shift X (m)'),
-            hint: t('Tile plane, world axes after the yaw: + = east.') },
-          { key: 'offset_z' as const, label: t('Shift Z (m)'),
-            hint: t('Tile plane, world axes after the yaw: + = south.') },
-          { key: 'walk_y' as const, label: t('Walk height (m)'),
-            hint: map3d?.area_model
-              ? t('How high above the model’s lower edge the walkable ground lies, in REAL metres. THE dial of an area location: the ground always lands on the level-0 floor, so this value alone decides how deep the mesh hangs below it. Nothing measures it — set the calibration figure on the visible ground.')
-              : t('How high above the model’s lower edge a figure stands, in REAL metres. Nothing measures it; 0 = the lower edge itself.') },
-        ]).map(({ key, label, hint }) => (
-          <label key={key} title={hint}
-            style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: '0.82em' }}>
-            {label}
-            <input
-              className="ga-input"
-              type="number"
-              step={0.05}
-              style={{ width: 90 }}
-              value={offsetDrafts[key]}
-              onChange={(e) => setOffsetDrafts((d) => ({ ...d, [key]: e.target.value }))}
-              onFocus={(key === 'walk_y' || key === 'offset_y')
-                ? bindMeasure(key).onFocus : undefined}
-              onBlur={(e) => {
-                if (key === 'walk_y' || key === 'offset_y') bindMeasure(key).onBlur()
-                void commitOffset(key)
-                void e
-              }}
-              onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-            />
-          </label>
-        ))}
-        {/* THE scale dial (contract v6 Nr. 3), for rooms AND buildings: the
-            model's largest side in real metres, dialled against the 1.70 m
-            reference figure in the viewer — never a fraction of anything.
-            Undeclared, a building falls back to the location's own width. */}
-        <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: '0.82em' }}
-          title={roomId
-            ? t('Estimated real-world width of the room (largest side, from the source image, e.g. 6). Placement is unchanged — the value sets the room’s content scale, and figures in the room size themselves from it automatically.')
-            : t('Real-world width of the building in metres (its largest side, measured after the yaw). Dial it against the 1.70 m reference figure. Empty = the location’s own width stands in.')}>
-          {roomId ? t('Room width (m)') : t('Model width (m)')}
-          <input
-            className="ga-input"
-            type="number"
-            min={0}
-            max={500}
-            step={0.5}
-            style={{ width: 72 }}
-            value={widthDraft}
-            placeholder={roomId || !(boundaryWidthM > 0)
-              ? '—' : boundaryWidthM.toFixed(1)}
-            {...(roomId ? {} : bindMeasure('model_width'))}
-            onChange={(e) => setWidthDraft(e.target.value)}
-            onBlur={(e) => {
-              if (!roomId) bindMeasure('model_width').onBlur()
-              void commitWidth()
-              void e
-            }}
-            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-          />
-          {!roomId && !(current.width_m) && boundaryWidthM > 0 ? (
-            <span className="ga-hint">
-              {t('undeclared — boundary width {n} m')
-                .replace('{n}', boundaryWidthM.toFixed(1))}
-            </span>
-          ) : null}
-        </label>
-        <span className="ga-hint">
-          {t('Orientation fix + height offset of the shown model — persisted; negative sinks it into the terrain, the 3D client applies both.')}
-        </span>
-      </div>
+      <ModelPlacementEditor record={editor} onSave={savePlaced} room={!!roomId} area={!!map3d?.area_model}
+        fallbackWidthM={roomId ? 0 : boundaryWidthM} bindMeasure={roomId ? undefined : bindMeasure} />
 
       {/* "Rotation on tile (°)" used to stand here, then moved to the
           location's own placement block — and is GONE altogether with v6
@@ -779,7 +575,7 @@ export function BuildingModelPanel({
             key={m.filename}
             model={m}
             shown={m.filename === current.filename}
-            onPreview={() => setPreview(m.filename)}
+            onPreview={() => { if (m.filename !== shownFile) record.guard(() => setPreview(m.filename)) }}
             onSelect={(tier) => { void select(m.filename, tier) }}
             onDelete={() => { void deleteModel(m.filename) }}
             onShrink={() => setShrinkFile(m.filename)}
@@ -799,6 +595,7 @@ export function BuildingModelPanel({
         </span>
       </div>
       {blenderTools}
+      {record.dialog}
     </div>
   )
 }

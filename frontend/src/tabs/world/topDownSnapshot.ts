@@ -108,9 +108,9 @@ function loadBuildingModel(locationId: string): Promise<BuildingModel | null> {
 /** Whose model changed: the place's building, or with `roomId` that room of it. */
 export interface Model3dChange { locationId: string; roomId?: string }
 
-/** ONE refresh channel for every 3D-model mutation (width, rotation, offset,
- *  walk height, select, delete — from the panel, the adjust strip or the
- *  preview toolbar): invalidates the module caches here and broadcasts
+/** ONE refresh channel for every 3D-model mutation (placement,
+ *  select, delete — from the panel, the adjust strip or the preview
+ *  toolbar): invalidates the module caches here and broadcasts
  *  'anima-model3d-changed'. The floor-plan editor and the preview listen and
  *  refetch — everything derived recomputes from fresh metas. */
 export function notifyModel3dChanged(detail: Model3dChange) {

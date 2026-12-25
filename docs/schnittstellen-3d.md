@@ -330,7 +330,7 @@ user acceptance; the proxy smoke checks forwarding configuration only.
 >    >
 >    > * **Das Gebäude-/Flächen-Modell trägt `max_m` = seine DEKLARIERTE
 >    >   reale Breite in Metern** (Sidecar `width_m`, gesetzt über
->    >   `POST /world/locations/{id}/model3d/width` — derselbe Setter, den
+>    >   `POST /world/locations/{id}/model3d/placement` — derselbe Setter, den
 >    >   Raum-Dioramen benutzen). Ein 15-m-Stall auf einem 40-m-Grundstück
 >    >   ist ein 15-m-Stall; ein Anteil am Grundstück ist keine Größe.
 >    > * **`measure` bleibt `"yawed_xz"`.** „Nach der Drehung ins Grundstück
@@ -8723,9 +8723,18 @@ auf (Diorama-Sofa ≠ Prop-Stuhl ≠ Figur).
 
 ```
 POST /play/scene-preview        # Body: location-Draft (map3d + rooms
-                                # inkl. ungespeicherter layouts + terrain)
+                                # inkl. ungespeicherter layouts + terrain
+                                # + model_placements)
                                 # → identischer Payload wie /scene
 ```
+
+`model_placements` = `{"": {…}, "<Raum-ID>": {…}}` trägt die ungespeicherte
+Platzierung des Gebäude- (`""`) bzw. eines Raum-Modells: die Felder von
+`POST …/model3d/placement` (`rotation {x,y,z}`, `width_m`, `walk_y`, beim
+Gebäude `offset_x/y/z`), nur die geänderten. Dieser Endpunkt schreibt alle
+gesendeten Felder einer Modelldatei (`file`, sonst die aktive) in einem Zug;
+die Lauffläche eines Raums wird dafür höchstens einmal neu gebacken
+(`surface_requested` in der Antwort).
 
 Gleicher Composer, keine Persistenz. Damit konsumiert die
 Game-Admin-Vorschau (`FloorPlanPreview`) dieselbe Vertragsfläche wie der
@@ -11442,7 +11451,7 @@ Entscheid **E1** (`spec-bild-props-v2.md`): **Flächen gehören zur Modelldatei.
 
 Regel für neue Dateien: die **Orientierung wird je Datei gesetzt**
 (`POST /world/props/{id}/rotation?variant=i[&filename=…]`, Muster
-`location_model3d.set_rotation`); eine neue Datei derselben Variante (Upload,
+`location_model3d.set_placement`); eine neue Datei derselben Variante (Upload,
 Generierung) **startet mit dem Fix der Datei, die sie ersetzt**, ein Split
 (`_land_split`) übernimmt den Fix seiner Eingabedatei — die Dial-Vorbelegung
 der Befunde. Ein Fix auf der aktiven Full-Datei wird auf die aktive Low-Datei
@@ -12270,7 +12279,9 @@ runs in the background; `?wait=1` waits in the request for scripts.
 `PATCH …/water` accepts `{regions:[{id,enabled?,look?,level?}],
 add?:{shape:"rect"|"ellipse",center:[x,z],size:[w,d],level},remove?:[id]}`.
 Rooms expose the same verbs at
-`/locations/{lid}/rooms/{rid}/model3d/water`. Manual ellipses have 32 points;
+`/locations/{lid}/rooms/{rid}/model3d/water`; there GET also answers `looks`
+(tint and clarity per preset), and GET and PATCH take `?file=` for a stored
+model other than the active one. Manual ellipses have 32 points;
 only manual regions may be removed. Levels are clamped between bed and the
 box's top, measured above its bottom. Presets: pool `#3aa7c4`/.75,
 bath `#bfe3ea`/.85, pond `#4f6a3c`/.30, hot_spring `#9fd0d8`/.45,

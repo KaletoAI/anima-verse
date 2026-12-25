@@ -1310,14 +1310,14 @@ export function PlanCanvas({
               }
               return [nx, nz]
             }}
-            onMove={(i, x, z) => { void writeBoundary(
+            onMove={(i, x, z) => { writeBoundary(
               boundaryM.map((pt, k) => (k === i ? [x, z] as Pt : pt))) }}
-            onDelete={(i) => { void writeBoundary(
+            onDelete={(i) => { writeBoundary(
               boundaryM.filter((_, k) => k !== i)) }}
             onInsert={(i, x, z) => {
               const pts = [...boundaryM]
               pts.splice(i, 0, [x, z])
-              void writeBoundary(pts)
+              writeBoundary(pts)
             }}
           />
         </MapViewCtx.Provider>

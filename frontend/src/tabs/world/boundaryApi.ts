@@ -1,15 +1,13 @@
 /**
- * boundaryApi — the ONE write path of a location's drawn boundary
- * (contract v6 Nr. 1, "Gebiete").
+ * boundaryApi — the rules for a location's drawn boundary, and the write of
+ * the map tab (contract v6 Nr. 1, "Gebiete").
  *
  * TWO EDITORS RESHAPE THE SAME POLYGON. The map tab drags its vertices in
  * WORLD metres and converts them back through the § A1.1 pin transform; the
  * floor-plan editor drags them in the plan's own LOCAL metres, which is the
- * frame the field is stored in, so it converts nothing at all. What they must
- * NOT do twice is the write: the point caps, the distance bound and the
- * read-back of what the server actually stored are the same three rules for
- * both, and two copies of them drift (the map tab would learn about a cap the
- * floor plan still lets through, or the other way round).
+ * frame the field is stored in, so it converts nothing at all. The point caps
+ * and the distance bound are the same for both. The floor plan keeps the shape
+ * in the draft of the place, whose Save stores it; the map tab writes it here.
  *
  * The write is `PUT /world/locations/{id}` with the WHOLE `map3d` object:
  * `world_ops._sanitize_map3d` REPLACES the field, never merges it, so dropping
@@ -20,9 +18,9 @@
  *
  * THE ANSWER IS THE TRUTH, not what was sent: the server rounds to the
  * centimetre, drops a repeated closing point, turns the ring into ONE winding
- * (clockwise in map view = positive shoelace) and derives the width. Both
- * editors read the stored `map3d` back, which is what keeps their vertex
- * handles sitting on the points that really exist.
+ * (clockwise in map view = positive shoelace) and derives the width. The map
+ * tab reads the stored `map3d` back, which is what keeps its vertex handles
+ * sitting on the points that really exist.
  */
 import { apiPut } from '../../lib/api'
 import type { PlaceRevision } from './placeRevision'
@@ -101,9 +99,8 @@ let lastWrite: Promise<unknown> = Promise.resolve()
  * `place` names the revision the write is based on and takes the next one: a
  * place that changed since is refused (409 `stale`).
  *
- * Throws whatever `apiPut` throws: the two editors both toast the message and
- * put the truth back their own way (the map tab refetches, the floor plan
- * keeps its draft).
+ * Throws whatever `apiPut` throws: the map tab shows the message and
+ * reads the place again.
  */
 export function putLocationBoundary(locationId: string,
   place: Pick<PlaceRevision, 'base' | 'written'>,

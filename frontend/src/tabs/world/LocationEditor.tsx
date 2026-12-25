@@ -21,7 +21,7 @@ import { RoomLayoutEditor } from './RoomLayoutEditor'
 import { FloorPlanPreview } from './FloorPlanPreview'
 import { PlanSplit } from './PlanSplit'
 import { RoomModelAdjust } from './RoomModelAdjust'
-import { useScenePreview } from './useScenePreview'
+import { useScenePreview, type ModelPlacements } from './useScenePreview'
 import { newId } from './placeTypes'
 import { roomsToSave, usePlaceRevision } from './placeRevision'
 import { StalePlaceNotice } from './StalePlaceNotice'
@@ -460,9 +460,22 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDel
   // one) — the scene recipe is computed for THAT file, so the placement
   // dials of a non-active model move the model they belong to.
   const [previewModelFile, setPreviewModelFile] = useState('')
+  // Unsaved placements of the models ('' = the building): the scene preview shows them.
+  const [placements, setPlacements] = useState<ModelPlacements>({})
+  const showPlacement = useCallback((roomId: string, changes: ModelPlacements[string] | null) => {
+    setPlacements((cur) => {
+      if (!changes && !(roomId in cur)) return cur
+      const next = { ...cur }
+      if (changes) next[roomId] = changes
+      else delete next[roomId]
+      return next
+    })
+  }, [])
+  const showBuildingPlacement = useCallback(
+    (changes: ModelPlacements[string] | null) => showPlacement('', changes), [showPlacement])
   const { scene, error: sceneError } = useScenePreview(
     location.id, draft.rooms || [], draft.map3d,
-    draft.terrain || '', previewModelFile)
+    draft.terrain || '', previewModelFile, placements)
   // The building model panel owns the mesh generation (dialog, pending state,
   // reload); its button sits in the "Building images" action row — with the
   // images it meshes — so the panel hands the action up and the gallery
@@ -631,6 +644,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDel
           map3d={draft.map3d}
           scene={scene}
           onPreviewFileChange={setPreviewModelFile}
+          onPlacement={showBuildingPlacement}
           onGenerateAction={setGenerateModel}
           onHullStarted={(answer) => {
             revision.written(answer)
@@ -662,6 +676,15 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDel
   // shows no strip at all.
   const floorSelRoom = (draft.rooms || []).find((r) => r.id === floorRoomSel
     && r.id !== GROUND_ROOM_ID && !isFloorRoom(r.id))
+  // Its fields stand in the inspector's Room panel (`modelSlot`, null while another panel is open); a room with unsaved
+  // values keeps its strip when another one is selected.
+  const [modelSlot, setModelSlot] = useState<HTMLElement | null>(null)
+  const [unsavedModels, setUnsavedModels] = useState<string[]>([])
+  const markModelRoom = useCallback((roomId: string, unsaved: boolean) => {
+    setUnsavedModels((cur) => (cur.includes(roomId) === unsaved ? cur
+      : unsaved ? [...cur, roomId] : cur.filter((id) => id !== roomId)))
+  }, [])
+  const modelRooms = (draft.rooms || []).filter((r) => r.id && (r.id === floorSelRoom?.id || unsavedModels.includes(r.id)))
   const tabFloor = (
     <div className="ga-form">
       {/* THE PLACE'S OWN DOOR MOVED INTO THE PLAN (§ W3). It used to stand
@@ -673,6 +696,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDel
       <PlanSplit
         sideLabel={t('3D')}
         main={(
+        <>
         <RoomLayoutEditor
           onReload={onChanged}
           revision={revision}
@@ -703,33 +727,32 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDel
           defaultDoorPropId={draft.default_door_prop_id || ''}
           onDefaultDoorProp={(id, style) => setDraft((prev) => ({ ...prev, default_door_prop_id: id, default_door_style: style }))}
         >
-          {floorSelRoom?.id ? (
-            <RoomModelAdjust
-              locationId={location.id}
-              roomId={floorSelRoom.id}
-              roomName={floorSelRoom.name || floorSelRoom.id}
-              calibration={calibration?.roomId === floorSelRoom.id}
-              onCalibration={(on) => setCalibration(
-                // Start on the diorama's own anchor, so switching the figure
-                // on does not move it — and the X/Y dials have a value from
-                // the first moment instead of an implicit "somewhere".
-                on && floorSelRoom.id
-                  ? { roomId: floorSelRoom.id,
-                      // METRES from the room's min corner (v6 Nr. 2) —
-                      // the diorama anchor, or the room's centre.
-                      at: (floorSelRoom.layout?.model_at as [number, number])
-                        || [(floorSelRoom.layout?.w || 0) / 2,
-                            (floorSelRoom.layout?.d || 0) / 2] }
-                  : null)}
-              calibrationAt={calibration?.roomId === floorSelRoom.id
-                ? calibration.at : undefined}
-              roomSizeM={[floorSelRoom.layout?.w || 0,
-                          floorSelRoom.layout?.d || 0]}
-              onCalibrationAt={(at) => setCalibration(
-                (cur) => (cur ? { ...cur, at } : cur))}
-            />
-          ) : null}
+          <div ref={setModelSlot} />
         </RoomLayoutEditor>
+        {modelRooms.map((room) => (
+          <RoomModelAdjust
+            key={`${location.id}/${room.id}`}
+            locationId={location.id}
+            roomId={room.id || ''}
+            roomName={room.name || room.id || ''}
+            slot={room.id === floorSelRoom?.id ? modelSlot : null}
+            onDirty={markModelRoom}
+            onPlacement={showPlacement}
+            calibration={calibration?.roomId === room.id}
+            onCalibration={(on) => setCalibration(
+              // Start on the diorama's own anchor, so switching the figure on does not move it — and the X/Y dials
+              // have a value from the first moment. METRES from the room's min corner (v6 Nr. 2), or its centre.
+              on && room.id
+                ? { roomId: room.id,
+                    at: (room.layout?.model_at as [number, number])
+                      || [(room.layout?.w || 0) / 2, (room.layout?.d || 0) / 2] }
+                : null)}
+            calibrationAt={calibration?.roomId === room.id ? calibration?.at : undefined}
+            roomSizeM={[room.layout?.w || 0, room.layout?.d || 0]}
+            onCalibrationAt={(at) => setCalibration((cur) => (cur ? { ...cur, at } : cur))}
+          />
+        ))}
+        </>
         )}
         side={(
         <FloorPlanPreview

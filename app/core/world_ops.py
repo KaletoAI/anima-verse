@@ -224,7 +224,7 @@ def place_revision(location: Dict[str, Any]) -> str:
 
 @contextmanager
 def noting_revisions(location_id: str) -> Iterator[Dict[str, Any]]:
-    """Around a write the open place editor makes at once (a description, a furnishing): the yielded dict carries
+    """Around a write the open place editor makes at once (a furnishing, a hull): the yielded dict carries
     ``revision_before`` and, afterwards, ``revision``. An editor whose own base is the first one goes on with the second."""
     from app.models.world import world_write_lock
     with world_write_lock:

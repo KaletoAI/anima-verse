@@ -1,35 +1,37 @@
 /**
- * RoomModelAdjust — compact adjustment strip for the SELECTED room's active
- * 3D model on the location's Floor-plan tab (AV3D-10 addendum): orientation
- * fix (↻ 90° per axis) plus the two CALIBRATION anchors of the diorama —
- * its real width (which now sets the whole room's scale, § B2a) and the
- * walkable floor height a figure stands at. Both persist immediately on the
- * model's sidecar; the 🧍 toggle puts the fixed 1.70 m reference figure into
- * the room so they can be dialed against something. The walkable height is an
- * OVERRIDE — the server measures the diorama's floor out of the mesh and
- * offers that value as the field's placeholder (M6), so typing one is the
- * correction, not the rule. The height OFFSET is not
- * here — for rooms it lives in the plan (layout.model_offset_y). Full model
- * management (list/select/upload) stays in the room editor's 3D tab.
+ * RoomModelAdjust — how a room's 3D model stands, on the location's floor-plan tab: orientation fix, real width (it sets
+ * the whole room's scale, § B2a), walkable floor height, and the water found in the model. ONE draft per model file with
+ * its own Save, so that a Save bakes the walking surface at most once; the 3D preview shows the draft. The 🧍 toggle puts
+ * the fixed 1.70 m reference figure into the room to dial against.
+ *
+ * The fields stand in `slot`, a node of the plan's inspector that comes and goes with its panels. The draft lives here:
+ * a room with unsaved values that is not in the inspector shows a bar with its name, Save and Discard changes instead.
+ *
+ * The height OFFSET is not here — for rooms it lives in the plan (layout.model_offset_y). Full model management
+ * (list/select/upload) stays in the room editor's 3D tab.
  */
-import { WaterPanel, useModelWater } from '../props/WaterPanel'
-import { Model3DViewer } from '../characters/Model3DViewer'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet, apiPost } from '../../lib/api'
+import { apiGet, apiPatch, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useDropGoneFields, useRecordDraft } from '../../lib/useDraft'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { SliderInput } from '../../components/SliderInput'
+import { Model3DViewer } from '../characters/Model3DViewer'
+import { WaterPanel, useModelWater } from '../props/WaterPanel'
+import { draftRegions, waterChanges, waterEdit, waterFields, type WaterFields } from '../props/waterDraft'
+import { ModelPlacementEditor } from './ModelPlacementEditor'
+import { sameValue } from '../../lib/recordDraft'
+import {
+  AXES, placementChanges, placementOf, savePlacement, turnOf, useShownPlacement, type PlacedModel, type PlacementDraft,
+} from './modelPlacement'
 import { notifyModel3dChanged, type Model3dChange } from './topDownSnapshot'
 
-interface ActiveModel {
+type AdjustDraft = PlacementDraft & WaterFields
+
+interface StoredModel extends PlacedModel {
   filename: string
-  rotation?: { x?: number; y?: number; z?: number }
-  /** Real-world width estimate of the room's largest side (metres) —
-   *  figures in the room derive their scale from it. */
-  width_m?: number
-  /** The walkable floor height (REAL metres above the model's lower edge) —
-   *  stated by the admin, never measured. undefined = undeclared. */
-  walk_y?: number
   active?: boolean
 }
 
@@ -43,13 +45,18 @@ interface SurfaceStatus {
   step?: number
 }
 
-export function RoomModelAdjust({ locationId, roomId, roomName,
+export function RoomModelAdjust({ locationId, roomId, roomName, slot, onDirty, onPlacement,
                                   calibration = false, onCalibration,
                                   calibrationAt, onCalibrationAt,
                                   roomSizeM }: {
   locationId: string
   roomId: string
   roomName: string
+  /** Where the fields stand; null = this room is not in the inspector now. */
+  slot: HTMLElement | null
+  onDirty: (roomId: string, dirty: boolean) => void
+  /** The unsaved placement, for the scene preview; null = nothing is unsaved. */
+  onPlacement: (roomId: string, changes: Partial<PlacementDraft> | null) => void
   /** Calibration figure showing in the 3D preview for THIS room. */
   calibration?: boolean
   onCalibration?: (on: boolean) => void
@@ -64,39 +71,77 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
   const { t } = useI18n()
   const { toast } = useToast()
   const enc = `${encodeURIComponent(locationId)}/rooms/${encodeURIComponent(roomId)}`
-  const [model, setModel] = useState<ActiveModel | null>(null)
+  const [models, setModels] = useState<StoredModel[]>([])
   const [loaded, setLoaded] = useState(false)
+  // The file being edited: a generation that ends meanwhile makes another one active, the unsaved values stay with theirs.
+  const [pinned, setPinned] = useState('')
   const [waterOpen, setWaterOpen] = useState(false)
-  const [widthDraft, setWidthDraft] = useState('')
-  const [walkDraft, setWalkDraft] = useState('')
-  const waterController = useModelWater(model ? `/world/locations/${enc}/model3d/water` : '', `${model?.filename}-${JSON.stringify(model?.rotation)}`)
   const [surface, setSurface] = useState<SurfaceStatus | null>(null)
+  const model = models.find((m) => m.filename === pinned) || models.find((m) => m.active) || models[0] || null
+  const file = model?.filename || ''
+  const waterUrl = `/world/locations/${enc}/model3d/water`
+  const waterController = useModelWater(file ? waterUrl : '', JSON.stringify(model?.rotation) || '', undefined, undefined, waterUrl, file)
+  const { water, scale } = waterController
 
-  // ``meta`` is the ACTIVE model's sidecar — the only place that says what the
-  // admin set by hand.
   const reload = useCallback((reset: boolean) => {
     let stale = false
     if (reset) {
       setLoaded(false)
-      setModel(null)
+      setModels([])
       setSurface(null)
     }
-    apiGet<{ models?: ActiveModel[]
-             meta?: { walk_y?: number; surface_status?: SurfaceStatus } }>(
-      `/world/locations/${enc}/model3d/status`)
+    apiGet<{ models?: StoredModel[]; meta?: { surface_status?: SurfaceStatus } }>(`/world/locations/${enc}/model3d/status`)
       .then((d) => {
         if (stale) return
-        const found = (d.models || []).find((m) => m.active) || (d.models || [])[0] || null
-        const active = found ? { ...found, walk_y: d.meta?.walk_y } : null
-        setModel(active)
+        setModels(d.models || [])
         setSurface(d.meta?.surface_status || null)
-        setWidthDraft(active?.width_m ? String(active.width_m) : '')
-        setWalkDraft(active?.walk_y === undefined ? '' : String(active.walk_y))
         setLoaded(true)
       })
       .catch(() => { if (!stale) setLoaded(true) })
     return () => { stale = true }
   }, [enc])
+
+  const stored = useMemo((): AdjustDraft => ({ ...placementOf(model, true), ...waterFields(water) }), [model, water])
+  const record = useRecordDraft<AdjustDraft>({
+    id: `${enc}/${file}`, stored,
+    // The water first: it was found on the model as it stands, and a new rotation makes it stale.
+    save: async (changed) => {
+      const areas = waterChanges(changed)
+      const placement = placementChanges(changed)
+      if (areas.length) {
+        await apiPatch(`${waterUrl}?file=${encodeURIComponent(file)}`, { regions: areas })
+      }
+      if (!placement) return {}
+      try {
+        return await savePlacement(enc, file, placement)
+          ? { message: t('Saved · the walking surface is baked again in the background') } : {}
+      } catch (e) {
+        if (!areas.length) throw e
+        return { failed: Object.keys(placement) as (keyof AdjustDraft)[], message: t('Error') + ': ' + (e as Error).message }
+      }
+    },
+  })
+  const { draft, set, dirty, saving, discard } = record
+  useDropGoneFields(draft, stored, set)
+  const regions = useMemo(() => draftRegions(water, draft, scale), [water, draft, scale])
+  const turning = AXES.some((axis) => (draft.rotation[axis] ?? 0) !== (stored.rotation[axis] ?? 0))
+  const wet = Object.keys(draft).some((key) => key.startsWith('water:')
+    && !sameValue(draft[key as keyof WaterFields], stored[key as keyof WaterFields]))
+  const change = (patch: Partial<AdjustDraft>) => { setPinned(file); set(patch) }
+  const drop = () => { discard(); setPinned('') }
+  const save = () => {
+    void record.save().then((ok) => {
+      if (ok) setPinned('')
+      void waterController.reload()
+      notifyModel3dChanged({ locationId, roomId })
+    })
+  }
+
+  useEffect(() => { onDirty(roomId, dirty) }, [roomId, dirty, onDirty])
+  useEffect(() => () => onDirty(roomId, false), [roomId, onDirty])
+  const show = useCallback((changes: Partial<PlacementDraft> | null) => onPlacement(roomId, changes), [roomId, onPlacement])
+  // The preview shows the active file.
+  useShownPlacement(stored, draft, model?.active ? show : undefined)
 
   useEffect(() => reload(true), [reload])
 
@@ -111,84 +156,6 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
     window.addEventListener('anima-model3d-changed', onChanged)
     return () => window.removeEventListener('anima-model3d-changed', onChanged)
   }, [locationId, roomId, reload])
-
-  const setRotationAxis = useCallback(async (axis: 'x' | 'y' | 'z', raw: string) => {
-    if (!model) return
-    const n = parseFloat(raw)
-    const v = Number.isFinite(n) ? ((n % 360) + 360) % 360 : 0
-    if (v === (model.rotation?.[axis] || 0)) return
-    const cur = model.rotation || {}
-    try {
-      const d = await apiPost<{ meta: { rotation?: ActiveModel['rotation'] } }>(
-        `/world/locations/${enc}/model3d/rotation`,
-        { x: cur.x || 0, y: cur.y || 0, z: cur.z || 0, [axis]: v,
-          file: model.filename })
-      setModel((prev) => (prev ? { ...prev, rotation: d.meta?.rotation } : prev))
-      notifyModel3dChanged({ locationId, roomId })
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [locationId, model, enc, roomId, t, toast])
-
-  const rotate = useCallback(async (axis: 'x' | 'y' | 'z') => {
-    if (!model) return
-    const cur = model.rotation || {}
-    const next = {
-      x: cur.x || 0, y: cur.y || 0, z: cur.z || 0,
-      [axis]: ((cur[axis] || 0) + 90) % 360,
-      file: model.filename,
-    }
-    try {
-      const d = await apiPost<{ meta: { rotation?: ActiveModel['rotation'] } }>(
-        `/world/locations/${enc}/model3d/rotation`, next)
-      setModel((prev) => (prev ? { ...prev, rotation: d.meta?.rotation } : prev))
-      notifyModel3dChanged({ locationId, roomId })
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [locationId, model, enc, roomId, t, toast])
-
-  const commitWidth = useCallback(async () => {
-    if (!model) return
-    const n = parseFloat(widthDraft)
-    const v = Number.isFinite(n) && n > 0 ? n : 0
-    if (v === (model.width_m || 0)) {
-      setWidthDraft(model.width_m ? String(model.width_m) : '')
-      return
-    }
-    try {
-      const d = await apiPost<{ meta: { width_m?: number } }>(
-        `/world/locations/${enc}/model3d/width`,
-        { width_m: v, file: model.filename })
-      setModel((prev) => (prev ? { ...prev, width_m: d.meta?.width_m || 0 } : prev))
-      notifyModel3dChanged({ locationId, roomId })
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [locationId, model, widthDraft, enc, roomId, t, toast])
-
-  // Walkable floor height. Empty input = remove the override (0 is a MEANINGFUL
-  // height here, so it must not be treated as "unset"); the server's measured
-  // value then applies and shows as the placeholder.
-  const commitWalkY = useCallback(async () => {
-    if (!model) return
-    const raw = walkDraft.trim()
-    const v = raw === '' ? null : parseFloat(raw)
-    if (v !== null && !Number.isFinite(v)) {
-      setWalkDraft(model.walk_y === undefined ? '' : String(model.walk_y))
-      return
-    }
-    if ((v ?? undefined) === model.walk_y) return
-    try {
-      const d = await apiPost<{ meta: { walk_y?: number } }>(
-        `/world/locations/${enc}/model3d/walk_y`,
-        { walk_y: v, file: model.filename })
-      setModel((prev) => (prev ? { ...prev, walk_y: d.meta?.walk_y } : prev))
-      notifyModel3dChanged({ locationId, roomId })
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [locationId, model, walkDraft, enc, roomId, t, toast])
 
   // The walkable surface is baked in the background (Blender), so the answer
   // is only "queued" — the status line tells the truth again on the next
@@ -212,80 +179,30 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
       ? t('stale (model or fix changed)')
       : t('missing')
 
+  if (!slot) {
+    return dirty ? (
+      <div className="ga-inline-toolbar">
+        <span>{t('3D room model')}: <strong>{roomName}</strong></span>
+        <DetailToolbar inline dirty saving={saving} onSave={save} onDiscard={drop} />
+      </div>
+    ) : null
+  }
   if (!loaded) return null
   // Neutral, not a nag (E5 inventory 1a): a room diorama is optional polish.
   // The room renders from its floor plan and its props without one, so the
   // empty state states a fact instead of asking for a generation.
   if (!model) {
-    return (
+    return createPortal(
       <span className="ga-hint">
         {t('{name}: no room diorama (optional).').replace('{name}', roomName)}
-      </span>
-    )
+      </span>, slot)
   }
 
-  return (
+  return createPortal(
     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
       <span className="ga-hint" style={{ fontWeight: 600 }}>{roomName}:</span>
-      {(['x', 'y', 'z'] as const).map((axis) => (
-        <span key={axis} style={{ display: 'inline-flex', gap: 2, alignItems: 'center' }}>
-          <button
-            type="button"
-            className="ga-btn ga-btn-sm"
-            onClick={() => { void rotate(axis) }}
-            title={t('+90°')}
-          >
-            ↻ {axis.toUpperCase()}
-          </button>
-          <input
-            key={`${axis}-${model.filename}-${model.rotation?.[axis] || 0}`}
-            className="ga-input"
-            type="number"
-            min={-360}
-            max={720}
-            step={1}
-            style={{ width: 58 }}
-            defaultValue={model.rotation?.[axis] || 0}
-            title={t('Exact angle in degrees — free rotation for meshes that came out tilted.')}
-            onBlur={(e) => { void setRotationAxis(axis, e.target.value) }}
-            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-          />
-        </span>
-      ))}
-      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: '0.82em' }}
-        title={t('Real-world width of the room (largest side). Calibrate it against the reference figure instead of estimating: the diorama scales by this value like a prop does, so furniture, props and NPCs in the room share ONE scale. The room rectangle no longer affects it.')}>
-        {t('Room width (m)')}
-        <input
-          className="ga-input"
-          type="number"
-          min={0}
-          max={500}
-          step={0.5}
-          style={{ width: 72 }}
-          value={widthDraft}
-          placeholder="—"
-          onChange={(e) => setWidthDraft(e.target.value)}
-          onBlur={() => { void commitWidth() }}
-          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-        />
-      </label>
-      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: '0.82em' }}
-        title={t('Walkable floor height (m): how high above the model’s lower edge a figure actually stands, in REAL metres. Modelled floors (a podium, a sunken lounge, a hole in the mesh) cannot be read off a mesh, and nothing guesses it — switch on the calibration figure and dial until it stands on the visible floor. Empty = undeclared, 0 = the lower edge itself.')}>
-        {t('Walkable floor (m)')}
-        <input
-          className="ga-input"
-          type="number"
-          min={0}
-          max={50}
-          step={0.05}
-          style={{ width: 104 }}
-          value={walkDraft}
-          placeholder="—"
-          onChange={(e) => setWalkDraft(e.target.value)}
-          onBlur={() => { void commitWalkY() }}
-          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-        />
-      </label>
+      <ModelPlacementEditor room record={{ draft, set: change, dirty, saving, discard: drop }} onSave={save}
+        rotationRests={wet ? t('Save or discard the water changes first — a turned model needs its water detected again.') : ''}>
       {/* The lattice a figure's feet are put on — baked from the mesh, so it
           is a state to read, not a value to dial. */}
       <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: '0.82em' }}>
@@ -294,8 +211,10 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
         <button
           type="button"
           className="ga-btn ga-btn-sm"
+          disabled={dirty}
           onClick={() => { void bakeSurface() }}
-          title={t('Bake the surface figures walk on — runs Blender in the background')}
+          title={dirty ? t('Save or discard your edits first')
+            : t('Bake the surface figures walk on — runs Blender in the background')}
         >
           {t('Bake surface')}
         </button>
@@ -340,17 +259,17 @@ export function RoomModelAdjust({ locationId, roomId, roomName,
           )
         })
       ) : null}
+      </ModelPlacementEditor>
       <details style={{ width: '100%' }} onToggle={e => setWaterOpen(e.currentTarget.open)}>
         <summary>{t('Water')}</summary>
-        <WaterPanel controller={waterController} />
+        <WaterPanel controller={waterController} edit={{
+          regions, unsaved: dirty, change: (id, values) => change(waterEdit(id, values)),
+          rests: turning ? t('The water rests until the new rotation is saved or discarded; then detect it again.') : '',
+        }} />
         {waterOpen && <Model3DViewer url={`/world/locations/${enc}/model3d/files/${encodeURIComponent(model.filename)}`}
-          format="glb" rotation={model.rotation} height={320}
-          waterRegions={waterController.water} picking={!!waterController.shape}
+          format="glb" rotation={turnOf(draft)} height={320}
+          waterRegions={water && !turning ? { ...water, regions } : null} picking={!!waterController.shape}
           onPickModelPoint={waterController.shape ? waterController.pick : undefined} />}
       </details>
-      <span className="ga-hint">
-        {t('Persisted on the active model — preview and 3D client pick it up.')}
-      </span>
-    </div>
-  )
+    </div>, slot)
 }

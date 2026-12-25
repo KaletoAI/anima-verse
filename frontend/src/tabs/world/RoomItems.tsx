@@ -1,55 +1,31 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiDelete, apiGet, apiPost, apiPatch } from '../../lib/api'
+import { apiDelete, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { type ItemRef } from '../../lib/refs'
+import type { ItemFields, RoomItem } from './roomItemDraft'
 
 // ── Room items panel ───────────────────────────────────────────────────────
 
-interface RoomItem {
-  item_id: string
-  item_name?: string
-  item_description?: string
-  quantity?: number
-  discovery_difficulty?: number
-  found_by?: string[]
-  note?: string
-  hidden?: boolean
-}
-
-export function RoomItems({
-  locationId,
-  roomId,
-  items,
-}: {
+/** Hidden and discovery difficulty belong to the room's draft and its Save; adding and removing act at once. */
+export function RoomItems({ locationId, roomId, items, roomItems, reload, draft, onChange }: {
   locationId: string
   roomId: string
   items: ItemRef[]
+  roomItems: RoomItem[] | null
+  reload: () => Promise<void>
+  draft: ItemFields
+  onChange: (patch: ItemFields) => void
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
-  const [roomItems, setRoomItems] = useState<RoomItem[] | null>(null)
   const [addId, setAddId] = useState('')
   const [addQty, setAddQty] = useState(1)
   const [addHidden, setAddHidden] = useState(false)
 
-  const reload = useCallback(async () => {
-    if (!locationId || !roomId) return
-    try {
-      const d = await apiGet<{ items?: RoomItem[] }>(
-        `/inventory/rooms/${encodeURIComponent(locationId)}/${encodeURIComponent(roomId)}`,
-      )
-      setRoomItems(d.items || [])
-    } catch {
-      setRoomItems([])
-    }
-  }, [locationId, roomId])
-
-  useEffect(() => {
-    reload()
-  }, [reload])
+  const edit = <K extends keyof ItemFields>(field: K, value: ItemFields[K]) => onChange({ [field]: value } as ItemFields)
 
   // The click arms the in-app question, the dialog at the end removes.
   const [pendingRemove, setPendingRemove] = useState('')
@@ -89,19 +65,6 @@ export function RoomItems({
     }
   }, [addId, addQty, addHidden, locationId, roomId, reload, t, toast])
 
-  const editItem = async (itemId: string, updates: Partial<RoomItem>) => {
-    try {
-      await apiPatch(
-        `/inventory/rooms/${encodeURIComponent(locationId)}/${encodeURIComponent(roomId)}/${encodeURIComponent(itemId)}`,
-        updates,
-      )
-      await reload()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-      await reload()
-    }
-  }
-
   return (
     <div className="ga-section">
       <div className="ga-form-section-label">{t('Items in this room')}</div>
@@ -116,23 +79,19 @@ export function RoomItems({
               <strong>{it.item_name || it.item_id}</strong>
               {it.quantity && it.quantity > 1 ? ` ×${it.quantity}` : ''}
               <Field label={t('Hidden')} inline compact>
-                <input type="checkbox" checked={!!it.hidden}
-                  onChange={(e) => { void editItem(it.item_id, { hidden: e.target.checked }) }} />
+                <input type="checkbox" checked={!!draft[`hidden:${it.item_id}`]}
+                  onChange={(e) => edit(`hidden:${it.item_id}`, e.target.checked)} />
               </Field>
-              {it.hidden && (
+              {draft[`hidden:${it.item_id}`] && (
                 <div style={{ flexBasis: '100%', order: 1 }}>
                   <Field label={t('Discovery difficulty')}
                     hint={t('Compared with the discovery stat (Setup). Above 100 stays hidden unless a state boosts the stat.')}>
                     <input type="number" className="ga-input" min={0} max={999} step={1}
-                      value={it.discovery_difficulty ?? 0}
+                      value={draft[`difficulty:${it.item_id}`] ?? ''}
                       onChange={(e) => {
                         const value = e.target.valueAsNumber
-                        setRoomItems((current) => current?.map((row) => row.item_id === it.item_id
-                          ? { ...row, discovery_difficulty: Number.isFinite(value) ? value : 0 } : row) ?? null)
-                      }}
-                      onBlur={(e) => { void editItem(it.item_id, {
-                        discovery_difficulty: Math.max(0, Math.min(999, Math.trunc(e.target.valueAsNumber || 0))),
-                      }) }} />
+                        edit(`difficulty:${it.item_id}`, Number.isFinite(value) ? value : null)
+                      }} />
                   </Field>
                   <div className="ga-form-hint">{t('Found by')}: {(it.found_by || []).join(', ') || '—'}</div>
                 </div>

@@ -509,7 +509,7 @@ AREAS_KEY = "areas"
 #: a leaf node; written by the same run that writes ``areas``.
 LEAF_BBOX_KEY = "leaf_bbox"
 #: FILE-sidecar key: the admin's orientation fix ``{x, y, z}`` in degrees
-#: (pattern ``location_model3d.set_rotation``, per file). A new file of a
+#: (pattern ``location_model3d.set_placement``, per file). A new file of a
 #: variant starts from the fix of the file it replaces (the dial is the
 #: default for the variant's next mesh); a split copies its input's.
 ROTATION_KEY = "rotation"
@@ -1481,7 +1481,7 @@ def _coerce_tags(raw: Any) -> List[str]:
 def _sanitize_rotation(raw: Any, cur: Optional[Dict[str, Any]] = None) -> Dict[str, float]:
     """Orientation fix {x,y,z} in degrees — FREE values, 0.1° resolution
     (meshes come out slightly tilted, not just axis-swapped; pattern
-    ``location_model3d.set_rotation``). Whole numbers stay ints (no 90.0 noise)."""
+    ``location_model3d.set_placement``). Whole numbers stay ints (no 90.0 noise)."""
     cur = cur if isinstance(cur, dict) else {}
     src = raw if isinstance(raw, dict) else {}
     rot: Dict[str, float] = {}
@@ -3754,7 +3754,7 @@ def set_rotation(prop_id: str, rotation: Any, variant: Any = None,
                  filename: str = "") -> Optional[Dict[str, Any]]:
     """Persist the orientation fix ``{x, y, z}`` (degrees, free values) on
     ONE model FILE of one variant — ``filename`` "" = the variant's active
-    full file (pattern ``location_model3d.set_rotation``). None when the
+    full file (pattern ``location_model3d.set_placement``). None when the
     prop, the variant or the named FILE does not exist (the route's 404);
     ``ValueError`` for a variant without a full-tier mesh.
 

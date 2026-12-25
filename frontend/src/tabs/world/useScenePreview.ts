@@ -10,13 +10,19 @@
  * geometry.
  *
  * Debounced (~300 ms): dragging a room fires per pointermove, one POST per
- * burst is plenty. A model edit (orientation fix, width_m, walk_y, a new
- * mesh) changes the payload without touching the draft — the shared
- * 'anima-model3d-changed' event refetches for that.
+ * burst is plenty. An unsaved model placement travels along; a stored one, a
+ * new mesh or another active model changes the payload without touching the
+ * draft — the shared 'anima-model3d-changed' event refetches for that.
  */
 import { useEffect, useState } from 'react'
 import { postScenePreview } from '../../lib/api'
+import type { PlacementDraft } from './modelPlacement'
 import type { Map3D, Room, ScenePayload } from './worldTypes'
+
+/** The unsaved placement fields per model: '' = the building, else the room id. */
+export type ModelPlacements = Record<string, Partial<PlacementDraft>>
+
+const STORED: ModelPlacements = {}
 
 const DEBOUNCE_MS = 300
 
@@ -27,7 +33,8 @@ export function useScenePreview(locationId: string, rooms: Room[],
                                 // ('' = the active one): the spec must be
                                 // computed for that file, or its placement
                                 // dials steer a model nobody renders.
-                                buildingModelFile = '') {
+                                buildingModelFile = '',
+                                placements = STORED) {
   const [scene, setScene] = useState<ScenePayload | null>(null)
   const [error, setError] = useState('')
   const [modelVer, setModelVer] = useState(0)
@@ -51,6 +58,7 @@ export function useScenePreview(locationId: string, rooms: Room[],
         rooms: rooms.map((r) => ({ id: r.id || '', name: r.name || '',
                                    layout: r.layout })),
         ...(buildingModelFile ? { building_model_file: buildingModelFile } : {}),
+        ...(Object.keys(placements).length ? { model_placements: placements } : {}),
       })
         .then((payload) => {
           if (stale) return
@@ -66,7 +74,7 @@ export function useScenePreview(locationId: string, rooms: Room[],
         })
     }, DEBOUNCE_MS)
     return () => { stale = true; window.clearTimeout(timer) }
-  }, [locationId, rooms, map3d, terrain, modelVer, buildingModelFile])
+  }, [locationId, rooms, map3d, terrain, modelVer, buildingModelFile, placements])
 
   return { scene, error }
 }

@@ -390,11 +390,9 @@ try {
     'tabs/poses/ContactRelations.tsx': 'the drafts live in ClipLibrary, which hands its state up',
     'tabs/props/PropModelPanel.tsx': 'the face budget goes into the change buffer of usePropWorkspace at every key',
     'tabs/props/PropsTab.tsx': 'usePropWorkspace asks; the tab only shows its count',
-    'tabs/props/WaterPanel.tsx': 'a slider that is stored on release',
+    'tabs/props/WaterPanel.tsx': 'a slider that is stored on release; for a room model RoomModelAdjust holds the draft',
     'tabs/props/dims.ts': 'pure size function',
     'tabs/setup/AtmosphereZoneMap.tsx': 'the clicks of an outline being drawn; a finished one goes to SetupTab, which asks',
-    'tabs/world/BuildingModelPanel.tsx': 'number fields that are stored on blur',
-    'tabs/world/RoomModelAdjust.tsx': 'number fields that are stored on blur',
     'tabs/world/RoomLayoutEditor.tsx': 'edits the draft of LocationEditor, which asks',
   };
   const keeps = (text) => STATE.test(text) || DRAFT.test(text);

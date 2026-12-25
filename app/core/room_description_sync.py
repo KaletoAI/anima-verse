@@ -10,10 +10,8 @@ be full of furniture nobody in the world knows about.
 
 E8 settles it as a BUTTON WITH A PREVIEW, never an automatic rewrite: this
 module builds the inventory, asks one LLM for a new text and hands it back.
-Nothing here writes — :func:`apply` is a separate call the admin triggers after
-reading the proposal, and it goes through the ordinary room-description update
-(``world.update_room_description``), the same path the room editor and the
-describe-room skill use.
+Nothing here writes: the admin takes the text into the form of the place, and
+the Save of that form stores it like any other field.
 
 THE INVENTORY IS ONE LINE PER PIECE THAT STANDS THERE. A placement counts
 once, whether it stands on the floor or on a table (a child placement carrying
@@ -118,27 +116,3 @@ def propose(job_id: str, lang: str = "") -> Dict[str, Any]:
     logger.info("room_description_sync %s: proposal over %d kind(s), %d chars",
                 job_id, len(items), len(text))
     return {"proposal": text[:MAX_DESCRIPTION_CHARS], "inventory": items}
-
-
-def apply(job_id: str, description: str) -> Dict[str, Any]:
-    """Write the (possibly hand-edited) text as the room's description.
-
-    Goes through ``world.update_room_description``, which validates the text
-    the same way every other writer's does — a refused text answers 400 rather
-    than silently doing nothing.
-    """
-    from app.models.world import update_room_description
-    from app.core.world_ops import noting_revisions
-    from app.core.room_furnish import FurnishError, _load_room, _target
-
-    loc, _room = _load_room(job_id)
-    text = str(description or "").strip()[:MAX_DESCRIPTION_CHARS]
-    if not text:
-        raise FurnishError("The description is empty.", 400)
-    room_id, _loc_id = _target(job_id)
-    with noting_revisions(str(loc.get("id") or "")) as revisions:
-        if not update_room_description(str(loc.get("id") or ""), room_id, text):
-            raise FurnishError("The description could not be stored.", 400)
-    logger.info("room_description_sync %s: description updated (%d chars)",
-                job_id, len(text))
-    return {"status": "saved", "description": text, **revisions}

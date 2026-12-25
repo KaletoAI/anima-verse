@@ -5,7 +5,7 @@
  * is refused with 409 `stale` when the place changed since — another tab, World Dev, a sync. The draft then stays, and
  * the editor offers to reload (`StalePlaceNotice`).
  *
- * Some writes of the open editor act at once (a description, an accepted furnishing, the boundary). Their answers name
+ * Some writes of the open editor act at once (an accepted furnishing, a hull). Their answers name
  * the revision before and after; the editor goes on with the new one only when the old one was its own, otherwise
  * somebody else wrote in between and its next save is refused.
  */

@@ -2147,7 +2147,8 @@ async def play_scene_preview(request: Request, _=Depends(require_admin)):
     """The same payload for an UNSAVED location draft (contract § B3) — the
     Game-Admin floor-plan preview renders from the same composer as the 3D
     client instead of reimplementing the geometry. Body = a location entry
-    ({id?, map3d, rooms:[{id, name, layout}]}); nothing is persisted.
+    ({id?, map3d, rooms:[{id, name, layout}], building_model_file?,
+    model_placements?}); nothing is persisted.
 
     The draft runs through the world editor's own sanitizers first — no
     unchecked user payload reaches the composer. With a known ``id`` the
@@ -2187,6 +2188,25 @@ def _play_scene_preview_sync(_, data: Any):
         # samples a lattice, so the hundreds of kilobytes per room stay on
         # disk. The 3D client's scene route keeps them — that one is walked.
         with_surface=False)
+    # The unsaved placement of the shown models: {"": the building's fields, "<room id>": a room's}.
+    placements = data.get("model_placements") or {}
+    if not isinstance(placements, dict):
+        raise HTTPException(status_code=400, detail="model_placements must be an object")
+    from app.core.location_model3d import PlacementError, placed_meta
+    try:
+        for room_id, fields in placements.items():
+            meta = room_metas.get(room_id) if room_id else building_meta
+            if not meta:
+                continue
+            placed = placed_meta(meta, fields, room=bool(room_id))
+            if placed.get("rotation") != meta.get("rotation"):
+                placed.pop("water", None)       # it was found on the model as it stood
+            if room_id:
+                room_metas[room_id] = placed
+            else:
+                building_meta = placed
+    except PlacementError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     return compose_scene(draft, plan_width_m=plan_width_m,
                          building_meta=building_meta, room_metas=room_metas,
                          surface_kinds=library_kinds())
