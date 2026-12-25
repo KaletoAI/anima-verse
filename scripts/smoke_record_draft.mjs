@@ -25,7 +25,9 @@
  *     saved "x", read again as " x" trimmed to "X"        X | clean
  *     typed "y" while the save of "x" runs                y | dirty, then the next save gets {name: "y"}
  *     the save throws                                     everything stays unsaved; the message is "Error: …"
- *     another record opened while the save runs           the new record is untouched by its end
+ *     another record opened while the save runs           the new record is untouched by its end; a failed or partly
+ *       failed save of the one before is still said — the server bar names the record ("a: Error: no"), and a record that
+ *       was closed meanwhile says it in a dialog
  *     a second Save while one runs                        one write
  *     saved over a clash (somebody wrote v2, the server took ours) -> the clash is over: the version is v2
  *   What is said: default "Saved"; the save's own message; '' says nothing; a part refused = "Not everything was saved …".
@@ -151,7 +153,8 @@ class Node {
 }
 const page = {
   window: { addEventListener: (type, fn) => listeners.add(fn), removeEventListener: (type, fn) => listeners.delete(fn) },
-  document: { createElement: (tag) => new Node(tag) },
+  document: { createElement: (tag) => new Node(tag), body: new Node('body'), addEventListener() {} },
+  setTimeout: () => 0,
 };
 vm.runInNewContext(readFileSync(join(ROOT, 'static/admin/admin-core.js'), 'utf8'), page);
 const reloadAsks = () => {
@@ -303,6 +306,25 @@ try {
     }
     await tick();
   }
+
+  // ── a save that fails after its record was left ───────────────────────────
+  for (const [answer, says] of [[new Error('no'), 'a: Error: no'], [{ failed: ['name'] }, 'a: Not everything was saved']]) {
+    const left = serverPage('a', rec('a', null, 1), 'v1');
+    left.set({ name: 'x' });
+    const run = left.save();
+    left.read('b', rec('n', null, 5), 'w1');
+    left.s.answer(answer);
+    await run;
+    eq('server page: left, ' + says, left.s.said.at(-1), says);
+    eq('server page: … the new record', left.look()[1], false);
+  }
+  const gone = serverPage('a', rec('a', null, 1), 'v1');
+  gone.set({ name: 'x' });
+  const last = gone.save();
+  gone.record.close();
+  gone.s.answer(new Error('no'));
+  await last;
+  eq('server page: closed, says it in a dialog', page.document.body.children.at(-1)?.children[0].children[0].textContent, 'a: Error: no');
 
   // ── what counts as equal, in both copies of the rule ──────────────────────
   const { sameValue } = rules;

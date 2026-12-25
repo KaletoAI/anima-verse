@@ -70,6 +70,21 @@ function askDialog(build, cancelValue = null) {
     });
 }
 
+/** Says something the page has no place for any more; stays until it is read. */
+function tell(message) {
+    return askDialog((box, close) => {
+        const text = document.createElement('p');
+        text.textContent = message;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Close';
+        button.addEventListener('click', () => close(null));
+        box.appendChild(text);
+        box.appendChild(button);
+        setTimeout(() => button.focus(), 0);
+    });
+}
+
 /** The question before unsaved work goes; true = it may. */
 function askDiscard(message = 'The open entry has changes that were never saved. Continuing discards them.') {
     return askDialog((box, close) => {
@@ -124,8 +139,8 @@ function warnBeforeUnload(ev) {
  *   record.close();                                        // the row is gone: it no longer asks
  *
  * `save(changed, draft)` throws when nothing was stored; when a part was refused it answers {failed: [field, …]}, and
- * exactly those stay unsaved. The bar shows its message ('' = none) or the error. For a record saved under a revision
- * pass what it was read from as `source`; `loaded` is the source a save may name.
+ * exactly those stay unsaved. The bar shows its message ('' = none) or the error; a failure that ends after another record
+ * was opened (or this one closed) is still reported, under the id it belongs to. For a record saved under a revision pass what it was read from as `source`; `loaded` is the source a save may name.
  */
 function recordDraft({ id, stored, source = stored, save, onChange }) {
     let state, opened, saving = false, bar = null, note = '', failed = false;
@@ -205,7 +220,13 @@ function recordDraft({ id, stored, source = stored, save, onChange }) {
             if (saving) return false;
             const sent = changes();
             if (!Object.keys(sent).length) return true;
-            const from = opened;
+            const from = opened, name = id;
+            /** The record is no longer the open one: its edits are gone, so the failure must not pass in silence. */
+            const report = text => {
+                if (from === opened && recordDrafts.has(record)) return say(text, true);
+                const named = name + ': ' + text;
+                return recordDrafts.has(record) ? say(named, true) : void tell(named);
+            };
             saving = true;
             say('');
             paint();
@@ -217,9 +238,9 @@ function recordDraft({ id, stored, source = stored, save, onChange }) {
                     const done = Object.fromEntries(Object.entries(sent).filter(([key]) => !refused.includes(key)));
                     state = { ...state, base: { ...state.base, ...done }, clash: state.clash.filter(key => !(key in done)) };
                     say(message ?? (whole ? 'Saved' : 'Not everything was saved — the rest is still marked as unsaved'), !whole);
-                }
+                } else if (!whole) report(message || 'Not everything was saved');
             } catch (e) {
-                if (from === opened) say('Error: ' + e.message, true);
+                report('Error: ' + e.message);
             } finally {
                 saving = false;
                 paint();

@@ -138,7 +138,7 @@ export function CollisionScales({ character, collision, scales, disabled, onPrev
       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
         <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={busy || !changed}
           title={changed ? t('Unsaved changes') : undefined}
-          onClick={() => void save().then(onSaved)}>{t('Save')}</button>
+          onClick={() => { void save().then((ok) => { if (ok) void onSaved() }) }}>{t('Save')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
           title={t('Back to the saved values')}
           onClick={discard}>{t('Discard changes')}</button>

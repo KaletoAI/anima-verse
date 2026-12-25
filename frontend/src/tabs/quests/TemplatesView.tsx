@@ -20,7 +20,7 @@ import {
 } from './api'
 import type { GenerateJob, TemplateListRow, TemplateRow } from './api'
 import {
-  ORIGIN_LABELS, canKeep, canSave, cleanTranslations, clientIssues, draftToRow, emptyDraft, generateJobActive,
+  ORIGIN_LABELS, canKeep, cleanTranslations, clientIssues, draftToRow, emptyDraft, generateJobActive,
   questErrorText, rowToDraft,
 } from './questsModel'
 import type { Catalog, Issue, TemplateDraft, TemplateFilter } from './questsModel'
@@ -392,7 +392,6 @@ export function TemplatesView({ onGuard, onStarted }: {
               onCancel={draft.id ? undefined : () => { loadDraft(null); setIssues([]); setError('') }}
               onDelete={draft.id ? () => setPendingDelete(true) : undefined}
               disabled={saving}
-              saveDisabled={!canSave(draft, dirty)}
               dirty={dirty}
               extra={
                 <>

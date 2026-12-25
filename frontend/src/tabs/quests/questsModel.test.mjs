@@ -24,7 +24,6 @@
 //   to beyond the end clamps (1, 9) -> [a,c,b]; a no-move (1, 1) returns the SAME array; from out of range -> same;
 // - filterOptions over ["Old Key", "Lamp", "Key ring"] with "key" -> Old Key, Key ring (case-insensitive); "  "
 //   keeps all; "lamp" with "Old Key" selected keeps Old Key (the shown value) and Lamp;
-// - canSave: a new template (id "") -> true even when not dirty; a stored one only when dirty; no draft -> false;
 // - questErrorText with an identity t: code "has_open_runs" -> its text; "bad_request" with message "title is
 //   required" -> "The input was refused. title is required"; an unknown code "" -> the message itself.
 // Stage 2 (Task 11):
@@ -95,7 +94,7 @@ function moduleUrl(file) {
   return url;
 }
 const { rowToDraft, draftToRow, emptyDraft, issuesAt, newStepId, rolesOfKinds, bindingFor, bindingsComplete, stepProgress,
-  placeholderList, moveItem, filterOptions, canSave, canKeep, generatedParam, ORIGIN_LABELS,
+  placeholderList, moveItem, filterOptions, canKeep, generatedParam, ORIGIN_LABELS,
   questErrorText, ERROR_CODE_TEXTS, ISSUE_CODE_TEXTS, issueText, issuePathLabel,
   entryObjectKind, scopeAt, targetOptions, clientIssues, draftWarnings, newEffectKey,
   pickFromBinding, generateJobActive,
@@ -212,14 +211,6 @@ const errand = {"title": "Errand", "summary": "Run an errand for someone.", "gm_
   assert.deepEqual(names('key'), ['Old Key', 'Key ring']);
   assert.deepEqual(names('  '), ['Old Key', 'Lamp', 'Key ring']);
   assert.deepEqual(names('lamp', 'k1'), ['Old Key', 'Lamp']);
-}
-{
-  const fresh = rowToDraft({});
-  const stored = rowToDraft({ ...errand, id: 'qt_1', revision: 2 });
-  assert.equal(canSave(fresh, false), true);
-  assert.equal(canSave(stored, false), false);
-  assert.equal(canSave(stored, true), true);
-  assert.equal(canSave(null, true), false);
 }
 {
   const t = (s) => s;

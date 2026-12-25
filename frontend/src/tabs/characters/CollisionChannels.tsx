@@ -22,7 +22,7 @@
  *   the same Save (`saveTeeth`, `model3d_opts.mouth_teeth`) — stored only; the extension step becomes due and the
  *   Build applies it (local, 0 jobs). With teeth the readout beside Open names the free height between them.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChannelOverride, CollisionPayload } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
@@ -97,6 +97,8 @@ export function CollisionChannels({ character, collision, overrides, declaration
   const stored = useMemo(() => Object.fromEntries(declarations.map(d => [d.id, overrideOf(overrides, d.id, d.cone_deg, d.tilt_deg)])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [storedKey])
+  /** Whether the last save stored anything: one that did not has nothing to read again. */
+  const wrote = useRef(false)
   const settings = useMemo((): ChannelsDraft => ({ channels: stored, teeth: storedTeeth }), [stored, storedTeeth])
   const { draft: edited, set: setEdited, dirty: changed, saving, save, discard } = useRecordDraft({
     id: character, stored: settings,
@@ -105,7 +107,7 @@ export function CollisionChannels({ character, collision, overrides, declaration
       const failed: (keyof typeof next)[] = []
       let failure = ''
       const attempt = async (field: keyof typeof next, run: () => Promise<unknown>) => {
-        try { await run() } catch (e) { failed.push(field); failure = failure || (e as Error).message }
+        try { await run(); wrote.current = true } catch (e) { failed.push(field); failure = failure || (e as Error).message }
       }
       if (changes.channels)
         await attempt('channels', () => saveChannelOverrides(apiPost, character, overridesToSave(overrides, declarations, next.channels)))
@@ -255,7 +257,7 @@ export function CollisionChannels({ character, collision, overrides, declaration
           <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
             <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={busy || !changed}
               title={t('Stores the values only — nothing is recomputed, no jobs')}
-              onClick={() => void save().then(onSaved)}>{t('Save')}</button>
+              onClick={() => { wrote.current = false; void save().then(() => { if (wrote.current) void onSaved() }) }}>{t('Save')}</button>
             <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
               title={t('Back to the saved values')} onClick={discard}>{t('Discard changes')}</button>
             <button type="button" className="ga-btn ga-btn-sm" disabled={busy || atDefaults}

@@ -447,11 +447,6 @@ export function filterOptions<T>(options: T[], query: string, label: (o: T) => s
   return options.filter((o) => (selected && value(o) === selected) || label(o).toLowerCase().includes(q))
 }
 
-/** True when the template editor's Save does something: a new template (no id yet) or unsaved edits. */
-export function canSave(draft: TemplateDraft | null, dirty: boolean): boolean {
-  return !!draft && (!draft.id || dirty)
-}
-
 /** True only for a stored template draft whose `kept` flag is false. */
 export function canKeep(d: TemplateDraft | null): boolean {
   return !!d && Boolean(d.id) && d.kept === false

@@ -89,12 +89,12 @@ export function MeshRepairPanel({ character, state, disabled, onSaved, onStarted
       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
         <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={locked || !changed || !!invalid}
           title={t('Saves the settings without running anything')}
-          onClick={() => void save().then(onSaved)}>{t('Save')}</button>
+          onClick={() => { void save().then((ok) => { if (ok) void onSaved() }) }}>{t('Save')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={locked || !changed}
           title={t('Back to the saved values')}
           onClick={discard}>{t('Discard changes')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={locked || changed}
-          title={changed ? t('Save or revert the settings first') : t('Repairs the base mesh again with the saved settings, then rebuilds its extension bones — on this computer, no hub job. Fitted outfit pieces refit afterwards.')}
+          title={changed ? t('Save or discard your edits first') : t('Repairs the base mesh again with the saved settings, then rebuilds its extension bones — on this computer, no hub job. Fitted outfit pieces refit afterwards.')}
           onClick={() => void repair()}>{t('Repair again (local, no hub job)')}</button>
       </div>
       {state.due && !changed ? <div className="ga-hint">{t('Settings saved, not applied yet — Repair again or Run all applies them (local, no hub job).')}</div> : null}
