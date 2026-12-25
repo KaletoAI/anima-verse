@@ -70,6 +70,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core import thumbnails
 from app.core.log import get_logger
 from app.core.timeutils import utc_now_iso
 
@@ -859,6 +860,7 @@ def delete_texture(kind: str, filename: str = "") -> bool:
         # Validate selection.json before unlinking any version files so a
         # corrupt registry blocks the delete cleanly without partial loss.
         sel = _read_selection(strict=True)
+        thumbnails.forget_sources(targets)
         for p in targets:
             p.unlink()
             _sidecar_path(p).unlink(missing_ok=True)

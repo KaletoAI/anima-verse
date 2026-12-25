@@ -2348,8 +2348,7 @@ def props_admin() -> Dict[str, Any]:
     a variant's face budget, i.e. the number a run would really start on.
     ``prompt_styles``/``prompt_negatives`` carry the same three prop use cases
     (front, back, side) so the view dialog can prefill both fields per view."""
-    from app.core.props import (compose_prompt, is_pending, list_props,
-                                pending_variants)
+    from app.core.props import compose_prompt, generation_status, list_props
     from app.core.model3d import list_mesh_backends
     from app.imagegen.service import get_image_service
     svc = get_image_service()
@@ -2385,14 +2384,23 @@ def props_admin() -> Dict[str, Any]:
     except Exception:
         pass
     # A backdrop building's model is edited on the map (/world/buildings), never picked as a prop.
-    return {"props": [p for p in list_props(full=True) if not p.get("building")], "pending": is_pending(),
-            # WHICH variant of a pending prop is running, by store index — the
-            # strip puts its spinner on that chip, while `pending` stays the
-            # aggregate the library row shows.
-            "generating_variants": pending_variants(),
+    # The status is read BEFORE the records: a job that ends in between is asked about once more, never missed.
+    # `generating_variants` says WHICH variant of a pending prop is running, by store index — the strip puts its
+    # spinner on that chip, while `pending` stays the aggregate the library row shows.
+    status = generation_status()
+    return {**status,
+            "props": [p for p in list_props(full=True) if not p.get("building")],
             "image_backends": image_backends,
             "mesh_backends": mesh.get("backends", []),
             "mesh_default": mesh.get("default", "")}
+
+
+@router.get("/prop-status")
+def prop_status() -> Dict[str, Any]:
+    """Which props are generating right now — the small answer the Props tab polls instead of the library. Not below
+    ``/props/``, where it would hide a prop of that id."""
+    from app.core.props import generation_status
+    return generation_status()
 
 
 async def _require_prop_picks(data: Dict[str, Any]) -> None:
@@ -2438,7 +2446,7 @@ async def prop_generate(request: Request) -> Dict[str, Any]:
     variant strip. ``key_areas`` (``["picture", "glass"]``) asks the render
     for chroma-key panels and has every landing mesh split into picture areas
     (spec-picture-props.md § 2/3); an unknown kind is a 400.
-    Background job — poll /world/props for pending."""
+    Background job — poll /world/prop-status."""
     data = await request.json()
     return await asyncio.to_thread(_prop_generate_sync, data)
 
@@ -2719,7 +2727,7 @@ async def prop_regenerate(prop_id: str, request: Request) -> Dict[str, Any]:
     an ``image_only`` run renders (default the front), ``front_reference``
     slots that variant's front image as its appearance reference, and ``views``
     lists the extra views a MESH run sends along to the mesh alias. Background
-    job — poll /world/props for pending."""
+    job — poll /world/prop-status."""
     from app.core.props import get_prop
     if not get_prop(prop_id):
         raise HTTPException(status_code=404, detail="Prop not found")

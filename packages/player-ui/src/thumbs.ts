@@ -27,7 +27,12 @@ const THUMBABLE = [
   /^\/characters\/[^/]+\/images\/[^/]+$/,      // incl. .../images/profile
   /^\/world\/locations\/[^/]+\/gallery\/[^/]+$/,
   /^\/inventory\/items\/[^/]+\/image$/,
+  /^\/assets\/props\/[^/]+\/source$/,
+  /^\/assets\/surface-textures\/[^/]+$/,      // not .../maps/{stem}/{name}
 ]
+
+/** What of the query names the picture itself: which one (`transparent`, `variant`, `view`) and its version (`v`). */
+const KEPT_QUERY = ['transparent', 'variant', 'view', 'v']
 
 /** The device pixel ratio, clamped — a 3x phone would otherwise always land
  *  on the largest bucket for a 48 px icon. */
@@ -65,8 +70,8 @@ export function transparentPortraitUrl(url: string): string {
  * The thumbnail URL for a full-size image URL, or the input unchanged when the
  * server has no thumbnail route for it.
  *
- * `width` is a bucket (use `thumbWidth(cssPx)`). Preserve the transparent
- * variant; other queries are dropped because thumbnails are source-keyed.
+ * `width` is a bucket (use `thumbWidth(cssPx)`). `KEPT_QUERY` goes along;
+ * other queries are dropped because thumbnails are source-keyed.
  */
 export function thumbUrl(url: string, width: number): string {
   if (!url) return url
@@ -77,6 +82,7 @@ export function thumbUrl(url: string, width: number): string {
   const path = queryAt < 0 ? base : base.slice(0, queryAt)
   if (!THUMBABLE.some((re) => re.test(path))) return url
   const query = new URLSearchParams(queryAt < 0 ? '' : base.slice(queryAt + 1))
-  const transparent = query.get('transparent') === '1' ? '&transparent=1' : ''
-  return `/thumbs${path}?w=${width}${transparent}${hash}`
+  const kept = KEPT_QUERY.filter((key) => query.get(key))
+    .map((key) => `&${key}=${encodeURIComponent(query.get(key) as string)}`).join('')
+  return `/thumbs${path}?w=${width}${kept}${hash}`
 }

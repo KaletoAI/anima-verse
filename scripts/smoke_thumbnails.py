@@ -54,6 +54,14 @@ EXPECTED VALUES, all derived by hand from the contract in
     {f}``: non-sensitive (``images`` is in ``_PUBLIC_CHARACTER_SEGMENTS``),
     not public (a session is required) and not admin-only.
 
+13. PROPS AND SURFACE TEXTURES. ``/thumbs/assets/props/{id}/source`` serves the
+    same file as the full-size route: a 1024x1024 front at ``w=96`` is 96x96
+    (1024*96/1024), variant 1's 512x1024 front 96x192 (1024*96/512); a view that
+    is not there, variant 7, variant "x" and the view "top" are 404. A texture
+    of 1024x1024 at ``w=192`` is 192x192; "../x.jpg" is a 400, an unknown name a
+    404. Deleting the prop takes its two thumbnails out of the cache, deleting the
+    texture its one.
+
 The check also PRINTS the before/after byte size of the 1024x1536 PNG.
 
 Exits non-zero on the first failing expectation.
@@ -268,6 +276,36 @@ def main() -> int:
           auth.is_public_path(full), False)
     check("thumbnail path is not admin-only",
           auth.is_admin_only_path(thumbed, "GET"), False)
+
+    print("13) props and surface textures")
+    from app.core import props, surface_textures
+    cache = STORAGE / ".cache" / "thumbs"
+    before_props = {p.name for p in cache.iterdir()}
+    pid = props.create_prop(name="Stool")["id"]
+    props.add_variant(pid)
+    for index, size in ((0, (1024, 1024)), (1, (512, 1024))):
+        picture = STORAGE / f"p{index}.png"
+        write_png(picture, size)
+        props.save_source_image(pid, picture.read_bytes(), index)
+    shown = lambda **kw: thumb_size(Path(thumb_routes.thumb_prop_source(pid, req, **kw).path))[0]  # noqa: E731
+    check("front @ w=96", shown(w="96"), (96, 96))
+    check("front of variant 1 @ w=96", shown(w="96", variant="1"), (96, 192))
+    for bad in ({"view": "back"}, {"variant": "7"}, {"variant": "x"}, {"view": "top"}):
+        check_status(f"{bad} is a 404", lambda b=bad: thumb_routes.thumb_prop_source(pid, req, w="96", **b), 404)
+    textures = STORAGE / "textures"
+    textures.mkdir()
+    surface_textures._dir = lambda *, create=False: textures     # never the program's shared/ folder
+    surface_textures._surface_changed = lambda: None
+    Image.new("RGB", (1024, 1024), (90, 90, 90)).save(textures / "road_1700000001.jpg")
+    check("texture @ w=192",
+          thumb_size(Path(thumb_routes.thumb_surface_texture("road_1700000001.jpg", req, w="192").path))[0], (192, 192))
+    check_status("texture '../x.jpg'", lambda: thumb_routes.thumb_surface_texture("../x.jpg", req, w="192"), 400)
+    check_status("unknown texture", lambda: thumb_routes.thumb_surface_texture("road_1700000002.jpg", req, w="192"), 404)
+    added = lambda: len({p.name for p in cache.iterdir()} - before_props)  # noqa: E731
+    check("cached: two of the prop, one of the texture", added(), 3)
+    props.delete_prop(pid)
+    check("prop deleted", added(), 1)
+    check("texture deleted", (surface_textures.delete_texture("road", "road_1700000001.jpg"), added()), (True, 0))
 
     print()
     if FAILURES:

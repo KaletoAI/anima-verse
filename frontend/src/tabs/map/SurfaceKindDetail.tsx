@@ -13,7 +13,7 @@
 import { useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { DetailToolbar } from '../../components/DetailToolbar'
-import { Field } from '@anima/player-ui'
+import { Field, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { openLightbox } from '../../components/Lightbox'
 import { SurfaceMaterialPreview } from './SurfaceMaterialPreview'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -85,7 +85,7 @@ export function SurfaceKindDetail({
   const activePreviewUrl = active
     ? (effectivePbr === 'full'
         ? `/assets/surface-textures/maps/${encodeURIComponent(activeStem)}/basecolor?v=${cacheBump}`
-        : `${active.url}?v=${cacheBump}`)
+        : active.url)
     : undefined
   // One object per set of maps: a new one makes the preview build its material again, at every key typed.
   const activePreviewMaps = useMemo(() => (effectivePbr !== 'off' ? {
@@ -248,7 +248,7 @@ export function SurfaceKindDetail({
             return (
             <div key={v.filename} className={`ga-tex-card${v.active ? ' is-active' : ''}`}>
               <img
-                src={`${v.url}?v=${cacheBump}`}
+                src={thumbUrl(v.url, thumbWidth(128))} loading="lazy" decoding="async"
                 alt={`${group.kind} ${v.filename}`}
                 title={t('Click to enlarge')}
                 onClick={() => onZoom(v)}

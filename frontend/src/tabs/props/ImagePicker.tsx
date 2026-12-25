@@ -14,6 +14,7 @@
  * which is not a storable state (an empty value is no value).
  */
 import { useEffect, useState } from 'react'
+import { thumbUrl, thumbWidth } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { loadLocations, type LocationRef } from '../../lib/refs'
 import { ZoomButton } from '../../components/ZoomButton'
@@ -123,8 +124,8 @@ export function ImagePicker({ value, onChange, height = 150, placesOnly = false 
                 }}
               >
                 <img
-                  src={urlOf(f)} alt={f}
-                  style={{ height: height - 12, width: 'auto', borderRadius: 4,
+                  src={thumbUrl(urlOf(f), thumbWidth(height))} alt={f} loading="lazy" decoding="async"
+                  style={{ height: height - 12, width: 'auto', minWidth: 40, borderRadius: 4,
                     display: 'block', objectFit: 'cover' }}
                 />
                 <ZoomButton item={{ src: urlOf(f), alt: f }} />

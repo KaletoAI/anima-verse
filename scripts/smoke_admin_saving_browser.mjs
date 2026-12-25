@@ -32,6 +32,10 @@
  *             without a click shows it once the file is right, a name typed meanwhile stands. Level 40 of r1 while a detection
  *             runs (the file is stale): Save -> refused, both edits stay. It
  *             finds r7 instead: Save -> 422, the page says that the edits of the area were dropped, the name stands; Save -> stored
+ *   pictures  no save, but what the library loads: Stool, Lamp and Shelf with a picture of 1024 px each -> their rows ask for the
+ *             96 px thumbnail, lazily, and no full picture is loaded. Stool "is generated" (said by the answers here): in 7 s the
+ *             status is asked at 3 and 6 s, the list not once. Stool gets a new picture and is done -> one new list, one
+ *             address of the three is another one, one picture is loaded, and nothing is asked any more
  *   boundary  a corner of the 20 m plot dragged -> 0 writes, Save lights up; Save -> 1 write (the place), the corner stored
  *   map       Tavern set down (it gets the 10 m square) and turned by 90, Manor set down 40 m beside it -> 0 writes, "Save (2)"; Save ->
  *             1 write (/placements with both, a boundary with its base for Tavern alone), stored. A corner of Tavern dragged ->
@@ -132,6 +136,12 @@ for i, areas in enumerate(([{"id": "glass_1", "kind": "glass", "size_m": [1, 1],
         "extent_snapped": [2, 1, 1], "regions": [{"id": "r1", "kind": "basin", "confidence": "sure", "enabled": True, "holes": [],
         "level": 0.5, "bed": 0.0, "outline": [[-0.8, -0.4], [0.8, -0.4], [0.8, 0.4], [-0.8, 0.4]], "area_m2": 1.28, "depth_m": 0.5,
         "look": {"preset": "pool", "tint": "#3aa7c4", "clarity": 0.75}}]}))
+import io
+def big_png(colour):
+    out = io.BytesIO(); Image.new("RGB", (1024, 1024), colour).save(out, "PNG"); return out.getvalue()
+pictured = {}
+for name, colour in (("Stool", (200, 90, 60)), ("Lamp", (90, 200, 60)), ("Shelf", (60, 90, 200))):
+    pictured[name] = props.create_prop(name=name)["id"]; props.save_source_image(pictured[name], big_png(colour))
 folder = w.get_gallery_dir(place); folder.mkdir(parents=True)
 for i, name in enumerate(("a.png", "b.png")):
     Image.new("RGB", (32, 32), (90 + 60 * i, 90, 60)).save(folder / name)
@@ -162,7 +172,7 @@ from pathlib import Path
 shipped = Path(paths.__file__).resolve().parents[2] / "shared/models/clips"
 for name in ("greeting-hug__a.fbx", "greeting-hug__b.fbx", "greeting-hug.json", "idle.fbx", "idle.json"):
     shutil.copy(shipped / name, paths.get_animation_clips_dir() / name)
-ready = {"place": place, "mug": mug, "manor": manor["id"], "models": models, "prop": prop, "pool": pool, "bun": bun, "coat": coat, "work": work, "leisure": leisure}
+ready = {"place": place, "mug": mug, "manor": manor["id"], "models": models, "prop": prop, "pictured": pictured, "pool": pool, "bun": bun, "coat": coat, "work": work, "leisure": leisure}
 `
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNsaGj4DwAFhAKAjM1mJgAAAABJRU5ErkJggg==', 'base64')
 
@@ -539,6 +549,45 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await settle()
     const now = await json('/world/props/' + ready.prop + '/variants')
     assert.deepEqual([(await json('/world/props')).props.find(p => p.id === ready.prop).name, now.variants[1].water[0].id], ['Basin with water', 'r7'])
+  })
+
+  await run('pictures', async () => {
+    const stool = ready.pictured.Stool, asked = { list: 0, status: 0 }, loaded = []
+    let running = true
+    const says = () => (running ? { pending: [stool], generating_variants: { [stool]: [0] }, stamps: { [stool]: '1' } } : { pending: [], generating_variants: {}, stamps: {} })
+    const list = url => url.pathname === '/world/props', status = url => url.pathname === '/world/prop-status'
+    await page.route(list, async route => { asked.list += 1; const got = await route.fetch(); await route.fulfill({ response: got, json: { ...await got.json(), ...says() } }) })
+    await page.route(status, route => { asked.status += 1; return route.fulfill({ json: says() }) })
+    const watch = r => { if (/\/source$/.test(new URL(r.url()).pathname) && r.method() === 'GET') loaded.push(r.url().slice(base.length)) }
+    page.on('request', watch)
+    try {
+      await open('Props')
+      const row = name => page.locator('.ga-list-row').filter({ hasText: name }).locator('img')
+      const names = ['Stool', 'Lamp', 'Shelf']
+      const look = () => Promise.all(names.map(name => row(name).evaluate(img => [img.getAttribute('src'), img.loading, img.naturalWidth])))
+      await page.waitForFunction(() => [...document.querySelectorAll('img.ga-list-thumb')].filter(img => img.naturalWidth).length === 3)
+      const first = await look()
+      await shot('pictures')
+      first.forEach(([src, loading, width], i) => {
+        assert.match(src, new RegExp('^/thumbs/assets/props/' + ready.pictured[names[i]] + '/source\\?w=96&v=[0-9a-f]+$'))
+        assert.deepEqual([loading, width], ['lazy', 96])
+      })
+      assert.deepEqual([...new Set(loaded)].sort(), first.map(one => one[0]).sort())
+      const lists = asked.list, stati = asked.status
+      await page.waitForTimeout(7000)
+      assert.deepEqual([asked.list - lists, asked.status - stati >= 2], [0, true])
+      loaded.length = 0
+      const sent = await page.request.post(base + '/world/props/' + stool + '/variants/0/source', { multipart: { file: { name: 'new.png', mimeType: 'image/png', buffer: await (await page.request.get(base + '/assets/props/' + ready.pictured.Lamp + '/source')).body() } } })
+      assert.equal(sent.status(), 200, await sent.text())
+      running = false
+      await page.waitForFunction(old => document.querySelector('img.ga-list-thumb[src^="' + old.split('?')[0] + '"]')?.getAttribute('src') !== old, first[0][0])
+      await settle()
+      const second = await look(), other = names.filter((_, i) => second[i][0] !== first[i][0])
+      assert.deepEqual([other, asked.list - lists, loaded], [['Stool'], 1, [second[0][0]]])
+      const done = asked.status
+      await page.waitForTimeout(4000)
+      assert.deepEqual([asked.status, asked.list - lists, writes], [done, 1, []])
+    } finally { page.off('request', watch); await page.unroute(list); await page.unroute(status) }
   })
 
   await run('boundary', async () => {

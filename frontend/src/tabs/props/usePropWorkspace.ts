@@ -647,10 +647,10 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   // prop record answers only until the list has arrived — its image fields ARE
   // the primary variant's.
   const shownImage: PropSourceImage | null = shownVariant
-    ? (shownVariant.has_source ? shownVariant.image : null)
+    ? (shownVariant.has_source ? shownVariant.images.front || shownVariant.image : null)
     : (variants.length === 0 && variant === 0 && prop.has_source
       ? { backend: prop.backend_image || '', prompt: prop.prompt || '',
-        negative: prop.negative || '', generated_at: prop.source_generated_at || '' }
+        negative: prop.negative || '', generated_at: prop.source_generated_at || '', version: prop.source_version }
       : null)
 
   /** The picture's own provenance as ONE tooltip text, hung on the IMAGE and
@@ -700,7 +700,7 @@ export function usePropWorkspace({ prop, pending, generatingVariants, cacheBump,
   // Another variant (or another file of it) means another mesh — its box is
   // measured when it has loaded, never inherited from the one before.
   useEffect(() => { setShownBbox(null) }, [prop.id, variant, previewFile])
-  useEffect(() => { setSrcOk(true) }, [prop.id, variant, reloadKey])
+  useEffect(() => { setSrcOk(true) }, [prop.id, variant, reloadKey, shownImage?.version])
 
   // How big the DISPLAYED variant really is — the size belongs to the VARIANT
   // (2026-08-25), so this is a plain read of the chip that is open. Everything

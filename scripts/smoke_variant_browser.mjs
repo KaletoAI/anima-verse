@@ -834,11 +834,15 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
   await list.filter({ hasText: 'Open sign' }).click()
   await page.locator('.prop-workspace-container .ga-variant-mark', { hasText: 'own version' }).first().waitFor()
   await shot('marks-props')
-  let signRuns = true, checks = 0
+  let signStatus = null
+  let signRuns = true, checks = 0, writes = 0
   await page.route(url => url.pathname === '/world/props', async one => {
     const answer = await one.fetch(), said = await answer.json(), sign = said.props.find(prop => prop.name === 'Open sign').id
-    await one.fulfill({ response: answer, json: { ...said, pending: signRuns ? [sign] : [], generating_variants: signRuns ? { [sign]: [0] } : {} } })
+    signStatus = () => (signRuns ? { pending: [sign], generating_variants: { [sign]: [0] }, stamps: { [sign]: String(++writes) } } : { pending: [], generating_variants: {}, stamps: {} })
+    await one.fulfill({ response: answer, json: { ...said, ...signStatus() } })
   })
+  // The job writes to the prop again and again, so the list is read anew each time.
+  await page.route(url => url.pathname === '/world/prop-status', one => one.fulfill({ json: signStatus() }))
   page.on('request', (r) => { if (/^\/world\/props\/[^/]+\/validate$/.test(new URL(r.url()).pathname)) checks++ })
   await page.reload()
   await list.filter({ hasText: 'Open sign' }).click()
@@ -852,6 +856,7 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
   await page.waitForTimeout(4000)
   assert.equal(asked.length, opened[0] + 1, 'once when the job has ended')
   await page.unroute(url => url.pathname === '/world/props')
+  await page.unroute(url => url.pathname === '/world/prop-status')
   step('a prop that is generated is no question')
   await page.goto(base + '/game-admin#/characters')
   await list.filter({ hasText: 'demo-new' }).locator('.ga-variant-mark', { hasText: 'only here' }).waitFor()

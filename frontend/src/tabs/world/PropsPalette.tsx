@@ -14,11 +14,13 @@
  * not while a floor plan is being edited, so a Refresh button beats a poll.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { thumbUrl, thumbWidth } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { HiddenHere, VariantMark } from '../../components/VariantMark'
 import { ZoomButton } from '../../components/ZoomButton'
 import { markOf, propWord, useVariantMarks } from '../../lib/variantMarks'
+import { propPictureUrl } from '../props/propStatus'
 import type { PropFull } from '../props/propTypes'
 import { PropVariantPicker } from './PropVariantPicker'
 
@@ -44,8 +46,6 @@ export function PropsPalette({
   const [loaded, setLoaded] = useState(false)
   const [query, setQuery] = useState('')
   const [catFilter, setCatFilter] = useState('')
-  // Bumped by Refresh so freshly generated thumbnails are not served stale.
-  const [cacheBump, setCacheBump] = useState(0)
 
   const load = useCallback(() => {
     apiGet<{ props?: PropFull[] }>('/world/props')
@@ -86,7 +86,7 @@ export function PropsPalette({
         <button
           type="button"
           className="ga-btn ga-btn-sm"
-          onClick={() => { setCacheBump((b) => b + 1); load() }}
+          onClick={load}
           title={t('Reload the prop library')}
         >
           ↻
@@ -146,9 +146,11 @@ export function PropsPalette({
                   <img
                     className="ga-props-palette-thumb"
                     alt=""
-                    src={`/assets/props/${encodeURIComponent(p.id)}/source?v=${cacheBump}`}
+                    loading="lazy"
+                    decoding="async"
+                    src={thumbUrl(propPictureUrl(p.id, p.source_version), thumbWidth(44))}
                   />
-                  <ZoomButton item={{ src: `/assets/props/${encodeURIComponent(p.id)}/source?v=${cacheBump}`, alt: p.name }} />
+                  <ZoomButton item={{ src: propPictureUrl(p.id, p.source_version), alt: p.name }} />
                 </>
               ) : (
                 <span className="ga-props-palette-thumb" style={{ fontSize: 22 }}>📦</span>

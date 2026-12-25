@@ -170,6 +170,8 @@ export interface PropFull {
   source_generated_at?: string
   model_url?: string
   source_url?: string
+  /** Version of the picture behind `source_url`, for its address. */
+  source_version?: string
   /** Every ACTIVE model variant that HAS a mesh, in payload order — element 0
    *  is the primary variant, so its `tiers` is what an unqualified `/model`
    *  request serves. `variant` is the STORE INDEX, not the position in this
@@ -370,6 +372,8 @@ export interface PropSourceImage {
   negative: string
   /** UTC ISO stamp of the render or upload ('' = no record). */
   generated_at: string
+  /** Version of the stored file, for its address (only on `images`). */
+  version?: string
 }
 
 /** How a prop variant's 3D model is authored / generated. */

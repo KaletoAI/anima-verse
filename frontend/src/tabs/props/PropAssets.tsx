@@ -10,6 +10,7 @@ import { SignBuildPanel } from './SignBuildPanel'
 import { TreeBuildPanel } from './TreeBuildPanel'
 import { PROP_EXTRA_VIEWS, PROP_VARIANT_GENERATORS, type PropVariantGenerator } from './propTypes'
 import { propGenerationTarget } from './propOperations'
+import { propPictureUrl } from './propStatus'
 import { LiveNumber } from '../../components/LiveNumber'
 import { SliderInput } from '../../components/SliderInput'
 import { DESC_ROWS_OPEN, DESC_ROWS_REST, DIM_FIELDS, SINK_LIMIT_M } from './variantFields'
@@ -231,11 +232,11 @@ export function PropAssets({ workspace, guard }: {
             </div>
             {shownImage && srcOk ? (
               <img
-                src={`/assets/props/${enc}/source?variant=${variant}&v=${reloadKey}`}
+                src={propPictureUrl(prop.id, shownImage.version, { variant })}
                 alt={t('Source image')}
                 onError={() => setSrcOk(false)}
                 {...enlarge(
-                  { src: `/assets/props/${enc}/source?variant=${variant}&v=${reloadKey}`, alt: `${prop.name} — ${t('Source image')}` },
+                  { src: propPictureUrl(prop.id, shownImage.version, { variant }), alt: `${prop.name} — ${t('Source image')}` },
                   { width: '100%', maxHeight: 300,
                     objectFit: 'contain', borderRadius: 8,
                     border: '1px solid var(--border, #30363d)',
@@ -309,10 +310,10 @@ export function PropAssets({ workspace, guard }: {
                     <span className="ga-hint">{t(VIEW_LABEL[view])}</span>
                     {rec ? (
                       <img
-                        src={`/assets/props/${enc}/source?variant=${variant}&view=${view}&v=${reloadKey}`}
+                        src={propPictureUrl(prop.id, rec.version, { variant, view })}
                         alt={t(VIEW_LABEL[view])}
                         {...enlarge(
-                          { src: `/assets/props/${enc}/source?variant=${variant}&view=${view}&v=${reloadKey}`,
+                          { src: propPictureUrl(prop.id, rec.version, { variant, view }),
                             alt: `${prop.name} — ${t(VIEW_LABEL[view])}`,
                             caption: rec.backend ? `${rec.backend}${rec.generated_at ? ` · ${rec.generated_at.slice(0, 10)}` : ''}` : t('Uploaded') },
                           { width: '100%', aspectRatio: '1', objectFit: 'contain', borderRadius: 6,

@@ -24,7 +24,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
-import { Field } from '@anima/player-ui'
+import { Field, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { SliderInput } from '../../components/SliderInput'
 import { HiddenHere, VariantMark } from '../../components/VariantMark'
 import { markOf, useVariantMarks } from '../../lib/variantMarks'
@@ -448,7 +448,7 @@ function ScatterSwatch({ color, name, imageUrl }: {
         }}>
           {imageUrl && !failed ? (
             <img
-              src={imageUrl}
+              src={thumbUrl(imageUrl, thumbWidth(PREVIEW_IMG_PX))}
               alt=""
               width={PREVIEW_IMG_PX}
               height={PREVIEW_IMG_PX}

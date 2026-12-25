@@ -261,7 +261,7 @@ def _document_revision(meta):
 
 from app.core.game_time import (current_season_tokens, sanitize_season_tags,
                                 season_tags_active)
-from app.core import hub_ops, light_spec, small_motion, variant_base, write_gate
+from app.core import hub_ops, light_spec, small_motion, thumbnails, variant_base, write_gate
 from app.core.keyed_lock import keyed_lock
 from app.core.log import get_logger
 from app.core.model_store import (DEFAULT_TIER, ModelGallery, companion_files,
@@ -3830,6 +3830,7 @@ def delete_prop(prop_id: str) -> bool:
     d = _prop_dir(prop_id)
     if not d or not d.exists():
         return False
+    thumbnails.forget_sources(d.glob("source*.png"))
     shutil.rmtree(d, ignore_errors=True)
     logger.info("Prop %s deleted", safe_prop_id(prop_id))
     return True
@@ -5428,6 +5429,7 @@ def _delete_variant_record(prop_id: str, variant: int) -> bool:
     for view in VIEWS:
         img = _source_file(pid, i, view=view)
         if img and img.exists():
+            thumbnails.forget_sources([img])
             img.unlink()
     entries.pop(i)
     meta[VARIANTS_KEY] = entries
@@ -6088,6 +6090,7 @@ def delete_source_image(prop_id: str, variant: Any, view: str) -> bool:
     p = source_path(prop_id, variant, view=view)
     if not p:
         return False
+    thumbnails.forget_sources([p])
     p.unlink()
     meta = read_sidecar(prop_id)
     _drop_image_meta(meta, _stem_of(prop_id, variant), view)
@@ -6095,13 +6098,23 @@ def delete_source_image(prop_id: str, variant: Any, view: str) -> bool:
     return True
 
 
+def picture_version(path: Optional[Path]) -> str:
+    """The version of a stored picture for its address (``?v=``): the file's mtime, so it changes with THIS picture
+    alone. ``""`` without a file."""
+    try:
+        return f"{path.stat().st_mtime_ns:x}" if path else ""
+    except OSError:
+        return ""
+
+
 def variant_images(prop_id: str, variant: Any = None) -> Dict[str, Dict[str, str]]:
-    """``{view: provenance}`` for every view whose file exists on this
+    """``{view: provenance + version}`` for every view whose file exists on this
     variant — what the detail's source panel renders its four tiles from."""
     meta = read_sidecar(prop_id)
     stem = _stem_of(prop_id, variant)
-    return {v: _image_meta(meta, stem, v) for v in VIEWS
-            if source_path(prop_id, variant, view=v)}
+    paths = {v: source_path(prop_id, variant, view=v) for v in VIEWS}
+    return {v: {**_image_meta(meta, stem, v), "version": picture_version(p)}
+            for v, p in paths.items() if p}
 
 
 @_author_write
@@ -6946,7 +6959,8 @@ def _prop_record(prop_id: str, meta: Dict[str, Any], *, full: bool,
         # Image + provenance of the PRIMARY variant — the same file the bare
         # `/source` URL serves, so the list thumbnail and the record agree.
         # The per-variant records are in `list_variants`.
-        has_source = source_path(prop_id) is not None
+        source = source_path(prop_id)
+        has_source = source is not None
         image = _image_meta(meta, entries[active_idx[0]]["stem"])
         # What the library LIST needs to flag an incomplete prop: how many of
         # the ACTIVE variants (the ones a scene renders) still lack their mesh
@@ -7015,6 +7029,7 @@ def _prop_record(prop_id: str, meta: Dict[str, Any], *, full: bool,
             "model_url": f"/assets/props/{prop_id}/model" if has_model else "",
             "model_file": active_file.name if active_file else "",
             "source_url": f"/assets/props/{prop_id}/source" if has_source else "",
+            "source_version": picture_version(source),
             # Always the EFFECTIVE factor, never the raw key: the admin field
             # shows what applies, and "absent" is not a state a form can edit.
             "sway_factor": sway_factor_of(meta),
@@ -7156,6 +7171,19 @@ def pending_variants(prop_id: str = "") -> Dict[str, List[int]]:
             continue
         out.setdefault(pid, set()).add(idx)
     return {pid: sorted(idx) for pid, idx in out.items()}
+
+
+def generation_status() -> Dict[str, Any]:
+    """What a poll of the library asks while something runs — no record is read:
+    ``{pending: [prop id], generating_variants: {prop id: [store index]}, stamps: {prop id: str}}``.
+    The stamp of a running prop changes with every write of its sidecar, so a picture that has landed while the mesh
+    is still being made is noticed."""
+    running = dict(sorted(pending_variants().items()))
+    stamps = {}
+    for pid in running:
+        d = _prop_dir(pid)
+        stamps[pid] = picture_version(d / SIDECAR_NAME if d else None)
+    return {"pending": list(running), "generating_variants": running, "stamps": stamps}
 
 
 def variant_generating(prop_id: str, variant: Any) -> bool:

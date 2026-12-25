@@ -11,7 +11,7 @@
  * starting state.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Modal, ConfirmDialog } from '@anima/player-ui'
+import { Modal, ConfirmDialog, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { BulkPublishButton, ImportButton } from '../../components/ImportExport'
 import { ListPane } from '../../components/ListPane'
 import { HiddenHere, VariantMark } from '../../components/VariantMark'
@@ -30,7 +30,8 @@ import { propGenerationTarget, propGenerationAuthor, resolveVariantAfterBarrier,
 import type {
   ImageBackendInfo, MeshBackendInfo, PropFull, PropSourceImage, PropVariant, PropView, PropWorkspaceArea,
 } from './propTypes'
-import { pollGoesOn } from '../../lib/guardedPoll'
+import { guardedInterval, pollGoesOn } from '../../lib/guardedPoll'
+import { NOTHING_RUNS, finishedProps, propPictureUrl, statusKey, type PropStatus } from './propStatus'
 
 export type { ImageBackendInfo, MeshBackendInfo, PropFull, PropMarker } from './propTypes'
 
@@ -54,7 +55,11 @@ export function PropsTab() {
   const [loaded, setLoaded] = useState(false)
   const [selected, setSelected] = useState('')
   const [area, setArea] = useState<PropWorkspaceArea>('overview')
-  const [cacheBump, setCacheBump] = useState(0)
+  // Per prop: raised when something of THIS prop has finished, so its open detail reads anew and no other one does.
+  const [bumps, setBumps] = useState<Record<string, number>>({})
+  const bump = useCallback((ids: string[]) => {
+    if (ids.length) setBumps((cur) => ({ ...cur, ...Object.fromEntries(ids.map((id) => [id, (cur[id] || 0) + 1])) }))
+  }, [])
   const [creating, setCreating] = useState(false)
   const [libraryOpen, setLibraryOpen] = useState(false)
   const libraryButton = useRef<HTMLButtonElement>(null)
@@ -168,18 +173,32 @@ export function PropsTab() {
     else goTo(id, creating)
   }, [dirty, goTo, guardForms, selected])
 
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  /** Stops the running poll; null while none runs. */
+  const pollRef = useRef<(() => void) | null>(null)
+  /** What ran according to the last list. */
+  const statusRef = useRef<PropStatus>(NOTHING_RUNS)
+  /** Props a job was started for, until the poll ends: one that is over before the first look is not missed. */
+  const startedRef = useRef(new Set<string>())
+  const loadsRef = useRef({ sent: 0, shown: 0 })
 
   const load = useCallback(async () => {
+    const turn = ++loadsRef.current.sent
     try {
-      const d = await apiGet<{ props?: PropFull[]; pending?: string[]
-        generating_variants?: Record<string, number[]>
+      const d = await apiGet<PropStatus & { props?: PropFull[]
         image_backends?: ImageBackendInfo[]; mesh_backends?: MeshBackendInfo[]
         mesh_default?: string }>(
         '/world/props')
+      // An older answer that arrives late says nothing new.
+      if (turn < loadsRef.current.shown) return d
+      loadsRef.current.shown = turn
+      const finished = finishedProps(statusRef.current, d)
+      statusRef.current = d
+      finished.forEach((id) => startedRef.current.delete(id))
       setProps(d.props || [])
-      setPending(d.pending || [])
-      setGenVariants(d.generating_variants || {})
+      setPending(d.pending)
+      setGenVariants(d.generating_variants)
+      bump(finished)
+      if (finished.length) askMarks()
       setImageBackends(d.image_backends || [])
       setMeshBackends(d.mesh_backends || [])
       setMeshDefault(d.mesh_default || '')
@@ -189,36 +208,42 @@ export function PropsTab() {
       setLoaded(true)
       return null
     }
-  }, [])
+  }, [bump])
 
   // Poll while a generation runs — pending comes from the server (same as the
-  // surface textures / building models), never a local never-reset flag.
-  const startPoll = useCallback(() => {
-    if (pollRef.current) clearInterval(pollRef.current)
+  // surface textures / building models), never a local never-reset flag. Only
+  // the small status is asked for; the list follows when that has changed.
+  const startPoll = useCallback((id = '') => {
+    pollRef.current?.()
+    if (id) startedRef.current.add(id)
     let n = 0
     const tick = async () => {
       n += 1
-      const d = await load()
-      if (!pollGoesOn(d, (a) => !!a.pending?.length)) {
-        if (pollRef.current) clearInterval(pollRef.current)
-        pollRef.current = null
-        setCacheBump((b) => b + 1)
-        askMarks()
-        return
-      }
       // Meshing takes minutes — slow the poll down after ~2 min, never give up.
       if (n === 40) {
-        if (pollRef.current) clearInterval(pollRef.current)
-        pollRef.current = setInterval(tick, 15000)
+        pollRef.current?.()
+        pollRef.current = guardedInterval(tick, 15000)
       }
+      const poll = pollRef.current
+      const status = await apiGet<PropStatus>('/world/prop-status').catch(() => null)
+      if (!status || (status.pending.length && statusKey(status) === statusKey(statusRef.current))) return
+      const d = await load()
+      // Stopped or started anew meanwhile: the next poll sees to it.
+      if (pollRef.current !== poll || pollGoesOn(d, (a) => a.pending.length > 0)) return
+      pollRef.current?.()
+      pollRef.current = null
+      const unseen = [...startedRef.current]
+      startedRef.current.clear()
+      bump(unseen)
+      if (unseen.length) askMarks()
     }
-    pollRef.current = setInterval(tick, 3000)
-  }, [load])
+    pollRef.current = guardedInterval(tick, 3000)
+  }, [bump, load])
 
   useEffect(() => {
     let gone = false
-    load().then((d) => { if (!gone && pollGoesOn(d, (a) => !!a.pending?.length)) startPoll() })
-    return () => { gone = true; if (pollRef.current) clearInterval(pollRef.current) }
+    load().then((d) => { if (!gone && pollGoesOn(d, (a) => a.pending.length > 0)) startPoll() })
+    return () => { gone = true; pollRef.current?.(); pollRef.current = null }
   }, [load, startPoll])
 
   const remove = useCallback((id: string) => {
@@ -304,7 +329,7 @@ export function PropsTab() {
             </button>
             <div className="prop-library-import">
               <ImportButton title={t('Import')}
-                onImported={() => { void load(); setCacheBump((b) => b + 1) }} />
+                onImported={() => { void load(); if (selected) bump([selected]) }} />
             </div>
             <button type="button" className={`ga-btn ga-btn-sm${pickMode ? ' ga-btn-primary' : ''}`}
               disabled={bulkRunning} aria-label={t('Select')} title={t('Select')} aria-pressed={pickMode}
@@ -394,8 +419,8 @@ export function PropsTab() {
                     {pickMode && <span aria-hidden className="prop-library-pick">
                       {picked.has(p.id) ? '☑' : '☐'}
                     </span>}
-                    {p.has_source ? <img className="ga-list-thumb" alt=""
-                      src={`/assets/props/${encodeURIComponent(p.id)}/source?v=${cacheBump}`} />
+                    {p.has_source ? <img className="ga-list-thumb" alt="" loading="lazy" decoding="async"
+                      src={thumbUrl(propPictureUrl(p.id, p.source_version), thumbWidth(28))} />
                       : <span aria-hidden className="prop-library-icon">📦</span>}
                     <span className="ga-list-row-main">
                       <span className="prop-library-name" title={p.name}>{p.name}</span>
@@ -416,8 +441,8 @@ export function PropsTab() {
           <PropCreateForm
             imageBackends={imageBackends}
             meshBackends={meshBackends}
-            onCreated={(id) => { setCreating(false); setSelected(id); void load() }}
-            onGenerating={startPoll}
+            onCreated={(id) => { startedRef.current.add(id); setCreating(false); setSelected(id); void load() }}
+            onGenerating={() => startPoll()}
             onCancel={() => guardForms(() => setCreating(false))}
           />
         ) : selectedProp ? (
@@ -428,7 +453,7 @@ export function PropsTab() {
             onAreaChange={setArea}
             pending={pending.includes(selectedProp.id)}
             generatingVariants={genVariants[selectedProp.id] || []}
-            cacheBump={cacheBump}
+            cacheBump={bumps[selectedProp.id] || 0}
             onChanged={load}
             onDelete={() => remove(selectedProp.id)}
             onRegenerate={(plan, author) => setRegen({ id: selectedProp.id, meshOnly: plan.kind === 'existing' && author.has_source, plan, author,
@@ -439,7 +464,7 @@ export function PropsTab() {
             onRegenerateImage={(target, view, image, subject, refs, author) =>
               setImgRegen({ prop: author, variant: target.index, uid: target.uid, view,
                 refs, image, subject })}
-            onGenerating={startPoll}
+            onGenerating={() => startPoll(selectedProp.id)}
             // The face count a run would really start on — the PLACEHOLDER
             // behind the variants' budget fields (v2 E5). The admin's
             // CONFIGURED alias, because that is the one an unqualified run
@@ -450,7 +475,7 @@ export function PropsTab() {
               || meshBackends.find((b) => b.face_num)?.face_num || 0}
             onDirtyChange={setDirty}
             onRefresh={() => {
-              setCacheBump((b) => b + 1)
+              bump([selectedProp.id])
               void load()
             }}
           />
@@ -533,7 +558,7 @@ export function PropsTab() {
                   ...(opts.views ? { views: Object.keys(opts.views) } : {}) })
               toast(answer?.status === 'already_running' ? t('This variant is already generating.')
                 : t('Generation started for the confirmed target.'))
-              startPoll()
+              startPoll(request.id)
             } catch (error) { toast(t('Error') + ': ' + t((error as Error).message), 'error') }
           }}
           onClose={() => setRegen(null)}
@@ -554,7 +579,7 @@ export function PropsTab() {
           subject={imgRegen?.subject}
           image={imgRegen?.image}
           backends={imageBackends}
-          cacheBump={cacheBump}
+          versions={Object.fromEntries((imgRegen?.refs || []).map((entry) => [entry.index, entry.images.front?.version]))}
           onGenerate={async (imageBackend, prompt, negative, referenceVariant) => {
             const request = imgRegen
             setImgRegen(null)
@@ -586,7 +611,7 @@ export function PropsTab() {
                   ...(referenceIndex !== undefined
                     ? { reference_variant: referenceIndex, reference_variant_uid: referenceUid } : {}) })
               toast(answer?.status === 'already_running' ? t('This variant is already generating.') : t('Rendering a new source image…'))
-              startPoll()
+              startPoll(request.prop.id)
             } catch (error) { toast(t('Error') + ': ' + t((error as Error).message), 'error') }
           }}
           onClose={() => setImgRegen(null)}

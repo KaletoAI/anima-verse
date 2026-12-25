@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DetailToolbar } from '../../components/DetailToolbar'
-import { Field } from '@anima/player-ui'
+import { Field, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { openLightbox } from '../../components/Lightbox'
@@ -32,7 +32,7 @@ import { KIND_DATALIST_ID, KNOWN_KINDS, SURFACE_PROMPT_CONTEXT, dateShort, madeW
 import { useClockSettings } from '../../lib/clockFormat'
 import type { BackendInfo, Blend, TexGroup, TexVersion } from './surfaceTypes'
 import { useConfirm } from '../../lib/useConfirm'
-import { pollGoesOn } from '../../lib/guardedPoll'
+import { guardedInterval, pollGoesOn } from '../../lib/guardedPoll'
 
 export function SurfaceTexturesTab() {
   // Subscribe to the shared clock settings so the stamps above re-render
@@ -75,21 +75,24 @@ export function SurfaceTexturesTab() {
   // and the description is the only text that reaches the prompt.
   const [nameDraft, setNameDraft] = useState('')
   const [descDraft, setDescDraft] = useState('')
+  // For the PBR maps alone, which are made anew under the same address. A texture file is never rewritten: every
+  // version has its own name.
   const [cacheBump, setCacheBump] = useState(0)
   // One question for all of it: the tab's own drafts here, and the open kind's, which reports itself to the scope.
   const { scope, guard, dialog: discardDialog } = useUnsavedScope(blendEdit
     ? JSON.stringify(blendEdit) !== blendBase
     : (creating && !!(nameDraft.trim() || descDraft.trim() || kind.trim()))
       || ((creating || sel !== '') && promptTouched && JSON.stringify([prompt, negative]) !== promptSent))
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  /** Stops the running poll; null while none runs. */
+  const pollRef = useRef<(() => void) | null>(null)
 
   // Provenance caption for the shared lightbox — kind, how it was made, date,
   // size, and the full prompt (the pill clips; its tooltip carries it all).
   const zoomItem = useCallback((kind: string, v: TexVersion) => {
     const head = [kind, madeWith(v, t), dateShort(v.created_at), `${v.size_m} m`].filter(Boolean).join(' · ')
     const tail = [v.prompt, v.negative ? `${t('Negative prompt')}: ${v.negative}` : ''].filter(Boolean).join(' — ')
-    return { src: `${v.url}?v=${cacheBump}`, alt: kind, caption: tail ? `${head} — ${tail}` : head }
-  }, [cacheBump, t])
+    return { src: v.url, alt: kind, caption: tail ? `${head} — ${tail}` : head }
+  }, [t])
   const zoomVersion = useCallback((kind: string, v: TexVersion) => openLightbox(zoomItem(kind, v)), [zoomItem])
   const uploadRef = useRef<HTMLInputElement>(null)
   const uploadKindRef = useRef('')
@@ -118,11 +121,12 @@ export function SurfaceTexturesTab() {
   // Poll while a generation runs — same pattern as the building models:
   // pending comes from the server, never a local never-reset flag.
   const startPoll = useCallback(() => {
-    if (pollRef.current) clearInterval(pollRef.current)
-    pollRef.current = setInterval(async () => {
+    pollRef.current?.()
+    pollRef.current = guardedInterval(async () => {
+      const poll = pollRef.current
       const d = await load()
-      if (!pollGoesOn(d, (a) => !!a.pending?.length || !!a.maps_pending?.length)) {
-        if (pollRef.current) clearInterval(pollRef.current)
+      if (pollRef.current === poll && !pollGoesOn(d, (a) => !!a.pending?.length || !!a.maps_pending?.length)) {
+        pollRef.current?.()
         pollRef.current = null
         setCacheBump((b) => b + 1)
       }
@@ -132,7 +136,7 @@ export function SurfaceTexturesTab() {
   useEffect(() => {
     let gone = false
     load().then((d) => { if (!gone && pollGoesOn(d, (a) => !!a.pending?.length || !!a.maps_pending?.length)) startPoll() })
-    return () => { gone = true; if (pollRef.current) clearInterval(pollRef.current) }
+    return () => { gone = true; pollRef.current?.(); pollRef.current = null }
   }, [load, startPoll])
 
   const backendInfo = backends.find((b) => b.name === backend) || backends[0]
@@ -208,7 +212,6 @@ export function SurfaceTexturesTab() {
       `/world/surface-textures/${encodeURIComponent(k)}/upload`, file, 'file',
       k === '-' ? { name: nameDraft } : undefined)
       .then((d) => {
-        setCacheBump((b) => b + 1)
         openMade(d?.kind || k, form)
         void load()
       })
@@ -336,8 +339,8 @@ export function SurfaceTexturesTab() {
                       <span className="ga-list-row-main">
                         {active ? (
                           <span style={{ position: 'relative', display: 'inline-flex', flex: '0 0 auto' }}>
-                            <img className="ga-list-thumb" alt=""
-                              src={`${active.url}?v=${cacheBump}`} />
+                            <img className="ga-list-thumb" alt="" loading="lazy" decoding="async"
+                              src={thumbUrl(active.url, thumbWidth(28))} />
                             <ZoomButton item={() => zoomItem(tx.kind, active)}
                               size={11} style={{ top: -3, right: -3, width: 16, height: 16 }} />
                           </span>
@@ -397,7 +400,7 @@ export function SurfaceTexturesTab() {
             kindThumb={(k) => {
               const g = textures.find((tx) => tx.kind === k)
               const v = g?.versions.find((vv) => vv.active) || g?.versions[0]
-              return v ? `${v.url}?v=${cacheBump}` : ''
+              return v ? v.url : ''
             }}
           />
         ) : creating ? (

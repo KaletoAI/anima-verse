@@ -42,7 +42,7 @@
  * The context tells the assistant this is img2mesh input, not a scene.
  */
 import { useEffect, useState } from 'react'
-import { Modal } from '@anima/player-ui'
+import { Modal, thumbUrl, thumbWidth } from '@anima/player-ui'
 import { useHelp } from '../../help/HelpContext'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useDiscardGuard } from '../../lib/useDraft'
@@ -50,6 +50,7 @@ import { SettingsLink } from '../../components/SettingsLink'
 import { BACKENDS_SECTION } from '../../lib/serverPages'
 import { composePropPrompt, PROP_PROMPT_CONTEXT, type ImageBackendInfo,
   type PropFull, type PropSourceImage, type PropView } from './propTypes'
+import { propPictureUrl } from './propStatus'
 
 /** Human name of each view — the dialog title and nothing else; the
  *  wording that reaches the RENDER is `VIEW_PHRASE` below. */
@@ -154,7 +155,7 @@ const composePrompt = (prop: PropFull, backend: ImageBackendInfo | undefined,
 }
 
 export function PropImageDialog({ prop, variant, view, refVariants, subject,
-  image, backends, cacheBump, onGenerate, onClose }: {
+  image, backends, versions, onGenerate, onClose }: {
   /** null = closed. */
   prop: PropFull | null
   /** Model variant the render targets — the image belongs to the variant, so
@@ -178,12 +179,11 @@ export function PropImageDialog({ prop, variant, view, refVariants, subject,
    *  from. */
   image?: PropSourceImage
   backends: ImageBackendInfo[]
-  /** The tab's image-cache key — it goes into the reference PREVIEW's URL as
-   *  `v=`, exactly like every other prop-source URL in this tab. The server
-   *  serves those files with `Cache-Control: public, max-age=3600`, so without
-   *  it a variant whose front was just re-rendered would still show its OLD
-   *  picture here — and this thumbnail is what the reference is picked by. */
-  cacheBump: number
+  /** Store index → version of that variant's front picture: the reference
+   *  PREVIEW's address changes with the file, so a front that was just
+   *  re-rendered is never shown in its old state — this thumbnail is what the
+   *  reference is picked by. */
+  versions: Record<number, string | undefined>
   /** `referenceVariant` = the STORE INDEX of the variant whose front image
    *  goes into the backend's first reference slot, or `null` for a render
    *  from text alone. */
@@ -336,7 +336,7 @@ export function PropImageDialog({ prop, variant, view, refVariants, subject,
                     {/* The picture itself, not just its number: which image
                         is being referenced is the whole decision here. */}
                     <img
-                      src={`/assets/props/${encodeURIComponent(prop.id)}/source?variant=${refVariant}&v=${cacheBump}`}
+                      src={thumbUrl(propPictureUrl(prop.id, versions[refVariant], { variant: refVariant }), thumbWidth(64))}
                       alt={`${t('Variant')} ${refVariant + 1}`}
                       style={{ width: 64, height: 64, objectFit: 'contain',
                         borderRadius: 6, background: 'rgba(255,255,255,0.04)',

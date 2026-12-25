@@ -6,6 +6,8 @@ URL under the ``/thumbs`` prefix:
     /characters/{name}/images/{file}        -> /thumbs/characters/{name}/images/{file}?w=192
     /world/locations/{id}/gallery/{file}    -> /thumbs/world/locations/{id}/gallery/{file}?w=192
     /inventory/items/{id}/image             -> /thumbs/inventory/items/{id}/image?w=96
+    /assets/props/{id}/source               -> /thumbs/assets/props/{id}/source?w=96
+    /assets/surface-textures/{file}         -> /thumbs/assets/surface-textures/{file}?w=96
 
 The client builds these by prepending ``/thumbs`` and appending ``?w=`` —
 ``thumbUrl()`` in ``packages/player-ui/src/thumbs.ts`` is the one place that
@@ -14,7 +16,8 @@ does it. The lightbox/full view keeps the original URL.
 RESOLUTION AND SAFETY. Each route resolves its source through the SAME helper
 and the SAME file-name check as the full-size route it mirrors
 (``routes/characters.get_character_image``, ``routes/world.get_gallery_image``,
-``routes/inventory.get_item_image_route``), so a traversal-shaped name is a
+``routes/inventory.get_item_image_route``, ``routes/assets.get_prop_source``,
+``routes/assets.get_surface_texture``), so a traversal-shaped name is a
 400 here exactly as it is there, and no path can be reached through a
 thumbnail that could not be reached full size.
 
@@ -150,3 +153,28 @@ def thumb_item_image(item_id: str, request: Request, w: str = ""):
         item_dir = get_storage_dir() / "items" / item_id
     src = _inside(item_dir, item_dir / item["image"])
     return _serve(src, w, request)
+
+
+@router.get("/assets/props/{prop_id}/source")
+def thumb_prop_source(prop_id: str, request: Request, w: str = "", variant: str = "", view: str = "front"):
+    """Thumbnail of a prop's source picture (library rows). ``variant`` and ``view`` as on the full-size route:
+    absent = the primary variant's front, an unknown one is a 404."""
+    from app.core.props import source_path
+    from app.core.view_prompts import is_view
+    from app.routes.assets import _BAD_VARIANT, _variant_index
+    idx = _variant_index(variant)
+    src = source_path(prop_id, idx, view=view) if idx is not _BAD_VARIANT and is_view(view) else None
+    if not src:
+        raise HTTPException(status_code=404, detail="No image")
+    return _serve(src.resolve(), w, request)
+
+
+@router.get("/assets/surface-textures/{filename}")
+def thumb_surface_texture(filename: str, request: Request, w: str = ""):
+    """Thumbnail of one stored version of a surface texture."""
+    from app.core.surface_textures import file_by_name
+    _check_filename(filename)
+    src = file_by_name(filename)
+    if not src:
+        raise HTTPException(status_code=404, detail="No image")
+    return _serve(src.resolve(), w, request)
