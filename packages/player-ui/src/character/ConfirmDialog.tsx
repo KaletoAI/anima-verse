@@ -106,7 +106,6 @@ export function ConfirmDialog({
             className={'ga-btn ga-btn-sm '
               + (danger ? 'ga-btn-danger' : 'ga-btn-primary')}
             disabled={confirmDisabled}
-            style={confirmDisabled ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
             onClick={onConfirm}
           >
             {confirmLabel || t('OK')}

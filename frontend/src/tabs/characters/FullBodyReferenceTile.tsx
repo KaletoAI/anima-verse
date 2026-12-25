@@ -224,7 +224,7 @@ export function FullBodyReferenceTile({ character, row, record, url, run, genera
                 aria-label={t('Pick from gallery')} onClick={() => setPicking(true)}>
                 {t('Gallery')}
               </button>
-              <label className="ga-btn ga-btn-sm" style={{ cursor: disabled ? 'default' : 'pointer' }} title={saveTitle}>
+              <label className="ga-btn ga-btn-sm" aria-disabled={disabled} title={saveTitle}>
                 {t('Upload')}
                 <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={disabled}
                   onChange={(e) => {

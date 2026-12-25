@@ -868,8 +868,7 @@ function TemplateViewsBox({ path, views, onChange }: {
                     onClick={() => { void act(`gen-${c.view}`, () => apiPost<TemplateViews>(`${enc}/generate`, {}), '') }}>
                     {c.running ? t('Rendering…') : c.shared ? t('Take the existing view (0 hub jobs)') : t(c.accepted || c.attempts.length ? 'Regenerate (1–2 hub jobs)' : 'Generate (1–2 hub jobs)')}
                   </button>
-                  <label className="ga-btn ga-btn-sm" aria-disabled={off}
-                    style={{ cursor: off ? 'default' : 'pointer', opacity: off ? 0.5 : 1 }} title={held || t('No hub job')}>
+                  <label className="ga-btn ga-btn-sm" aria-disabled={off} title={held || t('No hub job')}>
                     {t('Upload…')}
                     <input type="file" accept="image/*" hidden disabled={off}
                       onChange={(e) => {

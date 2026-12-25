@@ -164,9 +164,10 @@ html, * {
   font-size: 13px;
 }
 
-.ga-btn:hover { background: var(--border, #30363d); }
-/* A resting button looks like one: Save and Discard changes while nothing was edited. */
-.ga-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ga-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--border, #30363d); }
+/* The ONE look of a button that rests, for every tab. `aria-disabled` is a button that stays focusable for its reason. */
+.ga-btn:disabled,
+.ga-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 
 /* A LINK that is a button: a download href, or the way from the map palette
    into the Terrain tab (`#/terrain` — a hash href is how this app switches
@@ -184,7 +185,7 @@ a.ga-btn {
   color: #fff;
 }
 
-.ga-btn-primary:hover { background: #2ea043; }
+.ga-btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: #2ea043; }
 
 .ga-btn-danger {
   background: var(--danger, #da3633);
@@ -192,7 +193,7 @@ a.ga-btn {
   color: #fff;
 }
 
-.ga-btn-danger:hover { background: var(--danger-hover, #b62324); }
+.ga-btn-danger:hover:not(:disabled, [aria-disabled="true"]) { background: var(--danger-hover, #b62324); }
 
 .ga-btn-sm { padding: 3px 8px; font-size: 12px; }
 
@@ -3484,11 +3485,6 @@ select.ga-input optgroup {
   gap: 6px 10px;
   align-items: stretch;
 }
-/* A step button that cannot run (Ruling A33: a view it needs is missing) reads disabled; its reason stands beside it. */
-.ga-step-grid .ga-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 .ga-step-grid-head {
   font-size: 0.75em;
   color: var(--text-muted, #8b949e);
@@ -3589,14 +3585,6 @@ select.ga-input optgroup {
 .ga-align-col .ga-btn-sm { padding: 1px 6px; font-size: 11px; }
 .ga-align-col input[type='range'] { height: 14px; margin: 0; }
 .ga-align-col table td, .ga-align-col table th { padding-top: 0; padding-bottom: 0; }
-
-/* The template dialog's tabs (Cut / Texture / Views): a job button that cannot start reads disabled; its reason
-   stands beside it or on its status line. */
-[data-template-panel] .ga-btn:disabled,
-[data-template-panel] .ga-btn[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 
 /* World tab — a refused save of a place (StalePlaceNotice). */
 .ga-stale-notice { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 8px 0; color: var(--danger, #f85149); }
@@ -3706,7 +3694,6 @@ fieldset:disabled .ga-atm-map { pointer-events: none; }
 .ga-variant { font-size: 13px; display: flex; flex-direction: column; gap: 12px; }
 /* The right edge belongs to the fixed Help buttons: running text ends before them. */
 .ga-variant p, .ga-variant > [role="status"], .ga-variant > [role="alert"] { margin: 0; max-width: 90ch; }
-.ga-variant .ga-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .ga-variant > * { flex: none; }
 .ga-variant > .ga-atm-grid { align-items: start; }
 .ga-variant-path { overflow-wrap: anywhere; }

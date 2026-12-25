@@ -389,8 +389,7 @@ function UploadViewButton({ label, disabled, onUpload }: {
 }) {
   const { t } = useI18n()
   return (
-    <label className="ga-btn ga-btn-sm" style={{ fontSize: '0.75em', cursor: disabled ? 'default' : 'pointer',
-      opacity: disabled ? 0.5 : 1, alignSelf: 'flex-start' }}
+    <label className="ga-btn ga-btn-sm" aria-disabled={disabled} style={{ fontSize: '0.75em', alignSelf: 'flex-start' }}
       title={[`${t('Upload piece-only view…')} · ${label}`,
         t('An image made outside (same framing as the base view: the worn view as input). It is registered and gated like a render and becomes this view — refused by its gate, it is accepted by you. No hub job; the mesh and the fit become due. Undo takes it back.'),
       ].join('\n')}>
