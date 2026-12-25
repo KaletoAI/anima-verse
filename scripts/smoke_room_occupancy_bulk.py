@@ -141,7 +141,7 @@ from app.models.character import (  # noqa: E402
     list_character_places, save_character_current_location,
     save_character_current_room, save_character_profile)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 
 FAILURES = []
 CHECKED = 0
@@ -179,7 +179,7 @@ def square(loc_id: str) -> None:
                                                  "width_m": 4.0,
                                                  "type": "passage"}]})
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 INN = add_location(name="Occupancy Inn", description="room roster smoke",

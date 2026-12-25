@@ -116,7 +116,7 @@ from app.models.character import (  # noqa: E402
     set_character_pos, set_known_locations)
 from app.models.rules import add_rule, delete_rule  # noqa: E402
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, get_location_by_id,
+    _load_world_data, upsert_locations, add_location, get_location_by_id,
     update_location_position)
 
 FAILURES = []
@@ -144,7 +144,7 @@ def set_map3d(location_id, width):
             m = dict(loc.get("map3d") or {})
             m.update(plan_width_m=width, boundary=[[-h, -h], [h, -h], [h, h], [-h, h]])
             loc["map3d"] = m
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 A = add_location(name="Smoke A", description="route lock smoke")["id"]

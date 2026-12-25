@@ -51,7 +51,7 @@ from app.core import db, props, room_description_sync  # noqa: E402
 from app.core.room_furnish import FurnishError, furnish_job_id  # noqa: E402
 from app.core.map3d_sanitize import _sanitize_room_layout, sanitize_ground_layout  # noqa: E402
 from app.models.world import (  # noqa: E402
-    GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
+    GROUND_ROOM_ID, _load_world_data, upsert_locations, add_location,
     get_room_by_id,
 )
 
@@ -131,7 +131,7 @@ def main() -> int:
         ground["description"] = "Open ground."
         ground["layout"] = sanitize_ground_layout(
             {"props": [{"prop_id": sconce, "at": [0.0, 0.0]}]})
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     location_id = loc["id"]
     yard_job = furnish_job_id(location_id, GROUND_ROOM_ID)
     room_job = furnish_job_id(location_id, "descroom")

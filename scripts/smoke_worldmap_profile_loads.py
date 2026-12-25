@@ -173,7 +173,7 @@ from app.models.character import (  # noqa: E402
     save_character_profile, set_character_pos, set_is_sleeping,
     set_known_locations, set_movement_target)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 
 FAILURES = []
 CHECKED = 0
@@ -259,7 +259,7 @@ def square(loc_id: str, half: float = 5.0, markers=None) -> None:
         if markers is not None:
             loc["rooms"][0]["layout"] = {"x": -4, "y": -4, "w": 8, "d": 6,
                                          "markers": list(markers)}
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 square(HOUSE, markers=[{"id": "s1", "group": "seat", "at": [1, 1],

@@ -51,7 +51,7 @@ def check(label, got, want):
     if not ok: FAILS.append(label)
 check("image_prompt_map column dropped", "image_prompt_map" in cols, False)
 
-from app.models.world import (add_location, _load_world_data, _save_world_data,
+from app.models.world import (add_location, _load_world_data, upsert_locations,
                               get_gallery_dir, set_gallery_image_type,
                               get_gallery_image_types, migrate_map_images_once,
                               get_location_by_id, save_gallery_prompt,
@@ -80,7 +80,7 @@ for l in data["locations"]:
         l.update({"map_image_2d": "a.png", "map_rotation_2d": 90,
                   "image_prompt_map_2d": "icon", "image_prompt_map": "iso",
                   "map_image": "b.png"})
-_save_world_data(data)
+upsert_locations(data["locations"], sync_world=True)
 
 r1 = migrate_map_images_once()
 check("first run counts", r1, {"images_deleted": 2, "fields_stripped": 5})

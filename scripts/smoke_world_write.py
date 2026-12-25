@@ -4,7 +4,7 @@
 Runs against a THROWAWAY storage directory — never touches a real world.
 
 THE HOLE THIS CLOSES (review 2026-09-20, DATA-1). Every writer used to hand
-the WHOLE world snapshot to ``_save_world_data``, which deleted every location
+the WHOLE world snapshot to one function, which deleted every location
 the snapshot did not mention, and nothing serialized the load against the
 save. Two threads that had both read the world before either wrote therefore
 deleted each other's fresh locations: an NPC dropping an item into a room

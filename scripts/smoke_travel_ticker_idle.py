@@ -95,7 +95,7 @@ from app.models.character import (get_character_current_location,  # noqa: E402
                                   save_character_current_location,
                                   save_character_profile, set_character_pos,
                                   set_known_locations)
-from app.models.world import (_load_world_data, _save_world_data,  # noqa: E402
+from app.models.world import (_load_world_data, upsert_locations,  # noqa: E402
                               add_location, add_room,
                               update_location_position)
 
@@ -127,7 +127,7 @@ def set_map3d(location_id, **fields):
             m = dict(loc.get("map3d") or {})
             m.update(fields)
             loc["map3d"] = m
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 # ── the world ───────────────────────────────────────────────────────────

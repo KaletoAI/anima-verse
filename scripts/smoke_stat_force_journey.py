@@ -38,7 +38,7 @@ from app.core.game_time import GameTime
 from app.core import timeutils
 from app.core.timeutils import set_game_factor, set_game_time
 from app.models import character as ch, rules, terrain
-from app.models.world import add_location, update_location_position, _load_world_data, _save_world_data, add_room
+from app.models.world import add_location, update_location_position, _load_world_data, upsert_locations, add_room
 from app.core.db import get_connection
 
 set_game_factor(0)
@@ -59,7 +59,7 @@ for loc in data["locations"]:
     loc["map3d"] = {"boundary": [[-5,-5],[-5,5],[5,5],[5,-5]],
                     "boundary_openings": [{"edge": i, "at": .5, "width_m": 4,
                                            "type": "passage"} for i in range(4)]}
-_save_world_data(data)
+upsert_locations(data["locations"], sync_world=True)
 terrain.save_area({"kind": "deep_water", "polygon": [[-40,160],[40,160],[40,240],[-40,240]], "z_order": 0})
 force = {"id": "home", "name": "Go home", "type": "force", "condition": "always",
          "force_action": {"go_to": "home", "set_flags": {"is_sleeping": True}}}

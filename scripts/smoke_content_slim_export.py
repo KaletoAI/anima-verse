@@ -95,7 +95,7 @@ from app.core.content_io import (  # noqa: E402
 from app.core.location_model3d import _model_dir, _owner_id  # noqa: E402
 from app.core.model_surface import (  # noqa: E402
     PAYLOAD_KEYS, SURFACE_VERSION, _source_of, read_surface, surface_path)
-from app.models.world import _load_world_data, _save_world_data, add_location  # noqa: E402
+from app.models.world import _load_world_data, upsert_locations, add_location  # noqa: E402
 
 FAILURES = []
 ROT0 = {"x": 0, "y": 0, "z": 0}
@@ -237,7 +237,7 @@ for entry in data.get("locations", []):
                 room["layout"] = {"x": 0, "y": 0, "w": 4, "d": 3,
                                   "props": [{"prop_id": barrel, "at": [0.5, 0.5],
                                              "yaw": 0}]}
-_save_world_data(data)
+upsert_locations(data["locations"], sync_world=True)
 mill_zip = export_location_to_zip(mill_id)
 check("model3d files", zip_files(mill_zip, "files/model3d/"), sorted([
     "building_1.glb", "building_1.json",

@@ -117,7 +117,7 @@ from app.models.character import (  # noqa: E402
     save_character_current_room, save_character_profile, set_character_pos,
     set_known_locations)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location,
+    _load_world_data, upsert_locations, add_location,
     update_location_position)
 
 FAILURES = []
@@ -154,7 +154,7 @@ for _loc in _data["locations"]:
         _loc["map3d"] = {"plan_width_m": 10.0,
                          "boundary": [[-5.0, -5.0], [5.0, -5.0],
                                       [5.0, 5.0], [-5.0, 5.0]]}
-_save_world_data(_data)
+upsert_locations(_data["locations"], sync_world=True)
 
 NAMES = ["npc_meshed", "npc_empty", "npc_bare"]
 

@@ -597,7 +597,7 @@ ID_A = LOC_A["id"]
 _data = world._load_world_data()
 for _loc in _data["locations"]:
     _loc["map3d"] = {"plan_width_m": 40.0, "boundary": SQ_40}
-world._save_world_data(_data)
+world.upsert_locations(_data["locations"], sync_world=True)
 world.update_location_position(ID_A, 5.0, 5.0, 0.0)
 terrain.save_area({"kind": "grass",
                    "polygon": [[0, 0], [10, 0], [10, 10], [0, 10]]})

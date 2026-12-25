@@ -25,7 +25,7 @@ def main() -> None:
         from app.core import furniture_kits, props, room_furnish, users
         from app.core.world_ops import place_revision
         from app.models.world import (
-            GROUND_ROOM_ID, _load_world_data, _save_world_data,
+            GROUND_ROOM_ID, _load_world_data, upsert_locations,
             add_location, get_location_by_id, get_room_by_id,
         )
 
@@ -45,7 +45,7 @@ def main() -> None:
                     "x": 0.0, "y": 0.0, "w": 4.5, "d": 4.0, "level": 0,
                     "openings": [{"edge": 2, "at": 0.5, "width_m": 0.9,
                                   "height_m": 2.1, "type": "door"}]}
-        _save_world_data(data)
+        upsert_locations(data["locations"], sync_world=True)
         ids = {}
         for role, dims in {
             "bed": (1.4, 2.0, 0.6), "nightstand": (0.4, 0.4, 0.5),
@@ -148,7 +148,7 @@ def main() -> None:
                         room["layout"] = {"x": 0, "y": 0, "w": 6, "d": 6, "level": 0}
                     if room["id"] == "bulk-kitchen":
                         room["layout"]["props"] = [{"prop_id": ids["bed"], "at": [1, 1]}]
-            _save_world_data(data)
+            upsert_locations(data["locations"], sync_world=True)
             location_url = f"/world/locations/{building['id']}"
             saved = get_location_by_id(building["id"])
             revision = place_revision(saved)

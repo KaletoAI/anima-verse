@@ -215,7 +215,7 @@ from app.core.location_model3d import _model_dir, _owner_id  # noqa: E402
 from app.core.props import _prop_dir, create_prop, delete_prop  # noqa: E402
 from app.models.inventory import _save_items, add_item_to_room  # noqa: E402
 from app.models.world import (  # noqa: E402
-    GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
+    GROUND_ROOM_ID, _load_world_data, upsert_locations, add_location,
     get_location_by_id, list_locations)
 
 FAILURES = []
@@ -310,7 +310,7 @@ for entry in data.get("locations", []):
                 "x": 0, "y": 0, "w": 4, "d": 3,
                 "props": [{"prop_id": prop_id, "at": [0.5, 0.5], "yaw": 0}],
             }
-_save_world_data(data)
+upsert_locations(data["locations"], sync_world=True)
 
 # World item + image + room placement
 item_id = "mug_of_ale"
@@ -906,7 +906,7 @@ for entry in qdata.get("locations", []):
                     {"prop_id": U_PID, "id": "uground1", "at": [2.0, 2.0], "yaw": 0},
                 ],
             }
-_save_world_data(qdata)
+upsert_locations(qdata["locations"], sync_world=True)
 qblob = export_location_to_zip(QLOC_ID)
 with zipfile.ZipFile(io.BytesIO(qblob)) as qzf:
     exported_loc = json.loads(qzf.read("db/location.json"))

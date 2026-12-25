@@ -441,7 +441,7 @@ from app.core.world_geometry import (  # noqa: E402
     point_in_polygon, polygon_bounds, polygon_hits_aabb, segment_hits_polygon)
 from app.models import terrain  # noqa: E402
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location,
+    _load_world_data, upsert_locations, add_location,
     update_location_position)
 
 FAILURES = []
@@ -509,7 +509,7 @@ def set_plan_width(location_id: str, width: float) -> None:
             map3d["boundary"] = [[-half, -half], [half, -half],
                                  [half, half], [-half, half]]
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def set_area_model(location_id: str, flag: bool) -> None:
@@ -524,7 +524,7 @@ def set_area_model(location_id: str, flag: bool) -> None:
             else:
                 map3d.pop("area_model", None)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def set_yaw(location_id: str, yaw_deg: float) -> None:
@@ -532,7 +532,7 @@ def set_yaw(location_id: str, yaw_deg: float) -> None:
     for loc in data.get("locations", []):
         if loc.get("id") == location_id:
             loc["yaw_deg"] = yaw_deg
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def polyline_length(pts):
@@ -597,7 +597,7 @@ def set_boundary(location_id: str, points) -> None:
             map3d = dict(loc.get("map3d") or {})
             map3d["boundary"] = points
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 # ── [1] empty world ─────────────────────────────────────────────────────
@@ -997,7 +997,7 @@ for _loc in _house["locations"]:
         _map3d["boundary_openings"] = [{"edge": 1, "at": 0.5,
                                         "width_m": 2.0, "type": "passage"}]
         _loc["map3d"] = _map3d
-_save_world_data(_house)
+upsert_locations(_house["locations"], sync_world=True)
 ctx = nav_grid.build_nav_context()
 check_true("[I1] authoring an opening hands out a NEW context",
            ctx is not flat_ctx, f"{flat_ctx.sig} -> {ctx.sig}")
@@ -1050,7 +1050,7 @@ for _loc in _house_door["locations"]:
                               "type": "door", "to": "outside"}],
             }},
         ]
-_save_world_data(_house_door)
+upsert_locations(_house_door["locations"], sync_world=True)
 door_ctx = nav_grid.build_nav_context()
 check("an outside door is included in nav_grid openings as a ramp end",
       (2204.0, 30.0) in door_ctx.openings, True)
@@ -1064,7 +1064,7 @@ for _loc in _house_restore["locations"]:
         _loc["rooms"] = [{"id": "__ground__", "name": "Ground"}]
         _loc["map3d"]["boundary_openings"] = [{"edge": 1, "at": 0.5,
                                                "width_m": 2.0, "type": "passage"}]
-_save_world_data(_house_restore)
+upsert_locations(_house_restore["locations"], sync_world=True)
 approx("the control cell lies 4.5277 m from the opening",
        math.hypot(2199.5 - 2204, 29.5 - 30), 4.5276926, 1e-6)
 check("...so it stays blocked — the exemption is local",
@@ -1082,7 +1082,7 @@ _built = _load_world_data()
 for _loc in _built["locations"]:
     if _loc.get("id") == HOUSE:
         _loc["rooms"] = [{"id": "hall", "name": "Hall", "layout": {}}]
-_save_world_data(_built)
+upsert_locations(_built["locations"], sync_world=True)
 built_ctx = nav_grid.build_nav_context()
 check_true("closing a room hands out a NEW context (placement hash)",
            built_ctx is not ctx, f"{ctx.sig} -> {built_ctx.sig}")
@@ -1102,7 +1102,7 @@ _built = _load_world_data()
 for _loc in _built["locations"]:
     if _loc.get("id") == HOUSE:
         _loc["rooms"] = []
-_save_world_data(_built)
+upsert_locations(_built["locations"], sync_world=True)
 nav_grid.build_nav_context()
 
 # The footprint half, on a hand-built context: after levelling no cell INSIDE

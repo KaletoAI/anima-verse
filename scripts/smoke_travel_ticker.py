@@ -277,7 +277,7 @@ from app.models.character import (  # noqa: E402
 from app.models.inventory import add_item, add_to_inventory  # noqa: E402
 from app.models.rules import add_rule, delete_rule  # noqa: E402
 from app.models.world import (  # noqa: E402
-    GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location, add_room,
+    GROUND_ROOM_ID, _load_world_data, upsert_locations, add_location, add_room,
     update_location_position)
 
 FAILURES = []
@@ -345,7 +345,7 @@ def set_map3d(location_id: str, **fields) -> None:
             map3d = dict(loc.get("map3d") or {})
             map3d.update(fields)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def give_journey(name: str, target: str, entry_edge=3,
@@ -427,7 +427,7 @@ for _loc in _mkt_wd.get("locations", []):
                          "type": "door", "to": "outside"},
                     ],
                 }
-_save_world_data(_mkt_wd)
+upsert_locations(_mkt_wd["locations"], sync_world=True)
 BARN = add_location(name="Ticker Barn", description="no opening at all")["id"]
 update_location_position(BARN, 0.0, 200.0)
 set_map3d(BARN, plan_width_m=10.0)
@@ -777,7 +777,7 @@ for _loc in _eg_wd.get("locations", []):
                          "type": "door", "to": "outside"},
                     ],
                 }
-_save_world_data(_eg_wd)
+upsert_locations(_eg_wd["locations"], sync_world=True)
 THROUGH = [[290.0, 0.0, 0.0], [300.0, 0.0, 10.0], [300.0, 30.0, 40.0],
            [305.0, 30.0, 45.0], [305.0, 0.0, 75.0]]
 
@@ -921,7 +921,7 @@ for _loc in _wd.get("locations", []):
                          "type": "door", "to": "outside"},
                     ],
                 }
-_save_world_data(_wd)
+upsert_locations(_wd["locations"], sync_world=True)
 add_item(name="Silver Key", description="opens the vault", item_id="silver_key")
 VAULT_ROUTE = [[460.0, 0.0, 0.0], [495.0, 0.0, 35.0]]
 

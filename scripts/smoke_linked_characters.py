@@ -141,7 +141,7 @@ from fastapi import HTTPException  # noqa: E402
 
 from app.core.keyed_lock import keyed_lock  # noqa: E402
 from app.models import character as ch  # noqa: E402
-from app.models.world import _load_world_data, _save_world_data, add_location  # noqa: E402
+from app.models.world import _load_world_data, upsert_locations, add_location  # noqa: E402
 
 FAILURES = []
 CHECKED = 0
@@ -209,7 +209,7 @@ for _loc in _data.get("locations", []):
         _loc["rooms"] = [{"id": "taproom", "name": "Taproom", "description": "Benches."},
                          {"id": "cellar", "name": "Cellar", "description": "Barrels."}]
         _loc["entry_room"] = "taproom"
-_save_world_data(_data)
+upsert_locations(_data["locations"], sync_world=True)
 
 for _name, _tmpl in (("Tilda", "human-roleplay"), ("Kim", "human-roleplay"),
                      ("Obs", "human-roleplay"), ("Tess", "npc-temporary")):

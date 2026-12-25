@@ -35,7 +35,7 @@ def main():
         config._CONFIG.setdefault('inventory', {})['discovery_stat'] = 'sight' 
         from app.core import modifiers, travel_engine, party_engine, agent_loop, discovery, spell_engine
         from app.models import rules, character as ch, inventory
-        from app.models.world import add_location, update_location_position, _load_world_data, _save_world_data
+        from app.models.world import add_location, update_location_position, _load_world_data, upsert_locations
         from app.core.timeutils import set_game_factor, set_game_time
         from app.core.game_time import GameTime
         set_game_factor(0)
@@ -59,7 +59,7 @@ def main():
             loc['map3d'] = {'boundary': [[-5,-5],[-5,5],[5,5],[5,-5]],
                             'boundary_openings': [{'edge': i, 'at': .5, 'width_m': 4,
                                                    'type': 'passage'} for i in range(4)]}
-        _save_world_data(data)
+        upsert_locations(data["locations"], sync_world=True)
         for name in ('Walker', 'Leader', 'Follower'):
             ch.save_character_profile(name, {'status_effects': {'stamina': 20, 'attention': 20, 'sight': 50}}, create_new=True)
             ch.save_character_current_location(name, a)

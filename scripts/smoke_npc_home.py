@@ -292,7 +292,7 @@ from app.models.character import (POOLED_STATUS,  # noqa: E402
                                   get_effective_activity,
                                   list_temporary_npcs,
                                   save_character_profile)
-from app.models.world import (_load_world_data, _save_world_data,  # noqa: E402
+from app.models.world import (_load_world_data, upsert_locations,  # noqa: E402
                               add_location, list_locations,
                               update_location_position)
 
@@ -365,7 +365,7 @@ def set_map3d(location_id: str, **fields) -> None:
             map3d = dict(loc.get("map3d") or {})
             map3d.update(fields)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 terrain.save_area({"kind": "grass",

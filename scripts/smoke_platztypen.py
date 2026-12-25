@@ -242,7 +242,7 @@ from app.models.character import (  # noqa: E402
     save_character_profile, set_character_pos, set_is_sleeping,
     set_pose_intent)
 from app.models.world import (  # noqa: E402
-    GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
+    GROUND_ROOM_ID, _load_world_data, upsert_locations, add_location,
     update_location_position)
 
 FAILURES = []
@@ -309,7 +309,7 @@ def write_rooms(rooms) -> None:
         map3d["boundary"] = [[-5, -5], [5, -5], [5, 5], [-5, 5]]
         loc["rooms"] = [{"id": rid, "name": name, "layout": layout}
                         for rid, name, layout in rooms]
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     places.invalidate()
 
 
@@ -434,7 +434,7 @@ data = _load_world_data()
 for _loc in data["locations"]:
     for _room in _loc.get("rooms") or []:
         rename_place_groups((_room.get("layout") or {}).get("markers"))
-_save_world_data(data)
+upsert_locations(data["locations"], sync_world=True)
 places.invalidate()
 
 _pl = places.room_places(HOUSE, "lounge")

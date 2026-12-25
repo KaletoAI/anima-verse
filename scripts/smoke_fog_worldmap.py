@@ -202,7 +202,7 @@ from app.models.character import (  # noqa: E402
     set_known_locations, set_movement_target, wake_from_offmap)
 from app.models.events import add_event  # noqa: E402
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 
 FAILURES = []
 CHECKED = 0
@@ -240,7 +240,7 @@ def place(name: str, pos, half: float = 5.0) -> str:
                                   "plan_width_m": half * 2,
                                   "boundary": [[-half, -half], [half, -half],
                                                [half, half], [-half, half]]}
-        _save_world_data(data)
+        upsert_locations(data["locations"], sync_world=True)
     return loc_id
 
 

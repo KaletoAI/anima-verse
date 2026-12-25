@@ -244,7 +244,7 @@ from app.models.character import (get_character_current_location,  # noqa: E402
                                   get_character_status,
                                   list_temporary_npcs,
                                   save_character_profile, set_character_pos)
-from app.models.world import (_load_world_data, _save_world_data,  # noqa: E402
+from app.models.world import (_load_world_data, upsert_locations,  # noqa: E402
                               add_location, update_location_position)
 
 # Offline: no embedding model is downloaded for the pose catalog.
@@ -557,7 +557,7 @@ for _loc in _world.get("locations", []):
                          "boundary_openings": [{"edge": 2, "at": 0.5,
                                                 "width_m": 4.0,
                                                 "type": "passage"}]}
-_save_world_data(_world)
+upsert_locations(_world["locations"], sync_world=True)
 terrain.save_area({"kind": "grass", "z_order": 0,
                    "polygon": [[-60, -60], [300, -60], [300, 300], [-60, 300]]})
 config._CONFIG.setdefault("game", {})["travel_speed_m_s"] = 3.0

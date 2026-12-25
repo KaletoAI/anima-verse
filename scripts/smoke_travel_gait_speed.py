@@ -107,7 +107,7 @@ from app.models import rules  # noqa: E402
 from app.models import character as ch  # noqa: E402
 from app.models.account import set_active_character  # noqa: E402
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 from app.core import avatar_position  # noqa: E402
 from app.routes.play import play_pos  # noqa: E402
 
@@ -195,7 +195,7 @@ for _loc in _data["locations"]:
     _loc["map3d"] = {"boundary": [[-5, -5], [-5, 5], [5, 5], [5, -5]],
                      "boundary_openings": [{"edge": i, "at": .5, "width_m": 4,
                                             "type": "passage"} for i in range(4)]}
-_save_world_data(_data)
+upsert_locations(_data["locations"], sync_world=True)
 ch.save_character_profile(WALKER, {"language": "en"}, create_new=True)
 ch.save_character_current_location(WALKER, ORIGIN)
 ch.set_character_pos(WALKER, 0, 0)

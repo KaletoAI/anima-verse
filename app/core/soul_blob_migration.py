@@ -201,9 +201,13 @@ def migrate_soul_blobs_once(only: Optional[str] = None) -> Dict[str, Any]:
             # Verify at the consumer, not at the writer: if the rescued text
             # does not read back, keep the key rather than drop the only copy.
             if not load_source_file(name, relpath).strip():
-                logger.warning("soul-blob migration [%s]: %s did not read back "
-                               "from %s — key kept in the profile",
-                               name, key, relpath)
+                if only:
+                    logger.warning("soul-blob migration [%s]: %s did not read back "
+                                   "from %s — key kept in the profile",
+                                   name, key, relpath)
+                else:
+                    step_failed(f"soul-blob migration, {name}, {relpath}",
+                                f"{key} did not read back, key kept in the profile")
                 keep.add(key)
                 continue
             rescued += 1

@@ -652,7 +652,7 @@ db.init_schema()
 from app.core import heightfield as hf  # noqa: E402
 from app.core.world_geometry import ground_y, point_in_polygon  # noqa: E402
 from app.models import heightfield as store  # noqa: E402
-from app.models.world import (_load_world_data, _save_world_data,  # noqa: E402
+from app.models.world import (_load_world_data, upsert_locations,  # noqa: E402
                               add_location, delete_location,
                               update_location_position)
 
@@ -1133,7 +1133,7 @@ def make_built(loc_id, built=True):
     THE ONE INPUT of the stamp since E1 (§ G5): a location that draws a BUILT
     floor — a ``map3d.outline`` or at least one room that is not
     ``always_visible`` — planes its plot; a natural one does not. Written
-    through ``_save_world_data``, i.e. the same writer the PUT route uses, so
+    through ``upsert_locations``, i.e. the same writer the PUT route uses, so
     the re-raster hook runs with it.
     """
     data = _load_world_data()
@@ -1141,7 +1141,7 @@ def make_built(loc_id, built=True):
         if loc.get("id") == loc_id:
             loc["rooms"] = ([{"id": "hall", "name": "Hall", "layout": {}}]
                             if built else [])
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def _square_map3d(width):
@@ -1169,7 +1169,7 @@ _world = _load_world_data()
 for _loc in _world["locations"]:
     if _loc.get("id") == HUT:
         _loc["map3d"] = _square_map3d(8)
-_save_world_data(_world)
+upsert_locations(_world["locations"], sync_world=True)
 update_location_position(HUT, 2.0, 2.0, 0.0)
 
 check("a placed location alone raises no grid", hf.get_field()["rows"], 0)
@@ -1346,7 +1346,7 @@ def place_square(name, x, z, width):
         if loc.get("id") == loc_id:
             loc["map3d"] = _square_map3d(width)
             loc["rooms"] = [{"id": "hall", "name": "Hall", "layout": {}}]
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     update_location_position(loc_id, x, z)
     return loc_id
 
@@ -1568,7 +1568,7 @@ for _loc in _w["locations"]:
     if _loc.get("id") == PLACE:
         _loc["map3d"] = _square_map3d(16)
         _loc["rooms"] = [{"id": "hall", "name": "Hall", "layout": {}}]
-_save_world_data(_w)
+upsert_locations(_w["locations"], sync_world=True)
 update_location_position(PLACE, 20.0, 20.0, 0.0)
 f13f = raster_now()
 # The footprint is the centred 16 m square at (20,20), world [12,28]², and the

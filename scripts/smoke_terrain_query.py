@@ -96,7 +96,7 @@ from app.models.character import (  # noqa: E402
     get_character_pos, save_character_current_location,
     save_character_current_room, save_character_profile, set_character_pos)
 from app.models.world import (  # noqa: E402
-    GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
+    GROUND_ROOM_ID, _load_world_data, upsert_locations, add_location,
     update_location_position)
 
 FAILURES = []
@@ -144,7 +144,7 @@ def set_plan_width(location_id: str, width: float) -> None:
             map3d["boundary"] = [[-half, -half], [half, -half],
                                  [half, half], [-half, half]]
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 # ── Seed ────────────────────────────────────────────────────────────────

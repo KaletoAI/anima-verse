@@ -91,7 +91,7 @@ from app.core.game_time import GameTime  # noqa: E402
 from app.core.nav_grid import RouteResult  # noqa: E402
 from app.core.timeutils import set_game_factor, set_game_time  # noqa: E402
 from app.models import character as ch, rules, terrain  # noqa: E402
-from app.models.world import (_load_world_data, _save_world_data,  # noqa: E402
+from app.models.world import (_load_world_data, upsert_locations,  # noqa: E402
                               add_location, update_location_position)
 
 set_game_factor(0)
@@ -110,7 +110,7 @@ for _loc in _data["locations"]:
     _loc["map3d"] = {"boundary": [[-5, -5], [-5, 5], [5, 5], [5, -5]],
                      "boundary_openings": [{"edge": i, "at": .5, "width_m": 4,
                                             "type": "passage"} for i in range(4)]}
-_save_world_data(_data)
+upsert_locations(_data["locations"], sync_world=True)
 terrain.save_area({"kind": "deep_water",
                    "polygon": [[-40, 160], [40, 160], [40, 240], [-40, 240]], "z_order": 0})
 # Only the rules this smoke sets are live.

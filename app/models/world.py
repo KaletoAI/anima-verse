@@ -442,9 +442,9 @@ _world_file_lock = threading.Lock()
 #: acquires it again.
 #:
 #: WHY. Until 2026-09-21 every writer handed the WHOLE world snapshot to
-#: ``_save_world_data``, which deleted every location the snapshot did not
-#: mention, and nothing serialized the load against the save. Two threads that
-#: had both read the world before either wrote therefore deleted each other's
+#: one function, which deleted every location the snapshot did not mention,
+#: and nothing serialized the load against the save. Two threads that had
+#: both read the world before either wrote therefore deleted each other's
 #: fresh locations — an NPC dropping an item in a room could purge a place the
 #: editor had just created, silently. Delete-by-absence is now opt-in
 #: (:func:`replace_all_locations`); everything else upserts what it touched.
@@ -714,20 +714,7 @@ def replace_all_locations(data: Any) -> None:
         _after_world_write(sync_world=True)
 
 
-def _save_world_data(data: Dict[str, Any]) -> None:
-    """Upsert every location of the snapshot (locations + their rooms).
-
-    NOT a full replace: a location that is missing from ``data`` stays where
-    it is. Whoever really means "the world is now exactly this" says so with
-    :func:`replace_all_locations`; whoever changed ONE place says
-    :func:`upsert_location`.
-    """
-    _upsert_locations(
-        data.get("locations", []) if isinstance(data, dict) else list(data or []),
-        sync_world=True)
-
-
-# === Welt-Settings (world_kv) ===
+# === World settings (world_kv) ===
 
 def get_world_setting(key: str, default: str = "", *, strict: bool = False) -> str:
     """Read a world setting value from world_kv.

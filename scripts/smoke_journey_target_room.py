@@ -76,7 +76,7 @@ from app.models.character import (  # noqa: E402
     set_character_pos, set_known_locations)
 from app.models.rules import add_rule  # noqa: E402
 from app.models.world import (  # noqa: E402
-    GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location, add_room,
+    GROUND_ROOM_ID, _load_world_data, upsert_locations, add_location, add_room,
     update_location_position)
 from app.plugins.context import PluginContext  # noqa: E402
 from app.core import places as _places  # noqa: E402
@@ -128,7 +128,7 @@ def set_map3d(location_id: str, **fields) -> None:
             map3d = dict(loc.get("map3d") or {})
             map3d.update(fields)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def new_npc(name, location="", x=None, z=None):

@@ -155,7 +155,7 @@ from app.models.character import (  # noqa: E402
 from app.models.inventory import add_item, add_to_inventory  # noqa: E402
 from app.models.rules import add_rule, delete_rule  # noqa: E402
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 from app.routes.play import (  # noqa: E402
     play_scene, play_travel, play_travel_cancel, play_worldmap)
 
@@ -221,7 +221,7 @@ def set_map3d(location_id: str, **fields) -> None:
             map3d = dict(loc.get("map3d") or {})
             map3d.update(fields)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def place(name: str, x: float, z: float, edge: str) -> str:
@@ -268,7 +268,7 @@ _data = _load_world_data()
 for _loc in _data.get("locations", []):
     if _loc.get("id") == LOCKED:
         _loc["accessible_when"] = ["has_item:silver_key"]
-_save_world_data(_data)
+upsert_locations(_data["locations"], sync_world=True)
 add_item(name="Silver Key", description="opens the vault",
          item_id="silver_key")
 SECRET = place("Smoke Secret", 200.0, 0.0, "W")

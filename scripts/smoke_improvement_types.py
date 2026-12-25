@@ -1021,7 +1021,7 @@ def set_room_layout(location_id, room_id, layout):
         for _room in _loc.get("rooms", []):
             if _room.get("id") == room_id:
                 _room["layout"] = layout
-    world._save_world_data(data)
+    world.upsert_locations(data["locations"], sync_world=True)
 
 
 TAPROOM = world.add_room(LOC_ID, "Taproom", sync_world=True)["id"]

@@ -219,15 +219,15 @@ def main() -> int:
         "markers": [{"animation": "sit", "at": [0.5, -0.63, 0.525]},
                     {"animation": "idle", "at": [0.2, 0.0, 0.2]}],
     })
-    from app.models.world import _load_world_data, _save_world_data
-    _save_world_data({"locations": [{
+    from app.models.world import _load_world_data, upsert_locations
+    upsert_locations([{
         "id": "loc1", "name": "Loc", "rooms": [{
             "id": "r1", "name": "Room", "layout": {
                 "x": 0.0, "y": 0.0, "w": 4.0, "d": 4.0,
                 "markers": [{"at": [1.0, 1.0], "animation": "sleep"},
                             {"at": [2.0, 2.0], "animation": "laying",
                              "id": "keepme"}],
-                "props": [{"prop_id": pid, "at": [2.0, 2.0]}]}}]}]})
+                "props": [{"prop_id": pid, "at": [2.0, 2.0]}]}}]}], sync_world=True)
     stats = migrate_places_once()
     # Room: sleep -> group + id (2), laying -> group only, id kept (1);
     # placement: id (1); sidecar: 2 markers x (group + id) = 4.

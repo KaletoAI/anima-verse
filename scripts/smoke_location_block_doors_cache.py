@@ -39,7 +39,7 @@ db.init_schema()
 
 from app.core import scene_recipe, worldmap_payload  # noqa: E402
 from app.models.world import (  # noqa: E402
-    GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
+    GROUND_ROOM_ID, _load_world_data, upsert_locations, add_location,
     update_location_position,
 )
 
@@ -88,7 +88,7 @@ def main() -> int:
                 },
             },
         ]
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
     # Clear caches and wrap _compose_stored with a call counter.
     scene_recipe._scene_cache.clear()
@@ -135,7 +135,7 @@ def main() -> int:
                 for r in loc.get("rooms") or []:
                     if r.get("id") == "hall":
                         r["layout"]["openings"][0]["width_m"] = 1.4
-        _save_world_data(data2)
+        upsert_locations(data2["locations"], sync_world=True)
         block4 = worldmap_payload._location_block()
         check("editing one building composes exactly 1 more (40 + 1 = 41)",
               compose_calls, 41)

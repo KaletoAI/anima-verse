@@ -103,7 +103,7 @@ from app.core.timeutils import utc_now_iso  # noqa: E402
 from app.models.notifications import get_notifications  # noqa: E402
 from app.models.world import (
     GROUND_ROOM_ID,  # noqa: E402
-    _load_world_data, _save_world_data, add_location, get_room_by_id,
+    _load_world_data, upsert_locations, add_location, get_room_by_id,
 )
 
 FAILURES = []
@@ -457,7 +457,7 @@ def main() -> int:
             "openings": [{"edge": "S", "at": 0.5, "width_m": 1.0,
                           "height_m": 2.1, "sill_m": 0, "type": "door"}],
         }
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     print("\n  room 4.0 × 4.0 m (metres in the layout), one south door")
 
     answers = {
@@ -713,7 +713,7 @@ def main() -> int:
     for entry in data["locations"]:
         if entry["id"] == loc["id"]:
             entry["rooms"][0]["layout"]["surfaces"] = {"floor": "oak_planks"}
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     answers["needs"] = {
         "needs": [need("a", "stool", count=2, mount="floor", width_m=0.4,
                        depth_m=0.4, height_m=0.5, description="a low stool")],
@@ -996,7 +996,7 @@ def main() -> int:
                 # South pass-through — far from the north wall the table takes.
                 "boundary_openings": [{"edge": 2, "at": 0.5, "width_m": 2.0,
                                        "type": "passage"}]}
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     yard_job = room_furnish.furnish_job_id(yard_loc["id"], GROUND_ROOM_ID)
     check("the yard job id is the composite one",
           yard_job == f"__ground__@{yard_loc['id']}", yard_job)
@@ -1078,7 +1078,7 @@ def main() -> int:
                               if r.get("id") != "__ground__"] + [
                 {"id": "__ground__", "name": "", "description": "",
                  "activities": []}]
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     room_furnish.start(yard_job)
     status = wait_for(("proposal_ready", "error"), job=yard_job)
     room_furnish.confirm(yard_job, status["proposal"])
@@ -1125,7 +1125,7 @@ def main() -> int:
                         "props": [{"id": "qp01", "prop_id": qpid,
                                    "at": [2.0, 2.0], "yaw": 0}],
                     }
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     answers["needs"] = {"needs": [
         need("a", "table", category="table", count=1, mount="floor",
              width_m=1.2, depth_m=0.8, height_m=0.75,

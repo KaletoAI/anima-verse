@@ -175,7 +175,7 @@ from app.models.character import (  # noqa: E402
     set_character_pos, set_known_locations)
 from app.models.rules import add_rule, check_discover_rules  # noqa: E402
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 from app.core import avatar_position  # noqa: E402
 from app.routes.play import play_pos  # noqa: E402
 
@@ -259,7 +259,7 @@ def set_map3d(location_id: str, **fields) -> None:
             map3d = dict(loc.get("map3d") or {})
             map3d.update(fields)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def set_knowledge_gate(location_id: str, item_id: str) -> None:
@@ -268,7 +268,7 @@ def set_knowledge_gate(location_id: str, item_id: str) -> None:
     for loc in data.get("locations", []):
         if loc.get("id") == location_id:
             loc["knowledge_item_id"] = item_id
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def discovery_names_in_history(character_name: str) -> list:
@@ -306,7 +306,7 @@ def set_yaw(location_id: str, yaw: float) -> None:
     for loc in data.get("locations", []):
         if loc.get("id") == location_id:
             loc["yaw_deg"] = yaw
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def place(name: str, x=None, z=None, width: float = 10.0,

@@ -46,7 +46,7 @@ def check(label, got, want):
         FAILS.append(label)
 
 
-from app.models.world import (add_location, _load_world_data, _save_world_data,
+from app.models.world import (add_location, _load_world_data, upsert_locations,
                               get_gallery_dir, list_locations,
                               migrate_transit_places_once)
 from app.core.world_geometry import is_area_location
@@ -64,7 +64,7 @@ for l in data["locations"]:
         l["passable"] = True
 data["locations"].append({"id": "f1clone", "template_location_id": forest["id"],
                           "pos_x": 30.0, "pos_z": 40.0, "rooms": [], "name": ""})
-_save_world_data(data)
+upsert_locations(data["locations"], sync_world=True)
 gdir = get_gallery_dir(forest["id"])
 gdir.mkdir(parents=True, exist_ok=True)
 (gdir / "x.png").write_bytes(b"\x89PNG")

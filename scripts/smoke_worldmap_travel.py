@@ -186,7 +186,7 @@ from app.models.character import (  # noqa: E402
     get_character_profile, save_character_profile, set_known_locations,
     set_movement_target)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, set_world_frozen,
+    _load_world_data, upsert_locations, add_location, set_world_frozen,
     update_location_position)
 
 FAILURES = []
@@ -243,7 +243,7 @@ def place(name: str, x: float, z: float) -> str:
         if entry.get("id") == loc_id:
             entry["map3d"] = {**(entry.get("map3d") or {}),
                               "plan_width_m": 10.0}
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     return loc_id
 
 

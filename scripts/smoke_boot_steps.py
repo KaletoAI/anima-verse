@@ -33,7 +33,8 @@ Usage:  PYTHONPATH=. ./.venv/bin/python scripts/smoke_boot_steps.py     (tempora
 
 [5] A step that goes on after a part failed names step and part, 1 ERROR and 1 entry: the fit-globs clean-up where the
     database refuses Kira's row (Mara is cleaned, no marker, so Kira is retried), and the room stands where Kira's
-    standing point raises (Mara is moved, marked as before: a figure without one is placed when it next moves).
+    standing point raises (Mara is moved, marked as before: a figure without one is placed when it next moves). A soul text
+    of Kira that does not read back from its file: 1 and 1, and the profile keeps it.
 
 [6] ``GET /dashboard/boot-steps`` gives an admin the list; the page has the box, the script fills it.
 """
@@ -367,6 +368,18 @@ def parts():
                [s["name"] for s in boot_steps.failed_steps()]), ([f"{title}, Kira"], [f"{title}, Kira"]))
         check(f"{title}: Mara is done, the marker", (out.get("Mara") or out.get("moved"), bool(get_world_setting(marker))),
               ([key] if refused else 1, marked))
+
+    from app.core.soul_blob_migration import migrate_soul_blobs_once
+    with db.transaction() as conn:
+        conn.execute("UPDATE characters SET profile_json=? WHERE name='Kira'",
+                     (json.dumps({"name": "Kira", "template": "human-default", "character_personality": "Calm."}),))
+    boot_steps._failed.clear()
+    with Records() as records, patch("app.models.character_template.load_source_file", lambda *_a: ""):
+        migrate_soul_blobs_once()
+    check("soul-blob migration: a text that does not read back names Kira, the key stays",
+          ([s["name"].split(", ")[:2] for s in boot_steps.failed_steps()], len(records.errors),
+           "Calm." in db.get_connection().execute("SELECT profile_json FROM characters WHERE name='Kira'").fetchone()[0]),
+          ([["soul-blob migration", "Kira"]], 1, True))
 
 
 def dashboard():

@@ -156,7 +156,7 @@ from app.models.character import (  # noqa: E402
     save_character_current_location, save_character_profile,
     set_character_pos, set_known_locations)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, replace_all_locations,
+    _load_world_data, upsert_locations, add_location, replace_all_locations,
     update_location_position)
 from app.routes import play  # noqa: E402
 
@@ -192,7 +192,7 @@ def set_square_boundary(location_id: str, width) -> None:
                                      [half, half], [-half, half]]
                 map3d["plan_width_m"] = float(width)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def entry(payload, loc_id: str) -> dict:
@@ -296,7 +296,7 @@ def main() -> int:
     for _l in _data.get("locations", []):
         if _l.get("id") == POST:
             _l["map3d"] = {"plan_width_m": 24.0}
-    _save_world_data(_data)
+    upsert_locations(_data["locations"], sync_world=True)
     try:
         _z = entry(build_worldmap_payload("demo_avatar", show_all=True), POST)
         check("legacy plan_width_m alone -> boundary null",
@@ -308,7 +308,7 @@ def main() -> int:
         for _l in _data.get("locations", []):
             if _l.get("id") == POST:
                 _l.pop("map3d", None)
-        _save_world_data(_data)
+        upsert_locations(_data["locations"], sync_world=True)
 
     print("\n[2] world_bounds in metres over all placed locations")
     check("world_bounds", allv.get("world_bounds"), BOUNDS)
@@ -446,7 +446,7 @@ def main() -> int:
                     else:
                         m3[k] = v
                 loc["map3d"] = m3
-        _save_world_data(data)
+        upsert_locations(data["locations"], sync_world=True)
 
     # (a) map3d alone earns a signature — the gatehouse has no room.
     base = gate_sig()
@@ -464,7 +464,7 @@ def main() -> int:
     for _l in _data.get("locations", []):
         if _l.get("id") == GATE:
             _l["name"] = "Gatehouse renamed"
-    _save_world_data(_data)
+    upsert_locations(_data["locations"], sync_world=True)
     check("renaming the location does NOT change the sig", gate_sig(), drawn)
     # (e) nothing scene-shaping left -> the key is optional again.
     set_map3d(boundary_openings=None, boundary=None, plan_width_m=None)
@@ -543,7 +543,7 @@ def main() -> int:
             },
         ],
     })
-    _save_world_data(_data)
+    upsert_locations(_data["locations"], sync_world=True)
     wm_b = build_worldmap_payload("demo_avatar", show_all=True)
     check("root door_tolerance", wm_b.get("door_tolerance"),
           {"along_pad_m": 0.3, "across_m": 1.5})

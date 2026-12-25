@@ -153,7 +153,7 @@ from app.models.character import (  # noqa: E402
     save_character_current_location, save_character_profile,
     set_character_pos, set_known_locations)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 from app.plugins.context import PluginContext  # noqa: E402
 from app.plugins.loader import discover_packages  # noqa: E402
 
@@ -202,7 +202,7 @@ def set_map3d(location_id: str, **fields) -> None:
             map3d = dict(loc.get("map3d") or {})
             map3d.update(fields)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def patch_location(location_id: str, **fields) -> None:
@@ -211,7 +211,7 @@ def patch_location(location_id: str, **fields) -> None:
     for loc in data.get("locations", []):
         if loc.get("id") == location_id:
             loc.update(fields)
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def new_npc(name: str, location_id: str, x: float, z: float, known) -> None:

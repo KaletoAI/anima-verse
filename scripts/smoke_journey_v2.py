@@ -151,7 +151,7 @@ from app.models.character import (  # noqa: E402
     set_character_pos, set_known_locations)
 from app.models import terrain  # noqa: E402
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 
 FAILURES = []
 CHECKED = 0
@@ -214,7 +214,7 @@ def set_map3d(location_id: str, **fields) -> None:
             map3d = dict(loc.get("map3d") or {})
             map3d.update(fields)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def state_at(waypoints, seconds):
@@ -846,7 +846,7 @@ for _loc in _b_data.get("locations", []):
                 },
             },
         ]
-_save_world_data(_b_data)
+upsert_locations(_b_data["locations"], sync_world=True)
 travel_engine.cancel_journey("demo_npc")
 set_character_pos("demo_npc", 100.0, 120.0)
 set_known_locations("demo_npc", [HOME, MARKET, PARK, BLDG_B])
@@ -876,7 +876,7 @@ for _loc in _b_data2.get("locations", []):
         for _rm in _loc.get("rooms") or []:
             if _rm.get("id") == "hall" and isinstance(_rm.get("layout"), dict):
                 _rm["layout"]["openings"] = []
-_save_world_data(_b_data2)
+upsert_locations(_b_data2["locations"], sync_world=True)
 travel_engine.cancel_journey("demo_npc")
 set_character_pos("demo_npc", 100.0, 120.0)
 j_k, why_k = travel_engine.start_journey("demo_npc", BLDG_B)
@@ -908,7 +908,7 @@ for _loc in _fp_data.get("locations", []):
             {"id": "__ground__", "name": "Ground"},
             {"id": "hall", "name": "Hall"},
         ]
-_save_world_data(_fp_data)
+upsert_locations(_fp_data["locations"], sync_world=True)
 travel_engine.cancel_journey("demo_npc")
 set_character_pos("demo_npc", 200.0, 80.0)
 set_known_locations("demo_npc", [HOME, MARKET, PARK, BLDG_B, FENCED_P])

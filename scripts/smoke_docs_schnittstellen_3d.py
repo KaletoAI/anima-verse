@@ -148,7 +148,7 @@ def worldmap_payload():
     from app.core import db
     db.init_schema()
     from app.core.worldmap_payload import build_worldmap_payload
-    from app.models.world import (_load_world_data, _save_world_data,
+    from app.models.world import (_load_world_data, upsert_locations,
                                   add_location)
     add_location("Inn", "inn")
     data = _load_world_data()
@@ -162,7 +162,7 @@ def worldmap_payload():
         loc["rooms"] = [{"id": "r1", "name": "R1",
                          "layout": {"x": -4, "y": -4, "w": 4, "d": 3,
                                     "level": 0}}]
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     return build_worldmap_payload(show_all=True)
 
 

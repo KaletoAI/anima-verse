@@ -259,7 +259,7 @@ for room in loc["rooms"]:
         room["indoor"] = "indoor"
     if room["id"] == world.floor_room_id(0):
         room["indoor"] = "outdoor"  # Reserved corridors still are not open.
-world._save_world_data(data)
+world.upsert_locations(data["locations"], sync_world=True)
 check("location write invalidates open-room metadata", "Fern" in perception.addressable_for("Wren"), False)
 check("outdoor location cannot turn explicit indoor room open", "Ivo" in perception.addressable_for("Reed"), False)
 check("outdoor corridor flag cannot make corridor open", "Cora" in perception.nearby_in_the_open("Wren"), False)

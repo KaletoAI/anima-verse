@@ -337,7 +337,7 @@ from app.models.character import (  # noqa: E402
     get_character_pos, save_character_current_location, save_character_profile,
     set_character_pos, set_known_locations)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, get_location_by_id,
+    _load_world_data, upsert_locations, add_location, get_location_by_id,
     list_locations, update_location_position)
 from app.core import avatar_position  # noqa: E402
 from app.routes.play import play_pos  # noqa: E402
@@ -437,7 +437,7 @@ def set_map3d(location_id: str, **fields) -> None:
             map3d = dict(loc.get("map3d") or {})
             map3d.update(fields)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def make_built(location_id: str) -> None:
@@ -455,7 +455,7 @@ def make_built(location_id: str) -> None:
             rooms = list(loc.get("rooms") or [])
             rooms.append({"id": "hall", "name": "Hall", "layout": {}})
             loc["rooms"] = rooms
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def place(name: str, x: float, z: float, *, width: float = WIDTH_M,
@@ -914,7 +914,7 @@ def main() -> int:
                                   "type": "door", "to": "outside"}],
                 }},
             ]
-    _save_world_data(_dh_data)
+    upsert_locations(_dh_data["locations"], sync_world=True)
     set_known_locations(AVATAR, [LEDGE, GROVE, HOUSE, DOOR_HOUSE])
     from app.core.worldmap_payload import location_entry_geometry  # noqa: E402
     _dh_doors = location_entry_geometry(DOOR_HOUSE)["doors"]

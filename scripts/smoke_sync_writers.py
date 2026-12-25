@@ -131,7 +131,7 @@ DELEGATED.update({
     "app/models/instagram.py": {"create_post": "save_feed"},
     "app/models/rules.py": {"save_rules": "_rules_changed", "_save_shared_rules": "_rules_changed"},
     "app/models/events.py": {n: "_events_changed" for n in ("_insert_event", "_update_event", "_delete_event_row", "expire_events")},
-    "app/models/world.py": {"delete_location_row": "_after_world_write", "replace_all_locations": "_after_world_write", "_upsert_locations": "_after_world_write", "_save_world_data": "_upsert_locations", "upsert_location": "_upsert_locations", "upsert_locations": "_upsert_locations", "add_room": "upsert_location"},
+    "app/models/world.py": {"delete_location_row": "_after_world_write", "replace_all_locations": "_after_world_write", "_upsert_locations": "_after_world_write", "upsert_location": "_upsert_locations", "upsert_locations": "_upsert_locations", "add_room": "upsert_location"},
     "app/core/surface_textures.py": {n: "_surface_changed" for n in ("_write_selection", "_write_blends", "_write_kind_meta", "save_uploaded", "delete_texture", "set_size_m")},
     "app/models/diary.py": {"add_summary": "_save_stored"},
     "app/models/relationship.py": {"record_interaction": "save_relationships", "set_address": "save_relationships", "save_relationships": "_save_relationship"},
@@ -281,7 +281,7 @@ def fixture(case):
         loc["map3d"] = {"plan_width_m": 10, "boundary": [[-5,-5],[5,-5],[5,5],[-5,5]],
                         "boundary_openings": [{"edge": 3, "at": .5, "width_m": 4, "type": "passage"},
                                               {"edge": 1, "at": .5, "width_m": 4, "type": "passage"}]}
-    world._save_world_data(data)
+    world.upsert_locations(data["locations"], sync_world=True)
     for name, label in (("a", "X"), ("b", "Y"), ("c", "Z"), ("npc", "X")):
         ch.save_character_profile(name, {"current_location": ""}, create_new=True)
         ch.save_character_current_location(name, locs[label])

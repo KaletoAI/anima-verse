@@ -561,7 +561,7 @@ check("a deleted prop shows as missing",
 
 print("\n[9] the ground boxes (§ A9b)")
 from app.models.terrain import terrain_sig  # noqa: E402
-from app.models.world import (_load_world_data, _save_world_data,  # noqa: E402
+from app.models.world import (_load_world_data, upsert_locations,  # noqa: E402
                               add_location, update_location_position)
 
 # [8] left exactly two placements standing: the live Fence at (1, 1) and the
@@ -596,7 +596,7 @@ for _entry in _world.get("locations", []):
         _entry["map3d"] = {"boundary": [[-10, -10], [10, -10],
                                         [10, 10], [-10, 10]]}
         break
-_save_world_data(_world)
+upsert_locations(_world["locations"], sync_world=True)
 inside = wp.save_world_prop({"prop_id": FENCE, "x": 105.0, "z": 100.0})
 outside = wp.save_world_prop({"prop_id": FENCE, "x": 130.0, "z": 100.0})
 boxes = {b["id"]: b for b in wp.prop_boxes()}

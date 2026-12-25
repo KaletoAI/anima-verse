@@ -32,7 +32,7 @@ Hand-derived expected values from the specification:
         - Route ``_surface_texture_meta_sync`` maps ``SurfaceLibraryCorrupt`` to
           ``HTTPException(status_code=409, detail="surface library file is corrupt: kinds.json; fix or restore it from git")``.
         - ``migrate_kind_meta_once()`` catches ``SurfaceLibraryCorrupt``, emits
-          1 ``ERROR`` log containing the ``kinds.json`` path, returns ``{}``,
+          1 ``ERROR`` log on the boot logger (``boot_steps.step_failed``) containing the ``kinds.json`` path, returns ``{}``,
           and leaves the file bytes unchanged (does NOT seed from the texture
           file on disk).
         - Pure readers ``get_kind_meta()`` (``-> {}``) and ``list_textures()``
@@ -135,6 +135,7 @@ def main() -> int:
         paths.get_shared_dir = lambda: shared_dir  # type: ignore[assignment]
 
         from fastapi import HTTPException
+        from app.core import boot_steps
         from app.core import surface_textures as st
         from app.routes.world import (
             _surface_texture_blend_set_sync,
@@ -217,15 +218,17 @@ def main() -> int:
             check(f"({label}) bytes untouched after route", kinds_path.read_bytes(), raw_bytes)
 
             handler = _ListHandler()
+            boot_handler = _ListHandler()
             st.logger.addHandler(handler)
+            boot_steps.logger.addHandler(boot_handler)
             try:
                 mig = st.migrate_kind_meta_once()
                 check(f"({label}) migrate_kind_meta_once returns {{}}", mig, {})
                 check(f"({label}) bytes untouched after migrate_kind_meta_once", kinds_path.read_bytes(), raw_bytes)
-                check(f"({label}) migrate_kind_meta_once logged 1 error", len(handler.records), 1)
+                check(f"({label}) migrate_kind_meta_once logged 1 error", len(boot_handler.records), 1)
                 check(
                     f"({label}) migration error names kinds.json path",
-                    str(kinds_path) in (handler.records[0].getMessage() if handler.records else ""),
+                    str(kinds_path) in (boot_handler.records[0].getMessage() if boot_handler.records else ""),
                     True,
                 )
 
@@ -242,6 +245,7 @@ def main() -> int:
                 check(f"({label}) pure readers logged once per file+mtime", len(handler.records), 1)
             finally:
                 st.logger.removeHandler(handler)
+                boot_steps.logger.removeHandler(boot_handler)
 
         print("\n[3] missing kinds.json is created cleanly by set_kind_meta")
         kinds_path.unlink()

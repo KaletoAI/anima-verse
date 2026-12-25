@@ -499,7 +499,7 @@ from app.models.character import (  # noqa: E402
 from app.models.inventory import add_item, add_to_inventory  # noqa: E402
 from app.models.rules import add_rule, delete_rule  # noqa: E402
 from app.models.world import (  # noqa: E402
-    GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
+    GROUND_ROOM_ID, _load_world_data, upsert_locations, add_location,
     delete_location, update_location_position)
 from app.core import avatar_position  # noqa: E402
 from app.routes.play import play_enter_room, play_pos, play_travel  # noqa: E402
@@ -548,7 +548,7 @@ def patch_location(location_id: str, **fields) -> None:
     for loc in data.get("locations", []):
         if loc.get("id") == location_id:
             loc.update(fields)
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def set_map3d(location_id: str, **fields) -> None:
@@ -571,7 +571,7 @@ def set_map3d(location_id: str, **fields) -> None:
             map3d = dict(loc.get("map3d") or {})
             map3d.update(fields)
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def place(name: str, x: float, z: float, *,

@@ -256,7 +256,7 @@ from app.models.character import (  # noqa: E402
     save_character_current_location, save_character_current_room,
     save_character_profile, set_character_pos, set_pose_intent)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 
 FAILURES = []
 
@@ -347,7 +347,7 @@ def write_layout(markers) -> None:
             map3d["boundary"] = [[-5, -5], [5, -5], [5, 5], [-5, 5]]
             loc["rooms"][0]["layout"] = {"x": -4, "y": -4, "w": 8, "d": 6,
                                          "markers": list(markers)}
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 write_layout(MARKERS)
@@ -649,7 +649,7 @@ _data = _load_world_data()
 for _loc in _data["locations"]:
     if _loc["id"] == HOUSE:
         _loc["rooms"][0]["activity_hint"] = "reading nooks"
-_save_world_data(_data)
+upsert_locations(_data["locations"], sync_world=True)
 places.invalidate()
 for _n in ("Ann", "Bob", "Cid", "Dan", "Eve"):
     clear_pose_intent(_n)                  # nobody seated, no pose
@@ -903,7 +903,7 @@ for _loc in _data["locations"]:
     if _loc["id"] == SHED:
         _loc["rooms"][0]["layout"] = {"x": -4, "y": -4, "w": 8, "d": 6,
                                       "markers": [{"id": "x1", "group": "seat", "at": [1, 1]}]}
-_save_world_data(_data)
+upsert_locations(_data["locations"], sync_world=True)
 places.invalidate()
 check("an unplaced location has no places", places.room_places(SHED, "bay") == [],
       str(places.room_places(SHED, "bay")))

@@ -108,7 +108,7 @@ db.init_schema()
 from app.core import heightfield, nav_grid, refit_pool  # noqa: E402
 from app.models import terrain  # noqa: E402
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location,
+    _load_world_data, upsert_locations, add_location,
     update_location_position)
 
 FAILURES = []
@@ -154,7 +154,7 @@ def set_boundary(location_id, points):
             map3d = dict(loc.get("map3d") or {})
             map3d["boundary"] = points
             loc["map3d"] = map3d
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def try_call(label, fn):

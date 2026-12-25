@@ -110,7 +110,7 @@ from app.models.account import set_active_character  # noqa: E402
 from app.models.character import save_character_profile  # noqa: E402
 from app.models.rules import add_rule, check_access  # noqa: E402
 from app.models.world import (  # noqa: E402
-    GROUND_ROOM_ID, _load_world_data, _save_world_data, add_location,
+    GROUND_ROOM_ID, _load_world_data, upsert_locations, add_location,
     get_location_by_id, update_location_position)
 
 FAILURES = []
@@ -137,7 +137,7 @@ def place(name: str, grid, **extra) -> str:
             if entry.get("id") == loc_id:
                 entry.update(extra)
                 break
-        _save_world_data(data)
+        upsert_locations(data["locations"], sync_world=True)
     return loc_id
 
 
@@ -182,7 +182,7 @@ def patch(loc_id: str, **fields) -> None:
         if entry.get("id") == loc_id:
             entry.update(fields)
             break
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def main() -> int:

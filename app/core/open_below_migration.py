@@ -17,7 +17,8 @@ Two scopes, two markers (as ``figure_migration``): the world's items once per wo
 library (``shared/items/items.json``) once per installation (its own marker ``SHARED_KEY``, a top-level key written in
 the same write as the flagged items). Without any declared slot (no anatomy package loaded) nothing runs and no
 marker is set: the first boot with such a package does it. One INFO line per flagged item, one summary line; a
-failed world write is a WARNING and leaves the flag unset (the next start retries).
+failed write is reported (``boot_steps.step_failed``) and leaves the flag unset (the next start retries). Every read and
+write of an item is under the item locks.
 """
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -123,20 +124,25 @@ def prefill_once() -> Optional[Dict[str, List[str]]]:
         return None
     result: Dict[str, List[str]] = {"world": [], "shared": []}
     if not world_done:
-        changed, _ = prefill(inventory._load_items(strict=True), declared, "world")
-        failed = [str(i.get("id")) for i in changed if not inventory._save_items([i])]
-        result["world"] = [str(i.get("id")) for i in changed if str(i.get("id")) not in failed]
+        failed = []
+        for item_id in [str(i.get("id") or "") for i in inventory._load_items(strict=True) if judge(i, declared)[0] == "open"]:
+            with inventory._item_locks(item_id):
+                fresh = [i for i in inventory._load_items(strict=True) if str(i.get("id") or "") == item_id]
+                changed, _ = prefill(fresh, declared, "world")
+                if changed:
+                    (result["world"] if inventory._save_items(changed) else failed).append(item_id)
         if failed:
             step_failed("Open-below prefill, world items", f"not saved: {', '.join(failed)}")
         else:
             set_world_setting(FLAG, "1", strict=True)
     if not shared_done:
         from app.core.timeutils import utc_now_iso
-        shared = inventory._load_shared_items(strict=True)
-        changed, _ = prefill(shared, declared, "shared")
         try:
-            # The marker travels in the same write as the flagged items: no half state.
-            inventory._save_shared_items(shared, meta={SHARED_KEY: utc_now_iso()})
+            with inventory.item_write_lock():
+                shared = inventory._load_shared_items(strict=True)
+                changed, _ = prefill(shared, declared, "shared")
+                # The marker travels in the same write as the flagged items: no half state.
+                inventory._save_shared_items(shared, meta={SHARED_KEY: utc_now_iso()})
             result["shared"] = [str(i.get("id")) for i in changed]
         except Exception as e:  # noqa: BLE001 — the marker stays unset: the next boot retries
             step_failed("Open-below prefill, shared items", e)

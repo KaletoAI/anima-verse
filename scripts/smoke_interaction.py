@@ -229,7 +229,7 @@ from app.models.character import (  # noqa: E402
     save_character_current_location, save_character_current_room,
     save_character_profile, set_character_pos, set_pose_intent)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 
 FAILURES = []
 
@@ -326,7 +326,7 @@ for _loc in _data.get("locations", []):
     if _loc.get("id") == PLAZA:
         _loc.setdefault("map3d", {})["plan_width_m"] = 20.0
         _loc["map3d"]["boundary"] = [[-10, -10], [10, -10], [10, 10], [-10, 10]]
-_save_world_data(_data)
+upsert_locations(_data["locations"], sync_world=True)
 FAR = add_location(name="Smoke Far", description="elsewhere")["id"]
 update_location_position(FAR, 500.0, 0.0)
 
@@ -551,7 +551,7 @@ for _loc in _data["locations"]:
             {"id": "spot", "group": "stand", "at": [5, 5], "capacity": 2, "rotation": 90},
             {"id": "spot2", "group": "stand", "at": [2, 2], "rotation": 0},
             {"id": "bench", "group": "seat", "at": [5, 5], "capacity": 2, "rotation": 0}]}
-_save_world_data(_data)
+upsert_locations(_data["locations"], sync_world=True)
 places.invalidate()
 inter = ie.start_interaction("Ann", "Bob", "embracing")
 anchor = inter["anchor"]
@@ -1195,7 +1195,7 @@ _data = _load_world_data()
 for _loc in _data.get("locations", []):
     if _loc.get("id") == GATE:
         _loc["map3d"] = {"plan_width_m": 10.0, "boundary": [[-5, -5], [5, -5], [5, 5], [-5, 5]]}
-_save_world_data(_data)
+upsert_locations(_data["locations"], sync_world=True)
 set_known_locations("Ann", [GATE])
 with patch.object(travel_engine, "_bake_route",
                   side_effect=lambda start, goal, here, character_name=None, start_room="",

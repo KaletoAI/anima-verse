@@ -214,7 +214,7 @@ from app.core.keyed_lock import keyed_lock  # noqa: E402
 from app.models.character import (  # noqa: E402
     get_character_profile, save_character_profile)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location, update_location_position)
+    _load_world_data, upsert_locations, add_location, update_location_position)
 
 
 def place(name, x, z):
@@ -225,7 +225,7 @@ def place(name, x, z):
     for entry in data.get("locations", []):
         if entry.get("id") == loc_id:
             entry["map3d"] = {**(entry.get("map3d") or {}), "plan_width_m": 10.0}
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
     return loc_id
 
 

@@ -14,18 +14,23 @@ left empty goes with it), under ``keyed_lock("character_profile", name)``.
 
 Two scopes, two markers (like ``figure_migration``): the world's items and its profiles once per world (world_kv
 ``FLAG``), the shared library once per installation (top-level key ``SHARED_KEY`` of the shared items file, written
-in the same write as the judged items). A failed item or profile write is logged and the run goes on; the flag is
-set anyway. A list or profile that cannot be read raises before anything is written (the next start retries).
+in the same write as the judged items). A failed write is reported and the run goes on. An item that was not saved
+keeps its ``mesh_shape`` in the profiles, and ``FLAG`` is then ``retry:[ids]``: the next start judges only these. A
+whole second run would not be safe: an own-mesh piece may be somebody's choice by then, and the rule for close-fitting
+pieces would overrule it. A list or profile that cannot be read raises before anything is written (the next start
+retries).
 """
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+import json
+from typing import Any, Collection, Dict, List, Optional, Sequence, Set, Tuple
 
 from app.core.boot_steps import step_failed
 from app.core.log import get_logger
 
 logger = get_logger("shell_mode_migration")
 
-#: world_kv key of the world's done flag.
+#: world_kv key of the world's done flag: "1", or ``RETRY`` and the ids (JSON) of the items that were not saved.
 FLAG = "migrated_shell_mode"
+RETRY = "retry:"
 #: Top-level key of the shared items file: the shared library was judged (once per installation).
 SHARED_KEY = "migrated_shell_mode"
 #: The removed per-piece setting (``garment_fit_settings`` entry key).
@@ -77,9 +82,10 @@ def _judge_all(items: List[Dict[str, Any]], choices: Dict[str, List[str]],
     return judged, changed
 
 
-def _drop_setting(name: str) -> bool:
-    """Pop ``mesh_shape`` from every entry of the profile's ``garment_fit_settings`` under the profile lock (an
-    entry left empty goes too). True when something was dropped and the profile saved."""
+def _drop_setting(name: str, keep: Collection[str]) -> bool:
+    """Pop ``mesh_shape`` from every entry of the profile's ``garment_fit_settings`` but those of the items in
+    ``keep``, under the profile lock (an entry left empty goes too). True when something was dropped
+    and the profile saved."""
     from app.core.garment_fit_settings import SETTINGS_KEY
     from app.core.keyed_lock import keyed_lock
     from app.models.character import get_character_profile, save_character_profile
@@ -91,7 +97,7 @@ def _drop_setting(name: str) -> bool:
         hit = False
         for item_id in list(stored):
             entry = stored[item_id]
-            if isinstance(entry, dict) and SHAPE_KEY in entry:
+            if isinstance(entry, dict) and SHAPE_KEY in entry and str(item_id) not in keep:
                 entry.pop(SHAPE_KEY)
                 hit = True
                 if not entry:
@@ -110,20 +116,26 @@ def migrate_shell_mode_once() -> Optional[Dict[str, Any]]:
     from app.models import inventory
     from app.models.character import list_available_characters
     from app.models.world import get_world_setting, set_world_setting
-    world_done = bool(get_world_setting(FLAG, strict=True))
+    flag = get_world_setting(FLAG, strict=True)
+    retry = set(json.loads(flag[len(RETRY):])) if flag.startswith(RETRY) else None
+    world_done = bool(flag) and retry is None
     shared_done = bool(inventory.get_shared_items_meta(strict=True).get(SHARED_KEY))
     if world_done and shared_done:
         return None
     names = list_available_characters(include_pooled=True, include_dormant=True, strict=True)
     choices = _choices(names)
-    world_items = [] if world_done else inventory._load_items(strict=True)
+    world_items = [] if world_done else [i for i in inventory._load_items(strict=True)
+                                         if retry is None or str(i.get("id") or "") in retry]
     shared_items = [] if shared_done else inventory._load_shared_items(strict=True)
 
     judged, changed = _judge_all(world_items, choices, "world")
+    unsaved: Set[str] = set()
     for item in changed:
         if not inventory._save_items([item]):
             step_failed(f"Shell mode migration, world item {item.get('id')}", "not saved")
+            unsaved.add(str(item.get("id") or ""))
             judged.pop(str(item.get("id") or ""), None)
+    keep = set(unsaved)
     if not shared_done:
         from app.core.timeutils import utc_now_iso
         shared_judged, _ = _judge_all(shared_items, choices, "shared")
@@ -132,16 +144,17 @@ def migrate_shell_mode_once() -> Optional[Dict[str, Any]]:
             judged.update(shared_judged)
         except Exception as e:  # noqa: BLE001 — the marker stays unset: the next boot retries
             step_failed("Shell mode migration, shared items", e)
+            keep.update(str(i.get("id") or "") for i in shared_items)
 
     profiles: List[str] = []
-    for name in ([] if world_done else names):
+    for name in names:
         try:
-            if _drop_setting(name):
+            if _drop_setting(name, keep):
                 profiles.append(name)
         except Exception as e:  # noqa: BLE001
             step_failed(f"Shell mode migration, {name}", e)
     if not world_done:
-        set_world_setting(FLAG, "1", strict=True)
+        set_world_setting(FLAG, RETRY + json.dumps(sorted(unsaved)) if unsaved else "1", strict=True)
     logger.info("Shell mode migration done: %d item(s) now shell, %d profile(s) without %s",
                 len(judged), len(profiles), SHAPE_KEY)
     return {"items": judged, "profiles": profiles}

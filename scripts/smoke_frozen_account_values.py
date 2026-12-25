@@ -207,7 +207,7 @@ from app.models.character import (  # noqa: E402
     save_character_config, save_character_current_location,
     save_character_current_room, save_character_profile)
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location)
+    _load_world_data, upsert_locations, add_location)
 
 
 def patch_location(location_id: str, **fields) -> None:
@@ -216,7 +216,7 @@ def patch_location(location_id: str, **fields) -> None:
     for loc in data.get("locations", []):
         if loc.get("id") == location_id:
             loc.update(fields)
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 for name, gender, look in (("Demo NPC", "male", "a tall innkeeper with grey hair"),

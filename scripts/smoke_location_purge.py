@@ -102,7 +102,7 @@ from app.models.character import (  # noqa: E402
     save_character_profile, set_character_pos, set_known_locations)
 from plugins.movement.blocks import known_locations_section  # noqa: E402
 from app.models.world import (  # noqa: E402
-    _load_world_data, _save_world_data, add_location,
+    _load_world_data, upsert_locations, add_location,
     cleanup_orphan_location_references, delete_location,
     replace_all_locations, update_location_position)
 
@@ -139,7 +139,7 @@ def set_map3d(loc_id: str, width: float) -> None:
     for loc in data.get("locations", []):
         if loc.get("id") == loc_id:
             loc["map3d"] = dict(loc.get("map3d") or {}, plan_width_m=width)
-    _save_world_data(data)
+    upsert_locations(data["locations"], sync_world=True)
 
 
 def place(name: str, x: float, z: float) -> str:

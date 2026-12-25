@@ -974,7 +974,7 @@ def _sanitize_imported_location(loc: Dict[str, Any]) -> List[str]:
     """Run the location's geometry through the WORLD'S OWN sanitizers, in
     place, and report in plain words what did not survive.
 
-    THE IMPORTER NEVER WRITES RAW JSON INTO THE WORLD. ``_save_world_data``
+    THE IMPORTER NEVER WRITES RAW JSON INTO THE WORLD. ``upsert_location``
     stores a location dict verbatim in the ``meta`` blob, so a ZIP is a direct
     write path into the world — without this step an archive could put a shape
     into the DB that no editor, no API call and no map-layout apply could ever
