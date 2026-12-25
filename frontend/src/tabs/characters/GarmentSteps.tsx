@@ -424,10 +424,13 @@ export function RefitNotice({ garment, feedback, busy, onRun }: {
     ? t('Aligned to the new base: shift {shift} %, scale {scale}')
       .replace('{shift}', (reg.shift * 100).toFixed(1)).replace('{scale}', reg.scale.toFixed(3))
     : ''
-  const title = t('The images and the mesh were made on the previous base body and fitted onto the new one — no new images were rendered.')
+  const title = refit.taken_from
+    ? t('The images and the mesh of {name} were copied and fitted onto this body — no new images were rendered.').replace('{name}', refit.taken_from)
+    : t('The images and the mesh were made on the previous base body and fitted onto the new one — no new images were rendered.')
   return (
     <div style={{ ...ROW, gap: 8, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--accent, #6aa9ff)' }}>
-      <span title={title}>{t('Refitted from the previous base')}</span>
+      <span title={title}>{refit.taken_from
+        ? t('Taken from {name}').replace('{name}', refit.taken_from) : t('Refitted from the previous base')}</span>
       {detail ? <span className="ga-hint">{detail}</span> : null}
       <RunButton feedback={feedback} slot="rerender" disabled={busy}
         onClick={() => onRun({ step: refit.first_step, force: true, chain: true }, 'rerender')}

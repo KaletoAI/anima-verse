@@ -63,6 +63,8 @@
  *             exactly both), stored, the slots as before; the mode off Own mesh with 7 stored files -> Save asks, "stay stored", Cancel -> 0 writes
  *   garment   left sleeve, trunk, depth in the coat's dialog -> 0 writes, Run all rests, closing asks; Save -> 1 write (/fit-settings
  *             with exactly the three), stored
+ *   takefrom  Kai has the coat finished (offer and answer given here): one button with his name -> 0 writes; its click -> 1 write
+ *             (/take-from/Kai), the offer goes
  *   sheet     home Tavern and its room Taproom -> 0 writes, "Save (1)"; a slot of the daily rhythm painted too; a setting of a skill -> "Save (2)".
  *             Save with the skill refused -> 2 writes (/home-location with both keys, the skill with exactly the field), the home stored,
  *             the setting still chosen, "Save (1)"; Save again -> 1 write; stored. The rhythm's own edit is still there after both
@@ -855,6 +857,31 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     assert.deepEqual(writes, [[path + '/fit-settings', { sleeves_left: 'fitted', trunk: 'generated', depth: 3 }]])
     const { settings } = (await json(path)).garment.fit_settings
     assert.deepEqual([settings.sleeves_left, settings.sleeves_right, settings.trunk, settings.depth], ['fitted', 'auto', 'generated', 3])
+  })
+
+  await run('takefrom', async () => {
+    const path = '/characters/Nora/garments/' + ready.coat
+    let offered = [{ character: 'Kai' }]
+    await page.route(url => url.pathname === path, async route => {
+      const response = await route.fetch(), body = await response.json()
+      return route.fulfill({ response, json: { ...body, garment: { ...body.garment, take_from: offered } } })
+    })
+    await page.route(url => url.pathname === path + '/take-from/Kai', route => {
+      offered = []
+      return route.fulfill({ status: 202, json: { started: true, queued: false, position: 0, behind: null, beside: true } })
+    })
+    await openNora('Wardrobe')
+    await page.getByRole('button', { name: 'Mesh steps' }).click()
+    const dialog = page.locator('.ga-garment-dialog')
+    const take = dialog.getByRole('button', { name: 'Take from Kai (CPU, 0 hub jobs)' })
+    await take.waitFor()
+    await settle()
+    await shot('takefrom')
+    assert.deepEqual(writes, [])
+    await take.click()
+    await settle()
+    assert.deepEqual(writes, [[path + '/take-from/Kai', {}]])
+    assert.equal(await dialog.locator('[data-take-from]').count(), 0)
   })
 
   await page.route(url => url.pathname === '/inventory/items/' + ready.coat + '/image', route => route.fulfill({ contentType: 'image/png', body: PNG }))

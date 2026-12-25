@@ -324,6 +324,8 @@ export interface GarmentRefit {
   source_bsig: string | null
   source_fsig: string | null
   materialized_from: string | null
+  /** The character it was taken from ("Take from …"), null for the piece's own earlier source. */
+  taken_from?: string | null
   /** The ghost's registration onto the new base front (shift: fraction of the figure height). */
   registration: { shift: number | null; scale: number | null } | null
   /** The chain's first step — the Re-render run starts there. */
@@ -453,6 +455,9 @@ export interface GarmentInfo {
   regenerate?: { step: string; hub_jobs: number | null } | null
   /** Ruling A162: the CPU refit was refused and the run stopped before any hub job (null/absent otherwise). */
   refit_stopped?: RefitStopped | null
+  /** The characters whose finished pictures and mesh of this piece can be taken (0 hub jobs); empty while it has its
+   *  own. */
+  take_from?: { character: string }[]
   /** Current fsig fit on screen, or an older one and why (server). */
   preview_freshness?: Freshness | null
   /** A185: the views of the worn / piece-only images (front, back — left, right too for a shell piece with side

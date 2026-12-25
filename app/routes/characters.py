@@ -3710,6 +3710,22 @@ def keep_character_garment_previous_fit(character_name: str, item_id: str,
         raise HTTPException(status_code=409, detail=str(e))
 
 
+@router.post("/{character_name}/garments/{item_id}/take-from/{donor}", status_code=202,
+             dependencies=[Depends(active_character)])
+def take_character_garment_from(character_name: str, item_id: str, donor: str,
+                                _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:
+    """"Take from …": use the finished pictures and mesh ``donor`` has of this own-mesh piece and fit them on this
+    character's body on the CPU (``garments.take_from``) — no hub job. Answers like the run route. 409 when there is
+    nothing to take, the piece has pictures of its own, or it is being made right now."""
+    from app.core import garments
+    _require_character(character_name)
+    _require_character(donor)
+    try:
+        return garments.take_from(character_name, item_id, donor)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
 @router.post("/{character_name}/garments/{item_id}/fits/{body}/unaccept")
 def unaccept_character_garment_fit(character_name: str, item_id: str, body: str,
                                    _: Dict[str, Any] = Depends(require_admin)) -> Dict[str, Any]:

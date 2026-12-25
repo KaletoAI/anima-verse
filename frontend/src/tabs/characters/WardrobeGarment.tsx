@@ -88,6 +88,7 @@ import { Model3DViewer } from './Model3DViewer'
 import type { ViewerDeform } from './Model3DViewer'
 import { FitBodySwitch } from './FitBodySwitch'
 import { RefitStoppedOffer } from './RefitStoppedOffer'
+import { TakeFromOffer } from './TakeFromOffer'
 import { FootwearAllowance } from './FootwearAllowance'
 import { MANUAL_NONE, applyInPlace, bindMap, isShown, previewMap, resolved, shoeSide } from './footwearAllowanceModel'
 import type { ShoeFrame } from './footwearAllowanceModel'
@@ -1122,6 +1123,8 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
                 label={t('Regenerate')} />
             </div>
           ) : null}
+          <TakeFromOffer character={character} itemId={itemId} garment={garment} busy={holds}
+            onChanged={() => startPoll(0)} />
           <RefitNotice garment={garment} feedback={feedback} busy={holds} onRun={onRun} />
           {delError ? (
             <div role="alert" style={{ ...ROW, gap: 8, padding: '4px 8px', borderRadius: 6,

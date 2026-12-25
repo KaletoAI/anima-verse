@@ -47,6 +47,12 @@ image group has none of its own images yet):
    no hub job on its own; the piece dialog offers "Keep the old fit", "Accept the refit anyway" and "Make a new
    mesh" (the explicit Regenerate, the only one spending hub jobs).
 
+FROM ANOTHER CHARACTER (2026-12-25, "Take from …"). The pictures and the mesh of a piece another character wears can be
+the source too, but only on a click (``garments.take_from``): no run looks at another character by itself.
+``takeable`` names who has a usable source, ``materialize(source_character=…)`` copies it in (the base record
+names ``taken_from``), and the fit is the same CPU refit with the same gates and the same stop when refused. It is
+offered only while the piece has no pictures of its own under the current fsig.
+
 An explicit run of an IMAGE step on a materialised group (Re-render, Regenerate of one view) drops the copies
 first and renders from the method's first step: images of two bases never mix in one group. A refused refit is
 persisted as the piece's failure at the fit with its offer (``refit_offer``, Ruling A162): automatic triggers skip
@@ -287,6 +293,8 @@ BASE_STEP = "base"
 #: Marker key of a copied record (``materialize``).
 COPIED = "copied_from"
 MATERIALIZED = "materialized_from"
+#: The base record of a source copied from another character names that character (``garments.take_from``).
+TAKEN_FROM = "taken_from"
 #: The image "step" name of the kept base-view variants (``frame_copy``).
 FRAME_STEP = "frame"
 #: The item's contribution to the fingerprint (``garment_clothing.fsig_inputs``), as a fit record keeps it.
@@ -649,13 +657,25 @@ def find_source(character_name: str, item_id: str, kind: str, method: str, profi
     return None
 
 
+def takeable(character_name: str, item_id: str, kind: str, method: str, profile: Dict[str, Any]) -> List[str]:
+    """The other characters whose accepted source of the item would serve ``character_name`` (``profile``: its run
+    profile) — what "Take from …" offers. Read-only for ``character_name``."""
+    from app.core import garment_store as gs
+    from app.models.character import list_available_characters
+    return [name for name in list_available_characters() if name != character_name
+            and any(gs._root(name).glob(f"{item_id}_*.glb"))
+            and find_source(name, item_id, kind, method, profile, "") is not None]
+
+
 def materialize(character_name: str, item_id: str, kind: str, method: str, source: str, target: str, *,
-                profile: Optional[Dict[str, Any]] = None) -> None:
+                profile: Optional[Dict[str, Any]] = None, source_character: str = "") -> None:
     """Copy the source group's image finals (+ records, marked ``copied_from``), its prepared mesh, its kept frames
     and its base view copies (the base record last, marked ``materialized_from``) into the group ``target`` —
-    what the piece's own chain makes (``_parts``)."""
+    what the piece's own chain makes (``_parts``). ``source_character``: whose group ``source`` is, when it is another
+    character's (``TAKEN_FROM``)."""
     from app.core import garment_store as gs
     from app.core.timeutils import utc_now_iso
+    owner = source_character or character_name
 
     def copy(src: Path, dst: Path, extra: Dict[str, Any]) -> None:
         _copy_file(src, dst)
@@ -664,25 +684,25 @@ def materialize(character_name: str, item_id: str, kind: str, method: str, sourc
 
     images, mesh = _parts(character_name, item_id, kind, method, profile)
     for step, view in images:
-        path = gs.garment_path(character_name, item_id, source, "image", step=step, view=view)
+        path = gs.garment_path(owner, item_id, source, "image", step=step, view=view)
         if not path.is_file():
             continue  # the piece-only view of an empty back (``_complete``)
-        extra = _copied_worn(character_name, item_id, source, view) if step == "worn" else {}
+        extra = _copied_worn(owner, item_id, source, view) if step == "worn" else {}
         copy(path, gs.garment_path(character_name, item_id, target, "image", step=step, view=view),
              {**extra, COPIED: source})
-        frame = frame_copy(character_name, item_id, source, view)
+        frame = frame_copy(owner, item_id, source, view)
         if step == "worn" and frame.is_file():
             copy(frame, frame_copy(character_name, item_id, target, view), {COPIED: source})
     if mesh:
-        copy(gs.garment_path(character_name, item_id, source, "prepared"),
+        copy(gs.garment_path(owner, item_id, source, "prepared"),
              gs.garment_path(character_name, item_id, target, "prepared"), {COPIED: source})
-    copy(base_copy(character_name, item_id, source, "back"), base_copy(character_name, item_id, target, "back"),
+    copy(base_copy(owner, item_id, source, "back"), base_copy(character_name, item_id, target, "back"),
          {COPIED: source})
-    copy(base_copy(character_name, item_id, source, "front"), base_copy(character_name, item_id, target, "front"),
+    copy(base_copy(owner, item_id, source, "front"), base_copy(character_name, item_id, target, "front"),
          {MATERIALIZED: source, "materialized_at": utc_now_iso(), "garment_version": gs.GARMENT_VERSION[kind],
-          "limbs": source_limbs(character_name, item_id, source)})
-    write_limb_source(character_name, item_id, source, target)
-    logger.info("Garment %s/%s: source %s copied into %s", character_name, item_id, source, target)
+          "limbs": source_limbs(owner, item_id, source), **({TAKEN_FROM: owner} if source_character else {})})
+    write_limb_source(character_name, item_id, source, target, source_character=owner)
+    logger.info("Garment %s/%s: source %s of %s copied into %s", character_name, item_id, source, owner, target)
 
 
 def drop_materialized(character_name: str, item_id: str, fsig: str) -> int:
@@ -998,14 +1018,15 @@ def _limb_source_from_fit(blob: bytes, *, skirt: bool, torso: bool) -> Optional[
             "kinds": kinds, "numbers": covered, "torso_cover": cover, "torso_open": opening}
 
 
-def write_limb_source(character_name: str, item_id: str, source: str, target: str) -> bool:
-    """Keep the source group's limb source (``limb_source_from_fit`` of its fit) with the refitted group ``target``
+def write_limb_source(character_name: str, item_id: str, source: str, target: str, *,
+                      source_character: str = "") -> bool:
+    """Keep the source group's (``source_character``'s) limb source (``limb_source_from_fit`` of its fit) with the refitted group ``target``
     (``limbs/{item}_{target}.npz``). False when the source fit is unreadable or has no limb."""
     import io
     import json
     import os
     from app.core import garment_store as gs
-    fit = gs.garment_path(character_name, item_id, source, "fit")
+    fit = gs.garment_path(source_character or character_name, item_id, source, "fit")
     try:
         skirt = bool((gs.read_record(fit.with_suffix(".json")).get("report") or {}).get("skirt"))
         data = limb_source_from_fit(fit.read_bytes(), skirt=skirt)

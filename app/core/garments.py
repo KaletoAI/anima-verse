@@ -3619,25 +3619,15 @@ def _run_locked(character_name: str, item: Dict[str, Any], kind: str,
                                    garment_source_materialized(character_name, item_id, fsig)):
                 # Refit before re-render: the last accepted source onto the new base first (CPU) — or the copies a
                 # refused refit kept (Ruling A162) fitted again.
-                refit = _refit_from_source(character_name, item_id, kind, method, fsig, bsig, profile)
-                if refit is not None and refit.get("ok"):
-                    return refit
-                if refit is not None and refit.get("missing_input"):
-                    # A174: the current base lacks an input (base views / model not rendered yet) — the plain
-                    # missing-input refusal, without the keep / accept / new-mesh offer (nothing was fitted).
-                    return _refusal(character_name, item_id, fsig, "fit", str(refit.get("error") or ""), None, ran)
+                refit = _refit_or_stop(character_name, item_id, kind, method, fsig, bsig, profile)
                 if refit is not None:
-                    # Ruling A162: a refused refit never falls through to the image chain on its own — the hub
-                    # jobs of a new mesh are the user's choice (the piece's offer: keep / accept anyway / new mesh,
-                    # ``REFIT_OFFER``). Recorded as the piece's failure at the fit; a manual Build tries the CPU
-                    # refit again, an explicit run of an image step (Regenerate) renders.
-                    source = refit.get("refit") or {}
-                    offer = {"reason": refit.get("error") or "", "source_fsig": source.get("fsig"),
-                             "source_bsig": source.get("bsig"), "attempt": bool(refit.get("attempt"))}
-                    gates = {"ok": False, REFIT_OFFER: offer}
-                    return {**_refusal(character_name, item_id, fsig, "fit",
-                                       REFIT_STOPPED.format(reason=refit.get("error") or "refused"), gates, ran),
-                            REFIT_OFFER: offer}
+                    return refit
+        elif wanted == ["fit"] and _taken_unfitted(character_name, item_id, fsig, base_sha, method):
+            # "Take from …": the fit of another character's copies ends like every refit (accepted, or the offer).
+            refit = _refit_or_stop(character_name, item_id, kind, method, fsig, bsig, profile)
+            if refit is not None:
+                return refit
+            first = "fit"
         else:
             first = min(wanted, key=order.index)
             scoped = view is not None and method == gs.EDIT_CHAIN
@@ -3883,6 +3873,36 @@ def refit_before_render(first: str, edit_chain: bool, materialized: bool) -> boo
     if first in gs.IMAGE_STEPS:
         return not materialized
     return first == "fit" and edit_chain and materialized
+
+
+def _taken_unfitted(character_name: str, item_id: str, fsig: str, base_sha: str, method: str) -> bool:
+    """Whether the group ``fsig`` holds another character's copies (``take_from``) that are not fitted yet."""
+    from app.core import garment_source
+    return (bool(garment_source.source_of(character_name, item_id, fsig).get(garment_source.TAKEN_FROM))
+            and _fit_state(character_name, item_id, fsig, base_sha, method) != "accepted")
+
+
+def _refit_or_stop(character_name: str, item_id: str, kind: str, method: str, fsig: str, bsig: str,
+                   profile: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The run's result after ``_refit_from_source``: the accepted refit, or its refusal; None when there is nothing
+    to refit from."""
+    refit = _refit_from_source(character_name, item_id, kind, method, fsig, bsig, profile)
+    if refit is None or refit.get("ok"):
+        return refit
+    if refit.get("missing_input"):
+        # A174: the current base lacks an input (base views / model not rendered yet) — the plain
+        # missing-input refusal, without the keep / accept / new-mesh offer (nothing was fitted).
+        return _refusal(character_name, item_id, fsig, "fit", str(refit.get("error") or ""), None, [])
+    # Ruling A162: a refused refit never falls through to the image chain on its own — the hub jobs of a new mesh are
+    # the user's choice (the piece's offer: keep / accept anyway / new mesh, ``REFIT_OFFER``). Recorded as the piece's
+    # failure at the fit; a manual Build tries the CPU refit again, an explicit run of an image step (Regenerate)
+    # renders.
+    source = refit.get("refit") or {}
+    offer = {"reason": refit.get("error") or "", "source_fsig": source.get("fsig"),
+             "source_bsig": source.get("bsig"), "attempt": bool(refit.get("attempt"))}
+    return {**_refusal(character_name, item_id, fsig, "fit",
+                       REFIT_STOPPED.format(reason=refit.get("error") or "refused"),
+                       {"ok": False, REFIT_OFFER: offer}, []), REFIT_OFFER: offer}
 
 
 def _refit_from_source(character_name: str, item_id: str, kind: str, method: str, fsig: str, bsig: str,
@@ -6115,6 +6135,66 @@ def refit_stopped_info(character_name: str, item_id: str, fsig: str, base_sha: s
             "error": record.get("error")}
 
 
+#: ``take_from``'s refusals (409).
+NOTHING_TO_TAKE = "{name} has no finished pictures and mesh of this piece that would serve here"
+OWN_PICTURES = "The piece already has pictures of its own for this body — nothing is taken over them"
+TAKE_BUSY = "This piece is being made right now — try again when its run has ended"
+
+
+def _takeable(character_name: str, item_id: str, kind: str, method: str, fsig: Optional[str], base_sha: str,
+              profile: Dict[str, Any], *, cpu_refit: bool, refit_stopped: Any) -> List[Dict[str, str]]:
+    """``take_from`` of ``garment_info``: who the piece can be taken from (``[{character}]``) — while it has no fit and
+    no pictures of its own under the current fsig and the next run would not simply refit its own older source."""
+    from app.core import garment_source, garment_store as gs
+    if (not fsig or not base_sha or kind != _clothing() or method != gs.EDIT_CHAIN or (cpu_refit and not refit_stopped)
+            or gs.status(character_name, item_id)["running_step"]
+            or _fit_state(character_name, item_id, fsig, base_sha, method) == "accepted"
+            or garment_source.has_own_images(character_name, item_id, kind, method, fsig)):
+        return []
+    return [{"character": name} for name in garment_source.takeable(character_name, item_id, kind, method, profile)]
+
+
+def take_from(character_name: str, item_id: str, donor: str) -> Dict[str, Any]:
+    """"Take from …": copy the accepted pictures and mesh ``donor`` has of the piece into the current group of
+    ``character_name`` (``garment_source.materialize``) and fit them on this body on the CPU — 0 hub jobs, whatever
+    the fit says: a refused one ends in the refit offer (Ruling A162). Only on a click. ValueError when there is
+    nothing to take, the piece has pictures of its own, or a run of it is in flight. Returns ``start_garment``'s
+    answer."""
+    from app.core import base_body, garment_source, garment_store as gs
+    from app.models.character import get_character_profile
+    check_run(character_name, item_id, steps="fit")
+    _item_, kind = _item(character_name, item_id)
+    live = get_character_profile(character_name) or {}
+    base = base_body.current_base(character_name, profile=live)
+    if base is None:
+        raise ValueError(f"{character_name} is not on the base-body pipeline")
+    profile = _run_profile(live, item_id, gs.item_state(character_name, item_id, live, None)) or live
+    method = gs.kind_method(kind, character_name, profile, item_id=item_id)
+    mine, theirs = gs.run_item_lock(character_name, item_id), gs.run_item_lock(donor, item_id)
+    if not mine.acquire(blocking=False):
+        raise ValueError(TAKE_BUSY)
+    try:
+        if not theirs.acquire(blocking=False):
+            raise ValueError(TAKE_BUSY)
+        try:
+            fsig = gs.garment_fsig(character_name, item_id, profile=profile)
+            if (_fit_state(character_name, item_id, fsig, base[1], method) == "accepted"
+                    or garment_source.has_own_images(character_name, item_id, kind, method, fsig)):
+                raise ValueError(OWN_PICTURES)
+            source = (garment_source.find_source(donor, item_id, kind, method, profile, "")
+                      if donor in garment_source.takeable(character_name, item_id, kind, method, profile) else None)
+            if source is None:
+                raise ValueError(NOTHING_TO_TAKE.format(name=donor))
+            garment_source.drop_materialized(character_name, item_id, fsig)
+            garment_source.materialize(character_name, item_id, kind, method, source["fsig"], fsig, profile=profile,
+                                       source_character=donor)
+        finally:
+            theirs.release()
+    finally:
+        mine.release()
+    return start_garment(character_name, item_id, steps="fit", only=True)
+
+
 def keep_previous_fit(character_name: str, item_id: str) -> Dict[str, Any]:
     """Ruling A162, "Keep the old fit as it is": after a refused CPU refit (``refit_stopped_info``) the item's
     newest accepted fit made on the previous body (``_previous_fit``) is served on the current base model as it is
@@ -6185,6 +6265,7 @@ def garment_info(character_name: str, item_id: str) -> Dict[str, Any]:
     it waits behind nothing.
     ``refit`` (``garment_source``): the current fit was refitted from a source
     made on an older base — ``{source_bsig, source_fsig, materialized_from,
+    taken_from (the character it was taken from, "Take from …") | None,
     registration {shift, scale} | None, first_step, created_at}`` (the tab
     shows "Refitted from the previous base" + Re-render = an explicit run of
     ``first_step``), None otherwise.
@@ -6305,6 +6386,7 @@ def garment_info(character_name: str, item_id: str) -> Dict[str, Any]:
         body = None
     refit = None
     if fsig:
+        from app.core import garment_source
         # Refitted from a source made on an older base (``garment_source``): the tab offers Re-render.
         fit_record = gs.read_record(gs.garment_path(character_name, item_id, fsig, "fit").with_suffix(".json"))
         if fit_record.get("accepted") is True and fit_record.get("refitted") is True:
@@ -6314,6 +6396,8 @@ def garment_info(character_name: str, item_id: str) -> Dict[str, Any]:
             reg = frame.get("registration") or {}
             refit = {"source_bsig": source.get("bsig"), "source_fsig": source.get("fsig"),
                      "materialized_from": source.get("materialized_from"),
+                     "taken_from": garment_source.source_of(character_name, item_id, fsig).get(
+                         garment_source.TAKEN_FROM),
                      "registration": {"shift": reg.get("shift_abs"), "scale": reg.get("scale")} if reg else None,
                      "first_step": next(iter(gs.steps_for(kind, method)), None),
                      "created_at": fit_record.get("created_at")}
@@ -6357,6 +6441,9 @@ def garment_info(character_name: str, item_id: str) -> Dict[str, Any]:
         "base_ready": bool(base[1]),
         # Ruling A162: the CPU refit was refused and the run stopped before any hub job — keep / accept / new mesh.
         "refit_stopped": refit_stopped,
+        # The other characters the piece's pictures and mesh can be taken from (``take_from``, 0 hub jobs).
+        "take_from": _takeable(character_name, item_id, kind, method, fsig, base[1] or "", profile,
+                               cpu_refit=refit_offer["cpu_refit"], refit_stopped=refit_stopped),
         # A185: the views of the worn / piece-only images (left / right too for a shell piece with side views).
         "views": list(piece_views(character_name, item_id, profile)),
         # Ruling A46: where each piece-only view comes from (the setting, the reason, what is due).
