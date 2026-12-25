@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { ConfirmDialog } from '@anima/player-ui'
 import { Field } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -72,9 +73,15 @@ export function SetupTab() {
     }
   }, [t, toast])
 
+  const dirty = description !== origDescription || JSON.stringify(values) !== JSON.stringify(origValues) || resets.length > 0
+  const dirtyRef = useUnsavedGuard(dirty)
+  // The editors of a page that save on their own (the world lights); the settings above survive a switch of the page.
+  const { scope, guard, dialog: leaveDialog } = useUnsavedScope()
+
+  // A switch of the interface language brings a new `reload`: it must not take the edits.
   useEffect(() => {
-    reload()
-  }, [reload])
+    if (!dirtyRef.current) void reload()
+  }, [dirtyRef, reload])
 
   const save = useCallback(async () => {
     setSaving(true)
@@ -155,7 +162,6 @@ export function SetupTab() {
 
   if (loading) return <div className="ga-loading">{t('Loading…')}</div>
 
-  const dirty = description !== origDescription || JSON.stringify(values) !== JSON.stringify(origValues) || resets.length > 0
   const selected = activeSub === BUILD_EXPORT || ws?.groups.some(group => group.id === activeSub) ? activeSub : 'world_setup'
   const group = ws?.groups.find(group => group.id === selected)
 
@@ -203,10 +209,15 @@ export function SetupTab() {
           <button type="button" key={sub.id} aria-pressed={selected === sub.id}
             className={`ga-btn ga-btn-sm${selected === sub.id ? ' ga-btn-primary' : ''}`}
             onClick={() => {
-              setActiveSub(sub.id)
-              try { localStorage.setItem('ga-setup-subtab', sub.id) } catch { /* Storage can be disabled. */ }
+              if (sub.id === selected) return
+              guard(() => {
+                setActiveSub(sub.id)
+                try { localStorage.setItem('ga-setup-subtab', sub.id) } catch { /* Storage can be disabled. */ }
+              })
             }}>{sub.label}</button>)}
       </nav>
+      {leaveDialog}
+      <UnsavedScopeProvider scope={scope}>
       <fieldset disabled={saving} className="ga-setup-content">
       {selected === 'world_setup' ? <div className="ga-form">
         <Field
@@ -238,6 +249,7 @@ export function SetupTab() {
         : ws && group ? <WorldSettingsGroup group={group} schema={ws.schema} values={values}
           shipped={ws.shipped} overrides={overrides} onChange={change} onReset={reset} /> : null}
       </fieldset>
+      </UnsavedScopeProvider>
     </div>
   )
 }

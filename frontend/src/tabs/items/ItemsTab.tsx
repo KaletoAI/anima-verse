@@ -75,7 +75,11 @@ export function ItemsTab() {
   const { toast } = useToast()
   const [items, setItems] = useState<Item[] | null>(null)
   const { draft, setDraft, load: loadDraft, dirty } = useDraft<DraftItem>()
-  const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
+  // The mesh tab keeps the world placement as its own draft.
+  const [meshDirty, setMeshDirty] = useState(false)
+  const { guard, dialog: discardDialog } = useDiscardGuard(dirty || meshDirty)
+  /** For what leaves only the mesh tab: the Details draft stays, so it raises no question. */
+  const leaveMesh = useCallback((go: () => void) => { if (meshDirty) guard(go); else go() }, [guard, meshDirty])
   const [search, setSearch] = useState('')
   const [filterCategory, setFilterCategory] = useState<Category | ''>('')
   const [filterRarity, setFilterRarity] = useState<Rarity | ''>('')
@@ -209,13 +213,13 @@ export function ItemsTab() {
     [guard, loadDraft, loadOwners],
   )
 
-  const copyItem = useCallback(() => {
+  const copyItem = useCallback(() => leaveMesh(() => {
     setDraft((prev) =>
       prev ? { ...prev, id: '', name: `${prev.name} (copy)`.trim(), isNew: true } : prev,
     )
     setOwners([])
     setEditorTab('details')
-  }, [setDraft])
+  }), [leaveMesh, setDraft])
 
   const update = useCallback(<K extends keyof DraftItem>(key: K, value: DraftItem[K]) => {
     setDraft((prev) => (prev ? { ...prev, [key]: value } : prev))
@@ -355,8 +359,9 @@ export function ItemsTab() {
     if (it) editItem(it)
   }, [items]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A move closes the entry, so it asks first.
   const move = useCallback(
-    async (target: 'world' | 'shared') => {
+    (target: 'world' | 'shared') => guard(async () => {
       if (!draft || draft.isNew) return
       const path =
         target === 'shared'
@@ -371,8 +376,8 @@ export function ItemsTab() {
       } catch (e) {
         toast(t('Error') + ': ' + (e as Error).message, 'error')
       }
-    },
-    [draft, loadDraft, reload, t, toast],
+    }),
+    [draft, guard, loadDraft, reload, t, toast],
   )
 
   // Build the dialog's default prompt — mirrors the server fallback chain
@@ -616,7 +621,7 @@ export function ItemsTab() {
                   role="tab"
                   aria-selected={editorTab === 'details'}
                   className={`ga-btn ga-btn-sm${editorTab === 'details' ? ' ga-btn-primary' : ''}`}
-                  onClick={() => setEditorTab('details')}
+                  onClick={() => leaveMesh(() => setEditorTab('details'))}
                 >
                   {t('Details')}
                 </button>
@@ -634,7 +639,8 @@ export function ItemsTab() {
             {!draft.isNew && editorTab === 'mesh' && items.find((it) => it.id === draft.id) ? (
               <ItemMeshTab
                 item={items.find((it) => it.id === draft.id)!}
-                onSaved={() => { void reloadOpen() }}
+                onSaved={() => { void reload() }}
+                onDirty={setMeshDirty}
               />
             ) : (
               <ItemForm

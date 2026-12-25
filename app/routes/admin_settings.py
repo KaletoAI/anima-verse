@@ -1697,6 +1697,11 @@ _TEMPLATES_PAGE_HTML = """<!DOCTYPE html>
   <span id="world">World: …</span>
   <span id="origin"></span>
   <button id="btn-delete-override" hidden>Delete override</button>
+  <span id="delete-confirm" hidden>
+    Delete this world's version? The shipped template applies again, unsaved text is lost.
+    <button id="btn-delete-confirm">Delete</button>
+    <button id="btn-delete-cancel">Cancel</button>
+  </span>
   <label>Template</label>
   <select id="sel-template"></select>
   <label>Avatar</label>

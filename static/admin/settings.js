@@ -1629,6 +1629,14 @@ function originBadge(path) {
     return html;
 }
 
+/** Leaving or reloading the page with unsaved edits: the browser's own question. */
+function warnUnsaved(e) {
+    if (!DIRTY) return;
+    e.preventDefault();
+    e.returnValue = '';
+}
+window.addEventListener('beforeunload', warnUnsaved);
+
 function markDirty() {
     MUTATION_REVISION++;
     DIRTY = true;
@@ -2195,8 +2203,10 @@ async function saveConfig() {
                 : 'Settings changed elsewhere since this page was loaded'
                     + (paths.length ? ': ' + paths.join(', ') : '')
                     + '. Reload to see them; your unsaved edits on this page are lost.';
-            if (await askConfirm(message, 'Reload')) location.reload();
-            else toast('Not saved — the page is out of date.', 'error');
+            if (await askConfirm(message, 'Reload')) {
+                DIRTY = false;
+                location.reload();
+            } else toast('Not saved — the page is out of date.', 'error');
             return;
         }
         if (resp.ok) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import { loadLocations, type LocationRef } from '../../lib/refs'
 
 /**
@@ -71,6 +72,8 @@ export function EventsTab() {
   const [mastheadTitle, setMastheadTitle] = useState('')
   const [styleDirty, setStyleDirty] = useState(false)
   const [savingStyle, setSavingStyle] = useState(false)
+  const styleDirtyRef = useUnsavedGuard(styleDirty)
+  useUnsavedGuard(text.trim() !== '')
 
   const locName = useCallback(
     (id: string | null | undefined) =>
@@ -95,12 +98,14 @@ export function EventsTab() {
     reload()
     apiGet<{ news?: { style?: string; title?: string } }>('/world/settings')
       .then((s) => {
+        // Runs again after a switch of the interface language: an edited style stays.
+        if (styleDirtyRef.current) return
         const st = (s.news?.style as NewsStyle) || 'modern'
         setStyle(['modern', 'newspaper', 'flyer'].includes(st) ? st : 'modern')
         setMastheadTitle(s.news?.title || '')
       })
       .catch(() => {})
-  }, [reload])
+  }, [reload, styleDirtyRef])
 
   const handleCreate = useCallback(
     async (e: FormEvent) => {

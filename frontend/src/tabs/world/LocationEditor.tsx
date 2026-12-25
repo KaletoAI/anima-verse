@@ -1,10 +1,11 @@
 import { StatRatesEditor } from './StatRatesEditor'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { WindowGlowEditor } from './LightEditors'
 import { FacadeSignsEditor } from './FacadeSigns'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -101,11 +102,17 @@ export function PromptChangedBadge({
   )
 }
 
+const placeDraft = (location: Location): Location => ({ ...location })
+
 export function LocationEditor({ location, items, allLocations, onChanged, onDirty, onDeleted }: LocationEditorProps) {
   const { t } = useI18n()
   const { toast } = useToast()
-  const [draft, setDraft] = useState<Location>(() => ({ ...location }))
-  const revision = usePlaceRevision(location)
+  // Everything edits the ONE draft and only Save persists it. A reload of the places under an edited draft keeps the
+  // draft and the version it was made from (`loaded`), so a save over a foreign change is still refused.
+  const { draft, setDraft, dirty, loaded, saved: draftSaved, takeNext } = useRecordDraft(location.id, location, placeDraft)
+  const revision = usePlaceRevision(loaded)
+  /** "Reload" of the stale notice: the next state replaces the edits. */
+  const reloadPlace = useCallback(() => { takeNext(); onChanged() }, [onChanged, takeNext])
   const [tab, setTab] = useState<LocTab>('general')
   // Floor-plan tab: selected room, for the model adjustment strip.
   const [floorRoomSel, setFloorRoomSel] = useState('')
@@ -135,30 +142,10 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
   const terrainEntry = terrainKinds.find((k) => k.kind === terrainText)
   const terrainUnknown = !!terrainText && terrainKinds.length > 0 && !terrainEntry
 
-  useEffect(() => {
-    setDraft({ ...location })
-  }, [location])
-
-  // Unsaved-changes guard: everything edits the ONE draft and only Save
-  // persists it — losing it silently (tree click, tab close) hurts,
-  // especially after floor-plan work.
-  const dirty = useMemo(
-    () => JSON.stringify(draft) !== JSON.stringify(location),
-    [draft, location])
+  // The tab around it asks before the draft is replaced or left.
   useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
   // Leaving the editor entirely never leaves a stale dirty flag behind.
   useEffect(() => () => { onDirty?.(false) }, [onDirty])
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      // The browser shows its own generic wording; the value only needs
-      // to be non-null for legacy engines.
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
 
   useEffect(() => {
     // A floor-plan selection belongs to the previous location — never carry
@@ -168,7 +155,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
 
   const upd = useCallback(<K extends keyof Location>(k: K, v: Location[K]) => {
     setDraft((prev) => ({ ...prev, [k]: v }))
-  }, [])
+  }, [setDraft])
 
   // undefined removes the key; the backend drops an all-empty map3d object
   const updMap3d = useCallback(<K extends keyof Map3D>(k: K, v: Map3D[K] | undefined) => {
@@ -178,7 +165,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
       else m3[k] = v
       return { ...prev, map3d: m3 }
     })
-  }, [])
+  }, [setDraft])
 
   const footprint = draft.map3d?.footprint || []
   const setFootprint = useCallback((idx: 0 | 1, raw: string) => {
@@ -192,7 +179,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
       else m3.footprint = [next[0] || 1, next[1] || 1]
       return { ...prev, map3d: m3 }
     })
-  }, [])
+  }, [setDraft])
 
   const save = useCallback(async () => {
     try {
@@ -230,12 +217,13 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
         npc_slots: draft.npc_slots || [],
       })
       revision.written({ revision_before: base, revision: saved.revision })
+      draftSaved(draft)
       toast(t('Saved'))
       onChanged()
     } catch (e) {
       revision.failed(e)
     }
-  }, [draft, location.id, onChanged, revision, t, toast])
+  }, [draft, draftSaved, location.id, onChanged, revision, t, toast])
 
   // The click arms the in-app question, the dialog at the end deletes.
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -260,7 +248,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
       return { ...prev, rooms }
     })
     setNewRoomName('')
-  }, [newRoomName])
+  }, [newRoomName, setDraft])
 
   const generalTab = (
     <div className="ga-form">
@@ -805,7 +793,7 @@ export function LocationEditor({ location, items, allLocations, onChanged, onDir
           </button>
         ))}
       />
-      <StalePlaceNotice stale={revision.stale} onReload={onChanged} />
+      <StalePlaceNotice stale={revision.stale} onReload={reloadPlace} />
       <PromptChangedBadge
         locationId={location.id}
         changed={location.prompt_changed}

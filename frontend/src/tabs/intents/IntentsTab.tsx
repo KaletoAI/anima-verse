@@ -5,6 +5,7 @@ import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { loadCharacters, loadLocations, type CharacterRef, type LocationRef } from '../../lib/refs'
 import { clockSettings, formatGameTime, useClockSettings } from '../../lib/clockFormat'
 
@@ -252,6 +253,10 @@ export function IntentsTab() {
   const [cleanupOpen, setCleanupOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<FormState>(INITIAL_FORM)
+  // What the form was opened with: the empty form, or the intent being edited.
+  const [opened, setOpened] = useState<FormState>(INITIAL_FORM)
+  const { guard, dialog: discardDialog } = useDiscardGuard(JSON.stringify(form) !== JSON.stringify(opened))
+  const openForm = useCallback((next: FormState) => { setForm(next); setOpened(next) }, [])
   const [submitting, setSubmitting] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   // original participant objects of the intent being edited — preserved so an
@@ -321,17 +326,17 @@ export function IntentsTab() {
   const resetForm = useCallback(() => {
     setEditingId(null)
     setEditParticipants({})
-    setForm(INITIAL_FORM)
-  }, [])
+    openForm(INITIAL_FORM)
+  }, [openForm])
 
   const handleEdit = useCallback(
-    (it: Intent) => {
+    (it: Intent) => guard(() => {
       const allParts = Object.keys(it.participants || {})
       const owner = it.owner || allParts[0] || ''
       const extras = allParts.filter((p) => p !== owner)
       const k = (it.trigger?.kind as TriggerKind) || 'standing'
       setEditParticipants(it.participants || {})
-      setForm({
+      openForm({
         title: it.title || '',
         description: it.description || '',
         owner,
@@ -357,8 +362,8 @@ export function IntentsTab() {
       })
       setEditingId(it.id)
       window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })
-    },
-    [],
+    }),
+    [guard, openForm],
   )
 
   const handleSubmit = useCallback(
@@ -507,6 +512,7 @@ export function IntentsTab() {
 
   return (
     <div className="ga-page-scroll">
+      {discardDialog}
       {cleanupOpen ? <CleanupDialog
         owners={[...new Set((intents || []).map((it) => it.owner).filter(Boolean))].sort()}
         ownerLabel={(owner) => characters.find((c) => c.name === owner)?.display_name || owner}
@@ -917,7 +923,7 @@ export function IntentsTab() {
                   : t('Create')}
             </button>
             {editingId ? (
-              <button type="button" className="ga-btn" onClick={resetForm} disabled={submitting}>
+              <button type="button" className="ga-btn" onClick={() => guard(resetForm)} disabled={submitting}>
                 {t('Cancel')}
               </button>
             ) : null}

@@ -95,6 +95,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut, apiUpload } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { clockSettings, formatDateTime, useClockSettings } from '../../lib/clockFormat'
 import { Model3DViewer } from './Model3DViewer'
 import { ModelSteps } from './ModelSteps'
@@ -113,7 +114,7 @@ import { TipSmoothingPanel } from './TipSmoothingPanel'
 import { StatePreviewRow } from './StatePreviewRow'
 import { BodyShapePanel, BodySourceSwitch } from './BodyShapePanel'
 import { BodyShapePreview } from './BodyShapePreview'
-import { pictureTexture, skinColour } from './bodyShapeModel'
+import { pictureTexture, sameValues, skinColour } from './bodyShapeModel'
 import type { BodyShapeInfo, ShapeValues } from './bodyShapeModel'
 import { BaseBodyHair } from './BaseBodyHair'
 import { ExtensionBonesBox } from './ExtensionBonesBox'
@@ -551,6 +552,11 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   /** The open slider group: the preview's camera shows that region. */
   const [shapeGroup, setShapeGroup] = useState('body')
   const [shapeSaving, setShapeSaving] = useState(false)
+  const storedShape = info?.body_shape
+  // The sliders live here and outlast a sub-tab; the panels' own drafts go with their sub-tab, so leaving it asks.
+  useUnsavedGuard(!!shapeDraft && storedShape?.source === 'sliders'
+    && !sameValues(shapeDraft, storedShape, storedShape.sliders))
+  const { scope: panels, guard: guardPanels, dialog: leavePanelDialog } = useUnsavedScope()
   /** The state preview (Ruling A66): the picked state ('' = none, at rest) and its motion once it arrived — view
    *  state of the open tab, never sent anywhere but the GET. */
   const [previewState, setPreviewState] = useState('')
@@ -886,7 +892,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
               mouthOpen={mouthOpen}
               motion={ready ? previewMotion : undefined}
               surfacePoints={surfacePoints}
-              rodTarget={rodTarget} onRodChange={(on) => { if (on) setSub('extensions') }}
+              rodTarget={rodTarget} onRodChange={(on) => { if (on && tab !== 'extensions') guardPanels(() => setSub('extensions')) }}
               viewControl={ready || extension?.tiers?.includes('low') || hairPreviewUrl ? (<>
                 {/* The state preview (Ruling A66), small on the preview itself (user 2026-12-08): live, nothing saved. */}
                 {ready ? (
@@ -921,7 +927,9 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
       </div>
 
       <div className="ga-split-col" style={PANEL}>
-        <SubTabs tabs={tabs} value={tab} onChange={setSub} />
+        <SubTabs tabs={tabs} value={tab} onChange={(next) => { if (next !== tab) guardPanels(() => setSub(next)) }} />
+        {leavePanelDialog}
+        <UnsavedScopeProvider scope={panels}>
         {tab === 'shape' && shape && shapeValues ? (
           <BodyShapePanel character={character} shape={shape} draft={shapeValues} group={shapeGroup} disabled={shapeBusy}
             onGroup={setShapeGroup} onDraft={setShapeDraft}
@@ -1059,6 +1067,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
         {tab === 'settings' ? (
           <BaseSettings character={character} info={info} st={st} pending={modelBusy} onReload={reloadAll} />
         ) : null}
+        </UnsavedScopeProvider>
       </div>
     </div>
     </div>

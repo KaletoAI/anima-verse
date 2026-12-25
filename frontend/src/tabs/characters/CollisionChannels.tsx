@@ -27,6 +27,7 @@ import type { ChannelOverride, CollisionPayload } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft, useUnsavedGuard } from '../../lib/useDraft'
 import type { ModelStep } from './ModelSteps'
 import { StepLight, SubTabs } from './StepRows'
 import { LIGHT_COLOR } from './stepStyle'
@@ -34,6 +35,9 @@ import { CONE_MAX, TILT_MAX, CONE_MIN, OFFSET_MM_MAX, SCALE_MAX, SCALE_MIN, TEET
   TEETH_SIZE_MIN, channelLabel, collisionStepLine, declarationDetail, declarationLine, overrideOf, overridesToSave,
   previewPayload, saveChannelOverrides, sameOverride, sameTeeth, saveTeeth, teethOf } from './collisionChannelsModel'
 import type { ChannelDeclaration, ChannelOverrides, TeethOptions } from './collisionChannelsModel'
+
+interface ChannelsDraft { channels: Record<string, ChannelOverride>; teeth: TeethOptions }
+const channelsDraft = (stored: ChannelsDraft) => stored
 
 function Field({ label, shown, value, min, max, step, title, disabled, onChange }: {
   label: string; shown: string; value: number; min: number; max: number; step: number; title: string
@@ -88,23 +92,18 @@ export function CollisionChannels({ character, collision, overrides, declaration
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
-  // A poll brings new objects with the same values: the key, not the identity, decides whether the draft is replaced.
+  // A poll brings new objects with the same values: the key, not the identity, decides what is new.
   const teethKey = JSON.stringify(teeth || {})
   const storedKey = `${JSON.stringify(overrides || {})}|${declarations.map(d => `${d.id}:${d.cone_deg}:${d.tilt_deg ?? 0}`).join(',')}|${teethKey}`
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const storedTeeth = useMemo(() => teethOf(teeth), [teethKey])
-  const [teethDraft, setTeethDraft] = useState<TeethOptions>(storedTeeth)
   const stored = useMemo(() => Object.fromEntries(declarations.map(d => [d.id, overrideOf(overrides, d.id, d.cone_deg, d.tilt_deg)])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [storedKey])
-  const [drafts, setDrafts] = useState<Record<string, ChannelOverride>>(stored)
-  const [seenKey, setSeenKey] = useState(storedKey)
-  if (seenKey !== storedKey) {
-    // A reload with other stored values (or other declarations) replaces the draft.
-    setSeenKey(storedKey)
-    setDrafts(stored)
-    setTeethDraft(storedTeeth)
-  }
+  const source = useMemo(() => ({ channels: stored, teeth: storedTeeth }), [stored, storedTeeth])
+  const { draft: edited, setDraft: setEdited, dirty, saved: draftSaved, discard } = useRecordDraft(character, source, channelsDraft)
+  useUnsavedGuard(dirty)
+  const { channels: drafts, teeth: teethDraft } = edited
   const [saving, setSaving] = useState(false)
   const [tab, setTab] = useState('')
   const current = declarations.find(d => d.id === tab) ?? declarations[0]
@@ -127,7 +126,12 @@ export function CollisionChannels({ character, collision, overrides, declaration
         await attempt(() => saveChannelOverrides(apiPost, character, overridesToSave(overrides, declarations, next)))
       if (!sameTeeth(nextTeeth, storedTeeth)) await attempt(() => saveTeeth(apiPost, character, nextTeeth))
       if (failure) toast(t('Error') + ': ' + (failure as Error).message, 'error')
-      else toast(t('Saved — nothing recomputed yet'))
+      else {
+        toast(t('Saved — nothing recomputed yet'))
+        const sent = { channels: next, teeth: nextTeeth }
+        setEdited(sent)
+        draftSaved(sent)
+      }
       if (saved) await onSaved()
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -139,7 +143,7 @@ export function CollisionChannels({ character, collision, overrides, declaration
   const draft = current ? drafts[current.id] ?? stored[current.id] : null
   const set = (patch: Partial<ChannelOverride>) => {
     if (!current || !draft) return
-    setDrafts(previous => ({ ...previous, [current.id]: { ...draft, ...patch } }))
+    setEdited(previous => ({ ...previous, channels: { ...previous.channels, [current.id]: { ...draft, ...patch } } }))
   }
   const setOffset = (axis: 0 | 1 | 2, value: number) => {
     if (!draft) return
@@ -157,7 +161,7 @@ export function CollisionChannels({ character, collision, overrides, declaration
     : (record?.teeth?.left_out ?? 0) > 0
       ? t('{n} back teeth left out: the mouth is too short for them').replace('{n}', String(record?.teeth?.left_out))
       : ''
-  const setTeeth = (patch: Partial<TeethOptions>) => setTeethDraft(previous => ({ ...previous, ...patch }))
+  const setTeeth = (patch: Partial<TeethOptions>) => setEdited(previous => ({ ...previous, teeth: { ...previous.teeth, ...patch } }))
   const placed = (collision?.channels ?? []).length
   const defaults = Object.fromEntries(declarations.map(d => [d.id, overrideOf(null, d.id, d.cone_deg, d.tilt_deg)]))
   const atDefaults = declarations.every(d => sameOverride(stored[d.id], defaults[d.id])) && sameTeeth(storedTeeth, TEETH_DEFAULTS)
@@ -270,7 +274,7 @@ export function CollisionChannels({ character, collision, overrides, declaration
               title={t('Stores the values only — nothing is recomputed, no jobs')}
               onClick={() => void save(drafts, teethDraft)}>{t('Save')}</button>
             <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
-              title={t('Back to the saved values')} onClick={() => { setDrafts(stored); setTeethDraft(storedTeeth) }}>{t('Discard changes')}</button>
+              title={t('Back to the saved values')} onClick={discard}>{t('Discard changes')}</button>
             <button type="button" className="ga-btn ga-btn-sm" disabled={busy || atDefaults}
               title={t('Stores the declared values for every channel')}
               onClick={() => void save(defaults, TEETH_DEFAULTS)}>{t('Reset to default')}</button>

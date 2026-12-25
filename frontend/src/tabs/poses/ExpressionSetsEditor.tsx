@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 
 type Store = 'shared' | 'world'
 interface ExpressionSet {
@@ -64,6 +65,7 @@ export function ExpressionSetsEditor({ selected, reloadKey, labels, worldOnlyMem
     previousSelection.current = selected
   }, [selected, sets])
   const changed = creating || (draft && JSON.stringify(draft) !== JSON.stringify(sets[selected]))
+  useUnsavedGuard(!!changed)
   const [leaveTo, setLeaveTo] = useState<string | null>(null)
   const choose = (id: string) => {
     if (changed) setLeaveTo(id)

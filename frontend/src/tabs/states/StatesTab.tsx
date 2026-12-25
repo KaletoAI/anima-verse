@@ -9,7 +9,7 @@ import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { IconPicker } from '../../components/IconPicker'
 import { ExportButton, ImportButton, PublishButton } from '../../components/ImportExport'
-import { useDiscardGuard, useDraft } from '../../lib/useDraft'
+import { UnsavedScopeProvider, useDiscardGuard, useDraft, useUnsavedScope } from '../../lib/useDraft'
 
 /** A state names one pose per extension group (`{group id: pose id}`); the values are the package's (`rigs[].poses`). */
 type BonePose = Record<string, string>
@@ -114,6 +114,7 @@ const OVERRIDE = 'world override'
 
 export function StatesTab() {
   const { t } = useI18n()
+  const { scope, guard, dialog } = useUnsavedScope()
   const [subtab, setSubtab] = useState(() => {
     try { return localStorage.getItem('ga-states-subtab') === 'values' ? 'values' : 'states' }
     catch { return 'states' }
@@ -123,11 +124,15 @@ export function StatesTab() {
       {(['states', 'values'] as const).map(id => <button type="button" key={id}
         className={`ga-btn ga-btn-sm${subtab === id ? ' ga-btn-primary' : ''}`}
         aria-pressed={subtab === id} onClick={() => {
-          setSubtab(id)
-          try { localStorage.setItem('ga-states-subtab', id) } catch { /* Storage can be disabled. */ }
+          if (id === subtab) return
+          guard(() => {
+            setSubtab(id)
+            try { localStorage.setItem('ga-states-subtab', id) } catch { /* Storage can be disabled. */ }
+          })
         }}>{id === 'states' ? t('States') : t('Values')}</button>)}
     </nav>
-    {subtab === 'values' ? <ValuesPane /> : <StatesPane />}
+    <UnsavedScopeProvider scope={scope}>{subtab === 'values' ? <ValuesPane /> : <StatesPane />}</UnsavedScopeProvider>
+    {dialog}
   </>
 }
 

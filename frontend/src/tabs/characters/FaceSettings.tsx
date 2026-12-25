@@ -23,11 +23,12 @@
  *   dialog starts from them and a dialog run remembers its values. Saved values that differ from the ones the
  *   stored face retexture ran with make the face step due (Task UI2): `dueLine` says so, Run all redoes it.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft, useUnsavedGuard } from '../../lib/useDraft'
 import type { Model3DStatus } from './FieldModel3D'
 import { faceReferenceNotice } from './ModelFaceActions'
 import { FaceViewTile } from './FaceViewTile'
@@ -36,6 +37,8 @@ import {
   faceSettingsInvalid,
 } from './baseBodyModel'
 import type { FaceControls, FacePhoto } from './baseBodyModel'
+
+const faceDraft = (stored: { photo: FacePhoto; controls: FaceControls }) => stored
 
 export function FaceSettings({ character, st, pending, onReload, dueLine }: {
   character: string
@@ -58,11 +61,10 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
     photo: facePhotoOf(st.options?.face_photo as Partial<FacePhoto> | undefined),
     controls: faceControlsOf(st.options?.face_controls as Partial<FaceControls> | undefined),
   }), [st.options?.face_photo, st.options?.face_controls])
-  const [photo, setPhoto] = useState<FacePhoto>(saved.photo)
-  const [controls, setControls] = useState<FaceControls>(saved.controls)
+  const { draft, setDraft, dirty, saved: draftSaved, discard } = useRecordDraft(character, saved, faceDraft)
+  useUnsavedGuard(dirty)
+  const { photo, controls } = draft
   const [saving, setSaving] = useState(false)
-  // A reload (or another tab's save) replaces the draft with what is stored.
-  useEffect(() => { setPhoto(saved.photo); setControls(saved.controls) }, [saved])
 
   const setOption = useCallback(async (key: 'face_before_rig' | 'face_cleanup' | 'face_source', value: boolean | string) => {
     try {
@@ -100,26 +102,27 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
     try {
       await apiPost(`/characters/${enc}/model3d/options`, { face_photo: photo, face_controls: controls })
       toast(t('Saved'))
+      draftSaved({ photo, controls })
       await onReload()
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     } finally {
       setSaving(false)
     }
-  }, [controls, enc, invalid, onReload, photo, saving, t, toast])
+  }, [controls, draftSaved, enc, invalid, onReload, photo, saving, t, toast])
 
   const pct = (v: number) => `${Math.round(v * 100)} %`
   const slider = (key: keyof FacePhoto, label: string, tip: string, lo: number, hi: number) => (
     <Field label={`${t(label)} ${pct(photo[key])}`} tip={t(tip)}>
       <input type="range" min={lo} max={hi} step={5} value={Math.round(photo[key] * 100)} disabled={saving || !humanoid}
-        onChange={(e) => { const v = e.target.valueAsNumber / 100; setPhoto((p) => ({ ...p, [key]: v })) }} />
+        onChange={(e) => { const v = e.target.valueAsNumber / 100; setDraft((d) => ({ ...d, photo: { ...d.photo, [key]: v } })) }} />
     </Field>
   )
   const number = (key: keyof FaceControls, label: string, tip: string, lo: number, hi: number, step: number) => (
     <Field label={t(label)} compact tip={t(tip)}>
       <input className="ga-input" style={{ width: 90 }} type="number" min={lo} max={hi} step={step}
         value={controls[key]} disabled={saving || !humanoid}
-        onChange={(e) => { const v = e.target.valueAsNumber; setControls((c) => ({ ...c, [key]: v })) }} />
+        onChange={(e) => { const v = e.target.valueAsNumber; setDraft((d) => ({ ...d, controls: { ...d.controls, [key]: v } })) }} />
     </Field>
   )
 
@@ -203,12 +206,12 @@ export function FaceSettings({ character, st, pending, onReload, dueLine }: {
           onClick={() => { void save() }}>{saving ? t('Saving…') : t('Save face values')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={saving || !humanoid}
           title={t('Puts the defaults into the fields — Save stores them')}
-          onClick={() => { setPhoto({ ...FACE_PHOTO_DEFAULTS }); setControls({ ...FACE_CONTROL_DEFAULTS }) }}>
+          onClick={() => setDraft({ photo: { ...FACE_PHOTO_DEFAULTS }, controls: { ...FACE_CONTROL_DEFAULTS } })}>
           {t('Defaults')}
         </button>
         {changed ? (
           <button type="button" className="ga-btn ga-btn-sm" disabled={saving}
-            onClick={() => { setPhoto(saved.photo); setControls(saved.controls) }}>{t('Discard')}</button>
+            onClick={discard}>{t('Discard')}</button>
         ) : null}
       </div>
       {invalid ? <div className="ga-hint" style={{ color: 'var(--danger, #f85149)' }}>{t(invalid)}</div> : null}

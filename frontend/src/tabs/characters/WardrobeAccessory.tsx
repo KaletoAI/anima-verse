@@ -39,6 +39,7 @@ import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { FigureBuildButton } from './FigureBuildButton'
 import { Model3DViewer } from './Model3DViewer'
 import {
@@ -125,6 +126,8 @@ export function AccessoryDialog({ character, itemId, onClose }: {
   const { toast } = useToast()
   const { path, data, error, load } = useAccessory(character, itemId)
   const [draft, setDraft] = useState<Jewellery | null>(null)
+  /** The suggested settings of a piece that has none stored yet: opening the dialog is no edit. */
+  const [suggested, setSuggested] = useState('')
   const [points, setPoints] = useState<Array<[number, number, number]>>([])
   const [anchor, setAnchor] = useState<{ at: [number, number, number]; out: [number, number, number] } | null>(null)
   // Design G: where each linked part of a belt goes (POST …/curve `anchors`), for the placeholder boxes
@@ -138,8 +141,11 @@ export function AccessoryDialog({ character, itemId, onClose }: {
   const seq = useRef(0)
   useEffect(() => { void load() }, [load])
   useEffect(() => {
-    if (data && !draft) setDraft(data.jewellery || { kind: data.suggested || 'necklace',
-      chain: { drop_cm: 4, thickness_mm: 1.5, style: 'cable' }, metal: 'gold' })
+    if (!data || draft) return
+    const first = data.jewellery || { kind: data.suggested || 'necklace',
+      chain: { drop_cm: 4, thickness_mm: 1.5, style: 'cable' }, metal: 'gold' }
+    if (!data.jewellery) setSuggested(JSON.stringify(first))
+    setDraft(first)
   }, [data, draft])
   const drop = draft?.chain?.drop_cm ?? 4
   const thick = draft?.chain?.thickness_mm ?? 1.5
@@ -218,6 +224,8 @@ export function AccessoryDialog({ character, itemId, onClose }: {
   }
   const stored = JSON.stringify(data?.jewellery || null)
   const dirty = !!draft && JSON.stringify({ ...(data?.jewellery || {}), ...draft }) !== stored
+  const { guard, dialog: leaveDialog } = useDiscardGuard(dirty && JSON.stringify(draft) !== suggested)
+  const close = () => guard(onClose)
   const partRows = data?.parts || []
   const necklaceRow = partRows.find((r) => r.role === 'pendant')
   const showBox = pendantOn && !!anchor && (dirty || !necklaceRow?.on_figure)
@@ -278,7 +286,8 @@ export function AccessoryDialog({ character, itemId, onClose }: {
   } : null
   const state = data?.state
   return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose() }}>
+    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) close() }}>
+      {leaveDialog}
       <div className="ga-modal" role="dialog" aria-modal="true" aria-label={title} style={{ maxWidth: 1100 }}>
         <div className="ga-modal-header"><h3>{title}</h3></div>
         <div className="ga-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
@@ -483,7 +492,7 @@ export function AccessoryDialog({ character, itemId, onClose }: {
           ) : null}
         </div>
         <div className="ga-modal-footer">
-          <button type="button" className="ga-btn" disabled={saving} onClick={onClose}>{t('Close')}</button>
+          <button type="button" className="ga-btn" disabled={saving} onClick={close}>{t('Close')}</button>
         </div>
       </div>
     </div>,

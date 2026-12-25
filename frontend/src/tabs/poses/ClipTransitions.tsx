@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ClipPreview } from './ClipPreview'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
+import { useUnsavedGuard } from '../../lib/useDraft'
 
 import { bridgeKinds as kindsOf } from './clipSets'
 import { ruleLamp } from './clipStatus'
@@ -93,6 +94,7 @@ export function ClipTransitions({ poses, onSaved }: {
     () => !!transitions && JSON.stringify(draft) !== JSON.stringify(transitions),
     [draft, transitions],
   )
+  useUnsavedGuard(dirty)
 
   const patch = useCallback((i: number, part: Partial<Transition>) => {
     setDraft((d) => d.map((r, j) => {

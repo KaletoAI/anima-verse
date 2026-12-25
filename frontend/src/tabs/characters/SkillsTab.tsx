@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { ConfirmDialog, Field } from '@anima/player-ui'
+import { UnsavedScopeProvider, useUnsavedScope } from '../../lib/useDraft'
+import { Field } from '@anima/player-ui'
 import { PackagePanel } from './PackagePanel'
 
 /**
@@ -73,7 +74,7 @@ export interface PanelTabInfo {
 }
 
 export function SkillsTab({
-  character, onOpenCharacter, panelTabs, onSkillsChanged, onPanelDirty,
+  character, onOpenCharacter, panelTabs, onSkillsChanged,
 }: {
   character: string
   /** Opens another character in the editor (a package panel action may ask for it). */
@@ -82,8 +83,6 @@ export function SkillsTab({
   panelTabs?: PanelTabInfo[]
   /** A skill was switched on or off. */
   onSkillsChanged?: () => void
-  /** The package panel shown here holds an unsaved card draft (PackagePanel `onDirty`). */
-  onPanelDirty?: (dirty: boolean) => void
 }) {
   const { t } = useI18n()
   const { toast } = useToast()
@@ -92,16 +91,9 @@ export function SkillsTab({
   const [optionSources, setOptionSources] = useState<Record<string, ChoiceOption[]>>({})
   const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState<string>('')  // skill_id shown in the detail pane
-  /** The package panel shown here holds an unsaved card draft — another skill
-   *  replaces the panel, and the draft with it, so that switch asks first. */
-  const panelDirtyRef = useRef(false)
-  const onDirty = useCallback((dirty: boolean) => {
-    panelDirtyRef.current = dirty
-    onPanelDirty?.(dirty)
-  }, [onPanelDirty])
-  /** A skill switch — or an on/off switch that swaps the hosted panel for the "Configured in the … tab" note —
-   *  waiting for "discard the card draft?" (in-app, never window.confirm). */
-  const [pending, setPending] = useState<{ run: () => void } | null>(null)
+  /** The package panel shown here may hold an unsaved card draft. Another skill — or an on/off switch that swaps the
+   *  panel for the "Configured in the … tab" note — replaces the panel, and the draft with it, so that asks first. */
+  const { scope, guard, dialog } = useUnsavedScope()
 
   const reload = useCallback(async () => {
     if (!character) return
@@ -242,8 +234,7 @@ export function SkillsTab({
     }
     // Switching the shown panel's package on or off can move its panel into a sub-tab of its own (the "Configured
     // in the … tab" note replaces it here) — an unsaved card draft would go with it, so that switch asks first.
-    if (panelDirtyRef.current && current?.panel_package
-      && members.some((m) => m.panel_package === current.panel_package)) setPending({ run })
+    if (current?.panel_package && members.some((m) => m.panel_package === current.panel_package)) guard(run)
     else run()
   }
 
@@ -256,7 +247,7 @@ export function SkillsTab({
 
   return (
     <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
-      {/* Liste: Aktivierung + Auswahl */}
+      {/* List: activation + selection */}
       <div style={{
         flex: '0 0 230px', maxWidth: 280, display: 'flex', flexDirection: 'column', gap: 1,
         border: '1px solid var(--border, #30363d)', borderRadius: 8, padding: 4,
@@ -266,9 +257,7 @@ export function SkillsTab({
           const active = current?.skill_id === s.skill_id
           return (
             <div key={s.skill_id} onClick={() => {
-              if (active) return
-              if (panelDirtyRef.current) setPending({ run: () => setSelected(s.skill_id) })
-              else setSelected(s.skill_id)
+              if (!active) guard(() => setSelected(s.skill_id))
             }}
               style={{
                 display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px',
@@ -326,8 +315,10 @@ export function SkillsTab({
                 {t('Configured in the {tab} tab.').replace('{tab}', ownTab.label)}
               </div>
             ) : current.panel_package ? (
-              <PackagePanel character={character} packageId={current.panel_package}
-                onOpenCharacter={onOpenCharacter} onDirty={onDirty} />
+              <UnsavedScopeProvider scope={scope}>
+                <PackagePanel key={character} character={character} packageId={current.panel_package}
+                  onOpenCharacter={onOpenCharacter} />
+              </UnsavedScopeProvider>
             ) : null}
             {current.enabled && fields.length > 0 && (
               <div className="ga-form" style={{ marginTop: 14, gap: 8 }}>
@@ -357,11 +348,7 @@ export function SkillsTab({
           </div>
         )}
       </div>
-      <ConfirmDialog open={pending !== null} title={t('Discard unsaved changes?')}
-        message={t('The changes to this entry are lost.')}
-        confirmLabel={t('Discard')} danger
-        onConfirm={() => { const next = pending; setPending(null); next?.run() }}
-        onClose={() => setPending(null)} />
+      {dialog}
     </div>
   )
 }

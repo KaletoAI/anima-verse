@@ -1,8 +1,9 @@
 import { StatRatesEditor } from './StatRatesEditor'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -25,21 +26,26 @@ interface RoomEditorProps {
   room: Room
   items: ItemRef[]
   onChanged: () => void
+  /** Reports unsaved edits — the tree asks before another place or room replaces them. */
+  onDirty?: (dirty: boolean) => void
   onDeleted: () => void
 }
 
-export function RoomEditor({ location, room, items, onChanged, onDeleted }: RoomEditorProps) {
+export function RoomEditor({ location, room, items, onChanged, onDirty, onDeleted }: RoomEditorProps) {
   const { t } = useI18n()
   const { toast } = useToast()
-  const [draft, setDraft] = useState<RoomDraft>(() => ({ ...room }))
-  const revision = usePlaceRevision(location)
+  // A save writes the whole room list of the place, so the draft belongs to the place it was made from (`loaded`).
+  const { draft, setDraft, dirty, loaded, saved: draftSaved, takeNext } = useRecordDraft(
+    `${location.id}/${room.id || ''}`, location,
+    (place): RoomDraft => ({ ...((place.rooms || []).find((r) => r.id === room.id) || room) }))
+  const revision = usePlaceRevision(loaded)
+  /** "Reload" of the stale notice: the next state replaces the edits. */
+  const reloadPlace = useCallback(() => { takeNext(); onChanged() }, [onChanged, takeNext])
+  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
+  useEffect(() => () => { onDirty?.(false) }, [onDirty])
   // Two tabs, mirroring the location editor: General (fields + items) and
   // 3D world (the room model). One draft spans both — Save persists it all.
   const [tab, setTab] = useState<'general' | '3d'>('general')
-
-  useEffect(() => {
-    setDraft({ ...room })
-  }, [room])
 
   const [kitCatalog, setKitCatalog] = useState<FurnitureKitCatalog | null>(null)
   useEffect(() => {
@@ -51,26 +57,24 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
     return () => { stale = true }
   }, [location.id, room.id, t, toast])
 
-  // The draft starts as a copy of the room, so any difference is an edit.
-  const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify({ ...room }), [draft, room])
-
   const upd = useCallback(<K extends keyof RoomDraft>(k: K, v: RoomDraft[K]) => {
     setDraft((prev) => ({ ...prev, [k]: v }))
-  }, [])
+  }, [setDraft])
 
   const save = useCallback(async () => {
     try {
-      const rooms = (location.rooms || []).map((r) => (r.id === room.id ? { ...r, ...draft } : r))
+      const rooms = (loaded.rooms || []).map((r) => (r.id === room.id ? { ...r, ...draft } : r))
       const base = revision.base()
       const saved = await apiPut<{ revision?: string }>(`/world/locations/${encodeURIComponent(location.id)}`,
         { base_revision: base, rooms: roomsToSave(rooms) })
       revision.written({ revision_before: base, revision: saved.revision })
+      draftSaved(draft)
       toast(t('Saved'))
       onChanged()
     } catch (e) {
       revision.failed(e)
     }
-  }, [draft, location, room.id, onChanged, revision, t, toast])
+  }, [draft, draftSaved, loaded, location.id, room.id, onChanged, revision, t, toast])
 
   // The click arms the in-app question, the dialog at the end removes.
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -78,7 +82,7 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
   const doRemove = useCallback(async () => {
     setConfirmRemove(false)
     try {
-      const rooms = (location.rooms || []).filter((r) => r.id !== room.id)
+      const rooms = (loaded.rooms || []).filter((r) => r.id !== room.id)
       await apiPut(`/world/locations/${encodeURIComponent(location.id)}`,
         { base_revision: revision.base(), rooms: roomsToSave(rooms) })
       toast(t('Removed'))
@@ -86,7 +90,7 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
     } catch (e) {
       revision.failed(e)
     }
-  }, [location, room, onDeleted, revision, t, toast])
+  }, [loaded, location.id, room.id, onDeleted, revision, t, toast])
 
   // The ground is brought by the server and belongs to every location — the
   // author names it, but never creates or deletes it (plan-grundflaeche § 3).
@@ -107,7 +111,7 @@ export function RoomEditor({ location, room, items, onChanged, onDeleted }: Room
         onDelete={isReserved ? undefined : remove}
         deleteLabel={t('Remove room')}
       />
-      <StalePlaceNotice stale={revision.stale} onReload={onChanged} />
+      <StalePlaceNotice stale={revision.stale} onReload={reloadPlace} />
       <PromptChangedBadge
         locationId={location.id}
         roomId={room.id || ''}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog, Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { loadCharacters } from '../../lib/refs'
 import type { CharacterRef } from '../../lib/refs'
 import { DetailToolbar } from '../../components/DetailToolbar'
@@ -96,7 +97,6 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
   const [castPick, setCastPick] = useState('')
   const [askDelete, setAskDelete] = useState(false)
   const [askStop, setAskStop] = useState(false)
-  const [pendingGo, setPendingGo] = useState<(() => void) | null>(null)
   /** The revision the frame in the editor was loaded at: Save sends it, so a frame edited elsewhere meanwhile is a
    *  409 `stale` instead of being overwritten (the poll refreshes `detail` but never the frame while it is dirty). */
   const [baseRevision, setBaseRevision] = useState(0)
@@ -109,6 +109,7 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
   const openIdRef = useRef<string>('')
+  const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
 
   const reloadList = useCallback(async () => {
     try { setRows(await fetchStories()) } catch (e) { setError(questErrorText(questError(e), t)) }
@@ -156,11 +157,6 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
     return () => window.clearInterval(id)
   }, [detail, lang, reloadList, show])
 
-  const guard = useCallback<PaneGuard>((go) => {
-    if (dirty) setPendingGo(() => go)
-    else go()
-  }, [dirty])
-
   useEffect(() => {
     onGuard?.(guard)
     return () => onGuard?.(null)
@@ -193,7 +189,7 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
     setDetail(null)
     const f = emptyFrame()
     setFrame(f)
-    setSaved('')
+    setSaved(JSON.stringify(f))
     setError('')
   })
 
@@ -538,7 +534,8 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
         onImported={(res) => {
           setImportSource(null)
           void reloadList()
-          if (res.type === 'story' && res.id) void open(res.id)
+          const imported = res.type === 'story' ? res.id : ''
+          if (imported) guard(() => { void open(imported) })
           else toast(t('The quest is in the Templates tab.'))
         }} />
       <ConfirmDialog open={askDelete} title={t('Delete story')}
@@ -550,11 +547,7 @@ export function StoriesView({ onGuard }: { onGuard?: (guard: PaneGuard | null) =
         message={t('The story writes no more chapters and the open quests of its chapters are cancelled.')}
         confirmLabel={t('Stop story')} danger
         onConfirm={() => { setAskStop(false); void act('stop') }} onClose={() => setAskStop(false)} />
-      <ConfirmDialog open={!!pendingGo} title={t('Discard unsaved changes?')}
-        message={t('The open entry has changes that were never saved. Continuing discards them.')}
-        confirmLabel={t('Discard')} danger
-        onConfirm={() => { const go = pendingGo; setPendingGo(null); setFrame(null); setSaved(''); openIdRef.current = ''; go?.() }}
-        onClose={() => setPendingGo(null)} />
+      {discardDialog}
     </div>
   )
 }

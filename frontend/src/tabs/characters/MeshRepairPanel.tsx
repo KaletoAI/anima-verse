@@ -17,9 +17,12 @@ import { useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft, useUnsavedGuard } from '../../lib/useDraft'
 import { clockSettings, formatDateTime } from '../../lib/clockFormat'
 import { MAX_HOLE_RANGE, meshRepairBody, meshRepairDot, meshRepairInvalid, meshRepairLine } from './baseBodyModel'
 import type { MeshRepairSettings, MeshRepairState } from './baseBodyModel'
+
+const settingsDraft = (settings: MeshRepairSettings) => settings
 
 const sameSettings = (a: MeshRepairSettings, b: MeshRepairSettings) =>
   a.enabled === b.enabled && Math.abs(a.max_hole_cm - b.max_hole_cm) < 1e-9
@@ -35,15 +38,9 @@ export function MeshRepairPanel({ character, state, disabled, onSaved, onStarted
   const { toast } = useToast()
   const enc = encodeURIComponent(character)
   const stored = state.settings
-  const [draft, setDraft] = useState<MeshRepairSettings>(stored)
+  const { draft, setDraft, dirty, saved, discard } = useRecordDraft(character, stored, settingsDraft)
+  useUnsavedGuard(dirty)
   const [busy, setBusy] = useState(false)
-  // A reload that brings other stored values replaces the draft.
-  const storedKey = `${stored.enabled}:${stored.max_hole_cm}`
-  const [seenKey, setSeenKey] = useState(storedKey)
-  if (seenKey !== storedKey) {
-    setSeenKey(storedKey)
-    setDraft(stored)
-  }
   const changed = !sameSettings(draft, stored)
   const invalid = meshRepairInvalid(draft)
   const locked = disabled || busy || state.running
@@ -53,6 +50,7 @@ export function MeshRepairPanel({ character, state, disabled, onSaved, onStarted
     try {
       await apiPost(`/characters/${enc}/model3d/options`, { mesh_repair: meshRepairBody(draft) })
       toast(t('Saved — Repair again applies it'))
+      saved(draft)
       await onSaved()
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -108,7 +106,7 @@ export function MeshRepairPanel({ character, state, disabled, onSaved, onStarted
           onClick={() => void save()}>{t('Save')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={locked || !changed}
           title={t('Back to the saved values')}
-          onClick={() => setDraft(stored)}>{t('Discard changes')}</button>
+          onClick={discard}>{t('Discard changes')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={locked || changed}
           title={changed ? t('Save or revert the settings first') : t('Repairs the base mesh again with the saved settings, then rebuilds its extension bones — on this computer, no hub job. Fitted outfit pieces refit afterwards.')}
           onClick={() => void repair()}>{t('Repair again (local, no hub job)')}</button>

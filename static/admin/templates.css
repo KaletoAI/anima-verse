@@ -26,6 +26,7 @@ textarea:focus { background:#010409; }
 .add { background: #12361f; }
 .del { background: #3d1418; }
 .warn { padding:10px 14px; color:#f0b72f; background:#332b16; border-bottom:1px solid #665327; }
+#delete-confirm { font-size:12px; color:#f0b72f; }
 #origin.override { color: #f0b72f; }
 #world, #origin { font-size:12px; }
 button:disabled { opacity:0.5; cursor:default; }

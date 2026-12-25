@@ -6,6 +6,7 @@ import { apiGet, apiPost } from '../../lib/api'
 import { isGeneratorBackend } from '../../lib/imageBackends'
 import { loadCharacters } from '../../lib/refs'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { LinkedCharacterPanel } from './LinkedCharacterPanel'
 import {
   PanelFieldControl,
@@ -101,6 +102,8 @@ interface OpResult {
 
 /** Selection value of the create form in the chip strip. */
 const CREATE = '__create__'
+/** The create form starts from these — one object, so a render never looks like new server values. */
+const NO_VALUES: Record<string, unknown> = {}
 const EMPTY_REFS: PanelRefs = { items: [], conditions: [], characters: [], backends: [] }
 /** Grid span (of 12) per field `width`. */
 const WIDTH_SPAN: Record<string, number> = { s: 3, m: 4, l: 6, full: 12 }
@@ -126,20 +129,21 @@ function missingRequired(f: PanelField, v: unknown): boolean {
   return String(v).trim() === ''
 }
 
+/** The draft of a card as the server has it: every field, an absent value as the empty one. */
+function filled(fields: PanelField[], values: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(fields.map((f) => [f.key, values[f.key] ?? emptyValue(f)]))
+}
+
 function fieldSpan(f: PanelField): number {
   const w = f.width && WIDTH_SPAN[f.width] ? f.width : (WIDE_TYPES.has(f.type) ? 'full' : 'm')
   return WIDTH_SPAN[w]
 }
 
 export function PackagePanel({
-  character, packageId, onOpenCharacter, onShowCharacter, onRosterChanged, onDirty,
+  character, packageId, onOpenCharacter, onShowCharacter, onRosterChanged,
 }: {
   character: string
   packageId: string
-  /** The open card (or create form) holds edits that were never saved — the
-   *  host's character-switch and tab-switch guards count it. Reported false
-   *  again when the panel unmounts. */
-  onDirty?: (dirty: boolean) => void
   /** Opens a character in the editor — an action result's `open_character`. */
   onOpenCharacter?: (name: string) => void
   /** Switches the editor to another character on the same sub-tab (a core
@@ -164,8 +168,9 @@ export function PackagePanel({
   const [dirty, setDirty] = useState(false)
   // The card draft is local, but losing it is the host's question too: a
   // character or tab switch replaces this whole panel.
-  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
-  useEffect(() => () => onDirty?.(false), [onDirty])
+  useUnsavedGuard(dirty)
+  // The core block of a section keeps its own draft; a section switch closes it.
+  const { scope: blockScope } = useUnsavedScope()
   const [pendingSwitch, setPendingSwitch] = useState<{ to: string | null; section?: string } | null>(null)
   // A panel-level action waiting for its confirmation or its input.
   const [panelPending, setPanelPending] = useState<PanelAction | null>(null)
@@ -198,12 +203,14 @@ export function PackagePanel({
     }
   }, [base, q])
 
+  // Another character or package starts empty; a switch of the interface
+  // language only re-reads the labels, the open card keeps its draft.
   useEffect(() => {
     setPanel(null)
     setSelected(null)
     setActiveTab('')
-    reload()
-  }, [reload])
+  }, [base])
+  useEffect(() => { void reload() }, [reload])
 
   // What the open section shows: its cards, its panel actions, its create
   // form (no sections = everything).
@@ -313,7 +320,7 @@ export function PackagePanel({
   }
   const openSection = (id: string) => {
     if (id === view?.cur?.id) return
-    if (dirty) setPendingSwitch({ to: null, section: id })
+    if (dirty || blockScope.hasUnsaved()) setPendingSwitch({ to: null, section: id })
     else { setSection(id); setPanelError('') }
   }
 
@@ -380,11 +387,14 @@ export function PackagePanel({
       {panelError ? <div className="ga-pp-error">{panelError}</div> : null}
 
       {block === 'linked_characters' ? (
-        <LinkedCharacterPanel
-          character={character}
-          onOpen={(name) => showCharacter?.(name)}
-          onChanged={() => { void reload(); onRosterChanged?.() }}
-        />
+        <UnsavedScopeProvider scope={blockScope}>
+          <LinkedCharacterPanel
+            key={character}
+            character={character}
+            onOpen={(name) => showCharacter?.(name)}
+            onChanged={() => { void reload(); onRosterChanged?.() }}
+          />
+        </UnsavedScopeProvider>
       ) : null}
 
       {cards.length > 0 ? (
@@ -411,7 +421,7 @@ export function PackagePanel({
           character={character}
           title={createLabel}
           fields={sectionCreate.fields}
-          values={{}}
+          values={NO_VALUES}
           tabs={tabs}
           activeTab={activeTab}
           onTab={setActiveTab}
@@ -437,9 +447,7 @@ export function PackagePanel({
 
       {card ? (
         <CardForm
-          // A changed server value remounts the card, so the draft starts
-          // from the truth after a save or an action.
-          key={card.id + ':' + JSON.stringify(card.values)}
+          key={card.id}
           character={character}
           card={card}
           title={card.title}
@@ -450,9 +458,10 @@ export function PackagePanel({
           onTab={setActiveTab}
           onDirty={setDirty}
           refs={refs}
-          onSave={async (values) => {
+          onSave={async (values, stored) => {
             const r = await call('save', { card_id: card.id, values })
             if (r.ok) {
+              stored()
               toast(t('Saved'))
               await reload()
               setSelected(r.card_id || card.id)
@@ -542,18 +551,29 @@ function CardForm({
   onTab: (id: string) => void
   onDirty: (dirty: boolean) => void
   refs: PanelRefs
-  onSave: (values: Record<string, unknown>) => Promise<OpResult>
+  /** `stored` marks these values as saved — call it before the panel reloads. */
+  onSave: (values: Record<string, unknown>, stored: () => void) => Promise<OpResult>
   onCancel?: () => void
   onDelete?: () => Promise<OpResult>
   onAction?: (actionId: string, value?: string) => Promise<OpResult>
 }) {
   const { t } = useI18n()
-  const initial = useMemo(() => {
-    const v: Record<string, unknown> = {}
-    for (const f of fields) v[f.key] = values[f.key] ?? emptyValue(f)
-    return v
-  }, [fields, values])
-  const [draft, setDraft] = useState<Record<string, unknown>>(initial)
+  // `seen` = the server values this draft has answered to, `base` = what counts as saved. New server values (an
+  // action, a reload) are taken over field by field; a field edited here keeps its edit.
+  const [state, setState] = useState(() => {
+    const first = filled(fields, values)
+    return { seen: values, base: first, draft: first }
+  })
+  let { base, draft } = state
+  if (state.seen !== values) {
+    const next = filled(fields, values)
+    draft = Object.fromEntries(fields.map((f) => [f.key,
+      norm(f, state.draft[f.key]) === norm(f, state.base[f.key]) ? next[f.key] : state.draft[f.key]]))
+    base = next
+    setState({ seen: values, base, draft })
+  }
+  const setDraft = (change: (cur: Record<string, unknown>) => Record<string, unknown>) =>
+    setState((s) => ({ ...s, draft: change(s.draft) }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState<
@@ -561,7 +581,7 @@ function CardForm({
   >(null)
 
   const isNew = !card
-  const changed = fields.some((f) => norm(f, draft[f.key]) !== norm(f, initial[f.key]))
+  const changed = fields.some((f) => norm(f, draft[f.key]) !== norm(f, base[f.key]))
   useEffect(() => { onDirty(changed) }, [changed, onDirty])
   useEffect(() => () => onDirty(false), [onDirty])
 
@@ -585,7 +605,7 @@ function CardForm({
     }
   }
 
-  const save = () => run(() => onSave(draft))
+  const save = () => run(() => onSave(draft, () => setState((s) => ({ ...s, base: draft }))))
   const doAction = (a: PanelAction) =>
     a.confirm || a.input ? setPending({ kind: 'action', action: a }) : run(() => onAction!(a.id))
   // A card without fields (a status-only card) has nothing to save.
@@ -618,7 +638,7 @@ function CardForm({
           ) : null}
           {!isNew && editable ? (
             <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
-              onClick={() => { setDraft(initial); setError('') }}>{t('Discard')}</button>
+              onClick={() => { setDraft(() => base); setError('') }}>{t('Discard')}</button>
           ) : null}
           {editable ? (
             <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={busy || !(isNew || changed)}

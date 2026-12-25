@@ -46,6 +46,7 @@ import type { HairStrandRecord } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { stampLabel } from './freshnessText'
 import { GateChips, RecordNumbers, RunButton, RunStatusLine } from './GarmentSteps'
 import { EMPTY_TILE, HAIRDECK_FIT_CHIPS, HAIR_STEP_LABELS, SAFEHAIR_STEP_LABELS, WARN_STYLE, flatFit, num } from './garmentStyle'
@@ -489,6 +490,7 @@ function HairstyleText({ character, itemId, mode, text, busy, onSaved }: {
   const [describeError, setDescribeError] = useState('')
   const value = draft ?? text
   const changed = draft !== null && draft.trim() !== text.trim()
+  useUnsavedGuard(changed)
   const save = async () => {
     if (!changed || posting || !value.trim()) return
     setPosting(true)
@@ -577,6 +579,7 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
   const { feedback, start, cancel } = useGarmentRun(character, itemId, info, startPoll)
   const [posting, setPosting] = useState(false)
   const [sub, setSub] = useState<'steps' | 'settings' | 'images'>('steps')
+  const { scope, guard, dialog: leaveDialog } = useUnsavedScope()
   const [drafts, setDrafts] = useState<HairDrafts>({ placement: null, colour: null, stiffness: null, cut: null })
   const [ruler, setRuler] = useState<'forward' | 'up' | null>(null)
   const [side, setSide] = useState(false)
@@ -804,12 +807,13 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
           <nav className="ga-subtabs" style={{ margin: 0 }}>
             {(['steps', 'settings', ...(fitted3d ? ['images'] as const : [])] as const).map((id) => (
               <button key={id} type="button" className={`ga-btn ga-btn-sm${sub === id ? ' ga-btn-primary' : ''}`}
-                onClick={() => setSub(id)}>
+                onClick={() => { if (id !== sub) guard(() => setSub(id)) }}>
                 {id === 'steps' ? t('Steps') : id === 'settings' ? t('Settings')
                   : safehair ? t('SAFE-Hair variants') : mode === 'haar' ? t('HAAR variants') : t('HairDeck images')}
               </button>
             ))}
           </nav>
+          {leaveDialog}
 
           {sub === 'steps' ? (
             <>
@@ -869,9 +873,11 @@ function HairstyleDetail({ character, entry, built, onChanged, onRunEnded, onOpe
                 <div style={{ gridColumn: '1 / -1' }}><FigureBuildLine character={character} version={modeSaved} /></div>
               ) : null}
               <div className="ga-hint" style={{ gridColumn: '1 / -1' }}>{t(HAIR_MODE_HINTS[mode])}</div>
-              <HairstyleText key={itemId} character={character} itemId={itemId} mode={mode}
-                text={info.description || entry.description || ''} busy={busy || running}
-                onSaved={() => { reload(); if (mode === 'body') onChanged(); else onRunEnded() }} />
+              <UnsavedScopeProvider scope={scope}>
+                <HairstyleText key={itemId} character={character} itemId={itemId} mode={mode}
+                  text={info.description || entry.description || ''} busy={busy || running}
+                  onSaved={() => { reload(); if (mode === 'body') onChanged(); else onRunEnded() }} />
+              </UnsavedScopeProvider>
               {safehair && haarPanel?.options ? (
                 <SafeHairOptions key={itemId} character={character} itemId={itemId} options={haarPanel.options}
                   busy={busy || running} onSaved={() => { reload(); onRunEnded() }} />
@@ -971,6 +977,7 @@ export function FieldHairstyles({ character, onOpenFigure }: {
   const [posting, setPosting] = useState(false)
   // Bumped by every Wear / mode change: the Build line shows (and reloads).
   const [changed, setChanged] = useState(0)
+  const { scope, guard, dialog: leaveDialog } = useUnsavedScope()
 
   const load = useCallback(async (): Promise<HairstylesList | null> => {
     try {
@@ -1006,6 +1013,8 @@ export function FieldHairstyles({ character, onOpenFigure }: {
   const wornId = list.hairstyles.find((h) => h.worn)?.id || ''
   const rows = hairstyleRows(list.hairstyles, wornId, t) as Array<HairstyleEntry & { label: string }>
   const current = selected === NONE_SELECTED ? null : rows.find((h) => h.id === selected) || rows[0] || null
+  /** The detail is mounted per hairstyle: another one drops the text typed there. */
+  const select = (id: string) => { if (id !== current?.id) guard(() => setSelected(id)) }
   const unneeded = list.unneeded || []
   const unneededIds = new Set(unneeded.map((u) => u.item_id))
   const rowNames = Object.fromEntries(rows.map((h) => [h.id, h.label]))
@@ -1025,7 +1034,7 @@ export function FieldHairstyles({ character, onOpenFigure }: {
           ) : null}
           <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" style={unneeded.length ? undefined : { marginLeft: 'auto' }}
             title={t('Creating runs nothing and wears nothing — Wear it, then the Build makes it.')}
-            onClick={() => setDialog(true)}>
+            onClick={() => guard(() => setDialog(true))}>
             {t('New hairstyle')}
           </button>
         </div>
@@ -1040,8 +1049,8 @@ export function FieldHairstyles({ character, onOpenFigure }: {
           const wearBtn = wearButton(h.wear, t)
           return (
             <div key={h.id} role="button" tabIndex={0}
-              onClick={() => setSelected(h.id)}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSelected(h.id) }}
+              onClick={() => select(h.id)}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') select(h.id) }}
               title={[h.description, reason ? `${t('Status')}: ${reason}` : ''].filter(Boolean).join('\n')}
               style={{
                 display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 8px', borderRadius: 6, cursor: 'pointer',
@@ -1080,9 +1089,11 @@ export function FieldHairstyles({ character, onOpenFigure }: {
       </div>
       <div style={{ minWidth: 0 }}>
         {current ? (
-          <HairstyleDetail key={current.id} character={character} entry={current} built={list.built_modes || HAIR_MODES}
-            onOpenFigure={onOpenFigure}
-            onChanged={() => { setChanged((v) => v + 1); void load() }} onRunEnded={reloadList} />
+          <UnsavedScopeProvider scope={scope}>
+            <HairstyleDetail key={current.id} character={character} entry={current} built={list.built_modes || HAIR_MODES}
+              onOpenFigure={onOpenFigure}
+              onChanged={() => { setChanged((v) => v + 1); void load() }} onRunEnded={reloadList} />
+          </UnsavedScopeProvider>
         ) : (
           <div className="ga-hint" style={{ ...EMPTY_TILE, height: 200, padding: 16 }}>
             {rows.length ? t('No hairstyle is worn — pick one from the list.')
@@ -1090,6 +1101,7 @@ export function FieldHairstyles({ character, onOpenFigure }: {
           </div>
         )}
       </div>
+      {leaveDialog}
       {dialog ? (
         <NewHairstyleDialog character={character} defaultMode={list.default_mode} built={list.built_modes || HAIR_MODES}
           standard={standardHairText(list)} onClose={() => setDialog(false)}

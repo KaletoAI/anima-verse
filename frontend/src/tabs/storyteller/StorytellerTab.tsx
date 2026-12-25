@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 
@@ -84,9 +85,16 @@ export function StorytellerTab() {
     }
   }, [t, toast])
 
+  const dirty = useMemo(() => {
+    if (!config || !original) return false
+    return JSON.stringify(config) !== JSON.stringify(original)
+  }, [config, original])
+  const dirtyRef = useUnsavedGuard(dirty)
+
+  // A switch of the interface language brings a new `reload`: it must not take the edits.
   useEffect(() => {
-    reload()
-  }, [reload])
+    if (!dirtyRef.current) void reload()
+  }, [dirtyRef, reload])
 
   const save = useCallback(async () => {
     if (!config) return
@@ -102,11 +110,6 @@ export function StorytellerTab() {
       setSaving(false)
     }
   }, [config, t, toast])
-
-  const dirty = useMemo(() => {
-    if (!config || !original) return false
-    return JSON.stringify(config) !== JSON.stringify(original)
-  }, [config, original])
 
   const setChatMode = useCallback((mode: StorytellerConfig['chat_mode']) => {
     setConfig((prev) => (prev ? { ...prev, chat_mode: mode } : prev))

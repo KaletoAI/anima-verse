@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import { draftChanged, draftOverrides, editDraft, makeDraft, validNumber, type Physics } from '../../lib/motionDraft'
 import { MotionPreviewHint } from './MotionPreviewHint'
 
@@ -27,6 +28,7 @@ export function ExtensionMotionDraft({ defaults, overrides, controls, disabled, 
     (key.startsWith('axis_gain_') || ['freetext_clothing_gain', 'gain', 'flatten', 'stretch', 'spread', 'flatten_floor', 'spill', 'translate', 'head_sag', 'squash_min'].includes(key)) ? 1 : key === 'girth' ? 2 : key === 'length' ? 3 : key.endsWith('deg') ? 180 : undefined,
     key === 'freq_hz' || key === 'squash_min')
   const changed = draftChanged(draft)
+  useUnsavedGuard(changed)
   const visibleFields = Object.entries(fields).filter(([key]) => controls == null || controls.includes(controlName(key)))
   const allValid = visibleFields.every(([key]) => valid(key))
     && ['bounce', 'weight'].every(key => validNumber(draft.values[key], 0.5, 1.5))
@@ -71,6 +73,7 @@ export function ExtensionMotionSliders({ overrides, controls, disabled, onPrevie
   const { t } = useI18n()
   const [draft, setDraft] = useState(() => makeDraft({ bounce: overrides.bounce ?? 1, weight: overrides.weight ?? 1 }))
   const changed = draftChanged(draft)
+  useUnsavedGuard(changed)
   const current = changed ? draft : makeDraft({ bounce: overrides.bounce ?? 1, weight: overrides.weight ?? 1 })
   const sliders = ['bounce', 'weight'].filter(key => controls == null || controls.includes(key))
   const values = Object.fromEntries(sliders.map(key => [key, Number(current.values[key])]))

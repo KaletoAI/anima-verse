@@ -26,13 +26,14 @@
  *   `garment_fit.piece_transform`). Save / Discard / Reset; a save makes only the fit due (CPU, 0 hub jobs).
  * Nothing here spends a job.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useClockSettings } from '../../lib/clockFormat'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { Model3DViewer } from './Model3DViewer'
 import type { ViewerCompanion, ViewerDeform } from './Model3DViewer'
 import { ALLOWANCE_CHOICES, ALLOWANCE_HINT, DEPTH_HINT, allowanceLabel, savedDueText } from './fitSettingsModel'
@@ -348,6 +349,8 @@ function AllowancePanel({ allowance, table, factor, onFactor, choice, onChoice, 
   if (choice !== null && choice !== saved) change.allowance = choice
   if (depthChoices.length && depth !== savedDepth) change.depth = depth
   const changed = Object.keys(change).length > 0
+  // Nothing stored reads as Auto, which is what the panel opens with — that is no edit.
+  useUnsavedGuard(!!allowance && (change.depth !== undefined || (choice !== null && choice !== (saved ?? 'auto'))))
   const canSave = !!allowance && changed && !saving && !allowance.busy
   const saveLabel = [change.allowance != null ? allowanceLabel(change.allowance, t) : '',
     change.depth != null ? `${t('depth')} ${depthText(change.depth)}` : ''].filter(Boolean).join(' · ')
@@ -488,6 +491,7 @@ function TransformPanel({ allowance, draft, onDraft }: {
   const change: Partial<PieceTransform> = {}
   for (const k of TRANSFORM_KEYS) if (draft[k] !== saved[k]) change[k] = draft[k]
   const changed = Object.keys(change).length > 0
+  useUnsavedGuard(changed)
   const busy = saving || allowance.busy
   const save = async () => {
     if (!changed) return
@@ -590,16 +594,19 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
   const [transform, setTransform] = useState<PieceTransform>(savedTransform)
   useEffect(() => { setTransform(transformOf(allowance?.info.settings)) }, [savedTransformKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const { scope, guard, asking, dialog: leaveDialog } = useUnsavedScope()
+  const close = useCallback(() => guard(onClose), [guard, onClose])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      // While the question is open, Esc answers it.
+      if (e.key !== 'Escape' || asking) return
       e.stopPropagation(); e.preventDefault()
       if (large) setLarge(false)
-      else onClose()
+      else close()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose, large])
+  }, [asking, close, large])
   useEffect(() => {
     if (!large) return
     const onResize = () => setBigHeight(largeHeight())
@@ -669,7 +676,7 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
     : { width: 'min(1240px, 96vw)', maxWidth: 'none' }
   return createPortal(
     <div className="ga-modal-backdrop" style={{ zIndex: 1100 }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) { if (large) setLarge(false); else onClose() } }}>
+      onMouseDown={(e) => { if (e.target === e.currentTarget) { if (large) setLarge(false); else close() } }}>
       <div className="ga-modal ga-garment-dialog" role="dialog" aria-modal="true" data-large={large ? '1' : '0'}
         aria-label={`${t('Mesh')} · ${pieceName}`} style={dialogStyle}>
         <div className="ga-modal-header ga-garment-dialog-head">
@@ -683,7 +690,7 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
                 onClick={() => setLarge(true)} title={t('Opens the same view at about 90 % of the window; Esc goes back')}>
                 {t('Larger view')}
               </button>
-              <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}
+              <button type="button" className="ga-btn ga-btn-sm" onClick={close}
                 aria-label={t('Close')}>{t('Close')}</button>
             </>
           )}
@@ -742,6 +749,8 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
             ) : (
               <div className="ga-hint" style={{ color: 'var(--warning, #d29922)' }}>{viewError}</div>
             )}
+            {leaveDialog}
+            <UnsavedScopeProvider scope={scope}>
             {table && allowance ? (
               <AllowancePanel allowance={allowance} table={table} factor={factor} onFactor={setFactor}
                 choice={choice} onChoice={setChoice} depth={depth} onDepth={setDepth} shown={shown} />
@@ -749,6 +758,7 @@ export function GarmentMeshViewer({ sources, initial, pieceName, onClose, initia
             {allowance && view?.placement?.pivot && allowance.info.mesh_shape?.resolved !== 'shell' ? (
               <TransformPanel allowance={allowance} draft={transform} onDraft={setTransform} />
             ) : null}
+            </UnsavedScopeProvider>
             <div className="ga-hint" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span>{`${t('Triangles')} ${file.tris?.toLocaleString() ?? '–'}`}</span>
               {built ? <span>{`${t('Built')} ${built}`}</span> : null}

@@ -34,11 +34,14 @@ import { apiPost } from '../../lib/api'
 import { useClockSettings } from '../../lib/clockFormat'
 import type { Physics } from '../../lib/motionDraft'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft, useUnsavedGuard } from '../../lib/useDraft'
 import { stampLabel } from './freshnessText'
 import { StepLight } from './StepRows'
 import type { ExtensionTipOverride, ExtensionTipPanelInfo } from './useBaseBody'
 import { TIP_DUE_NOTE, TIP_MARKERS_START_SHOWN, TIP_REBUILD_LABEL, tipPreviewDots } from './baseBodyModel'
 import type { TipDots } from './baseBodyModel'
+
+const asIs = <T,>(stored: T): T => stored
 
 function draftOf(panel: ExtensionTipPanelInfo): ExtensionTipOverride {
   const stored = panel.override
@@ -83,27 +86,19 @@ export function ExtensionTipPanel({ character, signature, panel, disabled, onPre
   const { toast } = useToast()
   useClockSettings()   // re-render when the clock settings change ("Built <time>")
   const stored = useMemo(() => draftOf(panel), [panel])
-  const [draft, setDraft] = useState<ExtensionTipOverride>(stored)
+  const tipRecord = useRecordDraft(panel.id, stored, asIs)
+  const { draft, setDraft } = tipRecord
   const [posting, setPosting] = useState(false)
-  // A poll that brings the same stored values keeps the draft; new ones replace it.
   const storedKey = keyOf(stored)
-  const [seenKey, setSeenKey] = useState(storedKey)
-  if (seenKey !== storedKey) {
-    setSeenKey(storedKey)
-    setDraft(stored)
-  }
   // The factors the group declares and has defaults for; their saved values (override, else default, else 1).
   const factors = FACTORS.filter((f) => (panel.controls ?? []).includes(f.key) && motion?.defaults
     && motion.defaults[f.key] !== undefined)
-  const storedFactors = Object.fromEntries(factors.map((f) =>
-    [f.key, Number(motion?.overrides?.[f.key] ?? motion?.defaults?.[f.key] ?? 1)])) as Record<string, number>
-  const storedFactorsKey = keyOf(storedFactors)
-  const [factorDraft, setFactorDraft] = useState<Record<string, number>>(storedFactors)
-  const [seenFactorsKey, setSeenFactorsKey] = useState(storedFactorsKey)
-  if (seenFactorsKey !== storedFactorsKey) {
-    setSeenFactorsKey(storedFactorsKey)
-    setFactorDraft(storedFactors)
-  }
+  const storedFactorsKey = keyOf(Object.fromEntries(factors.map((f) =>
+    [f.key, Number(motion?.overrides?.[f.key] ?? motion?.defaults?.[f.key] ?? 1)])))
+  const storedFactors = useMemo(() => JSON.parse(storedFactorsKey) as Record<string, number>, [storedFactorsKey])
+  const factorRecord = useRecordDraft(panel.id, storedFactors, asIs)
+  const { draft: factorDraft, setDraft: setFactorDraft } = factorRecord
+  useUnsavedGuard(tipRecord.dirty || factorRecord.dirty)
   const tipChanged = keyOf(draft) !== storedKey
   const factorsChanged = keyOf(factorDraft) !== storedFactorsKey
   const changed = tipChanged || factorsChanged
@@ -148,21 +143,25 @@ export function ExtensionTipPanel({ character, signature, panel, disabled, onPre
   // One Save for the whole group: the tip settings (rebuilt by Rebuild / Run all) and the factors (act at once).
   const save = async () => {
     if (tipChanged && !(await send({ tip: draft }, factorsChanged))) return
+    tipRecord.saved(draft)
     if (factorsChanged && motion) {
       setPosting(true)
-      try { if (await motion.onSave(factorDraft)) motion.onPreview(null) } finally { setPosting(false) }
+      try {
+        if (await motion.onSave(factorDraft)) { factorRecord.saved(factorDraft); motion.onPreview(null) }
+      } finally { setPosting(false) }
     }
   }
   const discard = () => {
-    setDraft(stored)
-    setFactorDraft(storedFactors)
+    tipRecord.discard()
+    factorRecord.discard()
     motion?.onPreview(null)
   }
   const reset = async () => {
     if (panel.override && !(await send({ tip: null }, hasFactorOverride))) return
+    tipRecord.discard()
     if (hasFactorOverride && motion) {
       setPosting(true)
-      try { if (await motion.onReset()) motion.onPreview(null) } finally { setPosting(false) }
+      try { if (await motion.onReset()) { factorRecord.discard(); motion.onPreview(null) } } finally { setPosting(false) }
     }
   }
   const setFactor = (key: string, value: number) => {

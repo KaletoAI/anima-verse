@@ -68,6 +68,7 @@ import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiGet, apiPost, apiPut, apiUpload, setPieceState } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider, useUnsavedScope } from '../../lib/useDraft'
 import { useClockSettings } from '../../lib/clockFormat'
 import { GarmentFailure, GateChips, RefitNotice, RunButton, RunStatusLine } from './GarmentSteps'
 import { GarmentStepGrid } from './GarmentStepGrid'
@@ -708,11 +709,13 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
   const { feedback, start, cancel } = useGarmentRun(character, itemId, info, startPoll)
 
   useEffect(() => { if (info?.status) onStatus(itemId, info.status) }, [info, itemId, onStatus])
+  const { scope, guard, dialog: leaveDialog } = useUnsavedScope()
+  const close = useCallback(() => guard(onClose), [guard, onClose])
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [close])
 
   const garment = info?.garment ?? null
   // Kind footwear: the shoe source steps of the item (garment_footwear.info), not the clothing chain.
@@ -1285,7 +1288,8 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
   }
 
   return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
+      {leaveDialog}
       <div className="ga-modal ga-garment-dialog" role="dialog" aria-modal="true"
         aria-label={`${t('Mesh steps')} · ${name}`}>
         <div className="ga-modal-header ga-garment-dialog-head">
@@ -1317,9 +1321,9 @@ export function GarmentPieceDialog({ character, itemId, name, onStatus, onClose,
               label={runAll.label}
             />
           ) : null}
-          <button type="button" className="ga-modal-close" aria-label={t('Close')} onClick={onClose}>×</button>
+          <button type="button" className="ga-modal-close" aria-label={t('Close')} onClick={close}>×</button>
         </div>
-        {body}
+        <UnsavedScopeProvider scope={scope}>{body}</UnsavedScopeProvider>
       </div>
     </div>,
     document.body,

@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
-import { registerUnsavedGuard } from './unsavedGuard'
+import { openRecord, recordDirty, savedRecord, syncRecord } from './recordDraft'
+import type { RecordDraft } from './recordDraft'
+import { createUnsavedScope, registerUnsavedGuard } from './unsavedGuard'
+import type { UnsavedScope } from './unsavedGuard'
 
 /**
  * A detail form's draft together with the state it was opened in, so the tab
@@ -26,6 +30,59 @@ export function useDraft<T>() {
 }
 
 /**
+ * The draft of a record that comes in as a prop and is reloaded under the editor (rules: lib/recordDraft).
+ *
+ *   const { draft, setDraft, dirty, loaded, saved, takeNext } = useRecordDraft(place.id, place, asDraft)
+ *
+ * `loaded` is the source the draft was made from — not always the newest one; take the version a save names from it.
+ * Call `saved(sent)` after a save, before the reload, and `takeNext()` before a reload the admin asked for;
+ * `discard()` goes back to the newest state. `source` must keep its identity between two reloads (a prop, a memo).
+ */
+export function useRecordDraft<S, D>(id: string, source: S, toDraft: (source: S) => D) {
+  const [stored, setStored] = useState<RecordDraft<S, D>>(() => openRecord(id, source, toDraft))
+  // Adjusted while rendering, so a switched record never shows the draft of the one before.
+  const state = syncRecord(stored, id, source, toDraft)
+  if (state !== stored) setStored(state)
+  const setDraft = useCallback((next: D | ((previous: D) => D)) => {
+    setStored((s) => ({ ...s, draft: typeof next === 'function' ? (next as (previous: D) => D)(s.draft) : next }))
+  }, [])
+  const saved = useCallback((sent: D) => { setStored((s) => savedRecord(s, sent)) }, [])
+  const discard = useCallback(() => { setStored((s) => openRecord(s.id, s.seen, toDraft)) }, [toDraft])
+  const takeNext = useCallback(() => { setStored((s) => ({ ...s, taking: true })) }, [])
+  const dirty = useMemo(() => recordDirty(state), [state])
+  return { draft: state.draft, setDraft, dirty, loaded: state.loaded, saved, discard, takeNext }
+}
+
+const ScopeContext = createContext<UnsavedScope | null>(null)
+
+/** Reports an editor's unsaved state to the shell (tab switch, reload of the page) and to the scopes around it. */
+export function useUnsavedGuard(dirty: boolean) {
+  const scope = useContext(ScopeContext)
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
+  useEffect(() => (scope ? scope.register : registerUnsavedGuard)(() => dirtyRef.current), [scope])
+  return dirtyRef
+}
+
+/** `guard(fn)` runs `fn` at once while `unsaved()` is false, otherwise after the user confirmed. */
+function useQuestion(unsaved: () => boolean) {
+  const { t } = useI18n()
+  const [pending, setPending] = useState<(() => void) | null>(null)
+  const guard = useCallback((fn: () => void) => {
+    if (unsaved()) setPending(() => fn)
+    else fn()
+  }, [unsaved])
+  const dialog = (
+    <ConfirmDialog open={pending !== null} title={t('Discard unsaved changes?')}
+      message={t('The open entry has changes that were never saved. Continuing discards them.')}
+      confirmLabel={t('Discard')} danger
+      onConfirm={() => { const fn = pending; setPending(null); fn?.() }}
+      onClose={() => setPending(null)} />
+  )
+  return { guard, dialog, asking: pending !== null }
+}
+
+/**
  * The question "discard the unsaved changes?" before something replaces the
  * open draft — another row, a new entry, or another tab.
  *
@@ -38,21 +95,24 @@ export function useDraft<T>() {
  * `lib/unsavedGuard`, for every editor that uses this hook at the same time.
  */
 export function useDiscardGuard(dirty: boolean) {
-  const { t } = useI18n()
-  const dirtyRef = useRef(dirty)
-  dirtyRef.current = dirty
-  const [pending, setPending] = useState<(() => void) | null>(null)
-  useEffect(() => registerUnsavedGuard(() => dirtyRef.current), [])
-  const guard = useCallback((fn: () => void) => {
-    if (dirtyRef.current) setPending(() => fn)
-    else fn()
-  }, [])
-  const dialog = (
-    <ConfirmDialog open={pending !== null} title={t('Discard unsaved changes?')}
-      message={t('The open entry has changes that were never saved. Continuing discards them.')}
-      confirmLabel={t('Discard')} danger
-      onConfirm={() => { const fn = pending; setPending(null); fn?.() }}
-      onClose={() => setPending(null)} />
-  )
-  return { guard, dialog }
+  const dirtyRef = useUnsavedGuard(dirty)
+  return useQuestion(useCallback(() => dirtyRef.current, [dirtyRef]))
+}
+
+/**
+ * The same question for a container that swaps what it shows (sub-tabs, pages): it is asked while any editor INSIDE
+ * holds unsaved work. The editors report themselves; the container only wraps them.
+ *
+ *   const { scope, guard, dialog } = useUnsavedScope()
+ *   <button onClick={() => guard(() => setPage(p))}>…</button>
+ *   <UnsavedScopeProvider scope={scope}>{page}</UnsavedScopeProvider>{dialog}
+ */
+export function useUnsavedScope() {
+  const parent = useContext(ScopeContext)
+  const [scope] = useState(() => createUnsavedScope(parent))
+  return { scope, ...useQuestion(scope.hasUnsaved) }
+}
+
+export function UnsavedScopeProvider({ scope, children }: { scope: UnsavedScope; children: ReactNode }) {
+  return <ScopeContext.Provider value={scope}>{children}</ScopeContext.Provider>
 }

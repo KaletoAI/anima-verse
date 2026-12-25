@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import { loadCharacters } from '../../lib/refs'
 
 /**
@@ -35,6 +36,9 @@ interface AddressItem {
 
 type RowState = { outgoing: string; incoming: string }
 
+const edited = (row: RowState | undefined, it: AddressItem | undefined): boolean =>
+  !!row && !!it && (row.outgoing !== it.outgoing || row.incoming !== it.incoming)
+
 export function RelationshipAddresses({ character }: { character: string }) {
   const { t } = useI18n()
   const { toast } = useToast()
@@ -47,17 +51,21 @@ export function RelationshipAddresses({ character }: { character: string }) {
   const [family, setFamily] = useState<string[]>([])
   const [names, setNames] = useState<string[]>([])
   const [picked, setPicked] = useState('')
+  const itemsRef = useRef(items)
+  itemsRef.current = items
+  useUnsavedGuard(items.some((it) => edited(draft[it.other], it)))
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
       const d = await apiGet<{ items?: AddressItem[]; family?: string[] }>(`/characters/${enc}/relationships/addresses`)
       const list = d.items || []
+      const before = new Map(itemsRef.current.map((it) => [it.other, it]))
       setItems(list)
       setFamily(d.family || [])
-      const next: Record<string, RowState> = {}
-      for (const it of list) next[it.other] = { outgoing: it.outgoing, incoming: it.incoming }
-      setDraft(next)
+      // An edited row stays as typed; the others take the new state.
+      setDraft((cur) => Object.fromEntries(list.map((it) => [it.other, edited(cur[it.other], before.get(it.other))
+        ? cur[it.other] : { outgoing: it.outgoing, incoming: it.incoming }])))
     } catch (e) {
       toast(t('Failed to load') + ': ' + (e as Error).message, 'error')
     } finally {
@@ -126,10 +134,7 @@ export function RelationshipAddresses({ character }: { character: string }) {
     }
   }
 
-  const dirty = (it: AddressItem) => {
-    const row = draft[it.other]
-    return !!row && (row.outgoing !== it.outgoing || row.incoming !== it.incoming)
-  }
+  const dirty = (it: AddressItem) => edited(draft[it.other], it)
 
   const setField = (other: string, key: keyof RowState, value: string) => {
     setDraft((prev) => ({ ...prev, [other]: { ...(prev[other] || { outgoing: '', incoming: '' }), [key]: value } }))

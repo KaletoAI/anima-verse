@@ -23,6 +23,7 @@ import type { CSSProperties } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import { StepLight } from './StepRows'
 import { FOOTWEAR_STEP_LABELS, WARN_STYLE } from './garmentStyle'
 import { MANUAL_NONE, resolved, sameManual, stepText } from './footwearAllowanceModel'
@@ -81,6 +82,7 @@ export function FootwearAllowance({ character, itemId, view, draft, onDraft, man
   for (const name of ['width', 'length'] as AllowanceName[]) if (draft[name] !== saved[name]) change[name] = draft[name]
   const allowChanged = Object.keys(change).length > 0
   const changed = allowChanged || manualChanged
+  useUnsavedGuard(changed)
   const shoeMm = view.shoe_len_m != null ? view.shoe_len_m * 1000 : null
   const footMm = view.foot_len_m != null ? view.foot_len_m * 1000 : null
   const reference = [shoeMm != null ? `${t('shoe')} ${shoeMm.toFixed(0)} mm` : '',

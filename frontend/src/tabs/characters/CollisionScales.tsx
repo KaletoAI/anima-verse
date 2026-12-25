@@ -33,6 +33,7 @@ import type { CollisionPayload } from '@anima/scene-render'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft, useUnsavedGuard } from '../../lib/useDraft'
 
 const COLLISION_REGIONS = ['leg', 'arm', 'torso', 'head', 'shoulder_hair', 'outer_trunk', 'chest', 'chest_hair', 'attached_part', 'appendage'] as const
 type CollisionScaleMap = Record<(typeof COLLISION_REGIONS)[number], number>
@@ -51,6 +52,8 @@ const DEFAULTS: CollisionScaleMap = {
 
 const full = (scales?: Partial<Record<string, number>> | null): CollisionScaleMap =>
   Object.fromEntries(COLLISION_REGIONS.map(region => [region, scales?.[region] ?? 1])) as CollisionScaleMap
+
+const scalesDraft = (scales: CollisionScaleMap) => scales
 
 const same = (a: CollisionScaleMap, b: CollisionScaleMap) => COLLISION_REGIONS.every(region => Math.abs(a[region] - b[region]) < 1e-6)
 
@@ -80,15 +83,9 @@ export function CollisionScales({ character, collision, scales, disabled, onPrev
   const { t } = useI18n()
   const { toast } = useToast()
   const stored = useMemo(() => full(scales), [scales])
-  const [draft, setDraft] = useState<CollisionScaleMap>(stored)
+  const { draft, setDraft, dirty, saved, discard } = useRecordDraft(character, stored, scalesDraft)
+  useUnsavedGuard(dirty)
   const [saving, setSaving] = useState(false)
-  // A reload that brings the same stored values keeps the draft; new values replace it.
-  const storedKey = COLLISION_REGIONS.map(region => stored[region]).join(',')
-  const [seenKey, setSeenKey] = useState(storedKey)
-  if (seenKey !== storedKey) {
-    setSeenKey(storedKey)
-    setDraft(stored)
-  }
   const changed = !same(draft, stored)
 
   useEffect(() => {
@@ -108,6 +105,8 @@ export function CollisionScales({ character, collision, scales, disabled, onPrev
       } else {
         toast(t('Saved — collision capsules recomputed'))
       }
+      setDraft(next)
+      saved(next)
       await onSaved()
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -155,7 +154,7 @@ export function CollisionScales({ character, collision, scales, disabled, onPrev
           onClick={() => void save(draft)}>{t('Save')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
           title={t('Back to the saved values')}
-          onClick={() => setDraft(stored)}>{t('Discard changes')}</button>
+          onClick={discard}>{t('Discard changes')}</button>
         <button type="button" className="ga-btn ga-btn-sm" disabled={busy || same(stored, DEFAULTS)}
           title={t('Saves ×1.00 for every region')}
           onClick={() => void save(DEFAULTS)}>{t('Reset to default')}</button>

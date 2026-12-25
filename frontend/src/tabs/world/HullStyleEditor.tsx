@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiPut } from '../../lib/api'
+import { useDiscardGuard } from '../../lib/useDraft'
 
 export interface HullStyle {
   id: string
@@ -22,13 +23,15 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
   onSaved: () => Promise<void>
 }) {
   const { t } = useI18n()
-  const [text, setText] = useState(() => {
+  const [initial] = useState(() => {
     const doc: Record<string, unknown> = { ...style }
     delete doc.id
     delete doc.origin
     return JSON.stringify(doc, null, 2)
   })
+  const [text, setText] = useState(initial)
   const [id, setId] = useState(style.id)
+  const { guard, dialog: discardDialog } = useDiscardGuard(text !== initial || id !== style.id)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const dialog = useRef<HTMLDivElement>(null)
@@ -37,6 +40,8 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
     dialog.current?.focus()
     return () => previous?.focus()
   }, [])
+
+  const leave = () => { if (!busy) guard(onClose) }
 
   const save = async (reset: boolean) => {
     setBusy(true)
@@ -61,13 +66,13 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
     }
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={() => { if (!busy) onClose() }}>
+  return createPortal(<>
+    <div className="ga-modal-backdrop" onMouseDown={leave}>
       <div className="ga-modal" role="dialog" aria-modal="true" aria-label={t('Edit hull style')}
         tabIndex={-1} ref={dialog} style={{ maxWidth: 760 }}
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !busy) onClose()
+          if (e.key === 'Escape') leave()
           if (e.key === 'Tab') {
             const controls = dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input, textarea')
             if (!controls?.length) return
@@ -81,7 +86,7 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
         }}>
         <div className="ga-modal-header">
           <h3>{t('Edit hull style')}: {style.name}</h3>
-          <button className="ga-modal-close" disabled={busy} onClick={onClose} aria-label={t('Close')}>×</button>
+          <button className="ga-modal-close" disabled={busy} onClick={leave} aria-label={t('Close')}>×</button>
         </div>
         <div className="ga-modal-body ga-form">
           <label>{t('Style id')}
@@ -99,9 +104,11 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
           <button className="ga-btn ga-btn-sm" disabled={busy} onClick={() => { void save(false) }}>{t('Save as world override')}</button>
           {style.origin === 'world' ? <button className="ga-btn ga-btn-sm" disabled={busy}
             onClick={() => { void save(true) }}>{t('Reset to shipped')}</button> : null}
-          <button className="ga-btn ga-btn-sm" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
+          <button className="ga-btn ga-btn-sm" disabled={busy} onClick={leave}>{t('Cancel')}</button>
         </div>
       </div>
-    </div>, document.body,
+    </div>
+    {discardDialog}
+  </>, document.body,
   )
 }

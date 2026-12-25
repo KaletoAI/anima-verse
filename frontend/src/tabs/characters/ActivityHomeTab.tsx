@@ -96,6 +96,7 @@ export function ActivityHomeTab({
       <div style={{ flex: '2 1 0', minWidth: 480 }}>
       <FieldSet title={t('Daily rhythm')}>
       <DailyScheduleGrid
+        key={selected}
         character={selected}
         locations={locations}
         roles={String(cfg.roles ?? '')

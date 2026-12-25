@@ -3,6 +3,7 @@ import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import type { LocationRef } from '../../lib/refs'
 
 /**
@@ -115,6 +116,7 @@ export function DailyScheduleGrid({
   const [slots, setSlots] = useState<SlotMap>({})
   const [enabled, setEnabled] = useState(initialEnabled)
   const [dirty, setDirty] = useState(false)
+  const dirtyRef = useUnsavedGuard(dirty)
   const [saving, setSaving] = useState(false)
   const [drag, setDrag] = useState({ active: false, key: '', startH: -1, curH: -1 })
 
@@ -125,8 +127,10 @@ export function DailyScheduleGrid({
   // below; the role beside it (if any) survives.
   const [orphanCount, setOrphanCount] = useState(0)
 
-  // (Re)build the slot map whenever the loaded schedule changes.
+  // (Re)build the slot map whenever the loaded schedule changes — an edited grid stays (the host mounts one grid per
+  // character, so it is always the same schedule).
   useEffect(() => {
+    if (dirtyRef.current) return
     const map: SlotMap = {}
     let orphans = 0
     for (const s of initialSlots || []) {
@@ -142,7 +146,7 @@ export function DailyScheduleGrid({
     setOrphanCount(orphans)
     setEnabled(initialEnabled)
     setDirty(false)
-  }, [initialSlots, initialEnabled, idToCanonical, nameToCanonical])
+  }, [dirtyRef, initialSlots, initialEnabled, idToCanonical, nameToCanonical])
 
   const slotsRef = useRef(slots)
   slotsRef.current = slots

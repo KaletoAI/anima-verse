@@ -47,7 +47,10 @@ export function ConfirmDialog({
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      // Esc answers this question only; the dialog behind it (it listens on the window) stays open.
+      e.stopPropagation()
+      onClose()
     }
     document.addEventListener('keydown', onKey)
     const prev = document.body.style.overflow
@@ -67,7 +70,7 @@ export function ConfirmDialog({
   if (!open) return null
 
   return createPortal(
-    <div className="ga-modal-backdrop" onClick={onClose}>
+    <div className="ga-modal-backdrop ga-confirm-backdrop" onClick={onClose}>
       <div
         className="ga-modal"
         role="dialog"

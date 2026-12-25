@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { HiddenHere, VariantMark } from '../../components/VariantMark'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import { markOf, useVariantMarks } from '../../lib/variantMarks'
 
 /**
@@ -50,6 +51,10 @@ export interface WindowGlow {
 }
 
 const NEW_LIGHT: FreeLight = { color: '#ffd9a0', intensity: 6, range_m: 10, flicker: 'none', when: 'night', glow_m: 0 }
+
+const NEW_WORLD_LIGHT: WorldLight = { id: '', x: 0, z: 0, height_m: 4, light: NEW_LIGHT }
+
+const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b)
 
 function NumberInput({ value, min, max, step, onChange, label }: {
   value: number; min: number; max: number; step: number; onChange: (v: number) => void; label: string
@@ -163,17 +168,21 @@ export function WorldLightsPanel() {
   const [drafts, setDrafts] = useState<Record<string, WorldLight>>({})
   const [creating, setCreating] = useState<WorldLight | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const isEdited = (row: WorldLight) => drafts[row.id] !== undefined && differs(drafts[row.id], row)
+  useUnsavedGuard((rows ?? []).some(isEdited) || (creating !== null && differs(creating, NEW_WORLD_LIGHT)))
+  /** Drops one light's draft; the drafts of the others survive its save. */
+  const dropDraft = (id: string) => setDrafts((cur) => { const next = { ...cur }; delete next[id]; return next })
   const load = useCallback(async () => {
     try {
       const data = await apiGet<{ world_lights: WorldLight[] }>('/world/world-lights')
       setRows(data.world_lights)
-      setDrafts({})
     } catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') }
   }, [t, toast])
   useEffect(() => { void load() }, [load])
   const body = (w: WorldLight) => ({ x: w.x, z: w.z, height_m: w.height_m, label: w.label || '', light: w.light })
   const saveRow = async (w: WorldLight) => {
-    try { await apiPut(`/world/world-lights/${encodeURIComponent(w.id)}`, body(w)); toast(t('Saved')); await load() }
+    try { await apiPut(`/world/world-lights/${encodeURIComponent(w.id)}`, body(w)); toast(t('Saved')); await load()
+      setDrafts((cur) => { if (cur[w.id] !== w) return cur; const next = { ...cur }; delete next[w.id]; return next }) }
     catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') }
   }
   const create = async (w: WorldLight) => {
@@ -182,7 +191,7 @@ export function WorldLightsPanel() {
   }
   const remove = async (id: string) => {
     setConfirmDelete(null)
-    try { await apiDelete(`/world/world-lights/${encodeURIComponent(id)}`); toast(t('Removed')); await load() }
+    try { await apiDelete(`/world/world-lights/${encodeURIComponent(id)}`); toast(t('Removed')); dropDraft(id); await load() }
     catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') }
   }
   const form = (w: WorldLight, onEdit: (next: WorldLight) => void) => <>
@@ -203,7 +212,7 @@ export function WorldLightsPanel() {
       confirmLabel={t('Remove')} danger onConfirm={() => { if (confirmDelete) void remove(confirmDelete) }} onClose={() => setConfirmDelete(null)} />
     {rows.map((row) => {
       const d = drafts[row.id] ?? row
-      const dirty = drafts[row.id] !== undefined
+      const dirty = isEdited(row)
       return <fieldset key={row.id} className="ga-atm-section">
         <legend>{row.label || row.id} <VariantMark mark={markOf(marks, 'world_light', row.id)} />{' '}
           <button type="button" className="ga-btn ga-btn-xs" disabled={!dirty} onClick={() => { void saveRow(d) }}>{t('Save')}</button>{' '}
@@ -217,6 +226,6 @@ export function WorldLightsPanel() {
         <button type="button" className="ga-btn ga-btn-xs" onClick={() => setCreating(null)}>{t('Cancel')}</button></legend>
       {form(creating, setCreating)}
     </fieldset> : <button type="button" className="ga-btn ga-btn-sm"
-      onClick={() => setCreating({ id: '', x: 0, z: 0, height_m: 4, light: { ...NEW_LIGHT } })}>+ {t('Add world light')}</button>}
+      onClick={() => setCreating(NEW_WORLD_LIGHT)}>+ {t('Add world light')}</button>}
   </section>
 }

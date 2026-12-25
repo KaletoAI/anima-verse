@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut, apiDelete } from '../../lib/api'
 import { registerUnsavedGuard } from '../../lib/unsavedGuard'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider, useUnsavedGuard, useUnsavedScope } from '../../lib/useDraft'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ExportButton, PublishButton } from '../../components/ImportExport'
 import {
@@ -151,6 +152,13 @@ function sectionIsRenderable(s: TmplSectionRaw): boolean {
   return sectionIsGeneric(s)
 }
 
+/** The soul editor lives in the shared package and only reports; the question is asked here. */
+function GuardedSoulEditor({ character }: { character: string }) {
+  const [dirty, setDirty] = useState(false)
+  useUnsavedGuard(dirty)
+  return <SoulEditor character={character} onDirty={setDirty} />
+}
+
 export function CharactersTab() {
   const { t, lang } = useI18n()
   const { toast } = useToast()
@@ -184,18 +192,10 @@ export function CharactersTab() {
   /** How much is unsaved, readable from an event handler without making every
    *  handler depend on the count (the guards below are registered once). */
   const dirtyRef = useRef(0)
-  /** A package panel's card draft (PackagePanel `onDirty`): saved by the
-   *  panel's own button, not by this sheet's Save — so it is not part of
-   *  `dirtyCount`, but every guard below counts it. */
-  const [panelDirty, setPanelDirty] = useState(false)
-  /** `panelDirty` for handlers that run after an await (a panel action's
-   *  `open_character` result). */
-  const panelDirtyRef = useRef(false)
-  panelDirtyRef.current = panelDirty
-  /** The sub-tab a switch wants to open while a package card draft is open —
-   *  the sheet's own buffer survives a sub-tab switch, the card draft does not
-   *  (the panel unmounts). Answered in the same dialog as `leaveTo`. */
-  const [leaveSubTab, setLeaveSubTab] = useState<string | null>(null)
+  /** The editors inside a sub-tab that save on their own (soul files, daily
+   *  rhythm, package cards, body settings …). Their drafts are not part of
+   *  `dirtyCount`: the sheet's buffer survives a sub-tab switch, they do not. */
+  const { scope: panels, guard: guardPanels, dialog: leavePanelDialog } = useUnsavedScope()
   /** The sub-tab a panel's `open_character` opens once the character switch
    *  it started goes through (`goTo`); cleared by "Stay". */
   const leaveToSubTab = useRef<string | null>(null)
@@ -428,13 +428,18 @@ export function CharactersTab() {
    *  Selecting the character that is already open is not a navigation. */
   const onSelect = useCallback(
     (name: string) => {
-      if (dirtyRef.current > 0 && name !== selected) {
+      if (name === selected) {
+        // Re-reading the sheet closes the editors inside it.
+        if (!panels.hasUnsaved()) goTo(name)
+        return
+      }
+      if (dirtyRef.current > 0 || panels.hasUnsaved()) {
         setLeaveTo(name)
         return
       }
       goTo(name)
     },
-    [goTo, selected],
+    [goTo, panels, selected],
   )
 
   // Delete the character completely (DELETE /characters/{name}). In-app confirmation.
@@ -560,10 +565,7 @@ export function CharactersTab() {
 
   /** Everything unsaved on this sheet — the number in the Save button. */
   const dirtyCount = pendingFieldCount(buf) + placementDirty
-  /** What a character or tab switch would throw away: the sheet's fields plus
-   *  an open package card draft (counted as one). */
-  const unsavedCount = dirtyCount + (panelDirty ? 1 : 0)
-  dirtyRef.current = unsavedCount
+  dirtyRef.current = dirtyCount
   // A Discard that is armed while nothing is left to throw away would fire on
   // the next unrelated click.
   useEffect(() => { if (!dirtyCount) setDiscardArmed(false) }, [dirtyCount])
@@ -866,15 +868,12 @@ export function CharactersTab() {
     }
   }, [subTabs, subTab, fieldTabs])
 
-  /** Open another sub-tab — asking first while a package card holds a draft:
-   *  leaving a package panel (its own sub-tab or the Skills tab hosting it)
-   *  unmounts it, and the draft with it. The sheet's field buffer lives here
-   *  and survives the switch, so only the card draft asks. */
+  /** Open another sub-tab — asking first while an editor inside the open one
+   *  holds a draft: the switch unmounts it. The sheet's field buffer lives
+   *  here and survives the switch, so it does not ask. */
   const selectSubTab = useCallback((id: string) => {
-    if (id === subTab) return
-    if (panelDirtyRef.current) { setLeaveSubTab(id); return }
-    setSubTab(id)
-  }, [subTab])
+    if (id !== subTab) guardPanels(() => setSubTab(id))
+  }, [guardPanels, subTab])
 
   /** A package panel action created/named a character (`open_character`):
    *  refresh the list and open it on its first field tab for editing. */
@@ -1007,7 +1006,11 @@ export function CharactersTab() {
               // something — and its number is the only place the size of the
               // unsaved work is visible. `disabled` gates the bar while the
               // requests are in flight.
-              onSave={dirtyCount > 0 ? () => { void save() } : undefined}
+              // The save re-reads the sheet, which rebuilds a field tab and the editors inside it.
+              onSave={dirtyCount > 0 ? () => {
+                if (subTab.startsWith('tab:')) guardPanels(() => { void save() })
+                else void save()
+              } : undefined}
               saveLabel={saving
                 ? t('Saving…')
                 : t('Save ({n})').replace('{n}', String(dirtyCount))}
@@ -1161,6 +1164,7 @@ export function CharactersTab() {
             </nav>
             </div>
 
+            <UnsavedScopeProvider scope={panels}>
             {subTab.startsWith('tab:') ? (
               (() => {
                 const ft = fieldTabs.find((g) => g.id === subTab)
@@ -1221,28 +1225,28 @@ export function CharactersTab() {
                       figure: (
                         <FieldFigure key={selected} character={selected}
                           onOpenWardrobe={subTabs.some((s) => s.id === 'wardrobe')
-                            ? () => setSubTab('wardrobe')
+                            ? () => selectSubTab('wardrobe')
                             // a template without the paper-doll wardrobe (a temporary NPC): its own field tab
-                            : subTabs.some((s) => s.id === 'tab:garderobe') ? () => setSubTab('tab:garderobe')
+                            : subTabs.some((s) => s.id === 'tab:garderobe') ? () => selectSubTab('tab:garderobe')
                               : undefined}
                           onOpenBaseBody={fieldTabs.some((g) => g.id === 'tab:base_body_tab')
-                            ? () => setSubTab('tab:base_body_tab') : undefined} />
+                            ? () => selectSubTab('tab:base_body_tab') : undefined} />
                       ),
                       // The Base body tab (Task UI1): the plain body's views, model, face and rig steps, its
                       // "Run all" and its settings.
                       base_body: (
                         <FieldBaseBody key={selected} character={selected}
                           onOpenFigure={fieldTabs.some((g) => g.id === 'tab:figure_tab')
-                            ? () => setSubTab('tab:figure_tab') : undefined}
+                            ? () => selectSubTab('tab:figure_tab') : undefined}
                           onOpenGallery={subTabs.some((s) => s.id === 'gallery')
-                            ? () => setSubTab('gallery') : undefined}
+                            ? () => selectSubTab('gallery') : undefined}
                           onOpenHairstyles={subTabs.some((s) => s.id === 'hairstyles')
-                            ? () => setSubTab('hairstyles') : undefined} />
+                            ? () => selectSubTab('hairstyles') : undefined} />
                       ),
                       model3d_gen: (
                         <FieldModel3D key={selected} character={selected}
                           onOpenBaseBody={fieldTabs.some((g) => g.id === 'tab:base_body_tab')
-                            ? () => setSubTab('tab:base_body_tab') : undefined} />
+                            ? () => selectSubTab('tab:base_body_tab') : undefined} />
                       ),
                       // The 3D tab's right-hand panel: Steps · Model · Situations · (off the pipeline) Extension
                       // bones · Advanced (Task UI5, Ruling A66).
@@ -1258,7 +1262,7 @@ export function CharactersTab() {
             ) : subTab === 'soul' ? (
               <div className="ga-form">
                 <FieldSet title={t('Soul texts')}>
-                <SoulEditor character={selected} />
+                <GuardedSoulEditor key={selected} character={selected} />
                 </FieldSet>
               </div>
             ) : subTab === 'home' ? (
@@ -1273,9 +1277,9 @@ export function CharactersTab() {
                 homeLoading={homeLoading}
               />
             ) : subTab === 'locations' ? (
-              <KnownLocationsEditor character={selected} />
+              <KnownLocationsEditor key={selected} character={selected} />
             ) : subTab === 'relationships' ? (
-              <RelationshipAddresses character={selected} />
+              <RelationshipAddresses key={selected} character={selected} />
             ) : subTab === 'gallery' ? (
               <GalleryTab character={selected} />
             ) : subTab === 'expressions' ? (
@@ -1306,15 +1310,14 @@ export function CharactersTab() {
                 onOpenCharacter={openFromPanel}
                 panelTabs={panelTabs}
                 onSkillsChanged={() => setPanelTabsRev((n) => n + 1)}
-                onPanelDirty={setPanelDirty}
               />
             ) : subTab.startsWith(PANEL_TAB) ? (
               <PackagePanel
+                key={`${selected}/${subTab}`}
                 character={selected}
                 packageId={subTab.slice(PANEL_TAB.length)}
                 onOpenCharacter={openFromPanel}
                 onShowCharacter={onSelect}
-                onDirty={setPanelDirty}
                 onRosterChanged={() => {
                   loadCharacters().then(setCharacters).catch(() => undefined)
                   setPanelTabsRev((n) => n + 1)
@@ -1323,13 +1326,13 @@ export function CharactersTab() {
             ) : subTab === 'wardrobe' ? (
               <WardrobeTab key={selected} character={selected}
                 onOpenFigure={fieldTabs.some((g) => g.id === 'tab:figure_tab')
-                  ? () => setSubTab('tab:figure_tab') : undefined} />
+                  ? () => selectSubTab('tab:figure_tab') : undefined} />
             ) : subTab === 'hairstyles' ? (
               <FieldHairstyles key={selected} character={selected}
                 onOpenFigure={fieldTabs.some((g) => g.id === 'tab:figure_tab')
-                  ? () => setSubTab('tab:figure_tab') : undefined} />
+                  ? () => selectSubTab('tab:figure_tab') : undefined} />
             ) : subTab === 'secrets' ? (
-              <SecretsEditor character={selected} />
+              <SecretsEditor key={selected} character={selected} />
             ) : (
               <div className="ga-form">
                 <div className="ga-placeholder">
@@ -1340,12 +1343,14 @@ export function CharactersTab() {
                 </div>
               </div>
             )}
+            </UnsavedScopeProvider>
           </>
         )}
-        {/* The character-switch and sub-tab-switch guard. The same question
-            the shell asks before a tab switch, asked here because both stay
-            inside the tab — and asked as UI, never as window.confirm. */}
-        {leaveTo !== null || leaveSubTab !== null ? (
+        {leavePanelDialog}
+        {/* The character-switch guard. The same question the shell asks before
+            a tab switch, asked here because it stays inside the tab — and
+            asked as UI, never as window.confirm. */}
+        {leaveTo !== null ? (
           <div className="ga-modal-backdrop" role="presentation">
             <div className="ga-modal" role="dialog" aria-modal="true"
               aria-label={t('Unsaved changes')} style={{ maxWidth: 460 }}>
@@ -1353,45 +1358,27 @@ export function CharactersTab() {
                 <h3>{t('Unsaved changes')}</h3>
               </div>
               <div className="ga-modal-body">
-                {leaveSubTab !== null ? (
-                  // A sub-tab switch loses only the card draft: the field
-                  // buffer stays with this character.
+                {dirtyCount > 0 ? (
                   <p style={{ margin: 0 }}>
-                    {t('A package card holds edits that were never saved. Opening another tab discards them.')}
+                    {t('This character holds {n} field changes that were never saved. Opening another character discards them.')
+                      .replace('{n}', String(dirtyCount))}
                   </p>
-                ) : (
-                  <>
-                    {dirtyCount > 0 ? (
-                      <p style={{ margin: 0 }}>
-                        {t('This character holds {n} field changes that were never saved. Opening another character discards them.')
-                          .replace('{n}', String(dirtyCount))}
-                      </p>
-                    ) : null}
-                    {panelDirty ? (
-                      <p style={{ margin: dirtyCount > 0 ? '8px 0 0' : 0 }}>
-                        {t('A package card holds edits that were never saved. Opening another character discards them.')}
-                      </p>
-                    ) : null}
-                  </>
-                )}
+                ) : null}
+                {panels.hasUnsaved() ? (
+                  <p style={{ margin: dirtyCount > 0 ? '8px 0 0' : 0 }}>
+                    {t('An open panel holds edits that were never saved. Opening another character discards them.')}
+                  </p>
+                ) : null}
               </div>
               <div className="ga-modal-footer">
                 <button className="ga-btn" onClick={() => {
                   setLeaveTo(null)
-                  setLeaveSubTab(null)
                   leaveToSubTab.current = null
                 }}>
                   {t('Stay')}
                 </button>
                 <button className="ga-btn ga-btn-danger"
-                  onClick={() => {
-                    if (leaveSubTab !== null) {
-                      setLeaveSubTab(null)
-                      setSubTab(leaveSubTab)
-                    } else if (leaveTo !== null) {
-                      goTo(leaveTo)
-                    }
-                  }}>
+                  onClick={() => goTo(leaveTo)}>
                   {t('Leave and discard')}
                 </button>
               </div>

@@ -7,7 +7,9 @@ import {
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft } from '../../lib/useDraft'
 import { Model3DViewer } from '../characters/Model3DViewer'
+import { MAX_WORLD_SIZE_M, parseItemSize } from './itemSize'
 import type { Item } from './itemsModel'
 
 interface MeshStatus {
@@ -60,14 +62,29 @@ function bboxDimensions(bbox?: number[]): [number, number, number] | null {
   return [dx, dy, dz]
 }
 
-export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void }) {
+interface PlacementDraft {
+  placeable: boolean
+  sizeText: string
+}
+
+const placementDraft = (item: Item): PlacementDraft => ({
+  placeable: Boolean(item.world_placeable),
+  sizeText: item.world_size_m != null && item.world_size_m > 0 ? String(item.world_size_m) : '',
+})
+
+/** `onDirty` reports an unsaved world placement; the Details draft of the item is not touched by this tab. */
+export function ItemMeshTab({ item, onSaved, onDirty }: {
+  item: Item
+  onSaved: () => void
+  onDirty?: (dirty: boolean) => void
+}) {
   const { t } = useI18n()
   const { toast } = useToast()
 
-  const [placeable, setPlaceable] = useState(Boolean(item.world_placeable))
-  const [sizeText, setSizeText] = useState(
-    item.world_size_m != null && item.world_size_m > 0 ? String(item.world_size_m) : '',
-  )
+  const { draft, setDraft, dirty, saved } = useRecordDraft(item.id, item, placementDraft)
+  const { placeable, sizeText } = draft
+  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
+  useEffect(() => () => { onDirty?.(false) }, [onDirty])
   const [saving, setSaving] = useState(false)
 
   const [meshStatus, setMeshStatus] = useState<MeshStatus | null>(null)
@@ -93,13 +110,11 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
   }, [])
 
   useEffect(() => {
-    setPlaceable(Boolean(item.world_placeable))
-    setSizeText(item.world_size_m != null && item.world_size_m > 0 ? String(item.world_size_m) : '')
     setConfirmDelete(false)
     setBackendDialogOpen(false)
     setPickerOpen(false)
     setViewerBounds(null)
-  }, [item.id, item.world_placeable, item.world_size_m])
+  }, [item.id])
 
   const loadStatus = useCallback(async () => {
     try {
@@ -125,20 +140,18 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
   }, [isRunning, loadStatus])
 
   const saveFields = useCallback(async () => {
+    const size = parseItemSize(sizeText)
+    if (!size.ok) {
+      toast(t('The size must be a number above 0 and at most {max} m.').replace('{max}', String(MAX_WORLD_SIZE_M)), 'error')
+      return
+    }
     setSaving(true)
     try {
-      const trimmed = sizeText.trim()
-      let worldSize: number | null = null
-      if (trimmed !== '') {
-        const parsed = Number(trimmed)
-        if (Number.isFinite(parsed) && parsed > 0) {
-          worldSize = Math.min(5, parsed)
-        }
-      }
       await apiPut(`/inventory/items/${encodeURIComponent(item.id)}`, {
         world_placeable: placeable,
-        world_size_m: worldSize,
+        world_size_m: size.value,
       })
+      saved({ placeable, sizeText })
       toast(t('Saved'))
       onSaved()
     } catch (e) {
@@ -146,7 +159,7 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
     } finally {
       if (mountedRef.current) setSaving(false)
     }
-  }, [item.id, onSaved, placeable, sizeText, t, toast])
+  }, [item.id, onSaved, placeable, saved, sizeText, t, toast])
 
   const parsedFaceCount = Number(faceCountText.trim())
   const faceNum =
@@ -313,10 +326,10 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
     ((typeof meshStatus?.tris === 'number' && meshStatus.tris > faceNum * REDUCE_TOLERANCE) ||
       maxTextureEdge > texturePx)
 
-  const parsedSize = Number(sizeText.trim())
+  const typedSize = parseItemSize(sizeText)
   const effectiveSizeM =
-    sizeText.trim() !== '' && Number.isFinite(parsedSize) && parsedSize > 0
-      ? Math.min(5, parsedSize)
+    typedSize.ok && typedSize.value !== null
+      ? typedSize.value
       : (item.world_size_m && item.world_size_m > 0 ? item.world_size_m : DEFAULT_WORLD_SIZE_M)
 
   const bboxSize = viewerBounds ?? bboxDimensions(meshStatus?.bbox)
@@ -371,7 +384,7 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
               <input
                 type="checkbox"
                 checked={placeable}
-                onChange={(e) => setPlaceable(e.target.checked)}
+                onChange={(e) => { const checked = e.target.checked; setDraft((d) => ({ ...d, placeable: checked })) }}
               />
               {t('Placeable in the world')}
             </label>
@@ -382,14 +395,13 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
           >
             <input
               className="ga-input"
-              type="number"
-              step={0.01}
-              min={0.01}
-              max={5}
+              type="text"
+              inputMode="decimal"
+              aria-invalid={!typedSize.ok}
               placeholder="0.25"
               style={{ maxWidth: 140 }}
               value={sizeText}
-              onChange={(e) => setSizeText(e.target.value)}
+              onChange={(e) => { const text = e.target.value; setDraft((d) => ({ ...d, sizeText: text })) }}
             />
           </Field>
         </div>
@@ -397,7 +409,7 @@ export function ItemMeshTab({ item, onSaved }: { item: Item; onSaved: () => void
           <button
             type="button"
             className="ga-btn ga-btn-sm ga-btn-primary"
-            disabled={saving}
+            disabled={saving || !dirty}
             onClick={() => { void saveFields() }}
           >
             {saving ? t('Saving…') : t('Save')}

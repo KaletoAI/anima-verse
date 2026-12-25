@@ -39,6 +39,7 @@ import { useCallback, useState } from 'react'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import {
   SHORE_RAMP_DEFAULT_M, SHORE_RAMP_MAX_M, SHORE_RAMP_MIN_M,
   WATER_DEPTH_DEFAULT_M, WATER_DEPTH_MAX_M, WATER_DEPTH_MIN_M,
@@ -417,10 +418,10 @@ export function TerrainDetail({
   // wrong — but it still has to enable `Save` so the marking is reachable.
   // The guard matters most on a SEED row: every save there creates a world
   // override, so an idle click must not be able to fork one.
-  const dirty = isNew
+  const edited = kindClean !== (type?.kind || '')
     || name !== (type?.name || '')
     || color !== (type?.color || DEFAULT_COLOR)
-    || passable !== !!type?.passable
+    || passable !== (type ? !!type.passable : true)
     || surface.trim() !== (type?.surface || '').trim()
     || movement !== (metaStrOf(type, 'movement') || 'walk_run')
     || numChanged(moveSink, metaNumOf(type, 'move_sink_m'))
@@ -436,7 +437,9 @@ export function TerrainDetail({
     || blendChanged(shoreRamp, metaNumOf(type, 'shore_ramp_m'))
     || overlay !== metaBoolOf(type, 'overlay')
     || (overlay && insidePlaces) !== metaBoolOf(type, 'applies_inside_places')
-    || (speedBad ? speed !== String(type?.speed_factor) : speedNum !== type?.speed_factor)
+    || (speedBad ? speed !== String(type?.speed_factor ?? 1) : speedNum !== (type?.speed_factor ?? 1))
+  const dirty = isNew || edited
+  useUnsavedGuard(edited)
 
   const canSave = dirty && !speedBad && !kindBad && !kindTaken
     && !!kindClean && !busy

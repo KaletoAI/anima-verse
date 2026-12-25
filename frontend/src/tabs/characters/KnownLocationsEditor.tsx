@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 
 /**
  * Known-locations editor (Characters → Locations): every placed location as a
@@ -47,6 +48,9 @@ export function KnownLocationsEditor({ character }: { character: string }) {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
 
+  const dirty = useMemo(() => Array.from(known).sort().join(',') !== baseline, [known, baseline])
+  const dirtyRef = useUnsavedGuard(dirty)
+
   const load = useCallback(async () => {
     setLoading(true)
     try {
@@ -54,18 +58,16 @@ export function KnownLocationsEditor({ character }: { character: string }) {
       const locs = d.items || []
       setItems(locs)
       const k = new Set(locs.filter((l) => l.is_known).map((l) => l.id))
-      setKnown(k)
+      if (!dirtyRef.current) setKnown(k)
       setBaseline(Array.from(k).sort().join(','))
     } catch (e) {
       toast(t('Failed to load') + ': ' + (e as Error).message, 'error')
     } finally {
       setLoading(false)
     }
-  }, [enc, t, toast])
+  }, [dirtyRef, enc, t, toast])
 
   useEffect(() => { load() }, [load])
-
-  const dirty = useMemo(() => Array.from(known).sort().join(',') !== baseline, [known, baseline])
 
   const toggle = (id: string) => {
     setKnown((prev) => {
@@ -82,6 +84,7 @@ export function KnownLocationsEditor({ character }: { character: string }) {
       await apiPut(`/characters/${enc}/known-locations`, { known_locations: Array.from(known) })
       toast(t('Saved'), 'success')
       setBaseline(Array.from(known).sort().join(','))
+      setItems((cur) => cur.map((l) => ({ ...l, is_known: known.has(l.id) })))
     } catch (e) {
       toast(t('Error') + ': ' + (e as Error).message, 'error')
     } finally {

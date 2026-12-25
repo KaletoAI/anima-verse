@@ -3,6 +3,7 @@ import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 
 /**
  * The core block `linked_characters` of a package panel section
@@ -43,6 +44,10 @@ const SECTION_LABELS: Record<string, string> = {
   roleplay_rules: 'Roleplay rules',
 }
 
+/** What an unlinked character offers to share. */
+const DEFAULT_SHARED = ['soul', 'beliefs', 'lessons']
+
+/** Mounted per character (the panel keys it): a draft never meets another character's state. */
 export function LinkedCharacterPanel({
   character,
   onOpen,
@@ -70,8 +75,13 @@ export function LinkedCharacterPanel({
   const apply = useCallback((s: LinkState) => {
     setState(s)
     setLeader(s.leader)
-    setShared(s.leader ? s.shared_soul_sections : ['soul', 'beliefs', 'lessons'])
+    setShared(s.leader ? s.shared_soul_sections : DEFAULT_SHARED)
   }, [])
+
+  const linked = !!state?.leader
+  const storedShared = linked && state ? state.shared_soul_sections : DEFAULT_SHARED
+  const dirtyShared = shared.length !== storedShared.length || shared.some((s) => !storedShared.includes(s))
+  const dirtyRef = useUnsavedGuard(!!state && (dirtyShared || leader !== state.leader || newBody !== ''))
 
   // Only the newest load may land: after a character switch an older, slower answer would show the
   // previous character's link state.
@@ -81,18 +91,18 @@ export function LinkedCharacterPanel({
     setError('')
     try {
       const s = await apiGet<LinkState>(`/characters/${encodeURIComponent(character)}/link`)
-      if (seq === loadSeq.current) apply(s)
+      if (seq !== loadSeq.current) return
+      // A re-read keeps what is edited here and only refreshes the rest.
+      if (dirtyRef.current) setState(s)
+      else apply(s)
     } catch (e) {
       if (seq !== loadSeq.current) return
       setState(null)
       setError((e as Error).message)
     }
-  }, [character, apply])
+  }, [character, apply, dirtyRef])
 
-  useEffect(() => {
-    setNewBody('')
-    load()
-  }, [load])
+  useEffect(() => { void load() }, [load])
 
   const run = async (fn: () => Promise<unknown>, done: string) => {
     setBusy(true)
@@ -116,10 +126,6 @@ export function LinkedCharacterPanel({
   }
 
   const isLeader = state.bodies.length > 0
-  const linked = !!state.leader
-  const dirtyShared = linked && (
-    shared.length !== state.shared_soul_sections.length
-    || shared.some((s) => !state.shared_soul_sections.includes(s)))
   const enc = encodeURIComponent(character)
   const save = () => run(
     () => apiPut(`/characters/${enc}/link`, { leader, shared_soul_sections: shared }),

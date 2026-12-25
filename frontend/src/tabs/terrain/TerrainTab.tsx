@@ -32,6 +32,7 @@ import { ListPane } from '../../components/ListPane'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider, useUnsavedScope } from '../../lib/useDraft'
 import type { TerrainType, TerrainTypesResp } from '../map/mapTypes'
 import type { SurfaceKind } from '../world/worldTypes'
 import { TerrainDetail } from './TerrainDetail'
@@ -47,6 +48,7 @@ export function TerrainTab() {
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState('')
+  const { scope, guard, dialog: discardDialog } = useUnsavedScope()
 
   const load = useCallback(async () => {
     try {
@@ -137,7 +139,7 @@ export function TerrainTab() {
       <ListPane id="terrain" label={t('Terrain types')}>
         <ListHeader
           title={t('Terrain types')}
-          onNew={() => { setCreating(true); setSelected('') }}
+          onNew={() => { if (!creating) guard(() => { setCreating(true); setSelected('') }) }}
         />
         <div className="ga-form-row" style={{ padding: '0 8px 8px' }}>
           <input className="ga-input" value={query} placeholder={t('Search…')}
@@ -159,7 +161,9 @@ export function TerrainTab() {
                   <button
                     type="button"
                     className={`ga-list-row${isActive ? ' is-active' : ''}`}
-                    onClick={() => { setCreating(false); setSelected(ty.kind) }}
+                    onClick={() => {
+                      if (creating || !isActive) guard(() => { setCreating(false); setSelected(ty.kind) })
+                    }}
                   >
                     <span className="ga-list-row-main">
                       <span className="ga-terrain-swatch"
@@ -187,6 +191,7 @@ export function TerrainTab() {
         </ul>
       </ListPane>
       <section className="ga-twocol-right">
+        <UnsavedScopeProvider scope={scope}>
         {creating ? (
           <TerrainDetail
             key="new"
@@ -196,7 +201,7 @@ export function TerrainTab() {
             surfaces={surfaces}
             busy={busy}
             onSave={putType}
-            onCancel={() => setCreating(false)}
+            onCancel={() => guard(() => setCreating(false))}
           />
         ) : selectedType ? (
           // The source is part of the key on purpose: a reset swaps the whole
@@ -222,6 +227,8 @@ export function TerrainTab() {
             {t('Pick a terrain type or create a new one. Painting areas with them stays in the map editor.')}
           </div>
         )}
+        </UnsavedScopeProvider>
+        {discardDialog}
       </section>
     </div>
   )

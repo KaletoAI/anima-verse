@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { ListHeader } from '../../components/ListHeader'
 import { ListPane } from '../../components/ListPane'
 import { ImportButton } from '../../components/ImportExport'
@@ -20,22 +21,13 @@ export function WorldTab() {
   const { toast } = useToast()
   const [locations, setLocations] = useState<Location[] | null>(null)
   const [selection, setSelection] = useState<Selection>(null)
-  // Unsaved-changes guard: the open LocationEditor reports its dirty state;
-  // switching the tree selection then needs a SECOND click (armed pattern —
-  // no browser dialogs in this UI) before the draft is discarded.
-  const editorDirtyRef = useRef(false)
-  const [armedNav, setArmedNav] = useState('')
+  // The open editor (place or room) reports its dirty state; another row of
+  // the tree asks before it replaces the draft.
+  const [editorDirty, setEditorDirty] = useState(false)
+  const { guard, dialog: discardDialog } = useDiscardGuard(editorDirty)
   const guardedSelect = useCallback((s: Selection) => {
-    const key = JSON.stringify(s)
-    if (editorDirtyRef.current && JSON.stringify(selection) !== key
-        && armedNav !== key) {
-      setArmedNav(key)
-      toast(t('Unsaved changes — click again to discard them.'), 'error')
-      return
-    }
-    setArmedNav('')
-    setSelection(s)
-  }, [selection, armedNav, toast, t])
+    if (JSON.stringify(selection) !== JSON.stringify(s)) guard(() => setSelection(s))
+  }, [guard, selection])
   const [items, setItems] = useState<ItemRef[]>([])
 
   const reload = useCallback(async () => {
@@ -205,10 +197,7 @@ export function WorldTab() {
             items={items}
             allLocations={locations}
             onChanged={reload}
-            onDirty={(d) => {
-              editorDirtyRef.current = d
-              if (!d) setArmedNav('')
-            }}
+            onDirty={setEditorDirty}
             onDeleted={() => {
               setSelection(null)
               reload()
@@ -224,6 +213,7 @@ export function WorldTab() {
                 room={selectedRoom}
                 items={items}
                 onChanged={reload}
+                onDirty={setEditorDirty}
                 onDeleted={() => {
                   setSelection({ kind: 'location', locationId: selectedLocation.id })
                   reload()
@@ -271,6 +261,7 @@ export function WorldTab() {
         onSubmit={(name) => { void doCopyLocation(name) }}
         onClose={() => setCopyName('')}
       />
+      {discardDialog}
     </div>
   )
 }

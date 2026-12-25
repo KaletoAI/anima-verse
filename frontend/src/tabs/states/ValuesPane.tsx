@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ApiError, apiDelete, apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 
 type Source = 'shared' | 'world'
@@ -35,6 +36,9 @@ function ValueCard<T,>({ title, path, initial, shipped, source: initialSource, s
   const { t } = useI18n()
   const { toast } = useToast()
   const [value, setValue] = useState(() => structuredClone(initial))
+  const [saved, setSaved] = useState(() => JSON.stringify(initial))
+  const dirty = JSON.stringify(value) !== saved
+  useUnsavedGuard(dirty)
   const [source, setSource] = useState(initialSource)
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
@@ -48,9 +52,9 @@ function ValueCard<T,>({ title, path, initial, shipped, source: initialSource, s
       if (!result.ok) throw new Error(t('Could not save values.'))
       setSource(reset ? 'shared' : 'world')
       if (reset) {
-        if (shipped !== null) setValue(structuredClone(shipped))
+        if (shipped !== null) { setValue(structuredClone(shipped)); setSaved(JSON.stringify(shipped)) }
         else onRemove?.()
-      }
+      } else setSaved(JSON.stringify(value))
       setConfirm(false)
       toast(t('Saved'))
     } catch (error) {
@@ -64,7 +68,7 @@ function ValueCard<T,>({ title, path, initial, shipped, source: initialSource, s
       {children(value, setValue)}
       {errors.length > 0 && <ul role="alert">{errors.map((error, i) => <li key={i}>{error}</li>)}</ul>}
       <div className="ga-form-row">
-        <button type="button" className="ga-btn ga-btn-primary" onClick={() => void write(false)}>{t('Save')}</button>
+        <button type="button" className="ga-btn ga-btn-primary" disabled={!dirty} onClick={() => void write(false)}>{t('Save')}</button>
         {source === 'world' && <button type="button" className="ga-btn ga-btn-sm" onClick={() => setConfirm(true)}>{t('Reset to default')}</button>}
       </div>
       {confirm && <div className="ga-hint" role="group" aria-label={t('Reset to default')}>

@@ -24,12 +24,30 @@
  *   useDiscardGuard(dirty): the same answers for a mounted hook, false again
  *   after unmount.
  *
+ *   A scope (drafts inside one container) answers for its own drafts only; what registers there counts for every scope
+ *   around it and for the shell:
+ *     inner dirty -> inner, outer and shell true, a sibling scope false; unregistered -> all false
+ *   The draft of a record reloaded under its editor (lib/recordDraft), record a = {n: 1} loaded as r1:
+ *     reload r2 = {n: 2}, clean              -> draft 2, loaded r2
+ *     edited to 9, reload r2                 -> draft 9 kept, loaded still r1, dirty
+ *     … set back to 1 by hand                -> clean (compared with what it was made from)
+ *     edited to 9, record b = {n: 5}         -> draft 5, clean
+ *     edited to 9, saved(9), reload r9       -> draft 9, loaded r9, clean
+ *     edited to 9, saved(9), typed 10, r9    -> draft 10 kept, dirty
+ *     edited to 9, Reload asked for, r2      -> draft 2, clean; the reload after that keeps edits again
+ *   Item size ("" = default): "" -> null; "0.25", "0,25" -> 0.25; "0", "-1", "abc", "5.01" -> refused.
+ *   Every file that keeps a dirty state asks through the hook or hands the state up; an exception is listed with its
+ *   reason. The two server pages ask the browser's question exactly while dirty; Templates also asks before another
+ *   template replaces unsaved text (staying puts the select back) and before the override is deleted.
+ *
  * On the old code (pinned: d2ceaea6e) there was one slot: a clean editor that
- * registered after a dirty one replaced it, so the answer was false.
+ * registered after a dirty one replaced it, so the answer was false. There no form of
+ * FORMS below asked, and Templates deleted at the first click.
  */
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -142,6 +160,7 @@ try {
   const stubs = {
     react: 'export const useState = (v) => [v, () => {}];'
       + 'export const useRef = (v) => (globalThis.__ref ??= { current: v });'
+      + 'export const createContext = () => ({}); export const useContext = () => null;'
       + 'export const useMemo = (f) => f(); export const useCallback = (f) => f;'
       + 'export const useEffect = (f) => { if (!globalThis.__off) globalThis.__off = f(); };',
     'react/jsx-runtime': 'export const jsx = () => null; export const jsxs = jsx;',
@@ -184,6 +203,179 @@ try {
     eq(f + ' registers', text.includes('registerUnsavedGuard('), true);
     eq(f + ' has no listener of its own', text.includes('beforeunload'), false);
   }
+
+  // ── 5. scopes ─────────────────────────────────────────────────────────────
+  const guards = await load(join(SRC, 'lib/unsavedGuard.ts'));
+  const outer = guards.createUnsavedScope(null);
+  const inner = guards.createUnsavedScope(outer);
+  const sibling = guards.createUnsavedScope(outer);
+  let innerDirty = true;
+  const offInner = inner.register(() => innerDirty);
+  sibling.register(clean);
+  const all = () => [inner, outer, sibling].map((s) => s.hasUnsaved()).concat(guards.hasUnsavedWork()).join();
+  eq('scope: inner dirty', all(), 'true,true,false,true');
+  innerDirty = false;
+  eq('scope: inner clean', all(), 'false,false,false,false');
+  innerDirty = true;
+  offInner();
+  eq('scope: inner gone', all(), 'false,false,false,false');
+
+  // ── 6. a reload under an edited draft ─────────────────────────────────────
+  const rec = await load(join(SRC, 'lib/recordDraft.ts'));
+  const copy = (s) => ({ ...s });
+  const r1 = { n: 1 }, r2 = { n: 2 }, r9 = { n: 9 };
+  const edit = (s, n) => ({ ...s, draft: { n } });
+  const says = (s) => s.draft.n + (rec.recordDirty(s) ? ' dirty' : ' clean') + ' of ' + s.loaded.n;
+  const open = rec.openRecord('a', r1, copy);
+  eq('opened', says(open), '1 clean of 1');
+  eq('same source: the same state', rec.syncRecord(open, 'a', r1, copy) === open, true);
+  eq('clean, reload', says(rec.syncRecord(open, 'a', r2, copy)), '2 clean of 2');
+  const kept = rec.syncRecord(edit(open, 9), 'a', r2, copy);
+  eq('edited, reload', says(kept), '9 dirty of 1');
+  eq('… set back by hand', says(edit(kept, 1)), '1 clean of 1');
+  eq('edited, another record', says(rec.syncRecord(edit(open, 9), 'b', { n: 5 }, copy)), '5 clean of 5');
+  const sent = rec.savedRecord(edit(open, 9), { n: 9 });
+  eq('saved, reload', says(rec.syncRecord(sent, 'a', r9, copy)), '9 clean of 9');
+  eq('saved, typed on, reload', says(rec.syncRecord(edit(sent, 10), 'a', r9, copy)), '10 dirty of 1');
+  const taken = rec.syncRecord({ ...edit(open, 9), taking: true }, 'a', r2, copy);
+  eq('edited, Reload asked for', says(taken), '2 clean of 2');
+  eq('… only once', says(rec.syncRecord(edit(taken, 7), 'a', r9, copy)), '7 dirty of 2');
+
+  // ── 7. the item's size field ──────────────────────────────────────────────
+  const { parseItemSize } = await load(join(SRC, 'tabs/items/itemSize.ts'));
+  const size = (text) => JSON.stringify(parseItemSize(text));
+  for (const [text, want] of [['', '{"ok":true,"value":null}'], [' ', '{"ok":true,"value":null}'],
+    ['0.25', '{"ok":true,"value":0.25}'], ['0,25', '{"ok":true,"value":0.25}'], ['0', '{"ok":false}'],
+    ['-1', '{"ok":false}'], ['abc', '{"ok":false}'], ['5', '{"ok":true,"value":5}'], ['5.01', '{"ok":false}']]) {
+    eq('size "' + text + '"', size(text), want);
+  }
+
+  // ── 8. every file with a dirty state ──────────────────────────────────────
+  const STATE = /\b(?:const|let) \[?(?:\w*[dD]irty|\w*[cC]hanged|unsaved\w*|edited)\b(?! = (?:async )?(?:useCallback|\())/;
+  const ASKS = /\b(?:useDiscardGuard|useUnsavedGuard|registerUnsavedGuard)\(|\bon(?:Dirty|Unsaved)\?*\.?\(/;
+  /** No draft of their own, each with the reason. */
+  const EXEMPT = {
+    'tabs/characters/BodyShapePanel.tsx': 'the draft lives in FieldBaseBody, which asks',
+    'tabs/characters/BodyShapePreview.tsx': 'a redraw flag of the viewer',
+    'tabs/characters/FootwearSteps.tsx': 'the width cap is stored on release',
+    'tabs/characters/WardrobeTab.tsx': 'counts mode changes that are already stored',
+    'tabs/characters/collisionChannelsModel.ts': 'pure preview function',
+    'tabs/characters/freshnessText.ts': 'pure text function',
+    'tabs/characters/hairstylesModel.ts': 'pure text function',
+    'tabs/map/Flights.tsx': 'MapTab asks for its draft',
+    'tabs/map/HardBorders.tsx': 'MapTab asks for its draft',
+    'tabs/map/Railways.tsx': 'MapTab asks for its draft',
+    'tabs/poses/ContactRelations.tsx': 'the drafts live in ClipLibrary, which hands its state up',
+    'tabs/props/PropsTab.tsx': 'usePropWorkspace asks; the tab only shows its count',
+    'tabs/props/dims.ts': 'pure size function',
+    'tabs/world/RoomLayoutEditor.tsx': 'edits the draft of LocationEditor, which asks',
+  };
+  const keeping = files.filter((f) => STATE.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f)).sort();
+  const silent = keeping.filter((f) => !ASKS.test(readFileSync(join(SRC, f), 'utf8')) && !(f in EXEMPT));
+  eq('files with a dirty state that never ask', silent.join('\n'), '');
+  eq('exceptions without a dirty state', Object.keys(EXEMPT).filter((f) => !keeping.includes(f)).join(), '');
+  const FORMS = ['setup/SetupTab', 'terrain/TerrainDetail', 'storyteller/StorytellerTab', 'quests/StoriesView',
+    'items/ItemMeshTab', 'characters/DailyScheduleGrid', 'characters/KnownLocationsEditor', 'characters/SecretsEditor',
+    'characters/LinkedCharacterPanel', 'characters/PackagePanel', 'characters/MeshRepairPanel',
+    'characters/CollisionScales', 'characters/CollisionChannels', 'intents/IntentsTab', 'events/EventsTab',
+    'states/ValuesPane', 'world/LocationEditor', 'world/RoomEditor', 'world/LightEditors', 'world/HullStyleEditor'];
+  const oldText = (path) => execFileSync('git', ['show', 'd2ceaea6e:' + path], { cwd: ROOT }).toString();
+  for (const f of FORMS) {
+    const path = 'frontend/src/tabs/' + f + '.tsx';
+    const text = readFileSync(join(ROOT, path), 'utf8');
+    eq(f + ' asks', ASKS.test(text), true);
+    eq(f + ' has no listener of its own', text.includes('beforeunload'), false);
+    eq(f + ' did not ask through the shared guard', /UnsavedGuard\(|useDiscardGuard\(/.test(oldText(path)), false);
+  }
+  const soul = readFileSync(join(ROOT, 'packages/player-ui/src/character/SoulEditor.tsx'), 'utf8');
+  eq('SoulEditor hands its state up', /onDirty\?\.\(dirty\)/.test(soul), true);
+  eq('SoulEditor imports nothing of the admin', /from '[^']*frontend/.test(soul), false);
+
+  // ── 9. the server-rendered pages ──────────────────────────────────────────
+  /** Runs the page script against the few elements it names; answers what a click and a reload do. */
+  async function templatesPage(source) {
+    const els = {};
+    const requests = [];
+    const el = (id) => (els[id] ??= { id, value: '', textContent: '', className: '', hidden: false, disabled: false, options: [],
+      on: {}, addEventListener(type, fn) { this.on[type] = fn; }, replaceChildren() { this.options = []; }, focus() {},
+      appendChild(c) { this.options.push(...(c.options?.length ? c.options : [c])); }, classList: { add() {} } });
+    const unload = [];
+    const answers = [];
+    const win = {
+      addEventListener: (type, fn) => { if (type === 'beforeunload') unload.push(fn); },
+      AdminCore: { debounce: (fn) => fn, handleUnauthorized() {}, askDialog: async () => { win.asked += 1; return answers.shift(); } },
+      asked: 0,
+    };
+    const body = (url) => (url === '/admin/templates/list'
+      ? { templates: ['a.md', 'b.md'].map((path) => ({ path, kind: 'k', has_preview: false, override: true })) }
+      : url.startsWith('/admin/templates/file') ? { content: 'text', shipped: 'text', origin: 'override', world: 'w' }
+        : url === '/characters/list' ? { characters: [] } : { world: 'w' });
+    vm.runInNewContext(source, {
+      window: win, encodeURIComponent, setTimeout, clearTimeout,
+      document: { getElementById: el, createElement: (tag) => el('new' + Math.random() + tag) },
+      fetch: async (url, init) => {
+        requests.push((init?.method || 'GET') + ' ' + url);
+        return { ok: true, status: 200, json: async () => body(url), text: async () => '' };
+      },
+    });
+    const settle = () => new Promise((r) => { setTimeout(r, 20); });
+    await settle();
+    return {
+      requests, answers, win,
+      sel: el('sel-template'),
+      async type() { el('editor').value = 'typed'; el('editor').on.input(); await settle(); },
+      async pick(path) { el('sel-template').value = path; el('sel-template').on.change({ target: el('sel-template') }); await settle(); },
+      async click(id) { el(id).on.click(); await settle(); },
+      text: () => el('editor').value,
+      reloadAsks() {
+        let asks = false;
+        for (const fn of unload) fn({ preventDefault() { asks = true; } });
+        return asks;
+      },
+      deletes: () => requests.filter((r) => r.startsWith('DELETE')).length,
+    };
+  }
+  const page = await templatesPage(readFileSync(join(ROOT, 'static/admin/templates.js'), 'utf8'));
+  eq('templates, clean: a reload does not ask', page.reloadAsks(), false);
+  await page.pick('b.md');
+  eq('templates, clean: another template opens at once', page.win.asked, 0);
+  await page.type();
+  eq('templates, typed: a reload asks', page.reloadAsks(), true);
+  page.answers.push(false);
+  await page.pick('a.md');
+  eq('templates, typed, stay: asked, text and select stay',
+    [page.win.asked, page.text(), page.sel.value].join(), '1,typed,b.md');
+  page.answers.push(true);
+  await page.pick('a.md');
+  eq('templates, typed, discard: the other one is open', [page.win.asked, page.text(), page.sel.value].join(), '2,text,a.md');
+  eq('templates, discarded: a reload does not ask', page.reloadAsks(), false);
+  await page.click('btn-delete-override');
+  eq('templates: the first click deletes nothing', page.deletes(), 0);
+  await page.click('btn-delete-cancel');
+  await page.click('btn-delete-override');
+  await page.click('btn-delete-confirm');
+  eq('templates: the confirmation deletes', page.deletes(), 1);
+  const oldPage = await templatesPage(oldText('static/admin/templates.js'));
+  await oldPage.pick('a.md');
+  await oldPage.type();
+  eq('old templates: a reload does not ask', oldPage.reloadAsks(), false);
+  await oldPage.click('btn-delete-override');
+  eq('old templates: the first click deleted', oldPage.deletes(), 1);
+
+  const settingsAsks = (source, dirtyNow) => {
+    const m = /window\.addEventListener\('beforeunload', (\w+)\);/.exec(source);
+    if (!m) return 'no listener';
+    const body = new RegExp('function ' + m[1] + '\\(e\\) \\{[\\s\\S]*?\\n\\}').exec(source)[0];
+    let asks = false;
+    vm.runInNewContext('let DIRTY = ' + dirtyNow + ';\n' + body + '\n' + m[1] + '(e);',
+      { e: { preventDefault() { asks = true; } } });
+    return asks;
+  };
+  const settings = readFileSync(join(ROOT, 'static/admin/settings.js'), 'utf8');
+  eq('settings, dirty: a reload asks', settingsAsks(settings, true), true);
+  eq('settings, clean: a reload does not ask', settingsAsks(settings, false), false);
+  eq('settings: the confirmed Reload does not ask again', /DIRTY = false;\s*location\.reload\(\)/.test(settings), true);
+  eq('old settings', settingsAsks(oldText('static/admin/settings.js'), true), 'no listener');
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

@@ -42,6 +42,7 @@ import { ClipPreview } from './ClipPreview'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { UnsavedScopeProvider, useUnsavedScope } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ListHeader } from '../../components/ListHeader'
@@ -300,6 +301,8 @@ export function PosesTab() {
     if (entryDirtyRef.current) setLeaveEntry(() => fn)
     else fn()
   }, [])
+  /** The transition rules and the open expression set keep drafts of their own; every switch that unmounts them asks. */
+  const { scope: editors, guard: guardEditors, dialog: leaveEditorsDialog } = useUnsavedScope()
   const [isNew, setIsNew] = useState(false)
   // raw_text of the candidate the open draft was started from ('' = plain new entry)
   const [approveOf, setApproveOf] = useState('')
@@ -1023,13 +1026,15 @@ export function PosesTab() {
             if (v === view) go()
             // Pinning the axis drops an expression draft (the axis-change reset); the Library and the
             // other views only ever run on the pose axis, so that question never meets the Library's.
-            else if (v !== 'entries' && axis !== 'pose') guardEntry(go)
+            else if (view === 'transitions') guardEditors(go)
+            else if (v !== 'entries' && axis !== 'pose') guardEntry(() => guardEditors(go))
             else guardLeaveLibrary(go)
           }}
         >
           {t(VIEW_LABELS[v])}
         </button>
       ))}
+      {leaveEditorsDialog}
     </div>
   )
 
@@ -1076,13 +1081,13 @@ export function PosesTab() {
         <div className="ga-poses-inner" style={{ alignItems: 'center' }}>
           {(['rules', 'suggested', 'jobs'] as const).map((tab) => (
             <button key={tab} type="button" className={`ga-btn ga-btn-sm${transitionTab === tab ? ' ga-btn-primary' : ''}`}
-              onClick={() => setTransitionTab(tab)}>
+              onClick={() => { if (tab !== transitionTab) guardEditors(() => setTransitionTab(tab)) }}>
               {tab === 'rules' ? t('Rules') : tab === 'suggested'
                 ? `${t('Suggested')} (${missCount ?? '…'})` : `${t('Jobs')} (${transitionJobs.length}${openJobs ? `, ${openJobs} ${t('open')}` : ''})`}
             </button>
           ))}
           <span style={{ flex: 1 }} />
-          <button type="button" className="ga-btn ga-btn-sm" onClick={() => { setTransitionPrefill(null); setTransitionOpen(true) }}>
+          <button type="button" className="ga-btn ga-btn-sm" onClick={() => guardEditors(() => { setTransitionPrefill(null); setTransitionOpen(true) })}>
             {t('Generate transition…')}</button>
         </div>
         {transitionError ? <p role="alert" className="ga-hint">{t('Error')}: {transitionError}</p> : null}
@@ -1112,7 +1117,9 @@ export function PosesTab() {
             </div>)}
           </div>
         ) : (
-          <ClipTransitions key={transitionRefresh} poses={data.entries} onSaved={() => { void loadClips() }} />
+          <UnsavedScopeProvider scope={editors}>
+            <ClipTransitions key={transitionRefresh} poses={data.entries} onSaved={() => { void loadClips() }} />
+          </UnsavedScopeProvider>
         )}
         {transitionOpen ? <PoseTransitionDialog poses={data.entries} listing={clipList} initial={transitionPrefill ?? undefined}
           onClose={() => setTransitionOpen(false)}
@@ -1145,7 +1152,7 @@ export function PosesTab() {
     // collapsing the pane must not take the way back to Library/Import with it.
     <div className="ga-poses-sub" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {viewSwitch}
-      {!isPose && <ExpressionSetsEditor selected={expressionSet}
+      {!isPose && <UnsavedScopeProvider scope={editors}><ExpressionSetsEditor selected={expressionSet}
         reloadKey={data.entries.map(e => e.key).join(',')} onSaved={load}
         labels={Object.fromEntries(data.entries.map(e => [e.key, e.label || e.key]))}
         worldOnlyMembers={data.entries.filter(e => e.store === 'world' && !e.resettable).map(e => e.key)}
@@ -1153,7 +1160,7 @@ export function PosesTab() {
           const original = data.entries.find(e => e.key === selected)
           if (draft && (isNew || JSON.stringify(draft) !== JSON.stringify(original))) setPendingSet(id)
           else setExpressionSet(id)
-        }} />}
+        }} /></UnsavedScopeProvider>}
       <div className="ga-twocol">
         <ListPane id="poses" label={t('Catalog')}>
             <ListHeader
@@ -1168,7 +1175,7 @@ export function PosesTab() {
                 key={a}
                 type="button"
                 className={`ga-btn ga-btn-sm${axis === a ? ' ga-btn-primary' : ''}`}
-                onClick={() => { if (a !== axis) guardEntry(() => setAxis(a)) }}
+                onClick={() => { if (a !== axis) guardEntry(() => guardEditors(() => setAxis(a))) }}
               >
                 {a === 'pose' ? t('Poses') : t('Expressions')}
               </button>

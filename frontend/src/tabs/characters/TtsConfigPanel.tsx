@@ -20,6 +20,7 @@ import { Field } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useUnsavedGuard } from '../../lib/useDraft'
 
 interface VoiceOption {
   value: string
@@ -78,6 +79,8 @@ function ReferenceTranscript({
   const { t } = useI18n()
   const { toast } = useToast()
   const [text, setText] = useState('')
+  const [savedText, setSavedText] = useState('')
+  useUnsavedGuard(text !== savedText)
   const [stored, setStored] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -89,7 +92,7 @@ function ReferenceTranscript({
   useEffect(() => {
     let alive = true
     apiGet<{ text: string; stored: boolean }>(`/tts/voices/transcript?voice=${encodeURIComponent(voice)}`)
-      .then((d) => { if (alive) { setText(d.text || ''); setStored(!!d.stored); setLoaded(true) } })
+      .then((d) => { if (alive) { setText(d.text || ''); setSavedText(d.text || ''); setStored(!!d.stored); setLoaded(true) } })
       .catch(() => { if (alive) setAvailable(false) })
     return () => { alive = false }
   }, [voice])
@@ -99,6 +102,7 @@ function ReferenceTranscript({
     try {
       const d = await apiPut<{ text: string; stored: boolean }>('/tts/voices/transcript', { voice, text })
       setText(d.text || '')
+      setSavedText(d.text || '')
       setStored(!!d.stored)
       toast(t('Transcript saved'), 'success')
     } catch (e) {
@@ -113,6 +117,7 @@ function ReferenceTranscript({
     try {
       const d = await apiPost<{ text: string }>('/tts/voices/transcript/generate', { voice })
       setText(d.text || '')
+      setSavedText(d.text || '')
       setStored(true)
       toast(t('Transcript created'), 'success')
     } catch (e) {

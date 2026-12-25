@@ -1,6 +1,8 @@
 
 let _state = { templates: [], characters: [], dirty: false, shipped: '', origin: '', world: '…', orphan: false, base_changed: false, view: 'preview' };
 let _fileGeneration = 0;
+/** The template the editor shows; the select may already name the next one. */
+let _openPath = '';
 
 function isCurrentFile(path, generation) {
   return generation === _fileGeneration && document.getElementById('sel-template').value === path;
@@ -59,9 +61,12 @@ async function loadCharacters() {
   if (chars.length >= 1) ag.value = chars[chars.length >= 2 ? 1 : 0];
 }
 
-async function loadFile(path) {
+/** `sent` = the text a save just stored: what was typed since then stays, unsaved. */
+async function loadFile(path, sent) {
   const generation = ++_fileGeneration;
+  _openPath = path;
   _state.origin = '';
+  _state.deleting = false;
   updateOriginUi();
   setStatus('loading…');
   try {
@@ -70,8 +75,10 @@ async function loadFile(path) {
     if (!r.ok) throw new Error(await r.text());
     const d = await r.json();
     if (!isCurrentFile(path, generation)) return;
-    document.getElementById('editor').value = d.content || '';
-    Object.assign(_state, { shipped: d.shipped, origin: d.origin, world: d.world, orphan: d.orphan, base_changed: d.base_changed, dirty: false });
+    const editor = document.getElementById('editor');
+    const typedOn = sent !== undefined && editor.value !== sent;
+    if (!typedOn) editor.value = d.content || '';
+    Object.assign(_state, { shipped: d.shipped, origin: d.origin, world: d.world, orphan: d.orphan, base_changed: d.base_changed, dirty: typedOn });
     updateOriginUi();
     renderDiff();
     setStatus('loaded', 'ok');
@@ -97,10 +104,10 @@ async function saveFile() {
     if (!r.ok) throw new Error(await r.text());
     await loadTemplates();
     if (!isCurrentFile(path, generation)) return;
-    const reload = loadFile(path);
+    const reload = loadFile(path, content);
     const reloadGeneration = _fileGeneration;
     await reload;
-    if (isCurrentFile(path, reloadGeneration)) setStatus('saved', 'ok');
+    if (isCurrentFile(path, reloadGeneration)) setStatus(_state.dirty ? 'saved — what you typed since is not' : 'saved', 'ok');
   } catch (e) {
     if (!isCurrentFile(path, generation)) return;
     setStatus('save failed: ' + e.message, 'err');
@@ -148,10 +155,50 @@ function updateOriginUi() {
     : (_state.origin ? 'Shipped' : '');
   origin.className = _state.origin === 'override' ? 'override' : '';
   document.getElementById('btn-save').disabled = _state.orphan || !_state.origin;
-  document.getElementById('btn-delete-override').hidden = _state.origin !== 'override';
+  const deletable = _state.origin === 'override';
+  document.getElementById('btn-delete-override').hidden = !deletable || _state.deleting;
+  document.getElementById('delete-confirm').hidden = !deletable || !_state.deleting;
   const warning = document.getElementById('base-warning');
   warning.hidden = !_state.base_changed;
   warning.textContent = 'The shipped template changed since this override was saved — compare and update.';
+}
+
+function askDelete(asking) {
+  _state.deleting = asking;
+  updateOriginUi();
+  document.getElementById(asking ? 'btn-delete-cancel' : 'btn-delete-override').focus();
+}
+
+/** true = the unsaved text may go. */
+function askDiscard() {
+  return window.AdminCore.askDialog((box, close) => {
+    const text = document.createElement('p');
+    text.textContent = 'The open template has changes that were never saved. Opening another one discards them.';
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
+    for (const [label, value] of [['Cancel', false], ['Discard', true]]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', () => close(value));
+      row.appendChild(button);
+    }
+    box.appendChild(text);
+    box.appendChild(row);
+    setTimeout(() => row.firstChild.focus(), 0);
+  }, false);
+}
+
+async function chooseTemplate(path) {
+  if (_state.dirty) {
+    // The select shows the open template while the question stands, so a save that is still running finds it.
+    const sel = document.getElementById('sel-template');
+    sel.value = _openPath;
+    if (!(await askDiscard())) return;
+    sel.value = path;
+    _state.dirty = false;
+  }
+  await loadFile(path);
 }
 
 async function deleteOverride() {
@@ -175,7 +222,8 @@ async function deleteOverride() {
     }
     else {
       reloadGeneration = ++_fileGeneration;
-      Object.assign(_state, { shipped: '', origin: '', orphan: false, base_changed: false, dirty: false });
+      _openPath = '';
+      Object.assign(_state, { deleting: false, shipped: '', origin: '', orphan: false, base_changed: false, dirty: false });
       document.getElementById('editor').value = '';
       document.getElementById('preview').textContent = '';
       document.getElementById('note').textContent = '';
@@ -237,10 +285,17 @@ async function loadWorld() {
   } catch (e) { setStatus('world load failed: ' + e.message, 'err'); }
 }
 
-document.getElementById('sel-template').addEventListener('change', e => loadFile(e.target.value));
+document.getElementById('sel-template').addEventListener('change', e => chooseTemplate(e.target.value));
 document.getElementById('sel-avatar').addEventListener('change', render);
 document.getElementById('sel-agent').addEventListener('change', render);
-document.getElementById('btn-delete-override').addEventListener('click', deleteOverride);
+document.getElementById('btn-delete-override').addEventListener('click', () => askDelete(true));
+document.getElementById('btn-delete-cancel').addEventListener('click', () => askDelete(false));
+document.getElementById('btn-delete-confirm').addEventListener('click', deleteOverride);
+window.addEventListener('beforeunload', e => {
+  if (!_state.dirty) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
 document.getElementById('btn-view-preview').addEventListener('click', () => setView('preview'));
 document.getElementById('btn-view-diff').addEventListener('click', () => setView('diff'));
 document.getElementById('btn-save').addEventListener('click', saveFile);

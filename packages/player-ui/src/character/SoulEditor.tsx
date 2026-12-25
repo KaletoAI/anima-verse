@@ -66,7 +66,11 @@ function parseSections(text: string): SoulSection[] {
   return sections
 }
 
-export function SoulEditor({ character }: { character: string }) {
+export function SoulEditor({ character, onDirty }: {
+  character: string
+  /** Reports an edited, unsaved file — a host that asks before it closes the editor passes it. */
+  onDirty?: (dirty: boolean) => void
+}) {
   const { t, lang } = useI18n()
   const { toast } = useToast()
   const [files, setFiles] = useState<SoulFileMeta[]>([])
@@ -75,6 +79,8 @@ export function SoulEditor({ character }: { character: string }) {
   const [fileDefault, setFileDefault] = useState('locked')
   const [sharedFrom, setSharedFrom] = useState('')
   const [dirty, setDirty] = useState(false)
+  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
+  useEffect(() => () => { onDirty?.(false) }, [onDirty])
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(false)
 

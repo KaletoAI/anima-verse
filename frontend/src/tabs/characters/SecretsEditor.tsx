@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
 
@@ -63,6 +64,9 @@ export function SecretsEditor({ character }: { character: string }) {
   const [loading, setLoading] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null) // null = closed, '' = new
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
+  const [opened, setOpened] = useState<FormState>(EMPTY_FORM)
+  const { guard, dialog: discardDialog } = useDiscardGuard(
+    editingId !== null && JSON.stringify(form) !== JSON.stringify(opened))
   const [saving, setSaving] = useState(false)
   const [generating, setGenerating] = useState(false)
 
@@ -78,26 +82,23 @@ export function SecretsEditor({ character }: { character: string }) {
     }
   }, [character, t, toast])
 
-  useEffect(() => {
-    setEditingId(null)
-    reload()
-  }, [reload])
+  // One editor per character (the host keys it), so a re-read never closes the open form.
+  useEffect(() => { void reload() }, [reload])
 
-  const openNew = () => {
-    setForm(EMPTY_FORM)
-    setEditingId('')
-  }
-  const openEdit = (s: Secret) => {
-    setForm({
-      content: s.content || '',
-      category: s.category || 'personal',
-      severity: s.severity || 2,
-      related: (s.related_characters || []).join(', '),
-      consequences: s.consequences_if_revealed || '',
-      knownBy: (s.known_by || []).join(', '),
-    })
-    setEditingId(s.id)
-  }
+  const open = (id: string, next: FormState) => guard(() => {
+    setForm(next)
+    setOpened(next)
+    setEditingId(id)
+  })
+  const openNew = () => open('', EMPTY_FORM)
+  const openEdit = (s: Secret) => open(s.id, {
+    content: s.content || '',
+    category: s.category || 'personal',
+    severity: s.severity || 2,
+    related: (s.related_characters || []).join(', '),
+    consequences: s.consequences_if_revealed || '',
+    knownBy: (s.known_by || []).join(', '),
+  })
 
   const save = useCallback(async () => {
     if (!form.content.trim()) {
@@ -139,6 +140,7 @@ export function SecretsEditor({ character }: { character: string }) {
       if (!s) return
       try {
         await apiDelete(`/secrets/${encodeURIComponent(character)}/${encodeURIComponent(s.id)}`)
+        setEditingId((id) => (id === s.id ? null : id))
         await reload()
       } catch (e) {
         toast(t('Error') + ': ' + (e as Error).message, 'error')
@@ -165,6 +167,7 @@ export function SecretsEditor({ character }: { character: string }) {
 
   return (
     <div className="ga-form">
+      {discardDialog}
       <div className="ga-fieldset">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div className="ga-fieldset-title" style={{ margin: 0 }}>
@@ -302,7 +305,7 @@ export function SecretsEditor({ character }: { character: string }) {
             >
               {saving ? t('Saving…') : t('Save')}
             </button>
-            <button type="button" className="ga-btn ga-btn-sm" onClick={() => setEditingId(null)}>
+            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(() => setEditingId(null))}>
               {t('Cancel')}
             </button>
           </div>

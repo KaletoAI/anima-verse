@@ -1948,6 +1948,10 @@ select.ga-input optgroup {
   z-index: 1000;
   padding: 24px;
 }
+/* A question stands above every dialog, also above a viewer opened from one (1100). */
+.ga-confirm-backdrop {
+  z-index: 1200;
+}
 
 .ga-modal {
   background: var(--bg-container, #161b22);
