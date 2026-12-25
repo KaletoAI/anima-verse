@@ -259,6 +259,10 @@ body": is_base_pipeline True and base_refresh_plan(missing=True).reason
   (w) Pure reads (phase review of complete-characters-budget). "Demo Bare"
       saved directly, its characters.config_json set to "{}" (a hand-made
       character without a stored config) and its empty model_refs dir removed.
+      At the end the same once more with four stored base views, no base model and
+      the config "{}" again: the plan of the plain body looks for its model then,
+      and stores nothing, no model3d dir either. And once more with a base model,
+      whose look-up reads the config.
       Run 11 (media on): check_character{Demo Bare} -> ok, last line
       PENDING + MEDIA (no portrait, no base body, as in (u)); config_json is
       still exactly "{}" (get_character_config would otherwise save the
@@ -273,6 +277,7 @@ body": is_base_pipeline True and base_refresh_plan(missing=True).reason
 """
 from __future__ import annotations
 
+import json
 import atexit
 import os
 import shutil
@@ -877,6 +882,37 @@ check("(w) check_run: config unchanged", _raw_cfg("Demo Bare") == cfg_w == "{}",
       (cfg_w, _raw_cfg("Demo Bare")))
 check("(w) check_run: no new files", _tree() == tree_w2,
       sorted(set(_tree()) - set(tree_w2)))
+# With stored base views the check goes on to the plan of the plain body and its model, which reads the config as well.
+from app.core import base_body as _bb  # noqa: E402
+
+_refs_w.mkdir(parents=True)
+_bsig_w = _bb.base_signature("Demo Bare")
+_texts_w = _bb.prompt_fingerprint("Demo Bare", source="", picture=False)
+for _view in _bb.BASE_VIEWS:
+    _stem = _refs_w / f"{_bb._kind(_view)}_{_bsig_w}"
+    _stem.with_suffix(".png").write_bytes(b"view")
+    _stem.with_suffix(".json").write_text(json.dumps(
+        {"base_identity": _bsig_w, "prompt_fingerprint": _texts_w,
+         "created_at": f"2026-12-25T10:0{int(_view != 'front')}:00+00:00"}))
+with get_connection() as _conn:
+    _conn.execute("UPDATE characters SET config_json='{}' WHERE name=?", ("Demo Bare",))
+tree_w3 = _tree()
+res = call(ctx11, "check_character", {"name": "Demo Bare"})
+check("(w) with base views: ok, media pending", res.ok
+      and res.line.splitlines()[-1:] == [PENDING + MEDIA], res.line)
+check("(w) with base views: config still '{}'", _raw_cfg("Demo Bare") == "{}", _raw_cfg("Demo Bare"))
+check("(w) with base views: no new files", _tree() == tree_w3, sorted(set(_tree()) - set(tree_w3)))
+_models_w = get_character_dir("Demo Bare") / "model3d"
+_models_w.mkdir(exist_ok=True)
+(_models_w / f"{_bsig_w}.glb").write_bytes(b"model")
+(_models_w / f"{_bsig_w}.json").write_text(json.dumps({"base": True, "rig": "mixamo", "signature": _bsig_w}))
+with get_connection() as _conn:
+    _conn.execute("UPDATE characters SET config_json='{}' WHERE name=?", ("Demo Bare",))
+tree_w4 = _tree()
+res = call(ctx11, "check_character", {"name": "Demo Bare"})
+check("(w) with a base model: ok", res.ok, res.line)
+check("(w) with a base model: config still '{}'", _raw_cfg("Demo Bare") == "{}", _raw_cfg("Demo Bare"))
+check("(w) with a base model: no new files", _tree() == tree_w4, sorted(set(_tree()) - set(tree_w4)))
 
 if failures:
     print(f"FAILED ({len(failures)}): " + "; ".join(failures))
