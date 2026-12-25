@@ -92,6 +92,7 @@ flat (40, 40, 150) block on transparent — no L* gradient anywhere, so its deta
     Back to {"auto", "picture"} while another flow holds the piece (``Busy`` "held") -> stored, False, "held". {"plain"} while
     its cut runs (``start_recompose`` False) -> stored, False, ``ALREADY_MADE``; {"picture"} without a cut pattern
     (``NotReady`` "no pattern") -> stored, False, "no pattern".
+    With the real ``set_params``: {sleeve_print "bogus"} -> HTTP 400 that names the field, no item written; "picture" -> written.
 """
 import hashlib
 import io
@@ -128,6 +129,7 @@ socket.create_connection = _no_connect
 
 CHAR, ITEM = "Kai", "jeans"
 A = (120, 60, 30)
+REAL = {}                  # what the stubs replace and a check needs back
 PARAMS = {"kind": "top", "texture": "cut", "sleeve_print": "plain", "back_job": "auto"}
 
 
@@ -178,6 +180,7 @@ def install(tmp: Path):
         PARAMS.clear()
         PARAMS.update(params)
         return {"params": dict(PARAMS)}
+    REAL["set_params"] = gt.set_params
     gt.set_params = set_params
     figure.invalidate = lambda *a, **k: None
     imagebase.media_generation_enabled = lambda: True
@@ -432,6 +435,28 @@ def main() -> int:
     finally:
         gct.start, gct.start_recompose = real_start, real_recompose
         PARAMS["sleeve_print"] = "plain"
+
+    print("[M] an unknown sleeve option")
+    from app.models import inventory
+    stored, faked = dict(PARAMS), (gt.set_params, inventory.get_item, inventory.update_item)
+    writes = []
+    gt.set_params = REAL["set_params"]
+    inventory.get_item = lambda iid: {"id": iid, "category": "outfit_piece", "outfit_piece": {}}
+    inventory.update_item = lambda iid, change: writes.append(iid) or {"id": iid}
+    try:
+        refused = {}
+        for value in ("bogus", "picture"):
+            try:
+                fr.put_template_params(CHAR, ITEM, fr.TemplateParamsRequest(params={"kind": "trousers", "sleeve_print": value}), {})
+                refused[value] = 200
+            except HTTPException as e:
+                refused[value] = (e.status_code, "sleeve_print" in e.detail)
+        check("[M] unknown sleeve option: 400 that names it, nothing stored; a known one is stored",
+              (refused, writes), ({"bogus": (400, True), "picture": 200}, [ITEM]))
+    finally:
+        gt.set_params, inventory.get_item, inventory.update_item = faked
+        PARAMS.clear()
+        PARAMS.update(stored)
 
     # [J] back_fill / front_variant / front_fits
     print("[J] back_fill / front_variant / front_fits")

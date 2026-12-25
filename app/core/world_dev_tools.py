@@ -1353,6 +1353,20 @@ def _map3d_dropped(sent: Dict[str, Any], merged: Dict[str, Any]) -> List[str]:
                   if k not in clean and v not in (None, False, "", [], {}))
 
 
+def _refuse_boundary_under_gates(sent: Dict[str, Any], stored: Any) -> None:
+    """A gate names a side of the boundary by its number, so another boundary would leave the stored gates on other
+    sides. The map route refuses it too (``world_ops._placement_change``); the gates belong to set_room_layout."""
+    from app.core.world_ops import _sanitize_map3d
+    stored = stored if isinstance(stored, dict) else {}
+    if "boundary" not in sent or not stored.get("boundary_openings"):
+        return
+    ring = _sanitize_map3d({"boundary": sent["boundary"]}).get("boundary")
+    if ring != _sanitize_map3d({"boundary": stored.get("boundary")}).get("boundary"):
+        raise ToolRefusal(
+            "this place is fenced: its gates (boundary_openings) name the sides of the stored boundary — clear them "
+            "first (set_room_layout with boundary_openings []), then change the boundary, then set the gates again")
+
+
 def _refuse_map3d_dropped(sent: Dict[str, Any], merged: Dict[str, Any]) -> None:
     dropped = _map3d_dropped(sent, merged)
     if dropped:
@@ -4111,6 +4125,7 @@ def _update_location(step: _Step, args: Dict[str, Any]) -> str:
             # whole object, so the stored keys are merged back in.
             sent_m3 = body["map3d"]
             body["map3d"] = {**(cur.get("map3d") or {}), **sent_m3}
+            _refuse_boundary_under_gates(sent_m3, cur.get("map3d"))
             _refuse_map3d_dropped(sent_m3, body["map3d"])
         if body.get("rooms") is not None or body.get("map3d") is not None:
             # The undo cannot put characters back into a removed room.

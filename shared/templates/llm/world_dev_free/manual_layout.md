@@ -112,7 +112,7 @@ opening. On a place with `open_ground` the gates win: it is fenced again.
 
 Each entry is an object in a list (a single gate is a list of one): `edge` = index into
 `map3d.boundary` (edge `i` runs from point `i` to point `i+1`), `at` `0`…`1`, `width_m` from 0.5 m
-up to the plot's width. Where one arrives follows from where one stands (the plot's ground or an open
+up to the length of that side. Where one arrives follows from where one stands (the plot's ground or an open
 room there). Sending the list replaces the stored one; leave it out to keep what is there.
 
 Fenced-yard example:

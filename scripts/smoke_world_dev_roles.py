@@ -35,8 +35,8 @@ WHAT IS CHECKED, and where every expected value comes from
     building_models hull and mesh in a subprocess on a ``git archive`` of that
     commit equals the same render of this tree, and equals render_system(
     general) in this process.
-    Against bda97de25 (the commit before World Dev knew world variants) NOTHING
-    is set aside: in an ordinary world the system prompt of EVERY role (hull and
+    Against bda97de25 (the commit before World Dev knew world variants) only the
+    corrections listed in MEANT are set aside: in an ordinary world the system prompt of EVERY role (hull and
     mesh, tool lines included), the tool list, the role catalog of the route, and the answers
     to an unknown tool and an unknown manual section are byte-identical. Nor
     does any of it name one of the tools that only a variant has
@@ -112,6 +112,11 @@ BASE_COMMIT = "80e6ae8f3"
 #: The whole input of the model is compared with this one. A tool, a manual
 #: section or a text that ordinary worlds are MEANT to get moves it.
 ORDINARY_COMMIT = "bda97de25"
+#: Corrections since then that every world is meant to get: (its text, the text now).
+MEANT = [
+    # A gate lies on one side of the boundary, and that side is what limits its width.
+    ("up to the plot's width.", "up to the length of that side."),
+]
 
 os.environ["ANIMATION_CLIPS_DIR"] = tempfile.mkdtemp(prefix="smoke_wd_roles_clips_")
 
@@ -368,7 +373,11 @@ def section_c():
     check("(c) and the same text as the subprocess render of this tree", here == new)
     old, new = (render_in(tree, ORDINARY_SNIPPET) for tree in (tree_of(ORDINARY_COMMIT), REPO))
     check("(c) the same things are compared", list(old) == list(new) and len(old) == 16, list(new))
+    check("(c) every meant change is in the old text once at least",
+          [a for a, _ in MEANT if not any(a in text for text in old.values())] == [])
     for what in old:
+        for before, after in MEANT:
+            old[what] = old[what].replace(before, after)
         check(f"(c) {what}: byte-identical to {ORDINARY_COMMIT}", old[what] == new.get(what),
               (len(old[what]), len(new.get(what) or "")))
     only = [n for n, s in wt.TOOLS.items() if s.only_in is not None]

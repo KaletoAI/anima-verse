@@ -17,6 +17,8 @@ SQUARE: outline 20 x 20 m around (0, 0), i.e. corners at +-10.
                this one place; the result names its id.
     crossable: the box border is reached -> not sealed.
 Gate: boundary_openings on edge 0 -> fenced: the detour is back.
+  Another boundary (24 x 20 m) sent by update_location is refused while the gate stands: "edge 0" would name a side of
+  another ring. The stored ring sent again is no other boundary. With the gates cleared (set_room_layout) it goes.
 area_model alone (a world of before): routes keep the detour (F2, "existing worlds").
 Impassable ground under the square: the cell (0, 0) is not blocked for the crossing route (the place wins).
 """
@@ -142,9 +144,23 @@ upsert_location(loc, sync_world=False)
 check("fenced is not open", not is_open_ground(get_location_by_id(SQ)))
 check("fenced route goes round", detour(), length())
 check("get_location names the fence", "open ground (fenced)" in call("get_location", {"id": SQ}).line)
-loc = get_location_by_id(SQ)
-loc["map3d"].pop("boundary_openings")
-upsert_location(loc, sync_world=False)
+WIDER = [[-12, -10], [12, -10], [12, 10], [-12, 10]]
+res = call("update_location", {"id": SQ, "patch": {"map3d": {"boundary": WIDER}}}, turn=3)
+m3 = get_location_by_id(SQ)["map3d"]
+check("another boundary under gates: refused with the way out, nothing stored",
+      not res.ok and "set_room_layout" in res.line and m3["boundary"] == RING and len(m3["boundary_openings"]) == 1,
+      (res.line, m3))
+res = call("update_location", {"id": SQ, "patch": {"map3d": {"boundary": RING, "floors": 1}}}, turn=3)
+check("the same boundary beside another field: stored", res.ok, res.line)
+rooms = [{"id": r["id"]} for r in get_location_by_id(SQ)["rooms"] if r.get("name") == "Square"]
+rooms[0].update({"x": -5, "y": -5, "w": 10, "d": 10, "open": True})
+res = call("set_room_layout", {"location_id": SQ, "layout": {"rooms": rooms, "boundary_openings": []}}, turn=3)
+check("the way out: the gates are cleared", res.ok and not get_location_by_id(SQ)["map3d"].get("boundary_openings"),
+      res.line)
+res = call("update_location", {"id": SQ, "patch": {"map3d": {"boundary": WIDER}}}, turn=3)
+check("then the boundary is stored", res.ok and get_location_by_id(SQ)["map3d"]["boundary"] == WIDER, res.line)
+res = call("update_location", {"id": SQ, "patch": {"map3d": {"boundary": RING}}}, turn=3)
+check("and back", res.ok and get_location_by_id(SQ)["map3d"]["boundary"] == RING, res.line)
 
 print("(5) existing worlds: area_model alone keeps its routes")
 loc = get_location_by_id(SQ)
