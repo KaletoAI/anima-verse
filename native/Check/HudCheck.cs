@@ -55,7 +55,7 @@ public static class HudCheck
             Publish();
             var first = state.TakePatch()!["clientCache"]!;
             Expect("cache readout", first["bytes"]!.GetValue<long>() == 4 && first["entries"]!.GetValue<int>() == 1
-                && first["limitBytes"]!.GetValue<long>() == 4294967296L, first.ToJsonString());
+                && first["limitBytes"]!.GetValue<long>() == 8589934592L, first.ToJsonString());
             handlers[action.Name!](action.Args!);
             var cleared = state.TakePatch()!["clientCache"]!;
             Expect("clear readout zero, files retained", cleared["bytes"]!.GetValue<long>() == 0
