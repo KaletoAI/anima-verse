@@ -7169,6 +7169,13 @@ def is_pending(prop_id: str = "") -> List[str]:
     return [prop_id] if prop_id in ids else []
 
 
+def being_worked_on(prop_id: str) -> bool:
+    """Whether a generation, a distance mesh or a surface bake of this prop runs right now."""
+    with _lock:
+        return (prop_id in _surface_building or any(_split_gen_key(key)[0] == prop_id for key in _generating)
+                or any(key.partition("#")[0] == prop_id for key in _lod_building))
+
+
 def pending_variants(prop_id: str = "") -> Dict[str, List[int]]:
     """Which VARIANTS are generating right now: ``{prop id: [store index, …]}``.
 

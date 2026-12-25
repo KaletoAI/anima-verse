@@ -5127,13 +5127,14 @@ def invalidate_prop_lib_token() -> None:
 def prop_lib_token() -> str:
     """Stat fingerprint with a five-second system-clock TTL for polling."""
     global _prop_token_cache
+    from app.core import prop_texture_copies
     from app.core.props import _props_dir
     directory = _props_dir()
     with _prop_token_lock:
         now = time.monotonic()
         if _prop_token_cache[0] != directory or now >= _prop_token_cache[1]:
             _prop_token_cache = (directory, now + 5.0,
-                                 _dir_stat_sig(directory, depth=1))
+                                 _dir_stat_sig(directory, depth=1) + prop_texture_copies.library_token())
         return _prop_token_cache[2]
 
 
@@ -5390,9 +5391,12 @@ def _remembered_reads(location_id: str) -> Optional[FrozenSet[str]]:
 def _prop_dir_sig(prop_id: str) -> str:
     """The stat signature of ONE prop directory — exactly the entry the
     library walk of :func:`prop_lib_token` gives it (its own files, no
-    subdirectories); ``""`` for a prop that has no directory."""
+    subdirectories) and its delivered texture copies; ``""`` for a prop
+    that has no directory."""
+    from app.core.prop_texture_copies import prop_token
     from app.core.props import _props_dir
-    return _dir_stat_sig(_props_dir() / prop_id)
+    sig = _dir_stat_sig(_props_dir() / prop_id)
+    return sig and sig + prop_token(prop_id)
 
 
 def _library_prop_sigs() -> Dict[str, str]:
@@ -5407,7 +5411,7 @@ def _library_prop_sigs() -> Dict[str, str]:
     for entry in entries:
         try:
             if entry.is_dir():
-                out[entry.name] = _dir_stat_sig(Path(entry.path))
+                out[entry.name] = _prop_dir_sig(entry.name)
         except OSError:
             continue
     return out

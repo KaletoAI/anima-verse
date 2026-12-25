@@ -286,9 +286,37 @@ factory with Three.js's MeshoptDecoder. Admin previews keep lazy loading and
 `parser.associations` still maps to unchanged glTF indices. Clients do not
 parse GLB bufferViews themselves.
 
+### Smaller textures
+
+Two kinds of model enter the meshopt copy with smaller textures. Both are made
+by `app/core/glb_textures.py` (Pillow, CPU only, no Blender round trip): only
+the bufferViews of the pictures change, and the result is compared with its
+source before it is used. Stored files are never touched, so exports,
+downloads, texture edits, variant syncs and everything that recognises a file
+by its bytes keep the original.
+
+- **Props** (`app/core/prop_texture_copies.py`): PNG pictures of opaque
+  materials become JPEG of the same size (`blender_jpeg_quality`, only with
+  `blender_auto_retexture` on). A picture whose alpha is drawn (`MASK`,
+  `BLEND`, a texture slot that may show glass), a normal map, a texture of a
+  material extension and a PNG under 64 KiB stay. One background thread, every
+  300 s, not in the first five minutes of the server, not in a frozen world,
+  not while a job works on the prop, and not in a variant for a prop it only
+  carries. Copies live at
+  `<storage>/.cache/textures/props-1/<source-sha256>.glb` (`.skip` = nothing
+  to gain) and are published together in `index.json` at the end of a pass.
+  Then `v` in the model address is the version of the copy.
+- **Figures at a distance** (`model3d/low`, `model3d/assembled/low`): colour
+  and normal maps at most 1024, roughness/metal and occlusion at most 512
+  pixels on the long side. Made by the delivery worker on the first request,
+  together with the meshopt copy, under `.cache/textures/far-1/`; unused for 30
+  days they go like the meshopt copies. `glb_delivery.FAR_VERSION` and
+  `prop_texture_copies.VERSION` make all copies anew when raised.
+
 Verification (temporary storage only):
 
 ```bash
+.venv/bin/python scripts/smoke_smaller_textures.py
 ALSOFT_DRIVERS=null .venv/bin/python scripts/smoke_blender_meshopt.py
 node scripts/smoke_glb_meshopt_three.mjs
 .venv/bin/python scripts/smoke_glb_delivery.py

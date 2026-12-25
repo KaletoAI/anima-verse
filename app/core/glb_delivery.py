@@ -1,8 +1,13 @@
-"""Content-addressed, lossless GLB delivery copies built outside request/GPU queues.
+"""Content-addressed GLB delivery copies built outside request/GPU queues.
 
 Stored models are read only. A first request serves the source while the one
 meshopt worker builds a cache entry. Only successful deterministic skips are
 memoized on disk; crashes and timeouts may retry on a later request.
+
+The meshopt copy is lossless. Two kinds of model go into it with smaller
+textures (``glb_textures``): a prop model with a published JPEG copy
+(``prop_texture_copies``), and the distance tier of a figure, whose copy this
+worker makes on the first request.
 """
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -57,10 +62,31 @@ def _cache_dir() -> Path:
     return paths.get_storage_dir() / ".cache" / "meshopt"
 
 
-def source_version(path: Path | None) -> str:
-    """First sixteen source SHA256 digits, or empty when no stable read is possible."""
+#: Raise it when ``glb_textures.for_distance`` makes something else of a figure: every far copy is made anew.
+FAR_VERSION = 1
+
+
+def _far_dir() -> Path:
+    return paths.get_storage_dir() / ".cache" / "textures" / f"far-{FAR_VERSION}"
+
+
+def stored_for_delivery(path: Path) -> Path:
+    """The file whose bytes a client gets for this stored model: its published texture copy, else itself."""
+    from app.core.prop_texture_copies import copy_of
     try:
-        return _sha(path)[:16] if path is not None else ""
+        return copy_of(_sha(path)) or path
+    except OSError:
+        return path
+
+
+def source_version(path: Path | None) -> str:
+    """First sixteen SHA256 digits of the source or of its published texture copy, or empty when no stable read is possible."""
+    from app.core.prop_texture_copies import version_of
+    try:
+        if path is None:
+            return ""
+        sha = _sha(path)
+        return version_of(sha) or sha[:16]
     except OSError:
         return ""
 
@@ -114,9 +140,85 @@ def _build(source: Path, cache: Path, sha: str) -> None:
             _pending.discard(key)
 
 
+def _is_far_figure(path: Path) -> bool:
+    """A figure's distance tier, bare (``model3d/low``) or dressed (``model3d/assembled/low``)."""
+    from app.core.model3d import ASSEMBLED_DIR, LOW_TIER
+    folders = path.parent.parts
+    return (path.suffix.lower() == ".glb"
+            and (folders[-2:] == ("model3d", LOW_TIER) or folders[-3:] == ("model3d", ASSEMBLED_DIR, LOW_TIER)))
+
+
+def _build_far(source: Path, cache: Path, sha: str) -> None:
+    """The far copy and, before it is published, its meshopt copy: so the figure's address changes once, not twice."""
+    from app.core import glb_textures
+    from app.core.http_files import atomic_replace, sibling_stage
+    try:
+        data = source.read_bytes()
+        if hashlib.sha256(data).hexdigest() != sha:
+            return
+        try:
+            made = glb_textures.for_distance(data, quality=int(config.get("image_generation.blender_jpeg_quality", 85) or 85))
+        except ValueError as e:
+            logger.warning("Far figure %s keeps its textures: %s", source.name, e)
+            made = None
+        cache.mkdir(parents=True, exist_ok=True)
+        target = cache / (f"{sha}.glb" if made is not None else f"{sha}.skip")
+        with sibling_stage(target) as stage:
+            stage.write_bytes(made or b"")
+            if (made is not None and config.get("image_generation.blender_meshopt_delivery", True)
+                    and runner.status()["usable"]):
+                _build(stage, _cache_dir(), hashlib.sha256(made).hexdigest())
+            atomic_replace(stage, target)
+    except Exception:
+        logger.exception("Far textures of %s failed", source.name)
+    finally:
+        with _lock:
+            _pending.discard((cache, sha))
+
+
+def _far_copy(path: Path, source=None) -> Path | None:
+    """The figure's far copy, ``path`` when it needs none, None while it is made."""
+    sha, cache = _sha(path, source), _far_dir()
+    with _lock:
+        found = _cached(cache, sha)
+        if found is not None:
+            return found if found.suffix == ".glb" else path
+        if (cache, sha) not in _pending:
+            _pending.add((cache, sha))
+            try:
+                _worker.submit(_build_far, path.resolve(), cache, sha)
+            except Exception:
+                _pending.discard((cache, sha))
+                raise
+    return None
+
+
+def _cached(cache: Path, sha: str) -> Path | None:
+    """The copy or the skip marker of a source, marked as used. Under ``_lock``."""
+    for suffix in ("glb", "skip"):
+        entry = cache / f"{sha}.{suffix}"
+        if entry.is_file():
+            try:
+                entry.with_name(entry.name + ".used").touch(exist_ok=True)
+            except FileNotFoundError:
+                continue
+            return entry
+    return None
+
+
 def delivery_path(path: Path, *, source=None) -> Path:
     """Serve a cached delivery copy, otherwise enqueue once and serve the source."""
     path = Path(path)
+    if _is_far_figure(path):
+        try:
+            far = _far_copy(path, source)
+        except OSError:
+            logger.debug("Far figure source/cache unavailable: %s", path)
+            return path
+        if far is None:
+            return path
+        if far != path:
+            path, source = far, None
     if path.suffix.lower() != ".glb" or not config.get("image_generation.blender_meshopt_delivery", True):
         return path
     try:
@@ -127,14 +229,9 @@ def delivery_path(path: Path, *, source=None) -> Path:
         with _lock:
             # Recheck under the scheduling lock: a worker may have published
             # between hashing and reaching this block.
-            for suffix in ("glb", "skip"):
-                entry = cache / f"{sha}.{suffix}"
-                if entry.is_file():
-                    try:
-                        entry.with_name(entry.name + ".used").touch(exist_ok=True)
-                    except FileNotFoundError:
-                        continue
-                    return entry if suffix == "glb" else path
+            entry = _cached(cache, sha)
+            if entry is not None:
+                return entry if entry.suffix == ".glb" else path
             if key not in _pending:
                 _pending.add(key)
                 try:
@@ -148,15 +245,12 @@ def delivery_path(path: Path, *, source=None) -> Path:
 
 
 def sweep_cache(*, now: float | None = None) -> int:
-    """Remove only delivery GLBs/skip markers unused for more than 30 system days."""
-    cache = _cache_dir()
-    if not cache.is_dir():
-        return 0
+    """Remove only delivery GLBs/skip markers unused for more than 30 system days, the far figures' too."""
     cutoff = (time.time() if now is None else now) - 30*86400
     removed = 0
     # Serialize touches and deletion decisions so a just-used entry survives.
     with _lock:
-        for entry in cache.iterdir():
+        for entry in [e for cache in (_cache_dir(), _far_dir()) if cache.is_dir() for e in cache.iterdir()]:
             if not _CACHE_NAME.fullmatch(entry.name) or not entry.is_file():
                 continue
             try:
