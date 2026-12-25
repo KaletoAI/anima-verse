@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
-import { useUnsavedGuard } from '../../lib/useDraft'
+import { useDiscardGuard } from '../../lib/useDraft'
 import { useConfirm } from '../../lib/useConfirm'
 
 type Store = 'shared' | 'world'
@@ -65,12 +66,9 @@ export function ExpressionSetsEditor({ selected, reloadKey, labels, worldOnlyMem
     previousSelection.current = selected
   }, [selected, sets])
   const changed = creating || (draft && JSON.stringify(draft) !== JSON.stringify(sets[selected]))
-  useUnsavedGuard(!!changed)
-  const [leaveTo, setLeaveTo] = useState<string | null>(null)
-  const choose = (id: string) => {
-    if (changed) setLeaveTo(id)
-    else onSelect(id)
-  }
+  const { guard, dialog: discardDialog } = useDiscardGuard(!!changed)
+  const choose = (id: string) => guard(() => onSelect(id))
+  const discard = () => { edited.current = false; setDraft(sets[selected] || null); setCreating(false); setError('') }
   const begin = () => {
     edited.current = true
     setCreating(true)
@@ -138,11 +136,7 @@ export function ExpressionSetsEditor({ selected, reloadKey, labels, worldOnlyMem
       <button type="button" className="ga-btn ga-btn-sm" disabled={!!changed || busy} onClick={begin}>{t('New set')}</button>
     </div>
     {error && <p role="alert" style={{ color: 'var(--error)' }}>{error}</p>}
-    {leaveTo !== null && <div className="ga-form">
-      <span>{t('Discard unsaved set changes?')}</span>
-      <button type="button" className="ga-btn" onClick={() => { onSelect(leaveTo); setLeaveTo(null) }}>{t('Discard')}</button>
-      <button type="button" className="ga-btn" onClick={() => setLeaveTo(null)}>{t('Cancel')}</button>
-    </div>}
+    {discardDialog}
     {expanded && draft && <div className="ga-form" style={{ marginTop: 8, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 8, maxHeight: 'min(40vh, 340px)', overflowY: 'auto' }}>
       <label>{t('Set id')}<input className="ga-input" value={draft.id} disabled={!creating || busy} onChange={e => update({ id: e.target.value })} /></label>
       <label>{t('Label')}<input className="ga-input" value={draft.label} disabled={busy} onChange={e => update({ label: e.target.value })} /></label>
@@ -164,15 +158,15 @@ export function ExpressionSetsEditor({ selected, reloadKey, labels, worldOnlyMem
       {!creating && draft.store === 'shared' && worldOnlyMembers.length > 0 && <p role="status" className="ga-field-hint" style={{ gridColumn: '1 / -1' }}>
         {t('Saving this set to Shared also publishes these World-only members:')} {worldOnlyMembers.map(key => `${labels[key] || key} (${key})`).join(', ')}
       </p>}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, gridColumn: '1 / -1' }}>
-        <button type="button" className="ga-btn ga-btn-primary" disabled={busy || !changed} onClick={() => void save()}>{t('Save set')}</button>
-        <button type="button" className="ga-btn" disabled={busy} onClick={() => { edited.current = false; setDraft(sets[selected] || null); setCreating(false); setError('') }}>{t('Discard')}</button>
-        {!creating && <button type="button" className="ga-btn" disabled={busy || !!changed} onClick={() => setImportOpen(v => !v)}>{t('Import expressions')}</button>}
-        <span className="ga-field-hint" style={{ alignSelf: 'center' }}>{t('Saving starts no jobs; images already rendered stay until they are cleared.')}</span>
-        {!creating && <button type="button" className="ga-btn ga-btn-danger" disabled={busy || (draft.store === 'shared' && ['humanoid', 'animal'].includes(draft.id))} onClick={() => ask({ title: draft.store === 'world' ? t('Remove World definition') : t('Delete set'), confirmLabel: t('Remove'), run: remove,
-          message: t('Remove this set definition and its exclusive members? A Shared definition, if present, becomes visible again. Characters using a custom set prevent its deletion.') })}>
-          {draft.store === 'world' ? t('Remove World definition') : t('Delete set')}
-        </button>}
+      <div style={{ gridColumn: '1 / -1' }}>
+        <DetailToolbar inline saveKind={creating ? 'create' : undefined} dirty={!!changed} saving={busy}
+          onSave={() => { void save() }} onDiscard={creating ? undefined : discard} onCancel={creating ? discard : undefined}
+          deleteLabel={draft.store === 'world' ? t('Remove World definition') : t('Delete set')}
+          onDelete={creating || (draft.store === 'shared' && ['humanoid', 'animal'].includes(draft.id)) ? undefined
+            : () => ask({ title: draft.store === 'world' ? t('Remove World definition') : t('Delete set'), confirmLabel: t('Remove'), run: remove,
+              message: t('Remove this set definition and its exclusive members? A Shared definition, if present, becomes visible again. Characters using a custom set prevent its deletion.') })}
+          extra={!creating ? <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !!changed} onClick={() => setImportOpen(v => !v)}>{t('Import expressions')}</button> : null} />
+        <span className="ga-field-hint">{t('Saving starts no jobs; images already rendered stay until they are cleared.')}</span>
       </div>
       {importOpen && !creating && <div style={{ gridColumn: '1 / -1' }}>
         <p className="ga-field-hint">{t('One expression per line: Label | prompt. A leading number column (0 | Label | prompt) is ignored. Existing expressions are skipped.')}</p>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, ConfirmDialog } from '@anima/player-ui'
 import { PromptDialog } from '../../components/PromptDialog'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost } from '../../lib/api'
 import { isGeneratorBackend } from '../../lib/imageBackends'
@@ -622,29 +623,15 @@ function CardForm({
           {card?.status ? <span className="ga-pp-status" title={card.status}>{card.status}</span> : null}
         </div>
         <div className="ga-pp-head-btns">
-          {(card?.actions || []).map((a) => (
-            <button key={a.id} type="button" disabled={busy}
-              className={'ga-btn ga-btn-sm' + (a.primary ? ' ga-btn-primary' : '')}
-              onClick={() => doAction(a)}>{a.label}</button>
-          ))}
-          {card?.actions.length ? <span className="ga-pp-sep" /> : null}
-          {card?.deletable ? (
-            <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" disabled={busy}
-              onClick={() => setPending({ kind: 'delete' })}>{t('Delete')}</button>
-          ) : null}
-          {onCancel ? (
-            <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={onCancel}>
-              {t('Cancel')}
-            </button>
-          ) : null}
-          {!isNew && editable ? (
-            <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
-              onClick={() => { setDraft(() => base); setError('') }}>{t('Discard')}</button>
-          ) : null}
-          {editable ? (
-            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={busy || !(isNew || changed)}
-              onClick={save}>{busy ? t('Saving…') : t('Save')}</button>
-          ) : null}
+          <DetailToolbar inline saveKind={isNew ? 'create' : undefined} dirty={isNew ? changed || undefined : changed} saving={busy}
+            onSave={editable ? () => { void save() } : undefined}
+            onDiscard={!isNew && editable ? () => { setDraft(() => base); setError('') } : undefined}
+            onCancel={onCancel} onDelete={card?.deletable ? () => setPending({ kind: 'delete' }) : undefined}
+            extra={(card?.actions || []).map((a) => (
+              <button key={a.id} type="button" disabled={busy}
+                className={'ga-btn ga-btn-sm' + (a.primary ? ' ga-btn-primary' : '')}
+                onClick={() => doAction(a)}>{a.label}</button>
+            ))} />
         </div>
       </div>
 

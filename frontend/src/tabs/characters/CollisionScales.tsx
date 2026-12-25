@@ -30,6 +30,7 @@
  */
 import { useEffect, useMemo } from 'react'
 import type { CollisionPayload } from '@anima/scene-render'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -135,17 +136,11 @@ export function CollisionScales({ character, collision, scales, disabled, onPrev
           </label>
         ))}
       </div>
-      <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
-        <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={busy || !changed}
-          title={changed ? t('Unsaved changes') : undefined}
-          onClick={() => { void save().then((ok) => { if (ok) void onSaved() }) }}>{t('Save')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
-          title={t('Back to the saved values')}
-          onClick={discard}>{t('Discard changes')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={busy || same(draft, DEFAULTS)}
+      <DetailToolbar inline dirty={changed} saving={saving} disabled={disabled} onDiscard={discard}
+        onSave={() => { void save().then((ok) => { if (ok) void onSaved() }) }}
+        extra={<button type="button" className="ga-btn ga-btn-sm" disabled={busy || same(draft, DEFAULTS)}
           title={t('Puts the defaults into the fields — Save stores them')}
-          onClick={() => set(DEFAULTS)}>{t('Reset to default')}</button>
-      </div>
+          onClick={() => set(DEFAULTS)}>{t('Reset to default')}</button>} />
     </fieldset>
   )
 }

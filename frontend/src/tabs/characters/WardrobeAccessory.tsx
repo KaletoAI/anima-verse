@@ -36,6 +36,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -478,8 +479,8 @@ export function AccessoryDialog({ character, itemId, onClose }: {
                   </div>
                 ) : null}
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!dirty || saving}
-                    onClick={() => { void save() }}>{t('Save')}</button>
+                  <DetailToolbar inline dirty={dirty} saving={saving} onSave={() => { void save() }}
+                    onDiscard={() => { setDraft(null); void load() }} />
                   <span className="ga-hint" style={{ fontSize: '0.75em' }}>
                     {dirty ? t(draft.kind === 'necklace' ? 'Saving spends nothing; the chain is made again on the next Build (CPU, 0 hub jobs).'
                       : 'Saving spends nothing; the piece is made again on the next Build (CPU, 0 hub jobs).')

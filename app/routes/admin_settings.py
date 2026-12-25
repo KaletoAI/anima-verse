@@ -1708,7 +1708,9 @@ _TEMPLATES_PAGE_HTML = """<!DOCTYPE html>
   <select id="sel-avatar"></select>
   <label>Agent</label>
   <select id="sel-agent"></select>
-  <button id="btn-save" class="primary">Save</button>
+  <button id="btn-save" class="primary" disabled>Save</button>
+  <span id="unsaved-mark" role="status" class="unsaved" hidden>● Unsaved changes</span>
+  <button id="btn-discard" disabled>Discard changes</button>
   <button id="btn-render">Refresh preview</button>
   <span id="status">—</span>
 </div>
@@ -2474,7 +2476,9 @@ def _build_settings_html() -> str:
         <span id="restart-banner-fields"></span>
     </div>
     <div class="toolbar" id="settings-toolbar">
-        <button class="btn btn-primary" onclick="saveConfig()" id="btn-save">Save</button>
+        <button class="btn btn-primary" onclick="saveConfig()" id="btn-save" disabled>Save</button>
+        <span id="unsaved-mark" role="status" style="color:#d29922; font-size:12px;" hidden>● Unsaved changes</span>
+        <button class="btn" onclick="discardConfig()" id="btn-discard" disabled>Discard changes</button>
         <button class="btn" onclick="validateConfig()" id="btn-validate" style="border-color:#d29922; color:#d29922;">Validate</button>
         <label class="override-filter"><input type="checkbox" id="only-overrides" onchange="setOnlyOverrides(this.checked)"> Only my overrides</label>
         <span class="spacer"></span>
@@ -2575,8 +2579,10 @@ def _build_users_html() -> str:
             <div class="chars-box" id="edit-chars-box"></div>
         </div>
         <div class="modal-actions">
+            <button class="btn btn-primary" id="edit-save" onclick="saveEdit()">Save</button>
+            <span id="edit-unsaved" role="status" style="color:#d29922; font-size:12px; align-self:center;" hidden>● Unsaved changes</span>
+            <button class="btn" id="edit-discard" onclick="openEdit(EDIT_ID)">Discard changes</button>
             <button class="btn" onclick="leaveEdit()">Cancel</button>
-            <button class="btn btn-primary" onclick="saveEdit()">Save</button>
         </div>
     </div>
 </div>

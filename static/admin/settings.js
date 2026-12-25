@@ -1748,11 +1748,36 @@ function warnUnsaved(e) {
 }
 window.addEventListener('beforeunload', warnUnsaved);
 
+/** Save · ● Unsaved changes · Discard changes, as on every other page. */
+function paintSaveBar(saving) {
+    const btn = document.getElementById('btn-save');
+    const mark = document.getElementById('unsaved-mark');
+    const discard = document.getElementById('btn-discard');
+    if (btn) {
+        btn.disabled = !!saving || !DIRTY;
+        btn.textContent = saving ? 'Saving…' : 'Save';
+    }
+    if (mark) mark.hidden = !DIRTY;
+    if (discard) discard.disabled = !!saving || !DIRTY;
+}
+
 function markDirty() {
     MUTATION_REVISION++;
     DIRTY = true;
-    const btn = document.getElementById('btn-save');
-    if (btn) btn.textContent = 'Save*';
+    paintSaveBar();
+}
+
+// A field hands its value over when it is left; Save has to be awake before that, or the click that leaves it is lost.
+document.addEventListener('input', e => {
+    const field = e.target;
+    if (field.matches && field.matches('#content input[onchange]:not([type=checkbox]), #content textarea[onchange]')) markDirty();
+});
+
+/** Back to the stored settings: the page reads them again. */
+async function discardConfig() {
+    if (!await window.AdminCore.askDiscard('This page has changes that were never saved. They are discarded.')) return;
+    DIRTY = false;
+    location.reload();
 }
 
 // Called only by edits: an overlapping pending reset must not undo the edit.
@@ -1880,6 +1905,7 @@ function validateJsonObjectField(path, input) {
         INVALID_JSON_OBJECTS.add(path);
         input.setCustomValidity('Enter a valid JSON object.');
         if (error) error.textContent = e instanceof SyntaxError ? 'Invalid JSON: ' + e.message : e.message;
+        markDirty();
         return false;
     }
 }
@@ -2277,9 +2303,7 @@ async function runActionButton(endpoint, method, path, bodyFrom, confirmMsg, btn
 
 async function saveConfig() {
     if (!validateJsonObjectsBeforeSave()) return;
-    const btn = document.getElementById('btn-save');
-    btn.disabled = true;
-    btn.textContent = 'Saving...';
+    paintSaveBar(true);
     const submittedRevision = MUTATION_REVISION;
     const submittedResets = [...RESETS];
     try {
@@ -2351,8 +2375,7 @@ async function saveConfig() {
         toast('Save failed: ' + e.message, 'error');
     }
     finally {
-        btn.disabled = false;
-        btn.textContent = DIRTY ? 'Save*' : 'Save';
+        paintSaveBar();
     }
 }
 

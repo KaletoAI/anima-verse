@@ -1,7 +1,7 @@
 /**
  * The Base body tab's way "Body from: Sliders" (`docs/superpowers/specs/2026-12-22-body-sliders-design.md`).
  *
- * - `BodySourceSwitch`: Picture | Sliders, saved on its own (`PUT …/base-body/shape`); nothing runs — the base model
+ * - `BodySourceSwitch`: Picture | Sliders, a draft with its own Save (`PUT …/base-body/shape`); nothing runs — the base model
  *   of the chosen way reads as due when it is not stored yet, and switching back finds the other one again.
  * - `BodyShapePanel`: the sliders by body region, a preset for the build, Reset (the start values of the profile's
  *   gender and age), Discard and Save. The values are a draft the tab holds (`BodyShapePreview` shows it live). Inside a
@@ -12,12 +12,14 @@
  *   origin, and by age inside an origin.
  * - `TemplateRow`: shipped starting points and own templates, shared by all characters.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { useRecordDraft } from '../../lib/useDraft'
 import { SubTabs } from './StepRows'
 import { HEAD_GROUPS, pictureShape, pictureTexture, positionOf, sameValues, shownValue, skinColour, valueAt, valueOf, withPicture, withValue } from './bodyShapeModel'
 import type { BodyShapeInfo, OwnPreset, PictureHead, PictureRun, ReadySkin, ShapeValues, SkinColour, SkinValues } from './bodyShapeModel'
@@ -32,17 +34,23 @@ const OWN_HEAD = 'own_head'
 /** … and the one that takes its texture alone. */
 const OWN_TEXTURE = 'own_texture'
 
-export function BodySourceSwitch({ shape, disabled, onSource }: {
+export function BodySourceSwitch({ character, shape, disabled, onSave, onSaved }: {
+  character: string
   shape: BodyShapeInfo
   disabled: boolean
-  onSource: (source: BodyShapeInfo['source']) => void
+  /** Throws when it was refused. */
+  onSave: (source: BodyShapeInfo['source']) => Promise<unknown>
+  onSaved: () => void
 }) {
   const { t } = useI18n()
-  const sliders = shape.source === 'sliders'
+  const stored = useMemo(() => ({ source: shape.source }), [shape.source])
+  const { draft, set, dirty, saving, save, discard } = useRecordDraft({
+    id: character, stored, save: async (_, next) => { await onSave(next.source); return {} } })
+  const sliders = draft.source === 'sliders'
   const choice = (source: BodyShapeInfo['source'], label: string, title: string, off = false) => (
-    <button type="button" className={`ga-btn ga-btn-sm${shape.source === source ? ' ga-btn-primary' : ''}`}
-      aria-pressed={shape.source === source} disabled={disabled || off} title={title}
-      onClick={() => { if (shape.source !== source) onSource(source) }}>{label}</button>
+    <button type="button" className={`ga-btn ga-btn-sm${draft.source === source ? ' ga-btn-primary' : ''}`}
+      aria-pressed={draft.source === source} disabled={disabled || saving || off} title={title}
+      onClick={() => set({ source })}>{label}</button>
   )
   return (
     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
@@ -50,6 +58,8 @@ export function BodySourceSwitch({ shape, disabled, onSource }: {
       {choice('picture', t('Picture'), t('Reference picture → four views → mesh → rig (hub jobs)'))}
       {choice('sliders', t('Sliders'), shape.refused ? t(shape.refused)
         : t('A body shaped with sliders: built on this server in under a minute, no hub job'), !!shape.refused)}
+      <DetailToolbar inline dirty={dirty} saving={saving} disabled={disabled} onDiscard={discard}
+        onSave={() => { void save().then((ok) => { if (ok) onSaved() }) }} />
       {shape.refused ? <span className="ga-hint">{t(shape.refused)}</span>
         : sliders ? <span className="ga-hint">{t(LIMITS)}</span> : null}
     </div>
@@ -89,17 +99,10 @@ export function BodyShapePanel({ character, shape, draft, group, disabled, onGro
   const paintOff = disabled || textured
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || sameValues(draft, start, shape.sliders)}
+      <DetailToolbar inline dirty={changed} disabled={disabled} onSave={onSave} onDiscard={() => onDraft(null)}
+        extra={<button type="button" className="ga-btn ga-btn-sm" disabled={disabled || sameValues(draft, start, shape.sliders)}
           title={t('All sliders back to the start: gender and age from the profile, everything else average')}
-          onClick={() => onDraft(start)}>{t('Reset')}</button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={disabled || !changed}
-          onClick={() => onDraft(null)}>{t('Discard')}</button>
-        <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={disabled || !changed}
-          title={t('Only this character: the next build makes its body from these values')}
-          onClick={onSave}>{t('Save for this character')}</button>
-        <span className="ga-hint">{changed ? t('Not saved yet') : t('Saved — Run all builds the body when it is due')}</span>
-      </div>
+          onClick={() => onDraft(start)}>{t('Reset to default')}</button>} />
       <TemplateRow character={character} shape={shape} draft={draft} disabled={disabled} onDraft={onDraft} />
       <HeadRow known={known} head={draft.head ?? null} disabled={disabled || !!picture.running} running={picture.running}
         face={draft.skin.face ?? ''} onHead={onHead} onTake={(part) => picture.start(part, draft)} />
@@ -191,7 +194,7 @@ function Swatches({ label, colours, value, disabled, onPick }: {
 const values = ({ phenotypes, details, skin }: ShapeValues): ShapeValues => ({ phenotypes, details, skin })
 
 /** The templates: pick one (it fills the draft), save the shown values as an own one, delete an own one. They are
- *  shared by all characters; the character itself changes only with "Save for this character". */
+ *  shared by all characters; the character itself changes only with Save. */
 function TemplateRow({ character, shape, draft, disabled, onDraft }: {
   character: string
   shape: BodyShapeInfo

@@ -147,6 +147,19 @@ async function render() {
   }
 }
 
+function paintSaveBar() {
+  document.getElementById('btn-save').disabled = _state.orphan || !_state.origin || !_state.dirty;
+  document.getElementById('btn-discard').disabled = !_state.dirty;
+  document.getElementById('unsaved-mark').hidden = !_state.dirty;
+}
+
+/** Back to the stored text, after the question. */
+async function discardEdits() {
+  if (!(await window.AdminCore.askDiscard('The open template has changes that were never saved. They are discarded.'))) return;
+  _state.dirty = false;
+  await loadFile(_openPath);
+}
+
 function updateOriginUi() {
   document.getElementById('world').textContent = 'World: ' + _state.world;
   const origin = document.getElementById('origin');
@@ -154,7 +167,7 @@ function updateOriginUi() {
     ? (_state.orphan ? 'Override (orphan — shipped template gone)' : 'Override')
     : (_state.origin ? 'Shipped' : '');
   origin.className = _state.origin === 'override' ? 'override' : '';
-  document.getElementById('btn-save').disabled = _state.orphan || !_state.origin;
+  paintSaveBar();
   const deletable = _state.origin === 'override';
   document.getElementById('btn-delete-override').hidden = !deletable || _state.deleting;
   document.getElementById('delete-confirm').hidden = !deletable || !_state.deleting;
@@ -280,11 +293,12 @@ window.addEventListener('beforeunload', e => {
 document.getElementById('btn-view-preview').addEventListener('click', () => setView('preview'));
 document.getElementById('btn-view-diff').addEventListener('click', () => setView('diff'));
 document.getElementById('btn-save').addEventListener('click', saveFile);
+document.getElementById('btn-discard').addEventListener('click', discardEdits);
 document.getElementById('btn-render').addEventListener('click', render);
 const _scheduleDiff = (window.AdminCore && window.AdminCore.debounce)
   ? window.AdminCore.debounce(renderDiff, 180)
   : (() => { let _diffTimer = null; return () => { clearTimeout(_diffTimer); _diffTimer = setTimeout(renderDiff, 180); }; })();
-document.getElementById('editor').addEventListener('input', () => { _state.dirty = true; if (_state.view === 'diff') _scheduleDiff(); setStatus('unsaved changes'); });
+document.getElementById('editor').addEventListener('input', () => { _state.dirty = true; paintSaveBar(); if (_state.view === 'diff') _scheduleDiff(); });
 
 (async () => {
   updateOriginUi();

@@ -13,11 +13,11 @@
  *     the payload. A payload without a start skin would throw here (it did, 2026-12-22).
  * [2] The face in three groups: "Forehead and eyebrows" < "Eyes" with their colours, "Nose" < "Cheeks", "Mouth" < "Chin
  *     and jaw".
- * [3] An unchanged draft: "Save for this character" and Discard are disabled; Reset too, because the values are the
+ * [3] An unchanged draft: Save and "Discard changes" are disabled; "Reset to default" too, because the values are the
  *     start values. One moved slider: all three are enabled.
  *     Every slider has its own button back to the start value, enabled for the moved slider only.
  * [4] The template row offers "Save as template", the own template by its name under "My templates"; the picture button
- *     beside the group tabs carries a symbol and names the open group; the word "Save" alone stands on no button.
+ *     beside the group tabs carries a symbol and names the open group; the word "Save" alone stands on one button, the character's.
  * [5] A draft with a picture's head: "Take the head again" shows, every slider of the head and the skin is disabled, the
  *     body's are not; another head alone is something to save, and Reset (sliders) is not about it. With its texture alone
  *     the face sliders stay on and only the skin tone is off. Without a head nothing of it is disabled.
@@ -94,7 +94,7 @@ const button = (html, label) => {
   const m = [...html.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].find((b) => b[2] === label)
   return m ? (/\sdisabled/.test(m[1]) ? 'off' : 'on') : 'none'
 }
-const three = (html) => ['Save for this character', 'Discard', 'Reset'].map((b) => button(html, b)).join()
+const three = (html) => ['Save', 'Discard changes', 'Reset to default'].map((b) => button(html, b)).join()
 check('[3] unchanged: nothing to save, discard or reset', three(pages.body) === 'off,off,off', three(pages.body))
 const moved = render(info, { ...draft, details: { 'nose-hump-incr': 0.5 } })
 check('[3] one slider moved: all three', three(moved) === 'on,on,on', three(moved))
@@ -110,7 +110,7 @@ check('[3] the chest size stands along its scale', size.scale.length === 6 && in
 const withOwn = render({ ...info, own_presets: [{ id: 'a1', name: 'Demo build', ...draft }] }, draft)
 check('[4] the template row', withOwn.includes('label="My templates"') && withOwn.includes('<option value="a1">Demo build</option>')
   && button(withOwn, 'Save as template…') === 'on' && /aria-label="“Body” from the picture"[^>]*>🖼️</.test(withOwn)
-  && button(withOwn, 'Save') === 'none', 'see the markup')
+  && withOwn.split('>Save</button>').length === 2, 'see the markup')
 
 const worn = { ...draft, head: { id: 'abc', colour: '#a07664', hair: '' } }
 const ranges = (html) => [...html.matchAll(/<input([^>]*type="range"[^>]*)>/g)].map((m) => /\sdisabled/.test(m[1]))
@@ -135,9 +135,9 @@ check('[6] the faces of the worn one\'s gender, by origin and then by age', tile
 check('[6] nothing worn: the gender of the body', tiles(render(withFaces, draft, 'face')) === 'Asian, Old: Natural', tiles(render(withFaces, draft, 'face')))
 const bodied = render(withFaces, { ...draft, skin: { ...draft.skin, body: 'old_asian_male' } }, 'skin')
 check('[6] body skins under the tone sliders', tiles(bodied) === 'African, Young: Freckles|Asian, Young: Natural|Asian, Old: Natural*'
-  && ranges(bodied).length === 2 && ranges(bodied).every((off) => !off) && button(bodied, 'Save for this character') === 'on', tiles(bodied))
+  && ranges(bodied).length === 2 && ranges(bodied).every((off) => !off) && button(bodied, 'Save') === 'on', tiles(bodied))
 check('[6] the last tabs', render(info, draft).indexOf('>Skin<') > 0 && render(info, draft).indexOf('>Skin<') < render(info, draft).indexOf('>Face texture<'))
-check('[6] the skin tone stays on with a ready-made face', ranges(render(withFaces, facedDraft, 'skin')).every((off) => !off) && button(ready, 'Save for this character') === 'on')
+check('[6] the skin tone stays on with a ready-made face', ranges(render(withFaces, facedDraft, 'skin')).every((off) => !off) && button(ready, 'Save') === 'on')
 const both = render(withFaces, worn, 'face'), shapeOnly = { ...worn, head: { ...worn.head, shape_only: true } }
 check('[5] the head from the picture: every face texture can be picked', ['Painted', 'From the picture'].every((b) => button(both, b) === 'on')
   && !/<button[^>]*\sdisabled[^>]*aria-label="Asian/.test(both))
@@ -147,7 +147,7 @@ const shapeFaced = render(withFaces, { ...shapeOnly, skin: facedDraft.skin }, 'f
 check('[5] which is worn', pressed(both) === 'Picture,From the picture' && pressed(render(withFaces, shapeOnly, 'face')) === 'Picture,Painted'
   && pressed(shapeFaced) === 'Picture,Asian, Young: Natural', [pressed(both), pressed(render(withFaces, shapeOnly, 'face')), pressed(shapeFaced)].join(' / '))
 check('[5] the shape alone: the skin tone counts, the face sliders do not', ranges(render(withFaces, shapeOnly, 'skin')).every((off) => !off)
-  && ranges(render(withFaces, shapeOnly, 'nose')).every(Boolean) && button(render(withFaces, shapeOnly), 'Save for this character') === 'on')
+  && ranges(render(withFaces, shapeOnly, 'nose')).every(Boolean) && button(render(withFaces, shapeOnly), 'Save') === 'on')
 check('[5] the head row', button(render(info, worn), 'Take the head again') === 'on' && button(pages.body, 'Take the head again') === 'none'
   && !/<button[^>]*\sdisabled[^>]*aria-label="“Nose/.test(pages.nose) && /<button[^>]*\sdisabled[^>]*aria-label="“Nose/.test(render(info, worn, 'nose'))
   && three(render(info, worn)) === 'on,on,off', three(render(info, worn)))

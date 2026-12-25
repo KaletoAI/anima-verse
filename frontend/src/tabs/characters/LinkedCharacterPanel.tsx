@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -197,10 +198,8 @@ export function LinkedCharacterPanel({
                   </label>
                 ))}
                 {linked ? (
-                  <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !dirtyShared}
-                    onClick={save}>
-                    {t('Save')}
-                  </button>
+                  <DetailToolbar inline dirty={dirtyShared} saving={busy} onSave={() => { void save() }}
+                    onDiscard={() => setShared(storedShared)} />
                 ) : null}
               </span>
               <span className="ga-pp-hint">{t('Goals are never shared: every body has its own.')}</span>

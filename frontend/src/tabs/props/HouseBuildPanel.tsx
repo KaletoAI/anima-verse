@@ -3,6 +3,7 @@ import { Field } from '@anima/player-ui'
 import { SliderInput } from '../../components/SliderInput'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useDraft, useUnsavedGuard } from '../../lib/useDraft'
 import { SurfaceKindSelect } from '../world/SurfaceKindSelect'
 import type { SurfaceKind } from '../world/worldTypes'
@@ -164,8 +165,8 @@ export function HouseBuildPanel({ base, prepareBase, onBuilt, onChanged }: {
           }}>{t('Style default')}</button>
         </Field>)}
       </fieldset>)}
+      <DetailToolbar inline dirty={dirty} saving={busy} onSave={() => { void action('save') }} onDiscard={() => loadSpec(status.spec)} />
       <div className="ga-form-row">
-        <button type="button" className="ga-btn" onClick={() => { void action('save') }}>{t('Save')}</button>
         <button type="button" className="ga-btn" onClick={() => { void action('build') }}>{t('Build')}</button>
         <button type="button" className="ga-btn ga-btn-sm" onClick={() => { void action('reset') }}>{t('Reset footprint from size')}</button>
         <button type="button" className="ga-btn" onClick={() => { void action('copy') }}>{t('Copy layout to all variants')}</button>

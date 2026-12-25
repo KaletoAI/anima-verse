@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -113,17 +114,10 @@ export function KnownLocationsEditor({ character }: { character: string }) {
   return (
     <div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-        <button className="ga-btn ga-btn-sm ga-btn-primary" disabled={!dirty || busy} onClick={save}>
-          {busy ? t('Saving…') : t('Save')}
-        </button>
-        <button className="ga-btn ga-btn-sm" disabled={!dirty || busy} onClick={() => {
-          setKnown(new Set(items.filter((l) => l.is_known).map((l) => l.id)))
-        }}>
-          {t('Reset')}
-        </button>
+        <DetailToolbar inline dirty={dirty} saving={busy} onSave={() => { void save() }}
+          onDiscard={() => setKnown(new Set(items.filter((l) => l.is_known).map((l) => l.id)))} />
         <span style={{ fontSize: '0.82em', opacity: 0.6, marginLeft: 'auto' }}>
           {t('{k} known / {n} total').replace('{k}', String(knownCount)).replace('{n}', String(items.length))}
-          {dirty ? ' · ' + t('unsaved') : ''}
         </span>
       </div>
 

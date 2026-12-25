@@ -11,7 +11,10 @@ import type { Blend } from './surfaceTypes'
 interface SurfaceBlendEditorProps {
   value: { kind: string; blend: Blend }
   onChange: (value: { kind: string; blend: Blend }) => void
+  dirty: boolean
   onSave: () => void
+  /** Back to the stored composition; absent for one that was never saved. */
+  onDiscard?: () => void
   onCancel: () => void
   /** Absent for a composition that was never saved. */
   onDelete?: () => void
@@ -25,7 +28,7 @@ interface SurfaceBlendEditorProps {
 }
 
 export function SurfaceBlendEditor({
-  value, onChange, onSave, onCancel, onDelete, kindThumb, kinds,
+  value, onChange, dirty, onSave, onDiscard, onCancel, onDelete, kindThumb, kinds,
 }: SurfaceBlendEditorProps) {
   const { t } = useI18n()
   const enlarge = useEnlarge()
@@ -42,7 +45,10 @@ export function SurfaceBlendEditor({
     <>
       <DetailToolbar
         title={kind || t('New composition')}
+        saveKind={onDiscard ? undefined : 'create'}
+        dirty={onDiscard ? dirty : dirty || undefined}
         onSave={onSave}
+        onDiscard={onDiscard}
         onCancel={onCancel}
         onDelete={onDelete}
       />

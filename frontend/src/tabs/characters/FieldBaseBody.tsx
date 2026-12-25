@@ -636,11 +636,13 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
   }, [enc, pollStatus, posting, startPoll, t, toast])
 
   /** Save where the body comes from and, with `values`, the sliders — nothing runs; the poll then reports the step due. */
-  const saveShape = async (source: BodyShapeInfo['source'], values?: ShapeValues) => {
+  const putShape = (source: BodyShapeInfo['source'], values?: ShapeValues) =>
+    apiPut(`/characters/${enc}/base-body/shape`, { source, ...values })
+  const saveShape = async (values: ShapeValues) => {
     setShapeSaving(true)
     try {
-      await apiPut(`/characters/${enc}/base-body/shape`, { source, ...values })
-      toast(t('Saved'))
+      await putShape('sliders', values)
+      toast(t('Saved — Run all builds the body when it is due'))
       // The draft stays: the poll's saved values then equal it, and a slider moved meanwhile is not lost.
       startPoll()
     } catch (e) {
@@ -838,8 +840,8 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
         info.front_reference.method, t) : ''}
       onOpenFigure={onOpenFigure} />
     {figure?.build.running && info.activity?.base ? <div className="ga-hint">{t(BUILD_RUNNING_NOTE)}</div> : null}
-    {shape ? <BodySourceSwitch shape={shape} disabled={shapeBusy}
-      onSource={(source) => { void saveShape(source) }} /> : null}
+    {shape ? <BodySourceSwitch character={character} shape={shape} disabled={shapeBusy}
+      onSave={putShape} onSaved={() => startPoll()} /> : null}
     <div className="ga-split ga-split-views ga-split-figure">
       <div className="ga-split-col">
         {shape && shapeValues && !shape.refused && (tab === 'shape' || !model?.url) ? (
@@ -896,7 +898,7 @@ export function FieldBaseBody({ character, onOpenFigure, onOpenGallery, onOpenHa
         {tab === 'shape' && shape && shapeValues ? (
           <BodyShapePanel character={character} shape={shape} draft={shapeValues} group={shapeGroup} disabled={shapeBusy}
             onGroup={setShapeGroup} onDraft={setShapeDraft}
-            onSave={() => { void saveShape('sliders', { phenotypes: shapeValues.phenotypes, details: shapeValues.details,
+            onSave={() => { void saveShape({ phenotypes: shapeValues.phenotypes, details: shapeValues.details,
               skin: shapeValues.skin, head: shapeValues.head ?? null }) }} />
         ) : null}
         {tab === 'views' ? (

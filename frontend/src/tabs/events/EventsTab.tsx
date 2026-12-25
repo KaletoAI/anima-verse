@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useConfirm } from '../../lib/useConfirm'
-import { useUnsavedGuard } from '../../lib/useDraft'
+import { useRecordDraft, useUnsavedGuard } from '../../lib/useDraft'
 import { loadLocations, type LocationRef } from '../../lib/refs'
 
 /**
@@ -70,11 +71,16 @@ export function EventsTab() {
   const [submitting, setSubmitting] = useState(false)
 
   // news presentation (world setting)
-  const [style, setStyle] = useState<NewsStyle>('modern')
-  const [mastheadTitle, setMastheadTitle] = useState('')
-  const [styleDirty, setStyleDirty] = useState(false)
-  const [savingStyle, setSavingStyle] = useState(false)
-  const styleDirtyRef = useUnsavedGuard(styleDirty)
+  const [storedNews, setStoredNews] = useState<{ style: NewsStyle; title: string }>({ style: 'modern', title: '' })
+  const news = useRecordDraft({
+    id: 'news', stored: storedNews,
+    save: async (_, next) => {
+      const sent = { ...next, title: next.title.trim() }
+      await apiPut('/world/settings', { news: sent })
+      return { message: t('News style saved') }
+    },
+  })
+  const { style, title: mastheadTitle } = news.draft
   useUnsavedGuard(text.trim() !== '')
 
   const locName = useCallback(
@@ -100,14 +106,11 @@ export function EventsTab() {
     reload()
     apiGet<{ news?: { style?: string; title?: string } }>('/world/settings')
       .then((s) => {
-        // Runs again after a switch of the interface language: an edited style stays.
-        if (styleDirtyRef.current) return
         const st = (s.news?.style as NewsStyle) || 'modern'
-        setStyle(['modern', 'newspaper', 'flyer'].includes(st) ? st : 'modern')
-        setMastheadTitle(s.news?.title || '')
+        setStoredNews({ style: ['modern', 'newspaper', 'flyer'].includes(st) ? st : 'modern', title: s.news?.title || '' })
       })
       .catch(() => {})
-  }, [reload, styleDirtyRef])
+  }, [reload])
 
   const handleCreate = useCallback(
     async (e: FormEvent) => {
@@ -149,19 +152,6 @@ export function EventsTab() {
     [reload, t, toast],
   )
 
-  const saveStyle = useCallback(async () => {
-    setSavingStyle(true)
-    try {
-      await apiPut('/world/settings', { news: { style, title: mastheadTitle.trim() } })
-      setStyleDirty(false)
-      toast(t('News style saved'))
-    } catch (e) {
-      toast(t('Save failed') + ': ' + (e as Error).message, 'error')
-    } finally {
-      setSavingStyle(false)
-    }
-  }, [style, mastheadTitle, t, toast])
-
   return (
     <div className="ga-page-scroll">
       <h2 style={{ fontSize: 16, marginBottom: 6 }}>{t('Events')}</h2>
@@ -177,10 +167,7 @@ export function EventsTab() {
             <select
               className="ga-input"
               value={style}
-              onChange={(e) => {
-                setStyle(e.target.value as NewsStyle)
-                setStyleDirty(true)
-              }}
+              onChange={(e) => news.set({ style: e.target.value as NewsStyle })}
             >
               {NEWS_STYLES.map((s) => (
                 <option key={s.value} value={s.value}>
@@ -197,23 +184,13 @@ export function EventsTab() {
             <input
               className="ga-input"
               value={mastheadTitle}
-              onChange={(e) => {
-                setMastheadTitle(e.target.value)
-                setStyleDirty(true)
-              }}
+              onChange={(e) => news.set({ title: e.target.value })}
               placeholder={t('e.g. The Daily Herald')}
             />
           </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-            <button
-              className="ga-btn ga-btn-primary"
-              onClick={saveStyle}
-              disabled={!styleDirty || savingStyle}
-            >
-              {savingStyle ? t('Saving…') : t('Save style')}
-            </button>
-          </div>
         </div>
+        <DetailToolbar inline dirty={news.dirty} saving={news.saving} onDiscard={news.discard}
+          onSave={() => { void news.save() }} />
       </section>
 
       <section className="ga-sched-section">

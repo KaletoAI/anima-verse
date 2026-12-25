@@ -385,8 +385,10 @@ export function SurfaceTexturesTab() {
           <SurfaceBlendEditor
             value={blendEdit}
             onChange={setBlendEdit}
+            dirty={JSON.stringify(blendEdit) !== blendBase}
             onSave={saveBlend}
-            onCancel={() => guard(() => { setBlendEdit(null); setSel('') })}
+            onDiscard={sel.startsWith('blend:') ? () => setBlendEdit(JSON.parse(blendBase) as { kind: string; blend: Blend }) : undefined}
+            onCancel={() => { setBlendEdit(null); setSel('') }}
             onDelete={blends[blendEdit.kind]
               ? () => ask({ title: t('Delete composition'), run: () => removeBlend(blendEdit.kind),
                 message: t('“{name}” is deleted for good.').replace('{name}', blendEdit.kind) }) : undefined}

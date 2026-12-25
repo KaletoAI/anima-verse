@@ -76,6 +76,8 @@ export function SoulEditor({ character, onDirty }: {
   const [files, setFiles] = useState<SoulFileMeta[]>([])
   const [section, setSection] = useState('')
   const [raw, setRaw] = useState('')
+  /** The open file as it is stored. */
+  const [stored, setStored] = useState('')
   const [fileDefault, setFileDefault] = useState('locked')
   const [sharedFrom, setSharedFrom] = useState('')
   const [dirty, setDirty] = useState(false)
@@ -96,6 +98,7 @@ export function SoulEditor({ character, onDirty }: {
         )
         setSection(sec)
         setRaw(data.raw || '')
+        setStored(data.raw || '')
         setFileDefault(data.file_default || 'locked')
         setSharedFrom(data.shared_from || '')
         setDirty(false)
@@ -138,6 +141,7 @@ export function SoulEditor({ character, onDirty }: {
           if (cancelled) return
           setSection(first)
           setRaw(d.raw || '')
+          setStored(d.raw || '')
           setFileDefault(d.file_default || 'locked')
           setSharedFrom(d.shared_from || '')
         }
@@ -159,6 +163,7 @@ export function SoulEditor({ character, onDirty }: {
       await apiPost(`/characters/${encodeURIComponent(character)}/soul/file/${encodeURIComponent(section)}`, {
         content: raw,
       })
+      setStored(raw)
       setDirty(false)
       toast(t('Saved'))
     } catch (e) {
@@ -208,6 +213,7 @@ export function SoulEditor({ character, onDirty }: {
                 {t('from {name}').replace('{name}', sharedFrom)}
               </span>
             ) : (
+              <>
               <button
                 type="button"
                 className="ga-btn ga-btn-sm ga-btn-primary"
@@ -216,6 +222,12 @@ export function SoulEditor({ character, onDirty }: {
               >
                 {saving ? t('Saving…') : t('Save')}
               </button>
+              {dirty ? <span className="ga-dirty-marker" role="status">● {t('Unsaved changes')}</span> : null}
+              <button type="button" className="ga-btn ga-btn-sm" disabled={!dirty || saving}
+                title={t('Back to the saved values')} onClick={() => { setRaw(stored); setDirty(false) }}>
+                {t('Discard changes')}
+              </button>
+              </>
             )}
           </div>
           <textarea

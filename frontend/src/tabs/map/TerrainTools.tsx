@@ -1496,8 +1496,8 @@ export function TerrainToolbar({
                   disabled={draftLen < (isLine ? MIN_STROKE_POINTS : MIN_POINTS)}
                   onClick={onCloseDraft}
                   title={isLine
-                    ? t('Turn the line into an area and save it')
-                    : t('Close the ring and save the area')}>
+                    ? t('Turn the line into an area; the map’s Save stores it')
+                    : t('Close the ring; the map’s Save stores the area')}>
                   {isLine ? t('Finish') : t('Close')}
                 </button>
                 <button type="button" className="ga-btn ga-btn-sm"
@@ -1556,7 +1556,7 @@ export function TerrainToolbar({
                     <button type="button" className="ga-btn ga-btn-sm"
                       disabled={draftLen < MIN_POINTS}
                       onClick={onCloseDraft}
-                      title={t('Close the ring and save the height area')}>
+                      title={t('Close the ring; the map’s Save stores the height area')}>
                       {t('Close')}
                     </button>
                     <button type="button" className="ga-btn ga-btn-sm"

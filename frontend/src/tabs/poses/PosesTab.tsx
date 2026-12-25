@@ -43,7 +43,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
-import { useUnsavedScope } from '../../lib/useDraft'
+import { useRecordDraft, useUnsavedScope } from '../../lib/useDraft'
 import { Field } from '@anima/player-ui'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { ListHeader } from '../../components/ListHeader'
@@ -312,9 +312,20 @@ export function PosesTab() {
   const [onlyMissing, setOnlyMissing] = useState(false)
   // '' = no place-type filter on the list
   const [groupFilter, setGroupFilter] = useState('')
-  // Editable copy of the whole `groups` block — PUT /poses/groups replaces it
-  // as a whole, so it is edited as a whole and saved with one button.
-  const [groupsDraft, setGroupsDraft] = useState<Record<string, PlaceType>>({})
+  // The whole `groups` block is ONE record — PUT /poses/groups replaces it as a whole.
+  // The server says where each effective group COMES FROM (`_store`); the
+  // draft carries where it GOES (`store`), which starts out the same.
+  const storedGroups = useMemo((): { groups: Record<string, PlaceType> } => ({ groups: Object.fromEntries(
+    Object.entries(data.groups || {}).map(([k, g]) => [k, { ...g, store: g._store || 'shared' }]),
+  ) }), [data.groups])
+  const groupsRecord = useRecordDraft({
+    id: 'place-types', stored: storedGroups,
+    save: async (_, next) => { await apiPut('/poses/groups', next); return {} },
+  })
+  const groupsDraft = groupsRecord.draft.groups
+  const setGroups = groupsRecord.set
+  const setGroupsDraft = useCallback((change: (groups: Record<string, PlaceType>) => Record<string, PlaceType>) =>
+    setGroups((record) => ({ groups: change(record.groups) })), [setGroups])
   const [newGroupKey, setNewGroupKey] = useState('')
   // The place-type editor is collapsed by default: it lives above the catalog
   // list in the narrow left column and would otherwise squeeze the list.
@@ -645,17 +656,6 @@ export function PosesTab() {
     setGroupFilter('')
   }, [axis, expressionSet])
 
-  // The server is the truth for the place types: every (re)load restarts the
-  // editable copy from what was just fetched.
-  useEffect(() => {
-    // The server says where each effective group COMES FROM (`_store`); the
-    // draft carries where it GOES (`store`), which starts out the same.
-    setGroupsDraft(Object.fromEntries(
-      Object.entries(data.groups || {}).map(([k, g]) => [k, { ...g, store: g._store || 'shared' }]),
-    ))
-    setNewGroupKey('')
-  }, [data.groups])
-
   /** The poses a follow pose may name: solo ones only (a follow has no
    *  partner to play the other half). */
   const soloPoseKeys = useMemo(
@@ -943,7 +943,7 @@ export function PosesTab() {
     setGroupsDraft((prev) =>
       prev[key] ? { ...prev, [key]: { ...prev[key], ...patch } } : prev,
     )
-  }, [])
+  }, [setGroupsDraft])
 
   const addGroup = useCallback(() => {
     const key = newGroupKey.trim().toLowerCase()
@@ -960,7 +960,7 @@ export function PosesTab() {
       [key]: { label: key, root_drop: 0, default: '', needs_place: true, store: 'shared' },
     }))
     setNewGroupKey('')
-  }, [groupsDraft, newGroupKey, t, toast])
+  }, [groupsDraft, newGroupKey, setGroupsDraft, t, toast])
 
   const removeGroup = useCallback((key: string) => {
     setGroupsDraft((prev) => {
@@ -968,17 +968,7 @@ export function PosesTab() {
       delete next[key]
       return next
     })
-  }, [])
-
-  const saveGroups = useCallback(async () => {
-    try {
-      await apiPut('/poses/groups', { groups: groupsDraft })
-      toast(t('Saved'))
-      await load()
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-    }
-  }, [groupsDraft, load, t, toast])
+  }, [setGroupsDraft])
 
   /** The `root_drop` of one place type, as a FRACTION of the figure height —
    *  0 for an unknown or empty one. The clip surfaces calibrate their preview
@@ -1347,14 +1337,9 @@ export function PosesTab() {
                     <button type="button" className="ga-btn ga-btn-sm" onClick={addGroup}>
                       + {t('Place type')}
                     </button>
-                    <button
-                      type="button"
-                      className="ga-btn ga-btn-sm ga-btn-primary"
-                      onClick={saveGroups}
-                    >
-                      {t('Save place types')}
-                    </button>
                   </div>
+                  <DetailToolbar inline dirty={groupsRecord.dirty} saving={groupsRecord.saving} onDiscard={groupsRecord.discard}
+                    onSave={() => { void groupsRecord.save().then((ok) => { if (ok) void load() }) }} />
                 </div>
               ) : null}
             </div>
@@ -1595,7 +1580,11 @@ export function PosesTab() {
                         : t('New expression')
                       : draft.key
                 }
+                saveKind={isNew ? 'create' : undefined}
+                dirty={isNew ? entryDirty || undefined : entryDirty}
                 onSave={save}
+                onDiscard={isNew ? undefined : () => setDraft(JSON.parse(draftBase) as Entry | null)}
+                onCancel={isNew ? () => { openDraft(null); setIsNew(false); setApproveOf('') } : undefined}
                 onDelete={isNew || draft.deletable === false || draft.resettable ? undefined : () => setDeleteOpen(true)}
               />
               {!isNew && draft.resettable && <button type="button" className="ga-btn ga-btn-sm"

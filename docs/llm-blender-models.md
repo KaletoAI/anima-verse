@@ -39,7 +39,7 @@ palette, wall thickness and plinth height, corner/frame treatments, timber
 framing, roof forms and pitch/overhang ranges, towers, chimneys and ornament
 switches/densities. `hull_styles.validate_style` clamps the schema. Texture
 kinds resolve through the surface library, with fallback colours when missing.
-**Edit hull style** opens its JSON document. **Save as world override** uses
+**Edit hull style** opens its JSON document. **Save** uses
 `PUT /world/hull-styles/{id}` to replace that whole entry in the world DB;
 **Reset to shipped** deletes the override. Shipped files stay intact.
 

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CleanupDialog } from './CleanupDialog'
 import { cleanupCounts } from './cleanup'
 import { ConfirmDialog } from '@anima/player-ui'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -255,7 +256,8 @@ export function IntentsTab() {
   const [form, setForm] = useState<FormState>(INITIAL_FORM)
   // What the form was opened with: the empty form, or the intent being edited.
   const [opened, setOpened] = useState<FormState>(INITIAL_FORM)
-  const { guard, dialog: discardDialog } = useDiscardGuard(JSON.stringify(form) !== JSON.stringify(opened))
+  const dirty = JSON.stringify(form) !== JSON.stringify(opened)
+  const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
   const openForm = useCallback((next: FormState) => { setForm(next); setOpened(next) }, [])
   const [submitting, setSubmitting] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -367,8 +369,7 @@ export function IntentsTab() {
   )
 
   const handleSubmit = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault()
+    async () => {
       if (!form.title.trim()) {
         toast(t('Title is required'), 'error')
         return
@@ -677,7 +678,7 @@ export function IntentsTab() {
 
       <section className="ga-sched-section">
         <h3>{editingId ? t('Edit intent') : t('Create intent')}</h3>
-        <form className="ga-sched-form" onSubmit={handleSubmit}>
+        <form className="ga-sched-form" onSubmit={(e) => { e.preventDefault(); void handleSubmit() }}>
           <div className="ga-sched-form-row">
             <div className="ga-sched-field">
               <label>{t('Plan type')}</label>
@@ -914,20 +915,9 @@ export function IntentsTab() {
               </select>
             </div>
           </div>
-          <div className="ga-sched-form-row">
-            <button type="submit" className="ga-btn ga-btn-primary" disabled={submitting}>
-              {submitting
-                ? t('Saving…')
-                : editingId
-                  ? t('Save changes')
-                  : t('Create')}
-            </button>
-            {editingId ? (
-              <button type="button" className="ga-btn" onClick={() => guard(resetForm)} disabled={submitting}>
-                {t('Cancel')}
-              </button>
-            ) : null}
-          </div>
+          <DetailToolbar inline saveKind={editingId ? undefined : 'create'} dirty={editingId ? dirty : dirty || undefined}
+            saving={submitting} onSave={() => { void handleSubmit() }}
+            onDiscard={editingId ? () => setForm(opened) : undefined} onCancel={editingId ? resetForm : undefined} />
         </form>
       </section>
 

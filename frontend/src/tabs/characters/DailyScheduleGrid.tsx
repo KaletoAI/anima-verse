@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog } from '@anima/player-ui'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -127,10 +128,7 @@ export function DailyScheduleGrid({
   // below; the role beside it (if any) survives.
   const [orphanCount, setOrphanCount] = useState(0)
 
-  // (Re)build the slot map whenever the loaded schedule changes — an edited grid stays (the host mounts one grid per
-  // character, so it is always the same schedule).
-  useEffect(() => {
-    if (dirtyRef.current) return
+  const fill = useCallback(() => {
     const map: SlotMap = {}
     let orphans = 0
     for (const s of initialSlots || []) {
@@ -146,7 +144,10 @@ export function DailyScheduleGrid({
     setOrphanCount(orphans)
     setEnabled(initialEnabled)
     setDirty(false)
-  }, [dirtyRef, initialSlots, initialEnabled, idToCanonical, nameToCanonical])
+  }, [initialSlots, initialEnabled, idToCanonical, nameToCanonical])
+  // (Re)build the slot map whenever the loaded schedule changes — an edited grid stays (the host mounts one grid per
+  // character, so it is always the same schedule).
+  useEffect(() => { if (!dirtyRef.current) fill() }, [dirtyRef, fill])
 
   const slotsRef = useRef(slots)
   slotsRef.current = slots
@@ -330,19 +331,9 @@ export function DailyScheduleGrid({
         </table>
       </div>
 
-      <div className="ga-form-row" style={{ marginTop: 8, gap: 8 }}>
-        <button
-          type="button"
-          className="ga-btn ga-btn-sm ga-btn-primary"
-          disabled={!dirty || saving}
-          onClick={save}
-        >
-          {saving ? t('Saving…') : t('Save schedule')}
-        </button>
-        <button type="button" className="ga-btn ga-btn-sm ga-btn-danger" disabled={saving} onClick={clearAll}>
-          {t('Delete schedule')}
-        </button>
-      </div>
+      {/* Hours that named a gone place are out already: Save rests only while nothing at all is to store. */}
+      <DetailToolbar inline dirty={dirty || (orphanCount > 0 ? undefined : false)} saving={saving}
+        onSave={() => { void save() }} onDiscard={fill} deleteLabel={t('Delete schedule')} onDelete={clearAll} />
 
       <ConfirmDialog
         open={confirmClear}

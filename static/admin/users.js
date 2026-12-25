@@ -26,6 +26,21 @@ function isEdited() {
     return EDIT_OPENED !== null && editFields() !== EDIT_OPENED;
 }
 
+/** Save rests while an existing user is unchanged; a new one can always be tried. */
+function paintEditBar() {
+    const edited = isEdited();
+    const save = document.getElementById('edit-save');
+    const discard = document.getElementById('edit-discard');
+    save.textContent = EDIT_ID ? 'Save' : 'Create';
+    save.disabled = !!EDIT_ID && !edited;
+    discard.hidden = !EDIT_ID;
+    discard.disabled = !edited;
+    document.getElementById('edit-unsaved').hidden = !edited;
+}
+for (const event of ['input', 'change']) {
+    window.addEventListener(event, () => { if (EDIT_OPENED !== null) paintEditBar(); });
+}
+
 window.addEventListener('beforeunload', e => {
     if (!isEdited()) return;
     e.preventDefault();
@@ -94,10 +109,12 @@ function openEdit(userId) {
     ).join('');
     document.getElementById('modal-bg').classList.add('show');
     EDIT_OPENED = editFields();
+    paintEditBar();
 }
 
 function toggleAllChars(checked) {
     document.querySelectorAll('#edit-chars-box input[type="checkbox"]').forEach(cb => { cb.checked = !!checked; });
+    paintEditBar();
 }
 
 // Cancel: asks first when something was changed or typed.

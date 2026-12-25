@@ -11,6 +11,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background:#0
 .topbar button.primary:hover { background:#2ea043; }
 .topbar label { font-size:11px; color:#8b949e; }
 #status { margin-left:auto; font-size:11px; color:#8b949e; }
+.unsaved { color:#d29922; font-size:12px; }
 #status.ok { color:#3fb950; }
 #status.err { color:#f85149; }
 .cols { flex:1; display:flex; min-height:0; }

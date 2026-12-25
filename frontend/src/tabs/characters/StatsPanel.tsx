@@ -15,14 +15,11 @@
  *
  * An edit queues the WHOLE map under the profile key `status_effects` — one
  * pending field, exactly as the one `/profile` request it produces — so the
- * Character tab's Save writes every value that was touched. Without a draft
- * (no `queueField`) each edit saves itself, the same way the field renderer
- * behaves outside the Character tab.
+ * Character tab's Save writes every value that was touched.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
-import { apiGet, apiPost } from '../../lib/api'
-import { useToast } from '../../lib/Toast'
+import { apiGet } from '../../lib/api'
 import { StatHistory } from './StatHistory'
 import { Field } from '@anima/player-ui'
 
@@ -39,8 +36,8 @@ export function StatsPanel({
   savedSignal,
 }: {
   character: string
-  /** Remember the whole map instead of saving it (the Character tab's draft). */
-  queueField?: (scope: 'profile' | 'config', key: string, value: unknown) => void
+  /** Remember the whole map (the Character tab's draft). */
+  queueField: (scope: 'profile' | 'config', key: string, value: unknown) => void
   /** The draft's version of `status_effects`, laid over the server's values. */
   draftStatus?: Record<string, unknown>
   /** Bumped by a Discard — reloads the server values and drops what was typed. */
@@ -50,14 +47,12 @@ export function StatsPanel({
   savedSignal?: number
 }) {
   const { t, lang } = useI18n()
-  const { toast } = useToast()
   const [server, setServer] = useState<Record<string, unknown>>({})
   const [meta, setMeta] = useState<Record<string, BarMeta>>({})
   const [boosts, setBoosts] = useState<Record<string, { boost: number }>>({})
   const [sel, setSel] = useState('')
   const [local, setLocal] = useState('')
   const [loaded, setLoaded] = useState(false)
-  const [historyRevision, setHistoryRevision] = useState(0)
 
   useEffect(() => {
     let alive = true
@@ -108,7 +103,7 @@ export function StatsPanel({
     return name || key
   }
 
-  const commit = async (raw: string) => {
+  const commit = (raw: string) => {
     if (!sel) return
     const txt = raw.trim()
     const value: unknown = txt === '' ? '' : Number(txt)
@@ -118,26 +113,12 @@ export function StatsPanel({
     }
     if (String(value) === String(current ?? '')) return
     const next = { ...eff, [sel]: value }
-    if (queueField) {
-      queueField('profile', 'status_effects', next)
-      return
-    }
-    try {
-      await apiPost(`/characters/${encodeURIComponent(character)}/profile`, {
-        fields: { status_effects: next },
-      })
-      setServer(next)
-      setHistoryRevision(n => n + 1)
-      toast(t('Saved'))
-    } catch (e) {
-      toast(t('Error') + ': ' + (e as Error).message, 'error')
-      setLocal(current === null || current === undefined ? '' : String(current))
-    }
+    queueField('profile', 'status_effects', next)
   }
 
   if (loaded && !keys.length) {
     return <><div className="ga-hint">{t('This character has no status values.')}</div>
-      <StatHistory character={character} revision={`${savedSignal}:${discardSignal}:${historyRevision}`} label={label} /></>
+      <StatHistory character={character} revision={`${savedSignal}:${discardSignal}`} label={label} /></>
   }
 
   return (
@@ -180,7 +161,7 @@ export function StatsPanel({
           .replace('{value}', String(Math.max(0, Number(local || 0) + boosts[sel].boost)))
           .replace('{boost}', boosts[sel].boost >= 0 ? `+${boosts[sel].boost}` : String(boosts[sel].boost))}
       </div>}
-      <StatHistory character={character} revision={`${savedSignal}:${discardSignal}:${historyRevision}`} label={label} />
+      <StatHistory character={character} revision={`${savedSignal}:${discardSignal}`} label={label} />
     </>
   )
 }

@@ -24,6 +24,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChannelOverride, CollisionPayload } from '@anima/scene-render'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useRecordDraft } from '../../lib/useDraft'
@@ -254,16 +255,11 @@ export function CollisionChannels({ character, collision, overrides, declaration
               {t('This channel is built into the body: the wire shows the new values at once, the opening and the teeth follow with the next Build (extension step, local, 0 jobs).')}
             </div>
           ) : null}
-          <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
-            <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={busy || !changed}
-              title={t('Stores the values only — nothing is recomputed, no jobs')}
-              onClick={() => { wrote.current = false; void save().then(() => { if (wrote.current) void onSaved() }) }}>{t('Save')}</button>
-            <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !changed}
-              title={t('Back to the saved values')} onClick={discard}>{t('Discard changes')}</button>
-            <button type="button" className="ga-btn ga-btn-sm" disabled={busy || atDefaults}
+          <DetailToolbar inline dirty={changed} saving={saving} disabled={disabled} onDiscard={discard}
+            onSave={() => { wrote.current = false; void save().then(() => { if (wrote.current) void onSaved() }) }}
+            extra={<button type="button" className="ga-btn ga-btn-sm" disabled={busy || atDefaults}
               title={t('Puts the defaults into the fields — Save stores them')}
-              onClick={() => setEdited({ channels: defaults, teeth: TEETH_DEFAULTS })}>{t('Reset to default')}</button>
-          </div>
+              onClick={() => setEdited({ channels: defaults, teeth: TEETH_DEFAULTS })}>{t('Reset to default')}</button>} />
           <div className="ga-hint" style={{ fontSize: 10 }}>{t('Saving stores only — no jobs. What becomes due shows here.')}</div>
         </>
       )}

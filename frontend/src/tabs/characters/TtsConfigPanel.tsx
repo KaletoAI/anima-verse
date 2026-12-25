@@ -17,6 +17,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Field } from '@anima/player-ui'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -143,14 +144,12 @@ function ReferenceTranscript({
         disabled={!loaded || busy}
         onChange={(e) => setText(e.target.value)}
       />
-      <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', paddingTop: 4 }}>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={!loaded || busy} onClick={() => { void regenerate() }}>
+      <DetailToolbar inline dirty={text !== savedText} saving={busy} disabled={!loaded}
+        onSave={() => { void save() }} onDiscard={() => setText(savedText)}
+        extra={<button type="button" className="ga-btn ga-btn-sm" disabled={!loaded || busy || text !== savedText}
+          title={text !== savedText ? t('Save or discard your edits first') : undefined} onClick={() => { void regenerate() }}>
           {t('Transcribe again')}
-        </button>
-        <button type="button" className="ga-btn ga-btn-sm" disabled={!loaded || busy} onClick={() => { void save() }}>
-          {t('Save transcript')}
-        </button>
-      </div>
+        </button>} />
     </Field>
   )
 }
@@ -173,7 +172,7 @@ export function TtsConfigPanel({
   savedSignal,
 }: {
   character: string
-  queueField?: (scope: 'profile' | 'config', key: string, value: unknown) => void
+  queueField: (scope: 'profile' | 'config', key: string, value: unknown) => void
   draftConfig?: Record<string, unknown>
   discardSignal?: number
   savedSignal?: number
@@ -252,15 +251,7 @@ export function TtsConfigPanel({
   const modelKnown = !rawModel || models.some((m) => m.id === rawModel)
   const extraMeta = activeModel?.extra_param || null
 
-  const updateField = (key: string, value: unknown) => {
-    if (queueField) {
-      queueField('config', key, value)
-    } else {
-      void apiPost(`/characters/${encodeURIComponent(character)}/config`, { fields: { [key]: value } })
-        .then(() => setServerCfg((prev) => ({ ...prev, [key]: value })))
-        .catch((e) => toast((e as Error).message, 'error'))
-    }
-  }
+  const updateField = (key: string, value: unknown) => queueField('config', key, value)
 
   const onVoiceChange = (val: string) => {
     updateField('tts_voice', val)

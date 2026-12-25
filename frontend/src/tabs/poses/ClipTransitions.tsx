@@ -19,6 +19,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ClipPreview } from './ClipPreview'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet, apiPut } from '../../lib/api'
 import { useUnsavedGuard } from '../../lib/useDraft'
@@ -194,15 +195,8 @@ export function ClipTransitions({ poses, onSaved }: {
           <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !transitions} onClick={addRule}>
             {t('Add rule')}
           </button>
-          <button type="button" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!dirty || busy}
-            data-testid="transitions-save" onClick={() => void save()}>
-            {busy ? t('Saving…') : t('Save')}
-          </button>
-          {dirty && !busy ? (
-            <button type="button" className="ga-btn ga-btn-sm" onClick={() => { setDraft(transitions || []); setSelected(null) }}>
-              {t('Cancel')}
-            </button>
-          ) : null}
+          <DetailToolbar inline dirty={dirty} saving={busy} onSave={() => { void save() }}
+            onDiscard={() => { setDraft(transitions || []); setSelected(null) }} />
         </div>
         <span className="ga-hint" data-testid="transitions-consequence">
           {dirty ? t('Saves {n} changed rules into the list; no jobs. Figures use them from the next pose change.')

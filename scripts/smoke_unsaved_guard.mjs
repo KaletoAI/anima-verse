@@ -492,7 +492,7 @@ try {
     const settle = () => new Promise((r) => { setTimeout(r, 20); });
     await settle();
     return {
-      requests, answers, win,
+      requests, answers, win, el,
       sel: el('sel-template'),
       async type() { el('editor').value = 'typed'; el('editor').on.input(); await settle(); },
       async pick(path) { el('sel-template').value = path; el('sel-template').on.change({ target: el('sel-template') }); await settle(); },
@@ -508,10 +508,18 @@ try {
   }
   const page = await templatesPage(readFileSync(join(ROOT, 'static/admin/templates.js'), 'utf8'));
   eq('templates, clean: a reload does not ask', page.reloadAsks(), false);
+  const bar = () => ['btn-save', 'btn-discard'].map((id) => page.el(id).disabled).concat(page.el('unsaved-mark').hidden).join();
+  eq('templates, clean: Save and Discard rest', bar(), 'true,true,true');
   await page.pick('b.md');
   eq('templates, clean: another template opens at once', page.win.asked, 0);
   await page.type();
   eq('templates, typed: a reload asks', page.reloadAsks(), true);
+  eq('templates, typed: Save and Discard are awake', bar(), 'false,false,false');
+  page.answers.push(true);
+  await page.click('btn-discard');
+  eq('templates, discarded: asked, the stored text, Save rests', [page.win.asked, page.text(), bar()].join(), '1,text,true,true,true');
+  page.win.asked = 0;
+  await page.type();
   page.answers.push(false);
   await page.pick('a.md');
   eq('templates, typed, stay: asked, text and select stay',
@@ -533,6 +541,31 @@ try {
   await oldPage.click('btn-delete-override');
   eq('old templates: the first click deleted', oldPage.deletes(), 1);
 
+  // The settings page: the bar itself, cut out of the page script (the rest of it needs the whole schema).
+  const settingsSrc = readFileSync(join(ROOT, 'static/admin/settings.js'), 'utf8');
+  const barEls = Object.fromEntries(['btn-save', 'btn-discard', 'unsaved-mark'].map((id) => [id, {}]));
+  let reloads = 0, listen;
+  const settingsAnswers = [false, true];
+  const barCtx = vm.createContext({ location: { reload() { reloads += 1; } },
+    document: { getElementById: (id) => barEls[id], addEventListener: (_type, fn) => { listen = fn; } },
+    window: { AdminCore: { askDiscard: async () => settingsAnswers.shift() } } });
+  vm.runInContext('var DIRTY = false, MUTATION_REVISION = 0;'
+    + settingsSrc.slice(settingsSrc.indexOf('/** Save · ●'), settingsSrc.indexOf('function touchPath(')), barCtx);
+  const settingsBar = () => [barEls['btn-save'].textContent, barEls['btn-save'].disabled, barEls['btn-discard'].disabled,
+    barEls['unsaved-mark'].hidden].join();
+  barCtx.paintSaveBar();
+  eq('settings, clean: Save and Discard rest', settingsBar(), 'Save,true,true,true');
+  listen({ target: { matches: () => false } });
+  eq('settings, a filter typed: still clean', settingsBar(), 'Save,true,true,true');
+  listen({ target: { matches: () => true } });
+  eq('settings, a field typed: Save and Discard are awake', settingsBar(), 'Save,false,false,false');
+  barCtx.paintSaveBar(true);
+  eq('settings, saving: both rest', settingsBar(), 'Saving…,true,true,false');
+  await barCtx.discardConfig();
+  eq('settings, discard, stay', [reloads, barCtx.DIRTY].join(), '0,true');
+  await barCtx.discardConfig();
+  eq('settings, discard: read again, without a second question', [reloads, barCtx.DIRTY].join(), '1,false');
+
   /** The Users page: its dialog, with the question answered from `answers`. */
   const usersPage = (source) => {
     const els = {};
@@ -553,11 +586,16 @@ try {
   eq('users, dialog closed: a reload does not ask', users.reloadAsks(), false);
   users.ctx.openEdit('u1');
   eq('users, untouched: a reload does not ask', users.reloadAsks(), false);
+  const userBar = () => [users.el('edit-save').textContent, users.el('edit-save').disabled, users.el('edit-discard').disabled,
+    users.el('edit-unsaved').hidden].join();
+  eq('users, untouched: Save and Discard rest', userBar(), 'Save,true,true,true');
   await users.ctx.leaveEdit();
   eq('users, untouched: Cancel closes at once', [users.asked(), users.open()].join(), '0,false');
   users.ctx.openEdit('u1');
   users.check([]);
   eq('users, a character unticked: a reload asks', users.reloadAsks(), true);
+  users.ctx.paintEditBar();
+  eq('users, a character unticked: Save and Discard are awake', userBar(), 'Save,false,false,false');
   users.check(['Alpha']);
   eq('users, ticked again: a reload does not ask', users.reloadAsks(), false);
   users.el('edit-password').value = 'x';

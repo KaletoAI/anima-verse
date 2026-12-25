@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
@@ -65,8 +66,8 @@ export function SecretsEditor({ character }: { character: string }) {
   const [editingId, setEditingId] = useState<string | null>(null) // null = closed, '' = new
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [opened, setOpened] = useState<FormState>(EMPTY_FORM)
-  const { guard, dialog: discardDialog } = useDiscardGuard(
-    editingId !== null && JSON.stringify(form) !== JSON.stringify(opened))
+  const dirty = editingId !== null && JSON.stringify(form) !== JSON.stringify(opened)
+  const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
   const [saving, setSaving] = useState(false)
   const [generating, setGenerating] = useState(false)
 
@@ -296,19 +297,9 @@ export function SecretsEditor({ character }: { character: string }) {
               onChange={(e) => setForm((f) => ({ ...f, consequences: e.target.value }))}
             />
           </Field>
-          <div className="ga-form-row" style={{ marginTop: 6, gap: 8 }}>
-            <button
-              type="button"
-              className="ga-btn ga-btn-sm ga-btn-primary"
-              disabled={saving}
-              onClick={save}
-            >
-              {saving ? t('Saving…') : t('Save')}
-            </button>
-            <button type="button" className="ga-btn ga-btn-sm" onClick={() => guard(() => setEditingId(null))}>
-              {t('Cancel')}
-            </button>
-          </div>
+          <DetailToolbar inline saveKind={editingId ? undefined : 'create'} dirty={dirty} saving={saving}
+            onSave={() => { void save() }} onDiscard={editingId ? () => setForm(opened) : undefined}
+            onCancel={() => setEditingId(null)} />
         </div>
       ) : null}
 

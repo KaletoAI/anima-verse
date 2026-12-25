@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Field } from '@anima/player-ui'
 import { ConfirmDialog } from '@anima/player-ui'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { HiddenHere, VariantMark } from '../../components/VariantMark'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
@@ -159,7 +160,7 @@ export function RoomLightsEditor({ lights, onChange }: { lights: RoomLight[]; on
   </section>
 }
 
-/** The world lights (§ A9c): each saved on its own, at once. */
+/** The world lights (§ A9c): each has its own Save. */
 export function WorldLightsPanel() {
   const { t } = useI18n()
   const marks = useVariantMarks()
@@ -168,6 +169,9 @@ export function WorldLightsPanel() {
   const [drafts, setDrafts] = useState<Record<string, WorldLight>>({})
   const [creating, setCreating] = useState<WorldLight | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  /** The light being stored (`NEW` = the one being created). */
+  const NEW = ''
+  const [busy, setBusy] = useState<string | null>(null)
   const isEdited = (row: WorldLight) => drafts[row.id] !== undefined && differs(drafts[row.id], row)
   useUnsavedGuard((rows ?? []).some(isEdited) || (creating !== null && differs(creating, NEW_WORLD_LIGHT)))
   /** Drops one light's draft; the drafts of the others survive its save. */
@@ -181,13 +185,15 @@ export function WorldLightsPanel() {
   useEffect(() => { void load() }, [load])
   const body = (w: WorldLight) => ({ x: w.x, z: w.z, height_m: w.height_m, label: w.label || '', light: w.light })
   const saveRow = async (w: WorldLight) => {
+    setBusy(w.id)
     try { await apiPut(`/world/world-lights/${encodeURIComponent(w.id)}`, body(w)); toast(t('Saved')); await load()
       setDrafts((cur) => { if (cur[w.id] !== w) return cur; const next = { ...cur }; delete next[w.id]; return next }) }
-    catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') }
+    catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') } finally { setBusy(null) }
   }
   const create = async (w: WorldLight) => {
+    setBusy(NEW)
     try { await apiPost('/world/world-lights', body(w)); toast(t('Saved')); setCreating(null); await load() }
-    catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') }
+    catch (e) { toast(t('Error') + ': ' + (e as Error).message, 'error') } finally { setBusy(null) }
   }
   const remove = async (id: string) => {
     setConfirmDelete(null)
@@ -206,7 +212,7 @@ export function WorldLightsPanel() {
   if (!rows) return <div>{t('Loading…')}</div>
   return <section>
     <div className="ga-form-section-label">{t('World lights')} ({rows.length})</div>
-    <p className="ga-hint">{t('Lights on the world map without a model (world metres; height above the ground). Each light is saved on its own, at once.')}</p>
+    <p className="ga-hint">{t('Lights on the world map without a model (world metres; height above the ground). Every light has its own Save.')}</p>
     <HiddenHere kinds={['world_light']} />
     <ConfirmDialog open={confirmDelete !== null} title={t('Remove this light?')} message={confirmDelete || ''}
       confirmLabel={t('Remove')} danger onConfirm={() => { if (confirmDelete) void remove(confirmDelete) }} onClose={() => setConfirmDelete(null)} />
@@ -214,17 +220,17 @@ export function WorldLightsPanel() {
       const d = drafts[row.id] ?? row
       const dirty = isEdited(row)
       return <fieldset key={row.id} className="ga-atm-section">
-        <legend>{row.label || row.id} <VariantMark mark={markOf(marks, 'world_light', row.id)} />{' '}
-          <button type="button" className="ga-btn ga-btn-xs" disabled={!dirty} onClick={() => { void saveRow(d) }}>{t('Save')}</button>{' '}
-          <button type="button" className="ga-btn ga-btn-xs" onClick={() => setConfirmDelete(row.id)}>{t('Remove')}</button></legend>
+        <legend>{row.label || row.id} <VariantMark mark={markOf(marks, 'world_light', row.id)} /></legend>
         {form(d, (next) => setDrafts((cur) => ({ ...cur, [row.id]: next })))}
+        <DetailToolbar inline dirty={dirty} saving={busy === row.id} onSave={() => { void saveRow(d) }} onDiscard={() => dropDraft(row.id)}
+          deleteLabel={t('Remove')} onDelete={() => setConfirmDelete(row.id)} />
       </fieldset>
     })}
     {creating ? <fieldset className="ga-atm-section">
-      <legend>{t('New light')}{' '}
-        <button type="button" className="ga-btn ga-btn-xs" onClick={() => { void create(creating) }}>{t('Save')}</button>{' '}
-        <button type="button" className="ga-btn ga-btn-xs" onClick={() => setCreating(null)}>{t('Cancel')}</button></legend>
+      <legend>{t('New light')}</legend>
       {form(creating, setCreating)}
+      <DetailToolbar inline saveKind="create" dirty={differs(creating, NEW_WORLD_LIGHT) || undefined} saving={busy === NEW}
+        onSave={() => { void create(creating) }} onCancel={() => setCreating(null)} />
     </fieldset> : <button type="button" className="ga-btn ga-btn-sm"
       onClick={() => setCreating(NEW_WORLD_LIGHT)}>+ {t('Add world light')}</button>}
   </section>

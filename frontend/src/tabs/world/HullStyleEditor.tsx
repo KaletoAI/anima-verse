@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiDelete, apiPut } from '../../lib/api'
 import { useConfirm } from '../../lib/useConfirm'
@@ -32,7 +33,8 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
   })
   const [text, setText] = useState(initial)
   const [id, setId] = useState(style.id)
-  const { guard, dialog: discardDialog } = useDiscardGuard(text !== initial || id !== style.id)
+  const dirty = text !== initial || id !== style.id
+  const { guard, dialog: discardDialog } = useDiscardGuard(dirty)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const dialog = useRef<HTMLDivElement>(null)
@@ -93,7 +95,7 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
         <div className="ga-modal-body ga-form">
           <label>{t('Style id')}
             <input className="ga-input" value={id} disabled={busy} style={{ maxWidth: 260 }} onChange={(e) => setId(e.target.value)} />
-            <span className="ga-hint">{t('Another id saves a new style for this world.')}</span>
+            <span className="ga-hint">{t('Save stores it for this world; another id makes a new style.')}</span>
           </label>
           <label>{t('Style JSON')}
             <textarea className="ga-input" rows={22} value={text} disabled={busy}
@@ -103,11 +105,11 @@ export function HullStyleEditor({ style, onClose, onSaved }: {
           {error ? <div role="alert">{error}</div> : null}
         </div>
         <div className="ga-modal-footer" style={{ display: 'flex', gap: 8 }}>
-          <button className="ga-btn ga-btn-sm" disabled={busy} onClick={() => { void save(false) }}>{t('Save as world override')}</button>
-          {style.origin === 'world' ? <button className="ga-btn ga-btn-sm" disabled={busy}
+          <DetailToolbar inline dirty={dirty} saving={busy} onSave={() => { void save(false) }}
+            onDiscard={() => { setText(initial); setId(style.id); setError('') }} onCancel={onClose}
+            extra={style.origin === 'world' ? <button type="button" className="ga-btn ga-btn-sm" disabled={busy}
             onClick={() => ask({ title: t('Reset to shipped'), confirmLabel: t('Reset to shipped'), run: () => save(true),
-              message: t('The version of “{name}” of this world is deleted; the shipped one applies again.').replace('{name}', style.name) })}>{t('Reset to shipped')}</button> : null}
-          <button className="ga-btn ga-btn-sm" disabled={busy} onClick={leave}>{t('Cancel')}</button>
+              message: t('The version of “{name}” of this world is deleted; the shipped one applies again.').replace('{name}', style.name) })}>{t('Reset to shipped')}</button> : null} />
         </div>
       </div>
     </div>
