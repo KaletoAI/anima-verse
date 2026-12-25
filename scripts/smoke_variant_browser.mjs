@@ -798,10 +798,19 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
   const before = asked.length
   await page.goto(base + '/game-admin#/map')
   const canvas = page.locator('.ga-map-main svg')
+  // The first frame stands at 4 px/m, then the view is fitted to the whole map: about 2.3 px/m, where the 10 m of the kiosk are
+  // narrower than the 28 px a name needs. Drawn larger it has its name.
+  await page.waitForFunction(() => { const at = document.querySelector('[data-view]')?.dataset.view.split(',').map(Number); return at && at[2] !== 4 })
+  await page.waitForTimeout(300)
+  assert.equal(await canvas.locator('text', { hasText: 'Kiosk' }).count(), 0)
+  const pane = await canvas.boundingBox()
+  await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 4)
+  for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100)
   await canvas.locator('text', { hasText: 'Kiosk · only here' }).waitFor()
   assert.equal(asked.length, before + 1, 'the map asks when it opens')
   assert.equal(await canvas.locator('text', { hasText: 'Place · partly own' }).count(), 1)
   await shot('marks-map-places')
+  await page.getByRole('button', { name: 'Fit view' }).click()
   const mode = (name) => page.locator('.ga-terrain-modes').getByRole('button', { name }).click()
   const tray = page.locator('.ga-map-tray'), items = tray.locator('.ga-map-tray-item')
   await mode('Terrain')

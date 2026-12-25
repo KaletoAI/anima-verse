@@ -338,6 +338,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     const all = await json('/world/locations')
     return (all.locations || all).find(l => l.id === id)
   }
+  let roomName = 'Taproom'  // what the case "room" has made of it when it ran before
   await run('room', async () => {
     await open('Locations')
     await page.locator('.ga-list-row').filter({ hasText: 'Tavern' }).first().click()
@@ -357,6 +358,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     const item = '/inventory/rooms/' + ready.place + '/taproom/' + ready.mug
     await page.route(url => url.pathname === item, route => route.fulfill({ status: 400, json: { detail: 'no' } }), { times: 1 })
     await saveButton().first().click()
+    roomName = 'Bar'
     await settle()
     const [place, sent] = writes
     assert.deepEqual([writes.length, place[0], place[1].rooms.find(r => r.id === 'taproom').name, JSON.stringify(place[1]).includes('hidden:'), sent],
@@ -699,7 +701,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
 
     const { locations } = await json('/world/locations?view=names'), tavern = locations.find(l => l.id === ready.place)
     assert.deepEqual([tavern.name, Object.keys(tavern).sort(), tavern.rooms.find(r => r.id === 'taproom')],
-      ['Tavern', ['id', 'name', 'rooms'], { id: 'taproom', name: 'Taproom' }])
+      ['Tavern', ['id', 'name', 'rooms'], { id: 'taproom', name: roomName }])
     assert.deepEqual((await json('/assets/animation-sets')).sets, (await json('/assets/animation-clips')).sets)
     const built = (await json('/characters/built-models')).characters
     assert.deepEqual([built.map(c => c.name), built.some(c => c.built)], [['Kai', 'Mira', 'Nora'], false])
