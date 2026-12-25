@@ -6098,8 +6098,25 @@ def delete_source_image(prop_id: str, variant: Any, view: str) -> bool:
     return True
 
 
-def picture_version(path: Optional[Path]) -> str:
-    """The version of a stored picture for its address (``?v=``): the file's mtime, so it changes with THIS picture
+#: What ``variant_param`` answers for a parameter that is not a number at all — telling it apart from "absent" (= the
+#: primary variant) is the difference between a 404 and quietly serving another variant's file.
+BAD_VARIANT = object()
+
+
+def variant_param(raw: Any) -> Any:
+    """A ``?variant=`` query parameter as a store index: ``None`` when it is absent (the PRIMARY variant), the index
+    when it is a number, ``BAD_VARIANT`` otherwise."""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return BAD_VARIANT
+
+
+def file_version(path: Optional[Path]) -> str:
+    """The version of a stored file (a picture's ``?v=``, a sidecar's stamp): its mtime, so it changes with THIS file
     alone. ``""`` without a file."""
     try:
         return f"{path.stat().st_mtime_ns:x}" if path else ""
@@ -6113,7 +6130,7 @@ def variant_images(prop_id: str, variant: Any = None) -> Dict[str, Dict[str, str
     meta = read_sidecar(prop_id)
     stem = _stem_of(prop_id, variant)
     paths = {v: source_path(prop_id, variant, view=v) for v in VIEWS}
-    return {v: {**_image_meta(meta, stem, v), "version": picture_version(p)}
+    return {v: {**_image_meta(meta, stem, v), "version": file_version(p)}
             for v, p in paths.items() if p}
 
 
@@ -7029,7 +7046,7 @@ def _prop_record(prop_id: str, meta: Dict[str, Any], *, full: bool,
             "model_url": f"/assets/props/{prop_id}/model" if has_model else "",
             "model_file": active_file.name if active_file else "",
             "source_url": f"/assets/props/{prop_id}/source" if has_source else "",
-            "source_version": picture_version(source),
+            "source_version": file_version(source),
             # Always the EFFECTIVE factor, never the raw key: the admin field
             # shows what applies, and "absent" is not a state a form can edit.
             "sway_factor": sway_factor_of(meta),
@@ -7182,7 +7199,7 @@ def generation_status() -> Dict[str, Any]:
     stamps = {}
     for pid in running:
         d = _prop_dir(pid)
-        stamps[pid] = picture_version(d / SIDECAR_NAME if d else None)
+        stamps[pid] = file_version(d / SIDECAR_NAME if d else None)
     return {"pending": list(running), "generating_variants": running, "stamps": stamps}
 
 

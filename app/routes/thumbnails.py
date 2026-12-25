@@ -159,11 +159,10 @@ def thumb_item_image(item_id: str, request: Request, w: str = ""):
 def thumb_prop_source(prop_id: str, request: Request, w: str = "", variant: str = "", view: str = "front"):
     """Thumbnail of a prop's source picture (library rows). ``variant`` and ``view`` as on the full-size route:
     absent = the primary variant's front, an unknown one is a 404."""
-    from app.core.props import source_path
+    from app.core.props import BAD_VARIANT, source_path, variant_param
     from app.core.view_prompts import is_view
-    from app.routes.assets import _BAD_VARIANT, _variant_index
-    idx = _variant_index(variant)
-    src = source_path(prop_id, idx, view=view) if idx is not _BAD_VARIANT and is_view(view) else None
+    idx = variant_param(variant)
+    src = source_path(prop_id, idx, view=view) if idx is not BAD_VARIANT and is_view(view) else None
     if not src:
         raise HTTPException(status_code=404, detail="No image")
     return _serve(src.resolve(), w, request)

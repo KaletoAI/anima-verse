@@ -84,6 +84,13 @@ def get_contact_anchors(_: Dict[str, Any] = Depends(require_admin)) -> Dict[str,
     return declared_contact_anchors()
 
 
+@router.get("/animation-sets")
+def list_animation_sets() -> Dict[str, Any]:
+    """The names of the clip sets alone: ``{"sets": [...]}``, as in the clip listing."""
+    from app.core.animation_sets import available_sets
+    return {"sets": available_sets()}
+
+
 @router.get("/animation-clips")
 def list_animation_clips() -> Dict[str, Any]:
     """Lists the shared animation clips.
@@ -1080,25 +1087,6 @@ def get_surface_texture(filename: str, request: Request):
 # families. A prop's placement in a room is NOT here (that is the room recipe,
 # Fable's part) — this is the raw library.
 
-#: Sentinel for a ``variant`` parameter that is not a number at all — telling
-#: it apart from "absent" (= the primary variant) is the difference between a
-#: 404 and quietly serving another variant's file.
-_BAD_VARIANT = object()
-
-
-def _variant_index(variant: str):
-    """The ``?variant=`` query parameter as a store index: ``None`` when it is
-    absent (the PRIMARY variant), the index when it is a number, the
-    ``_BAD_VARIANT`` sentinel otherwise."""
-    raw = str(variant or "").strip()
-    if not raw:
-        return None
-    try:
-        return int(raw)
-    except ValueError:
-        return _BAD_VARIANT
-
-
 @router.get("/props")
 def list_props():
     """Prop library — the lean client shape: a bare array
@@ -1148,9 +1136,9 @@ def get_prop_model(prop_id: str, request: Request, tier: str = "",
     tiers a prop has and every renderer picks from that list, so this route
     never sees a request for one that does not exist. The build is asked for
     where the tier list is produced (``props._demand_low``)."""
-    from app.core.props import model_path
-    idx = _variant_index(variant)
-    if idx is _BAD_VARIANT:
+    from app.core.props import BAD_VARIANT, model_path, variant_param
+    idx = variant_param(variant)
+    if idx is BAD_VARIANT:
         return Response(status_code=404, headers={"Cache-Control": "no-cache"})
     path = model_path(prop_id, tier, variant=idx)
     if not path:
@@ -1174,10 +1162,10 @@ def get_prop_source(prop_id: str, request: Request, variant: str = "",
 
     ``view`` serves one of the extra views (``back``/``left``/``right``);
     default front."""
-    from app.core.props import source_path
+    from app.core.props import BAD_VARIANT, source_path, variant_param
     from app.core.view_prompts import is_view
-    idx = _variant_index(variant)
-    if idx is _BAD_VARIANT or not is_view(view):
+    idx = variant_param(variant)
+    if idx is BAD_VARIANT or not is_view(view):
         return Response(status_code=404, headers={"Cache-Control": "no-cache"})
     path = source_path(prop_id, variant=idx, view=view)
     if not path:

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
+import { thumbUrl, thumbWidth } from '@anima/player-ui'
 import { apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { CLOSE_TOL_PX, fmtM } from '../world/planGeometry'
@@ -469,7 +470,8 @@ function WorldPropSourceImage({ wp }: { wp: WorldProp }) {
   if (failed === src) return null
   return (
     <div className="ga-map-chip-row ga-map-chip-image">
-      <img src={src} alt="" onError={() => setFailed(src)} />
+      {/* At most 150 px high (.ga-map-chip-image), and as wide as a 16:9 picture gets then. */}
+      <img src={thumbUrl(src, thumbWidth(150 * 16 / 9))} alt="" onError={() => setFailed(src)} />
       <ZoomButton item={{ src, alt: wp.name || wp.prop_id }} />
     </div>
   )

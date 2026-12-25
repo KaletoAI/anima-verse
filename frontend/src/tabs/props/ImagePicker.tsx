@@ -124,7 +124,8 @@ export function ImagePicker({ value, onChange, height = 150, placesOnly = false 
                 }}
               >
                 <img
-                  src={thumbUrl(urlOf(f), thumbWidth(height))} alt={f} loading="lazy" decoding="async"
+                  // As wide as a 16:9 picture gets at this height.
+                  src={thumbUrl(urlOf(f), thumbWidth(height * 16 / 9))} alt={f} loading="lazy" decoding="async"
                   style={{ height: height - 12, width: 'auto', minWidth: 40, borderRadius: 4,
                     display: 'block', objectFit: 'cover' }}
                 />
