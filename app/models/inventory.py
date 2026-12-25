@@ -2129,8 +2129,7 @@ def add_to_inventory(character_name: str,
         logger.warning("hairstyle %s is worn through Figure → Hairstyles, not carried", item_id)
         return False
 
-    if obtained_method not in VALID_OBTAIN_METHODS:
-        obtained_method = "manual"
+    obtained_method = _obtain_method(obtained_method)
 
     # The locked flag is a call override, such as give_item mode=force.
     # Item-level default binding was removed.
@@ -2154,6 +2153,11 @@ def add_to_inventory(character_name: str,
         _trigger_secret_reveal(item, character_name)
 
     return True
+
+
+def _obtain_method(name: str) -> str:
+    """A known obtain method; every other name counts as "manual"."""
+    return name if name in VALID_OBTAIN_METHODS else "manual"
 
 
 def _add_units(character_name: str, item: Dict[str, Any], quantity: int, *,
@@ -2538,38 +2542,68 @@ def transfer_item(from_character: str,
     to_character: str,
     item_id: str,
     quantity: int = 1) -> bool:
-    """Move an item between character inventories.
-
-    The units leave the sender first, and only what really left arrives. When
-    the receiver cannot take them (full, failed write) the sender's entry is
-    put back as it was. Both profile locks are held in sorted-name order, so a
-    caller must not hold the lock of the later name alone.
-    """
-    if from_character == to_character:
-        return False
+    """Hand an item over as a character does it: ``move_item`` for an item that
+    may be given away and is not locked."""
     item = get_item(item_id)
     if not item:
         return False
     if not item.get("transferable", True):
-        logger.info("Item %s ist nicht uebertragbar", item_id)
+        logger.info("Item %s cannot be given away", item_id)
         return False
+    return move_item(from_character, to_character, item_id, quantity) == ""
+
+
+def move_item(from_character: str,
+    to_character: str,
+    item_id: str,
+    quantity: int = 1,
+    *,
+    force: bool = False,
+    obtained_from: Optional[str] = None,
+    obtained_method: str = "manual",
+    locked: bool = False) -> str:
+    """Move up to ``quantity`` units from one inventory into another.
+
+    Returns "" when they moved, "not_taken" when the sender could not give them
+    (not held, locked without ``force``, failed write), "not_received" when the
+    receiver could not take them. The units leave the sender first, and only
+    what really left arrives; on "not_received" and on an exception the sender
+    has them back. ``obtained_from`` defaults to the sender; ``locked`` locks the
+    entry at the receiver.
+
+    Both profile locks are held in sorted-name order, so a caller must not hold
+    the lock of the later name alone.
+    """
+    if from_character == to_character:
+        return "not_taken"
+    item = get_item(item_id)
+    if not item:
+        return "not_taken"
     if _is_part_item(item) or _is_hair_item(item):
         logger.warning("item %s is worn through its host or a hairstyle, not handed over", item_id)
-        return False
+        return "not_received"
+    obtained_method = _obtain_method(obtained_method)
     from app.core.interaction_engine import pair_profile_locks
     with pair_profile_locks(from_character, to_character):
-        taken = _take_units(from_character, item_id, quantity)
+        taken = _take_units(from_character, item_id, quantity, force=force)
         if taken is None:
-            return False
+            return "not_taken"
         entry, units = taken
-        delta = _add_units(to_character, item, units, obtained_from=from_character, obtained_method="gift")
+        delta: Optional[int] = None
+        try:
+            delta = _add_units(to_character, item, units,
+                               obtained_from=from_character if obtained_from is None else obtained_from,
+                               obtained_method=obtained_method, locked=locked)
+        finally:
+            if delta is None:
+                _put_back(from_character, entry, units)
         if delta is None:
-            _put_back(from_character, entry, units)
-            return False
+            return "not_received"
         _emit_inventory_changed(from_character, item_id, -units)
         _emit_inventory_changed(to_character, item_id, delta)
-    _trigger_secret_reveal(item, to_character)
-    return True
+    if obtained_method != "manual":
+        _trigger_secret_reveal(item, to_character)
+    return ""
 
 
 def gift_item(from_character: str,
@@ -2579,12 +2613,17 @@ def gift_item(from_character: str,
 
     Return {success, boost, item_name, error?}.
     """
+    from app.core.i18n import t
+    from app.models.character import get_character_language
+    lang = get_character_language(from_character)
     item = get_item(item_id)
     if not item:
-        return {"success": False, "error": "Item nicht gefunden"}
+        return {"success": False, "error": t("This item no longer exists", lang)}
 
     if not transfer_item(from_character, to_character, item_id, quantity=1):
-        return {"success": False, "error": "Transfer fehlgeschlagen (Item fehlt, Inventar voll, oder nicht uebertragbar)"}
+        return {"success": False, "error": t(
+            "The item could not be handed over: it is missing, it cannot be given away, or the other inventory is full",
+            lang)}
 
     rarity = (item.get("rarity") or "common").lower()
     boost = GIFT_RELATIONSHIP_BOOST.get(rarity, 2)
@@ -2770,9 +2809,12 @@ def drop_item(character_name: str,
 
     Returns: {success: bool, error?: str, item_name: str}
     """
+    from app.core.i18n import t
+    from app.models.character import get_character_language
+    lang = get_character_language(character_name)
     item = get_item(item_id)
     if not item:
-        return {"success": False, "error": "Item nicht gefunden"}
+        return {"success": False, "error": t("This item no longer exists", lang)}
 
     # Read dropper position before taking world_write_lock (inside add_item_to_room).
     drop_anchor: Optional[Dict[str, Any]] = None
@@ -2814,14 +2856,13 @@ def drop_item(character_name: str,
     from app.core.keyed_lock import keyed_lock
     with keyed_lock("character_profile", character_name):
         data = _load_inventory_for_write(character_name)
-        held = _entry_of(data, item_id) if data else None
+        if data is None:
+            return {"success": False, "error": t("The item could not be taken out of the inventory", lang)}
+        held = _entry_of(data, item_id)
         if held is None:
-            return {"success": False, "error": "Item nicht im Inventar"}
+            return {"success": False, "error": t("This item is not in the inventory", lang)}
         if held.get("locked"):
-            from app.core.i18n import t
-            from app.models.character import get_character_language
-            return {"success": False,
-                    "error": t("That cannot be put down", get_character_language(character_name))}
+            return {"success": False, "error": t("That cannot be put down", lang)}
 
         # Take the piece off first if currently worn.
         if item.get("category") == "outfit_piece":
@@ -2837,7 +2878,7 @@ def drop_item(character_name: str,
 
         taken = _take_units(character_name, item_id, quantity)
     if taken is None:
-        return {"success": False, "error": "Konnte Item nicht im Raum ablegen"}
+        return {"success": False, "error": t("The item could not be taken out of the inventory", lang)}
     entry, units = taken
 
     # Place in the room.
@@ -2848,7 +2889,7 @@ def drop_item(character_name: str,
         if not laid_down:
             _put_back(character_name, entry, units)
     if not laid_down:
-        return {"success": False, "error": "Konnte Item nicht im Raum ablegen"}
+        return {"success": False, "error": t("The item could not be put down here", lang)}
     _emit_inventory_changed(character_name, item_id, -units)
 
     item_name = item.get("name", item_id)

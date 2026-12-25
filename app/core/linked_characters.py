@@ -568,32 +568,32 @@ def _move_items(src: str, dst: str, item_ids: Any) -> List[str]:
     moves; another equipped item is unequipped on ``src`` first. Returns the
     ids that moved.
     """
-    from app.models.inventory import (_load_inventory, add_to_inventory,
-                                      get_equipped_items, get_equipped_pieces,
-                                      remove_from_inventory, unequip_item)
+    from app.core.interaction_engine import profile_locks
+    from app.models.inventory import (_load_inventory, get_equipped_items,
+                                      get_equipped_pieces, move_item, unequip_item)
     moved: List[str] = []
     wanted = [str(i).strip() for i in (item_ids or ()) if str(i).strip()]
     if not wanted:
         return moved
-    entries = {e.get("item_id"): e for e in (_load_inventory(src).get("inventory") or [])}
-    worn = set(get_equipped_pieces(src).values())
-    for item_id in dict.fromkeys(wanted):
-        entry = entries.get(item_id)
-        if entry is None:
-            continue
-        if item_id in worn:
-            logger.info("swap %s -> %s: %s is worn clothing — stays", src, dst, item_id)
-            continue
-        if item_id in get_equipped_items(src):
-            unequip_item(src, item_id, source="linked_swap")
-        qty = int(entry.get("quantity") or 1)
-        if not add_to_inventory(dst, item_id, quantity=qty, obtained_from=src,
-                                obtained_method="swap",
-                                locked=True if entry.get("locked") else None):
-            logger.warning("swap %s -> %s: %s could not be added — stays", src, dst, item_id)
-            continue
-        remove_from_inventory(src, item_id, quantity=qty, force=True)
-        moved.append(item_id)
+    # Entry, worn state and move belong together: under both profile locks.
+    with profile_locks(src, dst):
+        entries = {e.get("item_id"): e for e in (_load_inventory(src).get("inventory") or [])}
+        worn = set(get_equipped_pieces(src).values())
+        for item_id in dict.fromkeys(wanted):
+            entry = entries.get(item_id)
+            if entry is None:
+                continue
+            if item_id in worn:
+                logger.info("swap %s -> %s: %s is worn clothing — stays", src, dst, item_id)
+                continue
+            if item_id in get_equipped_items(src):
+                unequip_item(src, item_id, source="linked_swap")
+            failed = move_item(src, dst, item_id, int(entry.get("quantity") or 1), force=True,
+                               locked=bool(entry.get("locked")))
+            if failed:
+                logger.warning("swap %s -> %s: %s could not be moved (%s) — stays", src, dst, item_id, failed)
+                continue
+            moved.append(item_id)
     return moved
 
 

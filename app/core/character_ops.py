@@ -2334,8 +2334,12 @@ def apply_template_switch(character_name: str, data: Dict[str, Any]) -> Dict[str
 
         # 5. Save
         _require_accepted_age(character_name, profile)
-        save_character_profile(character_name, profile)
-        save_character_config(character_name, config)
+        if not save_character_profile(character_name, profile):
+            raise HTTPException(status_code=500, detail=(
+                f"The template of '{character_name}' was not switched: the profile could not be stored"))
+        if not save_character_config(character_name, config):
+            raise HTTPException(status_code=500, detail=(
+                f"The template of '{character_name}' was switched, but its settings could not be stored"))
 
     return {
         "ok": True,

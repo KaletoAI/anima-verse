@@ -40,7 +40,17 @@ Hand-derived expectations:
       rounds, round i writes the value i to both -> 300 times both are stored.
       The same with a config write and a write of the known places.
   [h] A config that already exists is not replaced by the defaults of a first read
-      (``only_if_empty``). A config save that stored nothing is an error 500.
+      (``only_if_empty``). A config save that stored nothing is an error 500, on
+      the config route, the known-places route and a template switch (there also
+      when the profile was not stored).
+  [i] Wren holds one single-use spell and casts it twice at once; 100 rounds ->
+      100 effects, 100 casts succeed, 100 fail, 0 spells left. A cast whose
+      effect raises -> fails, the spell is still there.
+  [j] The receiver's side raises: the exception comes through, Wren keeps 3 coins.
+  [k] A swap moves Wren's one coin to Mira while Wren uses one up; 100 rounds ->
+      each coin went exactly one way: moved + used = 100.
+  [l] A quest takes 2 of Wren's 3 coins for Osric, whose 20 slots are full -> the
+      effect fails and Wren keeps 3. For Mira -> Wren 1, Mira 2.
 """
 import logging
 import os
@@ -256,6 +266,95 @@ with patch.object(character, "save_character_config", lambda *a, **k: False):
     except HTTPException as e:
         status = e.status_code
 check("[h] a failed save is reported", status, 500)
+
+with patch.object(character, "save_character_config", lambda *a, **k: False):
+    try:
+        status = routes._set_known_locations_route_sync("Wren", {"known_locations": ["lost"]})
+    except HTTPException as e:
+        status = e.status_code
+    check("[h] known places too", status, 500)
+from app.core import character_ops  # noqa: E402
+for store in ("save_character_profile", "save_character_config"):
+    with patch.object(character, store, lambda *a, **k: False), \
+            patch("app.models.character_template.get_template", lambda name: {"sections": []}), \
+            patch.object(character_ops, "_require_accepted_age", lambda *a: None):
+        try:
+            status = character_ops.apply_template_switch("Wren", {"new_template": "other", "mode": "apply"})
+        except HTTPException as e:
+            status = e.status_code
+        check(f"[h] template switch, {store}", status, 500)
+
+print("[i] single-use spells")
+from app.core import spell_engine  # noqa: E402
+empty("Wren", "Mira")
+SPARK = inventory.add_item("Spark")["id"]
+spell = {"id": SPARK, "name": "Spark", "success_chance": 100}
+effects = []
+got = []
+with slow_inventory, patch.object(character, "set_pose_intent"), \
+        patch.object(spell_engine, "end_cast_pose_after_clip"), \
+        patch.object(inventory, "apply_item_effects", lambda *a, **k: effects.append(1)):
+    for _ in range(100):
+        put("Wren", SPARK, 1)
+        got += [r["success"] for r in together(pool, *[lambda: spell_engine.execute_cast("Wren", "Mira", spell)] * 2)]
+check("[i] casts", (got.count(True), got.count(False), len(effects)), (100, 100, 100))
+check("[i] used up", rows("Wren"), {})
+
+
+def broken(*_a, **_k):
+    raise RuntimeError("disk gone")
+
+
+put("Wren", SPARK, 1)
+with patch.object(inventory, "apply_item_effects", broken):
+    check("[i] a failed effect", spell_engine.execute_cast("Wren", "Mira", spell)["success"], False)
+check("[i] gives the spell back", rows("Wren"), {SPARK: 1})
+
+print("[j] the receiver's side raises")
+empty("Wren")
+put("Wren", COIN, 3)
+with patch.object(inventory, "_add_units", broken):
+    try:
+        raised = inventory.transfer_item("Wren", "Mira", COIN, 2)
+    except RuntimeError as e:
+        raised = str(e)
+check("[j] comes through", raised, "disk gone")
+check("[j] the coins stay", (rows("Wren"), rows("Mira")), ({COIN: 3}, {}))
+
+print("[k] a swap against a use")
+from app.core import linked_characters  # noqa: E402
+empty("Wren", "Mira")
+used = 0
+with slow_inventory:
+    for _ in range(100):
+        put("Wren", COIN, 1)
+        used += together(pool, lambda: inventory.remove_from_inventory("Wren", COIN),
+                         lambda: linked_characters._move_items("Wren", "Mira", [COIN]))[0]
+check("[k] moved + used", rows("Mira").get(COIN, 0) + used, 100)
+check("[k] nothing left", rows("Wren"), {})
+
+print("[l] a quest takes an item for somebody")
+from types import SimpleNamespace  # noqa: E402
+from app.core import quest_effects  # noqa: E402
+empty("Mira")
+put("Wren", COIN, 3)
+ctx = SimpleNamespace(run={"id": "qr_test"}, avatar="Wren", effect_key="tk", position="step:0")
+
+
+def take_for(receiver):
+    with patch.object(quest_effects, "_target_ref", lambda *a: {"item_id": COIN}), \
+            patch.object(quest_effects, "_role_value", lambda *a: receiver), \
+            patch.object(quest_effects, "_notify"):
+        try:
+            return quest_effects._apply_take_item({"item": "coin", "to": "guard", "quantity": 2}, ctx)
+        except quest_effects.EffectFailed as e:
+            return ("failed", e.retryable)
+
+
+check("[l] a full receiver", take_for("Osric"), ("failed", False))
+check("[l] the giver keeps them", (rows("Wren"), rows("Osric").get(COIN, 0)), ({COIN: 3}, 0))
+check("[l] a receiver with room", take_for("Mira"), [])
+check("[l] both sides", (rows("Wren"), rows("Mira")), ({COIN: 1}, {COIN: 2}))
 
 pool.shutdown()
 print(f"\n{'FAIL: ' + ', '.join(FAILURES) if FAILURES else 'ALL GREEN'}")

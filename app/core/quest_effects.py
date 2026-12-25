@@ -997,7 +997,7 @@ def _apply_give_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
 
 def _apply_take_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
     from app.core.i18n import localized
-    from app.core.keyed_lock import keyed_lock
+    from app.core.interaction_engine import profile_locks
     from app.models import inventory
     from app.models.character import get_character_language
 
@@ -1029,7 +1029,9 @@ def _apply_take_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
 
     quantity = int(params.get("quantity") or 1)
     name = str(item.get("name") or "").strip() or item_id
-    with keyed_lock("character_profile", giver):
+    # Both sides under their locks: what the giver loses, the receiver gets, or
+    # the giver keeps it.
+    with profile_locks(*{giver, receiver or giver}):
         try:
             held = inventory.get_item_quantity(giver, item_id, strict=True)
         except Exception as e:  # noqa: BLE001
@@ -1037,21 +1039,17 @@ def _apply_take_item(params: dict, ctx: EffectContext) -> List[CreatedObject]:
         n = min(held, quantity)
         if n <= 0:
             return []
-        ok = inventory.remove_from_inventory(giver, item_id, n)
-        if not ok:
-            raise EffectFailed(f"Could not take {name} from {giver}", retryable=True)
-
-    if receiver:
-        with keyed_lock("character_profile", receiver):
-            ok_add = inventory.add_to_inventory(
-                receiver,
-                item_id,
-                n,
-                obtained_from=f"quest:{ctx.run['id']}",
-                obtained_method="given",
-            )
-        if not ok_add:
-            raise EffectFailed(f"{receiver} could not receive {name}: the inventory is full or the write failed")
+        if not receiver:
+            failed = "" if inventory.remove_from_inventory(giver, item_id, n) else "not_taken"
+        elif receiver == giver:
+            failed = ""
+        else:
+            failed = inventory.move_item(giver, receiver, item_id, n,
+                                         obtained_from=f"quest:{ctx.run['id']}", obtained_method="given")
+    if failed == "not_taken":
+        raise EffectFailed(f"Could not take {name} from {giver}", retryable=True)
+    if failed:
+        raise EffectFailed(f"{receiver} could not receive {name}: the inventory is full or the write failed")
 
     try:
         from_lang = get_character_language(giver) or ""

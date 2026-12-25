@@ -5776,7 +5776,10 @@ def _set_known_locations_route_sync(character_name: str,
     ids = data.get("known_locations")
     if not isinstance(ids, list):
         raise HTTPException(status_code=400, detail="known_locations must be a list")
-    known = set_known_locations(character_name, ids)
+    try:
+        known = set_known_locations(character_name, ids)
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
     return {"status": "success", "character": character_name, "known_locations": known}
 
 

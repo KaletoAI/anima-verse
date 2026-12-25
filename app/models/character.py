@@ -1674,7 +1674,8 @@ def set_known_locations(character_name: str, location_ids: List[str]) -> List[st
 
     Unlike add_known_location, this also removes entries. An empty list means
     no known locations; strict mode remains active because the field exists.
-    Deduplicate while preserving order.
+    Deduplicate while preserving order. Raises RuntimeError when the list was
+    not stored.
     """
     if not character_name:
         return []
@@ -1689,7 +1690,8 @@ def set_known_locations(character_name: str, location_ids: List[str]) -> List[st
     with keyed_lock("character_profile", character_name):
         cfg = get_character_config(character_name) or {}
         cfg["known_locations"] = known
-        save_character_config(character_name, cfg)
+        if not save_character_config(character_name, cfg):
+            raise RuntimeError(f"The known places of '{character_name}' were not stored")
     return known
 
 

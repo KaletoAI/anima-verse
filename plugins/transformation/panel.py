@@ -42,7 +42,7 @@ from app.core.log import get_logger
 from app.core.timeutils import game_time
 from app.models.character import DORMANT_STATUS, RETIRED_STATUS, get_character_status, is_temporary_npc
 from app.models.inventory import (add_to_inventory, find_item_location, get_carried_item_ids,
-                                  get_item, remove_from_inventory)
+                                  get_item, move_item)
 
 from plugins.transformation import definitions, engine, knowers, store
 from plugins.transformation.definitions import (DEFAULT_COOLDOWN_MINUTES,
@@ -475,11 +475,12 @@ def _give(leader: str, row: Dict[str, Any], lang: str) -> Dict[str, Any]:
             name=leader)}
     where = find_item_location(item_id, exclude_character=leader)
     holder = where.get("character", "") if where and where.get("kind") == "character" else ""
-    if not add_to_inventory(leader, item_id, obtained_from=holder,
-                            obtained_method="given" if holder else "manual"):
-        return {"ok": False, "error": t("The item could not be given.", lang)}
     if holder:
-        remove_from_inventory(holder, item_id, force=True)
+        given = move_item(holder, leader, item_id, force=True, obtained_method="given") == ""
+    else:
+        given = add_to_inventory(leader, item_id, obtained_method="manual")
+    if not given:
+        return {"ok": False, "error": t("The item could not be given.", lang)}
     return {"ok": True, "message": t("{name} now holds {item}.", lang).format(
         name=leader, item=_item_name(item, item_id, lang))}
 

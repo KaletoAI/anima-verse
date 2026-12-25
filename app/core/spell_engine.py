@@ -265,6 +265,17 @@ def execute_cast(avatar_name: str, target_name: str,
     delivered_item_name = ""
     teleport_info: Dict[str, Any] = {}
 
+    # A single-use spell is claimed before it takes effect: of two casts of the
+    # last one only one finds it. It comes back when the effect fails below.
+    # copy_on_give preserves learned spells.
+    from app.models.inventory import _emit_inventory_changed, _put_back, _take_units
+    claim = None
+    if success and not spell.get("copy_on_give"):
+        claim = _take_units(avatar_name, spell_id, 1, force=True)
+        if claim is None:
+            success = False
+            hint = f"The cast of {spell.get('name') or spell_id} fizzled — the spell is already used up."
+
     # Anchor teleports override ordinary item delivery. Room anchors support
     # caster travel only; pulling an anchor holder requires a character.
     if success and anchor_item_id:
@@ -333,22 +344,8 @@ def execute_cast(avatar_name: str, target_name: str,
         except Exception as e:
             logger.error("anchor teleport failed: %s", e)
             success = False
-        # Consume single-use spells only after a successful teleport.
-        if success and not spell.get("copy_on_give"):
-            try:
-                from app.models.inventory import remove_from_inventory
-                remove_from_inventory(avatar_name, spell_id, quantity=1, force=True)
-            except Exception as e:
-                logger.debug("spell consume failed: %s", e)
 
     elif success:
-        # Deliver ordinary effects; copy_on_give preserves learned spells.
-        if not spell.get("copy_on_give"):
-            try:
-                from app.models.inventory import remove_from_inventory
-                remove_from_inventory(avatar_name, spell_id, quantity=1, force=True)
-            except Exception as e:
-                logger.debug("spell consume failed: %s", e)
         # Without a separate effect item, apply effects directly to the target.
         # Giving the spell itself would create a castable copy and self-gifts
         # would conflict with the unique character/item inventory key.
@@ -382,6 +379,13 @@ def execute_cast(avatar_name: str, target_name: str,
             logger.error("give_item failed during cast: %s", e)
             success = False
 
+    if claim is not None:
+        entry, units = claim
+        if success:
+            _emit_inventory_changed(avatar_name, spell_id, -units)
+        else:
+            _put_back(avatar_name, entry, units)
+
     if success:
         # Set the avatar pose — default "casting a spell", overridable per
         # spell via cast_activity. Applies on both paths (classic + anchor
@@ -409,7 +413,7 @@ def execute_cast(avatar_name: str, target_name: str,
                         f"shifts the scene.")
             else:
                 hint = f"A spell hits you ({spell.get('name') or spell_id})."
-    else:
+    elif not hint:
         hint = (spell.get("fail_text") or "").strip()
         if not hint:
             if anchor_item_id:

@@ -502,11 +502,17 @@ def _apply_home_and_schedule(char_name: str, data: Dict[str, Any],
                     raise ValueError(f"The home of '{char_name}' was not stored")
     elif data.get("home_room"):
         # A room alone (a patch) refers to the home the character already has.
-        current = _resolve_world_location(get_character_config(char_name).get("home_location"))
+        # The place is resolved outside the profile lock (a world read), so the
+        # home is compared inside it: the room must not land in another home.
+        home_id = get_character_config(char_name).get("home_location")
+        current = _resolve_world_location(home_id)
         home_room = _resolve_room_id(current, data["home_room"]) if current else ""
         if home_room:
             with keyed_lock("character_profile", char_name):
                 cfg = get_character_config(char_name)
+                if cfg.get("home_location") != home_id:
+                    raise ValueError(f"The home of '{char_name}' changed meanwhile, "
+                                     "its room was not stored")
                 cfg["home_room"] = home_room
                 if not save_character_config(char_name, cfg):
                     raise ValueError(f"The home room of '{char_name}' was not stored")

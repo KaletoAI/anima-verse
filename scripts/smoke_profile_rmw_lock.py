@@ -58,9 +58,9 @@ Deliberate limits of the rule (so the result is honest rather than clever):
     acquires out at every call site would be the same thing written worse.
 
 EXPECTED RESULT: zero unexpected violations. Every site that is deliberately
-left unlocked stands in ALLOWLIST below WITH ITS REASON. The file is scanned
-even when it is a symlink into the private pack repo — those packages call the
-same API.
+left unlocked stands in ALLOWLIST below WITH ITS REASON. Packages that are
+symlinks into the private pack repo are NOT scanned (``Path.rglob`` does not
+follow them), although they call the same API: a pass says nothing about them.
 """
 import ast
 import sys
@@ -117,7 +117,8 @@ ALLOWLIST = {
         "boot migration, same window",
 
 }
-#: The same for the config. Empty: every config writer takes the lock.
+#: The same for the config. Empty: every config writer this check can see takes
+#: the lock (not the symlinked private packs, see the docstring).
 CONFIG_ALLOWLIST: dict = {}
 
 
