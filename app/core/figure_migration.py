@@ -1650,7 +1650,8 @@ def stamp_base_pictures(name: str) -> List[str]:
             if not base_body.is_base_signature(signature):
                 continue
             recorded = _read_sidecar_dict(refs / f"tpose_{signature}.json").get("base_identity")
-            move = moves.get(str(recorded or signature)) or moves.get(signature)
+            # The record decides; a refresh keeps the file name of the body it replaced.
+            move = moves.get(str(recorded or signature))
             # An imported set may have got today's identity from the head stamp just now, its fingerprint not yet.
             move = move or next((m for m in moves.values() if m[0] == recorded), None)
             if move and _stamp_base_set(name, refs, signature, move[1], move[0]):
