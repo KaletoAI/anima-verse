@@ -15,6 +15,11 @@
  *   models    vision switched and a note typed -> 0 writes; a search that hides the row leaves it; Save -> 1 write with all five
  *   lora      name and word edited -> 0 writes; Save -> 1 write with both, stored under the new name
  *   preset    choosing -> 0 writes; "Apply preset now" -> 1 write
+ *   face      skin colour correction 40 %, then the source "Front view" -> 0 writes and the slider still says 40 (the source was
+ *             stored at once before, and its reload put the slider back); another part of the tab asks; Save -> 1 write
+ *             (/model3d/options with both), stored
+ *   hairstyle text and mode edited -> 0 writes; Save -> 1 write (/hair/settings with both), stored
+ *   outfit    hairstyle of the saved outfit chosen -> 0 writes, Apply rests; another outfit asks; Save -> 1 write, stored
  * The bundle and pages before the rule (d2ceaea6e) fail every case at its first line.
  */
 import assert from 'node:assert/strict'
@@ -23,8 +28,8 @@ import { withAdminBrowser } from './admin_browser.mjs'
 const prepare = `
 from PIL import Image
 from app.models import world as w
-from app.models.character import save_character_profile
-from app.core import lora_library
+from app.models.character import add_character_outfit, save_character_profile
+from app.core import garment_hair, lora_library
 place = w.add_location("Tavern", "", rooms=[{"id": "taproom", "name": "Taproom"}], create_new=True)["id"]
 folder = w.get_gallery_dir(place); folder.mkdir(parents=True)
 for i, name in enumerate(("a.png", "b.png")):
@@ -32,8 +37,11 @@ for i, name in enumerate(("a.png", "b.png")):
     w.set_gallery_image_type(place, name, "day")
 for name in ("Kai", "Mira"):
     save_character_profile(name, {"name": name}, create_new=True)
+save_character_profile("Nora", {"name": "Nora", "template": "human-roleplay"}, create_new=True)
+bun = garment_hair._mint_hairstyle("Nora", "head", "a bun", "body")["id"]
+work, leisure = (add_character_outfit("Nora", {"name": name, "pieces": []}) for name in ("Work", "Leisure"))
 lora_library.add_manual_entry("old-name")
-ready = place
+ready = {"place": place, "bun": bun, "work": work, "leisure": leisure}
 `
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNsaGj4DwAFhAKAjM1mJgAAAABJRU5ErkJggg==', 'base64')
 
@@ -130,7 +138,7 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await page.getByRole('button', { name: 'Save (2)' }).click()
     await page.waitForFunction(() => document.querySelectorAll('.ga-gallery-card').length === 1)
     assert.equal(writes.length, 2)
-    const now = await json('/world/locations/' + ready + '/gallery')
+    const now = await json('/world/locations/' + ready.place + '/gallery')
     assert.deepEqual([now.image_types['a.png'], now.image_types['b.png'], now.image_rooms['b.png']], ['night', 'day', 'taproom'])
   })
 
@@ -146,6 +154,72 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     await settle()
     assert.deepEqual(writes, [['/characters/Kai/config', { fields: { gallery_allowed_viewers: ['Mira'] } }]])
     assert.deepEqual((await json('/characters/Kai/config')).config.gallery_allowed_viewers, ['Mira'])
+  })
+
+  /** Nora's tab of that name, from a fresh page. */
+  const openNora = async tab => {
+    await open('Characters')
+    await page.locator('.ga-list-row').filter({ hasText: 'Nora' }).first().click()
+    await page.getByRole('button', { name: tab, exact: true }).first().click()
+    await settle()
+    writes = []
+  }
+  /** The question comes, and the admin stays. */
+  const asksAndStay = async () => {
+    await page.getByText('Discard unsaved changes?').waitFor()
+    await page.getByRole('button', { name: 'Cancel' }).last().click()
+  }
+
+  await run('face', async () => {
+    await openNora('Base body')
+    await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('tab', { name: 'Settings', exact: true })).first().click()
+    const face = page.locator('.ga-face-settings'), skin = face.locator('input[type=range]').first()
+    await skin.fill('40')
+    await face.locator('select:has(option[value="front"])').selectOption('front')
+    await page.waitForTimeout(2500)
+    await shot('face')
+    assert.deepEqual([writes, await skin.inputValue()], [[], '40'])
+    await page.getByRole('button', { name: 'Collision capsules', exact: true }).or(page.getByRole('tab', { name: 'Collision capsules', exact: true })).first().click()
+    await asksAndStay()
+    await face.getByRole('button', { name: 'Save', exact: true }).click()
+    await settle()
+    assert.deepEqual(writes.map(([path, body]) => [path, Object.keys(body).sort(), body.face_source, body.face_photo?.skin_recolor]),
+      [['/characters/Nora/model3d/options', ['face_photo', 'face_source'], 'front', 0.4]])
+    const { options } = await json('/characters/Nora/model3d')
+    assert.deepEqual([options.face_source, options.face_photo.skin_recolor, await skin.inputValue()], ['front', 0.4, '40'])
+  })
+
+  await run('hairstyle', async () => {
+    await openNora('Hairstyles')
+    await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('tab', { name: 'Settings', exact: true })).first().click()
+    await page.getByLabel('Hair mode').first().selectOption('hairdeck')
+    await page.locator('textarea.ga-input').first().fill('a long braid')
+    await settle()
+    await shot('hairstyle')
+    assert.deepEqual(writes, [])
+    await saveButton().first().click()
+    await settle()
+    assert.deepEqual(writes, [['/characters/Nora/hair/settings', { item_id: ready.bun, mode: 'hairdeck', description: 'a long braid' }]])
+    const { hairstyles } = await json('/characters/Nora/hairstyles')
+    assert.deepEqual(hairstyles.map(h => h.mode), ['hairdeck'])
+  })
+
+  await run('outfit', async () => {
+    await openNora('Wardrobe')
+    const outfit = page.locator('#wardrobe-saved-outfit'), hair = page.locator('select:has(option:text-is("Hair stays as it is"))')
+    await outfit.selectOption(ready.work)
+    await hair.selectOption(ready.bun)
+    await settle()
+    await shot('outfit')
+    assert.deepEqual([writes, await page.getByRole('button', { name: 'Apply', exact: true }).isDisabled()], [[], true])
+    await outfit.selectOption(ready.leisure)
+    await asksAndStay()
+    assert.equal(await outfit.inputValue(), ready.work)
+    await saveButton().first().click()
+    await settle()
+    const path = '/inventory/characters/Nora/outfit-sets/' + ready.work
+    assert.deepEqual(writes, [[path + '/hairstyle', { hairstyle: ready.bun }]])
+    assert.equal((await json(path)).hairstyle, ready.bun)
   })
 
   await run('engine', async () => {
