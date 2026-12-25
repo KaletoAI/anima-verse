@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
 import { BACKENDS_SECTION } from '../lib/serverPages'
 import { SettingsLink } from './SettingsLink'
@@ -248,177 +248,10 @@ export function MeshBackendDialog({
     onGenerate(picked, opts)
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onClick={onClose}>
-      <div
-        className="ga-modal"
-        role="dialog"
-        aria-label={title}
-        style={{ maxWidth: 460 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="ga-modal-header">
-          <span>{title}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>
-            ×
-          </button>
-        </div>
-        <div className="ga-modal-body">
-          {children}
-          {none ? (
-            <div className="ga-hint">
-              {t('No mesh backend available — configure one (api_type openai_mesh).')}{' '}
-              <SettingsLink section={BACKENDS_SECTION}>{t('Open the backends')}</SettingsLink>
-            </div>
-          ) : (
-            <div className="ga-form">
-              {hint ? <div className="ga-hint">{hint}</div> : null}
-              {views && views.length ? (
-                <>
-                  <label className="ga-hint">{t('Views')}</label>
-                  {views.map((v) => {
-                    if (!v.options.length) return null
-                    const label = t(VIEW_LABELS[v.view])
-                    if (v.options.length === 1) {
-                      const only = v.options[0]
-                      return (
-                        <label key={v.view} className="ga-check-row">
-                          <input type="checkbox"
-                            checked={!!viewPick[v.view]}
-                            disabled={!!v.required}
-                            onChange={(e) => setViewPick((p) => ({
-                              ...p, [v.view]: e.target.checked ? only.value : '' }))} />
-                          <span>{label} · {only.label}</span>
-                        </label>
-                      )
-                    }
-                    return (
-                      <label key={v.view} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <span className="ga-hint">{label}{v.required ? '' : ` (${t('optional')})`}</span>
-                        <select className="ga-input" value={viewPick[v.view] || ''}
-                          onChange={(e) => setViewPick((p) => ({ ...p, [v.view]: e.target.value }))}>
-                          {!v.required ? <option value="">{t('— none —')}</option> : null}
-                          {v.options.map((o) => (
-                            <option key={o.value} value={o.value}>{o.label}</option>
-                          ))}
-                        </select>
-                      </label>
-                    )
-                  })}
-                  {viewBlocked ? (
-                    <div className="ga-hint" style={{ color: 'var(--danger, #f85149)' }}>
-                      {t('No image for the required view(s): {views}').replace('{views}',
-                        missingRequired.map((v) => t(VIEW_LABELS[v.view])).join(', '))}
-                    </div>
-                  ) : (
-                    <div className="ga-hint">
-                      {t('A single-slot alias uses the front only; a multi-view alias takes every view picked here.')}
-                    </div>
-                  )}
-                </>
-              ) : null}
-              {showTier ? (
-                <>
-                  <label className="ga-hint">{t('Target resolution tier')}</label>
-                  <select
-                    className="ga-input"
-                    value={tier}
-                    onChange={(e) => pickTier(e.target.value as ModelTier)}
-                  >
-                    {MODEL_TIERS.map((v) => (
-                      <option key={v} value={v}>{v}</option>
-                    ))}
-                  </select>
-                  <div className="ga-hint">
-                    {tier === DEFAULT_MODEL_TIER
-                      ? t('The modelled quality — what the clients render up close.')
-                      : t('The distance mesh. This run is a second, smaller one: face count and texture below are prefilled accordingly — change them freely. A low mesh can also come from a generation stage or from “⤵ low variant”.')}
-                  </div>
-                </>
-              ) : null}
-              <label className="ga-hint">{t('Backend')}</label>
-              <select
-                className="ga-input"
-                value={picked}
-                onChange={(e) => pick(e.target.value)}
-              >
-                <option value="">{t('— default (cheapest available) —')}</option>
-                {backends.map((b) => (
-                  <option key={b.name} value={b.name}>
-                    {b.name}
-                    {b.face_num ? ` · ${b.face_num.toLocaleString()} ${t('faces')}` : ''}
-                  </option>
-                ))}
-              </select>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 140 }}
-                  title={t('Target triangle count for THIS run. Prefilled with the picked backend\'s default — small deco needs far fewer faces than a character (2,000–20,000).')}>
-                  <span className="ga-hint">{t('Face count')}</span>
-                  <input
-                    className="ga-input"
-                    type="number"
-                    min={500}
-                    max={faceMax || 100000}
-                    step={500}
-                    value={faceDraft}
-                    placeholder={t('backend default')}
-                    onChange={(e) => setFaceDraft(e.target.value)}
-                  />
-                  {faceMax ? (
-                    <span className="ga-hint">
-                      {t('Max')} {faceMax.toLocaleString()} — {t('this backend hangs above its limit')}
-                    </span>
-                  ) : null}
-                </label>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 140 }}
-                  title={t('Texture resolution for THIS run — sent as "input_texture_resolution" whenever the alias declares it. Small props rarely need more than 1024.')}>
-                  <span className="ga-hint">{t('Texture size')}</span>
-                  <select
-                    className="ga-input"
-                    value={texSize}
-                    onChange={(e) => setTexSize(e.target.value)}
-                  >
-                    <option value="">{t('— backend default —')}</option>
-                    {TEXTURE_SIZES.map((v) => (
-                      <option key={v} value={String(v)}>{v} × {v}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {canLod ? (
-                <>
-                  <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <input
-                      type="checkbox"
-                      checked={lodOn}
-                      onChange={(e) => setLodOn(e.target.checked)}
-                    />
-                    <span className="ga-hint">{t('Also bake a low stage')}</span>
-                    <input
-                      className="ga-input"
-                      type="number"
-                      min={500}
-                      max={faceMax || 100000}
-                      step={500}
-                      style={{ width: 110 }}
-                      disabled={!lodOn}
-                      value={lodDraft}
-                      onChange={(e) => setLodDraft(e.target.value)}
-                    />
-                    <span className="ga-hint">{t('faces')}</span>
-                  </label>
-                  <div className="ga-hint">
-                    {t('The stage is baked from the same views in the same job, while “⤵ low variant” reduces an already stored mesh.')}
-                  </div>
-                </>
-              ) : null}
-              <div className="ga-hint">
-                {t('Higher face counts mean more detail, bigger files and a slower run.')}
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="ga-modal-footer" style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+  return (
+    <Modal title={title} onClose={onClose} style={{ maxWidth: 460 }}
+      footer={
+        <>
           <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>
             {t('Cancel')}
           </button>
@@ -430,9 +263,161 @@ export function MeshBackendDialog({
           >
             {generateLabel || t('Generate')}
           </button>
+        </>
+      }>
+      {children}
+      {none ? (
+        <div className="ga-hint">
+          {t('No mesh backend available — configure one (api_type openai_mesh).')}{' '}
+          <SettingsLink section={BACKENDS_SECTION}>{t('Open the backends')}</SettingsLink>
         </div>
-      </div>
-    </div>,
-    document.body,
+      ) : (
+        <div className="ga-form">
+          {hint ? <div className="ga-hint">{hint}</div> : null}
+          {views && views.length ? (
+            <>
+              <label className="ga-hint">{t('Views')}</label>
+              {views.map((v) => {
+                if (!v.options.length) return null
+                const label = t(VIEW_LABELS[v.view])
+                if (v.options.length === 1) {
+                  const only = v.options[0]
+                  return (
+                    <label key={v.view} className="ga-check-row">
+                      <input type="checkbox"
+                        checked={!!viewPick[v.view]}
+                        disabled={!!v.required}
+                        onChange={(e) => setViewPick((p) => ({
+                          ...p, [v.view]: e.target.checked ? only.value : '' }))} />
+                      <span>{label} · {only.label}</span>
+                    </label>
+                  )
+                }
+                return (
+                  <label key={v.view} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span className="ga-hint">{label}{v.required ? '' : ` (${t('optional')})`}</span>
+                    <select className="ga-input" value={viewPick[v.view] || ''}
+                      onChange={(e) => setViewPick((p) => ({ ...p, [v.view]: e.target.value }))}>
+                      {!v.required ? <option value="">{t('— none —')}</option> : null}
+                      {v.options.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                )
+              })}
+              {viewBlocked ? (
+                <div className="ga-hint" style={{ color: 'var(--danger, #f85149)' }}>
+                  {t('No image for the required view(s): {views}').replace('{views}',
+                    missingRequired.map((v) => t(VIEW_LABELS[v.view])).join(', '))}
+                </div>
+              ) : (
+                <div className="ga-hint">
+                  {t('A single-slot alias uses the front only; a multi-view alias takes every view picked here.')}
+                </div>
+              )}
+            </>
+          ) : null}
+          {showTier ? (
+            <>
+              <label className="ga-hint">{t('Target resolution tier')}</label>
+              <select
+                className="ga-input"
+                value={tier}
+                onChange={(e) => pickTier(e.target.value as ModelTier)}
+              >
+                {MODEL_TIERS.map((v) => (
+                  <option key={v} value={v}>{v}</option>
+                ))}
+              </select>
+              <div className="ga-hint">
+                {tier === DEFAULT_MODEL_TIER
+                  ? t('The modelled quality — what the clients render up close.')
+                  : t('The distance mesh. This run is a second, smaller one: face count and texture below are prefilled accordingly — change them freely. A low mesh can also come from a generation stage or from “⤵ low variant”.')}
+              </div>
+            </>
+          ) : null}
+          <label className="ga-hint">{t('Backend')}</label>
+          <select
+            className="ga-input"
+            value={picked}
+            onChange={(e) => pick(e.target.value)}
+          >
+            <option value="">{t('— default (cheapest available) —')}</option>
+            {backends.map((b) => (
+              <option key={b.name} value={b.name}>
+                {b.name}
+                {b.face_num ? ` · ${b.face_num.toLocaleString()} ${t('faces')}` : ''}
+              </option>
+            ))}
+          </select>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 140 }}
+              title={t('Target triangle count for THIS run. Prefilled with the picked backend\'s default — small deco needs far fewer faces than a character (2,000–20,000).')}>
+              <span className="ga-hint">{t('Face count')}</span>
+              <input
+                className="ga-input"
+                type="number"
+                min={500}
+                max={faceMax || 100000}
+                step={500}
+                value={faceDraft}
+                placeholder={t('backend default')}
+                onChange={(e) => setFaceDraft(e.target.value)}
+              />
+              {faceMax ? (
+                <span className="ga-hint">
+                  {t('Max')} {faceMax.toLocaleString()} — {t('this backend hangs above its limit')}
+                </span>
+              ) : null}
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 140 }}
+              title={t('Texture resolution for THIS run — sent as "input_texture_resolution" whenever the alias declares it. Small props rarely need more than 1024.')}>
+              <span className="ga-hint">{t('Texture size')}</span>
+              <select
+                className="ga-input"
+                value={texSize}
+                onChange={(e) => setTexSize(e.target.value)}
+              >
+                <option value="">{t('— backend default —')}</option>
+                {TEXTURE_SIZES.map((v) => (
+                  <option key={v} value={String(v)}>{v} × {v}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {canLod ? (
+            <>
+              <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  type="checkbox"
+                  checked={lodOn}
+                  onChange={(e) => setLodOn(e.target.checked)}
+                />
+                <span className="ga-hint">{t('Also bake a low stage')}</span>
+                <input
+                  className="ga-input"
+                  type="number"
+                  min={500}
+                  max={faceMax || 100000}
+                  step={500}
+                  style={{ width: 110 }}
+                  disabled={!lodOn}
+                  value={lodDraft}
+                  onChange={(e) => setLodDraft(e.target.value)}
+                />
+                <span className="ga-hint">{t('faces')}</span>
+              </label>
+              <div className="ga-hint">
+                {t('The stage is baked from the same views in the same job, while “⤵ low variant” reduces an already stored mesh.')}
+              </div>
+            </>
+          ) : null}
+          <div className="ga-hint">
+            {t('Higher face counts mean more detail, bigger files and a slower run.')}
+          </div>
+        </div>
+      )}
+    </Modal>
   )
 }

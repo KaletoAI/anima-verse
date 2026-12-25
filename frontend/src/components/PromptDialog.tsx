@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
 
 /**
@@ -8,9 +8,6 @@ import { useI18n } from '../i18n/I18nProvider'
  * `window.prompt` is not an option here: it is unstyled, untranslatable and
  * in some browser configurations it is suppressed entirely, which leaves the
  * user unable to perform the action at all.
- *
- * Rendered via createPortal for the same reason as ConfirmDialog, so it also
- * works inside the /play grid layout.
  *
  * Deliberately generic: it knows a title, a field label and one confirming
  * action. The empty value is never submitted (the confirming button stays
@@ -58,26 +55,6 @@ export function PromptDialog({
     if (open) setValue(initialValue || '')
   }, [open, initialValue])
 
-  // ESC closes; lock body scroll while open.
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prev
-    }
-  }, [open, onClose])
-
-  // Focus lands in the field: the user came here to type.
-  useEffect(() => {
-    if (open) inputRef.current?.focus()
-  }, [open])
-
   if (!open) return null
 
   const trimmed = value.trim()
@@ -86,60 +63,26 @@ export function PromptDialog({
     onSubmit(trimmed)
   }
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onClick={onClose}>
-      <div
-        className="ga-modal"
-        role="dialog"
-        aria-label={title}
-        style={{ maxWidth: 420 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="ga-modal-header">
-          <span>{title}</span>
-          <button type="button" className="ga-modal-close" onClick={onClose}>
-            ×
-          </button>
-        </div>
-        <div className="ga-modal-body">
-          {message ? <div className="ga-hint">{message}</div> : null}
-          <label className="ga-field-caption" style={{ display: 'block', marginTop: 6 }}>
-            {label}
-          </label>
-          <input
-            ref={inputRef}
-            className="ga-input"
-            style={{ width: '100%' }}
-            value={value}
-            placeholder={placeholder}
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                submit()
-              }
-            }}
-          />
-          {error ? <div className="ga-field-warn" role="alert">{error}</div> : null}
-        </div>
-        <div
-          className="ga-modal-footer"
-          style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}
-        >
-          <button type="button" className="ga-btn ga-btn-sm" onClick={onClose}>
+  return (
+    <Modal title={title} busy={busy} onClose={onClose} onSubmit={submit} initialFocus={inputRef}
+      style={{ maxWidth: 420 }}
+      footer={
+        <>
+          <button type="button" className="ga-btn ga-btn-sm" disabled={busy} onClick={onClose}>
             {t('Cancel')}
           </button>
-          <button
-            type="button"
-            className="ga-btn ga-btn-sm ga-btn-primary"
-            disabled={!trimmed || busy}
-            onClick={submit}
-          >
+          <button type="submit" className="ga-btn ga-btn-sm ga-btn-primary" disabled={!trimmed || busy}>
             {confirmLabel || t('OK')}
           </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+        </>
+      }>
+      {message ? <div className="ga-hint">{message}</div> : null}
+      <label className="ga-field-caption" style={{ display: 'block', marginTop: 6 }}>
+        {label}
+        <input ref={inputRef} className="ga-input" style={{ width: '100%' }} value={value} placeholder={placeholder}
+          onChange={(e) => setValue(e.target.value)} />
+      </label>
+      {error ? <div className="ga-field-warn" role="alert">{error}</div> : null}
+    </Modal>
   )
 }

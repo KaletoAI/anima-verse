@@ -149,7 +149,8 @@ export function ModelPicker({
         onFocus={() => { setOpen(true); setQuery('') }}
         onChange={(e) => { setQuery(e.target.value); if (!open) setOpen(true) }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') { setOpen(false); inputRef.current?.blur() }
+          // Escape closes the list; a dialog around the field stays.
+          if (e.key === 'Escape' && open) { e.preventDefault(); setOpen(false); inputRef.current?.blur() }
           if (e.key === 'Enter') {
             // Enter takes the best MATCH; only when nothing matches does it
             // take what was typed — so a list entry is never shadowed by a

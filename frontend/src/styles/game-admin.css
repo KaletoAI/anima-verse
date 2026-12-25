@@ -2031,7 +2031,7 @@ select.ga-input optgroup {
   z-index: 1000;
   padding: 24px;
 }
-/* A question stands above every dialog, also above a viewer opened from one (1100). */
+/* A question stands above every dialog, also above a page overlay (1100). */
 .ga-confirm-backdrop {
   z-index: 1200;
 }
@@ -2090,6 +2090,24 @@ select.ga-input optgroup {
   border-bottom-right-radius: var(--radius, 8px);
 }
 
+/* A picture enlarged over the page (PictureModal). */
+.ga-modal.ga-picture-modal {
+  width: auto;
+  max-width: 94vw;
+  max-height: 94vh;
+}
+.ga-picture-modal-sheet {
+  background: #fff;
+  cursor: zoom-out;
+}
+.ga-picture-modal-sheet img {
+  display: block;
+  margin: 0 auto;
+  max-width: 88vw;
+  max-height: 80vh;
+  object-fit: contain;
+}
+
 /* Image-gen dialog field labels — slightly smaller and more muted than
    the regular Field component so the dialog stays compact. */
 .ga-imagegen-label {
@@ -2101,8 +2119,8 @@ select.ga-input optgroup {
   margin-top: 4px;
 }
 
-/* Unabhängige Config-Prompt-Teile (Prefix/Suffix) — editierbar, aber sichtbar
-   als „aus den Einstellungen" markiert: Akzent-Rand + Akzent-Label. */
+/* Prompt parts from the settings (prefix/suffix): editable, and marked as coming from the settings by an accent
+   border and an accent label. */
 .ga-imagegen-settings-part {
   display: flex;
   flex-direction: column;
@@ -3456,17 +3474,18 @@ select.ga-input optgroup {
   max-width: 1600px;
   max-height: calc(100vh - 48px);
 }
-.ga-garment-dialog-head {
+.ga-garment-dialog .ga-modal-header {
   gap: 12px;
   justify-content: flex-start;
 }
-.ga-garment-dialog-title {
+.ga-garment-dialog .ga-modal-header > span {
   flex: 0 1 auto;
   max-width: 30%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ga-garment-dialog .ga-modal-close { margin-left: auto; }
 .ga-garment-dialog-body {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr);

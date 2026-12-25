@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { ConfirmDialog } from '@anima/player-ui'
 import { useI18n } from './i18n/I18nProvider'
 import { TABS, isTabId, type TabId } from './tabs/registry'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -134,28 +135,11 @@ export default function App() {
           <div className="ga-placeholder">{isVariant === null ? t('Loading…') : t('Unknown tab')}</div>
         )}
       </main>
-      {leaveTo ? (
-        <div className="ga-modal-backdrop" role="presentation">
-          <div className="ga-modal" role="dialog" aria-modal="true"
-            aria-label={t('Unsaved changes')} style={{ maxWidth: 460 }}>
-            <div className="ga-modal-header">
-              <h3>{t('Unsaved changes')}</h3>
-            </div>
-            <div className="ga-modal-body">
-              {t('This tab holds changes that were never saved. Leaving it discards them.')}
-            </div>
-            <div className="ga-modal-footer">
-              <button className="ga-btn" onClick={() => setLeaveTo(null)}>
-                {t('Stay')}
-              </button>
-              <button className="ga-btn ga-btn-danger"
-                onClick={() => { const id = leaveTo; setLeaveTo(null); go(id) }}>
-                {t('Leave and discard')}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <ConfirmDialog open={leaveTo !== null} danger title={t('Unsaved changes')}
+        message={t('This tab holds changes that were never saved. Leaving it discards them.')}
+        cancelLabel={t('Stay')} confirmLabel={t('Leave and discard')}
+        onConfirm={() => { const id = leaveTo; setLeaveTo(null); if (id !== null) go(id) }}
+        onClose={() => setLeaveTo(null)} />
       <HelpPanel />
       <TranslatePanel />
       <PromptHelpPanel />

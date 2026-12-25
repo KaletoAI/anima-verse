@@ -1,7 +1,8 @@
 import { isGeneratorBackend } from '../lib/imageBackends'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
+import { useDiscardGuard } from '../lib/useDraft'
 import { SettingsLink } from './SettingsLink'
 import { apiGet, apiPost } from '../lib/api'
 import { RES_GRID, RES_MAX, RES_MIN, ratioLabel, snapResolution } from '../lib/imageSize'
@@ -318,6 +319,9 @@ export function ImageGenDialog({
   // LLM rewrite) — shown under the buttons, cleared by the next attempt.
   const [enhanceError, setEnhanceError] = useState('')
   const [negative, setNegative] = useState('')
+  // Something was typed into one of the texts; the dialog fills them itself too, so their values do not tell.
+  const [typed, setTyped] = useState(false)
+  const { guard, dialog: discardDialog } = useDiscardGuard(open && typed)
   const [selectedChars, setSelectedChars] = useState<string[]>([])
   const [options, setOptions] = useState<ImagegenOption[] | null>(null)
   const [optionsLoading, setOptionsLoading] = useState(false)
@@ -426,6 +430,8 @@ export function ImageGenDialog({
     setWidthText(defaultResolution?.width ? String(defaultResolution.width) : '')
     setHeightText(defaultResolution?.height ? String(defaultResolution.height) : '')
   }, [open, defaultResolution?.width, defaultResolution?.height])
+
+  useEffect(() => { if (open) setTyped(false) }, [open])
 
   // Reset the regenerate extras when (re)opening; pre-select detected characters.
   const detNames = (characterOptions?.detected || []).map(charName)
@@ -601,21 +607,6 @@ export function ImageGenDialog({
     }
   }, [composeKey, effectiveName, composing])
 
-  // ESC closes; lock body scroll while open.
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prev
-    }
-  }, [open, submitting, onClose])
-
   // LoRA options of the CURRENT backend, from the LoRA library (selection is
   // backend-scoped; entries flagged missing stay offered, marked "(missing)").
   const backendLoras = useMemo<LoraOption[]>(() => {
@@ -708,470 +699,450 @@ export function ImageGenDialog({
 
   if (!open) return null
 
-  // Render via portal to document.body so the fixed-position modal escapes any
-  // transformed or clipping ancestor — a fixed child would otherwise be
-  // positioned relative to that ancestor and appear clipped/offscreen as an
-  // "empty window".
-  return createPortal(
-    <div
-      className="ga-modal-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !submitting) onClose()
-      }}
-    >
-      <div className="ga-modal" role="dialog" aria-label={title} style={{ maxWidth: 820 }}>
-        <div className="ga-modal-header">
-          <span>{title}</span>
-          <button
-            className="ga-modal-close"
-            onClick={onClose}
-            disabled={submitting}
-            aria-label={t('Close')}
-          >
-            ×
-          </button>
-        </div>
-        <div className="ga-modal-body">
-          {mediaOff ? (
-            <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
-              {t('Media generation is switched off.')} <SettingsLink section="image_generation/general">{t('Open the settings')}</SettingsLink>
-            </div>
-          ) : null}
-          {!options ? (
-            <div className="ga-loading">{t('Loading…')}</div>
-          ) : !options.length ? (
-            <div className="ga-form-hint">{t('No image generation backends available.')}</div>
-          ) : (
-            // Two columns (like the animate dialog): service + LoRAs on the
-            // left, the (current) image + prompt + options on the right. On a
-            // narrow dialog flex-wrap folds them into one column.
-            <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <div style={{ flex: '1 1 300px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {viewChoice ? (
-                <>
-                  <label className="ga-imagegen-label">{t('View')}</label>
-                  <select className="ga-input" value={viewChoice.value}
-                    disabled={submitting}
-                    onChange={(e) => viewChoice.onChange(e.target.value as ImageView)}>
-                    {(['front', 'back', 'left', 'right'] as ImageView[]).map((v) => (
-                      <option key={v} value={v}>{t(VIEW_LABEL[v])}</option>
-                    ))}
-                  </select>
-                  {viewChoice.value !== 'front' && (frontReferences || []).length ? (
-                    <>
-                      <label className="ga-check-row"
-                        title={t('The front image goes into the backend’s first reference slot so the view keeps the same appearance. Text still decides the view.')}>
-                        <input type="checkbox"
-                          checked={useFrontRef && slotBudget > 0}
-                          disabled={submitting || slotBudget === 0}
-                          onChange={(e) => setUseFrontRef(e.target.checked)} />
-                        <span>
-                          {t('Use front image as reference')}
-                          {slotBudget === 0 ? ` — ${t('this backend has no reference slot')}` : ''}
-                        </span>
-                      </label>
-                      {useFrontRef && slotBudget > 0 ? (
-                        <select className="ga-input" value={frontRef}
-                          disabled={submitting}
-                          onChange={(e) => setFrontRef(e.target.value)}>
-                          {(frontReferences || []).map((f) => (
-                            <option key={f} value={f}>{f}</option>
-                          ))}
-                        </select>
-                      ) : null}
-                    </>
-                  ) : null}
-                </>
-              ) : null}
-              <label className="ga-imagegen-label">{t('Backend')}</label>
-              <select
-                className="ga-input"
-                value={optionKey}
-                disabled={submitting}
-                onChange={(e) => setOptionKey(e.target.value)}
-              >
-                {occasion ? (
-                  <option value={AUTO}>
-                    {routedName ? `${t('Auto (routing)')} → ${routedName}`
-                      : t('Auto (routing) — no backend available')}
-                  </option>
+  return (
+    <>
+      <Modal title={title} busy={submitting} onClose={() => guard(onClose)} style={{ maxWidth: 820 }}
+        footer={
+          <>
+            <button className="ga-btn" onClick={() => guard(onClose)} disabled={submitting}>
+              {t('Cancel')}
+            </button>
+            <button
+              className="ga-btn ga-btn-primary"
+              onClick={handleSubmit}
+              disabled={submitting || enhancing || optionsLoading || loadedQuery !== optionsQuery || !currentOption || sourceRefBlocked || mediaOff}
+            >
+              {submitting ? '…' : t('Generate')}
+            </button>
+          </>
+        }>
+        {mediaOff ? (
+          <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
+            {t('Media generation is switched off.')} <SettingsLink section="image_generation/general">{t('Open the settings')}</SettingsLink>
+          </div>
+        ) : null}
+        {!options ? (
+          <div className="ga-loading">{t('Loading…')}</div>
+        ) : !options.length ? (
+          <div className="ga-form-hint">{t('No image generation backends available.')}</div>
+        ) : (
+          // Two columns (like the animate dialog): service + LoRAs on the
+          // left, the (current) image + prompt + options on the right. On a
+          // narrow dialog flex-wrap folds them into one column.
+          <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div style={{ flex: '1 1 300px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {viewChoice ? (
+              <>
+                <label className="ga-imagegen-label">{t('View')}</label>
+                <select className="ga-input" value={viewChoice.value}
+                  disabled={submitting}
+                  onChange={(e) => viewChoice.onChange(e.target.value as ImageView)}>
+                  {(['front', 'back', 'left', 'right'] as ImageView[]).map((v) => (
+                    <option key={v} value={v}>{t(VIEW_LABEL[v])}</option>
+                  ))}
+                </select>
+                {viewChoice.value !== 'front' && (frontReferences || []).length ? (
+                  <>
+                    <label className="ga-check-row"
+                      title={t('The front image goes into the backend’s first reference slot so the view keeps the same appearance. Text still decides the view.')}>
+                      <input type="checkbox"
+                        checked={useFrontRef && slotBudget > 0}
+                        disabled={submitting || slotBudget === 0}
+                        onChange={(e) => setUseFrontRef(e.target.checked)} />
+                      <span>
+                        {t('Use front image as reference')}
+                        {slotBudget === 0 ? ` — ${t('this backend has no reference slot')}` : ''}
+                      </span>
+                    </label>
+                    {useFrontRef && slotBudget > 0 ? (
+                      <select className="ga-input" value={frontRef}
+                        disabled={submitting}
+                        onChange={(e) => setFrontRef(e.target.value)}>
+                        {(frontReferences || []).map((f) => (
+                          <option key={f} value={f}>{f}</option>
+                        ))}
+                      </select>
+                    ) : null}
+                  </>
                 ) : null}
-                {entries.map((e) => (
-                  <option key={e.name} value={e.name}>{e.label || e.name}</option>
-                ))}
-              </select>
-              {magicOffer !== null ? (
-                <label className="ga-form-hint" style={{ display: 'flex', gap: 6, alignItems: 'center' }}
-                  title={t('The image service rewrites the prompt for this model before rendering. Takes one to a few minutes longer.')}>
-                  <input type="checkbox" checked={magicChecked} disabled={submitting}
-                    onChange={(e) => setMagicChoice(e.target.checked)} />
-                  {t('Magic Prompt')}
-                </label>
+              </>
+            ) : null}
+            <label className="ga-imagegen-label">{t('Backend')}</label>
+            <select
+              className="ga-input"
+              value={optionKey}
+              disabled={submitting}
+              onChange={(e) => setOptionKey(e.target.value)}
+            >
+              {occasion ? (
+                <option value={AUTO}>
+                  {routedName ? `${t('Auto (routing)')} → ${routedName}`
+                    : t('Auto (routing) — no backend available')}
+                </option>
               ) : null}
-              {isAuto && routedChain.length ? (
-                // The occasion's chain as the server evaluates it right now —
-                // why "Auto" lands where it does (Admin → Media Generation → Routing).
+              {entries.map((e) => (
+                <option key={e.name} value={e.name}>{e.label || e.name}</option>
+              ))}
+            </select>
+            {magicOffer !== null ? (
+              <label className="ga-form-hint" style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                title={t('The image service rewrites the prompt for this model before rendering. Takes one to a few minutes longer.')}>
+                <input type="checkbox" checked={magicChecked} disabled={submitting}
+                  onChange={(e) => setMagicChoice(e.target.checked)} />
+                {t('Magic Prompt')}
+              </label>
+            ) : null}
+            {isAuto && routedChain.length ? (
+              // The occasion's chain as the server evaluates it right now —
+              // why "Auto" lands where it does (Admin → Media Generation → Routing).
+              <div className="ga-form-hint">
+                {routedChain.map((r, i) => (
+                  <div key={`${r.source || ''}${r.position ?? i}`}>
+                    {r.source === 'character' ? t('Character') : String(r.position ?? i + 1)}
+                    {'. '}{r.spec || '—'}{' — '}
+                    {t(ROUTING_STATUS_LABEL[r.status] || r.status)}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {showResolution ? (
+              <>
+                <label className="ga-imagegen-label">{t('Output size (px)')}</label>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input
+                    className="ga-input"
+                    type="number"
+                    min={RES_MIN}
+                    max={RES_MAX}
+                    step={RES_GRID}
+                    value={widthText}
+                    placeholder={t('auto')}
+                    disabled={submitting}
+                    aria-label={t('Width in pixels')}
+                    onChange={(e) => setWidthText(e.target.value)}
+                    onBlur={() => setWidthText((cur) => {
+                      const v = snapResolution(parseFloat(cur))
+                      return v ? String(v) : ''
+                    })}
+                  />
+                  <span aria-hidden>×</span>
+                  <input
+                    className="ga-input"
+                    type="number"
+                    min={RES_MIN}
+                    max={RES_MAX}
+                    step={RES_GRID}
+                    value={heightText}
+                    placeholder={t('auto')}
+                    disabled={submitting}
+                    aria-label={t('Height in pixels')}
+                    onChange={(e) => setHeightText(e.target.value)}
+                    onBlur={() => setHeightText((cur) => {
+                      const v = snapResolution(parseFloat(cur))
+                      return v ? String(v) : ''
+                    })}
+                  />
+                  {resRatio ? (
+                    <span className="ga-hint" style={{ whiteSpace: 'nowrap' }}>{resRatio}</span>
+                  ) : null}
+                </div>
                 <div className="ga-form-hint">
-                  {routedChain.map((r, i) => (
-                    <div key={`${r.source || ''}${r.position ?? i}`}>
-                      {r.source === 'character' ? t('Character') : String(r.position ?? i + 1)}
-                      {'. '}{r.spec || '—'}{' — '}
-                      {t(ROUTING_STATUS_LABEL[r.status] || r.status)}
+                  {t('Empty = the backend default. Snaps to 64-pixel steps, 256–2048. A long narrow room needs an image of the same shape — a square one turns it into a box.')}
+                </div>
+              </>
+            ) : null}
+
+            {currentOption?.has_loras ? (
+              <>
+                <label className="ga-imagegen-label">{t('LoRAs')}</label>
+                <div className="ga-imagegen-loras">
+                  {loraSlots.map((slot, i) => (
+                    <div key={i} className="ga-imagegen-lora-row">
+                      <span className="ga-imagegen-lora-label">LoRA {i + 1}</span>
+                      <select
+                        className="ga-input"
+                        value={slot.name}
+                        disabled={submitting}
+                        onChange={(e) =>
+                          setLoraSlots((prev) =>
+                            prev.map((s, idx) =>
+                              idx === i ? { ...s, name: e.target.value } : s,
+                            ),
+                          )
+                        }
+                      >
+                        {/* 'None' first (= default + deselect). */}
+                        <option value="None">None</option>
+                        {backendLoras.filter((l) => l.name !== 'None').map((l) => (
+                          <option key={l.name} value={l.name}>
+                            {l.name}{l.missing ? ` ${t('(missing)')}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        className="ga-input ga-imagegen-lora-strength"
+                        min={-2}
+                        max={2}
+                        step={0.05}
+                        disabled={submitting || slot.name === 'None'}
+                        value={slot.strength}
+                        onChange={(e) =>
+                          setLoraSlots((prev) =>
+                            prev.map((s, idx) =>
+                              idx === i
+                                ? { ...s, strength: parseFloat(e.target.value) || 0 }
+                                : s,
+                            ),
+                          )
+                        }
+                      />
                     </div>
                   ))}
                 </div>
-              ) : null}
+              </>
+            ) : null}
+            </div>
 
-              {showResolution ? (
-                <>
-                  <label className="ga-imagegen-label">{t('Output size (px)')}</label>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <input
-                      className="ga-input"
-                      type="number"
-                      min={RES_MIN}
-                      max={RES_MAX}
-                      step={RES_GRID}
-                      value={widthText}
-                      placeholder={t('auto')}
-                      disabled={submitting}
-                      aria-label={t('Width in pixels')}
-                      onChange={(e) => setWidthText(e.target.value)}
-                      onBlur={() => setWidthText((cur) => {
-                        const v = snapResolution(parseFloat(cur))
-                        return v ? String(v) : ''
-                      })}
-                    />
-                    <span aria-hidden>×</span>
-                    <input
-                      className="ga-input"
-                      type="number"
-                      min={RES_MIN}
-                      max={RES_MAX}
-                      step={RES_GRID}
-                      value={heightText}
-                      placeholder={t('auto')}
-                      disabled={submitting}
-                      aria-label={t('Height in pixels')}
-                      onChange={(e) => setHeightText(e.target.value)}
-                      onBlur={() => setHeightText((cur) => {
-                        const v = snapResolution(parseFloat(cur))
-                        return v ? String(v) : ''
-                      })}
-                    />
-                    {resRatio ? (
-                      <span className="ga-hint" style={{ whiteSpace: 'nowrap' }}>{resRatio}</span>
-                    ) : null}
-                  </div>
-                  <div className="ga-form-hint">
-                    {t('Empty = the backend default. Snaps to 64-pixel steps, 256–2048. A long narrow room needs an image of the same shape — a square one turns it into a box.')}
-                  </div>
-                </>
-              ) : null}
+            <div style={{ flex: '1 1 320px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {sourceImageUrl ? (
+              <img src={sourceImageUrl} alt=""
+                {...enlarge({ src: sourceImageUrl, alt: t('Reference image') },
+                  { maxHeight: 150, maxWidth: '100%', objectFit: 'contain', alignSelf: 'center', borderRadius: 6 })} />
+            ) : null}
 
-              {currentOption?.has_loras ? (
-                <>
-                  <label className="ga-imagegen-label">{t('LoRAs')}</label>
-                  <div className="ga-imagegen-loras">
-                    {loraSlots.map((slot, i) => (
-                      <div key={i} className="ga-imagegen-lora-row">
-                        <span className="ga-imagegen-lora-label">LoRA {i + 1}</span>
-                        <select
-                          className="ga-input"
-                          value={slot.name}
-                          disabled={submitting}
-                          onChange={(e) =>
-                            setLoraSlots((prev) =>
-                              prev.map((s, idx) =>
-                                idx === i ? { ...s, name: e.target.value } : s,
-                              ),
-                            )
-                          }
-                        >
-                          {/* 'None' first (= default + deselect). */}
-                          <option value="None">None</option>
-                          {backendLoras.filter((l) => l.name !== 'None').map((l) => (
-                            <option key={l.name} value={l.name}>
-                              {l.name}{l.missing ? ` ${t('(missing)')}` : ''}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          className="ga-input ga-imagegen-lora-strength"
-                          min={-2}
-                          max={2}
-                          step={0.05}
-                          disabled={submitting || slot.name === 'None'}
-                          value={slot.strength}
-                          onChange={(e) =>
-                            setLoraSlots((prev) =>
-                              prev.map((s, idx) =>
-                                idx === i
-                                  ? { ...s, strength: parseFloat(e.target.value) || 0 }
-                                  : s,
-                              ),
-                            )
-                          }
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </>
-              ) : null}
+            {styleUseCase ? (
+              <div className="ga-imagegen-settings-part">
+                <label className="ga-imagegen-label ga-imagegen-settings-label">
+                  {t('From use-case style')} ({styleUseCase})
+                </label>
+                <textarea className="ga-textarea" rows={3} value={styleText}
+                  disabled={submitting} onChange={(e) => { setStyleText(e.target.value); setTyped(true) }} />
               </div>
+            ) : null}
 
-              <div style={{ flex: '1 1 320px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {sourceImageUrl ? (
-                <img src={sourceImageUrl} alt=""
-                  {...enlarge({ src: sourceImageUrl, alt: t('Reference image') },
-                    { maxHeight: 150, maxWidth: '100%', objectFit: 'contain', alignSelf: 'center', borderRadius: 6 })} />
-              ) : null}
+            {settingsPrefix ? (
+              <div className="ga-imagegen-settings-part">
+                <label className="ga-imagegen-label ga-imagegen-settings-label">
+                  {t('From settings')}: {settingsPrefix.label}
+                </label>
+                <textarea className="ga-textarea" rows={2} value={prefixText}
+                  disabled={submitting} onChange={(e) => { setPrefixText(e.target.value); setTyped(true) }} />
+              </div>
+            ) : null}
 
-              {styleUseCase ? (
-                <div className="ga-imagegen-settings-part">
-                  <label className="ga-imagegen-label ga-imagegen-settings-label">
-                    {t('From use-case style')} ({styleUseCase})
-                  </label>
-                  <textarea className="ga-textarea" rows={3} value={styleText}
-                    disabled={submitting} onChange={(e) => setStyleText(e.target.value)} />
-                </div>
-              ) : null}
+            {composeWarnings.length ? (
+              <div className="ga-form-hint" style={{ color: 'var(--warn, #e0a356)' }}>
+                <strong>{t('Prompt composer')}:</strong>
+                {composeWarnings.map((w, i) => <div key={i}>{w}</div>)}
+              </div>
+            ) : null}
 
-              {settingsPrefix ? (
-                <div className="ga-imagegen-settings-part">
-                  <label className="ga-imagegen-label ga-imagegen-settings-label">
-                    {t('From settings')}: {settingsPrefix.label}
-                  </label>
-                  <textarea className="ga-textarea" rows={2} value={prefixText}
-                    disabled={submitting} onChange={(e) => setPrefixText(e.target.value)} />
-                </div>
-              ) : null}
-
-              {composeWarnings.length ? (
-                <div className="ga-form-hint" style={{ color: 'var(--warn, #e0a356)' }}>
-                  <strong>{t('Prompt composer')}:</strong>
-                  {composeWarnings.map((w, i) => <div key={i}>{w}</div>)}
-                </div>
-              ) : null}
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <label className="ga-imagegen-label" style={{ margin: 0 }}>{t('Prompt')}</label>
-                {composeRequest && !composeRequest.subject_only ? (
-                  <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <label className="ga-imagegen-label" style={{ margin: 0 }}>{t('Prompt')}</label>
+              {composeRequest && !composeRequest.subject_only ? (
+                <>
+                  <button
+                    type="button"
+                    className="ga-btn ga-btn-sm"
+                    disabled={submitting || composing}
+                    onClick={() => { void composeWithLlm() }}
+                    title={t('Let an LLM rewrite the composed prompt into one coherent, positively exhaustive English prompt. The result stays editable.')}
+                  >
+                    {composing ? '…' : `✨ ${t('Compose with AI')}`}
+                  </button>
+                  {composeLlm.llm ? (
                     <button
                       type="button"
                       className="ga-btn ga-btn-sm"
                       disabled={submitting || composing}
-                      onClick={() => { void composeWithLlm() }}
-                      title={t('Let an LLM rewrite the composed prompt into one coherent, positively exhaustive English prompt. The result stays editable.')}
+                      onClick={() => { void composeWithLlm(true) }}
+                      title={t('Ignore the cached rewrite and let the LLM compose this prompt again.')}
                     >
-                      {composing ? '…' : `✨ ${t('Compose with AI')}`}
+                      ↻ {t('Recompose')}
                     </button>
-                    {composeLlm.llm ? (
-                      <button
-                        type="button"
-                        className="ga-btn ga-btn-sm"
-                        disabled={submitting || composing}
-                        onClick={() => { void composeWithLlm(true) }}
-                        title={t('Ignore the cached rewrite and let the LLM compose this prompt again.')}
-                      >
-                        ↻ {t('Recompose')}
-                      </button>
-                    ) : null}
-                    {composeLlm.llm ? (
-                      <span className="ga-hint" style={{ fontSize: '0.78em' }}>
-                        {composeLlm.cached
-                          ? t('LLM-composed (cached)')
-                          : t('LLM-composed')}
-                      </span>
-                    ) : null}
-                  </>
-                ) : null}
-              </div>
-              <textarea
-                className="ga-textarea"
-                rows={12}
-                value={prompt}
-                disabled={submitting || enhancing || composing}
-                onFocus={() => setTopic('image_prompt')}
-                onChange={(e) => setPrompt(e.target.value)}
-              />
-
-              {settingsSuffix ? (
-                <div className="ga-imagegen-settings-part">
-                  <label className="ga-imagegen-label ga-imagegen-settings-label">
-                    {t('From settings')}: {settingsSuffix.label}
-                  </label>
-                  <textarea className="ga-textarea" rows={2} value={suffixText}
-                    disabled={submitting} onChange={(e) => setSuffixText(e.target.value)} />
-                </div>
-              ) : null}
-
-              {(characterOptions || (slotBudget > 0 && (showRoomReference || sourceImageUrl)) || (sourceImageUrl && sourceReferenceLabel)) ? (
-                <>
-                  <label className="ga-imagegen-label">
-                    {slotBudget > 0 || sourceReferenceLabel ? t('Reference images') : t('Characters in the image')}
-                    {slotBudget > 0 ? ` (${usedSlots}/${slotBudget})` : ''}
-                  </label>
-                  {characterOptions && (availNames.length ? availNames : detNames).length === 0 ? (
-                    <div className="ga-form-hint">{t('No characters detected.')}</div>
-                  ) : characterOptions ? (
-                    <div className="ga-imagegen-chars">
-                      {(availNames.length ? availNames : detNames).map((name) => {
-                        const on = selectedChars.includes(name)
-                        return (
-                          <label key={name} className="ga-check-row">
-                            <input
-                              type="checkbox"
-                              checked={on}
-                              disabled={submitting || (!on && atBudget)}
-                              onChange={() =>
-                                setSelectedChars((prev) =>
-                                  on ? prev.filter((x) => x !== name) : [...prev, name],
-                                )
-                              }
-                            />
-                            <span>{name}</span>
-                          </label>
-                        )
-                      })}
-                    </div>
                   ) : null}
-                  {slotBudget > 0 && showRoomReference ? (
-                    <label className="ga-check-row">
-                      <input type="checkbox" checked={useRoom}
-                        disabled={submitting || (!useRoom && atBudget)}
-                        onChange={(e) => setUseRoom(e.target.checked)} />
-                      <span>{t('Room / background')}</span>
-                    </label>
-                  ) : null}
-                  {sourceImageUrl && (slotBudget > 0 || sourceReferenceLabel) ? (
-                    <label className="ga-check-row">
-                      <input type="checkbox"
-                        checked={slotBudget > 0 && (requireSourceReference ? true : useSource)}
-                        disabled={submitting || slotBudget === 0 || !!requireSourceReference || (!useSource && atBudget)}
-                        onChange={(e) => setUseSource(e.target.checked)} />
-                      <span>
-                        {sourceReferenceLabel || t('Current image as reference')}
-                        {slotBudget === 0 ? ` — ${t('this backend has no reference slot')}` : ''}
-                        {requireSourceReference ? ` (${t('required')})` : ''}
-                      </span>
-                    </label>
+                  {composeLlm.llm ? (
+                    <span className="ga-hint" style={{ fontSize: '0.78em' }}>
+                      {composeLlm.cached
+                        ? t('LLM-composed (cached)')
+                        : t('LLM-composed')}
+                    </span>
                   ) : null}
                 </>
               ) : null}
+            </div>
+            <textarea
+              className="ga-textarea"
+              rows={12}
+              value={prompt}
+              disabled={submitting || enhancing || composing}
+              onFocus={() => setTopic('image_prompt')}
+              onChange={(e) => { setPrompt(e.target.value); setTyped(true) }}
+            />
 
-              {requireSourceReference && currentOption && slotBudget === 0 ? (
-                <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
-                  {t('This backend has no reference-image slot — pick a reference-capable backend (e.g. Flux/Qwen) so the current image can be adjusted instead of recreated.')}
-                </div>
-              ) : null}
-              {requireSourceReference && currentOption && slotBudget > 0 && !useSource ? (
-                <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
-                  {t('Enable "Current image as reference" to adjust this image.')}
-                </div>
-              ) : null}
+            {settingsSuffix ? (
+              <div className="ga-imagegen-settings-part">
+                <label className="ga-imagegen-label ga-imagegen-settings-label">
+                  {t('From settings')}: {settingsSuffix.label}
+                </label>
+                <textarea className="ga-textarea" rows={2} value={suffixText}
+                  disabled={submitting} onChange={(e) => { setSuffixText(e.target.value); setTyped(true) }} />
+              </div>
+            ) : null}
 
-              {isRegen ? (
-                <>
-                  <label className="ga-imagegen-label">{t('Improvement request')}</label>
-                  <textarea
-                    className="ga-textarea"
-                    rows={2}
-                    placeholder={t('What to change')}
-                    value={improvement}
-                    disabled={submitting || enhancing}
-                    onChange={(e) => setImprovement(e.target.value)}
-                  />
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {(characterOptions || (slotBudget > 0 && (showRoomReference || sourceImageUrl)) || (sourceImageUrl && sourceReferenceLabel)) ? (
+              <>
+                <label className="ga-imagegen-label">
+                  {slotBudget > 0 || sourceReferenceLabel ? t('Reference images') : t('Characters in the image')}
+                  {slotBudget > 0 ? ` (${usedSlots}/${slotBudget})` : ''}
+                </label>
+                {characterOptions && (availNames.length ? availNames : detNames).length === 0 ? (
+                  <div className="ga-form-hint">{t('No characters detected.')}</div>
+                ) : characterOptions ? (
+                  <div className="ga-imagegen-chars">
+                    {(availNames.length ? availNames : detNames).map((name) => {
+                      const on = selectedChars.includes(name)
+                      return (
+                        <label key={name} className="ga-check-row">
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            disabled={submitting || (!on && atBudget)}
+                            onChange={() =>
+                              setSelectedChars((prev) =>
+                                on ? prev.filter((x) => x !== name) : [...prev, name],
+                              )
+                            }
+                          />
+                          <span>{name}</span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                ) : null}
+                {slotBudget > 0 && showRoomReference ? (
+                  <label className="ga-check-row">
+                    <input type="checkbox" checked={useRoom}
+                      disabled={submitting || (!useRoom && atBudget)}
+                      onChange={(e) => setUseRoom(e.target.checked)} />
+                    <span>{t('Room / background')}</span>
+                  </label>
+                ) : null}
+                {sourceImageUrl && (slotBudget > 0 || sourceReferenceLabel) ? (
+                  <label className="ga-check-row">
+                    <input type="checkbox"
+                      checked={slotBudget > 0 && (requireSourceReference ? true : useSource)}
+                      disabled={submitting || slotBudget === 0 || !!requireSourceReference || (!useSource && atBudget)}
+                      onChange={(e) => setUseSource(e.target.checked)} />
+                    <span>
+                      {sourceReferenceLabel || t('Current image as reference')}
+                      {slotBudget === 0 ? ` — ${t('this backend has no reference slot')}` : ''}
+                      {requireSourceReference ? ` (${t('required')})` : ''}
+                    </span>
+                  </label>
+                ) : null}
+              </>
+            ) : null}
+
+            {requireSourceReference && currentOption && slotBudget === 0 ? (
+              <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
+                {t('This backend has no reference-image slot — pick a reference-capable backend (e.g. Flux/Qwen) so the current image can be adjusted instead of recreated.')}
+              </div>
+            ) : null}
+            {requireSourceReference && currentOption && slotBudget > 0 && !useSource ? (
+              <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
+                {t('Enable "Current image as reference" to adjust this image.')}
+              </div>
+            ) : null}
+
+            {isRegen ? (
+              <>
+                <label className="ga-imagegen-label">{t('Improvement request')}</label>
+                <textarea
+                  className="ga-textarea"
+                  rows={2}
+                  placeholder={t('What to change')}
+                  value={improvement}
+                  disabled={submitting || enhancing}
+                  onChange={(e) => { setImprovement(e.target.value); setTyped(true) }}
+                />
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="ga-btn ga-btn-sm"
+                    disabled={submitting || enhancing || !prompt.trim() || !improvement.trim()}
+                    onClick={() => { void applyImprovement() }}
+                    title={improvement.trim()
+                      ? t('Rewrite the prompt with this change via LLM')
+                      : t('Describe the change you want first')}
+                  >
+                    {enhancing ? '…' : `✨ ${t('Improve prompt')}`}
+                  </button>
+                  {poseSupported ? (
                     <button
                       type="button"
                       className="ga-btn ga-btn-sm"
-                      disabled={submitting || enhancing || !prompt.trim() || !improvement.trim()}
-                      onClick={() => { void applyImprovement() }}
-                      title={improvement.trim()
-                        ? t('Rewrite the prompt with this change via LLM')
-                        : t('Describe the change you want first')}
+                      disabled={submitting || enhancing || !prompt.trim()}
+                      onClick={() => { void applyPoseCheck() }}
+                      title={t('Repair arms, legs and poses in the prompt via LLM (what the image shows stays the same)')}
                     >
-                      {enhancing ? '…' : `✨ ${t('Improve prompt')}`}
+                      {enhancing ? '…' : `🦴 ${t('Check pose')}`}
                     </button>
-                    {poseSupported ? (
-                      <button
-                        type="button"
-                        className="ga-btn ga-btn-sm"
-                        disabled={submitting || enhancing || !prompt.trim()}
-                        onClick={() => { void applyPoseCheck() }}
-                        title={t('Repair arms, legs and poses in the prompt via LLM (what the image shows stays the same)')}
-                      >
-                        {enhancing ? '…' : `🦴 ${t('Check pose')}`}
-                      </button>
-                    ) : null}
-                  </div>
-                  {enhanceError ? (
-                    <div className="ga-form-hint" role="alert" style={{ color: 'var(--danger, #f85149)' }}>
-                      {enhanceError}
-                    </div>
                   ) : null}
-                  {poseSupported ? (
-                    <label className="ga-check-row"
-                      title={t('An LLM repairs arms, legs and poses in the prompt right before the image is generated. Preset from the image routing of this occasion.')}>
-                      <input type="checkbox" checked={poseCheck} disabled={submitting}
-                        onChange={(e) => { poseTouched.current = true; setPoseCheck(e.target.checked) }} />
-                      {t('Pose check before generating')}
-                    </label>
-                  ) : null}
-                </>
-              ) : null}
-
-              {!hideNegative && noNegative ? (
-                <div className="ga-form-hint">
-                  {t('This backend has no negative input — negations are part of the prompt above.')}
                 </div>
-              ) : null}
-              {!hideNegative && !noNegative ? (
-                <>
-                  <label className="ga-imagegen-label">{t('Negative prompt')}</label>
-                  <textarea
-                    className="ga-textarea"
-                    rows={4}
-                    placeholder={t('What to avoid (optional)')}
-                    value={negative}
-                    disabled={submitting}
-                    onChange={(e) => setNegative(e.target.value)}
-                  />
-                </>
-              ) : null}
+                {enhanceError ? (
+                  <div className="ga-form-hint" role="alert" style={{ color: 'var(--danger, #f85149)' }}>
+                    {enhanceError}
+                  </div>
+                ) : null}
+                {poseSupported ? (
+                  <label className="ga-check-row"
+                    title={t('An LLM repairs arms, legs and poses in the prompt right before the image is generated. Preset from the image routing of this occasion.')}>
+                    <input type="checkbox" checked={poseCheck} disabled={submitting}
+                      onChange={(e) => { poseTouched.current = true; setPoseCheck(e.target.checked) }} />
+                    {t('Pose check before generating')}
+                  </label>
+                ) : null}
+              </>
+            ) : null}
 
-              {(isRegen || showCreateNew) ? (
-                <label className="ga-check-row" style={{ marginTop: 8 }}>
-                  <input
-                    type="checkbox"
-                    checked={createNew}
-                    disabled={submitting}
-                    onChange={(e) => setCreateNew(e.target.checked)}
-                  />
-                  <span>{t('Add as new image (keep the current one)')}</span>
-                </label>
-              ) : null}
+            {!hideNegative && noNegative ? (
+              <div className="ga-form-hint">
+                {t('This backend has no negative input — negations are part of the prompt above.')}
               </div>
+            ) : null}
+            {!hideNegative && !noNegative ? (
+              <>
+                <label className="ga-imagegen-label">{t('Negative prompt')}</label>
+                <textarea
+                  className="ga-textarea"
+                  rows={4}
+                  placeholder={t('What to avoid (optional)')}
+                  value={negative}
+                  disabled={submitting}
+                  onChange={(e) => { setNegative(e.target.value); setTyped(true) }}
+                />
+              </>
+            ) : null}
+
+            {(isRegen || showCreateNew) ? (
+              <label className="ga-check-row" style={{ marginTop: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={createNew}
+                  disabled={submitting}
+                  onChange={(e) => setCreateNew(e.target.checked)}
+                />
+                <span>{t('Add as new image (keep the current one)')}</span>
+              </label>
+            ) : null}
             </div>
-          )}
-        </div>
-        <div className="ga-modal-footer">
-          <button className="ga-btn" onClick={onClose} disabled={submitting}>
-            {t('Cancel')}
-          </button>
-          <button
-            className="ga-btn ga-btn-primary"
-            onClick={handleSubmit}
-            disabled={submitting || enhancing || optionsLoading || loadedQuery !== optionsQuery || !currentOption || sourceRefBlocked || mediaOff}
-          >
-            {submitting ? '…' : t('Generate')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+          </div>
+        )}
+      </Modal>
+      {discardDialog}
+    </>
   )
 }

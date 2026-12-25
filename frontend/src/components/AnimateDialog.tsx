@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Modal } from '@anima/player-ui'
 import { useI18n } from '../i18n/I18nProvider'
+import { useDiscardGuard } from '../lib/useDraft'
 import { SettingsLink } from './SettingsLink'
 import { apiGet, apiPost } from '../lib/api'
 import { useEnlarge } from './ZoomButton'
@@ -138,16 +139,6 @@ export function AnimateDialog({
       .catch(() => { setServices([]); setRoutedName('') })
   }, [open, services])
 
-  // ESC closes; lock body scroll.
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !submitting) onClose() }
-    document.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
-  }, [open, submitting, onClose])
-
   const doSuggest = useCallback(async () => {
     setSuggesting(true)
     try {
@@ -200,130 +191,129 @@ export function AnimateDialog({
     }
   }, [effectiveService, isAuto, serviceId, prompt, loraSlots, seconds, onSubmit, onClose])
 
+  const { guard, dialog: discardDialog } = useDiscardGuard(open
+    && (prompt !== defaultPrompt || improvement.trim() !== '' || systemPrompt.trim() !== ''))
+
   if (!open) return null
 
-  return createPortal(
-    <div className="ga-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !submitting) onClose() }}>
-      <div className="ga-modal" role="dialog" aria-label={title} style={{ maxWidth: 560 }}>
-        <div className="ga-modal-header">
-          <span>{title}</span>
-          <button className="ga-modal-close" onClick={onClose} disabled={submitting} aria-label={t('Close')}>×</button>
-        </div>
-        <div className="ga-modal-body">
-          {!services ? (
-            <div className="ga-loading">{t('Loading…')}</div>
-          ) : !services.length ? (
-            <div className="ga-form-hint">{t('No animation services available.')}</div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <label className="ga-imagegen-label">{t('Animation service')}</label>
-              <select className="ga-input" value={serviceId} disabled={submitting}
-                onChange={(e) => setServiceId(e.target.value)}>
-                <option value={AUTO}>
-                  {routedName ? `${t('Auto (routing)')} → ${routedName}`
-                    : t('Auto (routing) — no backend available')}
-                </option>
-                {services.map((s) => (
-                  <option key={s.name} value={s.name}>{s.label || s.name}</option>
-                ))}
-              </select>
-              {mediaOff ? (
-                <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
-                  {t('Media generation is switched off.')} <SettingsLink section="image_generation/general">{t('Open the settings')}</SettingsLink>
-                </div>
-              ) : null}
+  return (
+    <>
+      <Modal title={title} busy={submitting} onClose={() => guard(onClose)} style={{ maxWidth: 560 }}
+        footer={
+          <>
+            <button className="ga-btn" onClick={() => guard(onClose)} disabled={submitting}>{t('Cancel')}</button>
+            <button className="ga-btn ga-btn-primary" onClick={handleSubmit} disabled={submitting || enhancing || mediaOff || !effectiveService || !prompt.trim()}>
+              {submitting ? '…' : '🎬 ' + t('Animate')}
+            </button>
+          </>
+        }>
+        {!services ? (
+          <div className="ga-loading">{t('Loading…')}</div>
+        ) : !services.length ? (
+          <div className="ga-form-hint">{t('No animation services available.')}</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <label className="ga-imagegen-label">{t('Animation service')}</label>
+            <select className="ga-input" value={serviceId} disabled={submitting}
+              onChange={(e) => setServiceId(e.target.value)}>
+              <option value={AUTO}>
+                {routedName ? `${t('Auto (routing)')} → ${routedName}`
+                  : t('Auto (routing) — no backend available')}
+              </option>
+              {services.map((s) => (
+                <option key={s.name} value={s.name}>{s.label || s.name}</option>
+              ))}
+            </select>
+            {mediaOff ? (
+              <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
+                {t('Media generation is switched off.')} <SettingsLink section="image_generation/general">{t('Open the settings')}</SettingsLink>
+              </div>
+            ) : null}
 
-              {(() => {
-                if (!svcLoras.length) return null
-                return (
-                  <>
-                    <label className="ga-imagegen-label">{t('LoRAs (optional)')}</label>
-                    {loraSlots.map((s, i) => (
-                      <div key={i} className="ga-form-row" style={{ gap: 8, alignItems: 'center' }}>
-                        <select className="ga-input" style={{ flex: 1 }} value={s.name}
-                          disabled={submitting} aria-label={`LoRA ${i + 1}`}
-                          onChange={(e) => setLoraSlot(i, { name: e.target.value })}>
-                          <option value="">— {t('none')} —</option>
-                          {svcLoras.map((l) => (
-                            <option key={l.name} value={l.name}>
-                              {l.name}{l.missing ? ` ${t('(missing)')}` : ''}
-                            </option>
-                          ))}
-                        </select>
-                        <input className="ga-input" type="number" step={0.05} min={0} max={2}
-                          style={{ width: 76, flex: '0 0 auto' }} value={s.strength}
-                          disabled={submitting} title={t('Strength')}
-                          onChange={(e) => setLoraSlot(i, { strength: e.target.value })} />
-                      </div>
-                    ))}
-                    <div className="ga-form-hint">
-                      {t('One half of a high/low pair is enough — the gateway adds the counterpart.')}
-                    </div>
-                  </>
-                )
-              })()}
-              <div className="ga-form-row" style={{ gap: 8, alignItems: 'center' }}>
-                <label className="ga-imagegen-label" style={{ margin: 0 }}>{t('Length (s)')}</label>
-                <input className="ga-input" type="number" min={1} max={30} step={1}
-                  style={{ width: 76, flex: '0 0 auto' }} value={seconds}
-                  disabled={submitting} placeholder={t('default')}
-                  title={t('Video length in seconds. Empty = backend default.')}
-                  onChange={(e) => setSeconds(e.target.value)} />
-              </div>
-              {sourceImageUrl ? (
-                <img src={sourceImageUrl} alt=""
-                  {...enlarge({ src: sourceImageUrl, alt: t('Source image') },
-                    { maxHeight: 170, maxWidth: '100%', objectFit: 'contain', alignSelf: 'center', borderRadius: 6 })} />
-              ) : null}
-              <label className="ga-imagegen-label">{t('Animation prompt')}</label>
-              <textarea className="ga-textarea" rows={5} value={prompt} disabled={submitting || enhancing}
-                onChange={(e) => setPrompt(e.target.value)} />
-              <label className="ga-imagegen-label">{t('Improvement request')}</label>
-              <textarea className="ga-textarea" rows={2}
-                placeholder={t('What to change (optional)')}
-                value={improvement} disabled={submitting || enhancing}
-                onChange={(e) => setImprovement(e.target.value)} />
-              <div className="ga-form-row" style={{ gap: 8 }}>
-                <button type="button" className="ga-btn ga-btn-sm"
-                  disabled={submitting || enhancing || suggesting || !prompt.trim()}
-                  onClick={() => { void applyImprovement() }}
-                  title={improvement.trim()
-                    ? t('Rewrite the prompt with this change via LLM')
-                    : t('Optimise the prompt for the video model via LLM (content stays the same)')}>
-                  {enhancing ? '…' : `✨ ${t('Improve prompt')}`}
-                </button>
-                <button type="button" className="ga-btn ga-btn-sm" disabled={suggesting || submitting || enhancing} onClick={doSuggest}>
-                  {suggesting ? t('Suggesting…') : '✨ ' + t('Suggest prompt')}
-                </button>
-                <button type="button" className="ga-btn ga-btn-sm" onClick={() => setShowAdvanced((v) => !v)}>
-                  {showAdvanced ? '▾' : '▸'} {t('Advanced')}
-                </button>
-              </div>
-              {enhanceError ? (
-                <div className="ga-form-hint" role="alert" style={{ color: 'var(--danger, #f85149)' }}>
-                  {enhanceError}
-                </div>
-              ) : null}
-              {showAdvanced ? (
+            {(() => {
+              if (!svcLoras.length) return null
+              return (
                 <>
-                  <label className="ga-imagegen-label">{t('Suggest system prompt (optional)')}</label>
-                  <textarea className="ga-textarea" rows={3}
-                    placeholder={t('Empty = backend default')}
-                    value={systemPrompt} disabled={submitting}
-                    onChange={(e) => setSystemPrompt(e.target.value)} />
+                  <label className="ga-imagegen-label">{t('LoRAs (optional)')}</label>
+                  {loraSlots.map((s, i) => (
+                    <div key={i} className="ga-form-row" style={{ gap: 8, alignItems: 'center' }}>
+                      <select className="ga-input" style={{ flex: 1 }} value={s.name}
+                        disabled={submitting} aria-label={`LoRA ${i + 1}`}
+                        onChange={(e) => setLoraSlot(i, { name: e.target.value })}>
+                        <option value="">— {t('none')} —</option>
+                        {svcLoras.map((l) => (
+                          <option key={l.name} value={l.name}>
+                            {l.name}{l.missing ? ` ${t('(missing)')}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <input className="ga-input" type="number" step={0.05} min={0} max={2}
+                        style={{ width: 76, flex: '0 0 auto' }} value={s.strength}
+                        disabled={submitting} title={t('Strength')}
+                        onChange={(e) => setLoraSlot(i, { strength: e.target.value })} />
+                    </div>
+                  ))}
+                  <div className="ga-form-hint">
+                    {t('One half of a high/low pair is enough — the gateway adds the counterpart.')}
+                  </div>
                 </>
-              ) : null}
+              )
+            })()}
+            <div className="ga-form-row" style={{ gap: 8, alignItems: 'center' }}>
+              <label className="ga-imagegen-label" style={{ margin: 0 }}>{t('Length (s)')}</label>
+              <input className="ga-input" type="number" min={1} max={30} step={1}
+                style={{ width: 76, flex: '0 0 auto' }} value={seconds}
+                disabled={submitting} placeholder={t('default')}
+                title={t('Video length in seconds. Empty = backend default.')}
+                onChange={(e) => setSeconds(e.target.value)} />
             </div>
-          )}
-        </div>
-        <div className="ga-modal-footer">
-          <button className="ga-btn" onClick={onClose} disabled={submitting}>{t('Cancel')}</button>
-          <button className="ga-btn ga-btn-primary" onClick={handleSubmit} disabled={submitting || enhancing || mediaOff || !effectiveService || !prompt.trim()}>
-            {submitting ? '…' : '🎬 ' + t('Animate')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+            {sourceImageUrl ? (
+              <img src={sourceImageUrl} alt=""
+                {...enlarge({ src: sourceImageUrl, alt: t('Source image') },
+                  { maxHeight: 170, maxWidth: '100%', objectFit: 'contain', alignSelf: 'center', borderRadius: 6 })} />
+            ) : null}
+            <label className="ga-imagegen-label">{t('Animation prompt')}</label>
+            <textarea className="ga-textarea" rows={5} value={prompt} disabled={submitting || enhancing}
+              onChange={(e) => setPrompt(e.target.value)} />
+            <label className="ga-imagegen-label">{t('Improvement request')}</label>
+            <textarea className="ga-textarea" rows={2}
+              placeholder={t('What to change (optional)')}
+              value={improvement} disabled={submitting || enhancing}
+              onChange={(e) => setImprovement(e.target.value)} />
+            <div className="ga-form-row" style={{ gap: 8 }}>
+              <button type="button" className="ga-btn ga-btn-sm"
+                disabled={submitting || enhancing || suggesting || !prompt.trim()}
+                onClick={() => { void applyImprovement() }}
+                title={improvement.trim()
+                  ? t('Rewrite the prompt with this change via LLM')
+                  : t('Optimise the prompt for the video model via LLM (content stays the same)')}>
+                {enhancing ? '…' : `✨ ${t('Improve prompt')}`}
+              </button>
+              <button type="button" className="ga-btn ga-btn-sm" disabled={suggesting || submitting || enhancing} onClick={doSuggest}>
+                {suggesting ? t('Suggesting…') : '✨ ' + t('Suggest prompt')}
+              </button>
+              <button type="button" className="ga-btn ga-btn-sm" onClick={() => setShowAdvanced((v) => !v)}>
+                {showAdvanced ? '▾' : '▸'} {t('Advanced')}
+              </button>
+            </div>
+            {enhanceError ? (
+              <div className="ga-form-hint" role="alert" style={{ color: 'var(--danger, #f85149)' }}>
+                {enhanceError}
+              </div>
+            ) : null}
+            {showAdvanced ? (
+              <>
+                <label className="ga-imagegen-label">{t('Suggest system prompt (optional)')}</label>
+                <textarea className="ga-textarea" rows={3}
+                  placeholder={t('Empty = backend default')}
+                  value={systemPrompt} disabled={submitting}
+                  onChange={(e) => setSystemPrompt(e.target.value)} />
+              </>
+            ) : null}
+          </div>
+        )}
+      </Modal>
+      {discardDialog}
+    </>
   )
 }

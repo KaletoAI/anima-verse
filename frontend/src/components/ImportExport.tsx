@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Modal } from '@anima/player-ui'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n/I18nProvider'
+import { useDiscardGuard } from '../lib/useDraft'
 import { downloadBlob } from '../lib/download'
 import { apiPostForm } from '../lib/api'
 import { useToast } from '../lib/Toast'
@@ -690,7 +692,12 @@ export function ImportButton({
   // import can name props the target world does not have).
   const [warn, setWarn] = useState<string | null>(null)
 
+  // The intro text is the one thing typed here; the boxes are ticked again in a moment.
+  const [introTyped, setIntroTyped] = useState(false)
+  const { guard, dialog: discardDialog } = useDiscardGuard(introTyped && !warn)
+
   const close = () => {
+    setIntroTyped(false)
     setFile(null); setPreview(null); setPicked({}); setMode('full'); setIntro('')
     setCollUpdate(false)
     setWarn(null)
@@ -808,138 +815,121 @@ export function ImportButton({
       />
 
       {(loading || preview || warn) && (
-        <div onClick={close} style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1000,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
-          <div onClick={(e) => e.stopPropagation()} style={{
-            background: 'var(--bg-container, #161b22)', border: '1px solid var(--border, #30363d)',
-            borderRadius: 10, width: 'min(560px, 92vw)', maxHeight: '82vh',
-            display: 'flex', flexDirection: 'column', overflow: 'hidden',
-          }}>
-            <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border, #30363d)',
-                          display: 'flex', alignItems: 'baseline', gap: 8 }}>
-              <strong>{t('Import')}</strong>
-              {preview ? <span style={{ opacity: 0.55, fontSize: '0.85em' }}>{preview.type}</span> : null}
-            </div>
-
-            <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '8px 14px' }}>
-              {warn && (
-                <div style={{ color: '#e0a356', border: '1px solid #e0a356', borderRadius: 6,
-                              padding: '8px 10px', fontSize: '0.85em', wordBreak: 'break-word',
-                              whiteSpace: 'pre-wrap' }}>
-                  {warn}
-                </div>
-              )}
-              {!warn && loading && <div className="ga-loading">{t('Loading…')}</div>}
-              {!warn && preview && preview.elements.length === 0 && (
-                <div className="ga-placeholder">{t('No importable elements in this file.')}</div>
-              )}
-              {!warn && preview && preview.elements.length > 0 && (
-                <>
-                  {preview.multi && (
-                    <div style={{ display: 'flex', gap: 10, marginBottom: 8, fontSize: '0.8em' }}>
-                      <button className="ga-btn ga-btn-sm"
-                        onClick={() => setPicked(Object.fromEntries(preview.elements.map((e) => [e.id, true])))}>
-                        {t('Select all')}
-                      </button>
-                      <button className="ga-btn ga-btn-sm"
-                        onClick={() => setPicked({})}>
-                        {t('Select none')}
-                      </button>
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    {preview.elements.map((el) => (
-                      <label key={el.id} className="ga-form-check"
-                        style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px',
-                                 borderRadius: 6, cursor: 'pointer' }}>
-                        <input type="checkbox" checked={!!picked[el.id]}
-                          onChange={(e) => setPicked((p) => ({ ...p, [el.id]: e.target.checked }))} />
-                        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {el.name}
-                        </span>
-                        <code style={{ opacity: 0.4, fontSize: '0.75em' }}>{el.kind}</code>
-                        {el.exists && (
-                          <span style={{ flex: '0 0 auto', color: '#e0a356', fontSize: '0.75em',
-                                         border: '1px solid #e0a356', borderRadius: 8, padding: '0 6px' }}>
-                            {t('will overwrite')}
-                          </span>
-                        )}
-                      </label>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {!warn && preview && preview.type === 'character' && (
-                <div style={{ marginTop: 12, borderTop: '1px solid var(--border, #30363d)', paddingTop: 10 }}>
-                  <div style={{ fontSize: '0.82em', fontWeight: 600, marginBottom: 6 }}>{t('Import mode')}</div>
-                  <label style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '3px 0', cursor: 'pointer' }}>
-                    <input type="radio" name="char-import-mode" checked={mode === 'full'} onChange={() => setMode('full')} />
-                    <span>{t('Full clone')} <span style={{ opacity: 0.55, fontSize: '0.82em' }}>— {t('keep all history (same/compatible world)')}</span></span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '3px 0', cursor: 'pointer' }}>
-                    <input type="radio" name="char-import-mode" checked={mode === 'fresh'}
-                      onChange={() => { setMode('fresh'); if (!intro.trim()) void regenIntro() }} />
-                    <span>{t('Fresh start (newly arrived)')} <span style={{ opacity: 0.55, fontSize: '0.82em' }}>— {t('keep identity, drop world-bound history')}</span></span>
-                  </label>
-                  {mode === 'fresh' && (
-                    <div style={{ marginTop: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                        <span style={{ fontSize: '0.78em', opacity: 0.7 }}>{t('Intro memory')}</span>
-                        <button className="ga-btn ga-btn-sm" style={{ marginLeft: 'auto' }}
-                          onClick={() => void regenIntro()} disabled={introBusy}>
-                          {introBusy ? t('Generating…') : t('Regenerate')}
-                        </button>
-                      </div>
-                      <textarea className="ga-input" rows={3} value={intro}
-                        onChange={(e) => setIntro(e.target.value)}
-                        placeholder={t('Short intro memory for the new arrival (editable)…')}
-                        style={{ width: '100%', resize: 'vertical' }} />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {!warn && preview && preview.type === 'collection' && (
-                <div style={{ marginTop: 12, borderTop: '1px solid var(--border, #30363d)', paddingTop: 10 }}>
-                  <label style={{ display: 'flex', alignItems: 'baseline', gap: 8, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={collUpdate}
-                      onChange={(e) => setCollUpdate(e.target.checked)} />
-                    <span>
-                      {t('Update existing parts')}{' '}
-                      <span style={{ opacity: 0.55, fontSize: '0.82em' }}>
-                        — {t('without this, parts already present are reported as "exists" and left alone; locations are added again either way')}
-                      </span>
-                    </span>
-                  </label>
-                </div>
-              )}
-            </div>
-
-            <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border, #30363d)',
-                          display: 'flex', alignItems: 'center', gap: 10 }}>
+        <Modal title={preview ? `${t('Import')} · ${preview.type}` : t('Import')} busy={busy || loading}
+          onClose={() => guard(close)} style={{ maxWidth: 560, width: '92vw' }}
+          footer={
+            <>
               {!warn && preview && overwriteCount > 0 && (
-                <span style={{ fontSize: '0.78em', color: '#e0a356' }}>
+                <span style={{ marginRight: 'auto', alignSelf: 'center', fontSize: '0.78em', color: '#e0a356' }}>
                   {t('{n} will be overwritten').replace('{n}', String(overwriteCount))}
                 </span>
               )}
-              <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-                <button className="ga-btn ga-btn-sm" onClick={close} disabled={busy}>
-                  {warn ? t('Close') : t('Cancel')}
+              <button type="button" className="ga-btn" onClick={() => guard(close)} disabled={busy || loading}>
+                {warn ? t('Close') : t('Cancel')}
+              </button>
+              {!warn && (
+                <button type="button" className="ga-btn ga-btn-primary" onClick={doImport}
+                  disabled={busy || !preview || selCount === 0}>
+                  {busy ? t('Importing…') : t('Import {n}').replace('{n}', String(selCount))}
                 </button>
-                {!warn && (
-                  <button className="ga-btn ga-btn-sm ga-btn-primary" onClick={doImport}
-                    disabled={busy || !preview || selCount === 0}>
-                    {busy ? t('Importing…') : t('Import {n}').replace('{n}', String(selCount))}
-                  </button>
-                )}
-              </div>
+              )}
+            </>
+          }>
+          {warn && (
+            <div style={{ color: '#e0a356', border: '1px solid #e0a356', borderRadius: 6,
+                          padding: '8px 10px', fontSize: '0.85em', wordBreak: 'break-word',
+                          whiteSpace: 'pre-wrap' }}>
+              {warn}
             </div>
-          </div>
-        </div>
+          )}
+          {!warn && loading && <div className="ga-loading">{t('Loading…')}</div>}
+          {!warn && preview && preview.elements.length === 0 && (
+            <div className="ga-placeholder">{t('No importable elements in this file.')}</div>
+          )}
+          {!warn && preview && preview.elements.length > 0 && (
+            <>
+              {preview.multi && (
+                <div style={{ display: 'flex', gap: 10, marginBottom: 8, fontSize: '0.8em' }}>
+                  <button className="ga-btn ga-btn-sm"
+                    onClick={() => setPicked(Object.fromEntries(preview.elements.map((e) => [e.id, true])))}>
+                    {t('Select all')}
+                  </button>
+                  <button className="ga-btn ga-btn-sm"
+                    onClick={() => setPicked({})}>
+                    {t('Select none')}
+                  </button>
+                </div>
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {preview.elements.map((el) => (
+                  <label key={el.id} className="ga-form-check"
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px',
+                             borderRadius: 6, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={!!picked[el.id]}
+                      onChange={(e) => setPicked((p) => ({ ...p, [el.id]: e.target.checked }))} />
+                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {el.name}
+                    </span>
+                    <code style={{ opacity: 0.4, fontSize: '0.75em' }}>{el.kind}</code>
+                    {el.exists && (
+                      <span style={{ flex: '0 0 auto', color: '#e0a356', fontSize: '0.75em',
+                                     border: '1px solid #e0a356', borderRadius: 8, padding: '0 6px' }}>
+                        {t('will overwrite')}
+                      </span>
+                    )}
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+
+          {!warn && preview && preview.type === 'character' && (
+            <div style={{ marginTop: 12, borderTop: '1px solid var(--border, #30363d)', paddingTop: 10 }}>
+              <div style={{ fontSize: '0.82em', fontWeight: 600, marginBottom: 6 }}>{t('Import mode')}</div>
+              <label style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '3px 0', cursor: 'pointer' }}>
+                <input type="radio" name="char-import-mode" checked={mode === 'full'} onChange={() => setMode('full')} />
+                <span>{t('Full clone')} <span style={{ opacity: 0.55, fontSize: '0.82em' }}>— {t('keep all history (same/compatible world)')}</span></span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '3px 0', cursor: 'pointer' }}>
+                <input type="radio" name="char-import-mode" checked={mode === 'fresh'}
+                  onChange={() => { setMode('fresh'); if (!intro.trim()) void regenIntro() }} />
+                <span>{t('Fresh start (newly arrived)')} <span style={{ opacity: 0.55, fontSize: '0.82em' }}>— {t('keep identity, drop world-bound history')}</span></span>
+              </label>
+              {mode === 'fresh' && (
+                <div style={{ marginTop: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <span style={{ fontSize: '0.78em', opacity: 0.7 }}>{t('Intro memory')}</span>
+                    <button className="ga-btn ga-btn-sm" style={{ marginLeft: 'auto' }}
+                      onClick={() => void regenIntro()} disabled={introBusy}>
+                      {introBusy ? t('Generating…') : t('Regenerate')}
+                    </button>
+                  </div>
+                  <textarea className="ga-input" rows={3} value={intro}
+                    onChange={(e) => { setIntro(e.target.value); setIntroTyped(true) }}
+                    placeholder={t('Short intro memory for the new arrival (editable)…')}
+                    style={{ width: '100%', resize: 'vertical' }} />
+                </div>
+              )}
+            </div>
+          )}
+
+          {!warn && preview && preview.type === 'collection' && (
+            <div style={{ marginTop: 12, borderTop: '1px solid var(--border, #30363d)', paddingTop: 10 }}>
+              <label style={{ display: 'flex', alignItems: 'baseline', gap: 8, cursor: 'pointer' }}>
+                <input type="checkbox" checked={collUpdate}
+                  onChange={(e) => setCollUpdate(e.target.checked)} />
+                <span>
+                  {t('Update existing parts')}{' '}
+                  <span style={{ opacity: 0.55, fontSize: '0.82em' }}>
+                    — {t('without this, parts already present are reported as "exists" and left alone; locations are added again either way')}
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+        </Modal>
       )}
+      {discardDialog}
     </>
   )
 }
