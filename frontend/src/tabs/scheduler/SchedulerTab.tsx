@@ -429,7 +429,7 @@ export function SchedulerTab() {
           <tbody>
             {error ? (
               <tr>
-                <td colSpan={6}>error: {error}</td>
+                <td colSpan={6}>{t('Error')}: {error}</td>
               </tr>
             ) : jobs === null ? (
               <tr>
@@ -461,7 +461,7 @@ export function SchedulerTab() {
                       {owner ? (
                         <span className="ga-tag ga-tag-char">{owner}</span>
                       ) : (
-                        <span className="ga-tag ga-tag-admin">admin</span>
+                        <span className="ga-tag ga-tag-admin">{t('admin')}</span>
                       )}
                     </td>
                     <td>{trig}</td>
@@ -586,8 +586,8 @@ export function SchedulerTab() {
                 value={form.action}
                 onChange={(e) => setForm((f) => ({ ...f, action: e.target.value as ActionKind }))}
               >
-                <option value="extract_files">extract_files (knowledge)</option>
-                <option value="notify">notify (UI message)</option>
+                <option value="extract_files">extract_files ({t('knowledge')})</option>
+                <option value="notify">notify ({t('UI message')})</option>
               </select>
             </div>
             <div className="ga-sched-field" style={{ flex: 1, minWidth: 240 }}>

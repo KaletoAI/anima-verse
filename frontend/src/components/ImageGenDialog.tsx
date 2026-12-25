@@ -873,7 +873,7 @@ export function ImageGenDialog({
                         }
                       >
                         {/* 'None' first (= default + deselect). */}
-                        <option value="None">None</option>
+                        <option value="None">{t('None')}</option>
                         {backendLoras.filter((l) => l.name !== 'None').map((l) => (
                           <option key={l.name} value={l.name}>
                             {l.name}{l.missing ? ` ${t('(missing)')}` : ''}

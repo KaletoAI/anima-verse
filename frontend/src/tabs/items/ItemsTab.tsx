@@ -46,6 +46,7 @@ interface ItemRowProps {
 }
 
 const ItemRow = memo(function ItemRow({ item, isActive, onSelect }: ItemRowProps) {
+  const { t } = useI18n()
   return (
     <li>
       <button
@@ -59,7 +60,7 @@ const ItemRow = memo(function ItemRow({ item, isActive, onSelect }: ItemRowProps
           {isPartItem(item) ? <PartBadge /> : null}
         </span>
         <span className="ga-source ga-source-shared" style={{ visibility: item._shared ? 'visible' : 'hidden' }}>
-          shared
+          {t('shared')}
         </span>
       </button>
     </li>

@@ -53,6 +53,7 @@
  * auto-grid.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { SubTabs } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { AnchoredPopover } from '../../components/ImportExport'
 import { apiGet, apiPost } from '../../lib/api'
@@ -2694,29 +2695,17 @@ export function RoomLayoutEditor({ onReload, revision, rooms, onChange, location
         return (
           <>
             <div style={actionRowStyle}>
-              <span role="group" style={{ display: 'inline-flex', gap: 2 }}>
-                <button
-                  type="button"
-                  className={`ga-btn ga-btn-sm${activePropsView === 'library' ? ' ga-btn-primary' : ''}`}
-                  onClick={() => setPropsView('library')}
-                >
-                  {t('Library')}
-                </button>
-                {/* The pieces ALREADY in the selected shape — a list beats hunting a
-                    small footprint under a big one on the plan. The yard counts: it
-                    has placements even though it has no geometry (§ A13a). */}
-                <button
-                  type="button"
-                  className={`ga-btn ga-btn-sm${activePropsView === 'placed' ? ' ga-btn-primary' : ''}`}
-                  disabled={!selectedRoom}
-                  onClick={() => { cancelDraw(); setPropsView('placed') }}
-                  title={selectedRoom
+              {/* "Placed": the pieces ALREADY in the selected shape — a list beats hunting a
+                  small footprint under a big one on the plan. The yard counts: it
+                  has placements even though it has no geometry (§ A13a). */}
+              <SubTabs<'library' | 'placed'> inline label={t('Props')} value={activePropsView}
+                onChange={(view) => { if (view === 'placed') cancelDraw(); setPropsView(view) }}
+                tabs={[
+                  { id: 'library', label: t('Library') },
+                  { id: 'placed', label: t('Placed'), disabled: !selectedRoom, title: selectedRoom
                     ? t('List the props placed in the selected room — pick one there to select it on the plan.')
-                    : noSelectionHint}
-                >
-                  {t('Placed')}
-                </button>
-              </span>
+                    : noSelectionHint },
+                ]} />
               <button
                 type="button"
                 className={`ga-btn ga-btn-sm${furnishState ? ' ga-btn-primary' : ''}`}

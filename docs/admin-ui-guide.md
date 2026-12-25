@@ -17,7 +17,7 @@ Systemschrift wie im bestehenden Admin verwenden. Eingaben und Buttons haben 12�
 
 ## Layout und Bausteine
 
-- Speichern und Zurücksetzen stehen in `DetailToolbar`; Unterbereiche verwenden `.ga-subtabs` wie die Character- und Location-Editoren.
+- Speichern und Zurücksetzen stehen in `DetailToolbar`; Unterbereiche verwenden `SubTabs` (`@anima/player-ui`), nie eine eigene Leiste; soll der zuletzt offene Reiter gemerkt werden, `useStoredSubTab` (`frontend/src/lib`).
 - Eine fachliche Gruppe bekommt eine `.ga-form`-Fläche mit 12 px Innenabstand und 6 px Radius. Rekursive Schema-Knoten sind reine Layout-Container, keine zusätzlichen Formularflächen. Untergruppen verwenden `.ga-fieldset`.
 - Beschriftung, Eingabe und Hilfstext werden mit `Field` gebaut. `.ga-field-control` ist eine horizontale Flex-Zeile: zusätzliche Elemente teilen sonst die Breite der Eingabe. Herkunftshinweise bekommen deshalb eine eigene Zeile; Textfelder und Textareas behalten die volle Breite. Reset-/Default-Aktionen stehen separat.
 - Auswahl links, Editor rechts: `.ga-list` und `.ga-list-row.is-active` nutzen, wie in den bestehenden Listen/Detail-Tabs. Auswahl ist kein grüner Speichern-Button. Abstand zwischen Spalten: 14 px; Liste etwa 18 %, mindestens 180–200 px. Auf schmalen Ansichten stapeln sich die Setup-Spalten.

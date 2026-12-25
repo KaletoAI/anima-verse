@@ -79,7 +79,7 @@ export function NewsPanel() {
         </div>
       </div>
 
-      {error ? <div className="news-empty">error: {error}</div> : null}
+      {error ? <div className="news-empty">{t('Error')}: {error}</div> : null}
 
       {breaking.length > 0 ? (
         <div className="news-breaking">

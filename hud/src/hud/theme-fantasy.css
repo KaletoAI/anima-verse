@@ -530,6 +530,8 @@
   border-color: rgba(242, 205, 110, 0.42);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
 }
+#hud ~ .ga-toasts .ga-toast-error { border-color: var(--danger); }
+#hud ~ .ga-toasts .ga-toast-success { border-color: var(--ok); }
 
 /* ---- Scrollbars ------------------------------------------------------- */
 /* The portalled modals get the same treatment: the gift and gallery lists

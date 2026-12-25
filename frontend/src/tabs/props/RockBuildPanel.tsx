@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { useToast } from '../../lib/Toast'
+import { trisText } from './propStatus'
 import { exportGlb, seedFromDescription, stampVariants, uploadGlb, variantIndexOf } from './generatorUpload'
 import {
   ROCK_MARKER, ROCK_PRESETS, buildRock, inferRockPreset, rockPresetDef,
@@ -168,8 +169,7 @@ export function RockBuildPanel({ propId, propHint, variantDescription, prepareBa
         </button>
         {last ? (
           <span className="ga-hint">
-            full {last.full.toLocaleString()} tris
-            {last.low > 0 ? `, low ${last.low.toLocaleString()} tris` : ''}
+            {trisText(last.full, last.low, t)}
           </span>
         ) : null}
       </div>

@@ -308,7 +308,7 @@
  *        ("reference", J without model_followup) → "Regenerate front from the profile image — 2 image jobs", note "";
  *        ("reference", J with after_front null) → "… — 2 image jobs + cost unknown at the next Build";
  *        ("reference", undefined) → "Regenerate front from the profile image", note "".
- *      Translated with de.json the first label is "Vorderansicht aus dem Profilbild neu erzeugen — 2 Bild-Jobs + 7
+ *      Translated with de.json the first label is "Vorderansicht aus dem Profilbild neu generieren — 2 Bild-Jobs + 7
  *      Hub-Jobs beim nächsten Build".
  *      frontBuildCovers: 9 → "Or Build: it renders the front, the other views and the base model in one go — 9 hub
  *      jobs"; null → "… — cost unknown"; 0 and undefined → "".
@@ -1296,7 +1296,7 @@ check('[25] the Wardrobe chip\'s fit', m.acceptedWhat({ step: 'fit', on: '', rea
   const de = JSON.parse(src('shared/languages/de.json')).translations;
   const tde = (k) => de[k] ?? k;
   check('[28] German', m.frontRegenerate('reference', J, tde).label,
-    'Vorderansicht aus dem Profilbild neu erzeugen — 2 Bild-Jobs + 7 Hub-Jobs beim nächsten Build');
+    'Vorderansicht aus dem Profilbild neu generieren — 2 Bild-Jobs + 7 Hub-Jobs beim nächsten Build');
   check('[28] Build covers it', [m.frontBuildCovers(9), m.frontBuildCovers(null), m.frontBuildCovers(0),
     m.frontBuildCovers(undefined)], ['Or Build: it renders the front, the other views and the base model in one go — 9 hub jobs',
     'Or Build: it renders the front, the other views and the base model in one go — cost unknown', '', '']);

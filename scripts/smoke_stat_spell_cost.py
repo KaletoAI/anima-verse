@@ -1,7 +1,8 @@
 """Caster spell cost checks.
 
 Usage: ./.venv/bin/python scripts/smoke_stat_spell_cost.py
-Hand-derived: 15 minus 10 = 5 on success and failure; 8 < 10 refuses.
+Hand-derived: 15 minus 10 = 5 on success and failure; 8 < 10 refuses (Tester names no
+language, so the hint is German).
 The target remains at 10; absent stats are ignored. Effective 11 covers cost
 10 with stored 8, so payment clamps to 0. Both anchor outcomes pay 15-10=5.
 Two ordinary attempts + one boosted + two anchor attempts = five history rows.
@@ -44,7 +45,7 @@ def main():
         spell['copy_on_give'] = False
         with patch('random.randint', side_effect=AssertionError('refusal must not roll')):
             refused = spell_engine.execute_cast('Tester', 'Target', spell)
-        assert refused['reason'] == 'cost' and refused['hint'] == 'Too exhausted to cast Spark.'
+        assert refused['reason'] == 'cost' and refused['hint'] == 'Zu erschöpft, um Spark zu wirken.'
         assert set(result) <= set(refused)
         assert character.get_character_profile('Tester')['status_effects']['fuel'] == 8
         assert refused['roll'] is None

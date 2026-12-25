@@ -209,7 +209,7 @@ export function EventsTab() {
           <tbody>
             {error ? (
               <tr>
-                <td colSpan={6}>error: {error}</td>
+                <td colSpan={6}>{t('Error')}: {error}</td>
               </tr>
             ) : events === null ? (
               <tr>

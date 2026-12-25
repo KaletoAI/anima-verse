@@ -409,7 +409,7 @@ function SpellFields({ extras, items, draftId, onUpdateExtra }: SpellFieldsProps
         <input
           className="ga-input"
           value={(extras.incantation as string) || ''}
-          placeholder={t("e.g. 'Heimfaden, zieh mich heim'")}
+          placeholder={t("e.g. 'Homeward thread, pull me home'")}
           onChange={(e) => onUpdateExtra('incantation', e.target.value)}
         />
       </Field>

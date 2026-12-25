@@ -3,6 +3,7 @@ import type { TreeAssetRecord, TreeBuildInput } from 'threejs-tree-gen'
 import { useI18n } from '../../i18n/I18nProvider'
 import { announceWrite, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { trisText } from './propStatus'
 
 type TreeGenModule = typeof import('threejs-tree-gen')
 
@@ -615,8 +616,7 @@ export function TreeBuildPanel({ propId, prepareBase, onBuilt }: {
             </button>
             {lastBuild ? (
               <span className="ga-hint">
-                {lastBuild.species} #{lastBuild.seed}: full {lastBuild.fullTris.toLocaleString()} tris
-                {lastBuild.lowTris > 0 ? `, low ${lastBuild.lowTris.toLocaleString()} tris` : ''}
+                {lastBuild.species} #{lastBuild.seed}: {trisText(lastBuild.fullTris, lastBuild.lowTris, t)}
                 {lastBuild.note ? ` · ${lastBuild.note}` : ''}
               </span>
             ) : null}

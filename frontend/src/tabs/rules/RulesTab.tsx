@@ -408,7 +408,7 @@ export function RulesTab() {
                       <span className="ga-list-row-sub">— {r.type}</span>
                     </span>
                     <span className={`ga-source ga-source-${(r._origin || 'shared').replace(' ', '-')}`}>
-                      {r._origin || 'shared'}
+                      {t(r._origin || 'shared')}
                     </span>
                   </button>
                 </li>
@@ -478,7 +478,7 @@ export function RulesTab() {
         open={!!pendingDelete}
         title={pendingDelete === 'override' ? t('Remove world override') : t('Delete rule')}
         message={(pendingDelete === 'override'
-          ? t('The world\u2019s own version of "{name}" is dropped; the shared rule stays in force.')
+          ? t('The world’s own version of "{name}" is dropped; the shared rule stays in force.')
           : t('Rule "{name}" is deleted and stops applying to this world.')
         ).replace('{name}', draft ? draft.name || draft.id : '')}
         confirmLabel={pendingDelete === 'override' ? t('Remove') : t('Delete')}

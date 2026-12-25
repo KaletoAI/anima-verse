@@ -339,7 +339,8 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.ga-subtab:hover { color: var(--text, #e6edf3); }
+.ga-subtab:hover:not(:disabled) { color: var(--text, #e6edf3); }
+.ga-subtab:disabled { opacity: 0.45; cursor: not-allowed; }
 .ga-subtab.is-active { color: var(--text, #e6edf3); border-bottom-color: currentColor; }
 .ga-subtab:focus-visible { outline: 2px solid var(--primary, #58a6ff); outline-offset: -2px; }
 

@@ -327,7 +327,7 @@ function StatesPane() {
                         ? t('A world entry with this id replaces the shared state completely.')
                         : undefined}
                     >
-                      {f.source || 'shared'}
+                      {t(f.source || 'shared')}
                     </span>
                   </button>
                 </li>

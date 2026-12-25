@@ -177,7 +177,7 @@ export function TtsConfigPanel({
   discardSignal?: number
   savedSignal?: number
 }) {
-  const { lang } = useI18n()
+  const { lang, t } = useI18n()
   const { toast } = useToast()
   const isDe = lang === 'de'
 
@@ -228,8 +228,8 @@ export function TtsConfigPanel({
   )
   const defaultModelLabel = useMemo(() => {
     const found = models.find((m) => m.id === defaultModelId)
-    return found ? found.label : (defaultModelId || 'Default')
-  }, [models, defaultModelId])
+    return found ? found.label : (defaultModelId || t('Default'))
+  }, [models, defaultModelId, t])
 
   const hubModels = useMemo(
     () => models.filter((m) => m.source === 'ai_hub_local' || m.source === 'ai_hub_cloud'),
@@ -264,9 +264,7 @@ export function TtsConfigPanel({
   const onTestVoice = async () => {
     setTesting(true)
     try {
-      const sample = isDe
-        ? `Hallo, ich bin ${character}. So klingt meine Stimme.`
-        : `Hello, I am ${character}. This is how my voice sounds.`
+      const sample = t('Hello, I am {name}. This is how my voice sounds.').replace('{name}', () => character)
       const res = await apiPost<{ audio_url?: string; error?: string }>('/tts/speak', {
         text: sample,
         character_name: character,
@@ -282,7 +280,7 @@ export function TtsConfigPanel({
         audioRef.current = audio
         await audio.play()
       } else {
-        toast(res.error || (isDe ? 'TTS-Test fehlgeschlagen' : 'TTS test failed'), 'error')
+        toast(res.error || t('TTS test failed'), 'error')
       }
     } catch (e) {
       toast((e as Error).message, 'error')
@@ -293,57 +291,47 @@ export function TtsConfigPanel({
 
   const voiceHint = (() => {
     if (!activeModel) {
-      return isDe
-        ? 'Modell-Stimme oder geklonte Referenz-Stimme (voices/)'
-        : 'Model preset voice or cloned reference voice (voices/)'
+      return t('Model preset voice or cloned reference voice (voices/)')
     }
     if (activeModel.clone_required) {
-      return isDe
-        ? 'Benötigt eine geklonte Referenz-Stimme aus voices/ (leer = Modell-Standard)'
-        : 'Uses a cloned reference voice from voices/ (empty = model default)'
+      return t('Uses a cloned reference voice from voices/ (empty = model default)')
     }
     if (activeModel.supports_clone && presetVoices.length > 0) {
-      return isDe
-        ? 'Modell-Stimme oder geklonte Referenz-Stimme (Geklont überschreibt Preset)'
-        : 'Model preset voice or cloned reference voice (clone overrides preset)'
+      return t('Model preset voice or cloned reference voice (clone overrides preset)')
     }
     if (activeModel.supports_clone) {
-      return isDe
-        ? 'Geklonte Referenz-Stimme aus voices/ (leer = Modell-Standard)'
-        : 'Cloned reference voice from voices/ (empty = model default)'
+      return t('Cloned reference voice from voices/ (empty = model default)')
     }
-    return isDe
-      ? 'Vordefinierte Stimme des gewählten Modells (leer = Standard)'
-      : 'Preset voice of the selected model (empty = default)'
+    return t('Preset voice of the selected model (empty = default)')
   })()
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <Field label={isDe ? 'TTS aktiviert' : 'TTS enabled'}>
+      <Field label={t('TTS enabled')}>
         <select
           className="ga-input"
           value={enabledStr}
           onChange={(e) => updateField('tts_enabled', e.target.value === 'true')}
         >
-          <option value="true">{isDe ? 'Ja' : 'Yes'}</option>
-          <option value="false">{isDe ? 'Nein' : 'No'}</option>
+          <option value="true">{t('Yes')}</option>
+          <option value="false">{t('No')}</option>
         </select>
       </Field>
 
-      <Field label="Auto-Play">
+      <Field label={t('Auto-Play')}>
         <select
           className="ga-input"
           value={autoStr}
           onChange={(e) => updateField('tts_auto', e.target.value === 'true')}
         >
-          <option value="true">{isDe ? 'Ja' : 'Yes'}</option>
-          <option value="false">{isDe ? 'Nein' : 'No'}</option>
+          <option value="true">{t('Yes')}</option>
+          <option value="false">{t('No')}</option>
         </select>
       </Field>
 
       <Field
-        label={isDe ? 'Modell / Backend' : 'Model / Backend'}
-        hint={isDe ? 'Leer = globaler Standard aus den Einstellungen' : 'Empty = global default from settings'}
+        label={t('Model / Backend')}
+        hint={t('Empty = global default from settings')}
       >
         <select
           className="ga-input"
@@ -351,7 +339,7 @@ export function TtsConfigPanel({
           onChange={(e) => updateField('tts_model', e.target.value)}
         >
           <option value="">
-            {isDe ? `Globaler Standard (${defaultModelLabel})` : `Global default (${defaultModelLabel})`}
+            {t('Global default ({name})').replace('{name}', () => defaultModelLabel)}
           </option>
           {!modelKnown && (
             <option value={rawModel}>{rawModel}</option>
@@ -364,7 +352,7 @@ export function TtsConfigPanel({
             </optgroup>
           )}
           {legacyModels.length > 0 && (
-            <optgroup label={isDe ? 'Lokale Backends' : 'Local backends'}>
+            <optgroup label={t('Local backends')}>
               {legacyModels.map((m) => (
                 <option key={m.id} value={m.id}>{m.label}</option>
               ))}
@@ -373,7 +361,7 @@ export function TtsConfigPanel({
         </select>
       </Field>
 
-      <Field label={isDe ? 'Stimme' : 'Voice'} hint={voiceHint}>
+      <Field label={t('Voice')} hint={voiceHint}>
         <select
           className="ga-input"
           value={effectiveVoice}
@@ -381,8 +369,8 @@ export function TtsConfigPanel({
         >
           <option value="">
             {activeModel?.default_voice
-              ? (isDe ? `Standard (${activeModel.default_voice})` : `Default (${activeModel.default_voice})`)
-              : (isDe ? 'Standard' : 'Default')}
+              ? t('Default ({name})').replace('{name}', () => activeModel.default_voice || '')
+              : t('Default')}
           </option>
           {!voiceKnown && (
             <option value={effectiveVoice}>
@@ -390,14 +378,14 @@ export function TtsConfigPanel({
             </option>
           )}
           {presetVoices.length > 0 && (
-            <optgroup label={isDe ? 'Modell-Stimmen' : 'Model voices'}>
+            <optgroup label={t('Model voices')}>
               {presetVoices.map((v) => (
                 <option key={v.value} value={v.value}>{v.label}</option>
               ))}
             </optgroup>
           )}
           {clonedVoices.length > 0 && (
-            <optgroup label={isDe ? 'Geklonte Stimmen (voices/)' : 'Cloned voices (voices/)'}>
+            <optgroup label={t('Cloned voices (voices/)')}>
               {clonedVoices.map((v) => (
                 <option key={v.value} value={v.value}>{v.label}</option>
               ))}
@@ -441,8 +429,8 @@ export function TtsConfigPanel({
             onClick={() => { void onTestVoice() }}
           >
             {testing
-              ? (isDe ? 'Generiere…' : 'Generating…')
-              : (isDe ? 'Stimme testen' : 'Test voice')}
+              ? t('Generating…')
+              : t('Test voice')}
           </button>
         </div>
       )}

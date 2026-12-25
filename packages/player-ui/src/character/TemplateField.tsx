@@ -245,6 +245,7 @@ export function TemplateField({
   lang: string
   onCommit: (value: string) => void
 }) {
+  const { t } = useI18n()
   const [local, setLocal] = useState(String(value ?? ''))
   useEffect(() => {
     setLocal(String(value ?? ''))
@@ -343,7 +344,7 @@ export function TemplateField({
           <button
             type="button"
             className="ga-btn"
-            title="Back to list"
+            title={t('Back to list')}
             disabled={disabled}
             onClick={() => {
               setCustom(false)
@@ -380,7 +381,7 @@ export function TemplateField({
             {o.label}
           </option>
         ))}
-        {field.allow_custom ? <option value="__custom__">✏ Custom…</option> : null}
+        {field.allow_custom ? <option value="__custom__">✏ {t('Custom…')}</option> : null}
       </select>
     )
   }

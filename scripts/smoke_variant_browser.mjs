@@ -163,8 +163,8 @@ ready = [more.run(main, "held"), str(main)]
   await page.getByText('This world is a variant.').waitFor()
   assert.equal(await page.getByRole('button', { name: 'Write build export' }).count(), 0)
   const main = page.locator('.ga-variant')
-  const press = (name) => main.getByRole('button', { name, exact: true }).click()
-  const sub = (name) => main.locator('.ga-subtabs button', { hasText: name })
+  const press = (name) => main.getByRole('button', { name, exact: true }).or(main.getByRole('tab', { name, exact: true })).click()
+  const sub = (name) => main.locator('.ga-subtabs').first().locator('button', { hasText: name })
   const fits = async (where) => assert.ok(await main.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), where + ': wider than the page')
   await page.getByRole('tab', { name: 'Variant', exact: true }).click()
   await main.getByText('The base has a newer export.').waitFor()
@@ -306,8 +306,8 @@ cases.run(root, "own", "more")
 cases.run(main, "rebuild", "more")
 ` }, async ({ page, base, shot, step }) => {
   const main = page.locator('.ga-variant')
-  const press = (name) => main.getByRole('button', { name, exact: true }).click()
-  const sub = (name) => main.locator('.ga-subtabs button', { hasText: name })
+  const press = (name) => main.getByRole('button', { name, exact: true }).or(main.getByRole('tab', { name, exact: true })).click()
+  const sub = (name) => main.locator('.ga-subtabs').first().locator('button', { hasText: name })
   const fits = async (where) => assert.ok(await main.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), where + ': wider than the page')
   const clear = async (what) => assert.ok(await main.evaluate((el) => {        // the fixed buttons on the right edge
     const edge = Math.min(...[...document.querySelectorAll('button[title="Help"], button[title="Translate"], button[title="Prompt Help"]')].map(one => one.getBoundingClientRect().left))
@@ -519,7 +519,7 @@ worlds.run(root, "fill", script=worlds.__file__)
 ready = str(main)
 ` }, async ({ page, base, ready: folder, shot, step }) => {
   const main = page.locator('.ga-variant'), dialog = page.getByRole('dialog')
-  const sub = (name) => main.locator('.ga-subtabs button', { hasText: name })
+  const sub = (name) => main.locator('.ga-subtabs').first().locator('button', { hasText: name })
   const one = (name) => main.locator(`tr[data-character="${name}"]`)
   const press = (name, label) => one(name).getByRole('button', { name: label, exact: true }).click()
   const sure = async (label, ...words) => { const said = await dialog.innerText(); for (const word of words) assert.ok(said.includes(word), `${word}: ${said}`); await dialog.getByRole('button', { name: label, exact: true }).click() }
@@ -761,7 +761,7 @@ ${then}
 
 console.log('marks')
 await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town', 'ready = marks.run(root, "views")') }, async ({ page, base, ready: ids, shot, step }) => {
-  await page.route(url => url.pathname === '/assets/props/lamp/source', route => route.fulfill({ status: 204 }))      // the lamp has no picture; the chip asks for it anyway
+  await page.route(url => url.pathname.endsWith('/assets/props/lamp/source'), route => route.fulfill({ status: 204 }))      // the lamp has no picture; the chip asks for it anyway
   const asked = []
   page.on('request', (r) => { if (r.url().includes('/admin/variant/marks')) asked.push(r.url()) })
   const marksIn = async (rows, name) => (await rows.filter({ hasText: name }).locator('.ga-variant-mark').allInnerTexts())
@@ -787,7 +787,7 @@ await withAdminBrowser({ name: 'variant-marks', shots, prepare: followed('town',
 
   await hidden.getByRole('button', { name: 'Show in Variant' }).click()
   await page.locator('.ga-variant tr[data-object="placement:P/hall/l1"], .ga-variant tr[data-object^="placement:P/"]').first().waitFor({ timeout: 30_000 })
-  assert.equal(await page.locator('.ga-variant button[aria-pressed="true"]', { hasText: 'Hidden here (3)' }).count(), 1)
+  assert.equal(await page.locator('.ga-variant [role="tab"][aria-selected="true"]', { hasText: 'Hidden here (3)' }).count(), 1)
   await shot('marks-to-hidden')
   await page.goto(base + '/game-admin#/world')
   await list.first().waitFor()
@@ -945,7 +945,7 @@ await withAdminBrowser({ name: 'variant-media', shots, prepare: followed('furnis
     await page.goto(base + '/game-admin#/variant')
     await page.reload()
     await main.locator('.ga-subtabs button', { hasText: 'Overrides' }).click()
-    await main.getByRole('button', { name: 'Own media (9)' }).click()
+    await main.getByRole('tab', { name: 'Own media (9)' }).click()
     await row('prop_variant:stool').waitFor()
   }
   await open()
@@ -967,7 +967,7 @@ await withAdminBrowser({ name: 'variant-media', shots, prepare: followed('furnis
   await main.locator('.ga-subtabs button', { hasText: 'Overview' }).click()
   await page.reload()
   await main.locator('.ga-subtabs button', { hasText: 'Overrides' }).click()
-  await main.getByRole('button', { name: 'Own media (8)' }).click()
+  await main.getByRole('tab', { name: 'Own media (8)' }).click()
   const model = row('place:P:3D model')
   assert.deepEqual([await model.locator('td').nth(2).innerText(), await model.getByRole('button').count()], ['1 job', 0])
   await model.getByText('First the picture from the front.').waitFor()

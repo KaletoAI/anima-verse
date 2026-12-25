@@ -209,7 +209,7 @@ async function saveEdit() {
         const body = await resp.json().catch(() => ({}));
         const wasEdit = !!EDIT_ID;
         closeEdit();
-        toast(wasEdit ? 'User updated' : 'User created');
+        toast(wasEdit ? 'User updated' : 'User created', 'success');
         // A password reset revokes the old credential, so the server ends the
         // target's sessions (its own survives when an admin resets their own
         // password). Say so, with the count the server returned.
@@ -252,7 +252,7 @@ async function deleteUser(userId) {
             renderTable();
             return;
         }
-        toast('User deleted');
+        toast('User deleted', 'success');
         await loadAll();
     } catch (e) { toast('Error: ' + e.message, 'error'); renderTable(); }
 }

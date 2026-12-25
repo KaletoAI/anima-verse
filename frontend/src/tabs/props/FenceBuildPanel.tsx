@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { announceWrite, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { trisText } from './propStatus'
 import { buildFenceMesh, FENCE_STYLES, type FenceStyle } from './fenceGenerator'
 import type { PropDims } from './propTypes'
 
@@ -282,8 +283,7 @@ export function FenceBuildPanel({ propId, propHint, variantUid, initialDims, pre
         </button>
         {lastTris ? (
           <span className="ga-hint">
-            full {lastTris.full.toLocaleString()} tris
-            {lastTris.low > 0 ? `, low ${lastTris.low.toLocaleString()} tris` : ''}
+            {trisText(lastTris.full, lastTris.low, t)}
           </span>
         ) : null}
       </div>

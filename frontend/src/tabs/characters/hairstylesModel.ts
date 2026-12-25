@@ -86,9 +86,9 @@ export const SAFEHAIR_OUTLINE: Array<[string, string]> = [
 ]
 
 /** No backend for HAAR (stage H3's words); the tab links the settings page beside it. */
-export const HAAR_NO_ROUTE = 'No backend for occasion hair_strands — /admin/settings → Media Generation → Routing'
+export const HAAR_NO_ROUTE = 'No backend for occasion hair_strands'
 /** No backend for SAFE-Hair. */
-export const SAFEHAIR_NO_ROUTE = 'No backend for occasion hair_strands_image — /admin/settings → Media Generation → Routing'
+export const SAFEHAIR_NO_ROUTE = 'No backend for occasion hair_strands_image'
 
 /** The parts of GET /characters/{c}/hair a step row reads (`useGarment.HairInfo`). */
 export interface StepInput {

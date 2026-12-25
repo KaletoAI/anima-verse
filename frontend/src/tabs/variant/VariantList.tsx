@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { SubTabs } from '@anima/player-ui'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiGet } from '../../lib/api'
 import { KINDS, fieldOf, keyOf, nameOf, ownId, type Change, type Decidable, type Decision, type Look, type Row, type Take, type Value } from './types'
@@ -182,7 +183,7 @@ export function VariantList({ look, change, decisions, onDecide, onDismiss, bloc
 
 const EXTRA = 'extra'
 
-/** Buttons that switch between lists of one comparison, each with its number, and the chosen list. */
+/** Tabs that switch between lists of one comparison, each with its number, and the chosen list. */
 export function VariantLists({ look, lists, first, extra, decisions, onDecide, onDismiss, blocked }: {
   look: Look
   lists: Array<{ change: Change; label: string; hint: string }>
@@ -201,12 +202,10 @@ export function VariantLists({ look, lists, first, extra, decisions, onDecide, o
   const other = chosen === EXTRA && extra
   const open = lists.find((list) => list.change === chosen) ?? lists.find((list) => count(list.change) > 0) ?? lists[0]
   return <>
-    {lists.length > 1 && <nav className="ga-variant-filter">
-      {lists.map((list) => <button key={list.change} type="button" aria-pressed={!other && list === open} onClick={() => setChosen(list.change)}
-        className={`ga-btn ga-btn-sm${!other && list === open ? ' ga-btn-primary' : ''}`}>{t(list.label)} ({count(list.change)})</button>)}
-      {extra && <button type="button" aria-pressed={!!other} onClick={() => setChosen(EXTRA)}
-        className={`ga-btn ga-btn-sm${other ? ' ga-btn-primary' : ''}`}>{t(extra.label)}{extra.count === null ? '' : ` (${extra.count})`}</button>}
-    </nav>}
+    {lists.length > 1 && <SubTabs<string> inline label={t('Lists')} value={other ? EXTRA : open.change} onChange={setChosen} tabs={[
+      ...lists.map((list) => ({ id: list.change, label: `${t(list.label)} (${count(list.change)})` })),
+      ...(extra ? [{ id: EXTRA, label: t(extra.label) + (extra.count === null ? '' : ` (${extra.count})`) }] : []),
+    ]} />}
     <p className="ga-form-hint">{t(other ? other.hint : open.hint)}</p>
     {other ? other.body : <VariantList key={open.change} look={look} change={open.change} decisions={decisions} onDismiss={onDismiss} blocked={blocked}
       onDecide={onDecide && ((row, take, value) => open.change === 'position'

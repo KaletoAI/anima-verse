@@ -579,7 +579,7 @@ export function IntentsTab() {
           <tbody>
             {error ? (
               <tr>
-                <td colSpan={11}>error: {error}</td>
+                <td colSpan={11}>{t('Error')}: {error}</td>
               </tr>
             ) : intents === null ? (
               <tr>

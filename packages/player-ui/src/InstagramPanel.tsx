@@ -451,7 +451,7 @@ export function InstagramPanel({ imageGenDialog, animateDialog }: InstagramPanel
                 <>
                   <img
                     src={urls[idx]}
-                    alt="post"
+                    alt={t('Post')}
                     loading="lazy"
                     onClick={() => openMedia(urls[idx])}
                   />

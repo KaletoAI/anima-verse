@@ -36,3 +36,9 @@ export function propPictureUrl(id: string, version: string | undefined, pick: { 
   ].filter(Boolean).join('&')
   return `/assets/props/${encodeURIComponent(id)}/source${query ? `?${query}` : ''}`
 }
+
+/** What a build in the browser made: the triangles of the full and, when there is one, the low mesh. */
+export function trisText(full: number, low: number, t: (en: string) => string): string {
+  return (low > 0 ? t('full {full} triangles, low {low} triangles') : t('full {full} triangles'))
+    .replace('{full}', full.toLocaleString()).replace('{low}', low.toLocaleString())
+}

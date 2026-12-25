@@ -1389,8 +1389,9 @@ def stored(character_name: str) -> List[Dict[str, Any]]:
 def delete_stored(character_name: str, key: str) -> Dict[str, Any]:
     """The Figure tab's Delete of ONE stored body shape or texture body — an
     explicit collect (Ruling 5a). A base key (``base…``): refused with
-    ``LookupError`` ``HEAD_BASE_KEPT`` (409 — a cleanup a person starts removes
-    it; ``UnknownBody`` when nothing of it is stored). A texture key:
+    ``LookupError`` ``HEAD_BASE_KEPT`` (409 — the improvement "Clean up orphaned
+    derived files", a standing one too, removes it, or the loss of that hairstyle;
+    ``UnknownBody`` when nothing of it is stored). A texture key:
     ``outfit_bodies.delete_texture`` (``LookupError`` ``TEXTURE_NEEDED`` while
     a live outfit would be built on it, ``UnknownBody`` when nothing of it is
     stored). A shape (``ob…``): only while ``stored`` calls it deletable —

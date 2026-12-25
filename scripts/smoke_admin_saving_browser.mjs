@@ -48,6 +48,8 @@
  *             The hashed files are immutable for a year, static/admin/settings.js is not
  *   mapview   20 wheel events within one frame or two -> the map is drawn at most 3 times (old: 20) and has the zoom of all 20
  *   boundary  a corner of the 20 m plot dragged -> 0 writes, Save lights up; Save -> 1 write (the place), the corner stored
+ *   german    no save, but the page in German: Manor's floor plan with the props open -> the tabs Bibliothek (open) and Platziert,
+ *             which rests and says why while no room is selected; Hall selected -> it opens and names the empty room
  *   map       Tavern set down (it gets the 10 m square) and turned by 90, Manor set down 40 m beside it -> 0 writes, "Save (2)"; Save ->
  *             1 write (/placements with both, a boundary with its base for Tavern alone), stored. A corner of Tavern dragged ->
  *             0 writes; Save -> 1 write (id, boundary, base; no position). Turned again: Discard changes asks and takes it
@@ -770,6 +772,24 @@ await withAdminBrowser({ name: 'admin-saving', shots: process.argv[2], prepare }
     const [x, z] = (await placeOf(ready.manor)).map3d.boundary[0]
     assert.ok(x > -10 && z > -10 && writes[0][1].map3d.boundary[0][0] === x, JSON.stringify([x, z]))
     assert.equal(await saveButton().first().isEnabled(), false)
+  })
+
+  await run('german', async () => {
+    await page.goto(base + '/game-admin?lang=de#/world')
+    await page.locator('.ga-list-row').filter({ hasText: 'Manor' }).first().click()
+    await page.getByRole('tab', { name: 'Grundriss', exact: true }).click()
+    await page.getByRole('button', { name: /🪑/ }).first().click()
+    const library = page.getByRole('tab', { name: 'Bibliothek', exact: true }), placed = page.getByRole('tab', { name: 'Platziert', exact: true })
+    await placed.waitFor()
+    await page.waitForTimeout(500)
+    await shot('german')
+    assert.deepEqual([await library.getAttribute('aria-selected'), await placed.isDisabled()], ['true', true])
+    assert.match(await placed.getAttribute('title'), /^Nichts ausgewählt/)
+    await page.getByText('Auf dem Plan:').locator('..').getByRole('button', { name: 'Hall', exact: true }).click()
+    await placed.click()
+    assert.equal(await placed.getAttribute('aria-selected'), 'true')
+    await page.getByText('Hier sind noch keine Props platziert', { exact: false }).waitFor()
+    await shot('german-placed')
   })
 
   await run('map', async () => {

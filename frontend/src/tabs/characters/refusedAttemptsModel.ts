@@ -23,7 +23,10 @@ export const VIEW_NAMES: Record<string, string> = {
   'cutout:front': 'Cut-out · front', 'cutout:back': 'Cut-out · back',
 }
 
-export const viewName = (step: string, view: string, t: T) => t(VIEW_NAMES[`${step}:${view}`] || `${step} ${view}`)
+export const viewName = (step: string, view: string, t: T) => {
+  const name = VIEW_NAMES[`${step}:${view}`]
+  return name ? t(name) : `${step} ${view}`
+}
 
 /** The steps after a click, as the grid names them (the estimate's step keys). */
 export const FOLLOW_WORDS: Record<string, string> = {

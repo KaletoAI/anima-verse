@@ -351,7 +351,7 @@ function LocationTreeRow({ location, showId, selection, onSelect }: LocationTree
             </span>
           ) : null}
           <span className="ga-form-hint">
-            {(location.rooms || []).length} {(location.rooms || []).length === 1 ? 'room' : 'rooms'}
+            {(location.rooms || []).length} {(location.rooms || []).length === 1 ? t('room') : t('rooms')}
           </span>
         </span>
       </button>

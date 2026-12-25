@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 import { apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
+import { trisText } from './propStatus'
 import { exportGlb, seedFromDescription, stampVariants, uploadGlb, variantIndexOf } from './generatorUpload'
 import {
   PLANT_MARKER, PLANT_PRESETS, PLANT_SEASONS, buildPlant, inferPlantPreset, plantPresetDef,
@@ -246,8 +247,7 @@ export function PlantBuildPanel({ propId, propHint, propSway, variantDescription
         </button>
         {last ? (
           <span className="ga-hint">
-            full {last.full.toLocaleString()} tris
-            {last.low > 0 ? `, low ${last.low.toLocaleString()} tris` : ''}
+            {trisText(last.full, last.low, t)}
             {last.note ? ` · ${last.note}` : ''}
           </span>
         ) : null}

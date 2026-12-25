@@ -23,7 +23,7 @@
  *     "3 variants made <H> from the hairstyle text."; fit green "Current" "Fitted <F> on the current base model.
  *     Variant 2 in use.".
  *     No backend routed, nothing stored → haar red "No backend", reason "No backend for occasion hair_strands —
- *     /admin/settings → Media Generation → Routing — nothing is spent until one is set.", its button disabled
+ *     nothing is spent until one is set.", its button disabled
  *     "No backend routed"; fit grey "Not fitted yet" "Waits for the HAAR strands.", button disabled "Needs the HAAR
  *     strands first".
  *     A pick saved (stale seed_changed, run.steps [fit]) → fit yellow "Due" "Another variant was picked after the fit
@@ -41,8 +41,8 @@
  *     licence "CC BY-NC 4.0".
  * [6] SAFE-Hair (method 'safehair', HUB_JOBS hair:safehair = {haar 1, fit 0}) — HAAR's two rows in its own words:
  *     current → haar green "Current" "3 variants made <H> from the profile picture.", button "SAFE-Hair strands ·
- *     1 hub job"; fit as HAAR's. No backend → reason "No backend for occasion hair_strands_image — /admin/settings
- *     → Media Generation → Routing — nothing is spent until one is set."; fit grey "Waits for the SAFE-Hair
+ *     1 hub job"; fit as HAAR's. No backend → reason "No backend for occasion hair_strands_image —
+ *     nothing is spent until one is set."; fit grey "Waits for the SAFE-Hair
  *     strands.", button disabled "Needs the SAFE-Hair strands first".
  *     Picture or options changed (stale safehair_changed, run.steps [haar, fit], 1 job) → haar yellow "Due" "The
  *     profile picture or the SAFE-Hair options changed after the hair in use was made (<F>) — Run all makes a new
@@ -142,7 +142,7 @@ check('[3] current', brief(m.hairStepRows(info(), undefined, when)), [
   ['haar', 'green', 'Current', '3 variants made <H> from the hairstyle text.', 'HAAR strands · 3 hub jobs', null],
   ['fit', 'green', 'Current', 'Fitted <F> on the current base model. Variant 2 in use.', 'Fit · no hub job', null],
 ]);
-const noRoute = 'No backend for occasion hair_strands — /admin/settings → Media Generation → Routing';
+const noRoute = 'No backend for occasion hair_strands';
 const empty = info({ haar: panel([], { route: { routed: false, backend: null }, in_use: null, served: null }),
   garment: garment({ preview_built_at: null, steps: { fit: { status: 'missing', created_at: null },
     haar: { status: 'missing', seeds: [], failed: {}, created_at: null } } }),
@@ -186,7 +186,7 @@ check('[6] current', brief(m.hairStepRows(sInfo(), undefined, when)), [
   ['haar', 'green', 'Current', '3 variants made <H> from the profile picture.', 'SAFE-Hair strands · 1 hub job', null],
   ['fit', 'green', 'Current', 'Fitted <F> on the current base model. Variant 2 in use.', 'Fit · no hub job', null],
 ]);
-const sNoRoute = 'No backend for occasion hair_strands_image — /admin/settings → Media Generation → Routing';
+const sNoRoute = 'No backend for occasion hair_strands_image';
 check('[6] no backend', brief(m.hairStepRows(sInfo({ haar: empty.haar, garment: empty.garment,
   run: { steps: ['haar', 'fit'], hub_jobs: 1, note: '', refit: false, cpu_fits: 1 } }), undefined, when)), [
   ['haar', 'red', 'No backend', `${sNoRoute} — nothing is spent until one is set.`, 'SAFE-Hair strands · 1 hub job',

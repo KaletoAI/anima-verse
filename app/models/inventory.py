@@ -2736,7 +2736,8 @@ def gift_item(from_character: str,
         from app.models.relationship import record_interaction
         record_interaction(from_character, to_character,
             interaction_type="gift",
-            summary=f"{from_character} schenkt {to_character} '{item.get('name', item_id)}'",
+            summary=t("{giver} gives {receiver} '{item}' as a gift", lang).format(
+                giver=from_character, receiver=to_character, item=item.get("name", item_id)),
             sentiment_delta_a=0.05,
             sentiment_delta_b=0.15,
             strength_delta=boost)
@@ -2747,7 +2748,8 @@ def gift_item(from_character: str,
     try:
         from app.models.memory import add_memory
         add_memory(to_character,
-            f"{from_character} hat mir '{item.get('name', item_id)}' geschenkt.",
+            t("{giver} gave me '{item}' as a gift.", get_character_language(to_character)).format(
+                giver=from_character, item=item.get("name", item_id)),
             category="relationship",
             related_characters=[from_character])
     except Exception as e:
@@ -2803,16 +2805,19 @@ def pick_up_item(character_name: str,
 
     Returns: {success: bool, error?: str, item_name: str, quantity: int}
     """
+    from app.core.i18n import t
     from app.core.keyed_lock import keyed_lock
+    from app.models.character import get_character_language
     from app.models.world import world_write_lock
 
+    lang = get_character_language(character_name)
     item = get_item(item_id)
     if not item:
-        return {"success": False, "error": "Item not found"}
+        return {"success": False, "error": t("This item no longer exists", lang)}
     try:
         quantity = max(1, int(quantity or 1))
     except (TypeError, ValueError):
-        return {"success": False, "error": "Invalid quantity"}
+        return {"success": False, "error": t("Invalid quantity", lang)}
 
     # Discover before the claim lock: notification delivery can take other
     # locks. The claim below rechecks the remembered find against fresh room
@@ -2820,24 +2825,22 @@ def pick_up_item(character_name: str,
     in_room = next((ri for ri in get_room_items(location_id, room_id)
                     if ri.get("item_id") == item_id), None)
     if not in_room:
-        return {"success": False, "error": "That is not lying in this room"}
+        return {"success": False, "error": t("That is not lying in this room", lang)}
     if not placement_visible_to(character_name, location_id, room_id, in_room):
-        return {"success": False, "error": "You cannot see that here"}
+        return {"success": False, "error": t("You cannot see that here", lang)}
 
     # --- Room side: check and claim in ONE critical section ---------------
     with world_write_lock:
         room_items = get_room_items(location_id, room_id)
         in_room = next((ri for ri in room_items if ri.get("item_id") == item_id), None)
         if not in_room:
-            return {"success": False, "error": "That is not lying in this room"}
+            return {"success": False, "error": t("That is not lying in this room", lang)}
         if in_room.get("hidden") and character_name not in discovered_by(location_id, room_id, item_id):
-            return {"success": False, "error": "You cannot see that here"}
+            return {"success": False, "error": t("You cannot see that here", lang)}
         if item.get("portable") is False:
-            from app.core.i18n import t
-            from app.models.character import get_character_language
-            return {"success": False, "error": t("That cannot be taken", get_character_language(character_name))}
+            return {"success": False, "error": t("That cannot be taken", lang)}
         if int(in_room.get("quantity", 1) or 1) < quantity:
-            return {"success": False, "error": "There are not that many lying here"}
+            return {"success": False, "error": t("There are not that many lying here", lang)}
         # Remember the placement so a failed hand-over can put it back exactly
         # as it lay (a note or a discovery difficulty must not be lost).
         was_hidden = bool(in_room.get("hidden"))
@@ -2856,7 +2859,7 @@ def pick_up_item(character_name: str,
             unit = None
             taken_spot = dict(spots[-1]) if spots else None
         if not remove_item_from_room(location_id, room_id, item_id, quantity=quantity, unit=unit):
-            return {"success": False, "error": "That is not lying in this room"}
+            return {"success": False, "error": t("That is not lying in this room", lang)}
 
     # --- Inventory side: serialized per character -------------------------
     # The same key the equip/unequip paths take, so a pickup cannot interleave
@@ -2883,14 +2886,14 @@ def pick_up_item(character_name: str,
                         "INSERT OR IGNORE INTO item_discoveries "
                         "(location_id, room_id, item_id, character_name, game_ts) "
                         "VALUES (?, ?, ?, ?, ?)", discoveries)
-        return {"success": False, "error": "Your hands are full"}
+        return {"success": False, "error": t("Your hands are full", lang)}
 
     item_name = item.get("name", item_id)
 
     try:
         from app.models.memory import add_memory
         add_memory(character_name,
-            f"Ich habe '{item_name}' aufgehoben.",
+            t("I picked up '{item}'.", lang).format(item=item_name),
             tags=["item", "event"])
     except Exception as e:
         logger.debug("pickup memory failed: %s", e)
@@ -3000,7 +3003,7 @@ def drop_item(character_name: str,
     try:
         from app.models.memory import add_memory
         add_memory(character_name,
-            f"Ich habe '{item_name}' abgelegt.",
+            t("I put down '{item}'.", lang).format(item=item_name),
             tags=["item", "event"])
     except Exception as e:
         logger.debug("Drop-Memory fehlgeschlagen: %s", e)

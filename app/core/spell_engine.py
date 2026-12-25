@@ -222,7 +222,10 @@ def cast_blocked_reason(profile: dict, spell: Dict[str, Any]) -> str:
     """Use the shared effective-stat cost gate for casts and their buttons."""
     from app.core.skill_gate import stat_costs_shortfall
     if stat_costs_shortfall(profile, spell.get("cost") or {}):
-        return f"Too exhausted to cast {spell.get('name') or spell.get('id') or ''}."
+        from app.core.i18n import t
+        from app.models.character import get_character_language
+        return t("Too exhausted to cast {spell}.", get_character_language("", profile=profile)).format(
+            spell=spell.get("name") or spell.get("id") or "")
     return ""
 
 
@@ -235,8 +238,10 @@ def execute_cast(avatar_name: str, target_name: str,
     from app.core.modifiers import factor
     chance = max(0, min(100, round(int(spell.get("success_chance", 100))
                                    * factor(avatar_name, "spell_success"))))
-    from app.models.character import get_character_profile, adjust_status_effects
+    from app.models.character import get_character_language, get_character_profile, adjust_status_effects
+    from app.core.i18n import t
     from app.core.keyed_lock import keyed_lock
+    lang = get_character_language(avatar_name)
     # Keep eligibility and payment together; no external work runs under this lock.
     with keyed_lock("character_profile", avatar_name):
         reason = cast_blocked_reason(get_character_profile(avatar_name) or {}, spell)
@@ -274,7 +279,9 @@ def execute_cast(avatar_name: str, target_name: str,
         claim = _take_units(avatar_name, spell_id, 1, force=True)
         if claim is None:
             success = False
-            hint = f"The cast of {spell.get('name') or spell_id} fizzled — the spell is already used up."
+            # Used up by the other cast, or the inventory could not be read or written.
+            hint = t("The cast of {spell} fizzled — the spell is not at hand.", lang).format(
+                spell=spell.get("name") or spell_id)
 
     # Anchor teleports override ordinary item delivery. Room anchors support
     # caster travel only; pulling an anchor holder requires a character.
@@ -409,19 +416,19 @@ def execute_cast(avatar_name: str, target_name: str,
         hint = (spell.get("success_text") or "").strip()
         if not hint:
             if teleport_info:
-                hint = (f"A teleport spell ({spell.get('name') or spell_id}) "
-                        f"shifts the scene.")
+                hint = t("A teleport spell ({spell}) shifts the scene.", lang).format(
+                    spell=spell.get("name") or spell_id)
             else:
-                hint = f"A spell hits you ({spell.get('name') or spell_id})."
+                hint = t("A spell hits you ({spell}).", lang).format(spell=spell.get("name") or spell_id)
     elif not hint:
         hint = (spell.get("fail_text") or "").strip()
         if not hint:
             if anchor_item_id:
-                hint = (f"The cast of {spell.get('name') or spell_id} fizzled — "
-                        "the anchor could not be reached.")
+                hint = t("The cast of {spell} fizzled — the anchor could not be reached.", lang).format(
+                    spell=spell.get("name") or spell_id)
             else:
-                hint = (f"Someone tried to cast {spell.get('name') or spell_id} on you "
-                        "but it failed — only a faint tingle.")
+                hint = t("Someone tried to cast {spell} on you but it failed — only a faint tingle.", lang).format(
+                    spell=spell.get("name") or spell_id)
 
     logger.info("Cast %s by %s on %s: %s (roll %d/%d)",
                 spell_id, avatar_name, target_name,
