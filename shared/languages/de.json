@@ -3340,6 +3340,7 @@
     "Approve": "Freigeben",
     "Approve candidate": "Kandidat freigeben",
     "As synonym of…": "Als Synonym von …",
+    "Add as synonym": "Als Synonym hinzufügen",
     "Candidate approved": "Kandidat freigegeben",
     "Candidates": "Kandidaten",
     "Canonical name, lowercase (e.g. sitting). This is the render and cache key.": "Kanonischer Name in Kleinbuchstaben (z. B. sitting). Dies ist der Render- und Cache-Schlüssel.",

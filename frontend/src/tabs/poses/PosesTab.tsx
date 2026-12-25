@@ -853,6 +853,8 @@ export function PosesTab() {
     [axis, expressionSet, isPose, draft, isNew, load, loadClips, patchDraftBase, t, toast],
   )
 
+  /** The entry chosen for a candidate, by its text; the button beside it adds it. */
+  const [synonymOf, setSynonymOf] = useState<Record<string, string>>({})
   const asSynonym = useCallback(
     async (c: Candidate, target: string) => {
       if (!target || busy) return
@@ -1541,9 +1543,9 @@ export function PosesTab() {
                       <select
                         className="ga-input"
                         style={{ maxWidth: 180 }}
-                        value=""
+                        value={synonymOf[c.raw_text] || ''}
                         disabled={busy}
-                        onChange={(e) => asSynonym(c, e.target.value)}
+                        onChange={(e) => setSynonymOf((s) => ({ ...s, [c.raw_text]: e.target.value }))}
                       >
                         <option value="">{t('As synonym of…')}</option>
                         {data.entries.map((p) => (
@@ -1552,6 +1554,10 @@ export function PosesTab() {
                           </option>
                         ))}
                       </select>
+                      <button type="button" className="ga-btn ga-btn-sm" disabled={busy || !synonymOf[c.raw_text]}
+                        onClick={() => { void asSynonym(c, synonymOf[c.raw_text]) }}>
+                        {t('Add as synonym')}
+                      </button>
                       <button
                         type="button"
                         className="ga-btn ga-btn-sm"
