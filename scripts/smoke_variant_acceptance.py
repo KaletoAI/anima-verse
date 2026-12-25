@@ -64,7 +64,7 @@ OWN_SMOKES = {5: "smoke_variant_conflicts.py", 7: "smoke_variant_acceptance_char
 
 # --- inside a world: one process, asked line by line --------------------------------------------------------------------
 
-REPLIES, CALLED = [], []
+REPLIES, CALLED, ALLOWED = [], [], []
 
 
 def known(value):
@@ -131,7 +131,11 @@ def tick(root):
 
 
 def no_jobs(root):
-    CALLED.append(worlds.no_jobs())
+    """From here on every job that starts is noted, an expression picture as well."""
+    from app.core import expression_regen
+    from smoke_variant_characters import no_jobs as noted
+    expression_regen._allowed = ALLOWED.pop()
+    CALLED.append(noted())
 
 
 def jobs(root):
@@ -147,7 +151,7 @@ def serve(root, instance):
     os.environ["STORAGE_DIR"] = str(root)           # app.server reads both
     os.environ["INSTANCE_DIR"] = str(instance)
     from fastapi.testclient import TestClient
-    from app.core import building_props, users, world_dev_agent
+    from app.core import building_props, expression_regen, users, world_dev_agent
     from app.core.llm_client import LLMChunk
     from app.server import app
 
@@ -157,6 +161,10 @@ def serve(root, instance):
             CALLED[0].append("building_props.request_full")
         return []
     building_props.request_full = hull
+    # Whoever is put somewhere gets an expression picture 10 s later; no backend is there to make it, so a run slow enough
+    # to see it had an error in its log. None is due before no_jobs().
+    ALLOWED.append(expression_regen._allowed)
+    expression_regen._allowed = lambda *_: False
 
     class Model:
         async def astream(self, messages):
