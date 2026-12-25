@@ -162,8 +162,8 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
     <input className="ga-input" type="number" aria-label={t(label)} min={limits[0]} max={limits[1]} step={step} value={value}
       onChange={e => { if (Number.isFinite(e.target.valueAsNumber)) onPick(e.target.valueAsNumber) }} />
   </Field>
-  const colour = (label: string, value: string, onPick: (v: string) => void) => <Field label={t(label)}>
-    <input type="color" aria-label={t(label)} value={value} onChange={e => onPick(e.target.value)} />
+  const colour = (label: string, value: string, onPick: (v: string) => void, nr = '') => <Field label={t(label) + nr}>
+    <input type="color" aria-label={t(label) + nr} value={value} onChange={e => onPick(e.target.value)} />
   </Field>
   const size = (value: [number, number], onPick: (v: [number, number]) => void) => <>
     {number('Width (m)', value[0], status.limits.size_m, 0.1, v => onPick([v, value[1]]))}
@@ -262,8 +262,8 @@ export function MotionBuildPanel({ kind, base, reloadKey, prepareBase, onGenerat
           </>}
         </div>
         {effect.colors && <div className="ga-form-row">
-          {effect.colors.map((c, i) => <span key={i}>{colour(`${t('Colour')} ${i + 1}`, c,
-            v => patchEffect({ colors: effect.colors!.map((old, k) => (k === i ? v : old)) }))}</span>)}
+          {effect.colors.map((c, i) => <span key={i}>{colour('Colour', c,
+            v => patchEffect({ colors: effect.colors!.map((old, k) => (k === i ? v : old)) }), ` ${i + 1}`)}</span>)}
           <button type="button" className="ga-btn ga-btn-sm" disabled={effect.colors.length >= 6}
             onClick={() => patchEffect({ colors: [...effect.colors!, effect.colors![effect.colors!.length - 1]] })}>{t('Add colour')}</button>
           <button type="button" className="ga-btn ga-btn-sm" disabled={effect.colors.length < 2}

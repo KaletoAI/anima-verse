@@ -86,6 +86,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -98,6 +99,11 @@ from app.core import paths  # noqa: E402
 paths.init(STORAGE)
 from app.core import db  # noqa: E402
 db.init_schema()
+
+# A pickup writes a memory, whose embedding loads the ONNX model in a daemon thread. Where the model is cached, the process
+# ended while the session was being built and aborted (exit 134) after its OK. Nothing here reads an embedding.
+from app.core import memory_situational  # noqa: E402
+memory_situational.schedule_embedding = lambda *a, **k: None
 
 from app.models.inventory import (  # noqa: E402
     add_item, add_item_to_room, add_to_inventory, get_character_inventory,
@@ -250,6 +256,7 @@ def legacy_picker(who, item):
         return False
     if int(in_room.get("quantity", 1)) < 1:
         return False
+    time.sleep(0.02)        # the window between check and hand-over, wide enough for the other threads on any machine
     if not add_to_inventory(who, item, quantity=1, obtained_from=f"{LOC}/{ROOM}",
                             obtained_method="found"):
         return False

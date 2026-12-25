@@ -231,7 +231,7 @@ function RoleRow({ letter, value, onChange, onRemove, entry, ownTakes, kin, t }:
         />
       ) : null}
       <div style={{ display: 'flex', gap: 8 }}>
-        {([['forward', 'fwd'], ['side', 'side'], ['up', 'up']] as const).map(([lbl, key]) => (
+        {([['forward', 'fwd'], ['sideways', 'side'], ['up', 'up']] as const).map(([lbl, key]) => (
           <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
             <span className="ga-hint">{t(lbl)} (m)</span>
             <input className="ga-input" type="number" step="0.05" value={value[key]}
