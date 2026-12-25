@@ -2260,6 +2260,8 @@ def get_character_garment(character_name: str, item_id: str,
         info = garments.garment_info(character_name, item_id)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    # The other characters the piece's pictures and mesh can be taken from (``garments.take_from``, 0 hub jobs).
+    info["take_from"] = garments.take_offer(character_name, item_id, info)
     kind = str(info.get("kind") or "")
     item = get_item(item_id) or {}
     profile = get_character_profile(character_name) or {}

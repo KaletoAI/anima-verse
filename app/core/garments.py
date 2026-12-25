@@ -2932,8 +2932,8 @@ def run_estimate(character_name: str, item_id: str, *,
     if first in gs.IMAGE_STEPS and method == gs.EDIT_CHAIN and not from_step:
         if (run_profile is not None
                 and not garment_source.has_own_images(character_name, item_id, kind, method, fsig)
-                and garment_source.find_source(character_name, item_id, kind, method, run_profile, fsig)
-                is not None):
+                and garment_source.find_source(character_name, item_id, kind, method, run_profile, fsig,
+                                               persist=False) is not None):
             return {"steps": steps, "hub_jobs": 0, "refit": True,
                     "note": f"refit from the previous base; up to {full} if the refit is refused"}
     if cpu_fits is not None:
@@ -6146,12 +6146,19 @@ OWN_PICTURES = "The piece already has pictures of its own for this body — noth
 TAKE_BUSY = "This piece is being made right now — try again when its run has ended"
 
 
-def _takeable(character_name: str, item_id: str, kind: str, method: str, fsig: Optional[str], base_sha: str,
-              profile: Dict[str, Any], *, cpu_refit: bool, refit_stopped: Any) -> List[Dict[str, str]]:
-    """``take_from`` of ``garment_info``: who the piece can be taken from (``[{character}]``) — while it has no fit and
-    no pictures of its own under the current fsig and the next run would not simply refit its own older source."""
-    from app.core import garment_source, garment_store as gs
-    if (not fsig or not base_sha or kind != _clothing() or method != gs.EDIT_CHAIN or (cpu_refit and not refit_stopped)
+def take_offer(character_name: str, item_id: str, info: Dict[str, Any]) -> List[Dict[str, str]]:
+    """``take_from`` of the single-piece GET: who the piece can be taken from (``[{character}]``) — while it has no fit
+    and no pictures of its own under the current fsig and the next run would not simply refit its own older source.
+    ``info``: its ``garment_info``. It looks at every other character's files, so the Wardrobe's overview of all
+    pieces does not ask for it. Read-only."""
+    from app.core import base_body, garment_source, garment_store as gs
+    from app.models.character import get_character_profile
+    kind, method, fsig = str(info.get("kind") or ""), str(info.get("method") or ""), info.get("fsig")
+    if not fsig or kind != _clothing() or method != gs.EDIT_CHAIN:
+        return []
+    profile = get_character_profile(character_name) or {}
+    base_sha = (base_body.current_base(character_name, profile=profile) or ("", ""))[1] or ""
+    if (not base_sha or (info.get("cpu_refit") and not info.get("refit_stopped"))
             or gs.status(character_name, item_id)["running_step"]
             or _fit_state(character_name, item_id, fsig, base_sha, method) == "accepted"
             or garment_source.has_own_images(character_name, item_id, kind, method, fsig)):
@@ -6186,8 +6193,8 @@ def take_from(character_name: str, item_id: str, donor: str) -> Dict[str, Any]:
             if (_fit_state(character_name, item_id, fsig, base[1], method) == "accepted"
                     or garment_source.has_own_images(character_name, item_id, kind, method, fsig)):
                 raise ValueError(OWN_PICTURES)
-            source = (garment_source.find_source(donor, item_id, kind, method, profile, "")
-                      if donor in garment_source.takeable(character_name, item_id, kind, method, profile) else None)
+            # The one place that keeps something with another character's files: under the donor's item lock.
+            source = garment_source.find_source(donor, item_id, kind, method, profile, "")
             if source is None:
                 raise ValueError(NOTHING_TO_TAKE.format(name=donor))
             garment_source.drop_materialized(character_name, item_id, fsig)
@@ -6446,9 +6453,6 @@ def garment_info(character_name: str, item_id: str) -> Dict[str, Any]:
         "base_ready": bool(base[1]),
         # Ruling A162: the CPU refit was refused and the run stopped before any hub job — keep / accept / new mesh.
         "refit_stopped": refit_stopped,
-        # The other characters the piece's pictures and mesh can be taken from (``take_from``, 0 hub jobs).
-        "take_from": _takeable(character_name, item_id, kind, method, fsig, base[1] or "", profile,
-                               cpu_refit=refit_offer["cpu_refit"], refit_stopped=refit_stopped),
         # A185: the views of the worn / piece-only images (left / right too for a shell piece with side views).
         "views": list(piece_views(character_name, item_id, profile)),
         # Ruling A46: where each piece-only view comes from (the setting, the reason, what is due).

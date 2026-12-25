@@ -15,10 +15,14 @@ Expected, by hand:
 [1] Demo on a base with dy 20 makes the dress once: 4 renders (worn front + back, piece-only front + back), 1 mesh.
 [2] Mia (same dress worn, own profile picture, base dy 40) and Zoe (base dy 80) never made the dress: a plain run
     costs 4 renders + 2 cut-out upscales + 1 mesh = 7 hub jobs, no refit is offered, Demo is. Nothing is taken without
-    the click.
+    the click. Demo's kept base views are removed first (a group from before they were kept), so looking has something
+    it could write: garment_info("Mia"), the Wardrobe's overview, the estimate and the offer leave every file of Demo's
+    byte-identical. Only the single-piece route carries the offer: garment_info has no "take_from", and the overview
+    looks at nobody else (0 find_source calls for another character).
+    - The route: an unknown donor -> 404; Zoe, who has no finished dress -> 409; Demo taking from Mia -> 409.
     - Mia takes it: shift 40 - 20 = 20 px = 0.02 Hb, inside the caps -> accepted; 0 renders, 0 mesh calls, 1
       decimation; refitted True, source = Demo's group and base, garment_info.refit.taken_from Demo, nothing offered
-      any more; Demo's files are the same as before.
+      any more; Demo's files are the same as before plus the base views kept with his group (2 pictures, 2 records).
     - Zoe takes it: shift 80 - 20 = 60 px = 0.06 Hb -> refused: 0 renders, 0 mesh calls, the refit offer
       (refit_stopped), no
       copy left in her group, Demo offered again — and Mia, whose taken group is a source like any other.
@@ -72,8 +76,8 @@ def main() -> int:
         discover_packages(plugins, force=True)
 
         from app.blender import refine
-        from app.core import (base_body, expression_regen, garment_assembly, garment_fit, garment_source, garments,
-                              model_refs, sync_topics)
+        from app.core import (base_body, expression_regen, garment_assembly, garment_fit, garment_set, garment_source,
+                              garments, model_refs, sync_topics)
         from app.core import garment_store as gs
         from app.imagegen import service
         from app.models import character as charmod
@@ -135,8 +139,8 @@ def main() -> int:
         garment_assembly.schedule = lambda name, signature=None: True
         sync_topics.changed_at = lambda *a, **k: None
         # Wearing the own-mesh dress asks for the outfit renders: not part of this smoke.
-        model_refs.trigger_now = lambda name, kinds=None, **kw: None
-        model_refs.schedule_outfit_render = lambda name: None
+        model_refs.trigger_now = lambda *a, **k: None
+        model_refs.schedule_outfit_render = lambda *a, **k: None
         # Task 8 (plan 2026-11-12-unified-worn-pieces): every hook is a Build request now — recorded, so no
         # automatic Build runs beside the chain; the body change runs the Build's chain steps (build_chains).
         from _figure_build_fixtures import record_requests
@@ -182,6 +186,25 @@ def main() -> int:
                 return str(e)
             return ""
 
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.core.auth_dependency import require_admin
+        from app.routes import characters as routes
+        api = FastAPI()
+        api.include_router(routes.router)
+        api.dependency_overrides[require_admin] = lambda: {"role": "admin", "id": "admin"}
+        client = TestClient(api)
+
+        def panel(name):
+            """The piece dialog's payload: the garment of the single-piece route."""
+            answer = client.get(f"/characters/{name}/garments/{hid}")
+            check(f"GET {name}", answer.status_code, 200)
+            return answer.json()["garment"]
+
+        def post(name, donor):
+            answer = client.post(f"/characters/{name}/garments/{hid}/take-from/{donor}")
+            return answer.status_code, answer.json().get("detail")
+
         def counts():
             return len(RENDERS), len(MESHES), len(DECIMATES)
 
@@ -208,14 +231,37 @@ def main() -> int:
         print("[2] Take from another character: a click, 0 hub jobs")
         newcomer("Mia", 1, 40)
         newcomer("Zoe", 2, 80)
-        info = garments.garment_info("Mia", hid)
+        for view in gs.GARMENT_VIEWS:
+            copy = garment_source.base_copy("Demo", hid, made, view)
+            check(f"Demo's kept {view} base view removed", copy.is_file(), True)
+            copy.unlink()
+            copy.with_suffix(".json").unlink()
+        demo_before = files_of("Demo")
+        looked = []
+        real_find = garment_source.find_source
+
+        def find(name, *args, **kw):
+            looked.append(name)
+            return real_find(name, *args, **kw)
+
+        garment_source.find_source = find
+        check("garment_info carries no offer", "take_from" in garments.garment_info("Mia", hid), False)
+        check("the Wardrobe lists the dress", hid in garment_set.wardrobe("Mia")["items"], True)
+        check("neither looks at another character", [n for n in looked if n != "Mia"], [])
+        garment_source.find_source = real_find
+        info = panel("Mia")
+        check("Demo's files byte-identical after looking", files_of("Demo") == demo_before, True)
         check("Mia: a plain run costs 7 hub jobs, Demo is offered",
               (garments.run_estimate("Mia", hid).get("hub_jobs"), info.get("cpu_refit"), info.get("take_from")),
               (7, False, [{"character": "Demo"}]))
         check("nothing taken without the click", [k for k in gs.stored_groups("Mia") if k[0] == hid], [])
         check("a character without a finished dress has nothing to take",
               refused("Mia", hid, "Zoe"), garments.NOTHING_TO_TAKE.format(name="Zoe"))
-        demo_before = files_of("Demo")
+        check("route: unknown donor", post("Mia", "Nobody"), (404, "Character not found"))
+        check("route: a donor without a finished dress", post("Mia", "Zoe"),
+              (409, garments.NOTHING_TO_TAKE.format(name="Zoe")))
+        check("route: Demo has pictures of its own", post("Demo", "Mia"), (409, garments.OWN_PICTURES))
+        check("a refusal writes nothing for Demo", files_of("Demo") == demo_before, True)
         before = counts()
         res = garments.take_from("Mia", hid, "Demo")
         check("started", res.get("started") or res.get("queued"), True)
@@ -228,16 +274,21 @@ def main() -> int:
                                                    source.get("bsig")), (True, True, made, base))
         reg = (rec.get("frame") or {}).get("registration") or {}
         check("shift_px [20, 0]", [round(v) for v in reg.get("shift_px") or []], [20, 0])
-        info = garments.garment_info("Mia", hid)
+        info = panel("Mia")
         check("the dialog names Demo, offers nobody",
               ((info.get("refit") or {}).get("taken_from"), info.get("take_from")),
               ("Demo", []))
-        check("Demo's files untouched", files_of("Demo") == demo_before, True)
+        demo_after = files_of("Demo")
+        kept = {str(p.relative_to(gs._root("Demo"))) for v in gs.GARMENT_VIEWS
+                for c in [garment_source.base_copy("Demo", hid, made, v)] for p in (c, c.with_suffix(".json"))}
+        check("Demo's files untouched, its base views kept with them",
+              ({k: v for k, v in demo_after.items() if k not in kept} == demo_before, set(demo_after) - set(demo_before)),
+              (True, kept))
         check("Demo keeps its own pictures", refused("Demo", hid, "Mia"), garments.OWN_PICTURES)
         before = counts()
         garments.take_from("Zoe", hid, "Demo")
         check("idle", garments.wait_idle(120), True)
-        info = garments.garment_info("Zoe", hid)
+        info = panel("Zoe")
         stopped = info.get("refit_stopped") or {}
         check("Zoe: refused by the frame, nothing spent",
               (delta(before), garment_source.FRAME_REFUSED in str(stopped.get("reason")), stopped.get("attempt")),
@@ -247,7 +298,7 @@ def main() -> int:
               ([p.name for p in gs.stored_groups("Zoe").get((hid, fz), []) if p.suffix in (".png", ".glb", ".npz")],
                info.get("take_from")), ([], [{"character": "Demo"}, {"character": "Mia"}]))
         check("dress text changed", bool(inventory.update_item(hid, {"prompt_fragment": sc.FRAGMENT2})), True)
-        check("another text: nobody is offered", garments.garment_info("Zoe", hid).get("take_from"), [])
+        check("another text: nobody is offered", panel("Zoe").get("take_from"), [])
 
     if FAILS:
         print(f"FAILED ({len(FAILS)}): " + ", ".join(FAILS))

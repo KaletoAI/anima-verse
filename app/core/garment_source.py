@@ -371,23 +371,46 @@ def source_frame(character_name: str, item_id: str, fsig: str, view: str) -> Opt
 def keep_frames(character_name: str, item_id: str, fsig: str, bsig: str) -> int:
     """Keep the base-view variants of ``bsig`` the group's worn views were made on with the group (a variant is
     replaced in place). One that changed since is not kept. Returns the copies written."""
-    from app.core import base_body, garment_store as gs, shell_base_views
+    from app.core import garment_store as gs
     done = 0
     for view in gs.GARMENT_VIEWS + gs.SIDE_VIEWS:
-        record = _worn_record(character_name, item_id, fsig, view)
-        variant = str(record.get("base_variant") or "")
         target = frame_copy(character_name, item_id, fsig, view)
-        if not variant or target.is_file():
+        found = None if target.is_file() else _variant_of(character_name, item_id, fsig, view, bsig)
+        if found is None:
             continue
-        path = shell_base_views.path_of(character_name, view, bsig, variant)
-        sha = base_body.file_sha256(path)
-        if not sha or (record.get("base_variant_sha256") or sha) != sha:
-            continue
+        path, variant, sha = found
         gs.write_record(target.with_suffix(".json"), {"bsig": bsig, "view": view, "base_variant": variant,
                                                       "sha256": sha})
         _copy_file(path, target)
         done += 1
     return done
+
+
+def _variant_of(character_name: str, item_id: str, fsig: str, view: str, bsig: str) -> Optional[Tuple[Path, str, str]]:
+    """``(file, variant, sha256)`` of the base-view variant of ``bsig`` the worn ``view`` was made on, while it is on
+    disk unchanged; None otherwise and for a view made on the plain base view. Read-only."""
+    from app.core import base_body, shell_base_views
+    record = _worn_record(character_name, item_id, fsig, view)
+    variant = str(record.get("base_variant") or "")
+    if not variant:
+        return None
+    path = shell_base_views.path_of(character_name, view, bsig, variant)
+    sha = base_body.file_sha256(path)
+    if not sha or (record.get("base_variant_sha256") or sha) != sha:
+        return None
+    return path, variant, sha
+
+
+def _has_frame(character_name: str, item_id: str, fsig: str, view: str, origin: Dict[str, Any]) -> bool:
+    """Whether the worn ``view`` has its frame (``source_frame``) now or would have it once the source ``origin`` is
+    kept (``ensure_base_copy``, ``keep_frames``). Read-only."""
+    from app.core import garment_store as gs
+    if source_frame(character_name, item_id, fsig, view) is not None:
+        return True
+    if _worn_record(character_name, item_id, fsig, view).get("base_variant"):
+        return not origin.get(MATERIALIZED) and _variant_of(character_name, item_id, fsig, view,
+                                                            str(origin.get("bsig") or "")) is not None
+    return view in gs.GARMENT_VIEWS and not source_of(character_name, item_id, fsig)
 
 
 def source_of(character_name: str, item_id: str, fsig: str) -> Dict[str, Any]:
@@ -424,11 +447,11 @@ def _copy_file(src: Path, dst: Path) -> None:
 
 
 def ensure_base_copy(character_name: str, item_id: str, fsig: str, *, bsig: str, expected: Dict[str, str],
-                     origin_fsig: str = "", version: Optional[int] = None) -> bool:
+                     origin_fsig: str = "", version: Optional[int] = None, persist: bool = True) -> bool:
     """Keep the base views of ``bsig`` with the group ``fsig`` — when both are on disk with exactly the sha256
     of ``expected`` (the base views the group's images were made on). True when the group has its copies (now or
     already). A group that has them is never rewritten. ``version``: the ``GARMENT_VERSION`` its images were made
-    under, when that is known."""
+    under, when that is known. ``persist`` False only answers whether they could be kept and writes nothing."""
     from app.core import base_body, garment_store as gs
     from app.core.model_refs import find_ref_image
     from app.core.timeutils import utc_now_iso
@@ -442,6 +465,8 @@ def ensure_base_copy(character_name: str, item_id: str, fsig: str, *, bsig: str,
         if path is None or not expected.get(view) or base_body.file_sha256(path) != expected.get(view):
             return False
         views[view] = path
+    if not persist:
+        return True
     for view, path in views.items():
         _copy_file(path, base_copy(character_name, item_id, fsig, view))
     back = base_copy(character_name, item_id, fsig, "back")
@@ -601,10 +626,11 @@ def _copied_worn(character_name: str, item_id: str, group: str, view: str) -> Di
 
 
 def find_source(character_name: str, item_id: str, kind: str, method: str, profile: Dict[str, Any],
-                current: str) -> Optional[Dict[str, Any]]:
+                current: str, *, persist: bool = True) -> Optional[Dict[str, Any]]:
     """The last accepted source of the item for ``method`` other than the image group ``current`` (module
     docstring, REFIT 1): ``{fsig (the group), origin_fsig, bsig, base_images, fit (file name)}``, None without
-    one. Edit-chain pieces only (no hair: it has no image chain)."""
+    one. Edit-chain pieces only (no hair: it has no image chain). The base views of a source found are kept with its
+    group — the caller holds the item's run lock; ``persist`` False only looks and writes nothing."""
     from app.core import garment_store as gs
     if method != gs.EDIT_CHAIN or kind == "hair":
         return None
@@ -639,18 +665,18 @@ def find_source(character_name: str, item_id: str, kind: str, method: str, profi
             if not ensure_base_copy(character_name, item_id, group, bsig=str(origin.get("bsig") or ""),
                                     expected=origin.get("base_images") or {},
                                     origin_fsig=str(origin.get("origin_fsig") or group),
-                                    version=gs.GARMENT_VERSION[kind]):
+                                    version=gs.GARMENT_VERSION[kind], persist=persist):
                 continue  # the frame of its images is gone
-            if not origin.get(MATERIALIZED):
+            if persist and not origin.get(MATERIALIZED):
                 keep_frames(character_name, item_id, group, str(origin.get("bsig") or ""))
             images, mesh = _parts(character_name, item_id, kind, method, profile)
-            if not mesh and any(source_frame(character_name, item_id, group, v) is None
+            if not mesh and any(not _has_frame(character_name, item_id, group, v, origin)
                                 for s, v in images if s == "worn"):
                 continue  # a shell is read in the frame of every worn view
         except (OSError, ValueError) as e:
             logger.warning("Garment source %s/%s (%s) unusable: %s", character_name, item_id, group, e)
             continue
-        origin = source_of(character_name, item_id, group)
+        origin = source_of(character_name, item_id, group) or origin
         return {"fsig": group, "origin_fsig": origin.get("origin_fsig") or group, "bsig": origin.get("bsig"),
                 "base_images": origin.get("base_images"), "fit": path.name}
     return None
@@ -658,12 +684,12 @@ def find_source(character_name: str, item_id: str, kind: str, method: str, profi
 
 def takeable(character_name: str, item_id: str, kind: str, method: str, profile: Dict[str, Any]) -> List[str]:
     """The other characters whose accepted source of the item would serve ``character_name`` (``profile``: its run
-    profile) — what "Take from …" offers. Read-only for ``character_name``."""
+    profile) — what "Take from …" offers. Read-only: nothing is written for any character."""
     from app.core import garment_store as gs
     from app.models.character import list_available_characters
     return [name for name in list_available_characters() if name != character_name
             and any(gs._root(name).glob(f"{item_id}_*.glb"))
-            and find_source(name, item_id, kind, method, profile, "") is not None]
+            and find_source(name, item_id, kind, method, profile, "", persist=False) is not None]
 
 
 def materialize(character_name: str, item_id: str, kind: str, method: str, source: str, target: str, *,
