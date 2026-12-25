@@ -52,7 +52,7 @@ Fixture & hand-derived verdicts:
       ``hairstyles == ["Braided blonde hair"]``, ``reason == "Plain body of another owned hairstyle"``,
       ``unneeded == True``, ``deletable == False``, ``refusal == "head_base"``; ``stored_unneeded`` lists B0 with
       ``kind == "base"``; ``delete_stored("Demo", B0)`` raises ``LookupError(figure.HEAD_BASE_KEPT)``.
-  [6] Old-code proof pinned to ``7f17a52ee``: ``git show 7f17a52ee:app/core/artefact_graph.py`` contains no
+  [6] Old-code proof pinned to ``d170100b7``: ``git show d170100b7:app/core/artefact_graph.py`` contains no
       ``head_bases`` and its base-node judgement branch has only ``"current base"``, ``"older base"`` and
       ``"base unknown"``.
 """
@@ -72,7 +72,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-BEFORE = "7f17a52ee"
+BEFORE = "d170100b7"
 FAILS = []
 AGED_S = 11 * 60
 PNG = b"\x89PNG\r\n\x1a\n" + b"1" * 100
@@ -311,7 +311,7 @@ def main() -> int:
                rep["aborted"]),
               (True, False, ""))
 
-    # [6] Old-code proof pinned to 7f17a52ee.
+    # [6] Old-code proof pinned to d170100b7.
     print(f"[6] old-code proof pinned to {BEFORE}")
     old_src = subprocess.run(["git", "show", f"{BEFORE}:app/core/artefact_graph.py"],
                              cwd=ROOT, capture_output=True, text=True, check=True).stdout

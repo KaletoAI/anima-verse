@@ -648,7 +648,7 @@ def _current_textures(character_name: str, live: Set[str], roots: Roots, named: 
     """``({tsig: {outfit signature, ...}}, shapes, unsure)`` — the texture
     bodies and the shapes (outfit body keys) the live outfits would be built
     on NOW, and the live outfits whose keys could not be computed. Per live
-    outfit (pose states and the worn combination by their neutral
+    outfit (every live combination, the worn one included, by its neutral
     signature): the tsig of its stored dressed front while that front is
     still the build's input (``base_body.front_texture_signature``) and the
     ``figure.predicted_keys`` of its pieces (read-only, under the items'

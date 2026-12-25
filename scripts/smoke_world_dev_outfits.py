@@ -94,7 +94,7 @@ created in draft order — on_item order = the create step's inverse items):
       apply_equipped_pieces, so it is no "skipped" entry.
   (m) render timers of a created character (model_refs, default config:
       model_ref_renders_enabled missing = on, debounce missing = 60 s, no
-      model_ref_auto key = every kind on): right after the create NOTHING is
+      model_ref_auto key = the T-pose reference on): right after the create NOTHING is
       armed (the turn defers Demo Twin, world_dev_media — plan
       2026-11-25-world-dev-free-media Task 2); world_dev_media.release_all
       (replay=True, the discard's release — a turn end replays nothing since

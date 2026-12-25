@@ -86,8 +86,8 @@ Hand derivation of expected values:
         hand-gate attempt tried), ``base_status("Demo")[v]["busy"]`` is ``True``
         across all 4 views, and NO memo is written.
 
-  [5] Old-code proof pinned to ``7f17a52ee`` by text:
-      ``git show 7f17a52ee:app/core/base_body.py`` has no
+  [5] Old-code proof pinned to ``d170100b7`` by text:
+      ``git show d170100b7:app/core/base_body.py`` has no
       ``record_plain_body_failure``.
 """
 import json
@@ -102,7 +102,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-OLD_COMMIT = "7f17a52ee"
+OLD_COMMIT = "d170100b7"
 FAILS = []
 
 

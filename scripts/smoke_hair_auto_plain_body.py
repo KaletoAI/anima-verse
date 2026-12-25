@@ -49,8 +49,8 @@ Hand derivation of expected values:
       jobs for the manual Build); after wearing ``h_body`` without requesting,
       ``figure_build.request("Kira", "outfit_change")`` returns ``False`` and
       no Build run starts (``RUNS == []``).
-  [4] Old-code proof pinned to ``7f17a52ee`` (branch state before brief 8):
-      ``7f17a52ee:app/core/figure_build.py`` loaded as its own module plans
+  [4] Old-code proof pinned to ``d170100b7`` (branch state before brief 8):
+      ``d170100b7:app/core/figure_build.py`` loaded as its own module plans
       ``[plain_body]`` alone with ``manual != ""`` for ``(trial,
       explicit=False)``, and ``_runnable(..., False)`` drops it (``[]``).
   [5] Outdated stored bald plain body with ``h_deck`` worn and Build
@@ -95,8 +95,8 @@ Hand derivation of expected values:
           without ``h_body`` wants ``head == ""`` (missing bald plain body) ->
           ``delete_estimate(name, "h_body")`` plans ``plain_body`` (6) +
           ``cut_texture`` (2) -> ``hub_jobs == 8``.
-      (d) Old-code proof pinned to ``7f17a52ee`` by text:
-          ``git show 7f17a52ee:app/core/figure_build.py`` calls
+      (d) Old-code proof pinned to ``d170100b7`` by text:
+          ``git show d170100b7:app/core/figure_build.py`` calls
           ``_cut_texture_step(character_name, item_id)`` without ``profile``.
 """
 import json
@@ -112,7 +112,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-OLD_COMMIT = "7f17a52ee"
+OLD_COMMIT = "d170100b7"
 FAILS = []
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 
@@ -475,7 +475,7 @@ def main() -> int:
                 base_body._stored_base_memo.clear()
             figure.invalidate()
 
-        # (d) Old-code proof pinned to 7f17a52ee by text.
+        # (d) Old-code proof pinned to d170100b7 by text.
         old_fb_src = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_COMMIT}:app/core/figure_build.py"],
                                     capture_output=True, text=True, check=True).stdout
         check(f"[6d] {OLD_COMMIT}:figure_build.py called _cut_texture_step(character_name, item_id) with no profile",

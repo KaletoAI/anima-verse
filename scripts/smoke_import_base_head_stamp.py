@@ -55,8 +55,8 @@ Hand derivation of expected values:
       ``figure_migration.stamp_imported_base_head`` monkeypatched to raise
       ``RuntimeError("stamp boom")``, ``import_character_from_zip(...,
       overwrite=True)`` logs a warning and still returns ``status == "success"``.
-  [4] Old-code proof pinned to ``7f17a52ee`` by text:
-      ``git show 7f17a52ee:app/core/character_io.py`` contains no
+  [4] Old-code proof pinned to ``d170100b7`` by text:
+      ``git show d170100b7:app/core/character_io.py`` contains no
       ``stamp_imported_base_head``.
 """
 import hashlib
@@ -72,7 +72,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-OLD_COMMIT = "7f17a52ee"
+OLD_COMMIT = "d170100b7"
 FAILS = []
 PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"

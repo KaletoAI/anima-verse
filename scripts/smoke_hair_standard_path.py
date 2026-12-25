@@ -97,11 +97,11 @@ Expected values, derived by hand from decision 2026-11-27 and owner decision
           short black hair) mints and wears its hairstyle, drops ``hair_method``,
           and writes NO ``base_hairstyle`` key into its profile.
 
-  [6] Old-code proofs pinned to ``c45ca39ee`` and ``7f17a52ee``:
+  [6] Old-code proofs pinned to ``c45ca39ee`` and ``d170100b7``:
       - ``git show c45ca39ee:app/core/base_body.py`` executed as its own module
         gives the SAME ``base_identity`` for H1 worn and H2 worn (both equal to
         ``OLD_ID``, because ``head`` was not part of the identity payload).
-      - ``git show 7f17a52ee:app/core/figure_migration.py`` has ``_old_base_head``
+      - ``git show d170100b7:app/core/figure_migration.py`` has ``_old_base_head``
         falling back to ``garment_hair.body_hair_text`` without the legacy key.
 """
 import hashlib
@@ -121,7 +121,7 @@ sys.path.insert(0, str(ROOT))
 #: Commit before the hairstd series — never HEAD.
 BEFORE = "c45ca39ee"
 #: Commit before brief 10 fixed ``_old_base_head`` — never HEAD.
-BEFORE_OLD_HEAD_FIX = "7f17a52ee"
+BEFORE_OLD_HEAD_FIX = "d170100b7"
 
 FAILS = []
 PNG = b"\x89PNG\r\n\x1a\n" + b"1" * 100  # 108 bytes
