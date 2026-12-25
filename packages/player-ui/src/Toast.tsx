@@ -24,7 +24,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const toast = useCallback((msg: string, kind: ToastKind = 'info') => {
     const id = ++nextId.current
     setList((prev) => addToast(prev, msg, kind, id))
-    if (kind !== 'error') window.setTimeout(() => close(id), NOTE_MS)
+    if (kind !== 'error') setTimeout(() => close(id), NOTE_MS)
   }, [close])
 
   const value = useMemo(() => ({ toast }), [toast])
