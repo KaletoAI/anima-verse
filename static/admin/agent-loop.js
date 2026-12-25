@@ -173,7 +173,7 @@ function render() {
         const target = a.dataset.logUrl || '';
         try {
           if (window.parent && window.parent.activateIframe) {
-            window.parent.activateIframe('_llm_log', target, 'LLM Log');
+            window.parent.activateIframe('_llm_log', target);
             return;
           }
         } catch (e) { /* cross-origin parent: fall through to navigation */ }

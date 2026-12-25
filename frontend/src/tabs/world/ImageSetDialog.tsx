@@ -2,6 +2,8 @@ import { isGeneratorBackend } from '../../lib/imageBackends'
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../../i18n/I18nProvider'
+import { SettingsLink } from '../../components/SettingsLink'
+import { ROUTING_SECTION } from '../../lib/serverPages'
 import { apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { isFloorRoom, type Location } from './worldTypes'
@@ -145,7 +147,8 @@ export function ImageSetDialog({ location, onClose }: {
               </div>
               {autoBlocked ? (
                 <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
-                  {t('The routing resolves no backend for location images right now — pick a backend or fill the chain (Admin → Media Generation → Routing).')}
+                  {t('The routing resolves no backend for location images right now — pick a backend or fill the chain.')}{' '}
+                  <SettingsLink section={ROUTING_SECTION}>{t('Open the routing')}</SettingsLink>
                 </div>
               ) : null}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>

@@ -15,6 +15,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; b
 }
 .sidebar a:hover { color: #c9d1d9; background: #1c2128; }
 .sidebar a.active { color: #58a6ff; border-left-color: #58a6ff; background: #1c2128; }
+.sidebar a.back { margin: 0 12px 8px; padding: 7px 10px; border: 1px solid #30363d; border-radius: 6px; background: #21262d; color: #e6edf3; }
+.sidebar a.back:hover { background: #30363d; }
 .sidebar .nav-icon { margin-right: 6px; }
 .sidebar a.nav-sub { padding: 5px 16px 5px 30px; font-size: 12px; }
 .sidebar a.nav-sub .nav-icon { color: #6e7681; margin-right: 4px; }

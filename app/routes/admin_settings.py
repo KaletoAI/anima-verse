@@ -2452,22 +2452,23 @@ def _build_settings_html() -> str:
 <body>
 
 <nav class="sidebar">
+    <a class="back" href="/game-admin">← Back to Game-Admin</a>
     <h1>Admin</h1>
     <div class="instance-heading">Instance settings — shared by every world</div>
     <a href="/game-admin#setup">World settings: Game-Admin → Setup</a>
     <div class="nav-section-label">Instance settings</div>
     <div id="nav-links"></div>
     <div class="nav-section-label">Administration</div>
-    <a href="#" data-section="_users" onclick="event.preventDefault(); activateIframe('_users', '/admin/users', 'User management')"><span class="nav-icon">👥</span> User management</a>
-    <a href="#" data-section="_models" onclick="event.preventDefault(); activateIframe('_models', '/admin/models', 'Model Capabilities')"><span class="nav-icon">🧩</span> Model Capabilities</a>
-    <a href="#" data-section="_agent_loop" onclick="event.preventDefault(); activateIframe('_agent_loop', '/admin/agent-loop', 'Agent Loop')"><span class="nav-icon">🔄</span> Agent Loop</a>
-    <a href="#" data-section="_templates" onclick="event.preventDefault(); activateIframe('_templates', '/admin/templates', 'LLM Templates')"><span class="nav-icon">📄</span> LLM Templates</a>
+    <a href="#_users" data-section="_users" onclick="event.preventDefault(); activateIframe('_users')"><span class="nav-icon">👥</span> User management</a>
+    <a href="#_models" data-section="_models" onclick="event.preventDefault(); activateIframe('_models')"><span class="nav-icon">🧩</span> Model Capabilities</a>
+    <a href="#_agent_loop" data-section="_agent_loop" onclick="event.preventDefault(); activateIframe('_agent_loop')"><span class="nav-icon">🔄</span> Agent Loop</a>
+    <a href="#_templates" data-section="_templates" onclick="event.preventDefault(); activateIframe('_templates')"><span class="nav-icon">📄</span> LLM Templates</a>
     <div class="nav-section-label">Logs & Monitoring</div>
-    <a href="#" data-section="_dashboard" onclick="event.preventDefault(); activateIframe('_dashboard', '/dashboard', 'Dashboard')"><span class="nav-icon">📊</span> Dashboard</a>
-    <a href="#" data-section="_llm_stats" onclick="event.preventDefault(); activateIframe('_llm_stats', '/admin/llm-stats', 'LLM Stats')"><span class="nav-icon">📈</span> LLM Stats</a>
-    <a href="#" data-section="_llm_log" onclick="event.preventDefault(); activateIframe('_llm_log', '/logs/llm', 'LLM Log')"><span class="nav-icon">📝</span> LLM Log</a>
-    <a href="#" data-section="_image_log" onclick="event.preventDefault(); activateIframe('_image_log', '/logs/image-prompts', 'Image Prompt Log')"><span class="nav-icon">🖼</span> Image Prompt Log</a>
-    <a href="#" data-section="_tool_log" onclick="event.preventDefault(); activateIframe('_tool_log', '/logs/tools', 'Tool Call Log')"><span class="nav-icon">🔧</span> Tool Call Log</a>
+    <a href="#_dashboard" data-section="_dashboard" onclick="event.preventDefault(); activateIframe('_dashboard')"><span class="nav-icon">📊</span> Dashboard</a>
+    <a href="#_llm_stats" data-section="_llm_stats" onclick="event.preventDefault(); activateIframe('_llm_stats')"><span class="nav-icon">📈</span> LLM Stats</a>
+    <a href="#_llm_log" data-section="_llm_log" onclick="event.preventDefault(); activateIframe('_llm_log')"><span class="nav-icon">📝</span> LLM Log</a>
+    <a href="#_image_log" data-section="_image_log" onclick="event.preventDefault(); activateIframe('_image_log')"><span class="nav-icon">🖼</span> Image Prompt Log</a>
+    <a href="#_tool_log" data-section="_tool_log" onclick="event.preventDefault(); activateIframe('_tool_log')"><span class="nav-icon">🔧</span> Tool Call Log</a>
 </nav>
 
 <div class="main">

@@ -89,8 +89,6 @@ export const SAFEHAIR_OUTLINE: Array<[string, string]> = [
 export const HAAR_NO_ROUTE = 'No backend for occasion hair_strands — /admin/settings → Media Generation → Routing'
 /** No backend for SAFE-Hair. */
 export const SAFEHAIR_NO_ROUTE = 'No backend for occasion hair_strands_image — /admin/settings → Media Generation → Routing'
-/** Where the routing is edited (the settings page's section/page hash). */
-export const ROUTING_URL = '/admin/settings#image_generation/routing'
 
 /** The parts of GET /characters/{c}/hair a step row reads (`useGarment.HairInfo`). */
 export interface StepInput {

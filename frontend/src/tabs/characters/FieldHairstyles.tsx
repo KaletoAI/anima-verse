@@ -46,6 +46,8 @@ import { STRAND_RECORD_VERSION } from '@anima/scene-render'
 import type { HairStrandRecord } from '@anima/scene-render'
 import { DetailToolbar } from '../../components/DetailToolbar'
 import { useI18n } from '../../i18n/I18nProvider'
+import { SettingsLink } from '../../components/SettingsLink'
+import { ROUTING_SECTION } from '../../lib/serverPages'
 import { apiDelete, apiGet, apiPost } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
@@ -61,7 +63,7 @@ import { hairDrafts, hairstyleBody, hairstyleDraftOf, hairstyleSavedText } from 
 import type { HairstyleDraft } from './hairstyleDraft'
 import { FigureBuildLine } from './HairstyleParts'
 import {
-  HAAR_NO_ROUTE, SAFEHAIR_NO_ROUTE, SAFEHAIR_OUTLINE, SAFEHAIR_WAVES, NONE_SELECTED, ROUTING_URL, afterDeleteSelection, colourTint, deleteSummary, fittedPlacement,
+  HAAR_NO_ROUTE, SAFEHAIR_NO_ROUTE, SAFEHAIR_OUTLINE, SAFEHAIR_WAVES, NONE_SELECTED, afterDeleteSelection, colourTint, deleteSummary, fittedPlacement,
   haarRunCost, haarVariantRows, hairStepRows, jobsLabel, listLight, listReason, newHairstyleText, placementIdentity,
   placementMap, placementRuler, standardHairText, upRuler, strandPreviewState, variantAction, wearButton,
 } from './hairstylesModel'
@@ -320,8 +322,7 @@ function NoRouteLine({ safehair = false }: { safehair?: boolean }) {
   const { t } = useI18n()
   return (
     <span className="ga-hint" style={{ ...WARN_STYLE, display: 'inline-block' }}>
-      {t(safehair ? SAFEHAIR_NO_ROUTE : HAAR_NO_ROUTE)} — <a href={ROUTING_URL} target="_blank" rel="noreferrer"
-        style={{ color: 'var(--accent, #58a6ff)' }}>{t('open the routing')}</a>.{' '}
+      {t(safehair ? SAFEHAIR_NO_ROUTE : HAAR_NO_ROUTE)} — <SettingsLink section={ROUTING_SECTION}>{t('open the routing')}</SettingsLink>.{' '}
       {t('Nothing is spent until one is set.')}
     </span>
   )

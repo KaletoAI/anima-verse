@@ -46,6 +46,8 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useHelp } from '../../help/HelpContext'
 import { useI18n } from '../../i18n/I18nProvider'
+import { SettingsLink } from '../../components/SettingsLink'
+import { BACKENDS_SECTION } from '../../lib/serverPages'
 import { composePropPrompt, PROP_PROMPT_CONTEXT, type ImageBackendInfo,
   type PropFull, type PropSourceImage, type PropView } from './propTypes'
 
@@ -251,7 +253,7 @@ export function PropImageDialog({ prop, variant, view, refVariants, subject,
         <div className="ga-modal-body">
           {backends.length === 0 ? (
             <div className="ga-hint">
-              {t('No image backend available — configure one in Media Generation.')}
+              {t('No image backend available.')} <SettingsLink section={BACKENDS_SECTION}>{t('Open the backends')}</SettingsLink>
             </div>
           ) : (
             <div className="ga-form">

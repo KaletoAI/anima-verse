@@ -59,7 +59,8 @@ async function init() {
         buildNav();
         // Restore the section/page from the URL hash, else the first section.
         const fromHash = parseHash();
-        if (fromHash) activateSection(fromHash.section, fromHash.page);
+        if (fromHash && FRAMES[fromHash.section]) activateIframe(fromHash.section);
+        else if (fromHash) activateSection(fromHash.section, fromHash.page);
         else {
             const first = Object.keys(SCHEMA)[0];
             if (first) activateSection(first);
@@ -84,8 +85,22 @@ function navKey(key, pageId) {
     return pageId ? key + '/' + pageId : key;
 }
 
+// The pages this one shows inside itself. The hash names them like a section, so
+// a reload, a bookmark and the "Server" menu of Game-Admin lead to them.
+const FRAMES = {
+    _users: { url: '/admin/users', title: 'User management' },
+    _models: { url: '/admin/models', title: 'Model Capabilities' },
+    _agent_loop: { url: '/admin/agent-loop', title: 'Agent Loop' },
+    _templates: { url: '/admin/templates', title: 'LLM Templates' },
+    _dashboard: { url: '/dashboard', title: 'Dashboard' },
+    _llm_stats: { url: '/admin/llm-stats', title: 'LLM Stats' },
+    _llm_log: { url: '/logs/llm', title: 'LLM Log' },
+    _image_log: { url: '/logs/image-prompts', title: 'Image Prompt Log' },
+    _tool_log: { url: '/logs/tools', title: 'Tool Call Log' },
+};
+
 // Reads "#section" / "#section/page" / "#section::subarray" from the URL and
-// returns it only when the section actually exists in the schema.
+// returns it only when the section (or the page shown in the frame) exists.
 function parseHash() {
     const raw = decodeURIComponent((window.location.hash || '').replace(/^#/, ''));
     if (!raw) return null;
@@ -93,7 +108,7 @@ function parseHash() {
     const section = slash === -1 ? raw : raw.slice(0, slash);
     const page = slash === -1 ? null : raw.slice(slash + 1);
     const base = section.indexOf('::') !== -1 ? section.slice(0, section.indexOf('::')) : section;
-    if (!SCHEMA[base] && section !== 'shipped_defaults') return null;
+    if (!SCHEMA[base] && !FRAMES[section] && section !== 'shipped_defaults') return null;
     return { section: section, page: page || null };
 }
 
@@ -241,17 +256,20 @@ function openSection(key, pageId) {
     renderSection(key, ACTIVE_PAGE);
 }
 
-function activateIframe(key, url, title) {
-    leaveFrame(() => openIframe(key, url, title));
+// `url`: the page with a query of its own (the Agent loop opens the log at one turn).
+function activateIframe(key, url) {
+    leaveFrame(() => openIframe(key, url));
 }
 
-function openIframe(key, url, title) {
+function openIframe(key, url = FRAMES[key].url) {
+    const { title } = FRAMES[key];
     ACTIVE_SECTION = key;
     ACTIVE_PAGE = null;
     // Update nav
     document.querySelectorAll('.sidebar a').forEach(a => a.classList.remove('active'));
     const link = document.querySelector('.sidebar a[data-section="' + key + '"]');
     if (link) link.classList.add('active');
+    syncHash(key);
     // Hide settings toolbar
     document.getElementById('settings-toolbar').style.display = 'none';
     // Load iframe

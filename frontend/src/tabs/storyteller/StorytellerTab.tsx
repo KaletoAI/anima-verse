@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
+import { SettingsLink } from '../../components/SettingsLink'
 import { apiGet, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { useUnsavedGuard } from '../../lib/useDraft'
@@ -198,11 +199,9 @@ export function StorytellerTab() {
         </div>
 
         <div className="ga-form-hint" style={{ marginTop: 24 }}>
-          {t('To edit the storyteller prompt itself, open ')}
-          <a href="/admin/templates" target="_blank" rel="noreferrer">/admin/templates</a>
-          {t(' and pick ')}<code>tasks/storyteller_react.md</code>.{' '}
-          {t('To pick the LLM model that backs this task, open ')}
-          <a href="/admin/settings" target="_blank" rel="noreferrer">/admin/settings → LLM Routing</a>.
+          {t('The storyteller prompt itself:')} <SettingsLink section="_templates">{t('LLM templates')}</SettingsLink>
+          {' → '}<code>tasks/storyteller_react.md</code>.{' '}
+          {t('The model behind this task:')} <SettingsLink section="llm_routing/tasks">{t('LLM routing')}</SettingsLink>.
         </div>
       </div>
     </div>

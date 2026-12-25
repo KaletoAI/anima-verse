@@ -76,6 +76,26 @@ html, * {
   font-weight: 600;
 }
 
+.ga-server-menu { position: relative; }
+.ga-server-menu > nav {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px 0;
+  background: var(--bg-container, #161b22);
+  border: 1px solid var(--border, #30363d);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+.ga-server-menu > nav > a { padding: 7px 14px; color: var(--text, #e6edf3); font-size: 13px; text-decoration: none; }
+.ga-server-menu > nav > a:hover,
+.ga-server-menu > nav > a:focus-visible { background: var(--border, #30363d); }
+.ga-settings-link { color: #58a6ff; }
+
 .ga-tabs {
   display: flex;
   gap: 2px;

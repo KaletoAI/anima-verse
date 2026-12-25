@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n/I18nProvider'
+import { SettingsLink } from './SettingsLink'
 import { apiGet, apiPost } from '../lib/api'
 import { useEnlarge } from './ZoomButton'
 
@@ -228,7 +229,7 @@ export function AnimateDialog({
               </select>
               {mediaOff ? (
                 <div className="ga-form-hint" style={{ color: 'var(--danger, #f85149)' }}>
-                  {t('Media generation is disabled for this world (Admin → Settings → Media Generation)')}
+                  {t('Media generation is switched off.')} <SettingsLink section="image_generation/general">{t('Open the settings')}</SettingsLink>
                 </div>
               ) : null}
 

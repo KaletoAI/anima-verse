@@ -6,6 +6,7 @@ import { CharacterFormHostProvider } from './help/CharacterFormHostProvider'
 import { GenerationIndicator } from './components/GenerationIndicator'
 import { FreezeToggle } from './components/FreezeToggle'
 import { SleepToggle } from './components/SleepToggle'
+import { ServerMenu } from './components/ServerMenu'
 import { GameClock } from './components/GameClock'
 import { useAuth } from './lib/AuthGate'
 import { hasUnsavedWork } from './lib/unsavedGuard'
@@ -21,7 +22,7 @@ function readHashTab(): TabId {
   return isTabId(raw) ? raw : 'characters'
 }
 
-// Verfügbare UI-Sprachen (es existiert nur de.json; Englisch = Quelle).
+// The UI languages there are (only de.json exists; English is the source).
 const UI_LANGS = [
   { v: 'de', l: 'Deutsch' },
   { v: 'en', l: 'English' },
@@ -90,6 +91,7 @@ export default function App() {
           <FreezeToggle />
           <SleepToggle />
           <GenerationIndicator />
+          <ServerMenu />
           <select
             className="ga-input"
             style={{ width: 'auto', padding: '3px 8px', fontSize: '0.85em' }}

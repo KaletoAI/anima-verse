@@ -40,6 +40,8 @@ import { LampDot } from './StatusLamp'
 import type { ClipListing } from './clipSets'
 import { ClipPreview } from './ClipPreview'
 import { useI18n } from '../../i18n/I18nProvider'
+import { SettingsLink } from '../../components/SettingsLink'
+import { ROUTING_SECTION } from '../../lib/serverPages'
 import { apiDelete, apiGet, apiPost, apiPut } from '../../lib/api'
 import { useToast } from '../../lib/Toast'
 import { UnsavedScopeProvider } from '../../lib/UnsavedScopeProvider'
@@ -1448,7 +1450,7 @@ export function PosesTab() {
                     .replace('{jobs}', String(toAnimate.length * animMeta.variants))}
                 </button>
               ) : <span className="ga-hint">{t('Everything is current — every animatable pose has a clip.')}</span>}
-              {!animMeta.models ? <span className="ga-hint">{t('No pose-animation model is routed: /admin/settings → Media Generation → Routing.')}</span> : null}
+              {!animMeta.models ? <span className="ga-hint">{t('No pose-animation model is routed')} — <SettingsLink section={ROUTING_SECTION}>{t('open the routing')}</SettingsLink>.</span> : null}
             </div>
           ) : (
             <div style={{ borderTop: '1px solid var(--border, #30363d)', paddingTop: 8, marginTop: 8 }}>

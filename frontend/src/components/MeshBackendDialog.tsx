@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n/I18nProvider'
+import { BACKENDS_SECTION } from '../lib/serverPages'
+import { SettingsLink } from './SettingsLink'
 // The budget arithmetic is shared with the variant strip — one rule, so the
 // number a field shows and the number a run starts on cannot drift apart.
 import { faceFor, LOD_STAGE_DEFAULT, type FaceTargets } from './faceBudget'
@@ -265,7 +267,8 @@ export function MeshBackendDialog({
           {children}
           {none ? (
             <div className="ga-hint">
-              {t('No mesh backend available — configure one (api_type openai_mesh) in Media Generation.')}
+              {t('No mesh backend available — configure one (api_type openai_mesh).')}{' '}
+              <SettingsLink section={BACKENDS_SECTION}>{t('Open the backends')}</SettingsLink>
             </div>
           ) : (
             <div className="ga-form">
