@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from app.core.log import get_logger
+from app.imagegen import probes
 from app.imagegen.occasions import (backend_fits, catalog_payload, get_occasion,
                                     requires_chain)
 
@@ -443,8 +444,8 @@ def resolve_image_route(occasion: str, *, character: str = "",
     ``exclude``: backend names that already failed in this routed call.
     ``probe``: run ``check_availability`` once on the INTENDED entry's
     candidates — the first entry that passes the configuration filters —
-    except the ones in ``exclude`` or in a cooldown (a real render does; the
-    overview never does).
+    except the ones in ``exclude`` or in a cooldown, and on every candidate
+    nobody has checked yet (a real render does; the overview never does).
     ``advance_rotation=False`` is a non-mutating preflight: choose the next
     equal-cost backend without consuming its round-robin turn."""
     get_occasion(occasion)                       # UnknownOccasionError
@@ -455,16 +456,22 @@ def resolve_image_route(occasion: str, *, character: str = "",
     entries = chain_for(occasion, character)
 
     if probe:
+        # What nobody has checked yet (right after a start or a settings
+        # change) is checked first: an unprobed backend counts as available.
+        candidates = ([b for spec, _s, _p in entries
+                       for b in _config_filter(occasion, spec, backends)[1]] if entries
+                      else [b for b in backends if backend_fits(occasion, describe_backend(b))
+                            and getattr(b, "instance_enabled", True)])
+        fresh = probes.ensure_checked({id(b): b for b in candidates if b.name not in excl}.values())
         for spec, _source, _pos in entries:
             skip, allowed, _names = _config_filter(occasion, spec, backends)
             if skip is None:
                 # A backend that failed in this call or is cooling down is not
                 # probed — after a failure the intended entry IS that backend,
                 # and every re-entry would wait on a dead endpoint.
-                for b in allowed:
-                    if b.name in excl or b.in_cooldown():
-                        continue
-                    b.check_availability()
+                probes.probe([b for b in allowed
+                              if b.name not in excl and not b.in_cooldown()
+                              and not any(b is f for f in fresh)])
                 break
 
     if not entries:

@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from app.core.log import get_logger
 from app.core.provider_queue import TooManyJobsError
+from app.imagegen import probes
 from app.imagegen.base import (BackendBusyError, BackendFailedError, ChannelOverflow,
                                GatewayJobFailed, GatewayRejectedError, GpuTaskCancelled,
                                GenerationCancelled,
@@ -416,8 +417,7 @@ class BackendPool:
         # One single check round — no 120s polling. The background poller
         # (channel_health) detects recovery every 30s; the next generate
         # call sees the fresh status.
-        for b in plausible:
-            b.check_availability()
+        probes.probe(plausible)
         backend = self._select_backend_for_agent(character_name, has_input_image)
         if backend:
             return backend
@@ -442,11 +442,10 @@ class BackendPool:
         import fnmatch
         pl = (backend_name or "").strip().lower()
         # Probe fresh availability of the matching candidates, then match.
-        for b in self.backends:
-            if (b.instance_enabled and self._media_of(b) == media
-                    and (media != "image" or is_generator_backend(b))
-                    and fnmatch.fnmatch(b.name.lower(), pl)):
-                b.check_availability()
+        probes.probe([b for b in self.backends
+                      if b.instance_enabled and self._media_of(b) == media
+                      and (media != "image" or is_generator_backend(b))
+                      and fnmatch.fnmatch(b.name.lower(), pl)])
         target = self.match_backend(backend_name, media=media,
                                     has_input_image=has_input_image)
         if not target and log_missing:

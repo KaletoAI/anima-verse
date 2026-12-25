@@ -1572,6 +1572,9 @@ function renderMdCell(col, item) {
                    'title="' + esc(why) + ' — clear the flag and probe again" ' +
                    'onclick="event.stopPropagation(); mediaBackendOnline(this.dataset.backend, this)">online</button>';
         }
+        if (rt && rt.checked === false) {
+            return '<span class="md-status on" title="No availability probe has answered yet">● on, not checked yet</span>';
+        }
         return '<span class="md-status on">● on</span>';
     }
     if (v === undefined || v === null || v === '') return '<span class="md-empty">—</span>';

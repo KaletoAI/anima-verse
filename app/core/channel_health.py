@@ -6,7 +6,8 @@ own ``check_availability()`` (protocol-specific per backend class) so that
 ``find_channel`` skips channels whose backend is down and the queue panel
 can show per-channel health. Cooldowns set via ``mark_unhealthy`` stay
 authoritative — the ``available`` property enforces them regardless of
-what a probe returns.
+what a probe returns. While the media master switch is off no backend is
+probed and the last known state stays.
 
 LLM channels are not polled per-channel here — they are governed by
 ``provider.available``, refreshed once per poll round via
@@ -120,6 +121,10 @@ class ChannelHealthMonitor:
             # report True so the channel stays selectable.
             with self._lock:
                 self._status[channel_key] = (True, time.time())
+            return
+
+        from app.imagegen.base import media_generation_enabled
+        if not media_generation_enabled():
             return
 
         # Delegate to the backend's own protocol check; this also refreshes

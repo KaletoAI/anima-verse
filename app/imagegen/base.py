@@ -381,7 +381,11 @@ class ImageBackend(ABC):
         self.cost = cost
         self.api_type = api_type
         self.env_prefix = env_prefix
-        self._available = False
+        #: The settings this backend was built from (ImageService._load_instances).
+        self.settings_print: Tuple[Tuple[str, str], ...] = ()
+        # None = never probed. Such a backend counts as available until its
+        # first probe says otherwise (see `available` and `checked`).
+        self._available: Optional[bool] = None
         # Cooldown after an error: keeps `available` hard False temporarily, even
         # when check_availability sees the (reachable) endpoint respond 200 again.
         # This way a gateway that is online but currently cannot serve the model
@@ -601,10 +605,17 @@ class ImageBackend(ABC):
     def available(self) -> bool:
         """Available for backend selection. During a cooldown hard False —
         regardless of what the last availability check set (see
-        mark_unhealthy)."""
+        mark_unhealthy). A backend nobody has probed yet counts as available:
+        the pool is built without waiting for probes, and a render checks an
+        unprobed backend before it uses it (app/imagegen/probes.py)."""
         if self._cooldown_active():
             return False
-        return self._available
+        return self._available is not False
+
+    @property
+    def checked(self) -> bool:
+        """Whether anything is known about the reachability of this backend."""
+        return self._available is not None
 
     @available.setter
     def available(self, value: bool) -> None:
@@ -623,12 +634,14 @@ class ImageBackend(ABC):
     def runtime_status(self) -> Dict[str, Any]:
         """Runtime state for admin surfaces (independent of the config data
         the settings page edits): current availability, an active cooldown
-        with its reason and remaining seconds, and the media kind."""
+        with its reason and remaining seconds, and the media kind.
+        ``checked`` False = no probe has answered yet."""
         remaining = 0
         if self._cooldown_until:
             remaining = max(0, int(self._cooldown_until - time.monotonic()))
         return {
             "available": self.available,
+            "checked": self.checked,
             "enabled": self.instance_enabled,
             "cooldown_seconds": remaining,
             "cooldown_reason": self._cooldown_reason if remaining else "",

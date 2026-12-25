@@ -16,7 +16,7 @@ from app.core.timeutils import utc_now_iso
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 
-from app.imagegen import ImageBackend, BACKEND_REGISTRY
+from app.imagegen import ImageBackend, BACKEND_REGISTRY, probes
 from app.imagegen.backends.openai_mesh import (HAIR_CATEGORY, MESH2MESH_CATEGORY,
                                                MESH_UPLOAD_MAX_BYTES, STRANDS_CATEGORY,
                                                STRANDS_IMAGE_CATEGORY)
@@ -498,9 +498,12 @@ class ImageService:
 
     SKILL_ID = "image_generation"
 
-    def __init__(self, config: Optional[Dict[str, Any]] = None):
+    def __init__(self, config: Optional[Dict[str, Any]] = None,
+                 previous: Optional["ImageService"] = None):
+        """Build the pool; nothing is probed here. ``previous``: the service
+        this one replaces — see ``_keep_known``."""
         self.config = config or {}
-        self.enabled = bool(self.config.get("enabled", True))
+        self._enabled = bool(self.config.get("enabled", True))
 
         # Last used enhanced_prompt (for callers like Instagram)
         self.last_enhanced_prompt: str = ""
@@ -513,29 +516,52 @@ class ImageService:
         # Load all configured instances and build the backend pool.
         # Round-robin state + all selection logic live in BackendPool now.
         backends = self._load_instances()
+        if previous is not None:
+            backends = self._keep_known(backends, previous.backends)
         self._pool = BackendPool(backends)
 
         if not self.backends:
             logger.warning("Keine Image-Generation Instanzen konfiguriert")
-            self.enabled = False
+            self._enabled = False
             return
-
-        # Check availability of every enabled instance.
-        available_count = 0
-        enabled_backends = [b for b in self.backends if b.instance_enabled]
-        logger.info("Pruefe %d von %d Instanz(en)...", len(enabled_backends), len(self.backends))
-        for backend in enabled_backends:
-            if backend.check_availability():
-                available_count += 1
-
-        if available_count == 0:
-            logger.warning("Keine Instanz verfuegbar")
-            self.enabled = False
-        else:
-            logger.info("%d/%d Instanz(en) verfuegbar", available_count, len(self.backends))
 
         # The character editor uses profile.outfit_imagegen for backend matches.
         self._defaults = {}
+
+    @property
+    def enabled(self) -> bool:
+        """Whether a render has anything to run on: False without a
+        configured backend, and while every enabled one is known to be
+        unreachable. A cooldown passes by itself and does not count."""
+        return self._enabled and (not self.backends or any(
+            b.available or b.in_cooldown() for b in self.backends if b.instance_enabled))
+
+    @enabled.setter
+    def enabled(self, value: bool) -> None:
+        self._enabled = bool(value)
+
+    @staticmethod
+    def _keep_known(new: List[ImageBackend], old: List[ImageBackend]) -> List[ImageBackend]:
+        """``new`` with every backend whose settings did not change replaced by
+        its OLD object, wherever it stands in the list now. The object is the
+        last known state: reachability, a running cooldown, the alias schema
+        and LoRA list it discovered, its active jobs. A changed entry starts
+        unchecked."""
+        def same(a: ImageBackend, b: ImageBackend) -> bool:
+            return (type(a) is type(b) and a.settings_print == b.settings_print
+                    and getattr(a, "api_key", "") == getattr(b, "api_key", ""))
+
+        rest = list(old)
+        out: List[ImageBackend] = []
+        for b in new:
+            kept = next((o for o in rest if same(o, b)), None)
+            if kept is None:
+                out.append(b)
+                continue
+            rest = [o for o in rest if o is not kept]
+            kept.env_prefix = b.env_prefix
+            out.append(kept)
+        return out
 
     @property
     def backends(self) -> List[ImageBackend]:
@@ -618,6 +644,8 @@ class ImageService:
                         name=name, api_url=api_url, cost=cost, env_prefix=prefix
                     )
 
+                backend.settings_print = tuple(sorted(
+                    (k[len(prefix):], v) for k, v in os.environ.items() if k.startswith(prefix)))
                 instances.append(backend)
                 enabled_str = "enabled" if backend.instance_enabled else "DISABLED"
                 logger.info("Instanz geladen: %s (Typ=%s, Cost=%s, %s)", name, api_type, cost, enabled_str)
@@ -721,6 +749,9 @@ class ImageService:
         require_media_character(character)
         from app.core.llm_queue import get_llm_queue, Priority
         from app.imagegen import prompt_limit
+        # Nobody has asked this backend anything yet (a pick that did not go
+        # through a probing selection): its schema is read before the job.
+        probes.ensure_checked([backend])
         prio = Priority.IMAGE_GEN if priority < 0 else priority
         ctx = prompt_limit.ChannelContext(limit=prompt_limit.resolve_limit(backend))
         # The caller's Magic Prompt value (routing entry or dialog override)
@@ -1647,6 +1678,7 @@ class ImageService:
         for b, pos, spec in chain_candidates("pose_transition", pool=self.pool):
             if b.name != name:
                 continue
+            probes.ensure_checked([b])
             if b.in_cooldown() or not (b.available or b.check_availability()):
                 raise ValueError(f"animation backend '{name}' is unavailable right now")
             return Route("pose_transition", b, pos, spec, spec, pos, [])
@@ -1768,6 +1800,7 @@ class ImageService:
         for b, pos, spec in chain_candidates("pose_animation", pool=self.pool):
             if b.name != name:
                 continue
+            probes.ensure_checked([b])
             if b.in_cooldown() or not (b.available or b.check_availability()):
                 raise ValueError(f"animation backend '{name}' is unavailable right now")
             return Route("pose_animation", b, pos, spec, spec, pos, [])
@@ -3722,6 +3755,8 @@ class ImageService:
 # ---------------------------------------------------------------------------
 
 _service: Optional[ImageService] = None
+#: The service a reset dropped: the next one takes over what it knew.
+_previous: Optional[ImageService] = None
 
 
 _service_lock = threading.Lock()
@@ -3729,19 +3764,29 @@ _service_lock = threading.Lock()
 
 def get_image_service() -> ImageService:
     """Lazy singleton. Rebuilt after reset_image_service() (config reload).
-    Built under a lock: hub-job resume threads may ask for it at the same
+    Building asks no backend anything, so no caller waits for the network: the
+    probes run in the background, and until they answer the last known state
+    is served. Built under a lock: hub-job resume threads may ask for it at the same
     moment right after a restart, and two pools would mean two sets of
     backend objects."""
-    global _service
-    if _service is None:
-        with _service_lock:
-            if _service is None:
-                _service = ImageService()
-    return _service
+    global _service, _previous
+    service = _service
+    if service is not None:
+        return service
+    with _service_lock:
+        service = _service
+        if service is not None:
+            return service
+        service = _service = ImageService(previous=_previous)
+        _previous = None
+    probes.start_round(service.backends)
+    return service
 
 
 def reset_image_service() -> None:
     """Drop the cached service so the next access reloads the backend pool
     (called from skill reload / admin settings save)."""
-    global _service
-    _service = None
+    global _service, _previous
+    with _service_lock:
+        _previous = _service or _previous
+        _service = None
